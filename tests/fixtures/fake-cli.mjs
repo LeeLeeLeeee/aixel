@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-// A stand-in for `claude -p` and `codex exec --json` in the runner tests. It finds the aixel MCP server the way
+// A stand-in for Claude, Codex and agy in the runner tests. It finds the aixel MCP server the way
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
-import { match, strictEqual } from 'node:assert'
-import { appendFile, copyFile, realpath, writeFile } from 'node:fs/promises'
+import { deepStrictEqual, match, strictEqual } from 'node:assert'
+import { appendFile, copyFile, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
+const agySettings = args.includes('--settings') ? args[args.indexOf('--settings') + 1] : null
+const agy = agySettings?.endsWith('/pixelization-settings.json')
+const prompt = codex ? args.at(-1) : args[1]
+const model = args[args.indexOf(codex ? '-m' : '--model') + 1]
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
 const reviewServers = plan.cleanup ? ['local_tools', 'remote-tools'] : plan.style?.pixelize ? ['aixel', 'other-server'] : []
 if (args[0] === 'mcp' && args[1] === 'list') {
@@ -21,7 +25,7 @@ if (args[0] === 'mcp' && args[1] === 'list') {
   process.stdout.write(JSON.stringify(reviewServers.map((name) => ({ name, enabled: true }))))
   process.exit(0)
 }
-if (plan.expectedModel) strictEqual(args[args.indexOf(codex ? '-m' : '--model') + 1], plan.expectedModel)
+if (plan.expectedModel) strictEqual(model, plan.expectedModel)
 if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -98,14 +102,12 @@ if (codex && plan.cleanup) {
   process.exit(0)
 }
 
-let stylePixelization
+const stylePixelization = prompt?.includes('픽셀화 초안을 손질합니다') ? plan.style?.pixelize : null
 
 // W79 picture requests. Each mode can return JSON, a PNG, a successful turn without output, or a CLI failure.
-if (codex && plan.style) {
-  const prompt = args.at(-1)
+if (!stylePixelization && codex && plan.style) {
   let kind = 'design'
-  if (prompt.includes('픽셀화 초안을 손질합니다')) kind = 'pixelize'
-  else if (prompt.includes('장 전체에서 반복되는 화풍')) kind = 'infer'
+  if (prompt.includes('장 전체에서 반복되는 화풍')) kind = 'infer'
   else if (prompt.includes('남길 특징을 최대 5개')) kind = 'features'
   else if (prompt.includes('첫 첨부는 생김새 참고 시안')) kind = 'redraw'
   else if (prompt.includes('시험 그림\n그릴 대상')) kind = 'test'
@@ -116,27 +118,16 @@ if (codex && plan.style) {
     const call = { kind, prompt, images, pid: process.pid, cwd: process.cwd() }
     await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, `${JSON.stringify(call)}\n`)
     strictEqual(args.includes('image_generation') && args[args.indexOf('image_generation') - 1] === '--enable', ['test', 'redraw', 'design'].includes(kind))
-    if (kind === 'pixelize') {
-      strictEqual(args[args.indexOf('-s') + 1], 'read-only')
-      for (const feature of ['shell_tool', 'unified_exec', 'image_generation', 'plugins', 'apps', 'hooks']) {
-        strictEqual(args[args.indexOf(feature) - 1], '--disable')
-      }
-      strictEqual(args.includes('mcp_servers.other-server.enabled=false'), true)
-      strictEqual(args.includes('mcp_servers.aixel.enabled=false'), false)
-      strictEqual(args.some((arg) => arg.startsWith('mcp_servers.aixel.enabled_tools=')), true)
-      stylePixelization = reply
-    } else {
-      if (reply.waitMs) await sleep(reply.waitMs)
-      if (reply.error) {
-        out({ type: 'turn.failed', error: { message: reply.error } })
-        process.exit(1)
-      }
-      if (reply.png) await copyFile(reply.png, join(process.cwd(), 'out', 'candidate-1.png'))
-      const answer = reply.json === undefined ? reply.message : JSON.stringify(reply.json)
-      if (answer) out({ type: 'item.completed', item: { type: 'agent_message', text: answer } })
-      out({ type: 'turn.completed' })
-      process.exit(0)
+    if (reply.waitMs) await sleep(reply.waitMs)
+    if (reply.error) {
+      out({ type: 'turn.failed', error: { message: reply.error } })
+      process.exit(1)
     }
+    if (reply.png) await copyFile(reply.png, join(process.cwd(), 'out', 'candidate-1.png'))
+    const answer = reply.json === undefined ? reply.message : JSON.stringify(reply.json)
+    if (answer) out({ type: 'item.completed', item: { type: 'agent_message', text: answer } })
+    out({ type: 'turn.completed' })
+    process.exit(0)
   }
 }
 
@@ -147,7 +138,7 @@ if (codex && plan.designFile) {
 }
 
 // A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.
-const standalone = codex ? !args.some((arg) => arg.startsWith('mcp_servers.aixel.url=')) : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
+const standalone = agy ? false : codex ? !args.some((arg) => arg.startsWith('mcp_servers.aixel.url=')) : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
 if (standalone) {
   // A Claude picture-only review opens each picture it may read (Read(/<path>) rules), unless FAKE_PLAN.skipRead.
   const reads = codex || plan.skipRead ? [] : args.filter((a) => /^Read\(\/\/.+\)$/.test(a)).map((a) => a.slice('Read(/'.length, -1))
@@ -171,7 +162,13 @@ if (standalone) {
 
 let url
 let token
-if (codex) {
+let agyMcp
+if (agy) {
+  const config = JSON.parse(await readFile(join(process.cwd(), '.agents', 'mcp_config.json'), 'utf8'))
+  agyMcp = config.mcpServers.aixel
+  url = agyMcp.serverUrl
+  token = agyMcp.headers.Authorization.replace('Bearer ', '')
+} else if (codex) {
   const urlArg = args.find((a) => a.startsWith('mcp_servers.aixel.url='))
   url = JSON.parse(urlArg.slice('mcp_servers.aixel.url='.length))
   token = process.env.AIXEL_RUN_KEY
@@ -183,19 +180,67 @@ if (codex) {
   out({ type: 'system', subtype: 'init', model: 'fake' })
 }
 
-async function call(name, input) {
+async function withMcp(work) {
   const client = new Client({ name: 'fake', version: '0' })
   await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
   try {
-    const result = await client.callTool({ name, arguments: input })
-    return result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
+    return await work(client)
   } finally {
     await client.close()
   }
 }
 
-// W79 pixelization edits only the temporary draft, through the same MCP calls as Codex.
+async function call(name, input) {
+  const result = await withMcp((client) => client.callTool({ name, arguments: input }))
+  return result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
+}
+
+// W79 pixelization checks each CLI's launch and edits only the temporary draft over MCP.
 if (stylePixelization) {
+  const design = join(process.cwd(), 'design.png')
+  const tools = ['pixel_read', 'pixel_set_cells', 'pixel_replace_color', 'pixel_fill', 'pixel_copy_region', 'pixel_undo', 'pixel_checks', 'pixel_preview']
+  const option = (name) => args[args.indexOf(name) + 1]
+  let tool
+  if (codex) {
+    tool = 'codex'
+    strictEqual(option('-i'), design)
+    strictEqual(option('-s'), 'read-only')
+    for (const feature of ['shell_tool', 'unified_exec', 'image_generation', 'plugins', 'apps', 'hooks']) {
+      strictEqual(args[args.indexOf(feature) - 1], '--disable')
+    }
+    strictEqual(args.includes('mcp_servers.other-server.enabled=false'), true)
+    strictEqual(args.includes('mcp_servers.aixel.enabled=false'), false)
+    strictEqual(args.includes('mcp_servers.aixel.enabled_tools=' + JSON.stringify(tools)), true)
+  } else if (agy) {
+    tool = 'agy'
+    match(prompt, /view_file.*design\.png/)
+    strictEqual(option('--mode'), 'accept-edits')
+    strictEqual(args.includes('--dangerously-skip-permissions'), false)
+    const settings = JSON.parse(await readFile(agySettings, 'utf8'))
+    strictEqual(settings.toolPermission, 'request-review')
+    strictEqual(settings.allowNonWorkspaceAccess, false)
+    strictEqual(settings.permissions.deny.includes('command(*)'), true)
+    strictEqual(settings.permissions.deny.includes('write_file(*)'), true)
+    deepStrictEqual(settings.permissions.allow, tools.map((name) => `mcp(aixel/${name})`))
+    deepStrictEqual(agyMcp.enabledTools, tools)
+    deepStrictEqual(agyMcp.tools, Object.fromEntries(tools.map((name) => [name, { eager: true }])))
+  } else {
+    tool = 'claude'
+    strictEqual(prompt.includes(`- ${design}`), true)
+    strictEqual(args.includes('--strict-mcp-config'), true)
+    strictEqual(option('--permission-mode'), 'dontAsk')
+    strictEqual(option('--tools'), 'Read')
+    strictEqual(option('--setting-sources'), '')
+    deepStrictEqual(args.slice(args.indexOf('--allowedTools') + 1), [`Read(/${design})`, 'mcp__aixel'])
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'design', name: 'Read', input: { file_path: design } }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'design', content: [{ type: 'image' }] }] } })
+  }
+  await realpath(design)
+  const exposed = await withMcp((client) => client.listTools())
+  deepStrictEqual(exposed.tools.map(({ name }) => name).sort(), [...tools].sort())
+  const callLog = { kind: 'pixelize', tool, model, prompt, images: [design], pid: process.pid, cwd: process.cwd() }
+  await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify(callLog) + '\n')
+
   const { cells = [], waitMs, error } = stylePixelization
   const read = (x, y) => call('pixel_read', { layer: 'body', region: { x, y, width: 1, height: 1 }, scale: 1 })
   const first = await read(0, 0)
@@ -214,13 +259,17 @@ if (stylePixelization) {
     const applied = await call('pixel_set_cells', { layer: 'body', baseHash, cells: changes, reason: '픽셀화 손질 시험' })
     match(applied, /고쳤습니다/)
   }
-  await call('pixel_preview', {})
+  const preview = await withMcp((client) => client.callTool({ name: 'pixel_preview', arguments: {} }))
+  strictEqual(preview.content.some(({ type }) => type === 'image'), true)
   if (waitMs) await sleep(waitMs)
   if (error) {
-    out({ type: 'turn.failed', error: { message: error } })
+    if (codex) out({ type: 'turn.failed', error: { message: error } })
+    else process.stderr.write(error + '\n')
     process.exit(1)
   }
-  out({ type: 'turn.completed' })
+  if (codex) out({ type: 'turn.completed' })
+  else if (agy) out({ event: 'result', result: { status: 'SUCCESS', response: '픽셀화 손질을 마쳤습니다.' } })
+  else out({ type: 'result', subtype: 'success', result: '픽셀화 손질을 마쳤습니다.' })
   process.exit(0)
 }
 

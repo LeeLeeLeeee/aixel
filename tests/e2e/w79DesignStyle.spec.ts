@@ -535,7 +535,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     const asset = await character(lib, '초롱', style)
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
-    await ai.setPlan({ style: { pixelize: {} } })
+    await ai.setPlan({ expectedModel: 'opus', style: { pixelize: { waitMs: 1500 } } })
     const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
@@ -567,7 +567,19 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await expect(status(page)).toHaveText('개선한 시안 받음')
 
       // 목표 바꾸기: 48×48 · 키 40칸, then 픽셀화 answers at that size.
+      await button(page, '설정').click()
+      const settings = page.getByRole('dialog', { name: '설정' })
+      await settings.getByLabel('기본 AI').selectOption('agy')
+      await settings.getByLabel('픽셀화 모델').fill('gemini-4-neon-medium')
+      await button(page, '저장').click()
+      await expect(settings).toContainText('저장됨')
+      await button(page, '닫기').click()
+
       const target = pixelCard(page).locator('.px-target')
+      const tool = target.getByLabel('픽셀화 AI')
+      await expect(tool).toHaveValue('agy')
+      await expect(tool.locator('option')).toHaveText(['Claude', 'Codex', 'agy'])
+      await tool.selectOption('claude')
       await target.getByRole('button', { name: '바꾸기' }).click()
       await target.getByLabel('캔버스 너비').fill('48')
       await target.getByLabel('캔버스 높이').fill('48')
@@ -577,7 +589,11 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await target.getByRole('button', { name: '끝' }).click()
       await expect(target).toHaveText(/목표\s*48×48 · 키 40칸\s*바꾸기/)
       await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
+      await expect(status(page)).toHaveText(/^픽셀화 · Claude 손질 중/)
+      await expect(tool).toBeDisabled()
       await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 60_000 })
+      expect((await ai.styleCalls()).at(-1)).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'opus' })
+      await expect(tool).toBeEnabled()
       const pxCompare = page.getByRole('region', { name: '픽셀화 비교' })
       await expect(pxCompare.locator('.redraw-compare-labels')).toContainText('픽셀화 결과 · 48×48 · 받기 전')
       const pending = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.last

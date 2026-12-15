@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { isAssetRun, modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
+import { isAssetRun, modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunTool, type RunQueueView, type RunView } from '../../shared/runs'
+import { PIXELIZATION_MODELS } from '../../shared/styles'
 import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
 import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
@@ -120,9 +121,10 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
     )
     return () => { live = false }
   }, [pythonChecks])
-  const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null))
+  const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null) ?? modelProblem(draft.runDefaults.agy?.model?.trim() || null))
   const changed = !!edited && !!settings && (
     edited.pythonPath !== settings.pythonPath || edited.agyDraw !== settings.agyDraw ||
+    edited.defaultTool !== settings.defaultTool || edited.runDefaults.agy?.model !== settings.runDefaults.agy?.model ||
     ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
   )
@@ -170,6 +172,13 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
             그림 요청에 agy 쓰기
             <span className="hint">끄면 실행 목록에서 숨김</span>
           </label>
+          <label className="run-pick">
+            <span className="hint">기본 AI</span>
+            <select className="input input-sm" value={draft.defaultTool ?? 'codex'} disabled={saving}
+              onChange={(e) => setEdited({ ...draft, defaultTool: e.currentTarget.value as RunTool })}>
+              {RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}
+            </select>
+          </label>
           {ACCOUNT_TOOLS.map((tool) => {
             const defaults = draft.runDefaults[tool]
             const update = (values: Partial<typeof defaults>): void =>
@@ -194,6 +203,14 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
               </fieldset>
             )
           })}
+          <fieldset className="settings-tool" disabled={saving}>
+            <legend>agy</legend>
+            <label className="run-pick">
+              <span className="hint">픽셀화 모델</span>
+              <input className="input input-sm" placeholder={PIXELIZATION_MODELS.agy} value={draft.runDefaults.agy?.model ?? ''}
+                onChange={(e) => setEdited({ ...draft, runDefaults: { ...draft.runDefaults, agy: { model: e.currentTarget.value || null } } })} />
+            </label>
+          </fieldset>
           <div className="settings-foot">
             <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '저장 전' : '저장됨')}</span>
             <button type="button" className="btn btn-sm" disabled={!changed || !!why || saving} onClick={() => void save()}>

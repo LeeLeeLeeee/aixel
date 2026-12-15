@@ -30,10 +30,10 @@ function fromChoice(from: RunChoice | null): Partial<Record<RunTool, { account?:
  */
 export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = null) {
   const { settings, error } = useStageSettings()
-  const [tool, setTool] = useState<RunTool>(() => {
+  const [toolPick, setTool] = useState<RunTool | null>(() => {
     if (from) return from.tool
     const last = localStorage.getItem(KEY)
-    return RUN_TOOLS.find((t) => t === last) ?? 'codex'
+    return RUN_TOOLS.find((t) => t === last) ?? null
   })
   const [bothPicked, setBoth] = useState(() => localStorage.getItem(BOTH_KEY) !== '0')
   const [overrides, setOverrides] = useState<Partial<Record<RunTool, { account?: string; model?: string }>>>(() => fromChoice(from))
@@ -46,6 +46,7 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
   const agyOn = agy !== 'none' && settings?.agyDraw === true
   const tools: RunTool[] = agyOn ? ['codex', 'agy', 'claude'] : ['claude', 'codex']
   const both = agyOn && agy === 'pair' && bothPicked
+  const tool = toolPick ?? settings?.defaultTool ?? 'codex'
   const shownTool = both ? 'codex' : tools.includes(tool) ? tool : 'codex'
   const defaults = shownTool === 'agy' ? null : settings?.runDefaults[shownTool]
   const accounts = shownTool === 'agy' ? [] : settings?.accounts[shownTool] ?? []

@@ -803,6 +803,14 @@ button.px-flow-step {
 .px-card-error {
   min-height: 56px;
 }
+.px-target {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.px-target > .run-pick {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
 .px-target-edit {
   display: inline-flex;
   align-items: center;

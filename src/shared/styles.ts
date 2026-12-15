@@ -1,3 +1,4 @@
+import type { RunTool } from './runs'
 import type { PaletteRef } from './palettes'
 import type { InputVersionRef, StageTarget } from './stages'
 
@@ -199,7 +200,10 @@ export interface PixelizationSize {
 
 export type PixelizationTarget = StyleCandidateTarget & { runId: string }
 
+export const PIXELIZATION_MODELS: Record<RunTool, string> = { claude: 'opus', codex: 'gpt-6.2-sol', agy: 'gemini-4-neon-high' }
+
 export interface PixelizationRequest extends PixelizationTarget {
+  tool?: RunTool
   source: 'improved' | 'design'
   features: StyleFeature[]
   targetSize?: PixelizationSize

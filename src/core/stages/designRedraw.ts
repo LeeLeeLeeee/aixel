@@ -430,7 +430,7 @@ export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationSize, signal: AbortSignal,
   work: (source: StyleImageRef, startCodex: () => Promise<void>) => Promise<Omit<PixelizationPictures, 'source'>>
 ): Promise<void> {
-  const { candidateId, runId } = input
+  const { candidateId, runId, tool = 'codex' } = input
   const update = (change: (record: CandidateRecord, file: RedrawFile) => void) => graphLock(asset, async () => {
     const file = await readFile(asset)
     const record = { ...emptyRecord(), ...file.candidates[candidateId] }
@@ -450,7 +450,7 @@ export async function runDesignPixelization(
       const at = new Date().toISOString()
       record.pixelization = {
         ...emptyPixelization(), ...record.pixelization, last: null,
-        running: { runId, startedAt: at, phaseAt: at, phase: 'draft', targetSize }
+        running: { runId, startedAt: at, phaseAt: at, phase: 'draft', tool, targetSize }
       }
       pixelLive.set(asset.dir, runId)
       started = true
@@ -462,7 +462,7 @@ export async function runDesignPixelization(
         signal.throwIfAborted()
         const running = record.pixelization?.running
         if (running) {
-          running.phase = 'codex'
+          running.phase = 'ai'
           running.phaseAt = new Date().toISOString()
         }
       }))

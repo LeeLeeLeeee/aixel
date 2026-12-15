@@ -72,7 +72,7 @@ export async function prepareTaskFixture(name: string, source?: string) {
   }
 }
 
-export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string }
+export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string; tool?: string; model?: string }
 
 /** Each invocation reads the latest plan so a test can change the response between requests. */
 export async function prepareFakeAi(dir: string) {
@@ -83,7 +83,7 @@ export async function prepareFakeAi(dir: string) {
   const codex = join(dir, 'codex-account')
   const claude = join(dir, 'claude-account')
   await Promise.all([mkdir(bin), mkdir(codex), mkdir(claude), setPlan({ edits: [] }), writeFile(styleCallsFile, '')])
-  await Promise.all(['codex', 'claude'].map((tool) => writeFile(join(bin, tool),
+  await Promise.all(['codex', 'claude', 'agy'].map((tool) => writeFile(join(bin, tool),
     '#!/bin/sh\nFAKE_PLAN="$(cat "$AIXEL_FAKE_PLAN_FILE")" exec node "$AIXEL_FAKE_CLI" "$@"\n', { mode: 0o755 })))
   return {
     setPlan,

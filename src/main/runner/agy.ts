@@ -1,10 +1,11 @@
-// agy (Antigravity CLI) for 01 디자인 only. agy 1.5.25 draws with its image-generator subagent and keeps the
+// agy (Antigravity CLI) for drawing and pixelization. In drawing runs, agy keeps its generated
 // pictures in its own conversation folder (`~/.gemini/antigravity-cli/brain/<대화 ID>/`), as transparent PNGs. It
 // cannot copy them out without a shell, so the run reads only, and the app copies the conversation's new PNGs into
 // the run's out/ when agy has ended. The login and the account folder are agy's own; the app only uses them.
-import { copyFile, lstat, readdir } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
+import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
 import type { LaunchSpec } from './launch'
 
 /** The model the earlier workbench drew with; a model typed in the run choice wins. */
@@ -17,17 +18,44 @@ const PICTURES = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 const AGY_DESIGN_PROMPT = 'aixel 앱이 비대화형으로 띄운 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.'
 
 /** `agy -p`: edits only inside the run folder (accept-edits), no shell; the stream is read by `createLineReader('agy')`. */
-export function agyArgs(spec: LaunchSpec): string[] {
+export function agyArgs(spec: LaunchSpec, unseenRule: string): string[] {
   const { model, effort } = spec.choice
+  const files = spec.images?.map((file) => basename(file)).join(', ')
+  const prompt = spec.pixelization
+    ? `aixel 앱의 비대화형 픽셀화 실행입니다. view_file로 시안 ${files}을 먼저 열고 aixel MCP로 초안을 고칩니다. ${unseenRule} 셸, 그림 생성, 파일 쓰기는 쓰지 않습니다.\n\n${spec.prompt}`
+    : `${AGY_DESIGN_PROMPT}\n\n${spec.prompt}`
   return [
-    '-p', `${AGY_DESIGN_PROMPT}\n\n${spec.prompt}`,
+    '-p', prompt,
     '--output-format', 'stream-json',
     '--mode', 'accept-edits',
     '--disable-slash-commands',
-    '--print-timeout', PRINT_TIMEOUT,
+    '--print-timeout', spec.pixelization ? '285s' : PRINT_TIMEOUT,
+    ...(spec.pixelization ? ['--settings', join(spec.cwd, '.agents', 'pixelization-settings.json')] : []),
     '--model', model ?? AGY_DESIGN_MODEL,
     ...(effort ? ['--effort', effort] : [])
   ]
+}
+
+/** The style job owns this temporary workspace and removes it when the run ends. */
+export async function prepareAgyPixelization(spec: LaunchSpec, mcpName: string): Promise<void> {
+  const configDir = join(await realpath(spec.cwd), '.agents')
+  await mkdir(configDir, { mode: 0o700 })
+  await writeFile(join(configDir, 'mcp_config.json'), JSON.stringify({
+    mcpServers: {
+      [mcpName]: {
+        serverUrl: spec.mcpUrl, headers: { Authorization: `Bearer ${spec.token}` },
+        enabledTools: PIXELIZATION_TOOLS,
+        tools: Object.fromEntries(PIXELIZATION_TOOLS.map((name) => [name, { eager: true }]))
+      }
+    }
+  }), { mode: 0o600 })
+  await writeFile(join(configDir, 'pixelization-settings.json'), JSON.stringify({
+    toolPermission: 'request-review', allowNonWorkspaceAccess: false,
+    permissions: {
+      allow: PIXELIZATION_TOOLS.map((name) => `mcp(${mcpName}/${name})`),
+      deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', `read_file(${configDir})`, 'read_url(*)', 'execute_url(*)', 'download_url(*)']
+    }
+  }), { mode: 0o600 })
 }
 
 /** Where agy keeps each conversation's files. AIXEL_AGY_BRAIN: a stand-in folder for the tests' fake agy. */

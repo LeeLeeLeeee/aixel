@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTaskView, DesignPreview } from '../../../shared/characterTasks'
-import type { PixelLogicalSize, RunView } from '../../../shared/runs'
+import type { PixelLogicalSize, RunTool, RunView } from '../../../shared/runs'
 import type { StageTarget, StageView } from '../../../shared/stages'
+import { useStageSettings } from '../../common/StageSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { DesignBatchCard, RedoCard, StartCard } from '../Cards'
 import { usePixelGridPick } from '../PixelGridPick'
@@ -425,6 +426,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const [shownView, setShownView] = useState<FlowView | null>(null)
   const [skipped, setSkipped] = useState(false)
   const [sourcePick, setSourcePick] = useState<'improved' | 'design' | null>(null)
+  const { settings, error: settingsError } = useStageSettings()
+  const [pxToolPick, setPxToolPick] = useState<RunTool | null>(null)
+  const pxTool = pxToolPick ?? settings?.defaultTool ?? 'codex'
   const [targetPick, setTargetPick] = useState<PixelizationSize | null>(null)
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
@@ -445,7 +449,8 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pxLast = px?.last ?? null
   const pxReceived = px?.received ?? null
   const pxAskedHere = pxAsked?.candidateId === picked && picked !== null
-  const pxState: PixelizeState = pxRunning ? (pxRunning.phase === 'codex' ? { kind: 'codex', seconds: seconds(pxRunning.phaseAt) } : { kind: 'draft', seconds: seconds(pxRunning.startedAt) })
+  const pxState: PixelizeState = pxRunning ? (pxRunning.phase === 'draft' ? { kind: 'draft', seconds: seconds(pxRunning.startedAt) }
+    : { kind: 'ai', tool: pxRunning.tool ?? 'codex', seconds: seconds(pxRunning.phaseAt) })
     : pxAskedHere ? { kind: 'draft', seconds: 0 }
       : pxError ? { kind: 'failed', error: pxError }
         : pxLast?.state === 'ready' ? { kind: 'ready' }
@@ -471,7 +476,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     await window.aixelStyles.cancelRedraw({ root, assetId, stageId: stage.def.id, candidateId: picked, runId: running.runId }).catch(() => undefined)
     await act({ kind: 'stop', candidateId: picked, runId: running.runId })
   }
-  const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : null)
+  const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : !settings ? settingsError ?? '실행 설정 읽는 중' : null)
   const startPixelize = async (): Promise<void> => {
     if (!picked || pxWhy) return
     const runId = crypto.randomUUID()
@@ -479,7 +484,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     setShownView('픽셀화')
     setPxAsked({ candidateId: picked, runId })
     try {
-      const r = await window.aixelStyles.pixelize({ root, assetId, stageId: stage.def.id, candidateId: picked, runId, source,
+      const r = await window.aixelStyles.pixelize({ root, assetId, stageId: stage.def.id, candidateId: picked, runId, source, tool: pxTool,
         features: featurePixels(), ...(targetPick ? { targetSize: targetPick } : {}) })
       if (!r.ok) setPxError(r.error)
     } catch (e) {
@@ -545,7 +550,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       }} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
-    <PixelizeCard state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} source={source}
+    <PixelizeCard state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} tool={pxRunning?.tool ?? pxTool} setTool={setPxToolPick} source={source}
       setSource={(s) => { setSourcePick(s); if (s === 'improved') setSkipped(false) }} improved={improved !== null}
       why={pxWhy} busy={!!busy} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
       onDecide={(take) => {
@@ -669,7 +674,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pxNewer = pxError !== null || (pxLast !== null && (skipped || !last || Date.parse(pxLast.at) >= Date.parse(last.at)))
   const status = editing ?? (running ? `이미지 개선 중 · ${seconds(running.startedAt)}초`
     : pxState.kind === 'draft' ? '픽셀화 · 초안 만드는 중'
-      : pxState.kind === 'codex' ? `픽셀화 · Codex 손질 중 · ${pxState.seconds}초`
+      : pxState.kind === 'ai' ? `픽셀화 · ${pxWord}`
         : pxState.kind === 'ready' ? '픽셀화 · 받기 전'
           : improvedReady ? '이미지 개선 · 받기 전'
             : (pxNewer ? pxEnded ?? improveEnded : improveEnded ?? pxEnded)
