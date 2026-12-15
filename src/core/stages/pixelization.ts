@@ -39,6 +39,7 @@ export function validatePixelization(image: Rgba, size: PixelizationSize, palett
     actual !== size.characterHeight && `키는 ${size.characterHeight}칸이어야 합니다. 그림의 키는 ${actual}칸입니다.`,
     outside.size > 0 && `팔레트 밖 색이 ${outside.size}개 있습니다.`,
     edge && '캔버스 테두리 한 칸을 모두 비워야 합니다.',
+    last >= 0 && last !== height - 2 && '그림 밑에 투명한 한 줄을 남겨야 합니다.',
     partial && '반투명 칸이 있습니다.'
   ].filter(Boolean)
   if (errors.length) throw new Error(errors.join(' '))

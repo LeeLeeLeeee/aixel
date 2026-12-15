@@ -3,7 +3,7 @@ import type {
   DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, StageTarget
 } from '../../shared/stages'
 import type { AssetStyleSnapshot, PixelizationRequest, PixelizationSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
-import type { PixelBox } from '../../shared/characterTasks'
+import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
@@ -201,7 +201,7 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
 
 async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
   const [source, draft, result] = await Promise.all([saved.source, saved.draft, saved.result].map((ref) => blobUrl(asset, ref)))
-  return { runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, draft, result, resultHash: saved.result.hash }
+  return { runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultHash: saved.result.hash }
 }
 
 async function pixelizationLast(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
@@ -272,7 +272,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
         return { runId: r.runId, at: r.at, original: await blobUrl(asset, r.original), fitted: f.src, fittedHash: f.hash, width: f.width, height: f.height, colors: f.colors, outside: f.outside }
       })().catch(() => null) : null,
       improved: improved ? await blobUrl(asset, improved.original)
-        .then((src) => ({ runId: improved.runId, at: improved.at, src }), () => null) : null,
+        .then((src) => ({ runId: improved.runId, at: improved.at, src, hash: improved.original.hash }), () => null) : null,
       pixelization: await pixelizationView(asset, record.pixelization),
       use: record.use === 'redraw' && (record.pixelization?.received || record.received) ? 'redraw' : 'preview'
     }
@@ -406,13 +406,10 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
         const last = pixelization?.last
         if (!pixelization || last?.runId !== action.runId || last.state !== 'ready') throw new Error('받을 픽셀화 결과가 없습니다.')
         if (action.take) {
-          const { runId, targetSize, source, draft, result, palette } = last
-          const picture = await redrawPicture(asset, runId, result, palette)
-          validatePixelization(picture.image, targetSize, palette)
-          pixelization.received = { runId, at: new Date().toISOString(), targetSize, source, draft, result, palette, fit: last.fit }
-          record.use = 'redraw'
-        }
-        pixelization.last = null
+          const picture = await pixelizationPicture(asset, last)
+          validatePixelization(picture.image, last.targetSize, last.palette)
+          receivePixelization(record, pixelization, last)
+        } else pixelization.last = null
         break
       }
       case 'use':
@@ -516,16 +513,58 @@ async function redrawPicture(asset: AssetHandle, runId: string, fitted: StyleIma
 export async function receivedRedraw(asset: AssetHandle, candidateId: string, runId: string): Promise<RedrawPicture> {
   const record = (await readFile(asset)).candidates[candidateId]
   const pixelized = record?.pixelization?.received
-  if (pixelized?.runId === runId) {
-    const picture = await redrawPicture(asset, runId, pixelized.result, pixelized.palette)
-    if (pixelized.fit) picture.referenceFit = {
-      ...pixelized.fit, sourceHash: pixelized.source.hash, width: picture.image.width, height: picture.image.height
-    }
-    return picture
-  }
+  if (pixelized?.runId === runId) return pixelizationPicture(asset, pixelized)
   const received = pixelized ? null : record?.received
   if (!received || received.runId !== runId) throw new Error('받은 픽셀화 결과가 바뀌었습니다. 다시 확인해 주세요.')
   return redrawPicture(asset, runId, received.fitted)
+}
+
+async function pixelizationPicture(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures): Promise<RedrawPicture> {
+  const picture = await redrawPicture(asset, saved.runId, saved.result, saved.palette)
+  if (saved.fit) picture.referenceFit = {
+    ...saved.fit, sourceHash: saved.source.hash, width: picture.image.width, height: picture.image.height
+  }
+  return picture
+}
+
+/** The caller holds the graph lock until the checked result has been handed over. */
+export async function pendingPixelization(
+  asset: AssetHandle, candidateId: string, designHash: string, runId: string, expected: DesignPixelizationTake, resuming: boolean
+): Promise<RedrawPicture> {
+  const record = (await readFile(asset)).candidates[candidateId]
+  const last = record?.pixelization?.last
+  const received = record?.pixelization?.received
+  const saved = last?.state === 'ready' && last.runId === runId ? last : resuming && received?.runId === runId ? received : null
+  if (!saved) throw new Error('받을 픽셀화 결과가 없습니다.')
+  const { width, height, characterHeight } = saved.targetSize
+  const target = expected.targetSize
+  if (width !== target?.width || height !== target.height || characterHeight !== target.characterHeight) {
+    throw new Error('목표 크기가 바뀌었습니다. 다시 픽셀화해 주세요.')
+  }
+  const sourceHash = expected.source === 'design' ? designHash
+    : expected.source === 'improved' ? (record?.improved ?? record?.received)?.original.hash : undefined
+  if (saved.source.hash !== sourceHash) throw new Error('원본이 바뀌었습니다. 다시 픽셀화해 주세요.')
+  const picture = await pixelizationPicture(asset, saved)
+  validatePixelization(picture.image, saved.targetSize, saved.palette)
+  return picture
+}
+
+function receivePixelization(record: CandidateRecord, pixelization: StoredPixelization, saved: PixelizationRecord & PixelizationPictures): void {
+  const { runId, targetSize, source, draft, result, palette, fit } = saved
+  pixelization.received = { runId, targetSize, source, draft, result, palette, fit, at: new Date().toISOString() }
+  pixelization.last = null
+  record.use = 'redraw'
+}
+
+export async function finishPixelizationTake(asset: AssetHandle, candidateId: string, runId: string): Promise<void> {
+  const file = await readFile(asset)
+  const record = file.candidates[candidateId]
+  const pixelization = record?.pixelization
+  if (pixelization?.received?.runId === runId) return
+  const last = pixelization?.last
+  if (!pixelization || last?.state !== 'ready' || last.runId !== runId) return
+  receivePixelization(record, pixelization, last)
+  await writeJsonAtomic(filePath(asset), file)
 }
 
 /** 리뷰 1·2: the 다시 그린 안 a design version handed over, or null when it handed its 게임 크기 미리보기. */

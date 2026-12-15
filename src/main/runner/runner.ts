@@ -273,7 +273,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       const timeout = setTimeout(() => {
         timedOut = true
         stop()
-      }, draw || pixelization ? 300_000 : 60_000)
+      }, pixelization ? 600_000 : draw ? 300_000 : 60_000)
       const readLine = createLineReader(tool)
       let end: LineEvent['end']
       let problem: string | undefined

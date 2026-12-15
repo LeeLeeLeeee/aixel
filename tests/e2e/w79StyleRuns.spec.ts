@@ -223,6 +223,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       await choose({ kind: 'start', candidateId: candidate.id, runId: request.runId })
       const smoothImproved = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), request))
       expect(smoothImproved).toMatchObject({ state: 'improved', original: { width: 128, height: 128 } })
+      if (smoothImproved.state !== 'improved') throw new Error('개선한 시안을 읽을 수 없습니다.')
       await choose({ kind: 'finish', candidateId: candidate.id, runId: request.runId, result: smoothImproved })
       const taken = await choose({ kind: 'decide', candidateId: candidate.id, runId: request.runId, take: true })
       expect(taken.improved?.runId).toBe(request.runId)

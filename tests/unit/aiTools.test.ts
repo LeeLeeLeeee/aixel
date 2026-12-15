@@ -62,6 +62,22 @@ const edit = (s: Setup, baseHash: string, cells: { x: number; y: number; before:
   callTool(s.ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '시험으로 고침', cells })
 
 describe('AI tool promises (plan 6-4)', () => {
+  it('applies row spans in one edit and rejects overlapping or out-of-bounds spans', async () => {
+    const s = await setup()
+    const base = await hash(s.stage)
+    const spans = (baseHash: string, ...rows: Array<{ x: number; y: number; length: number; color: string | null }>) =>
+      callTool(s.ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '줄 단위로 고침', spans: rows })
+    const first = { x: 0, y: 0, length: 3, color: RED }
+    await expect(spans(base, first, { ...first, x: 1 })).rejects.toThrow('같은 칸')
+    await expect(spans(base, first, { ...first, x: 1_000 })).rejects.toThrow('캔버스 밖')
+    expect(await hash(s.stage)).toBe(base)
+    await spans(base, first, { x: 1, y: 1, length: 1, color: null })
+    expect(await Promise.all([cell(s.stage, 0, 0), cell(s.stage, 1, 0), cell(s.stage, 2, 0), cell(s.stage, 1, 1)]))
+      .toEqual([RED, RED, RED, null])
+    expect((await s.stage.readDraft()).history.done).toHaveLength(1)
+    await expect(spans(base, first)).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+  })
+
   it('1. refuses the whole call when any before colour differs', async () => {
     const s = await setup()
     const base = await hash(s.stage)
