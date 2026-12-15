@@ -44,7 +44,7 @@ export function calculateWithInitialModel(target: Omit<StageTarget, 'stageId'>):
  * hidden leg goes back to its 그리기 자세 first, and when its legs then lie on the picture nothing is sent. A model
  * whose checks pass gets the first fit's request. The result waits to be compared and taken; nothing is put in here.
  */
-export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: RunChoice): Promise<Answer> {
+export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: RunChoice, words?: string): Promise<Answer> {
   const prepared = await prepareModelDraft(target)
   if (!prepared.ok) return prepared
   const model = { ...target, stageId: MANNEQUIN_STAGE }
@@ -60,7 +60,8 @@ export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: Ru
   }
   saveTool(choice.tool)
   const started = await window.aixelRuns.startRun({
-    target: model, task: { kind: 'redo', redo: { kind: 'reason', reason: aiFitReason(problems) } },
+    // W81 joint: the work screen's request words go first; the failing checks follow.
+    target: model, task: { kind: 'redo', redo: { kind: 'reason', reason: [words?.trim(), aiFitReason(problems)].filter(Boolean).join(' ') } },
     worker: { type: 'cli', choice }, seenDraftHash: hash
   })
   return started.ok ? { ok: true, message: started.message ?? 'AI에 모형 맞추기 보냄' } : { ok: false, error: started.error }
