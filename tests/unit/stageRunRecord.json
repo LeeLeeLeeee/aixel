@@ -693,7 +693,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "10058ad8244f"
+      "prompt": "39ffbf85fad9"
     },
     "재질: AI 새로": {
       "refused": "이 단계는 앱의 Python 작업으로 실행합니다"
@@ -701,30 +701,11 @@
     "재질: AI 이유만 마무리 전": {
       "refused": "다시 요청할 작업본을 먼저 열어 주세요"
     },
-    "재질: AI 이유만 마무리 없는 작업본": {
+    "재질: AI 칠한 곳 마무리 없는 작업본": {
       "refused": "마무리 단계를 먼저 실행하고 받아들여 주세요."
     },
     "재질: AI 이유만 마무리 뒤": {
-      "worker": "cli:codex",
-      "workerOverride": null,
-      "inputs": [
-        "04-touch@1"
-      ],
-      "latestAtStart": [
-        "04-touch@1"
-      ],
-      "draft": "a449b3fafdce",
-      "baseDocument": "a449b3fafdce",
-      "aiDraft": "draft",
-      "aiDocument": null,
-      "scope": {
-        "cells": true,
-        "finish": null,
-        "durations": false
-      },
-      "editableCuts": null,
-      "design": null,
-      "prompt": "f05959d0ffaa"
+      "refused": "AI에게 맡길 칸을 먼저 칠해 주세요."
     },
     "재질: AI 칠한 곳 마무리 뒤": {
       "worker": "cli:codex",
@@ -752,7 +733,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "0de41d755029"
+      "prompt": "1b1bdc2525b5"
     },
     "재질: AI 한 변형만 마무리 뒤": {
       "refused": "재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다."
@@ -776,7 +757,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "aedefd73ccb4"
+      "prompt": "b31920fecbce"
     },
     "벽: 앱 마무리 앞 판 있음": {
       "worker": "app:script:스크립트",
