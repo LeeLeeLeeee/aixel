@@ -3,7 +3,7 @@ import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { RUN_TOOLS, type RunChoice } from '../shared/runs'
 import { PIXELIZATION_TOOLS } from '../core/ai/keys'
-import { PIXELIZATION_MODELS, type PixelizationRequest, type PixelizationSize, type StyleFeature, type StyleImageRef, type StylePixelization } from '../shared/styles'
+import { DEFAULT_PIXELIZATION_TOOL, PIXELIZATION_MODELS, type PixelizationRequest, type PixelizationSize, type StyleFeature, type StyleImageRef, type StylePixelization } from '../shared/styles'
 import { aiDraftStageId, createAiDraft, openAiDraft, removeAiDraft } from '../core/aiDraft'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { encodePng } from '../core/png'
@@ -50,7 +50,7 @@ export async function pixelizeStyle(
 ): Promise<void> {
   if (input.source !== 'design' && input.source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
   const options = await getOptions()
-  const tool = input.tool ?? options.defaultTool ?? 'codex'
+  const tool = input.tool ?? DEFAULT_PIXELIZATION_TOOL
   if (!RUN_TOOLS.includes(tool)) throw new Error('픽셀화 AI를 골라 주세요.')
   const configured = options.runDefaults?.[tool]
   const choice: RunChoice = {

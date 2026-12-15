@@ -200,6 +200,7 @@ export interface PixelizationSize {
 
 export type PixelizationTarget = StyleCandidateTarget & { runId: string }
 
+export const DEFAULT_PIXELIZATION_TOOL: RunTool = 'codex'
 export const PIXELIZATION_MODELS: Record<RunTool, string> = { claude: 'opus', codex: 'gpt-6.2-sol', agy: 'gemini-4-neon-high' }
 
 export interface PixelizationRequest extends PixelizationTarget {

@@ -534,6 +534,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     const lib = fixture.library
     const style = await inkStyle(lib)
     const asset = await character(lib, '초롱', style)
+    await character(lib, '횃불', style)
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ expectedModel: 'opus', style: { pixelize: { waitMs: 1500 } } })
@@ -578,9 +579,11 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
 
       const target = pixelCard(page).locator('.px-target')
       const tool = target.getByLabel('픽셀화 AI')
-      await expect(tool).toHaveValue('agy')
+      await expect(tool).toHaveValue('codex')
       await expect(tool.locator('option')).toHaveText(['Claude', 'Codex', 'agy'])
       await tool.selectOption('claude')
+      await reopen()
+      await expect(tool).toHaveValue('claude')
       await target.getByRole('button', { name: '바꾸기' }).click()
       await target.getByLabel('캔버스 너비').fill('48')
       await target.getByLabel('캔버스 높이').fill('48')
@@ -692,6 +695,11 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await reopen()
       await fake.release({ state: 'draw-failed', error: 'AI 응답 없음' })
       await expect(status(page)).toHaveText('이미지 개선하지 못함')
+
+      await button(page, '라이브러리').click()
+      await button(page, '횃불').click()
+      await pickFirst(page)
+      await expect(tool).toHaveValue('codex')
     } finally {
       await app.close()
     }
