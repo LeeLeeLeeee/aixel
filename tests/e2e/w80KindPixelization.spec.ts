@@ -166,7 +166,9 @@ for (const setup of settings) {
         }
         const taken = await act(take)
         expect(taken.pixelization.received?.resultHash).toBe(ready.resultHash)
+        expect((await read()).confirmed).toEqual({})
         const pixel = await runPixel(page, target, dir, { candidateId, runId: px.runId })
+        expect((await read()).confirmed).toEqual({ 1: { candidateId, runId: px.runId, src: ready.result, width, height } })
         const store = new StageStore<PixelDocument>(asset, '02-pixel')
         const saved = await store.readDraft()
         const layer = saved.document.layers[0]

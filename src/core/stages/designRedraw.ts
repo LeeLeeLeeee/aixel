@@ -12,8 +12,9 @@ import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
 import { decodePng, pixelAt, type Rgba } from '../png'
+import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
-import { readCharacterSpec, stageContext } from './character'
+import { DESIGN, readCharacterSpec, stageContext } from './character'
 import { pngUrl } from './pictures'
 import { validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
@@ -286,6 +287,16 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   for (const [version, used] of Object.entries(file.versions ?? {})) {
     const f = await fittedFacts(asset, used.fitted, null).catch(() => null)
     if (f) confirmed[version] = { candidateId: used.candidateId, runId: used.runId, src: f.src, width: f.width, height: f.height }
+  }
+  if (kind) {
+    const store = new StageStore(asset, DESIGN)
+    for (const number of await store.listVersions()) {
+      const version = await store.readVersion(number).catch(() => null)
+      if (!version?.candidateId || !version.kindPixelization) continue
+      const { runId, result } = version.kindPixelization
+      const src = await blobUrl(asset, result).catch(() => null)
+      if (src) confirmed[number] = { candidateId: version.candidateId, runId, src, width: result.width, height: result.height }
+    }
   }
   return { style, palette, pixelizationDefaults, candidates, confirmed }
 }

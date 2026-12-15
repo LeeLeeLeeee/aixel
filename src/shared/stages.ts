@@ -773,7 +773,7 @@ export interface DesignRedrawView {
   palette: { name: string | null; colors: string[] } | null
   pixelizationDefaults: PixelizationTargetSize | null
   candidates: Record<string, DesignCandidateRedraw>
-  /** 리뷰 1·4: by design version, the 다시 그린 안 it handed to 픽셀 손질 (versions not listed handed the 게임 크기 미리보기). */
+  /** The accepted image the design version handed to the next stage, keyed by design version number. */
   confirmed: Record<string, { candidateId: string; runId: string; src: string; width: number; height: number }>
 }
 
