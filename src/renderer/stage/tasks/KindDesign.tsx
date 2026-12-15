@@ -16,6 +16,8 @@ import './tasks.css'
 const KINDS = new Set(['item', 'prop', 'effect'])
 const DESIGN = '01-design'
 const PIXEL = '02-pixel'
+/** core state.ts: confirming the 판 already confirmed. */
+const ALREADY_CONFIRMED = '이미 확정한 판입니다.'
 
 /** The 디자인 stage of a drawn item, prop or effect (a layered effect has no 디자인 stage). */
 export function isKindDesign(kind: string, method: string, stageId: string): boolean {
@@ -82,7 +84,9 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
   const view = shown?.state === 'done' ? shown.view : null
   const longSide = view?.targetSize.kind === 'item' ? view.targetSize.longSide ?? null : null
 
-  const takeBlock = stage.confirmWhy ?? (stage.confirmReason ? '확정 까닭 필요' : !stage.draft ? '고른 시안 없음' : null)
+  // A 시안 already confirmed is confirmed again as a new 판 with another 픽셀화 결과 (the main process checks the run).
+  const confirmWhy = stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy
+  const takeBlock = confirmWhy ?? (stage.confirmReason ? '확정 까닭 필요' : !stage.draft ? '고른 시안 없음' : null)
   // 받기: take the 픽셀화 결과, confirm the 시안 with it, and run the 픽셀 단계 from that 판 (the run takes the result as it is).
   const take = async (runId: string): Promise<void> => {
     if (!picked || !stage.draft) return

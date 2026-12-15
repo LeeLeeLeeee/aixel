@@ -91,7 +91,7 @@ async function pixelHash(asset: AssetHandle): Promise<string | undefined> {
 
 // K01 아이템: the flow line under the 시안, 게임 크기 미리보기 beside the 시안 with 「캔버스 32×32 · 긴 변 N칸」, 이미지 개선
 // locks 확정 and 시안 고르기, 받기; 픽셀화 at the item's target (no 바꾸기), 받기 · 픽셀 단계로 confirms the 시안 with that
-// result and opens 픽셀, which starts from that very PNG. Back on 디자인 the flow says 확정함.
+// result and runs 픽셀, whose result is that very PNG. Back on 디자인 the flow says 확정함.
 test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽셀 단계로', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the 게임 크기 미리보기 is the app\'s pixel script')
   test.setTimeout(240_000)
@@ -148,7 +148,10 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
       const received = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received
       expect(received).not.toBeNull()
       expect(received!.targetSize).toMatchObject({ kind: 'item', width: 32, height: 32 })
-      await expect.poll(() => pixelHash(asset), { timeout: 60_000 }).toBe(received!.resultHash)
+      // The 픽셀 run starts by itself from the confirmed 판; its result is taken as the stage's own runs are.
+      await expect(page.locator('.stage-message')).toContainText('단계 스크립트가 끝났습니다', { timeout: 60_000 })
+      await page.locator('.stage-side').getByRole('button', { name: '받기', exact: true }).click()
+      await expect.poll(() => pixelHash(asset), { timeout: 30_000 }).toBe(received!.resultHash)
 
       await page.locator('.strip-box', { hasText: '디자인' }).click()
       await expect(title(page)).toHaveText('디자인')
