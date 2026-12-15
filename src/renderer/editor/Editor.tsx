@@ -185,6 +185,10 @@ export function Editor({
   const drawerRef = useRef<HTMLDivElement>(null)
   /** M18b: the place in the play range of the cut the bottom bar's 「재생」 shows on the canvas, or null when stopped. */
   const [playAt, setPlayAt] = useState<number | null>(null)
+  /** W81: the work screen's check list is open (its marks show like the checks drawer's). */
+  const [wsChecksOpen, setWsChecksOpen] = useState(false)
+  /** W81: a layer dialog of the edit menu (rename, view opacity). */
+  const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** M18b 「그 칸 보기」: the check whose cells the canvas was last brought to, and the area it scrolled to. */
   const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -464,15 +468,17 @@ export function Editor({
     : touch?.proposals.reduce((count, p) => count + (p.changedCellCount ?? 0), 0) ?? 0
   const proposalLeft = matching.filter((c) => !skipped.has(cellKey(c)))
   const proposalCell = proposalLeft[0] ?? null
+  // W81: in the work screen the check list (or its 「검사 설정」) stands for the checks drawer.
+  const checksOpen = drawer === 'checks' || (wsLayout && wsChecksOpen)
   const marks = (() => {
     // A picked check or proposal marks its cells only while the checks drawer is open (U4-1).
-    if (proposal && drawer === 'checks') {
+    if (proposal && checksOpen) {
       return proposalLeft.map((c, i) => ({ cell: { x: c.x, y: c.y }, label: i === 0 ? `제안 · 남은 ${proposalLeft.length}픽셀` : null }))
     }
     if (issueCell && issueCell.frameId === view?.frameId) {
       return [{ cell: issueCell, label: `검사 픽셀 (${issueCell.x}, ${issueCell.y})` }]
     }
-    if (!chosen || drawer !== 'checks') return []
+    if (!chosen || !checksOpen) return []
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
   const touchRun = touch ? stageRun(touch, runs) : null
@@ -720,6 +726,8 @@ export function Editor({
   // W81 진입과 복귀: the work screen opens on the cut, layer, zoom, scroll and selection it was left at (workspace/place.ts).
   // A start from a to-do or check (its own cut and cell) comes first.
   const restored = useRef(false)
+  /** The cut being put back: the place is not written until the editor has moved there (a write before would keep cut 1). */
+  const restoringCut = useRef<string | null>(null)
   const placeScroll = useRef<{ left: number; top: number } | null>(null)
   const scrolled = useRef({ left: 0, top: 0 })
   const placeNow = useRef<() => void>(() => undefined)
@@ -729,7 +737,10 @@ export function Editor({
     const place = placeOf(target.root, target.assetId, target.stageId ?? null)
     if (!place) return
     if (place.layerId && view.layers.some((l) => l.id === place.layerId)) setActiveId(place.layerId)
-    if (!frameId && !issueCell && place.frameId && place.frameId !== view.frameId && view.frames.some((f) => f.id === place.frameId)) act({ type: 'selectFrame', frameId: place.frameId })
+    if (!frameId && !issueCell && place.frameId && place.frameId !== view.frameId && view.frames.some((f) => f.id === place.frameId)) {
+      restoringCut.current = place.frameId
+      act({ type: 'selectFrame', frameId: place.frameId }, () => { restoringCut.current = null })
+    }
     if (!place.view || issueCell) return
     setManualZoom(place.view.zoom)
     placeScroll.current = { left: place.view.scrollLeft, top: place.view.scrollTop }
@@ -762,7 +773,7 @@ export function Editor({
     }
   }, [wsLayout, zoom])
   placeNow.current = () => {
-    if (!wsLayout || !view || !restored.current || zoom <= 0) return
+    if (!wsLayout || !view || !restored.current || restoringCut.current || zoom <= 0) return
     rememberPlace(target.root, {
       assetId: target.assetId, stageId: target.stageId ?? null, frameId: view.frameId, layerId: activeId ?? undefined,
       view: { zoom, scrollLeft: scrolled.current.left, scrollTop: scrolled.current.top,
@@ -1395,9 +1406,22 @@ export function Editor({
       { id: 'zoom-out', label: '작게 보기', run: () => zoomTo(zoom - 1), disabledWhy: zoom <= 1 ? '가장 작음' : null },
       { id: 'zoom-fit', label: '화면에 맞추기', run: () => setManualZoom(null) }
     ]
+    // The layer list's commands (LayersPanel): the picked layer is the timeline's picked row.
+    const layerAt = active ? view.layers.indexOf(active) : -1
+    const pickWhy = active ? null : '레이어 고르기 먼저'
+    const layerCommands: WorkspaceCommand[] = [
+      { id: 'layer-front', label: '고른 레이어 앞으로', disabledWhy: pickWhy ?? (layerAt === view.layers.length - 1 ? '맨 앞' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: 1 }) },
+      { id: 'layer-back', label: '고른 레이어 뒤로', disabledWhy: pickWhy ?? (layerAt === 0 ? '맨 뒤' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: -1 }) },
+      { id: 'layer-rename', label: '고른 레이어 이름 바꾸기', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'rename', layerId: active.id, name: active.name }) },
+      { id: 'layer-opacity', label: '고른 레이어 보기 불투명도', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'opacity', layerId: active.id, name: active.name }) },
+      { id: 'layer-fx', label: '이펙트 레이어 더하기', run: () => act({ type: 'addLayer', kind: 'fx', name: 'fx.이펙트' }) },
+      { id: 'reference-delete', label: '고른 밑바탕 지우기', disabledWhy: pickWhy ?? active?.referenceDeleteWhy ?? null, run: () => active && act({ type: 'deleteReference', layerId: active.id }) }
+    ]
+    const dialogLayer = wsLayerDialog ? view.layers.find((l) => l.id === wsLayerDialog.layerId) ?? null : null
     const editMenu: WorkspaceCommand[] = [
       { id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: view.canUndo ? null : '되돌릴 것 없음' },
       { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: view.canRedo ? null : '다시 할 것 없음' },
+      ...layerCommands,
       { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
       { id: 'reference', label: '참고 그림 넣기', run: () => send(() => window.aixelEditor.editorAddReference(target)) },
       { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
@@ -1474,6 +1498,7 @@ export function Editor({
             cells: cutCells
           }))} />}
         checks={wsChecks}
+        onChecksOpen={setWsChecksOpen}
         checkDetail={touch ? checkPanelNode : undefined}
         onCheck={(c) => showCell(c.id)}
         checkActions={recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : []}
@@ -1485,6 +1510,30 @@ export function Editor({
           view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
       >
         {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
+        {wsLayerDialog && dialogLayer ? (
+          <div className="ws-dialog" role="dialog" aria-label={wsLayerDialog.kind === 'rename' ? '레이어 이름 바꾸기' : '레이어 보기 불투명도'}>
+            {wsLayerDialog.kind === 'rename' ? (
+              <form onSubmit={(e) => {
+                e.preventDefault()
+                const name = wsLayerDialog.name.trim()
+                if (name && name !== dialogLayer.name) act({ type: 'renameLayer', layerId: dialogLayer.id, name })
+                setWsLayerDialog(null)
+              }}>
+                <input className="ws-input" aria-label="레이어 이름" autoFocus value={wsLayerDialog.name}
+                  onChange={(e) => setWsLayerDialog({ ...wsLayerDialog, name: e.target.value })} />
+                <button type="submit" className="ws-btn">저장</button>
+                <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsLayerDialog(null)}>닫기</button>
+              </form>
+            ) : (
+              <div className="ws-dialog-row">
+                <span>{dialogLayer.name}</span>
+                <OpacityControl label="보기 불투명도" value={layerOpacity.of(dialogLayer)} onChange={(next) => layerOpacity.set(dialogLayer, next)} />
+                <span className="ws-bar-note">보기만 옅게 · 결과 그림은 그대로</span>
+                <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsLayerDialog(null)}>닫기</button>
+              </div>
+            )}
+          </div>
+        ) : null}
         {pop ? (
           <CursorPop at={pop} label={pop.kind === 'palette' ? '마우스 옆 팔레트' : '마우스 옆 도구'} onClose={() => setPop(null)}>
             {pop.kind === 'palette' ? (
