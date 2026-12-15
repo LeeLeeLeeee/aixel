@@ -12,10 +12,12 @@ interface Props {
   /** Leave out for a read-only draft or a list of pieces without editable times. */
   draftHash?: string
   playback?: TimelinePlayback
+  /** The head's left cell when there is no playback (F: 「부위 · 앞으로 · 뒤로」). */
+  head?: React.ReactNode
   onCommand(command: TimelineCommand): void
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, onCommand }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, onCommand }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -80,7 +82,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
-      head={playback ? <PlaybackControls playback={playback} /> : null}
+      head={playback ? <PlaybackControls playback={playback} /> : head ?? null}
       columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}</div>}
       rows={rows.map((row) => {
         const chosen = row.id === selection.rowId

@@ -52,7 +52,8 @@ export interface Crumb {
   disabledWhy?: string | null
 }
 
-export function TopBar({ crumbs, root, children, localWork }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string }): React.JSX.Element {
+/** `after`: drawn right after the path (W81 work screen: 「걷기 ▾ · 오른쪽 ▾」). */
+export function TopBar({ crumbs, root, children, localWork, after }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode }): React.JSX.Element {
   const queue = useRunQueue(root)
   const { settingsOpen, setSettingsOpen } = useStageSettings()
   return (
@@ -71,6 +72,7 @@ export function TopBar({ crumbs, root, children, localWork }: { crumbs: Crumb[];
           )}
         </span>
       ))}
+      {after}
       <div className="top-right">
         <PythonNotice />
         {children}
