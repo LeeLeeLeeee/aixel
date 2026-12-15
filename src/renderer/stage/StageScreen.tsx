@@ -70,7 +70,7 @@ import {
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
-import { isKindDesign, useKindDesign } from './tasks/KindDesign'
+import { ALREADY_CONFIRMED, isKindDesign, useKindDesign } from './tasks/KindDesign'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { runMergePaints } from './runMerge'
@@ -1760,7 +1760,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             )}
             <span className="pic-summary">{summary}</span>
           </div>
-          {kindDesignOn ? <>{kindDesign.improve.status}{kindDesign.improve.work}</> : null}
           <VersionStrip
             confirmedAs={isLatest ? latest?.version ?? null : null}
             stage={stage}
@@ -1774,6 +1773,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             draftWords={pictureSet ? pictureSetWords(stage) : null}
             draftChanges={draftChanges}
           />
+          {/* 리뷰 4: under the 확정 판 list, so picking a 시안 moves nothing above. */}
+          {kindDesignOn ? <>{kindDesign.improve.status}{kindDesign.improve.work}</> : null}
           </>}
         </main>
         {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
@@ -1936,8 +1937,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : (
             <ConfirmCard
               text={confirmWords}
-              label={`${confirmLabel(stage, next)}${kindDesign.confirmTake ? ' · 픽셀화 결과' : ''}`}
-              why={kindDesign.why ?? stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
+              label={`${confirmLabel(stage, next)}${kindDesign.confirmTake ? ' · 픽셀화 결과' : kindDesign.again ? ' · 게임 크기 미리보기' : ''}`}
+              why={kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
               busy={p.busy}
               primary={!step?.primary}
               onConfirm={() => void confirm()}

@@ -17,7 +17,7 @@ const KINDS = new Set(['item', 'prop', 'effect'])
 const DESIGN = '01-design'
 const PIXEL = '02-pixel'
 /** core state.ts: confirming the 판 already confirmed. */
-const ALREADY_CONFIRMED = '이미 확정한 판입니다.'
+export const ALREADY_CONFIRMED = '이미 확정한 판입니다.'
 
 /** The 디자인 stage of a drawn item, prop or effect (a layered effect has no 디자인 stage). */
 export function isKindDesign(kind: string, method: string, stageId: string): boolean {
@@ -82,7 +82,10 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
   }, [root, assetId, picked, pickedCandidate?.blob, tries])
   const shown = preview?.candidateId === picked ? preview : null
   const view = shown?.state === 'done' ? shown.view : null
-  const longSide = view?.targetSize.kind === 'item' ? view.targetSize.longSide ?? null : null
+  // 리뷰 3: an item's 긴 변 is the draft's of the 픽셀화 원본 picked now, so the 개선한 시안 is worked out too.
+  const [improvedPreview, setImprovedPreview] = useState<KindDesignPreview | null>(null)
+  const longSideOf = (v: KindDesignPreview | null | undefined): number | null => v?.targetSize.kind === 'item' ? v.targetSize.longSide ?? null : null
+  const longSide = longSideOf(view)
 
   // A 시안 already confirmed is confirmed again as a new 판 with another 픽셀화 결과 (the main process checks the run).
   const confirmWhy = stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy
@@ -121,18 +124,36 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
       fit: view ? fitShares({ fit: view.fit, sourceSize: pickedCandidate, gameSize: view.targetSize }) : null,
       retry: () => setTries((n) => n + 1)
     } : null,
-    targetText: (t) => kindTargetWords(t, longSide), editTarget: false, takeLabel: `받기 · ${nextLabel} 단계로`,
+    targetText: (t, source) => kindTargetWords(t, source === 'improved' ? longSideOf(improvedPreview) : longSide),
+    editTarget: false, takeLabel: `받기 · ${nextLabel} 단계로`,
     takeBlock, take: (runId) => take(runId),
     handedVersion: stage.state === 'confirmed' ? stage.design?.confirmed.at(-1)?.version ?? null : null
   })
+  const improvedHash = improve.record?.improved?.hash ?? null
+  useEffect(() => {
+    setImprovedPreview(null)
+    if (!picked || !improvedHash) return
+    let live = true
+    void window.aixelDesignRedraw.preview(target, { candidateId: picked, source: 'improved' }).then(
+      (r) => live && r.ok && setImprovedPreview(r.view), () => undefined)
+    return () => {
+      live = false
+    }
+  }, [root, assetId, picked, improvedHash])
   // What holds the 시안 list, 확정 and a new 시안 request while this flow works.
   const why = improve.redrawing ? '이미지 개선 중' : improve.pixelizing ? '픽셀화 중' : improve.edit ? '남길 특징 고치는 중' : null
   // 확정 hands the 픽셀화 결과 taken when it is the 쓸 그림.
   const confirmTake = picked && improve.useRedraw && improve.usedRunId ? { candidateId: picked, runId: improve.usedRunId } : undefined
+  // 리뷰 1·2: the confirmed 시안 whose 쓸 그림 is not what its 판 handed over (a 받기 whose 확정 failed, or 게임 크기
+  // 미리보기 again after a 픽셀화 결과) is confirmed again as a new 판.
+  const kept = stage.design?.confirmed.at(-1) ?? null
+  const keptRun = kept ? improve.redraw.view?.confirmed[String(kept.version)]?.runId ?? null : null
+  const again = enabled && stage.state === 'confirmed' && picked !== null && picked === kept?.candidateId && improve.redraw.view !== null &&
+    (confirmTake?.runId ?? null) !== keptRun
   const useCard = pickedCandidate && improve.usedRunId ? (
     <section className="card px-card" aria-label="쓸 그림">
       <div className="task-line"><span className="hint">쓸 그림</span>{improve.useSeg}</div>
     </section>
   ) : null
-  return { improve, why, confirmTake, useCard }
+  return { improve, why, confirmTake, again, useCard }
 }

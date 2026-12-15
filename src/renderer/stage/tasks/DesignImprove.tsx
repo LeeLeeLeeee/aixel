@@ -54,7 +54,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   going: boolean
   runs: RunView[]
   preview: ImprovePreview | null
-  targetText: (target: PixelizeTarget | null) => string
+  /** The target's words for the 픽셀화 원본 picked now (an item's 긴 변 is the draft's own). */
+  targetText: (target: PixelizeTarget | null, source: 'improved' | 'design') => string
   /** The character's target is changed on the card (바꾸기); a kind's comes from its settings. */
   editTarget: boolean
   takeLabel: string
@@ -239,7 +240,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       }} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
-    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} words={targetText(pxTarget)}
+    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} words={targetText(pxTarget, source)}
       setTarget={editTarget ? (t) => setTargetPick({ width: t.width, height: t.height, characterHeight: t.characterHeight ?? 0 }) : null}
       tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
       setSource={(s) => { setSourcePick(s); if (s === 'improved') setSkipped(false) }} improved={improved !== null}
