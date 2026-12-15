@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { KeyRing, type KeyPermission, type RunKey } from '../../src/core/ai/keys'
 import { buildMcpServer, startAiHttpServer } from '../../src/core/ai/mcp'
 import { AI_TOOLS, callTool, toolsFor, type ToolContext } from '../../src/core/ai/tools'
+import { createAiDraft, openAiDraft } from '../../src/core/aiDraft'
+import { tileMortarCells, tileProtectionChecks } from '../../src/core/kinds/tileProtection'
 import { boundsAround } from '../../src/core/ai/view'
 import { openAsset } from '../../src/core/asset'
 import { importAseprite } from '../../src/core/importAseprite'
@@ -62,6 +64,62 @@ const edit = (s: Setup, baseHash: string, cells: { x: number; y: number; before:
   callTool(s.ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '시험으로 고침', cells })
 
 describe('AI tool promises (plan 6-4)', () => {
+  it('protects tile seams and mortar on writes and at acceptance, and undoes a permitted edit', async () => {
+    const lib = await tempLibrary()
+    const settings = { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } as const
+    const { asset } = await createKindAsset({ root: lib.root, name: '벽돌 재질', request: '벽돌', gameId: null, settings })
+    const image = blankImage(16, 16)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, y === 8 ? '#777777' : '#7d7d7d')
+    setPixel(image, 5, 4, '#5a5a5a')
+    const base = pixelDocument(16, 16, ['#777777', '#7d7d7d', '#5a5a5a', RED], await asset.blobs.put(encodePng(image), 'png'))
+    const runId = 'tile-protection'
+    const stageId = '04-touch'
+    await createAiDraft(asset, stageId, runId, base)
+    const draft = openAiDraft(asset, stageId, runId)
+    const keys = new KeyRing()
+    const seam = { x: 0, y: 5, before: '#7d7d7d', after: RED }
+    const mortar = { x: 7, y: 8, before: '#777777', after: RED }
+    const allowed = { x: 5, y: 4, before: '#5a5a5a', after: RED }
+    const painted = [seam, mortar, allowed].map(({ x, y }) => ({ x, y }))
+    const key = keys.issue({ runId, stageId, libraryRoot: lib.root, assets: [asset.meta.assetId], permission: 'edit',
+      aiDraft: draft.stageId, scope: { cells: true, painted, layerId: 'body', finish: null }, cuts: ['f1'] })
+    const ctx = { key, isLive: () => keys.isLive(key.token) }
+    const baseHash = await hash(draft)
+    const write = (...cells: [typeof seam, ...typeof seam[]]) =>
+      callTool(ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '재질 손질', cells })
+    await expect(write(allowed, seam, mortar)).rejects.toThrow('(0,5), (7,8)')
+    expect(await hash(draft)).toBe(baseHash)
+    await expect(write({ ...allowed, y: 5 })).rejects.toThrow('고른 칸')
+    await write(allowed)
+    expect(await tileProtectionChecks(asset, base, (await draft.readDraft()).document, { painted, layerId: 'body', cuts: ['f1'] })).toEqual([])
+    await callTool(ctx, 'pixel_undo', { baseHash: await hash(draft) })
+    expect(await hash(draft)).toBe(baseHash)
+    const protectedEdit: CellsChange = { type: 'cells', frameId: 'f1', layerId: 'body', cells: [seam, mortar] }
+    await draft.applyEdit({ author: 'human', baseHash, changes: [protectedEdit] })
+    expect(await tileProtectionChecks(asset, base, (await draft.readDraft()).document, { painted })).toMatchObject([
+      { id: 'tileProtected', level: 'block', frameId: 'f1', cellCount: 2, cells: [painted[0], painted[1]] }
+    ])
+
+    const savedMortar = tileMortarCells(settings, image)
+    expect(savedMortar).toContain(8 * 16 + 7)
+    expect(savedMortar).not.toContain(4 * 16 + 5)
+    // Once a line is pinned, it stays protected even if the surrounding colours remove its contrast.
+    setPixel(image, 7, 8, '#7d7d7d')
+    expect(tileMortarCells(settings, image)).not.toContain(8 * 16 + 7)
+    const pinned = pixelDocument(16, 16, base.palette, await asset.blobs.put(encodePng(image), 'png'))
+    pinned.tileMortar = { f1: savedMortar }
+    const pinnedRunId = 'tile-mortar-pinned'
+    await createAiDraft(asset, stageId, pinnedRunId, pinned)
+    const pinnedDraft = openAiDraft(asset, stageId, pinnedRunId)
+    const saved = await pinnedDraft.readDraft()
+    expect(saved.document.tileMortar).toEqual(pinned.tileMortar)
+    const pinnedEdit: CellsChange = { ...protectedEdit, cells: [{ ...mortar, before: '#7d7d7d' }] }
+    await pinnedDraft.applyEdit({ author: 'human', baseHash: documentHash(saved.document), changes: [pinnedEdit] })
+    expect(await tileProtectionChecks(asset, saved.document, (await pinnedDraft.readDraft()).document, { painted })).toMatchObject([
+      { id: 'tileProtected', cellCount: 1, cells: [painted[1]] }
+    ])
+  })
+
   it('applies row spans in one edit and rejects overlapping or out-of-bounds spans', async () => {
     const s = await setup()
     const base = await hash(s.stage)

@@ -5,7 +5,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunResult, RunStartRequest, RunTarget, RunTask, RunWorker } from '../../shared/runs'
-import type { CellPoint } from '../../shared/stages'
+import type { CellPoint, StageCheck } from '../../shared/stages'
 import { KIND_STAGE_LABELS, type RunScope } from '../../shared/kinds'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
@@ -47,7 +47,7 @@ export interface DesignOutput {
   band?: true
 }
 
-export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument } | (MethodScriptResult & { keptDraft?: false })
+export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument; checks?: StageCheck[] } | (MethodScriptResult & { keptDraft?: false })
 
 export interface ScriptOptions {
   signal: AbortSignal

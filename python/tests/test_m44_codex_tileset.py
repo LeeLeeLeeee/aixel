@@ -158,6 +158,27 @@ class FlatMarginCut(unittest.TestCase):
             self.assertTrue((placed[~faces][..., 3] == 0).all())
             self.assertIn("#78b4e6", colors)
 
+    def test_transparent_sky_keeps_its_shape_from_pixel_to_finish(self):
+        for layout in (16, 47):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                settings = settings_of(layout, "side")
+                settings["lower"]["description"] = "하늘"
+                drawn = island(settings, water=[(0, 0, 0, 0)] * 2)
+                spec = {"fit": "island", "kindSpec": {"kind": "tileset", "tileset": settings}, "palette": None, "maxColors": 16}
+                placed, colors, _, _ = stage.tile_pixelize(drawn, spec, work)
+                aligned, changes = stage.prepare_tile_contacts(placed, spec, work)
+                self.assertTrue(changes[0]["areas"])
+                tiles, lower = kt.extract(aligned, settings)
+                self.assertTrue((lower[..., 3] == 0).all())
+                self.assertTrue((tiles[-1][..., 3] == 255).all())
+                self.assertTrue(kt.alpha_check(aligned, settings)["ok"])
+                Image.fromarray(aligned).save(work / "picture.png")
+                checks, output = kt.start(work, {"tileset": settings, "criteria": {"palette": {"colors": colors}}},
+                                          {"keepContacts": True}, lambda *_: None)
+                self.assertTrue(all(row["ok"] for row in checks), checks)
+                self.assertEqual(output["sheet"]["harmonized"]["changedPixels"], 0)
+
     def test_side_view_sky_on_a_pink_margin_keeps_the_margin_out(self):
         # M52 review: a painted sky inside a pink margin; the margin is cut away, not read into the sample or palette.
         sky = (120, 180, 230, 255)

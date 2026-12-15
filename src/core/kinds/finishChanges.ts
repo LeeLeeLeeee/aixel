@@ -92,6 +92,7 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     return { kind: 'tileset', tiles, lower, variants,
       weights: weights ? { upper: weight('upper'), lower: weight('lower') } : null,
       harmonized: harmonized ? { changedPixels: asInt(harmonized.changedPixels, '정리한 칸 수', 0) } : null,
+      ...(raw.contactsPrepared === true && { contactsPrepared: true }),
       ...(raw.motion !== undefined && { motion: raw.motion === null ? null : parseTileMotion(raw.motion) }) }
   }
   if (raw.kind === 'wall') {

@@ -87,7 +87,148 @@ function upperAt(tileset: TilesetSettings, mask: number | null, x: number, y: nu
   return mask !== null && ((dx === 0 && dy === 0) || rules.neighbors.some((bit) => bit.dx === dx && bit.dy === dy && (m & bit.bit) !== 0))
 }
 
-const diamondPixel = (x: number, y: number, w: number, h: number): boolean => Math.abs((x + 0.5) * 2 / w - 1) + Math.abs((y + 0.5) * 2 / h - 1) <= 1
+const diamondPixel = (x: number, y: number, w: number, h: number): boolean =>
+  Math.abs(2 * x + 1 - w) * h + Math.abs(2 * y + 1 - h) * w <= w * h
+
+type TilePlacement = { x: number; y: number; mask: number | null }
+const seamDirections = [[1, 0], [0, 1], [1, 1], [-1, 1]] as const
+const diamondEdges = new Map<string, Set<number>>()
+
+/** Contacts of the rasterized diamond, at all four rounding phases of the grid. */
+function contactsAt(tileset: TilesetSettings, dx: number, dy: number): [number, number][] {
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  if (tileset.view !== 'quarter') {
+    if (dx && dy) return []
+    return dx ? Array.from({ length: h }, (_, y) => [y * w + w - 1, y * w])
+      : Array.from({ length: w }, (_, x) => [(h - 1) * w + x, x])
+  }
+  const pairs = new Map<number, [number, number]>()
+  const touches = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]
+  if (dx && dy) touches.push([1, 1], [-1, 1], [1, -1], [-1, -1])
+  for (let gy = 1; gy <= 2; gy++) for (let gx = 1; gx <= 2; gx++) {
+    const [ax, ay] = tilePosition(tileset, gx, gy)
+    const [bx, by] = tilePosition(tileset, gx + dx, gy + dy)
+    const phase: [number, number, number][] = []
+    const nearestA = new Uint8Array(w * h).fill(3)
+    const nearestB = new Uint8Array(w * h).fill(3)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!diamondPixel(x, y, w, h)) continue
+      for (const [sx, sy] of touches) {
+        const qx = ax + x - bx + sx
+        const qy = ay + y - by + sy
+        if (qx < 0 || qx >= w || qy < 0 || qy >= h || !diamondPixel(qx, qy, w, h)) continue
+        const a = y * w + x
+        const b = qy * w + qx
+        const distance = sx * sx + sy * sy
+        phase.push([a, b, distance])
+        nearestA[a] = Math.min(nearestA[a], distance)
+        nearestB[b] = Math.min(nearestB[b], distance)
+      }
+    }
+    // A pixel shared by both diamonds is already joined at this phase.
+    for (const [a, b, distance] of phase) {
+      if (distance === nearestA[a] && distance === nearestB[b]) pairs.set(a * w * h + b, [a, b])
+    }
+  }
+  return [...pairs.values()]
+}
+
+const neighbourCache = new Map<string, [number, number][]>()
+
+/** The two masks a shared face lattice can produce, including the 47-mask diagonal gating. */
+function neighbourMasks(layout: Layout, dx: number, dy: number): [number, number][] {
+  const key = [layout, dx, dy].join()
+  const cached = neighbourCache.get(key)
+  if (cached) return cached
+  const bits = layout === 16 ? rules.corners : rules.neighbors
+  const coords = new Map<string, number>()
+  const coord = (x: number, y: number): number => {
+    const key = x + ',' + y
+    if (!coords.has(key)) coords.set(key, 1 << coords.size)
+    return coords.get(key)!
+  }
+  const originA = coord(0, 0)
+  const originB = coord(dx, dy)
+  const a = bits.map((b) => [coord(b.dx, b.dy), b.bit])
+  const b = bits.map((b) => [coord(b.dx + dx, b.dy + dy), b.bit])
+  const mask = (filled: number, origin: number, cells: number[][]): number => {
+    if (layout === 47 && !(filled & origin)) return 256
+    const raw = cells.reduce((result, [where, bit]) => filled & where ? result | bit : result, 0)
+    return layout === 47 ? normalizeBlob(raw) : raw
+  }
+  const pairs = new Map<number, [number, number]>()
+  for (let value = 0; value < 1 << coords.size; value++) {
+    const first = mask(value, originA, a)
+    const second = mask(value, originB, b)
+    pairs.set(first * 257 + second, [first, second])
+  }
+  const result = [...pairs.values()]
+  neighbourCache.set(key, result)
+  return result
+}
+
+/** Resolve the source samples on shared diamond pixels before writing the island. */
+function alignTileSamples(tileset: TilesetSettings, tiles: Map<number, Rgba>, placements: TilePlacement[]): void {
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  const area = w * h
+  const parents = new Map<number, number>()
+  const find = (id: number): number => {
+    let root = id
+    while (parents.has(root) && parents.get(root) !== root) root = parents.get(root)!
+    for (let node = id; node !== root;) {
+      const next = parents.get(node)!
+      parents.set(node, root)
+      node = next
+    }
+    parents.set(root, root)
+    return root
+  }
+  const link = (a: number, b: number): void => { parents.set(find(a), find(b)) }
+  for (const [dx, dy] of seamDirections) {
+    const contacts = contactsAt(tileset, dx, dy)
+    if (!contacts.length) continue
+    for (const [a, b] of neighbourMasks(tileset.layout, dx, dy)) {
+      for (const [left, right] of contacts) link(a * area + left, b * area + right)
+    }
+  }
+  // The same screen pixel can be claimed by two tiles when a half-cell lands between pixels.
+  const { width, height } = tilesetCanvas(tileset)
+  const owners = new Int32Array(tileset.view === 'quarter' ? width * height : 0)
+  for (const { x, y, mask } of tileset.view === 'quarter' ? placements : []) for (let py = 0; py < h; py++) for (let px = 0; px < w; px++) {
+    if (!diamondPixel(px, py, w, h)) continue
+    const key = (y + py) * width + x + px
+    const id = (mask ?? 256) * area + py * w + px
+    const other = owners[key]
+    if (other) link(id, other - 1)
+    else owners[key] = id + 1
+  }
+  const groups = new Map<number, number[]>()
+  for (const node of parents.keys()) {
+    const root = find(node)
+    const group = groups.get(root)
+    if (group) group.push(node)
+    else groups.set(root, [node])
+  }
+  const sample = (node: number): Uint8Array => {
+    const data = tiles.get(Math.floor(node / area))!.data
+    const offset = (node % area) * 4
+    return data.subarray(offset, offset + 4)
+  }
+  const plain = new Set(tileset.layout === 16 ? [0, 15] : [256, 255])
+  for (const group of groups.values()) {
+    const counts = new Map<string, { count: number; plain: number; color: Uint8Array }>()
+    for (const node of group) {
+      const color = Uint8Array.from(sample(node))
+      const key = color.join(',')
+      const vote = counts.get(key) ?? { count: 0, plain: 0, color }
+      vote.count++
+      if (plain.has(Math.floor(node / area))) vote.plain++
+      counts.set(key, vote)
+    }
+    const winner = [...counts.values()].sort((a, b) => b.plain - a.plain || b.count - a.count)[0]
+    for (const node of group) tiles.get(Math.floor(node / area))!.data.set(winner.color, (node % area) * 4)
+  }
+}
 
 /** game-workbench `tilesetScale`. */
 export function tilesetScale(tileset: TilesetSettings): number {
@@ -136,85 +277,150 @@ export function tilesetReferencePng(tileset: TilesetSettings, scale = tilesetSca
   return encodePng(magnify(image, scale))
 }
 
-/**
- * M54: the island drawn from two confirmed materials, at the logical size (`tilesetCanvas`). Each tile pixel takes the
- * material the reference shape puts there; a material repeats from each tile's own corner, so every plain tile equals
- * the material's first tile, in quarter view too. The 47-tile patch is the upper material; gaps and the outside of quarter diamonds stay clear.
- *
- * `band` marks the pixels 「경계 다듬기」 may redraw and 02 keeps from the AI: within `tilesetBandWidth` pixels of
- * where the two materials meet, inside tiles that hold both, and off the tile's shared edge pixels. Plain tiles and
- * the edges 05 matches across tiles stay the materials', so two tilesets of the same material keep equal plain tiles.
- */
-export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba): { image: Rgba; band: Uint8Array } {
+function islandPlacements(tileset: TilesetSettings): TilePlacement[] {
+  const placements: TilePlacement[] = []
+  const side = islandSide(tileset.layout)
+  for (let gy = 0; gy < side; gy++) for (let gx = 0; gx < side; gx++) {
+    const [x, y] = tilePosition(tileset, gx, gy)
+    placements.push({ x, y, mask: maskAt(tileset.layout, gx, gy) })
+  }
+  if (tileset.layout === 47) for (let gy = 0; gy < rules.variants.patchSize; gy++) for (let gx = 0; gx < rules.variants.patchSize; gx++) {
+    const [x, y] = patchPosition(tileset, gx, gy)
+    placements.push({ x, y, mask: 255 })
+  }
+  return placements
+}
+
+function tileClasses(tileset: TilesetSettings, mask: number | null): Uint8Array {
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  return Uint8Array.from({ length: w * h }, (_, i) => {
+    const x = i % w
+    const y = Math.floor(i / w)
+    return tileset.view === 'quarter' && !diamondPixel(x, y, w, h) ? 0 : upperAt(tileset, mask, x, y) ? 1 : 2
+  })
+}
+
+/** Cells changed during touch-up that disagree with the occurrence used to cut the final sheet. */
+export function tilesetRepeatDiff(tileset: TilesetSettings, before: Rgba, after: Rgba): { x: number; y: number }[] {
+  const { width, height } = tilesetCanvas(tileset)
+  if (before.width !== width || before.height !== height || after.width !== width || after.height !== height) return []
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  const first = new Map<number, TilePlacement>()
+  const cells = new Set<number>()
+  const full = rules.layouts[tileset.layout === 16 ? '16' : '47'].at(-1)
+  const same = (a: Rgba, ai: number, b: Rgba, bi: number): boolean =>
+    a.data.subarray(ai * 4, ai * 4 + 4).every((value, channel) => value === b.data[bi * 4 + channel])
+  for (const tile of islandPlacements(tileset)) {
+    if (tile.mask === null || tile.mask === 0 || tile.mask === full) continue
+    const canonical = first.get(tile.mask)
+    if (!canonical) {
+      first.set(tile.mask, tile)
+      continue
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (tileset.view === 'quarter' && !diamondPixel(x, y, w, h)) continue
+      const a = (canonical.y + y) * width + canonical.x + x
+      const b = (tile.y + y) * width + tile.x + x
+      if (same(after, a, after, b) || (same(before, a, after, a) && same(before, b, after, b))) continue
+      cells.add(a)
+      cells.add(b)
+    }
+  }
+  return [...cells].map((i) => ({ x: i % width, y: Math.floor(i / width) }))
+}
+
+/** Geometry alone determines the editable transition, even where materials share colours. */
+export function tilesetBoundaryBand(tileset: TilesetSettings, cutIndex?: number): Uint8Array {
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  const { width, height } = cutIndex === undefined ? tilesetCanvas(tileset) : { width: w, height: h }
+  const masks = rules.layouts[tileset.layout === 16 ? '16' : '47']
+  const placements = cutIndex === undefined ? islandPlacements(tileset)
+    : [{ x: 0, y: 0, mask: masks[cutIndex] ?? null }]
+  const sides = new Uint8Array(width * height)
+  const open = new Uint8Array(width * height)
+  const classes = new Map<number | null, Uint8Array>()
+  for (const { x: tx, y: ty, mask } of placements) {
+    const part = classes.get(mask) ?? tileClasses(tileset, mask)
+    classes.set(mask, part)
+    const mixed = part.includes(1) && part.includes(2)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const side = part[y * w + x]
+      if (!side) continue
+      const at = (ty + y) * width + tx + x
+      sides[at] = side
+      // A protected owner wins over an editable owner at an overlapping raster pixel.
+      if (!mixed || tileEdge(tileset, x, y)) open[at] = 2
+      else if (!open[at]) open[at] = 1
+    }
+  }
+  const reach = tilesetBandWidth(tileset)
+  const band = new Uint8Array(width * height)
+  const adjacent = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+  const onCanvas = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const here = sides[y * width + x]
+    if (!here || !adjacent.some(([dx, dy]) => {
+      if (!onCanvas(x + dx, y + dy)) return false
+      const there = sides[(y + dy) * width + x + dx]
+      return there !== 0 && there !== here
+    })) continue
+    for (let dy = 1 - reach; dy < reach; dy++) for (let dx = 1 - reach; dx < reach; dx++) {
+      if (!onCanvas(x + dx, y + dy)) continue
+      const at = (y + dy) * width + x + dx
+      if (open[at] === 1) band[at] = 1
+    }
+  }
+  return band
+}
+
+/** Sample the materials in tile-face coordinates and resolve contacts before the island is shown. */
+export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba): {
+  image: Rgba; band: Uint8Array; corrections: number[]
+} {
   const { width, height } = tilesetCanvas(tileset)
   const { width: w, height: h } = tilesetTileSize(tileset)
   const quarter = tileset.view === 'quarter'
   const image = blankImage(width, height)
-  // Per pixel: 0 clear, 1 upper, 2 lower; and whether the pixel may join the band (a mixed tile's inner pixel).
-  const side = new Uint8Array(width * height)
-  const open = new Uint8Array(width * height)
-  const paint = (tx: number, ty: number, mask: number | null, patch: boolean): void => {
-    const cells: { x: number; y: number; up: boolean }[] = []
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (quarter && !diamondPixel(x, y, w, h)) continue
-        cells.push({ x, y, up: patch || upperAt(tileset, mask, x, y) })
-      }
+  const original = blankImage(width, height)
+  const placements = islandPlacements(tileset)
+  const tiles = new Map<number, Rgba>()
+  const keys = [...rules.layouts[tileset.layout === 16 ? '16' : '47'], ...(tileset.layout === 47 ? [256] : [])]
+  const classes = new Map<number, Uint8Array>()
+  for (const key of keys) {
+    const tile = blankImage(w, h)
+    const part = tileClasses(tileset, key === 256 ? null : key)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const side = part[y * w + x]
+      if (!side) continue
+      const material = side === 1 ? upper : lower
+      const { u, v } = tileUv(tileset, x, y)
+      const mx = quarter ? Math.round(u * (material.width - 1)) : x % material.width
+      const my = quarter ? Math.round(v * (material.height - 1)) : y % material.height
+      const from = (my * material.width + mx) * 4
+      tile.data.set(material.data.subarray(from, from + 4), (y * w + x) * 4)
     }
-    const mixed = cells.some(({ up }) => up) && cells.some(({ up }) => !up)
-    for (const { x, y, up } of cells) {
-      const gx = tx + x
-      const gy = ty + y
-      if (gx >= width || gy >= height) continue
-      const material = up ? upper : lower
-      // The pattern starts at each tile's corner, so a plain tile is the material's first tile wherever it is cut.
-      const from = ((y % material.height) * material.width + (x % material.width)) * 4
-      image.data.set(material.data.subarray(from, from + 4), (gy * width + gx) * 4)
-      side[gy * width + gx] = up ? 1 : 2
-      if (mixed && !tileEdge(tileset, x, y)) open[gy * width + gx] = 1
-    }
+    tiles.set(key, tile)
+    classes.set(key, part)
   }
-  const sideCount = islandSide(tileset.layout)
-  for (let gy = 0; gy < sideCount; gy++) {
-    for (let gx = 0; gx < sideCount; gx++) {
-      const [px, py] = tilePosition(tileset, gx, gy)
-      paint(px, py, maskAt(tileset.layout, gx, gy), false)
-    }
-  }
-  if (tileset.layout === 47) {
-    for (let gy = 0; gy < rules.variants.patchSize; gy++) {
-      for (let gx = 0; gx < rules.variants.patchSize; gx++) {
-        const [px, py] = patchPosition(tileset, gx, gy)
-        paint(px, py, null, true)
+  const paint = (target: Rgba): void => {
+    for (const { x: tx, y: ty, mask } of placements) {
+      const key = mask ?? 256
+      const data = tiles.get(key)!.data
+      const part = classes.get(key)!
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const local = y * w + x
+        if (part[local]) target.data.set(data.subarray(local * 4, local * 4 + 4), ((ty + y) * width + tx + x) * 4)
       }
     }
   }
-  const reach = tilesetBandWidth(tileset)
-  const meets = (x: number, y: number): boolean => {
-    const here = side[y * width + x]
-    if (!here) return false
-    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-      const nx = x + dx
-      const ny = y + dy
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height) return false
-      const there = side[ny * width + nx]
-      return there !== 0 && there !== here
-    })
+  paint(original)
+  alignTileSamples(tileset, tiles, placements)
+  paint(image)
+  const corrections: number[] = []
+  for (let i = 0; i < width * height; i++) {
+    if (image.data.subarray(i * 4, i * 4 + 4).some((c, channel) => c !== original.data[i * 4 + channel])) corrections.push(i)
   }
-  const line: [number, number][] = []
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (meets(x, y)) line.push([x, y])
-  const band = new Uint8Array(width * height)
-  for (const [x, y] of line) {
-    for (let dy = 1 - reach; dy < reach; dy++) {
-      for (let dx = 1 - reach; dx < reach; dx++) {
-        const nx = x + dx
-        const ny = y + dy
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height || !open[ny * width + nx]) continue
-        band[ny * width + nx] = 1
-      }
-    }
-  }
-  return { image, band }
+  return { image, band: tilesetBoundaryBand(tileset), corrections }
 }
 
 /** M54: how far the 「경계 다듬기」 band reaches on each side of the line, about a fifth of a tile (3px on 16px tiles). */
@@ -223,14 +429,18 @@ export function tilesetBandWidth(tileset: TilesetSettings): number {
 }
 
 /**
- * A tile pixel 05 may match with a neighbour tile (python `tile_interior` is the rest): the outer row and column of a
- * square tile; on a quarter diamond the pixels two across or one up or down from its outline (`shared_pixels`).
+ * A tile pixel that may contact a neighbour, including the quarter-view corners.
  */
 export function tileEdge(tileset: TilesetSettings, x: number, y: number): boolean {
   const { width: w, height: h } = tilesetTileSize(tileset)
   if (tileset.view !== 'quarter') return x === 0 || y === 0 || x === w - 1 || y === h - 1
-  const outside = (nx: number, ny: number): boolean => nx < 0 || ny < 0 || nx >= w || ny >= h || !diamondPixel(nx, ny, w, h)
-  return [[-2, 0], [-1, 0], [1, 0], [2, 0], [0, -1], [0, 1]].some(([dx, dy]) => outside(x + dx, y + dy))
+  const key = `${tileset.layout}:${w}`
+  let edge = diamondEdges.get(key)
+  if (!edge) {
+    edge = new Set(seamDirections.flatMap(([dx, dy]) => contactsAt(tileset, dx, dy).flat()))
+    diamondEdges.set(key, edge)
+  }
+  return edge.has(y * w + x)
 }
 
 /** The band as a picture: white where 「경계 다듬기」 may redraw, black elsewhere (the 칠한 곳만 다시 mask). */

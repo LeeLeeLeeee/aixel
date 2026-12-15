@@ -3,6 +3,7 @@ import { openAsset } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { framePng } from '../kinds/run'
 import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
+import { tileMortarCells } from '../kinds/tileProtection'
 import { parsePixelDocument } from '../methods/pixel/document'
 import { decodePng } from '../png'
 import { documentHash, StageStore } from '../stage'
@@ -11,10 +12,13 @@ import { exportStageOf, readTileRequest, type KindArtifacts } from './kinds'
 import { pixelDocument, reference } from './pictures'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
-import { tilesetTileSize } from '../../shared/tileKinds'
+import { tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
 
-async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files: string[], width: number, height: number, palette: string[]) {
+async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files: string[], width: number, height: number, palette: string[],
+  material?: { settings: Extract<TileKindSettings, { kind: 'material' }>; firstMortar?: number[] }) {
   const doc = pixelDocument(width, height, palette)
+  const mortar: Record<string, number[]> | undefined = material ? {} : undefined
+  if (mortar) doc.tileMortar = mortar
   const layer = doc.layers[0]
   if (layer.kind !== 'pixel') throw new Error('타일을 넣을 몸 레이어가 없습니다.')
   doc.frames = await Promise.all(files.map(async (file, index) => {
@@ -23,6 +27,9 @@ async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files
     const image = decodePng(bytes)
     if (image.width !== width || image.height !== height) throw new Error('마무리 도구가 만든 타일 크기가 설정과 다릅니다.')
     const id = `f${index + 1}`
+    if (material && mortar) {
+      mortar[id] = (index === 0 ? material.firstMortar : undefined) ?? tileMortarCells(material.settings, image)
+    }
     layer.cels[id] = { image: await prepared.asset.blobs.put(bytes, 'png'), x: 0, y: 0, z: 0 }
     return { id, durationMs: 100 }
   }))
@@ -59,7 +66,8 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
       output = await runTileMode(asset, { mode: 'material-start', settings, document, variants }, dir, toolOptions)
       if (output.result.tiles?.length) {
         const size = settings.material.tileSize
-        document = await tileCuts(prepared, output, output.result.tiles.map(({ file }) => file), size, size, source.palette)
+        document = await tileCuts(prepared, output, output.result.tiles.map(({ file }) => file), size, size, source.palette,
+          { settings, firstMortar: source.tileMortar?.[source.frames[0].id] })
         document.finish = materialFinishOf(output.result, document.frames.map(({ id }) => id))
         document.layers.push(...source.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
       }
@@ -83,7 +91,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
         document.finish = tilesetFinishOf(output.result, {
           tiles: ids.slice(0, sheet.tiles.length), lower: sheet.lower ? ids[sheet.tiles.length] : null,
           variants: { upper: ids.slice(start, start + sheet.variants.upper.length), lower: ids.slice(start + sheet.variants.upper.length) }
-        })
+        }, source.tileContactsPrepared)
         document.layers.push(reference('island', '섬 그림', await asset.blobs.put(island, 'png'), false))
         output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
       }
@@ -97,7 +105,6 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   }
   options.signal?.throwIfAborted()
   const { found } = output.result as typeof output.result & { found?: number }
-  const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId }))
   const kind: KindArtifacts = {
     suggestedCollision: null,
     review: await Promise.all(output.result.review.map(async ({ file, label }) => ({
@@ -106,6 +113,9 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     ...(typeof found === 'number' && { found }),
     ...(settings.kind === 'wall' && { tileSourceHash: documentHash(source) })
   }
+  const drift = kind.review[output.result.review.findIndex(({ file }) => file === 'join-drift.png')]
+  const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId,
+    ...(row.id === 'tileJoinDrift' && drift ? { picture: drift.blob.hash } : {}) }))
   const keptDraft = !check && settings.kind === 'material' && typeof found === 'number' && !document.finish
   if (check || keptDraft) await graphLock(asset, async () => {
     options.signal?.throwIfAborted()

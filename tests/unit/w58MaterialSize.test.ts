@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, appendDesignCandidates, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -50,7 +51,9 @@ describe.skipIf(!pythonPath)('W58 재질 픽셀 단계의 그림 칸 크기', ()
     const result = await runPixelStage(picked, await tempDir())
     expect([result.document.width, result.document.height]).toEqual([16, 16])
     expect(result.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
+    expect(result.document.tileMortar?.f1).toBeInstanceOf(Array)
     await acceptPixelStage(picked, result, 'pixel-1')
     expect((await openStage(target(PIXEL))).draft).toBeTruthy()
+    expect((await new StageStore(asset, PIXEL).readDraft()).document).toMatchObject({ tileMortar: result.document.tileMortar })
   }, 60_000)
 })

@@ -619,10 +619,47 @@ def snap_note(snapped, settings):
     return {**row, "cellCount": count}
 
 
+def tile_location_check(check_id, label, text, marks, *, level="notice", amount=None):
+    from kinds_tileset import mask_spans
+    count = int(marks.sum())
+    row = check(check_id, label, not count, text, amount or f"{count}칸", level=level, mask=marks)
+    row["areas"] = [{"x": x1, "y": y, "width": x2 - x1, "height": 1} for y, x1, x2 in mask_spans(marks)]
+    return row
+
+
+def tileset_contacts(image, settings):
+    from kinds_tileset import contact_problems
+    rows = []
+    for index, (failed, total, marks) in enumerate(contact_problems(image, settings)):
+        if not total:
+            continue
+        check_id, label = (("tileContacts", "맞닿는 칸"), ("tileDiagonal", "사선 꼭짓점"))[index]
+        rows.append(tile_location_check(check_id, label, f"{total}쌍 중 색이 다른 {failed}쌍",
+                                        marks, level="block", amount=f"{failed}쌍"))
+    return rows
+
+
+def prepare_tile_contacts(image, spec, run_dir):
+    from kinds_tileset import align_sample, plain_tile_drift
+
+    settings = spec["kindSpec"]["tileset"]
+    image, changed = align_sample(image, settings, run_dir)
+    composition = run_dir / "island-corrections.json"
+    if composition.exists():
+        changed.flat[json.loads(composition.read_text(encoding="utf-8"))] = True
+    notes = []
+    if changed.any():
+        notes.append(tile_location_check("tileJoinAdjusted", "접합 색 맞춤", "맞닿는 칸의 색을 맞췄습니다.", changed))
+    plain = plain_tile_drift(image, settings, run_dir)
+    if plain.any():
+        notes.append(tile_location_check("tileBaseDrift", "기본 조각 차이", "확정 재질과 색이 다른 기본 조각 칸입니다.", plain))
+    return image, notes
+
+
 def tile_inspect(image, spec, colors, skips):
     """02–04 checks of the tile kinds: canvas, palette and the kind's alpha rule. No outline or height checks."""
-    import kinds_wall
-    from tileset_geometry import alpha_check
+    import tile_quality
+    from tileset_geometry import alpha_marks
 
     width, height = spec["width"], spec["height"]
     kind = TILE_FITS[spec["fit"]]
@@ -639,6 +676,19 @@ def tile_inspect(image, spec, colors, skips):
               f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
     ]
     label = {"material": "빈 칸", "tileset": "투명 칸", "wall": "조각 윤곽"}[kind]
+    if kind == "tileset" and fits and spec.get("tileContactsPrepared", True):
+        checks.extend(tileset_contacts(image, settings))
+    if fits:
+        notices = []
+        if kind == "material":
+            notices.append(("tileLineOverlap", "겹친 줄 의심", "반복해서 붙일 때 두꺼워지는 줄입니다.",
+                            tile_quality.overlapping_lines(image, settings)))
+        if kind != "wall":
+            notices.append(("tileRepeatMark", "반복 얼룩 의심", "반복 면에서 튈 수 있는 고립된 색입니다.", tile_quality.repeat_marks(image)))
+        else:
+            notices.append(("wallBrightness", "같은 방향 면 밝기", "같은 방향을 보는 다른 조각과 밝기가 다릅니다.",
+                            tile_quality.wall_brightness(image, settings)))
+        checks.extend(tile_location_check(*row) for row in notices if row[-1].any() and skips.wants(row[0], row[1]))
     if not skips.wants("alpha", label, "block"):
         return checks
     if kind == "material":
@@ -646,11 +696,20 @@ def tile_inspect(image, spec, colors, skips):
         checks.append(check("alpha", "빈 칸", not holes.any(), "재질은 빈 칸 없이 불투명하게 채웁니다.",
                             f"{holes.sum()}칸", level="block", mask=holes))
     elif kind == "tileset":
-        row = alpha_check(image, settings) if fits else {"ok": False, "detail": "캔버스 크기를 먼저 맞추세요."}
-        checks.append(check("alpha", "투명 칸", row["ok"], row["detail"], "맞음" if row["ok"] else "확인 필요", level="block"))
+        marks, detail = alpha_marks(image, settings)
+        checks.append(check("alpha", label, marks is not None and not marks.any(), detail,
+                            f"{marks.sum()}칸" if marks is not None else "확인 필요", level="block", mask=marks))
     else:
-        row = kinds_wall.picture_checks(image, settings)[1]
-        checks.append(check("alpha", "조각 윤곽", row["ok"], row["detail"], "맞음" if row["ok"] else "확인 필요", level="block"))
+        marks = None
+        if fits:
+            regions, _, boxes = tile_quality.wall_face_marks(image, settings)
+            solid = regions[0] | regions[1] | regions[2]
+            expected = np.zeros_like(alpha)
+            for x, y in boxes:
+                expected[y:y + solid.shape[0], x:x + solid.shape[1]] = solid * 255
+            marks = alpha != expected
+        checks.append(check("alpha", label, marks is not None and not marks.any(), "조각 틀 안은 불투명, 밖은 투명입니다.",
+                            f"{marks.sum()}칸" if marks is not None else "확인 필요", level="block", mask=marks))
     return checks
 
 
@@ -829,11 +888,16 @@ def main(run_dir):
             cleaned_cells = {rule: clean.cell_spans(cells) for rule, cells in changed_cells.items() if cells}
             (run_dir / "cleaned-cells.json").write_text(json.dumps(cleaned_cells), encoding="utf-8")
             print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" and "outline" not in off else "떨어진 색을 정리했습니다", flush=True)
+        elif spec["fit"] == "island":
+            image = source.copy()
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:
             image[protected] = source[protected]
     if tile:
+        if TILE_FITS[spec["fit"]] == "tileset" and spec["stageId"] == "02-pixel" and spec["fromDesign"]:
+            image, joined_notes = prepare_tile_contacts(image, spec, run_dir)
+            notes.extend(joined_notes)
         checks, proposals = [*tile_inspect(image, spec, colors, skips), *skips.keep(notes)], []
     else:
         checks = inspect(image, spec, colors, recovered, grid, skips, design=design, design_height=design_height)

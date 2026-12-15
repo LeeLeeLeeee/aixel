@@ -24,6 +24,7 @@ WALL = {"view": "quarter", "tileSize": 32, "height": 2, "layout": 6}
 WALL_COLORS = ["#a0a0a0", "#808080", "#606060", "#3c2d28", "#966e50"]
 
 from pixel import load_rgba, to_palette  # noqa: E402
+from stage import Skips, tile_inspect  # noqa: E402
 from wall_geometry import block, faces, slots  # noqa: E402
 
 
@@ -43,6 +44,32 @@ def wall_logical(mortar_shift=0):
                 piece[yy, xx, :3] = (60, 45, 40) if (yy - (mortar_shift if i == 2 else 0)) % 8 < 2 else (150, 110, 80)
         sheet[y:y + len(piece), x:x + 32] = piece
     return to_palette(sheet, WALL_COLORS)
+
+
+class TileWallChecks(unittest.TestCase):
+    def test_wall_brightness_is_a_notice_and_a_missing_pixel_blocks(self):
+        for layout in (6, 10):
+            with self.subTest(layout=layout):
+                settings = {**WALL, "layout": layout}
+                (width, height), boxes = slots(settings)
+                sheet = np.zeros((height, width, 4), dtype=np.uint8)
+                piece = np.array(block(32, 64))
+                for x, y in boxes:
+                    sheet[y:y + len(piece), x:x + 32] = piece
+                x, y = boxes[-1]
+                left = (piece[..., 0] == 128)
+                sheet[y:y + len(piece), x:x + 32][left, :3] = 134
+                spec = {"fit": "wall", "kindSpec": {"wall": settings}, "width": width, "height": height}
+                colors = WALL_COLORS + ["#868686"]
+                rows = {row["id"]: row for row in tile_inspect(sheet, spec, colors, Skips())}
+                self.assertTrue(all(row["ok"] for row in rows.values() if row["level"] == "block"))
+                brightness = rows["wallBrightness"]
+                self.assertEqual(brightness["level"], "notice")
+                self.assertTrue(all(box["x"] >= x and box["y"] >= y for box in brightness["areas"]))
+                missing = {"x": x + 7, "y": y + 24}
+                sheet[missing["y"], missing["x"]] = 0
+                alpha = next(row for row in tile_inspect(sheet, spec, colors, Skips()) if row["id"] == "alpha")
+                self.assertEqual((alpha["ok"], alpha["level"], alpha["cells"]), (False, "block", [missing]))
 
 
 @unittest.skipUnless(STONE.is_dir(), "game-workbench examples not found")
@@ -74,7 +101,9 @@ class StageTileFits(unittest.TestCase):
         palette_matches = [row for row in report["checks"] if row["id"].startswith("paletteMatch-")]
         self.assertTrue(palette_matches)
         self.assertTrue(all(row["level"] == "notice" for row in palette_matches))
-        other_checks = [row for row in report["checks"] if row not in palette_matches]
+        repeat = [row for row in report["checks"] if row["id"] == "tileRepeatMark"]
+        self.assertTrue(all(row["level"] == "notice" and row["areas"] for row in repeat))
+        other_checks = [row for row in report["checks"] if row not in palette_matches + repeat]
         self.assertEqual({row["id"] for row in other_checks}, {"body", "canvas", "palette", "alpha"})
         self.assertTrue(all(row["ok"] for row in other_checks))
         self.assertEqual(load_rgba(self.work / "swatch.png").shape, (32, 32, 4))

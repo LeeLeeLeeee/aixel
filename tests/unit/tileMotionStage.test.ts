@@ -100,6 +100,8 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     const first = await t.run(TILESET_MOTION_STAGE, 1)
     expect(first.draft?.startedFrom).toMatchObject({ stageId: '05-tileset', version: 1 })
     expect(first.kindPanel?.tileMotion?.exportNote).toContain('마무리 1판')
+    expect(first.checks?.checks.find(({ id }) => id === 'motion-pattern')).toMatchObject({ level: 'block', ok: false })
+    await expect(t.confirm(TILESET_MOTION_STAGE)).rejects.toThrow('확정을 막는 검사')
     await expect(t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 1)).resolves.toMatchObject({
       inputs: [expect.objectContaining({ stageId: '05-tileset', version: 1 })]
     })
