@@ -32,8 +32,8 @@ async function inkStyle(lib: Library) {
 }
 
 /** A character whose request and 시안 run are fixed to `style` (or none), with two 시안 from the fixtures. */
-async function character(lib: Library, name: string, style: { styleId: string; version: number } | null) {
-  const { asset } = await createCharacter(lib.root, { name, request: `작은 ${name}`, gameId: null })
+async function character(lib: Library, name: string, style: { styleId: string; version: number } | null, partRig?: 'biped') {
+  const { asset } = await createCharacter(lib.root, { name, request: `작은 ${name}`, gameId: null, partRig, mannequin: false })
   let snapshotId: string | null = null
   if (style) {
     const pinned = await pinAssetStyle(asset, style)
@@ -144,7 +144,7 @@ test('F01 남길 특징, 다시 그리기 받기, 다시 그린 안 확정, 대�
   try {
     const lib = fixture.library
     const style = await inkStyle(lib)
-    const asset = await character(lib, '톨', style)
+    const asset = await character(lib, '톨', style, 'biped')
     const pictures = await redrawPictures(asset)
     await saveStyle(lib, style.styleId, 1, { ...edit, representativeImages: style.representativeImages, drawing: { ...edit.drawing, shadingSteps: 3 } })
     const app = await launchTaskApp(fixture.userData, lib.root)
@@ -153,6 +153,7 @@ test('F01 남길 특징, 다시 그리기 받기, 다시 그린 안 확정, 대�
       const page = await openPage(app)
       await button(page, '톨').click()
       await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await expect(taskCard(page, '자세 확인')).toHaveCount(0)
       await expect(page.locator('.asset-line')).toContainText('화풍 먹선 1판')
       await expect(page.locator('.asset-line')).toContainText('새 판 2판 있음')
       const first = page.locator('.design-card').nth(0)
@@ -261,6 +262,14 @@ test('F01 남길 특징, 다시 그리기 받기, 다시 그린 안 확정, 대�
       await expect(page.locator('.redraw-style-column img')).toHaveCount(1)
       expect(await picture.boundingBox()).toEqual(before)
       await shot(page, 'f01-side-by-side')
+
+      await button(page, '픽셀 손질 확정').click()
+      await expect(taskCard(page, '픽셀 손질')).toContainText('확정함 · 1판', { timeout: 60_000 })
+      await expect(taskCard(page, '게임에 보내기')).toContainText('부위를 확정하면 열림')
+      await button(page, '다음 단계로 · 관절').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('관절')
+      await button(page, '픽셀 손질로 돌아가기').click()
+      await expect(taskHead(page)).toHaveText('픽셀 손질')
 
       // 새 판으로 다시: the confirmation, then the request points at 2판 and the 시안 request is sent.
       await app.evaluate(({ ipcMain }, channel) => {

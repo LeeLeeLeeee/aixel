@@ -41,6 +41,7 @@ import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
 import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
+import { sameEdit } from './styleLibraryModel'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -520,10 +521,15 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ))
     if (!styles.length) return
     let active = true
-    void Promise.all(styles.map(async ({ styleId }) => {
+    void Promise.all(styles.map(async (style) => {
+      const { styleId } = style
+      const first = style.version === 1 ? style : otherVersions.find((other) => other?.styleId === styleId && other.version === 1)
       const reply = await window.aixelStyles.tests(root, { styleId }).catch(() => null)
-      return reply?.ok ? reply.value.flatMap(({ version, image }) =>
-        version === null ? [] : [[styleKey({ styleId, version }), image] as const]) : []
+      if (!reply?.ok) return []
+      return reply.value.flatMap(({ version, image, edit, createdAt }) => {
+        const savedVersion = version ?? (first && createdAt <= first.updatedAt && sameEdit(edit, first) ? 1 : null)
+        return savedVersion === null ? [] : [[styleKey({ styleId, version: savedVersion }), image] as const]
+      })
     })).then((tests) => {
       if (active) setPastStyleTests({ list: styleList, images: new Map(tests.flat()) })
     })
