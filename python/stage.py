@@ -223,7 +223,7 @@ def fit_layer_candidates(run_dir):
 
 
 def source_body(working, cols=None, rows=None, keep_specks=False):
-    """W79 리뷰 9: [x, y, w, h] in source pixels of the body the converter keeps (specks dropped) in its working picture.
+    """W79 리뷰 9: [x, y, w, h] in source pixels of the body the converter keeps in its working picture.
     cols and rows give the working column and row of each source column and row (a grid or a resize); None when the
     working picture is the source itself."""
     body = np.where((working[..., 3] >= pixel.ALPHA)[..., None], working, 0)

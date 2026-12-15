@@ -7,7 +7,7 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { appendDesignCandidates } from '../../src/core/stages'
 import { createKindAsset, readKindRequest } from '../../src/core/stages/kinds'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { writeRegionReferences } from '../../src/core/stages/regionReference'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -156,7 +156,15 @@ for (const setup of settings) {
           expect(call.prompt).toContain('외곽선: 그대로')
         }
 
-        const taken = await act({ kind: 'decide-pixelization', candidateId, runId: px.runId, take: true })
+        const take = { kind: 'decide-pixelization', candidateId, runId: px.runId, take: true } as const
+        if (setup.kind === 'prop') {
+          const requestPath = join(asset.dir, 'kind-request.json')
+          const savedRequest = await readJson(requestPath) as object
+          await writeJsonAtomic(requestPath, { ...savedRequest, settings: { ...setup, prop: { ...setup.prop, view: 'top-down' } } })
+          await expect(act(take)).rejects.toThrow('픽셀화 설정이 바뀌었습니다')
+          await writeJsonAtomic(requestPath, savedRequest)
+        }
+        const taken = await act(take)
         expect(taken.pixelization.received?.resultHash).toBe(ready.resultHash)
         const pixel = await runPixel(page, target, dir, { candidateId, runId: px.runId })
         const store = new StageStore<PixelDocument>(asset, '02-pixel')
@@ -168,6 +176,20 @@ for (const setup of settings) {
         expect(layer.kind === 'pixel' && layer.cels.f1?.image?.hash).toBe(ready.resultHash)
         const refs = await writeRegionReferences(asset, '02-pixel', saved, [{ x, y }], dir)
         expect(refs).toHaveLength(setup.kind === 'prop' ? 1 : 2)
+        if (setup.kind === 'effect') {
+          const confirmed = await page.evaluate(({ target, hash }) => window.aixelStages.confirmStage(target, hash), {
+            target: { ...target, stageId: '02-pixel' }, hash: documentHash(saved.document)
+          })
+          if (!confirmed.ok) throw new Error(confirmed.error)
+          const frames = await prepareStageRun({
+            target: { ...target, stageId: '04-frames' }, seenDraftHash: null, task: { kind: 'stage' },
+            worker: { type: 'cli', choice: { tool: 'codex', account: null, model: 'gpt-5.4', effort: 'medium' } }
+          }, { pythonPath })
+          const doc = frames.aiDraft?.from === 'document' ? frames.aiDraft.document : null
+          expect(doc?.frames).toHaveLength(setup.effect.frameCount)
+          const base = doc?.layers[0]
+          expect(base?.kind === 'pixel' && base.cels.f1?.image?.hash).toBe(ready.resultHash)
+        }
       } finally {
         await app.close()
       }
