@@ -34,10 +34,13 @@ async function kindAsset(lib: Library, name: string, settings: KindSettings): Pr
   return asset
 }
 
-/** A 개선한 시안 in the asset's blobs as the 이미지 개선 handler leaves it. */
+/**
+ * A 개선한 시안 in the asset's blobs as the 이미지 개선 handler leaves it: a small body in 16px cells (6×10), so its item
+ * draft has another 긴 변 than the 시안's.
+ */
 async function improvedPicture(asset: AssetHandle) {
   const original = blankImage(256, 256)
-  for (let y = 40; y < 230; y++) for (let x = 90; x < 170; x++) setPixel(original, x, y, y < 90 ? '#c0602e' : '#3a3355')
+  for (let y = 48; y < 208; y++) for (let x = 80; x < 176; x++) setPixel(original, x, y, y < 96 ? '#c0602e' : '#3a3355')
   const o = await asset.blobs.put(encodePng(original), 'png')
   return { hash: o.hash, ext: 'png' as const, name: '개선한 시안', width: 256, height: 256 }
 }
@@ -77,6 +80,14 @@ async function pick(page: Page, number: number): Promise<void> {
   await expect(page.locator('.cand').nth(number - 1)).toHaveAttribute('aria-pressed', 'true')
 }
 
+/** An item's 긴 변 of one 픽셀화 원본, as the app works it out. */
+async function longSide(page: Page, root: string, assetId: string, candidateId: string, source: 'design' | 'improved'): Promise<number | undefined> {
+  const r = await page.evaluate(({ target, request }) => window.aixelDesignRedraw.preview(target, request),
+    { target: { root, assetId, stageId: '01-design' }, request: { candidateId, source } })
+  if (!r.ok) throw new Error(r.error)
+  return r.view.targetSize.kind === 'item' ? r.view.targetSize.longSide : undefined
+}
+
 async function redrawView(page: Page, root: string, assetId: string): Promise<DesignRedrawView> {
   const r = await page.evaluate((target) => window.aixelDesignRedraw.read(target), { root, assetId, stageId: '01-design' })
   if (!r.ok) throw new Error(r.error)
@@ -109,7 +120,11 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
       const page = await openPage(app)
       await open(page, '열쇠')
       await expect(flow(page)).toHaveCount(0)
+      // 리뷰 4: the 확정 판 list keeps its place when a 시안 is picked (the flow comes under it).
+      const versions = await page.locator('.versions').boundingBox()
       await pick(page, 1)
+      await expect(flow(page)).toBeVisible()
+      expect(await page.locator('.versions').boundingBox()).toEqual(versions)
       await expect(status(page)).toHaveText('시안 1 고름')
       await expect(flow(page).locator('.px-flow-step')).toHaveText([/시안 고르기\s*시안 1/, /남길 특징\s*제안 없음/, /이미지 개선\s*없음/, /픽셀화\s*없음/, /받기\s*대기/])
       const work = page.getByRole('region', { name: '고른 시안 작업' })
@@ -128,6 +143,17 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
       await expect(status(page)).toHaveText('이미지 개선 · 받기 전')
       await improveCard(page).getByRole('button', { name: '받기' }).click()
       await expect(status(page)).toHaveText('개선한 시안 받음')
+      // 리뷰 3: the target says the 긴 변 of the 픽셀화 원본 picked now; 시안 and 개선한 시안 differ.
+      const candidateId = Object.keys((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0]
+      const [designLong, improvedLong] = [await longSide(page, lib.root, asset.meta.assetId, candidateId, 'design'),
+        await longSide(page, lib.root, asset.meta.assetId, candidateId, 'improved')]
+      expect(designLong).toBeDefined()
+      expect(improvedLong).toBeDefined()
+      expect(improvedLong).not.toBe(designLong)
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(new RegExp(`목표\\s*캔버스 32×32 · 긴 변 ${improvedLong}칸`))
+      await pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /^[✓\s]*시안$/ }).click()
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(new RegExp(`목표\\s*캔버스 32×32 · 긴 변 ${designLong}칸`))
+      await pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /개선한 시안/ }).click()
 
       // 픽셀화 from the 개선한 시안: 초안 → Codex 손질 → 받기 전.
       await expect(pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /개선한 시안/ })).toHaveAttribute('aria-pressed', 'true')
@@ -218,6 +244,60 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await expect(flow(page)).toHaveCount(0)
       await expect(pixelCard(page)).toHaveCount(0)
       await expect(page.locator('.stage-main-design')).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+// K03 리뷰 1·2: a 시안 confirmed without a result, then a 픽셀화 결과 taken whose 확정 did not happen (as when it failed):
+// 확정 opens again as 「· 픽셀화 결과」 and makes 2판 pinned to that run. Back to 게임 크기 미리보기: 3판 without it.
+test('K03 확정한 시안을 받은 픽셀화 결과로, 다시 게임 크기 미리보기로 새 판', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the 게임 크기 미리보기 is the app\'s pixel script')
+  test.setTimeout(240_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('K03')
+  try {
+    const lib = fixture.library
+    const asset = await kindAsset(lib, '방패', ITEM)
+    const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { pixelize: { waitMs: 500 } } })
+    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    try {
+      const page = await openPage(app)
+      await open(page, '방패')
+      await pick(page, 1)
+      await confirmButton(page).click()
+      await expect(page.locator('.cand').nth(0)).toContainText('1판으로 확정')
+      await expect(confirmButton(page)).toBeDisabled()
+
+      await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
+      await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 90_000 })
+      const [candidateId, record] = Object.entries((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0]
+      const runId = record.pixelization.last!.runId
+      // Taken but not confirmed: the state a 받기 leaves when its 확정 fails.
+      const taken = await page.evaluate((a) => window.aixelDesignRedraw.act(a.target, { kind: 'decide-pixelization', candidateId: a.candidateId, runId: a.runId, take: true }),
+        { target: { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, candidateId, runId })
+      expect(taken.ok).toBe(true)
+      await expect(flow(page).locator('.px-flow-step').last()).toHaveText(/받기\s*받음/)
+      await expect(confirmButton(page)).toHaveText('시안 1로 확정 · 픽셀화 결과')
+      await expect(confirmButton(page)).toBeEnabled()
+      await confirmButton(page).click()
+      await expect(page.locator('.cand').nth(0)).toContainText('2판으로 확정')
+      await expect(flow(page).locator('.px-flow-step').last()).toHaveText(/받기\s*확정함/)
+      expect((await redrawView(page, lib.root, asset.meta.assetId)).confirmed['2']?.runId).toBe(runId)
+      await expect(confirmButton(page)).toBeDisabled()
+
+      // 쓸 그림 → 게임 크기 미리보기: 3판 hands no 픽셀화 결과.
+      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /게임 크기 미리보기/ }).click()
+      await expect(confirmButton(page)).toHaveText('시안 1로 확정 · 게임 크기 미리보기')
+      await confirmButton(page).click()
+      await expect(page.locator('.cand').nth(0)).toContainText('3판으로 확정')
+      expect((await redrawView(page, lib.root, asset.meta.assetId)).confirmed['3']).toBeUndefined()
+      await expect(flow(page).locator('.px-flow-step').last()).toHaveText(/받기\s*받음/)
+      await expect(confirmButton(page)).toBeDisabled()
     } finally {
       await app.close()
     }
