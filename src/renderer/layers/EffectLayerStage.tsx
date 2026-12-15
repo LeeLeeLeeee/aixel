@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DEFAULT_PREVIEW, type EffectPreview, type StageCompare, type StageEffect } from '../../shared/effectStage'
 import { drawEffectLayer, effectLength, type Rgba, type SampleSources } from '../../shared/layered/sample'
-import type { EffectLayeredStageView, LayeredDoc } from '../../shared/layered/types'
+import type { EffectLayeredStageView, LayeredDoc, LoopLayer } from '../../shared/layered/types'
 import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import { EffectStageHost, STAGE_W } from '../effects/EffectStage'
 import { seconds, setAnchor } from './effectLayerModel'
@@ -29,7 +29,7 @@ function canvasOf(image: Rgba): HTMLCanvasElement {
  * M38 3-3: the layer document as a `draw` effect on the M33 stage. Each layer is drawn back to front on its own, so a
  * 더하기 layer adds onto the character and floor (`lighter`); `pass` splits the layers behind the character from the rest.
  */
-export function stageEffectOf(doc: LayeredDoc, sources: SampleSources, castMs: number, solo: string | null): StageEffect {
+export function stageEffectOf(doc: LayeredDoc, sources: SampleSources, castMs: number, solo: string | null, ghost?: { layer: LoopLayer; sources: SampleSources }): StageEffect {
   return {
     kind: 'draw', width: doc.canvas.width, height: doc.canvas.height, anchor: doc.anchor ?? { x: 0, y: 0 }, loop: false,
     durationMs: Math.max(1, effectLength(doc, castMs)),
@@ -38,11 +38,17 @@ export function stageEffectOf(doc: LayeredDoc, sources: SampleSources, castMs: n
         if (!layer.play || (solo ? layer.id !== solo : layer.hidden)) continue
         if (pass === 'behind' && !layer.play.behind) continue
         if (pass === 'front' && layer.play.behind) continue
-        const placed = drawEffectLayer(layer, tMs - layer.play.delayMs, castMs, sources)
-        if (!placed) continue
+        const elapsed = tMs - layer.play.delayMs
+        const placed = drawEffectLayer(layer, elapsed, castMs, sources)
+        const overlay = ghost?.layer.id === layer.id ? drawEffectLayer(ghost.layer, elapsed, castMs, ghost.sources) : null
+        if (!placed && !overlay) continue
         ctx.save()
         ctx.globalCompositeOperation = layer.blend === 'add' ? 'lighter' : 'source-over'
-        ctx.drawImage(canvasOf(placed.image), placed.x, placed.y)
+        if (placed) ctx.drawImage(canvasOf(placed.image), placed.x, placed.y)
+        if (overlay) {
+          ctx.globalAlpha *= 0.65
+          ctx.drawImage(canvasOf(overlay.image), overlay.x, overlay.y)
+        }
         ctx.restore()
       }
     }
@@ -50,7 +56,7 @@ export function stageEffectOf(doc: LayeredDoc, sources: SampleSources, castMs: n
 }
 
 /** Reads the asset's `preview.json` and keeps it here, so the cast length follows the attacker the stage shows. */
-function usePreview(root: string, assetId: string): [EffectPreview | null, (next: EffectPreview) => void, string | null] {
+export function usePreview(root: string, assetId: string): [EffectPreview | null, (next: EffectPreview) => void, string | null] {
   const [preview, setPreview] = useState<EffectPreview | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   useEffect(() => {
@@ -66,7 +72,7 @@ function usePreview(root: string, assetId: string): [EffectPreview | null, (next
 }
 
 /** 공격자 동작 한 번의 길이(결정 4), or 1000 ms without an attacker or before its motion is read. */
-function useCastMs(root: string, preview: EffectPreview | null): number {
+export function useCastMs(root: string, preview: EffectPreview | null): number {
   const [castMs, setCastMs] = useState(NO_CHARACTER_CAST_MS)
   const attacker = preview?.backdrop === 'character' ? preview.attacker : null
   useEffect(() => {

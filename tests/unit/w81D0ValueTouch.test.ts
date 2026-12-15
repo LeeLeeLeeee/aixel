@@ -4,13 +4,13 @@ import { expect, it } from 'vitest'
 import { createValueEffectV1 } from '../../src/core/effectAssets'
 import { createEffectSet, setPhaseEffect } from '../../src/core/effectSets'
 import { openAsset } from '../../src/core/asset'
-import { sha256 } from '../../src/core/hash'
+import { hashJson, sha256 } from '../../src/core/hash'
 import { libraryPaths } from '../../src/core/library'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import { inspectEffectValues } from '../../src/core/methods/effectValues/export'
 import { effectPreviewPng } from '../../src/core/methods/effectValues/preview'
 import { editValueTouch, readValueTouchReference, readValueTouchSample } from '../../src/core/methods/effectValues/touchEdits'
-import { valueTouchStatuses } from '../../src/core/methods/effectValues/touches'
+import { valueTimeline, valueTouchStatuses } from '../../src/core/methods/effectValues/touches'
 import { decodePng, pixelAt } from '../../src/core/png'
 import { sendEffectSet, sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -29,6 +29,36 @@ const sampling = {
   cuts: [{ id: 'first', timeMs: 0 }, { id: 'middle', timeMs: 80 }, { id: 'last', timeMs: 190 }],
   canvas: { width: 24, height: 20, origin: { x: -11, y: -9 } }
 }
+
+it('keeps legacy and current touches attached across layer ordering and visibility changes', async () => {
+  const lib = await tempLibrary()
+  const layer = newEffectLayer('ring', TEMPLATES.ring)
+  const asset = await createEffectValues(lib, { name: '순서와 숨김', palette: { colors }, document: { layers: [layer] } })
+  const { document } = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).readDraft()
+  const configured = await editValueTouch(document, palettes, asset.blobs, { type: 'set-sampling', layerId: 'ring', sampling })
+  const sample = readValueTouchSample(configured, palettes, key, colors)
+  const edited = await editValueTouch(configured, palettes, asset.blobs, {
+    type: 'write-touch', key, fingerprint: sample.basis.fingerprint, pixels: [{ x: 0, y: 0, color: '#ffffff' }]
+  })
+  const cuts = valueTimeline(configured, layer).cuts
+  const oldFingerprint = hashJson([hashJson({ layer, cuts, canvas: sampling.canvas, seed: 1 }),
+    key.cutId, sha256(decodeUrl(sample.baseline).data)])
+  const touch = edited.touches![0]
+  const oldTouch = { ...touch, basis: { ...touch.basis, fingerprint: oldFingerprint } }
+  const other = newEffectLayer('other', TEMPLATES.ring)
+  expect(oldFingerprint).not.toBe(touch.basis.fingerprint)
+  for (const entry of [touch, oldTouch]) {
+    const reordered: EffectFile = { ...edited, touches: [entry], layers: [other, { ...layer, order: -1 }] }
+    expect(valueTouchStatuses(reordered, palettes)).toEqual([{ ...key, state: 'attached' }])
+    expect((await inspectEffectValues(reordered, asset)).sheets.has('ring')).toBe(true)
+    const hidden: EffectFile = { ...reordered, layers: [other, { ...layer, order: -1, hidden: true }] }
+    expect(valueTouchStatuses(hidden, palettes)).toEqual([{ ...key, state: 'attached' }])
+    const inspection = await inspectEffectValues(hidden, asset)
+    expect(inspection.sheets.has('ring')).toBe(false)
+    expect(inspection.issues.filter(({ level }) => level === 'block')).toEqual([])
+    expect(valueTouchStatuses(reordered, palettes)).toEqual([{ ...key, state: 'attached' }])
+  }
+})
 
 it('keeps the old baseline on value, time and canvas changes, then reattaches or discards through stage history', async () => {
   const lib = await tempLibrary()

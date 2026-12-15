@@ -273,9 +273,14 @@ export type EditorAction =
 
 export type EditorResult =
   /** `reasonFor` (M51): 「판 확정」 on a motion the picture review said 「아니요」 to; the review's words, and a reason is asked. */
-  | { ok: true; view: EditorView; message: string | null; reasonFor?: string; addedLayerId?: string; stageId?: string }
+  | { ok: true; view: EditorView; message: string | null; reasonFor?: string; addedLayerId?: string }
   /** One line for display, with a separate diagnostic when it adds information. */
   | { ok: false; error: string; errorDetail?: string; view: EditorView | null }
+
+export interface EditorChanged {
+  target: EditorTarget & { stageId: string }
+  result: Extract<EditorResult, { ok: true }>
+}
 
 export interface EditorTarget {
   root: string

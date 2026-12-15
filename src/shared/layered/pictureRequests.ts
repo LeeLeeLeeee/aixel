@@ -53,6 +53,9 @@ export interface LayerPictureSelection {
   prompt: string
 }
 
+/** One PNG painted in the workspace. Candidate URLs always use LayerPictureSelection. */
+export type LayerPicturePaint = Omit<LayerPictureSelection, 'cuts'> & { painted: string }
+
 export interface LayerPictureResize {
   mode: 'canvas' | 'scale'
   width: number

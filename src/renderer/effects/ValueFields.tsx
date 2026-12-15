@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useState } from 'react'
 import { STROKE_LIMITS } from '../../shared/effects/stroke'
-import { PARAM_SPECS, STYLE_LABEL } from '../../shared/effects/params'
+import { PARAM_SPECS, parameterBounds, STYLE_LABEL } from '../../shared/effects/params'
 import type { ColorStop, CurvePoint, EffectLayer, EffectPalettes } from '../../shared/effects/types'
 import { resolveEffectColor } from '../../shared/effects/validate'
 import { EffectPicture } from './EffectPicture'
@@ -155,8 +155,7 @@ export function ValueFields({ layer, palettes, seed, onChange, part }: {
     {show('numbers') ? <div className="value-numbers">
       {PARAM_SPECS[layer.style].map((spec) => {
         const value = Number(Object.entries(layer.params).find(([key]) => key === spec.key)?.[1])
-        const min = layer.style === 'ring' && spec.key === 'endRadius' ? Math.max(spec.min, layer.params.startRadius + 1) : spec.min
-        const max = layer.style === 'ring' && spec.key === 'startRadius' ? Math.min(spec.max, layer.params.endRadius - 1) : spec.max
+        const { min, max } = parameterBounds(layer, spec)
         return <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} value={value} min={min} max={max} slider={slider}
           onValue={(next) => changeParams({ [spec.key]: next }, `${spec.label} 바꾸기`)} />
       })}

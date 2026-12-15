@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('aixel', api)
 
 // Pixel editor (M1).
 import { EDITOR_IPC, type AixelEditorApi } from '../shared/api'
-import type { EditorResult, EditorTurnResult } from '../shared/editor'
+import type { EditorChanged, EditorResult, EditorTurnResult } from '../shared/editor'
 
 const editorApi: AixelEditorApi = {
   openEditor: (target) => ipcRenderer.invoke(EDITOR_IPC.open, target) as Promise<EditorResult>,
@@ -24,7 +24,7 @@ const editorApi: AixelEditorApi = {
   openLayerPaint: (target, seenHash, layerId, part) => ipcRenderer.invoke(EDITOR_IPC.openLayerPaint, target, seenHash, layerId, part),
   applyLayerPaint: (target) => ipcRenderer.invoke(EDITOR_IPC.applyLayerPaint, target),
   onEditorChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)
+    const handler = (_event: Electron.IpcRendererEvent, change: EditorChanged): void => listener(change)
     ipcRenderer.on(EDITOR_IPC.changed, handler)
     return () => ipcRenderer.removeListener(EDITOR_IPC.changed, handler)
   }
@@ -134,6 +134,7 @@ const stagesApi: AixelStagesApi = {
   putTileMotionPattern: (target, hash, png) => ipcRenderer.invoke(STAGE_IPC.putTileMotionPattern, target, hash, png),
   requestTileMotionPattern: (target, hash, prompt) => ipcRenderer.invoke(STAGE_IPC.requestTileMotionPattern, target, hash, prompt),
   setTilesetMotion: (target, on) => ipcRenderer.invoke(STAGE_IPC.setTilesetMotion, target, on),
+  editLayerHistory: (target, action) => ipcRenderer.invoke(STAGE_IPC.editLayerHistory, target, action),
   setLayered: (target, seenHash, next, reason) => ipcRenderer.invoke(STAGE_IPC.setLayered, target, seenHash, next, reason),
   undoFinish: (target, hash) => ipcRenderer.invoke(STAGE_IPC.undoFinish, target, hash),
   prepareEffectWorkspace: (target) => ipcRenderer.invoke(STAGE_IPC.prepareEffectWorkspace, target),
@@ -259,6 +260,7 @@ const effectEditorApi: AixelEffectEditorApi = {
   act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
   version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n),
   sample: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.sample, target, input),
+  touchPreview: (target, hash) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchPreview, target, hash),
   touchReference: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchReference, target, input)
 }
 contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)

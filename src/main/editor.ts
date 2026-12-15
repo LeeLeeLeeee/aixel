@@ -3,7 +3,7 @@ import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
 import { partsStageDirection, RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
-import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
+import type { EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
 import { EditorSession } from './editorService'
 import { editorError } from './editorErrors'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
@@ -34,13 +34,16 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
   if (isMotionStage(stageId)) next.rigBuilder = rigBuilderFor(target.root)
   if (stageId === RIG_STAGES[1] || partsStageDirection(stageId) || isMotionStage(stageId)) next.rigTurner = rigTurnerFor(next)
   sessions.set(sender.id, next)
-  next.watch(() => {
-    if (sender.isDestroyed()) return
-    void currentView(next).then((view) => {
-      // W81 F2 리뷰 4: which stage it was, so an editor already on another stage (a motion's other direction) drops it.
-      const result: EditorResult = { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다', stageId: next.stage.stageId }
-      sender.send(EDITOR_IPC.changed, result)
-    })
+  const isCurrent = () => !sender.isDestroyed() && sessions.get(sender.id) === next
+  next.watch(async () => {
+    if (!isCurrent()) return
+    const view = await currentView(next).catch(() => null)
+    if (!view || !isCurrent()) return
+    const change: EditorChanged = {
+      target: { root: next.root, assetId: next.asset.meta.assetId, stageId: next.stage.stageId },
+      result: { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다' }
+    }
+    sender.send(EDITOR_IPC.changed, change)
   })
   sender.once('destroyed', () => {
     sessions.get(sender.id)?.close()

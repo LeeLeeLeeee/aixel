@@ -58,7 +58,7 @@ export const IPC = {
 
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
-import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from './editor'
+import type { EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from './editor'
 import type { LayerPaintPart } from './layered/paint'
 import type { StageTarget } from './stages'
 
@@ -77,7 +77,7 @@ export interface AixelEditorApi {
   /** M5: 「±15° 돌려 보기」 of one part in the shown cut (Python; nothing is saved). */
   editorTurnPreview(target: EditorTarget, partId: string): Promise<EditorTurnResult>
   /** Called when another writer (AI, CLI) changed the open draft. Returns an unsubscribe function. */
-  onEditorChanged(listener: (result: EditorResult) => void): () => void
+  onEditorChanged(listener: (change: EditorChanged) => void): () => void
   /** M37f 「직접 그리기」: copies a layer's picture into a fresh scratch draft and answers its stage id for the editor. */
   openLayerPaint(target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart): Promise<{ ok: true; stageId: string } | { ok: false; error: string }>
   /** M37f 「레이어에 넣기」: puts the scratch draft's picture into the 04-layers layer document as one undoable edit. */

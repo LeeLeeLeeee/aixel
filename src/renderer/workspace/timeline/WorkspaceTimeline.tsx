@@ -12,12 +12,14 @@ interface Props {
   /** Leave out for a read-only draft or a list of pieces without editable times. */
   draftHash?: string
   playback?: TimelinePlayback
-  /** The head's left cell when there is no playback (F: 「부위 · 앞으로 · 뒤로」). */
+  /** The head's left cell when there is no playback. */
   head?: React.ReactNode
+  headAction?: React.ReactNode
+  onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, onCommand }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, onSeek, onCommand }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -82,8 +84,11 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
-      head={playback ? <PlaybackControls playback={playback} /> : head ?? null}
-      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}</div>}
+      head={playback ? <PlaybackControls playback={playback} action={headAction} /> : head ?? headAction}
+      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
+        {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
+          value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}
+      </div>}
       rows={rows.map((row) => {
         const chosen = row.id === selection.rowId
         const rowTime = chosen && playback?.canPlay ? timelineTimeText(sceneMs, row.intervals) : null
@@ -122,9 +127,9 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   )
 }
 
-function PlaybackControls({ playback }: { playback: TimelinePlayback }): React.JSX.Element {
+function PlaybackControls({ playback, action }: { playback: TimelinePlayback; action?: React.ReactNode }): React.JSX.Element {
   return (
-    <div className="wt-controls">
+    <div className={action ? "wt-controls wt-controls-action" : "wt-controls"}>
       <button type="button" className="wt-play" disabled={!playback.canPlay} aria-pressed={playback.playing} onClick={playback.toggle}>
         {playback.playing ? '■ 멈춤' : '▷ 재생'}
       </button>
@@ -135,8 +140,9 @@ function PlaybackControls({ playback }: { playback: TimelinePlayback }): React.J
         <option value={0.5}>0.5배</option><option value={1}>1배</option><option value={2}>2배</option>
       </select>
       <button type="button" className="wt-repeat" aria-pressed={playback.repeat} onClick={() => playback.setRepeat(!playback.repeat)}>
-        {playback.repeat ? '반복 켬' : '반복 끔'}
+        {action ? '반복' : playback.repeat ? '반복 켬' : '반복 끔'}
       </button>
+      {action}
     </div>
   )
 }
@@ -190,7 +196,7 @@ function Interval({ row, interval, shown, pxPerMs, hash, bind, select }: {
       aria-valuetext={`${shown.startMs}ms부터 ${shown.durationMs}ms`}
       {...bind((deltaMs) => ({
         type: 'setInterval', rowId: row.id, intervalId: interval.id, ...intervalTime(interval, handle, deltaMs), expectedHash: hash
-      }), 1 / pxPerMs)} />
+      }), 1 / pxPerMs, handle === 'end' ? interval.edit.endKeyStepMs : undefined)} />
   }
   const time = shown.startMs === interval.startMs && shown.durationMs === interval.durationMs
     ? `${shown.durationMs}ms` : `${interval.durationMs} → ${shown.durationMs}ms · ${shown.startMs}ms부터`

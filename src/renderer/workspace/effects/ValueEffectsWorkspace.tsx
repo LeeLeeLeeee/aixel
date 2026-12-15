@@ -1,0 +1,254 @@
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { EditorTarget } from '../../../shared/editor'
+import { effectDuration, type StageCompare } from '../../../shared/effectStage'
+import type { EffectEditorView, ValueTouchAction } from '../../../shared/effects/editor'
+import { START_SHAPES, STYLE_LABEL, type StartShape } from '../../../shared/effects/params'
+import type { ValueTouchKey } from '../../../shared/effects/touches'
+import type { EffectFile, EffectLayer } from '../../../shared/effects/types'
+import { EffectStageHost } from '../../effects/EffectStage'
+import { ValueCandidates } from '../../effects/ValueCandidates'
+import { ValueFields, type ValueFieldsPart } from '../../effects/ValueFields'
+import { valueStageEffect, type ValueTouchPicture } from '../../effects/valueStageEffect'
+import { useCastMs, usePreview } from '../../layers/EffectLayerStage'
+import { WorkspaceFrame } from '../WorkspaceFrame'
+import { useTimelinePlayback } from '../timeline/playback'
+import type { TimelineCommand, TimelineRow } from '../timeline/types'
+import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
+import { EffectSwatches } from './EffectSwatches'
+import { ValueHandleNumbers, ValueHandles } from './ValueHandles'
+import { sameCut, ValueTouchCanvas } from './ValueTouchCanvas'
+import './d4.css'
+
+const ADD_LABELS: Partial<Record<StartShape, string>> = { ring: '고리', sparks: '불티', dust: '연기', orb: '빛 번짐' }
+const PARTS: { id: ValueFieldsPart; label: string }[] = [
+  { id: 'numbers', label: '수치' }, { id: 'color', label: '색' }, { id: 'curves', label: '곡선' }, { id: 'place', label: '위치' }
+]
+const touchName = (id: string): string => `touch/${id}`
+
+export function ValueEffectsWorkspace(p: {
+  target: EditorTarget; view: EffectEditorView; gameId: string | null; layers: EffectLayer[]; selected?: EffectLayer; busy: boolean; note: string | null
+  compare: StageCompare | null; onCompare: (compare: StageCompare | null) => void
+  onBack: () => void; onClassic: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
+  onLayer: (layer: EffectLayer, reason: string) => void; onLayers: (layers: EffectLayer[], reason: string) => void
+  onMove: (index: number, by: -1 | 1) => void; onCopy: (index: number) => void; onDrawPath: () => void
+  onUse: (file: EffectFile) => void; onSeed: () => void; onExtra: (extra: 'shape' | 'variant') => void
+  onSave: () => void; onUndo: () => void; onRedo: () => void; onSend: () => void
+  onTouch: (action: ValueTouchAction, hash: string) => Promise<boolean>
+  extras: ReactNode; dialog: ReactNode
+}): React.JSX.Element {
+  const { view, selected, layers, busy } = p
+  const { document, palettes, hash, touchStatuses } = view
+  const [panel, setPanel] = useState<'add' | 'values' | 'candidates' | null>(null)
+  const [part, setPart] = useState<ValueFieldsPart>('numbers')
+  const [previewLayer, setPreviewLayer] = useState<EffectLayer | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [repeat, setRepeat] = useState(true)
+  const [cutId, setCutId] = useState<string | null>(null)
+  const [mode, setMode] = useState<'handles' | 'brush' | 'erase'>('handles')
+  const [from, setFrom] = useState<ValueTouchKey | null>(null)
+  const [ink, setInk] = useState<string | null>(null)
+  const detached = touchStatuses.filter(({ state }) => state === 'detached')
+  const comparingTouch = document.touches?.find((touch) => sameCut(touch, from) && detached.some((key) => sameCut(key, touch)))
+  const timeline = view.timelines.find(({ layerId }) => layerId === selected?.id)
+  const cuts = timeline?.cuts ?? []
+  const cut = cuts.find(({ id }) => id === cutId) ?? cuts[0]
+  const key = selected && cut ? { layerId: selected.id, cutId: cut.id } : null
+  const touchStatus = touchStatuses.find((status) => sameCut(status, key))
+  const touch = document.touches?.find((entry) => sameCut(entry, key))
+  const touchView = mode !== 'handles' || !!comparingTouch
+  const selection = (selected?.delayMs ?? 0) + (cut?.timeMs ?? 0)
+  const { root, assetId, stageId } = p.target
+  const [gamePreview, savePreview] = usePreview(root, assetId)
+  const castMs = useCastMs(root, gamePreview)
+  const hasTouches = touchStatuses.some(({ state }) => state === 'attached')
+  const pictureKey = JSON.stringify([root, assetId, stageId, hash])
+  const [baked, setBaked] = useState<{ key: string; pictures: ValueTouchPicture[] } | null>(null)
+  useEffect(() => {
+    if (!hasTouches) return
+    let live = true
+    void window.aixelEffectEditor.touchPreview({ root, assetId, stageId }, hash).then(async (result) => {
+      if (!live || !result.ok) return
+      const pictures = await Promise.all(result.value.map(async ({ picture, ...row }) => {
+        const image = new Image()
+        image.src = picture
+        await image.decode()
+        return { ...row, image }
+      }))
+      if (live) setBaked({ key: pictureKey, pictures })
+    }).catch(() => { if (live) setBaked(null) })
+    return () => { live = false }
+  }, [root, assetId, stageId, hash, pictureKey, hasTouches])
+  const workingEffect = useMemo(() => {
+    if (!document.layers.some(({ hidden }) => !hidden)) return null
+    const draft = previewLayer ? { ...document, layers: document.layers.map((layer) => layer.id === previewLayer.id ? previewLayer : layer) } : document
+    const pictures = baked?.key === pictureKey ? baked.pictures.filter(({ layerId }) => layerId !== previewLayer?.id) : []
+    return valueStageEffect(draft, palettes, false, pictures, castMs)
+  }, [document, palettes, previewLayer, baked, pictureKey, castMs])
+  const playback = useTimelinePlayback({ startMs: 0, endMs: workingEffect ? Math.ceil(effectDuration(workingEffect)) : 0,
+    selectedMs: selection, playing, setPlaying, repeat, setRepeat })
+  const latest = view.versions.at(-1)
+  const color = ink ?? palettes.game?.[0] ?? '#ffffff'
+  const layerIndex = layers.findIndex(({ id }) => id === selected?.id)
+
+  function pickRow(id: string, nextCut: string | null = null): void {
+    const isTouch = id.startsWith('touch/')
+    const layerId = isTouch ? id.slice('touch/'.length) : id
+    const next = nextCut && view.timelines.find((timeline) => timeline.layerId === layerId)?.cuts.some(({ id }) => id === nextCut) ? nextCut : null
+    p.onPick(layerId)
+    setCutId(next)
+    setPlaying(false)
+    if (isTouch && !comparingTouch) setMode('brush')
+    if (!isTouch && layerId !== selected?.id && !comparingTouch) setMode('handles')
+    const status = detached.find((status) => status.layerId === layerId && status.cutId === next)
+    if (isTouch && status && !comparingTouch) setFrom(status)
+  }
+
+  function command(next: TimelineCommand): void {
+    if (next.type === 'selectRow') pickRow(next.rowId)
+    if (next.type === 'selectCut' && selected) pickRow(touchView ? touchName(selected.id) : selected.id, next.cutId)
+    if (next.type === 'selectCell') pickRow(next.rowId, next.cutId)
+    if (next.type === 'setRowVisible') {
+      const layer = layers.find(({ id }) => id === next.rowId)
+      if (layer) p.onLayer({ ...layer, hidden: !next.visible || undefined }, '층 보임 바꾸기')
+    }
+  }
+
+  function openPanel(next: typeof panel): void {
+    setPanel(panel === next ? null : next)
+    if (next === 'values' || next === 'candidates') {
+      setFrom(null)
+      setMode('handles')
+    }
+  }
+
+  function openDetached(status: ValueTouchKey): void {
+    setPlaying(false)
+    setPanel(null)
+    if (layers.some(({ id }) => id === status.layerId)) pickRow(status.layerId, status.cutId)
+    setFrom(status)
+    setMode('brush')
+  }
+
+  const rows: TimelineRow[] = layers.flatMap((layer) => {
+    const current = layer.id === selected?.id
+    const layerCuts = new Set(view.timelines.find(({ layerId }) => layerId === layer.id)?.cuts.map(({ id }) => id))
+    const row: TimelineRow = { id: layer.id, name: STYLE_LABEL[layer.style], visible: !layer.hidden,
+      note: `${layer.order < 0 ? '뒤' : '앞'} · ${layer.delayMs}ms`,
+      cells: Object.fromEntries(cuts.map(({ id }, i) => [id, layerCuts.has(id) ? String(i + 1) : ''])) }
+    if (!current && !touchStatuses.some(({ layerId }) => layerId === layer.id)) return [row]
+    return [row, { id: touchName(layer.id), name: '손질', note: detached.some(({ layerId }) => layerId === layer.id) ? '끊김' : undefined,
+      cells: Object.fromEntries(cuts.map(({ id }) => {
+        const status = touchStatuses.find(({ layerId, cutId }) => layerId === layer.id && cutId === id)
+        return [id, status?.state === 'detached' ? <span className="d4-detached">끊김</span> : status?.state === 'attached' ? '칠함' : '']
+      })) }]
+  })
+  const columns = cuts.map((cut, i) => ({ id: cut.id, label: `컷 ${i + 1}`, durationMs: cut.durationMs, note: `레이어 경과 ${cut.timeMs}ms` }))
+  const next = view.dirty ? { id: 'save', label: '판으로 저장', disabledWhy: busy ? '저장 중입니다.' : view.blockers[0], run: p.onSave }
+    : latest !== undefined ? { id: 'send', label: '게임에 보내기', disabledWhy: detached.length ? '끊긴 손질부터 다시 붙이거나 버려 주세요.' : busy ? '작업 중입니다.' : undefined, run: p.onSend } : null
+  const commands = (direction: 'undo' | 'redo') => ({
+    id: direction, label: direction === 'undo' ? '되돌리기' : '다시 하기',
+    disabledWhy: view[direction === 'undo' ? 'undoId' : 'redoId'] && !busy ? null : '적용할 변경이 없습니다.',
+    run: direction === 'undo' ? p.onUndo : p.onRedo
+  })
+  const checks = [
+    ...view.blockers.map((label, i) => ({ id: `block/${i}`, label, where: '', level: 'block' as const })),
+    ...detached.map((status) => ({ id: JSON.stringify([status.layerId, status.cutId]), label: '끊긴 손질',
+      where: layers.find(({ id }) => id === status.layerId)?.style ? STYLE_LABEL[layers.find(({ id }) => id === status.layerId)!.style] : '지운 레이어',
+      level: 'block' as const, spot: { layerId: status.layerId, frameId: status.cutId } }))
+  ]
+  return <WorkspaceFrame root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
+    task="값 편집" tasks={[{ tasks: [
+      { id: 'values', label: '값 편집', status: '지금', current: true },
+      { id: 'classic', label: '기존 값 편집기로 열기', status: '', open: p.onClassic }
+    ] }]}
+    state={comparingTouch ? '끊긴 손질 비교' : touchView ? '표본 컷 손질' : view.dirty ? '고친 것 있음' : latest ? `${latest}판` : '확정 판 없음'}
+    next={next}
+    bar={<>
+      <button type="button" className="ws-btn" disabled={!selected} aria-expanded={panel === 'values'} onClick={() => openPanel('values')}>값 메뉴</button>
+      <button type="button" className="ws-btn" aria-expanded={panel === 'candidates'} onClick={() => openPanel('candidates')}>값 후보</button>
+      {detached.length ? <select className="input input-sm d4-detached" aria-label="끊긴 손질"
+        value={comparingTouch ? JSON.stringify([comparingTouch.layerId, comparingTouch.cutId]) : ''}
+        onChange={(event) => {
+          const status = detached.find((entry) => JSON.stringify([entry.layerId, entry.cutId]) === event.target.value)
+          if (status) openDetached(status)
+          else setFrom(null)
+        }}>
+        <option value="">끊긴 손질 {detached.length}개</option>
+        {detached.map((status) => {
+          const id = JSON.stringify([status.layerId, status.cutId])
+          const layer = layers.find(({ id }) => id === status.layerId)
+          const index = view.timelines.find(({ layerId }) => layerId === status.layerId)?.cuts.findIndex(({ id }) => id === status.cutId) ?? -1
+          return <option key={id} value={id}>{layer ? STYLE_LABEL[layer.style] : '지운 레이어'} · {index < 0 ? '이전 컷' : `컷 ${index + 1}`}</option>
+        })}
+      </select> : null}
+      {selected && !touchView ? <ValueHandleNumbers key={selected.id} layer={previewLayer ?? selected} disabled={busy} onChange={p.onLayer} /> : null}
+    </>}
+    tools={<>
+      <button type="button" className="ws-btn" aria-pressed={!touchView} onClick={() => { setFrom(null); setMode('handles') }}>값 손잡이</button>
+      <button type="button" className="ws-btn" aria-pressed={mode === 'brush'} disabled={!cut} onClick={() => {
+        setPanel(null); setPlaying(false); setMode('brush')
+        if (touchStatus?.state === 'detached') setFrom(touchStatus)
+      }}>손질</button>
+      <button type="button" className="ws-btn" aria-pressed={mode === 'erase'} disabled={!cut || !!comparingTouch} onClick={() => {
+        setPanel(null); setPlaying(false); setMode('erase')
+        if (touchStatus?.state === 'detached') setFrom(touchStatus)
+      }}>지우개</button>
+    </>}
+    canvas={<>
+      {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={p.gameId} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
+        detached={comparingTouch} occupied={comparingTouch ? !!touch && !sameCut(comparingTouch, key) : touchStatus?.state === 'detached'}
+        color={mode === 'erase' ? null : color} busy={busy} act={p.onTouch} onCancel={() => setFrom(null)} />
+      : <EffectStageHost root={p.target.root} assetId={p.target.assetId} effect={workingEffect} compare={p.compare}
+        preview={gamePreview ?? undefined} onPreview={savePreview}
+        workspace={{ time: playback.sceneMs, effectTime: playback.sceneMs,
+          overlay: selected && !selected.hidden && !playing && !p.compare?.picked ? (place) =>
+            <ValueHandles key={`${hash}/${selected.id}`} place={place} layer={previewLayer ?? selected} disabled={busy}
+              onPreview={setPreviewLayer} onChange={p.onLayer} /> : undefined }} />}
+      {(!layers.length || panel === 'add') && !comparingTouch ? <div className={`d4-menu ${layers.length ? 'd4-menu-bottom' : 'd4-empty-actions'}`} role="group" aria-label="값 레이어 추가">
+        {(layers.length ? START_SHAPES : ['ring', 'sparks', 'dust', 'orb'] as const).map((style) =>
+          <button key={style} type="button" className="ws-btn" disabled={busy} onClick={() => {
+            setMode('handles'); setCutId(null); p.onAdd(style); setPanel(null)
+          }}>+ {ADD_LABELS[style] ?? STYLE_LABEL[style]}</button>)}
+        {layers.length ? <button type="button" className="ws-btn" disabled={busy} onClick={() => { p.onAdd('stroke'); setPanel(null) }}>+ 경로 선</button> : null}
+      </div> : null}
+      {panel === 'values' && selected ? <div className="d4-menu d4-value-menu" role="group" aria-label="값 메뉴">
+        <div className="d4-actions">
+          {PARTS.map(({ id, label }) => <button type="button" key={id} className="ws-btn" aria-pressed={part === id} onClick={() => setPart(id)}>{label}</button>)}
+          <button type="button" className="ws-btn" onClick={() => setPanel(null)}>닫기</button>
+        </div>
+        <fieldset disabled={busy}>
+          <ValueFields key={selected.id} layer={selected} palettes={palettes} seed={document.seed} onChange={p.onLayer} part={part} />
+          <div className="d4-actions">
+            <button type="button" className="ws-btn" onClick={() => p.onMove(layerIndex, -1)} disabled={layers[layerIndex - 1]?.order === undefined || (layers[layerIndex - 1].order < 0) !== (selected.order < 0)}>위로</button>
+            <button type="button" className="ws-btn" onClick={() => p.onMove(layerIndex, 1)} disabled={layers[layerIndex + 1]?.order === undefined || (layers[layerIndex + 1].order < 0) !== (selected.order < 0)}>아래로</button>
+            <button type="button" className="ws-btn" onClick={() => p.onCopy(layerIndex)}>복제</button>
+            <button type="button" className="ws-btn" onClick={() => p.onLayers(layers.filter(({ id }) => id !== selected.id), '층 지우기')}>지우기</button>
+            {selected.style === 'stroke' ? <button type="button" className="ws-btn" onClick={p.onDrawPath}>경로 그리기</button> : null}
+          </div>
+          <div className="d4-actions">
+            <button type="button" className="ws-btn" onClick={p.onSeed}>다른 모양</button>
+            <button type="button" className="ws-btn" disabled={!workingEffect} onClick={() => { p.onExtra('shape'); setPanel(null) }}>시작 모양으로 저장</button>
+            <button type="button" className="ws-btn" disabled={latest === undefined} onClick={() => { p.onExtra('variant'); setPanel(null) }}>색 변형 만들기</button>
+            <button type="button" className="ws-btn" onClick={() => openPanel('candidates')}>값 후보 요청</button>
+          </div>
+        </fieldset>
+      </div> : null}
+      <div className="d4-menu d4-candidates" hidden={panel !== 'candidates'}>
+        <button type="button" className="ws-btn" onClick={() => setPanel(null)}>닫기</button>
+        <ValueCandidates root={p.target.root} assetId={p.target.assetId} working={document} palettes={palettes}
+          onUse={p.onUse} onCompare={(compare) => { p.onCompare(compare); if (compare) setPanel(null) }} workspace />
+      </div>
+      {p.extras ? <div className="d4-menu d4-menu-bottom">{p.extras}</div> : null}
+    </>}
+    palette={touchView && !comparingTouch ? <EffectSwatches colors={palettes.game ?? []} color={color} onColor={(next) => { setInk(next); setMode('brush') }} custom /> : null}
+    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns }} rows={rows} selection={{
+      rowId: selected ? touchView ? touchName(selected.id) : selected.id : null, cutId: cut?.id ?? null
+    }} headAction={<button type="button" className="ws-btn" aria-expanded={panel === 'add'} onClick={() => openPanel('add')}>+ 레이어</button>}
+      playback={{ ...playback, sceneMs: Math.max(0, playback.sceneMs - (selected?.delayMs ?? 0)) }} onCommand={command} />}
+    checks={checks} onCheck={(check) => { const status = detached.find((entry) => JSON.stringify([entry.layerId, entry.cutId]) === check.id); if (status) openDetached(status) }}
+    undo={commands('undo')} redo={commands('redo')} history={view.versions.length ? <ul>{view.versions.map((version) => <li key={version}>{version}판</li>)}</ul> : undefined}
+    note={p.note ?? (touchView ? timeline?.problem : null)}
+    info={selected ? `장면 ${Math.floor(playback.sceneMs)}ms · 레이어 경과 ${Math.max(0, Math.floor(playback.sceneMs - selected.delayMs))}ms` : ''}>
+    {p.dialog}
+  </WorkspaceFrame>
+}

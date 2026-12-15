@@ -11,6 +11,7 @@ interface EffectSendDialogProps {
   summary?: string
   entries: EffectSendEntry[]
   defaultGameId?: string | null
+  onGameChange?: (gameId: string | null) => void
   /** W65: a set's last sent bundle (`setId` only): the dialog says it, and a set send fills every row with 「보냄」. */
   setSent?: SetSent | null
   onClose: () => void
@@ -84,7 +85,7 @@ export function EffectSendNext({ showInstall = true, again = false }: { showInst
   </ol>
 }
 
-export function EffectSendDialog({ root, setId, title, summary, entries, defaultGameId, setSent, onClose, onEdit, onSent }: EffectSendDialogProps): React.JSX.Element {
+export function EffectSendDialog({ root, setId, title, summary, entries, defaultGameId, onGameChange, setSent, onClose, onEdit, onSent }: EffectSendDialogProps): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const [profiles, setProfiles] = useState<string[] | null>(null)
@@ -198,6 +199,7 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
         if (selected === gameId) return
         setRows(null)
         setGameId(selected)
+        onGameChange?.(selected)
       }}>
         <option value="">게임 프로필 없음</option>
         {profiles?.map((id) => <option key={id} value={id}>{labels[id] ?? gameLabel({ gameId: id })}</option>)}
