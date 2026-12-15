@@ -1,8 +1,8 @@
 import { join } from 'node:path'
 import type {
-  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, StageTarget
+  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, StageTarget
 } from '../../shared/stages'
-import type { AssetStyleSnapshot, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { AssetStyleSnapshot, PixelizationRequest, PixelizationSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
@@ -12,6 +12,7 @@ import {
 } from '../styles'
 import { readCharacterSpec, stageContext } from './character'
 import { pngUrl } from './pictures'
+import { validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
 import { graphLock, readCandidates } from './state'
 
@@ -29,6 +30,22 @@ type StoredOutcome =
   | { state: 'fit-failed'; original: StyleImageRef; error: string }
   | { state: 'canceled' }
 
+interface PixelizationPictures {
+  source: StyleImageRef
+  draft: StyleImageRef
+  result: StyleImageRef
+  palette: string[]
+}
+
+type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state: 'failed'; error: string } | { state: 'canceled' }
+type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationSize }
+
+interface StoredPixelization {
+  running: DesignPixelizationView['running']
+  last: (PixelizationRecord & PixelizationOutcome) | null
+  received: (PixelizationRecord & PixelizationPictures) | null
+}
+
 interface CandidateRecord {
   features: DesignFeature[] | null
   removed: DesignFeature[]
@@ -36,11 +53,12 @@ interface CandidateRecord {
   last: ({ runId: string; at: string } & StoredOutcome) | null
   received: ({ runId: string; at: string } & StoredPicture) | null
   improved?: { runId: string; at: string; original: StyleImageRef }
+  pixelization?: StoredPixelization
   use: 'preview' | 'redraw'
 }
 
 /** 리뷰 1·2·4: the 다시 그린 안 a design version handed to 픽셀 손질 (a version not listed handed its 게임 크기 미리보기). */
-interface ConfirmedRedraw { candidateId: string; runId: string; fitted: StyleImageRef }
+interface ConfirmedRedraw { candidateId: string; runId: string; fitted: StyleImageRef; palette?: string[] }
 
 interface RedrawFile {
   schemaVersion: 1
@@ -55,13 +73,20 @@ async function readFile(asset: AssetHandle): Promise<RedrawFile> {
   if (!(await exists(path))) return { schemaVersion: 1, candidates: {} }
   const raw = await readJson(path) as RedrawFile
   if (raw?.schemaVersion !== 1 || typeof raw.candidates !== 'object' || raw.candidates === null) {
-    throw new Error('다시 그리기 기록을 읽을 수 없습니다.')
+    throw new Error('이미지 개선과 픽셀화 기록을 읽을 수 없습니다.')
   }
   return raw
 }
 
 /** Runs this app process started and has not seen end: a record left 「다시 그리는 중」 by a closed app reads as stopped. */
 const live = new Set<string>()
+const pixelLive = new Map<string, string>()
+
+const emptyPixelization = (): StoredPixelization => ({ running: null, last: null, received: null })
+
+function designWorkRunning(asset: AssetHandle, file: RedrawFile): boolean {
+  return pixelLive.has(asset.dir) || Object.values(file.candidates).some((r) => r.running && live.has(r.running.runId))
+}
 
 const isBox = (box: unknown): boolean => {
   if (!box || typeof box !== 'object') return false
@@ -168,6 +193,33 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
   return outcome
 }
 
+async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
+  const [source, draft, result] = await Promise.all([saved.source, saved.draft, saved.result].map((ref) => blobUrl(asset, ref)))
+  return { runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, draft, result, resultHash: saved.result.hash }
+}
+
+async function pixelizationLast(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
+  try {
+    return { ...await pixelizationPictures(asset, saved), state: 'ready' as const }
+  } catch (error) {
+    const { runId, at, targetSize } = saved
+    return { runId, at, targetSize, state: 'failed' as const, error: messageOf(error) }
+  }
+}
+
+async function pixelizationView(asset: AssetHandle, saved = emptyPixelization()): Promise<DesignPixelizationView> {
+  const running = saved.running?.runId === pixelLive.get(asset.dir) ? saved.running : null
+  if (saved.running && !running) {
+    const { runId, targetSize, phaseAt } = saved.running
+    saved = { ...saved, last: { runId, targetSize, at: phaseAt, state: 'canceled' } }
+  }
+  const [last, received] = await Promise.all([
+    saved.last?.state === 'ready' ? pixelizationLast(asset, saved.last) : saved.last,
+    saved.received ? pixelizationPictures(asset, saved.received).catch(() => null) : null
+  ])
+  return { running, last, received }
+}
+
 export async function readDesignRedraw(target: StageTarget): Promise<DesignRedrawView> {
   const { asset } = await stageContext({ ...target, stageId: '01-design' })
   const file = await readFile(asset)
@@ -215,8 +267,8 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
       })().catch(() => null) : null,
       improved: improved ? await blobUrl(asset, improved.original)
         .then((src) => ({ runId: improved.runId, at: improved.at, src }), () => null) : null,
-      pixelization: { running: null, last: null, received: null },
-      use: record.use === 'redraw' && record.received ? 'redraw' : 'preview'
+      pixelization: await pixelizationView(asset, record.pixelization),
+      use: record.use === 'redraw' && (record.pixelization?.received || record.received) ? 'redraw' : 'preview'
     }
   }
   const confirmed: DesignRedrawView['confirmed'] = {}
@@ -259,7 +311,7 @@ async function checkPictures(asset: AssetHandle, result: StyleRedrawResult): Pro
     : result.state === 'fit-failed' || result.state === 'improved' ? [result.original] : []
   for (const ref of refs) {
     if (!ref || typeof ref.hash !== 'string' || !(await asset.blobs.has({ hash: ref.hash, ext: 'png' }))) {
-      throw new Error('다시 그린 그림을 에셋에서 찾을 수 없습니다.')
+      throw new Error('개선한 시안을 에셋에서 찾을 수 없습니다.')
     }
     decodePng(await asset.blobs.get({ hash: ref.hash, ext: 'png' }))
   }
@@ -299,15 +351,15 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
     const file = await readFile(asset)
     const record: CandidateRecord = { ...emptyRecord(), ...file.candidates[action.candidateId] }
     const runningHere = record.running && live.has(record.running.runId) ? record.running : null
-    const busy = Object.entries(file.candidates).find(([, r]) => r.running && live.has(r.running.runId))
+    const pixelRunningHere = record.pixelization?.running?.runId === pixelLive.get(asset.dir) && pixelLive.has(asset.dir)
     switch (action.kind) {
       case 'features':
-        if (runningHere) throw new Error('다시 그리는 동안에는 남길 특징을 고칠 수 없습니다.')
+        if (runningHere || pixelRunningHere) throw new Error('이미지 개선이나 픽셀화 중에는 남길 특징을 고칠 수 없습니다.')
         record.features = cleanFeatures(action.features)
         record.removed = cleanFeatures(action.removed)
         break
       case 'start':
-        if (busy) throw new Error('다른 다시 그리기가 진행 중입니다.')
+        if (designWorkRunning(asset, file)) throw new Error('이미지 개선이나 픽셀화가 진행 중입니다.')
         if (!action.runId || typeof action.runId !== 'string') throw new Error('실행을 읽을 수 없습니다.')
         live.add(action.runId)
         record.running = { runId: action.runId, startedAt: new Date().toISOString() }
@@ -343,10 +395,22 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
         record.last = null
         break
       }
-      case 'decide-pixelization':
-        throw new Error('받을 픽셀화 결과가 없습니다.')
+      case 'decide-pixelization': {
+        const pixelization = record.pixelization
+        const last = pixelization?.last
+        if (!pixelization || last?.runId !== action.runId || last.state !== 'ready') throw new Error('받을 픽셀화 결과가 없습니다.')
+        if (action.take) {
+          const { runId, targetSize, source, draft, result, palette } = last
+          const picture = await redrawPicture(asset, runId, result, palette)
+          validatePixelization(picture.image, targetSize, palette)
+          pixelization.received = { runId, at: new Date().toISOString(), targetSize, source, draft, result, palette }
+          record.use = 'redraw'
+        }
+        pixelization.last = null
+        break
+      }
       case 'use':
-        if (action.use === 'redraw' && !record.received) throw new Error('받은 다시 그린 안이 없습니다.')
+        if (action.use === 'redraw' && !record.pixelization?.received && !record.received) throw new Error('받은 픽셀화 결과가 없습니다.')
         record.use = action.use
         break
     }
@@ -355,38 +419,98 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
   return readDesignRedraw(target)
 }
 
+/** Record progress and the decision, while the app works on a separate AI draft. */
+export async function runDesignPixelization(
+  asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationSize, signal: AbortSignal,
+  work: (source: StyleImageRef, startCodex: () => Promise<void>) => Promise<Omit<PixelizationPictures, 'source'>>
+): Promise<void> {
+  const { candidateId, runId } = input
+  const update = (change: (record: CandidateRecord, file: RedrawFile) => void) => graphLock(asset, async () => {
+    const file = await readFile(asset)
+    const record = { ...emptyRecord(), ...file.candidates[candidateId] }
+    change(record, file)
+    await writeJsonAtomic(filePath(asset), { ...file, candidates: { ...file.candidates, [candidateId]: record } } satisfies RedrawFile)
+  })
+  let source = design
+  let started = false
+  try {
+    await update((record, file) => {
+      if (designWorkRunning(asset, file)) throw new Error('이미지 개선이나 픽셀화가 진행 중입니다.')
+      if (input.source === 'improved') {
+        const improved = record.improved ?? record.received
+        if (!improved) throw new Error('받은 개선한 시안이 없습니다.')
+        source = improved.original
+      }
+      const at = new Date().toISOString()
+      record.pixelization = {
+        ...emptyPixelization(), ...record.pixelization, last: null,
+        running: { runId, startedAt: at, phaseAt: at, phase: 'draft', targetSize }
+      }
+      pixelLive.set(asset.dir, runId)
+      started = true
+    })
+    let outcome: PixelizationOutcome
+    try {
+      signal.throwIfAborted()
+      const pictures = await work(source, () => update((record) => {
+        signal.throwIfAborted()
+        const running = record.pixelization?.running
+        if (running) {
+          running.phase = 'codex'
+          running.phaseAt = new Date().toISOString()
+        }
+      }))
+      outcome = { state: 'ready', source, ...pictures }
+    } catch (error) {
+      outcome = { state: 'failed', error: messageOf(error) }
+    }
+    await update((record) => {
+      record.pixelization = {
+        ...emptyPixelization(), ...record.pixelization, running: null,
+        last: { runId, at: new Date().toISOString(), targetSize, ...(signal.aborted ? { state: 'canceled' } : outcome) }
+      }
+    })
+  } finally {
+    if (started) pixelLive.delete(asset.dir)
+  }
+}
+
 /** Whether a 다시 그리기 of this asset is going on now (확정 waits for it). */
 export async function redrawRunning(asset: AssetHandle): Promise<boolean> {
   const file = await readFile(asset).catch(() => null)
-  return !!file && Object.values(file.candidates).some((r) => r.running && live.has(r.running.runId))
+  return !!file && designWorkRunning(asset, file)
 }
 
-export interface RedrawPicture { runId: string; fitted: StyleImageRef; bytes: Buffer<ArrayBuffer>; image: Rgba }
+export interface RedrawPicture { runId: string; fitted: StyleImageRef; bytes: Buffer<ArrayBuffer>; image: Rgba; palette?: string[] }
 
-async function redrawPicture(asset: AssetHandle, runId: string, fitted: StyleImageRef): Promise<RedrawPicture> {
+async function redrawPicture(asset: AssetHandle, runId: string, fitted: StyleImageRef, palette?: string[]): Promise<RedrawPicture> {
   const bytes = Buffer.from(await asset.blobs.get({ hash: fitted.hash, ext: 'png' }))
-  return { runId, fitted, bytes, image: decodePng(bytes) }
+  return { runId, fitted, bytes, image: decodePng(bytes), palette }
 }
 
 /** The 다시 그린 안 taken for a 시안 in this run, as the bytes 확정 hands to 픽셀 손질. */
 export async function receivedRedraw(asset: AssetHandle, candidateId: string, runId: string): Promise<RedrawPicture> {
   const record = (await readFile(asset)).candidates[candidateId]
-  const received = record?.received
-  if (!received || received.runId !== runId) throw new Error('받은 다시 그린 안이 바뀌었습니다. 다시 확인해 주세요.')
+  const pixelized = record?.pixelization?.received
+  if (pixelized?.runId === runId) {
+    return redrawPicture(asset, runId, pixelized.result, pixelized.palette)
+  }
+  const received = pixelized ? null : record?.received
+  if (!received || received.runId !== runId) throw new Error('받은 픽셀화 결과가 바뀌었습니다. 다시 확인해 주세요.')
   return redrawPicture(asset, runId, received.fitted)
 }
 
 /** 리뷰 1·2: the 다시 그린 안 a design version handed over, or null when it handed its 게임 크기 미리보기. */
 export async function confirmedRedraw(asset: AssetHandle, version: number): Promise<RedrawPicture | null> {
   const used = (await readFile(asset)).versions?.[String(version)]
-  return used ? redrawPicture(asset, used.runId, used.fitted) : null
+  return used ? redrawPicture(asset, used.runId, used.fitted, used.palette) : null
 }
 
 /** Records what a new design version handed over. The caller holds the asset's graph lock. */
 export async function rememberConfirmedRedraw(asset: AssetHandle, version: number, candidateId: string, picture: RedrawPicture | null): Promise<void> {
   const file = await readFile(asset)
   const versions = { ...file.versions }
-  if (picture) versions[String(version)] = { candidateId, runId: picture.runId, fitted: picture.fitted }
+  if (picture) versions[String(version)] = { candidateId, runId: picture.runId, fitted: picture.fitted, palette: picture.palette }
   else if (String(version) in versions) delete versions[String(version)]
   else return
   await writeJsonAtomic(filePath(asset), { ...file, versions } satisfies RedrawFile)

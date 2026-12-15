@@ -7,7 +7,7 @@ import { decodePng } from '../core/png'
 import { refuseHeld } from '../core/migrationHold'
 import { DESIGN, PIXEL, stageContext } from '../core/stages/character'
 import {
-  candidatePng, convertCharacterDesign, redrawConversionSettings, styleDesignPalette,
+  candidatePng, convertCharacterDesign,
   styleTestConversionSettings, type PrepareStageOptions
 } from '../core/stages/runs'
 import {
@@ -25,8 +25,9 @@ import {
   type StyleQuickFit, type StyleRedrawResult, type StyleReply
 } from '../shared/styles'
 import { codexCleanupJudge, codexStyleDraw } from './runner/runner'
-import { cancelStyleInference, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
+import { cancelStyleInference, cancelStylePixelization, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
+import { pixelizeStyle } from './stylePixelization'
 
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -73,7 +74,7 @@ async function characterCandidate(target: StyleCandidateTarget) {
 }
 
 export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStageOptions>): void {
-  const handlers: Omit<AixelStyleRunApi, 'pixelize' | 'cancelPixelize'> = {
+  const handlers: AixelStyleRunApi = {
     async infer(input) {
       const { root, runId } = input
       const target = parseStyleTarget(input.target)
@@ -176,12 +177,10 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
           const references = style ? await Promise.all(style.representativeImages.map(({ hash }) =>
             assetStyleImagePath(asset, style.snapshotId, hash))) : []
           const options = await getStageRunOptions()
-          const settings = await redrawConversionSettings(ctx)
           const prompt = [
-            '다시 그리기',
-            '첫 첨부는 생김새 참고 시안입니다. 시안의 실루엣, 자세, 방향, 장비와 색 배치를 유지하며 처음부터 픽셀풍으로 새로 그립니다.',
+            '이미지 개선',
+            '첫 첨부는 생김새 참고 시안입니다. 시안의 실루엣, 자세, 방향, 장비와 색 배치를 유지하며 픽셀풍으로 새로 그립니다.',
             '투명 바탕에 본체 전체를 가운데에 놓고 둘레에 여백을 둡니다.',
-            '각 칸은 불투명한 한 색 또는 완전 투명입니다. 큰 원본은 같은 크기의 픽셀 칸을 정수배로 그립니다. 격자선, 글, 반투명 경계는 그리지 않습니다.',
             style ? styleDescription(style) : '',
             references.length ? STYLE_REFERENCE_RULE : '',
             features.length ? `남길 특징\n${features.map(({ name, note, box }) =>
@@ -201,16 +200,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             signal.throwIfAborted()
             return { hash, ext: 'png', width, height, name }
           }
-          let fitted: Awaited<ReturnType<typeof convertCharacterDesign>>
-          try {
-            const palette = await styleDesignPalette(png, settings, dir, { ...options, signal })
-            fitted = await convertCharacterDesign(bytes, { ...settings, palette }, join(dir, 'fit'),
-              options.resourceRoot ?? process.cwd(), options.pythonPath ?? 'python3', { signal })
-          } catch (error) {
-            return { state: 'fit-failed', original: await save('다시 그린 원본', bytes), error: errorText(error) }
-          }
-          const original = await save('다시 그린 원본', bytes)
-          return { state: 'ready', original, fitted: await save('다시 그린 안', fitted.bytes) }
+          return { state: 'improved', original: await save('개선한 시안', bytes) }
         }, redrawJobKey(input)))
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return ok({ state: 'canceled' })
@@ -219,6 +209,22 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
     },
     async cancelRedraw(input) {
       cancelStyleRedraw(input)
+      return ok(undefined)
+    },
+    async pixelize(input) {
+      try {
+        await styleRun(async (dir, signal) => {
+          const { ctx, candidate } = await characterCandidate(input)
+          if (ctx.asset.meta.method !== 'pixel') throw new Error('픽셀 캐릭터 시안을 골라 주세요.')
+          await pixelizeStyle(ctx, candidate, input, dir, signal, getStageRunOptions)
+        }, redrawJobKey(input, 'pixelize'))
+      } catch (error) {
+        if (!(error instanceof Error && error.name === 'AbortError')) throw error
+      }
+      return ok(undefined)
+    },
+    async cancelPixelize(input) {
+      await cancelStylePixelization(input)
       return ok(undefined)
     }
   }

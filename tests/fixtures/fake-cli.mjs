@@ -13,7 +13,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
-const reviewServers = plan.cleanup ? ['local_tools', 'remote-tools'] : []
+const reviewServers = plan.cleanup ? ['local_tools', 'remote-tools'] : plan.style?.pixelize ? ['aixel', 'other-server'] : []
 if (args[0] === 'mcp' && args[1] === 'list') {
   strictEqual(args.includes('--json'), true)
   strictEqual(args.includes('--ignore-user-config'), false)
@@ -98,13 +98,17 @@ if (codex && plan.cleanup) {
   process.exit(0)
 }
 
+let stylePixelization
+
 // W79 picture requests. Each mode can return JSON, a PNG, a successful turn without output, or a CLI failure.
 if (codex && plan.style) {
   const prompt = args.at(-1)
-  const kind = prompt.includes('장 전체에서 반복되는 화풍') ? 'infer'
-    : prompt.includes('남길 특징을 최대 5개') ? 'features'
-      : prompt.includes('첫 첨부는 생김새 참고 시안') ? 'redraw'
-        : prompt.includes('시험 그림\n그릴 대상') ? 'test' : 'design'
+  let kind = 'design'
+  if (prompt.includes('픽셀화 초안을 손질합니다')) kind = 'pixelize'
+  else if (prompt.includes('장 전체에서 반복되는 화풍')) kind = 'infer'
+  else if (prompt.includes('남길 특징을 최대 5개')) kind = 'features'
+  else if (prompt.includes('첫 첨부는 생김새 참고 시안')) kind = 'redraw'
+  else if (prompt.includes('시험 그림\n그릴 대상')) kind = 'test'
   const reply = plan.style[kind]
   if (reply) {
     const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
@@ -112,16 +116,27 @@ if (codex && plan.style) {
     const call = { kind, prompt, images, pid: process.pid, cwd: process.cwd() }
     await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, `${JSON.stringify(call)}\n`)
     strictEqual(args.includes('image_generation') && args[args.indexOf('image_generation') - 1] === '--enable', ['test', 'redraw', 'design'].includes(kind))
-    if (reply.waitMs) await sleep(reply.waitMs)
-    if (reply.error) {
-      out({ type: 'turn.failed', error: { message: reply.error } })
-      process.exit(1)
+    if (kind === 'pixelize') {
+      strictEqual(args[args.indexOf('-s') + 1], 'read-only')
+      for (const feature of ['shell_tool', 'unified_exec', 'image_generation', 'plugins', 'apps', 'hooks']) {
+        strictEqual(args[args.indexOf(feature) - 1], '--disable')
+      }
+      strictEqual(args.includes('mcp_servers.other-server.enabled=false'), true)
+      strictEqual(args.includes('mcp_servers.aixel.enabled=false'), false)
+      strictEqual(args.some((arg) => arg.startsWith('mcp_servers.aixel.enabled_tools=')), true)
+      stylePixelization = reply
+    } else {
+      if (reply.waitMs) await sleep(reply.waitMs)
+      if (reply.error) {
+        out({ type: 'turn.failed', error: { message: reply.error } })
+        process.exit(1)
+      }
+      if (reply.png) await copyFile(reply.png, join(process.cwd(), 'out', 'candidate-1.png'))
+      const answer = reply.json === undefined ? reply.message : JSON.stringify(reply.json)
+      if (answer) out({ type: 'item.completed', item: { type: 'agent_message', text: answer } })
+      out({ type: 'turn.completed' })
+      process.exit(0)
     }
-    if (reply.png) await copyFile(reply.png, join(process.cwd(), 'out', 'candidate-1.png'))
-    const answer = reply.json === undefined ? reply.message : JSON.stringify(reply.json)
-    if (answer) out({ type: 'item.completed', item: { type: 'agent_message', text: answer } })
-    out({ type: 'turn.completed' })
-    process.exit(0)
   }
 }
 
@@ -177,6 +192,36 @@ async function call(name, input) {
   } finally {
     await client.close()
   }
+}
+
+// W79 pixelization edits only the temporary draft, through the same MCP calls as Codex.
+if (stylePixelization) {
+  const { cells = [], waitMs, error } = stylePixelization
+  const read = (x, y) => call('pixel_read', { layer: 'body', region: { x, y, width: 1, height: 1 }, scale: 1 })
+  const first = await read(0, 0)
+  match(first, /baseHash\): (\w+)/)
+  const baseHash = /baseHash\): (\w+)/.exec(first)[1]
+  if (cells.length) {
+    const changes = []
+    for (const { x, y, after } of cells) {
+      const text = await read(x, y)
+      const symbol = text.split('\n').find((line) => line.startsWith(`${y} `))?.split(' ')[1]
+      const legend = text.split('\n').find((line) => line.startsWith('색 기호: '))?.split(' ')
+      const before = symbol === '.' ? null : legend?.find((entry) => entry.startsWith(`${symbol}=`))?.split('=')[1]
+      if (before === undefined) throw new Error('읽은 칸의 색이 없습니다.')
+      changes.push({ x, y, before, after })
+    }
+    const applied = await call('pixel_set_cells', { layer: 'body', baseHash, cells: changes, reason: '픽셀화 손질 시험' })
+    match(applied, /고쳤습니다/)
+  }
+  await call('pixel_preview', {})
+  if (waitMs) await sleep(waitMs)
+  if (error) {
+    out({ type: 'turn.failed', error: { message: error } })
+    process.exit(1)
+  }
+  out({ type: 'turn.completed' })
+  process.exit(0)
 }
 
 // FAKE_PLAN.body (M12d): a 몸 틀 run reads the 06 parts, proposes these choices, waits waitMs and looks at the preview.
