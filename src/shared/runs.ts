@@ -1,3 +1,5 @@
+import type { TileMotionView } from './tileKinds'
+import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 /**
  * M2 약속: AI 실행 (plan 4-6). One run works on one copy of a stage draft (the AI draft); the person then takes it
  * in or throws it away. Plain data only: the window (IPC) and the CLI use the same shapes. `src/main/runner/`
@@ -281,7 +283,18 @@ export interface RunRigSnapshot {
   partCount: number
 }
 
+export interface RunTileRepairRequest {
+  runId: string
+  hash: string
+  action: { kind: 'open' | 'check' } | { kind: 'fill-holes'; cut: string } | Extract<TileWorkspaceEdit, { kind: 'paint' }>
+}
+
+export type RunTileRepairResult = { ok: true; result: RunResult } | { ok: false; error: string }
+
 export interface RunResult {
+  tileRepair?: { work: TileWorkspaceView; checked: boolean }
+  tileResultSize?: { width: number; height: number }
+  tileMotion?: Pick<TileMotionView, 'view' | 'durations' | 'island' | 'river'>
   runId: string
   /** Target cut of an editor selection, including results without changed cells. */
   frameId?: string
@@ -472,6 +485,8 @@ export interface RunAcceptRequest {
   draftHash: string
   /** Required after a cleanup preview has been revised, even if its picture hash stayed the same. */
   previewRevision?: number
+  /** The tile workspace only takes candidates that pass their tile checks. */
+  requireTileChecks?: true
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
   /** Keep the AI picture as an editable-document reference instead of merging its cells. */
@@ -527,6 +542,7 @@ export interface AixelRunsApi {
   runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
   /** The refreshed stage includes the accepted draft's hash for the next request. */
   acceptRun(request: RunAcceptRequest): Promise<RunAcceptResult>
+  repairTile(request: RunTileRepairRequest): Promise<RunTileRepairResult>
   previewCleanup(request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult>
   discardRun(runId: string): Promise<RunActResult>
   /** Every run of the library (queue view). */
@@ -544,6 +560,7 @@ export const RUN_IPC = {
   cancel: 'runs:cancel',
   result: 'runs:result',
   cleanupPreview: 'runs:cleanup-preview',
+  tileRepair: 'runs:tile-repair',
   accept: 'runs:accept',
   discard: 'runs:discard',
   queue: 'runs:queue',

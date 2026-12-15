@@ -149,8 +149,8 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
   const settings = await tilesetRequest(asset)
   if (!prepared.baseDocument) throw new Error('먼저 마무리를 확정해 주세요.')
   const check = prepared.task.kind === 'check'
-  let document = prepared.baseDocument
-  if (!check) {
+  let document = options.tileRepair ?? prepared.baseDocument
+  if (!check && !options.tileRepair) {
     const draft = await readDraft(ctx)
     const kept = draft?.document.finish?.kind === 'tileset' ? draft.document.finish.motion : null
     document = withMotion(document, kept ? { ...kept, mask: null } : await startingMotion(prepared, settings, document.palette))
@@ -179,7 +179,7 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
     }
     return { document: judged, checks, proposals: [], kind, skipped: output.skipped }
   }
-  if (!check) return bake(document)
+  if (!check || options.tileRepair) return bake(document)
 
   const origin = hashJson(prepared.draft?.origin ?? null)
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -283,6 +283,21 @@ export async function setTilesetMotion(target: StageAssetTarget, on: boolean): P
   })
 }
 
+async function motionReviewUrls(asset: AssetHandle, saved: KindArtifacts | undefined) {
+  const url = async (label: string) => {
+    const blob = saved?.review.find((row) => row.label === label)?.blob
+    return blob ? pngUrl(await asset.blobs.get(blob)) : null
+  }
+  return { island: await url('섬 움직임'), river: await url('꺾인 강 움직임') }
+}
+
+export async function tileMotionPictures(asset: AssetHandle, document: PixelDocument, saved: KindArtifacts) {
+  const settings = (await readTileRequest(asset))?.settings
+  const motion = document.finish?.kind === 'tileset' ? document.finish.motion : undefined
+  if (settings?.kind !== 'tileset' || !motion) return
+  return { view: settings.tileset.view, durations: tileMotionDurations(motion.cuts, motion.loopMs), ...await motionReviewUrls(asset, saved) }
+}
+
 /** The 06 panel (`KindPanelView.tileMotion`) for this draft and what its last run left (`saved`). */
 export async function tileMotionView(asset: AssetHandle, document: PixelDocument, saved: KindArtifacts | undefined): Promise<TileMotionView | undefined> {
   const request = await readTileRequest(asset)
@@ -291,7 +306,6 @@ export async function tileMotionView(asset: AssetHandle, document: PixelDocument
   const motion = document.finish.motion
   const url = async (blob: BlobRef | null) => blob ? pngUrl(await asset.blobs.get(blob)) : null
   const run = saved?.tileMotion
-  const review = (label: string) => saved?.review.find((row) => row.label === label)?.blob ?? null
   const materials = { upper: null, lower: null } as TileMotionView['materials']
   for (const pin of await pinnedAssetInputs(asset, { inputs: (await new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE).hasDraft())
     ? (await new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE).readDraft()).origin?.inputs ?? [] : [] })) {
@@ -318,7 +332,7 @@ export async function tileMotionView(asset: AssetHandle, document: PixelDocument
       dropVariants: run.dropVariants, patternSeams: run.patternSeams, clampedAlpha: run.clampedAlpha
     } : null,
     durations: tileMotionDurations(motion.cuts, motion.loopMs),
-    island: await url(review('섬 움직임')), river: await url(review('꺾인 강 움직임')),
+    ...await motionReviewUrls(asset, saved),
     compare: confirmed ? await compareOf(asset, confirmed.version, confirmed.document) : await islandOf05(asset),
     // m41-tile-motion.md 5-3: an older game-workbench refuses a bundle with `motion/`.
     exportNote: sent05 ? `움직임을 처음 확정할 때까지 게임에는 마무리 ${sent05.version}판을 보냅니다.`

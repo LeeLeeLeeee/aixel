@@ -712,6 +712,7 @@ export interface PixelStageOptions {
   progress?: (line: string, done: number | null, total: number | null) => void
   cleanupJudge?: CleanupJudge
   cleanupDiagnostic?: (error: unknown) => void
+  tileRepair?: PixelDocument
   cleanupPreview?: { review: CleanupReview; request: RunCleanupPreviewRequest }
 }
 
@@ -938,8 +939,9 @@ async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
 }
 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
-  const { ctx, baseDocument } = prepared
-  const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
+  const { ctx } = prepared
+  const baseDocument = options.tileRepair ?? prepared.baseDocument
+  const check = !!options.tileRepair || prepared.task.kind === 'check' && prepared.worker.type === 'app'
   if (check && ctx.id === DIRECTIONS_STAGE) {
     await assertStageInputs(prepared)
     options.signal?.throwIfAborted()
@@ -963,7 +965,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     await assertStageInputs(prepared)
     return { document: prepared.aiDraft.document, checks: [], proposals: [] }
   }
-  if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
+  if ((!check && ctx.id !== PIXEL && ctx.id !== CLEAN) || (check && ctx.id !== TOUCH && !options.tileRepair) || !baseDocument) throw new Error('이 단계에는 픽셀 스크립트가 없습니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
@@ -976,7 +978,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     return changeCleanupPreview(prepared, runDir, python, options.cleanupPreview, options)
   }
   await mkdir(runDir, { recursive: true })
-  const fromDesign = ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
+  const fromDesign = !options.tileRepair && ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
   if (fromDesign && isCharacterPixelStage(ctx)) {
     const input = prepared.inputs[0]
     const { candidateId } = await readPinned(ctx.asset, input)
@@ -988,7 +990,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     const { bytes, image, palette, checks, proposals, skipped } = converted
     return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
   }
-  const kindInput = await checkedKindPixelizationInput(prepared)
+  const kindInput = options.tileRepair ? null : await checkedKindPixelizationInput(prepared)
   if (kindInput) {
     const { taken, kind } = kindInput
     const bytes = await ctx.asset.blobs.get(taken.result)
@@ -1076,7 +1078,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const skipped = Array.isArray(report.skipped) ? report.skipped : []
   if (check) {
     // 다시 검사: the checks of the draft as it was sent, kept under its hash; the draft itself is not touched.
-    await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals, skipped }))
+    if (!options.tileRepair) await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals, skipped }))
     return { document: baseDocument, checks: report.checks, proposals: report.proposals, skipped }
   }
   const bytes = await readFile(join(runDir, 'result.png')).catch((error: unknown) => {

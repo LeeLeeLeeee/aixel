@@ -1,0 +1,240 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CellPoint, StageCheck } from '../../shared/stages'
+import type { TileInk, TileWorkspaceCrop, TileWorkspaceCut, TileWorkspacePlacement } from '../../shared/tileWorkspace'
+
+export type TileCanvasMode = 'paint' | 'arrange' | 'region' | 'crop' | 'horizontal' | 'vertical' | 'view'
+export interface TileCanvasPart extends TileWorkspacePlacement {
+  picture: TileWorkspaceCut
+}
+
+export function TileCanvas(p: {
+  label: string
+  width: number
+  height: number
+  scale: number
+  background?: string | null
+  parts: TileCanvasPart[]
+  mode: TileCanvasMode
+  selected: string | null
+  editable: boolean
+  color: string | null
+  crop?: TileWorkspaceCrop | null
+  focus?: { x: number; y: number; serial: number } | null
+  check?: StageCheck | null
+  corrections?: number[]
+  region: CellPoint[]
+  scroll?: { left: number; top: number }
+  onScroll?: (left: number, top: number) => void
+  onSelect(cut: string): void
+  onArrange?(index: number): void
+  onPaint(cut: string, cells: TileInk[], seam?: 'horizontal' | 'vertical'): void
+  onRegion(cut: string, cells: CellPoint[]): void
+  onCrop(x: number, y: number): void
+  onProtected(): void
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
+  const pictures = useRef(new Map<string, HTMLImageElement>())
+  const [revision, refresh] = useState(0)
+  const [staged, setStaged] = useState<TileInk[]>([])
+  const [moved, setMoved] = useState<CellPoint | null>(null)
+  const stroke = useRef<{ cut: string; cells: Map<number, TileInk>; last: CellPoint | null; part: number } | null>(null)
+  const cropDown = useRef<CellPoint | null>(null)
+  const sources = [...new Set([p.background, ...p.parts.map(({ picture }) => picture.preview)].filter((src): src is string => !!src))]
+  const sourceKey = sources.join('\n')
+  useEffect(() => {
+    const active = new Set(sourceKey ? sourceKey.split('\n') : [])
+    for (const key of pictures.current.keys()) if (!active.has(key)) pictures.current.delete(key)
+    const pending: HTMLImageElement[] = []
+    for (const src of active) {
+      if (pictures.current.has(src)) continue
+      const image = new Image()
+      image.onload = () => {
+        pictures.current.set(src, image)
+        refresh((n) => n + 1)
+      }
+      image.src = src
+      pending.push(image)
+    }
+    return () => { for (const image of pending) image.onload = null }
+  }, [sourceKey])
+
+  useLayoutEffect(() => {
+    if (p.scroll) viewport.current?.scrollTo(p.scroll.left, p.scroll.top)
+  }, [])
+  useLayoutEffect(() => {
+    const pane = viewport.current
+    const drawing = canvas.current
+    if (!pane || !drawing || !p.focus) return
+    const a = pane.getBoundingClientRect()
+    const b = drawing.getBoundingClientRect()
+    pane.scrollTo(pane.scrollLeft + b.left - a.left + p.focus.x * p.scale - a.width / 2,
+      pane.scrollTop + b.top - a.top + p.focus.y * p.scale - a.height / 2)
+  }, [p.focus, p.scale])
+
+  useLayoutEffect(() => {
+    const ctx = canvas.current?.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, p.width, p.height)
+    ctx.imageSmoothingEnabled = false
+    const bg = p.background ? pictures.current.get(p.background) : undefined
+    if (bg) ctx.drawImage(bg, 0, 0, p.width, p.height)
+    for (const part of p.parts) {
+      const image = pictures.current.get(part.picture.preview)
+      if (image && !p.crop) ctx.drawImage(image, part.x, part.y)
+      if (stroke.current?.cut === part.cut) for (const cell of staged) {
+        ctx.fillStyle = p.mode === 'region' ? '#ffb64bb8' : cell.color
+        ctx.fillRect(part.x + cell.x, part.y + cell.y, 1, 1)
+      }
+      ctx.fillStyle = '#ffb64bb8'
+      if (part.cut === p.selected) for (const cell of p.region) ctx.fillRect(part.x + cell.x, part.y + cell.y, 1, 1)
+      if (part.cut === p.selected && p.mode === 'arrange') {
+        ctx.strokeStyle = '#ffc575'
+        ctx.lineWidth = 0.45
+        ctx.strokeRect(part.x + 0.25, part.y + 0.25, part.picture.width - 0.5, part.picture.height - 0.5)
+      }
+    }
+    if (p.crop) {
+      const { x, y } = moved ?? p.crop
+      ctx.strokeStyle = '#ffae55'
+      ctx.lineWidth = 0.65
+      ctx.strokeRect(x + 0.25, y + 0.25, p.parts[0].picture.width - 0.5, p.parts[0].picture.height - 0.5)
+    }
+    ctx.fillStyle = '#fd4baf9c'
+    if (p.check?.areas?.length) {
+      for (const area of p.check.areas) ctx.fillRect(area.x, area.y, area.width, area.height)
+    } else for (const { x, y } of p.check?.cells ?? []) ctx.fillRect(x, y, 1, 1)
+    ctx.fillStyle = '#ffa43ac7'
+    for (const i of p.corrections ?? []) ctx.fillRect(i % p.width, Math.floor(i / p.width), 1, 1)
+  }, [p, staged, moved, revision])
+
+  const point = (e: React.PointerEvent<HTMLCanvasElement>): CellPoint => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    return { x: Math.floor((e.clientX - rect.left) * p.width / rect.width), y: Math.floor((e.clientY - rect.top) * p.height / rect.height) }
+  }
+  const hit = ({ x, y }: CellPoint) => p.parts.findLastIndex((part) => x >= part.x && y >= part.y
+    && x < part.x + part.picture.width && y < part.y + part.picture.height
+    && (p.parts.length === 1 || !part.picture.preview || solidAt(part.picture.preview, x - part.x, y - part.y)))
+  const alpha = useRef(new Map<string, Uint8ClampedArray>())
+  const solidAt = (src: string, x: number, y: number) => {
+    const img = pictures.current.get(src)
+    if (!img) return false
+    let data = alpha.current.get(src)
+    if (!data) {
+      const bitmap = document.createElement('canvas')
+      bitmap.width = img.naturalWidth
+      bitmap.height = img.naturalHeight
+      const ctx = bitmap.getContext('2d')
+      if (!ctx) return false
+      ctx.drawImage(img, 0, 0)
+      data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data
+      if (alpha.current.size >= 80) alpha.current.clear()
+      alpha.current.set(src, data)
+    }
+    return data[(y * img.naturalWidth + x) * 4 + 3] > 0
+  }
+  const paint = (at: CellPoint) => {
+    const current = stroke.current
+    const index = hit(at)
+    const part = p.parts[index]
+    if (!part || !current || part.cut !== current.cut) {
+      if (current) current.last = null
+      return
+    }
+    const local = { x: at.x - part.x, y: at.y - part.y }
+    const flags = atob(part.picture.editable)
+    const { width, height } = part.picture
+    const color = p.color ?? '#ffae55'
+    let skipped = false
+    const start = (current.part === index ? current.last : null) ?? local
+    const length = Math.max(1, Math.abs(local.x - start.x), Math.abs(local.y - start.y))
+    for (let t = 0; t <= length; t++) {
+      const x = Math.round(start.x + (local.x - start.x) * t / length)
+      const y = Math.round(start.y + (local.y - start.y) * t / length)
+      const i = y * width + x
+      if (p.mode === 'horizontal' && y > 0 && y < height - 1 && (x === 0 || x === width - 1)) {
+        current.cells.set(i, { x, y, color })
+        current.cells.set(y * width + width - 1 - x, { x: width - 1 - x, y, color })
+      } else if (p.mode === 'vertical' && x > 0 && x < width - 1 && (y === 0 || y === height - 1)) {
+        current.cells.set(i, { x, y, color })
+        current.cells.set((height - 1 - y) * width + x, { x, y: height - 1 - y, color })
+      } else if ((p.mode === 'paint' || p.mode === 'region') && flags.charCodeAt(i) === 1) {
+        current.cells.set(i, { x, y, color })
+      } else skipped = true
+    }
+    if (skipped) p.onProtected()
+    current.last = local
+    current.part = index
+    setStaged([...current.cells.values()])
+  }
+  const moveCrop = ({ x, y }: CellPoint) => {
+    if (!p.crop || !cropDown.current) return null
+    const tile = p.parts[0].picture
+    const next = {
+      x: Math.max(0, Math.min(p.width - tile.width, x - cropDown.current.x)),
+      y: Math.max(0, Math.min(p.height - tile.height, y - cropDown.current.y))
+    }
+    setMoved(next)
+    return next
+  }
+  return <div className="tw-scroll" ref={viewport} onScroll={(e) => p.onScroll?.(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}>
+    <div className="tw-surface">
+      <canvas ref={canvas} aria-label={p.label} width={p.width} height={p.height} data-mode={p.mode}
+        style={{ width: p.width * p.scale, height: p.height * p.scale }}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || p.mode === 'view') return
+          const at = point(e)
+          if (p.mode === 'crop' && p.crop && p.editable) {
+            const tile = p.parts[0].picture
+            const x = at.x - p.crop.x
+            const y = at.y - p.crop.y
+            cropDown.current = x >= 0 && x < tile.width && y >= 0 && y < tile.height
+              ? { x, y } : { x: Math.floor(tile.width / 2), y: Math.floor(tile.height / 2) }
+            moveCrop(at)
+            e.currentTarget.setPointerCapture(e.pointerId)
+            return
+          }
+          const index = hit(at)
+          const part = p.parts[index]
+          if (!part) return
+          if (p.mode === 'arrange') {
+            p.onArrange?.(index)
+            return
+          }
+          if (!p.editable || (!p.color && p.mode !== 'region')) return
+          p.onSelect(part.cut)
+          stroke.current = { cut: part.cut, cells: new Map(), last: null, part: index }
+          paint(at)
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          if (cropDown.current) moveCrop(point(e))
+          if (stroke.current) paint(point(e))
+        }}
+        onPointerUp={(e) => {
+          if (cropDown.current) {
+            const next = moveCrop(point(e))
+            cropDown.current = null
+            setMoved(null)
+            if (next) p.onCrop(next.x, next.y)
+          }
+          const current = stroke.current
+          if (!current) return
+          paint(point(e))
+          stroke.current = null
+          const cells = [...current.cells.values()]
+          if (cells.length) {
+            if (p.mode === 'region') p.onRegion(current.cut, cells.map(({ x, y }) => ({ x, y })))
+            else p.onPaint(current.cut, cells, p.mode === 'horizontal' || p.mode === 'vertical' ? p.mode : undefined)
+          }
+          setStaged([])
+        }}
+        onLostPointerCapture={() => {
+          stroke.current = null
+          cropDown.current = null
+          setMoved(null)
+          setStaged([])
+        }} />
+    </div>
+  </div>
+}

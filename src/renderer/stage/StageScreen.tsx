@@ -50,6 +50,9 @@ import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
+import { TileWorkspace } from '../workspace/TileWorkspace'
+import type { RunTileRepairRequest } from '../../shared/runs'
+import type { WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
@@ -330,6 +333,9 @@ const NO_MOVES = new Set<string>()
 
 export function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
+  const workspaceOn = useStageSettings().settings?.workspace === true
+  const kind = graph.kind
+  const tileWorkspaceOn = workspaceOn && (kind === 'material' || kind === 'tileset' || kind === 'wall')
   const situation = stageSituation(stage, graph, stages, runs, labels)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
@@ -380,6 +386,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [cleanupModel, setCleanupModel] = useState('')
   const [confirmReason, setConfirmReason] = useState('')
   const [tileCut, setTileCut] = useState<string | null>(null)
+  const edgeRequest = useRef(0)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
   const lastChoice = [...runs].sort((a, b) => b.number - a.number)
@@ -502,15 +509,24 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const activeTile = stage.kindPanel?.tileCuts?.find(({ id }) => id === tileCut)
     ?? (stage.kindPanel?.panel === 'material' ? stage.kindPanel.tileCuts?.[0] : undefined)
   const selectTile = (cut: string): void => {
+    edgeRequest.current++
     setTileCut(cut)
     setForm((current) => ({ ...current, painted: [] }))
   }
   const selectEdge = (cut: string, edge: MaterialEdge, side: number): void => {
+    const request = ++edgeRequest.current
     setTileCut(cut)
-    setForm((current) => ({ ...current, kind: 'painted', painted: Array.from({ length: side }, (_, i) => {
-      if (edge === 'left' || edge === 'right') return { x: edge === 'left' ? 0 : side - 1, y: i }
-      return { x: i, y: edge === 'top' ? 0 : side - 1 }
-    }) }))
+    setForm((current) => ({ ...current, kind: 'painted', painted: [] }))
+    void window.aixelStages.readTileWorkspace(target).then((view) => {
+      const tile = view?.cuts.find(({ id }) => id === cut)
+      if (!tile || edgeRequest.current !== request) return
+      const editable = atob(tile.editable)
+      const painted = Array.from({ length: Math.max(0, side - 2) }, (_, i) => {
+        if (edge === 'left' || edge === 'right') return { x: edge === 'left' ? 1 : side - 2, y: i + 1 }
+        return { x: i + 1, y: edge === 'top' ? 1 : side - 2 }
+      }).filter(({ x, y }) => editable.charCodeAt(y * tile.width + x) === 1)
+      setForm((current) => ({ ...current, painted }))
+    }, () => p.setMessage('손질할 가장자리를 읽지 못했습니다.'))
   }
   const shownPreview = activeTile?.preview ?? stage.draft?.preview ?? latest?.preview ?? null
   // 07 판 비교: the compared version's row; the input it started from is the base picture alone.
@@ -723,7 +739,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     p.setBusy(true)
     try {
       const r = await window.aixelRuns.acceptRun({
-        runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: picks ?? [], destination, ...(cellsOnly ? { cellsOnly } : {}), ...(detail ? { detail } : {})
+        runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: picks ?? [], destination, ...(tileWorkspaceOn && { requireTileChecks: true }), ...(cellsOnly ? { cellsOnly } : {}), ...(detail ? { detail } : {})
       })
       if (!r.ok) {
         p.setMessage(r.error)
@@ -1627,6 +1643,95 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : cleanupReview ? (cleanupReview.plan.candidates.length ? '후보 있음' : '후보 없음') : null
   const cleanupAiStatus = cleanupReview?.ai.status === 'unavailable' ? 'AI 판단 실패'
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
+
+  if (tileWorkspaceOn) {
+    const tileMotion = stage.kindPanel?.tileMotion
+    const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
+    const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
+      .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern')
+    let command: WorkspaceCommand | null = null
+    const repairTile = async (action: RunTileRepairRequest['action']): Promise<void> => {
+      if (!result || p.busy) return
+      await once(async () => {
+        const reply = await window.aixelRuns.repairTile({ runId: result.runId, hash: result.aiHash, action })
+        if (reply.ok) review.reload()
+        else p.setMessage(reply.error)
+      })
+    }
+    if (going) command = { id: 'cancel', label: '실행 취소', run: () => void cancel(), disabledWhy: run?.stopping ? '멈추는 중' : null }
+    else if (waiting && result?.tileRepair && !result.tileRepair.checked) command = {
+      id: 'repair-check', label: '다시 검사', run: () => void repairTile({ kind: 'check' }),
+      disabledWhy: p.busy || review.reading ? '처리하는 중' : null
+    }
+    else if (waiting && result?.pixelClashBlockedWhy && !result.tileRepair) command = {
+      id: 'repair', label: '문제 칸 손질', run: () => void repairTile({ kind: 'open' }),
+      disabledWhy: p.busy || review.reading ? '처리하는 중' : null
+    }
+    else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
+      disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
+    else if (first) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
+      run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
+    else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
+      disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
+    else if (sendable && !sendable.exportVersion && !following) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
+      disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
+    else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
+    const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
+    return <TileWorkspace key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
+      busy={p.busy} going={going} waiting={waiting} result={result} next={command} message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
+      onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
+      candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
+        ...(kind === 'wall' && run?.worker.type === 'app' && result.tileChecks?.some(({ id, ok }) => id === 'alpha' && !ok) && {
+          onFillHoles: (cut: string) => void repairTile({ kind: 'fill-holes', cut })
+        }) } : undefined}
+      onRecheck={!waiting && checks.recheck?.why === null ? () => void checks.runCheck() : undefined}
+      onRegion={!stage.def.candidates && stage.def.redoRunner === 'ai' ? (cut, layerId, cells, reason) => {
+        if (p.busy || going || waiting || pickedWorker.why || !draftHash) return
+        void once(async () => {
+          const task: RunTask = { kind: 'redo', redo: { kind: 'painted', cells, reason },
+            ...(stage.kindPanel?.panel === 'tileset' ? { tileCut: cut } : {}) }
+          const choice = pickedWorker.choice
+          saveTool(choice.tool)
+          const started = await window.aixelRuns.startRun({ target, task, worker: { type: 'cli', choice },
+            seenDraftHash: draftHash, editorSelection: { frameId: cut, layerId } })
+          p.setMessage(started.ok ? started.message : started.error)
+        })
+      } : undefined}
+      worker={<RunChoiceFields pick={pickedWorker} />}
+      settings={<>
+        {p.graph.tileMotion && (stage.def.id === TILESET_FINISH_STAGE || stage.def.id === TILESET_MOTION_STAGE) ? <TileMotionSetting
+          root={root} assetId={assetId} state={p.graph.tileMotion} setMessage={p.setMessage}
+          onChanged={(on, message) => {
+            if (!on && stage.def.id === TILESET_MOTION_STAGE) p.onStage(TILESET_FINISH_STAGE, message)
+            else p.setMessage(message)
+            p.onGraphChanged()
+          }} onOpen={() => p.onStage(TILESET_MOTION_STAGE)} /> : null}
+        <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
+        <TilesetRebuildCard key={assetId} target={target} updates={stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
+          why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onStage} />
+        {nextNode}
+        {action}
+        {stage.confirmReason ? <section className="card">
+          <label htmlFor="tile-confirm-reason">검사 결과를 보고 확정하는 까닭</label>
+          <p className="hint">{stage.confirmReason.text}</p>
+          <textarea id="tile-confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT}
+            value={confirmReason} onChange={(event) => setConfirmReason(event.target.value)} />
+        </section> : null}
+        {tileMotion ? <TileMotionCard target={target} view={tileMotion} draftHash={draftHash} why={rigBusyWhy}
+          lastEdit={stage.kindPanel?.lastFinishEdit ?? null} edit={(job) => void editTile(job)} setMessage={p.setMessage}
+          onPaint={(part) => {
+            if (!draftHash) return
+            void window.aixelEditor.openLayerPaint(target, draftHash, TILE_MOTION_PAINT, part)
+              .then((reply) => reply.ok ? p.onEditor(reply.stageId, graph.method) : p.setMessage(reply.error))
+          }} /> : stage.kindPanel?.tileSettings ? <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []}
+          selected={activeTile?.id} draftHash={draftHash} why={rigBusyWhy ?? finishEditing?.why ?? null} startWhy={sendWhy}
+          onSelect={selectTile} onEdge={selectEdge} onFound={(variants) => void send({ kind: 'stage', material: { variants } })}
+          onSave={(finish) => finishEditing?.onSave(finish)}
+          onVariant={(side, cut) => void editTile((hash) => cut ? window.aixelStages.removeTileVariant(target, side, cut, hash) : window.aixelStages.addTileVariant(target, side, hash))}
+          onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
+          onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, draftHash ?? '')} /> : null}
+      </>} />
+  }
 
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>

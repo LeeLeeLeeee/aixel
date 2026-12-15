@@ -291,6 +291,14 @@ function islandPlacements(tileset: TilesetSettings): TilePlacement[] {
   return placements
 }
 
+export function tileWorkspacePlacements(settings: TilesetSettings, tiles: string[], lower?: string) {
+  const masks = rules.layouts[settings.layout === 16 ? '16' : '47']
+  return islandPlacements(settings).flatMap(({ x, y, mask }) => {
+    const cut = mask === null ? lower ?? tiles[masks.indexOf(0)] : tiles[masks.indexOf(mask)]
+    return cut ? [{ x, y, cut }] : []
+  })
+}
+
 function tileClasses(tileset: TilesetSettings, mask: number | null): Uint8Array {
   const { width: w, height: h } = tilesetTileSize(tileset)
   return Uint8Array.from({ length: w * h }, (_, i) => {
@@ -375,7 +383,7 @@ export function tilesetBoundaryBand(tileset: TilesetSettings, cutIndex?: number)
 
 /** Sample the materials in tile-face coordinates and resolve contacts before the island is shown. */
 export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba): {
-  image: Rgba; band: Uint8Array; corrections: number[]
+  image: Rgba; original: Rgba; band: Uint8Array; corrections: number[]
 } {
   const { width, height } = tilesetCanvas(tileset)
   const { width: w, height: h } = tilesetTileSize(tileset)
@@ -420,7 +428,7 @@ export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rg
   for (let i = 0; i < width * height; i++) {
     if (image.data.subarray(i * 4, i * 4 + 4).some((c, channel) => c !== original.data[i * 4 + channel])) corrections.push(i)
   }
-  return { image, band: tilesetBoundaryBand(tileset), corrections }
+  return { image, original, band: tilesetBoundaryBand(tileset), corrections }
 }
 
 /** M54: how far the 「경계 다듬기」 band reaches on each side of the line, about a fifth of a tile (3px on 16px tiles). */

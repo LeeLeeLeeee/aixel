@@ -1,15 +1,14 @@
 import { skipPatterns } from '../../shared/checkSettings'
-import { openAsset } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { framePng } from '../kinds/run'
 import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
 import { tileMortarCells } from '../kinds/tileProtection'
-import { parsePixelDocument } from '../methods/pixel/document'
 import { decodePng } from '../png'
-import { documentHash, StageStore } from '../stage'
+import { documentHash } from '../stage'
 import { CLEAN, PIXEL, TOUCH } from './character'
-import { exportStageOf, readTileRequest, type KindArtifacts } from './kinds'
+import { readTileRequest, type KindArtifacts } from './kinds'
 import { pixelDocument, reference } from './pictures'
+import { wallActorPng } from './wallRoom'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
@@ -42,9 +41,9 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   const input = prepared.inputs.find(({ stageId }) => stageId === TOUCH)
   if (!settings || !input || !prepared.baseDocument) throw new Error('먼저 손질을 확정해 주세요.')
   const version = await readPinned(asset, input)
-  const source = version.document
-  const check = prepared.task.kind === 'check'
-  let document = check ? prepared.baseDocument : source
+  const source = settings.kind === 'wall' && options.tileRepair ? options.tileRepair : version.document
+  const check = !!options.tileRepair || prepared.task.kind === 'check'
+  let document = options.tileRepair ?? (check ? prepared.baseDocument : source)
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, skip }
   let output: TileRunOutput
@@ -75,33 +74,34 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   } else if (settings.kind === 'tileset') {
     const pinned = await tileMaterialPictures(prepared)
     const materials = { upper: pinned.upper?.bytes, lower: pinned.lower?.bytes }
-    const island = await framePng(asset, source)
     if (check && document.finish?.kind === 'tileset') {
+      const ref = document.layers.find((layer) => layer.id === 'island' && layer.kind === 'reference')
+      const island = ref?.kind === 'reference' ? await asset.blobs.get(ref.image) : await framePng(asset, source)
       output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
     } else {
-      if (check) throw new Error('먼저 마무리를 실행해 타일을 만들어 주세요.')
+      if (check && !options.tileRepair) throw new Error('먼저 마무리를 실행해 타일을 만들어 주세요.')
       output = await runTileMode(asset, { mode: 'tileset-start', settings, document, materials }, dir, toolOptions)
       const sheet = output.result.sheet
       if (sheet) {
+        const island = await framePng(asset, document)
+        const { palette, tileContactsPrepared } = document
         const { width, height } = tilesetTileSize(settings.tileset)
         const files = [...sheet.tiles, ...(sheet.lower ? [sheet.lower] : []), ...sheet.variants.upper, ...sheet.variants.lower]
-        document = await tileCuts(prepared, output, files, width, height, source.palette)
+        document = await tileCuts(prepared, output, files, width, height, palette)
         const ids = document.frames.map(({ id }) => id)
         const start = sheet.tiles.length + Number(!!sheet.lower)
         document.finish = tilesetFinishOf(output.result, {
           tiles: ids.slice(0, sheet.tiles.length), lower: sheet.lower ? ids[sheet.tiles.length] : null,
           variants: { upper: ids.slice(start, start + sheet.variants.upper.length), lower: ids.slice(start + sheet.variants.upper.length) }
-        }, source.tileContactsPrepared)
+        }, tileContactsPrepared)
         document.layers.push(reference('island', '섬 그림', await asset.blobs.put(island, 'png'), false))
         output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
       }
     }
   } else {
-    const actor = settings.wall.actor ? await openAsset(asset.lib, settings.wall.actor) : null
-    const actorVersion = actor && await new StageStore(actor, await exportStageOf(actor)).latestVersion()
-    const actorPng = actor && actorVersion ? await framePng(actor, parsePixelDocument(actorVersion.document)) : null
+    const actorPng = await wallActorPng(asset, settings.wall.actor)
     output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng }, dir, toolOptions)
-    if (!check) document = { ...source, finish: await wallFinishOf(asset, output) }
+    if (!check || options.tileRepair) document = { ...source, finish: await wallFinishOf(asset, output) }
   }
   options.signal?.throwIfAborted()
   const { found } = output.result as typeof output.result & { found?: number }
@@ -111,13 +111,13 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
       label, blob: await asset.blobs.put(output.pictures.get(file)!, 'png')
     }))),
     ...(typeof found === 'number' && { found }),
-    ...(settings.kind === 'wall' && { tileSourceHash: documentHash(source) })
+    ...(settings.kind === 'wall' && { tileSourceHash: documentHash({ ...source, finish: undefined }) })
   }
   const drift = kind.review[output.result.review.findIndex(({ file }) => file === 'join-drift.png')]
   const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId,
     ...(row.id === 'tileJoinDrift' && drift ? { picture: drift.blob.hash } : {}) }))
   const keptDraft = !check && settings.kind === 'material' && typeof found === 'number' && !document.finish
-  if (check || keptDraft) await graphLock(asset, async () => {
+  if (!options.tileRepair && (check || keptDraft)) await graphLock(asset, async () => {
     options.signal?.throwIfAborted()
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)
