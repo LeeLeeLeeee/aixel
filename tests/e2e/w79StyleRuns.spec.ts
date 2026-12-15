@@ -171,7 +171,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const improved = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), redraw))
       expect(improved).toMatchObject({ state: 'improved', original: { width: 512, height: 512 } })
       const [featureCall, last] = (await ai.styleCalls()).slice(-2)
-      expect(featureCall).toMatchObject({ kind: 'features', effort: 'low' })
+      expect(featureCall).toMatchObject({ kind: 'features', effort: 'medium' })
       expect(last).toMatchObject({ kind: 'redraw', effort: 'medium' })
       expect(last.images.map((path) => basename(path, '.png'))).toEqual(['design', ...references.map(({ hash }) => hash)])
       expect(last.prompt).toContain('reference-style-sheet.png')
