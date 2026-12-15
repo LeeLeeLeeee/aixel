@@ -206,7 +206,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [relist, setRelist] = useState(0)
   const runs = useAssetRuns(root, assetId)
-  const { settings } = useStageSettings()
+  const { settings, error: settingsError } = useStageSettings()
+  const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic &&
+    !settingsError && (settings === null || settings.workspace)
 
   useEffect(() => {
     let live = true
@@ -226,8 +228,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
     }
   }, [root, assetId, relist])
 
-  // Opening a stage makes its draft ready (04 starts from 03) and keeps it watched.
+  // The effect workspace prepares its own frame draft when it opens.
   useEffect(() => {
+    if (deferOpeningFrames) return
     void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
       if (r.stage) {
         const opened = r.stage
@@ -235,7 +238,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       }
       if (!r.ok) setSaid({ stageId, text: r.error })
     })
-  }, [root, assetId, stageId])
+  }, [root, assetId, stageId, deferOpeningFrames])
 
   useEffect(() => setSaid({ stageId, text: props.note }), [props.note, stageId])
 

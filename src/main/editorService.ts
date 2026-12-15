@@ -1,4 +1,4 @@
-import { effectCutMark } from '../core/kinds/effectBetween'
+import { effectCutMark, effectCutMarks } from '../core/kinds/effectBetween'
 import { watch, type FSWatcher } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
@@ -721,6 +721,10 @@ export class EditorSession {
     const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
     if (structure && this.stage.stageId === ITEM_POSES_STAGE) throw new Error(POSE_CUTS_WHY)
+    const keepCutMarks = (changes: EditChange[]): EditChange[] => {
+      if (!changes.length || this.stage.stageId !== EFFECT_FRAMES_STAGE || doc.effectCuts) return changes
+      return [...changes, { type: 'value', path: ['effectCuts'], before: null, after: effectCutMarks(doc) }]
+    }
     const cutObj = (id: string): string => `${cut(id)}${josa(cutIndex(doc, id) + 1, '을', '를')}`
     const paint = parseLayerPaintStage(this.stage.stageId)
     if (paint?.part === 'mask' && (action.type === 'addColor' || action.type === 'editColor')) throw new Error(MASK_PALETTE_WHY)
@@ -732,7 +736,7 @@ export class EditorSession {
         const frameId = action.frameId ?? this.shownFrame(doc)
         if (action.effectWorkspaceHash !== undefined) {
           if (documentHash(doc) !== action.effectWorkspaceHash) throw new Error(STALE)
-          if (this.stage.stageId !== '04-frames' || effectCutMark(doc, frameId).locked) throw new Error('잠긴 컷은 먼저 잠금을 풀어 주세요.')
+          if (this.stage.stageId !== EFFECT_FRAMES_STAGE || effectCutMark(doc, frameId).locked) throw new Error('잠긴 컷은 먼저 잠금을 풀어 주세요.')
         }
         if (action.dither) {
           const layer = doc.layers.find(({ id }) => id === action.layerId)
@@ -746,19 +750,19 @@ export class EditorSession {
       }
       case 'addFrame': {
         const made = addFrame(doc, { at: cutIndex(doc, action.after) + 1 })
-        return { changes: made.changes, reason: `${cut(action.after)} 뒤에 빈 컷 추가`, select: made.frameId }
+        return { changes: keepCutMarks(made.changes), reason: `${cut(action.after)} 뒤에 빈 컷 추가`, select: made.frameId }
       }
       case 'duplicateFrame': {
         const made = duplicateFrame(doc, action.frameId)
-        return { changes: made.changes, reason: `${cut(action.frameId)} 복제`, select: made.frameId }
+        return { changes: keepCutMarks(made.changes), reason: `${cut(action.frameId)} 복제`, select: made.frameId }
       }
       case 'deleteFrame': {
         const at = cutIndex(doc, action.frameId)
         const next = doc.frames[at + 1] ?? doc.frames[at - 1]
-        return { changes: deleteFrame(doc, action.frameId), reason: `${cut(action.frameId)} 지움`, select: next?.id }
+        return { changes: keepCutMarks(deleteFrame(doc, action.frameId)), reason: `${cut(action.frameId)} 지움`, select: next?.id }
       }
       case 'moveFrame':
-        return { changes: moveFrame(doc, action.frameId, action.toIndex), reason: `${cutObj(action.frameId)} ${action.toIndex + 1}번째로 옮김`, select: action.frameId }
+        return { changes: keepCutMarks(moveFrame(doc, action.frameId, action.toIndex)), reason: `${cutObj(action.frameId)} ${action.toIndex + 1}번째로 옮김`, select: action.frameId }
       case 'setDuration': {
         const was = doc.frames[cutIndex(doc, action.frameId)].durationMs
         const how = action.ms > was ? '늘림' : '줄임'

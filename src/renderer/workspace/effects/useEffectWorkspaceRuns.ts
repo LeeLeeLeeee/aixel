@@ -36,6 +36,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
     inputs?.some(({ stageId, version }) => stageId === EFFECT_FRAMES_STAGE && version === frameVersion.version)
   const complete = !!frames.draft?.matchesLatest && finish.state === 'confirmed' && fromCurrentFrames(finishVersion?.inputs)
   const finishForCurrent = fromCurrentFrames(finishRun?.inputs) ? finishRun : undefined
+  const staleFinish = finishRun && !finishForCurrent && waiting(finishRun) ? finishRun : undefined
   const result = waiting(betweenRun) && review?.runId === betweenRun?.runId ? review?.result ?? null : null
   const editingBlocked = busy || inFlight(finishRun) || waiting(finishRun)
 
@@ -103,11 +104,12 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
     void finishNow(run)
   })
   useEffect(() => {
-    if (!busy && finishRun && waiting(finishRun)) autoFinish(finishRun)
-  }, [busy, finishRun?.runId, finishRun?.state, finishRun?.decision])
+    if (!busy && finishForCurrent && waiting(finishForCurrent)) autoFinish(finishForCurrent)
+  }, [busy, finishForCurrent?.runId, finishForCurrent?.state, finishForCurrent?.decision])
 
   function startFinish() {
-    if (finishRun && waiting(finishRun)) return finishNow(finishRun)
+    if (staleFinish) return
+    if (finishForCurrent && waiting(finishForCurrent)) return finishNow(finishForCurrent)
     if (frames.draft?.matchesLatest && finishForCurrent?.decision === 'accepted' && finish.draft && !finish.draft.matchesLatest &&
         finish.upstream.length === 0) return finishNow(finishForCurrent)
     return once(async () => {
@@ -129,7 +131,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   }
 
   return {
-    busy, complete, editingBlocked, betweenRun, finishRun: finishForCurrent ?? (inFlight(finishRun) || waiting(finishRun) ? finishRun : undefined),
+    busy, complete, editingBlocked, betweenRun, staleFinish, finishRun: finishForCurrent ?? (inFlight(finishRun) || waiting(finishRun) ? finishRun : undefined),
     finishError: finishError?.hash === frames.draft?.documentHash ? finishError?.message : undefined, result, startFinish,
     async request(redo: Extract<RedoRequest, { kind: 'cuts' }>, choice: RunChoice, hash: string) {
       let started = false
@@ -148,6 +150,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
       const reply = await window.aixelRuns.discardRun(run.runId)
       if (!reply.ok) throw new Error(reply.error)
       update(reply.run)
+      if (isFinish(run)) setFinishError(null)
     }),
     cancel: (run: RunView) => once(async () => {
       const reply = await window.aixelRuns.cancelRun(run.runId)

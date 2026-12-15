@@ -14,6 +14,10 @@ export function effectCutMark(doc: PixelDocument, id: string): EffectCutMarks {
     : { key: first || doc.frames.at(-1)?.id === id, locked: first }
 }
 
+export function effectCutMarks(doc: PixelDocument) {
+  return Object.fromEntries(doc.frames.map(({ id }) => [id, { ...effectCutMark(doc, id) }]))
+}
+
 export function hasPixels({ data }: { data: Uint8Array }): boolean {
   return data.some((value, i) => i % 4 === 3 && value !== 0)
 }

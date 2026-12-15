@@ -1,7 +1,7 @@
 /** M33b: 이펙트 04 프레임 화면의 시간 막대에서 컷 시간을 고칩니다. 편집기 타임라인의 시간 칸과 같은 편집(되돌리기 가능). */
 import type { EffectCutMarks } from '../shared/effectStage'
 import { prepareKindDraft } from './kinds/draw'
-import { effectCutMark } from './kinds/effectBetween'
+import { effectCutMark, effectCutMarks } from './kinds/effectBetween'
 import { readKindRequest } from './stages/kinds'
 import { EFFECT_FRAMES_STAGE } from '../shared/kinds'
 import { setFrameDurations } from './methods/pixel/frameChanges'
@@ -15,19 +15,15 @@ export async function prepareEffectWorkspace(target: StageTarget): Promise<Stage
   const settings = (await readKindRequest(ctx.asset))?.settings
   if (ctx.id !== EFFECT_FRAMES_STAGE || settings?.kind !== 'effect') throw new Error('그림 이펙트의 프레임 단계에서 작업본을 엽니다.')
   return graphLock(ctx.asset, async () => {
-    const draft = await readDraft(ctx)
     const stage = store(ctx)
-    if (draft && (draft.document.frames.length > 1 || draft.origin?.runId || draft.document.effectCuts || await stage.latestVersion())) return viewStage(ctx)
-    const inputs = draft?.origin?.inputs ?? await newestInputs(ctx)
+    if (await readDraft(ctx) || await stage.latestVersion()) return viewStage(ctx)
+    const inputs = await newestInputs(ctx)
     if (!inputs.length) throw new Error('첫 컷을 먼저 받아 주세요.')
-    const base = draft?.document ?? await inputDraft(ctx, inputs)
+    const base = await inputDraft(ctx, inputs)
     const document = prepareKindDraft(ctx.id, settings, base, null, { kind: 'stage' })
     if (!document) throw new Error('프레임 작업본을 만들 수 없습니다.')
-    if (draft?.history.done.length) document.frames[0].durationMs = base.frames[0].durationMs
-    document.effectCuts = Object.fromEntries(document.frames.map(({ id }) => [id, effectCutMark(document, id)]))
-    const origin = draft?.origin ?? { inputs, startedFrom: inputs[0] }
-    if (draft) await stage.replaceDraft(document, 'human', origin, draft)
-    else await stage.createDraft(document, 'human', origin)
+    document.effectCuts = effectCutMarks(document)
+    await stage.createDraft(document, 'human', { inputs, startedFrom: inputs[0] })
     return viewStage(ctx)
   })
 }
@@ -43,7 +39,7 @@ export async function setEffectCutMark(target: StageTarget, frameId: string, mar
     async prepare({ document }) {
       if (!document.frames.some(({ id }) => id === frameId)) throw new Error('고른 컷이 없습니다.')
       const before = document.effectCuts ?? null
-      const marks = before ?? Object.fromEntries(document.frames.map(({ id }) => [id, effectCutMark(document, id)]))
+      const marks = before ?? effectCutMarks(document)
       const after = { ...marks, [frameId]: { ...effectCutMark(document, frameId), [mark]: on } }
       return [{ type: 'value', path: ['effectCuts'], before, after }]
     }

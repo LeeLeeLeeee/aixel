@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { strokeEdits, type CellEdit, type Point } from '../../../core/methods/pixel/tools'
-import type { EditorView } from '../../../shared/editor'
+import type { EditorLayer, EditorView } from '../../../shared/editor'
 import type { EffectFramesView, StageMotion } from '../../../shared/effectStage'
 import { Canvas } from '../../editor/Canvas'
 import { gridOf } from '../../editor/paint'
@@ -9,8 +9,9 @@ import '../../editor/editor.css'
 
 type Cut = EffectFramesView['frames'][number]
 
-export function EffectWorkspaceCanvas({ view, zoom, zoomBy, tool, color, paint, ghosts, character, anchor }: {
+export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, paint, ghosts, character, anchor }: {
   view: EditorView
+  layer: EditorLayer | undefined
   zoom: number
   zoomBy(delta: number): void
   tool: 'pen' | 'erase'
@@ -21,7 +22,6 @@ export function EffectWorkspaceCanvas({ view, zoom, zoomBy, tool, color, paint, 
   anchor: EffectFramesView['anchor']
 }): React.JSX.Element {
   const layers = useMemo(() => new Map(view.layers.map((layer) => [layer.id, layer])), [view.layers])
-  const layer = view.layers.find(({ kind, visible, lockedWhy }) => kind === 'pixel' && visible && !lockedWhy)
   const points = useRef<Point[]>([])
   const [stroke, setStroke] = useState<CellEdit[]>([])
   const cancel = () => { points.current = []; setStroke([]) }
