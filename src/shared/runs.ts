@@ -96,7 +96,7 @@ export const PIXEL_LOGICAL_SIZE_MAX = 2048
 export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
 
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob }
+  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob }
   | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
@@ -167,6 +167,7 @@ export interface RunProgress {
   /** The latest readable activity line (`명령 실행: …`, `시안 2장째 그리는 중`). */
   lastLine: string
   lastLineAt: string | null
+  referenceNotice?: string
 }
 
 export interface RunFailure {

@@ -940,7 +940,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         ...(task.kind === 'stage' && task.rig ? { parts: task.rig.parts } : {})
       }).token
     }
-    if (designRun) l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: 0, total: designRun.count } }
+    if (designRun) {
+      const referenceNotice = 'notice' in designRun ? designRun.notice : undefined
+      if (referenceNotice) note(l, referenceNotice)
+      l.record.view = { ...l.record.view, progress: {
+        ...l.record.view.progress, done: 0, total: designRun.count, ...(referenceNotice && { referenceNotice })
+      } }
+    }
     const prompt = [method?.prompt ?? stageCli?.prompt ?? designRun?.prompt ?? prepared?.prompt ?? '']
     // Design redraws already get their exact area in painted-mask.png.
     if (task.kind === 'redo' && task.redo.kind === 'painted' && !designRun) {

@@ -5,7 +5,7 @@ import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
 import { drawPoseGuidePng, mannequinDesignRule, standardDesignPoseRule } from '../methods/pixel/mannequin'
 import { readAssetStyleImage, readAssetStyleSnapshot } from '../styles'
-import { STYLE_REFERENCE_RULE, styleDrawingRules, styleReferenceSheet, type CandidateDesignStyle } from './stylePrompts'
+import { IMAGE_GEN_REFERENCE_LIMIT, STYLE_REFERENCE_RULE, styleDrawingRules, styleReferenceSheet, type CandidateDesignStyle } from './stylePrompts'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -185,7 +185,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const rigScope = await rigJobScope(ctx, request, draft)
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
-    const design = start.design && { ...start.design, ...await designStyle(ctx.asset, start.inputs, task) }
+    const design = start.design && { ...start.design, ...await designStyle(ctx.asset, task) }
     const prompt = stagePrompt(ctx, { guide, spec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
@@ -195,30 +195,29 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   })
 }
 
-async function designStyle(asset: AssetHandle, inputs: InputRef[], task: RunTask): Promise<Partial<CandidateDesignStyle>> {
+async function designStyle(asset: AssetHandle, task: RunTask): Promise<Partial<CandidateDesignStyle>> {
   const style = asset.meta.method === 'pixel' ? await readAssetStyleSnapshot(asset) : null
+  const snapshot = style ? { styleSnapshotId: style.snapshotId } : {}
   const pixelCharacter = asset.meta.kind === 'character' && asset.meta.method === 'pixel'
-  let mannequinReference = false
-  if (pixelCharacter) {
+  if (!pixelCharacter) return snapshot
+  if (task.kind === 'redo' && task.redo.kind === 'painted') return { ...snapshot, mannequinReference: false }
+  let mannequinReference = task.kind === 'stage' || task.kind === 'redo' ? task.design?.mannequinReference : undefined
+  if (mannequinReference === undefined) {
     const file = join(asset.dir, 'character-request.json')
     const request = await exists(file) ? asRecord(await readJson(file), '캐릭터 요청') : {}
-    if (request.mannequinReference === true) {
-      const plan = assetBodyPlan(asset.meta)
-      if (!plan) throw new Error('자세를 그릴 몸 틀이 없습니다. 몸 틀을 고르거나 마네킹 자세 참고를 꺼 주세요.')
-      const painted = task.kind === 'redo' && task.redo.kind === 'painted'
-      const designInput = inputs.some((pin) => isAssetInputRef(pin) && pin.slot === 'design')
-      if (!painted && !designInput) {
-        // Resolve and draw before queuing so an unavailable pose has an actionable preflight error.
-        try {
-          drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset))
-        } catch (error) {
-          throw new Error('마네킹 자세 그림을 만들 수 없습니다. 몸 틀을 확인하거나 마네킹 자세 참고를 꺼 주세요.', { cause: error })
-        }
-        mannequinReference = true
-      }
-    }
+    mannequinReference = request.mannequinReference === true
   }
-  return { ...(pixelCharacter && { mannequinReference }), ...(style && { styleSnapshotId: style.snapshotId }) }
+  if (typeof mannequinReference !== 'boolean') throw new Error('마네킹 자세 참고를 켜거나 꺼 주세요.')
+  if (!mannequinReference) return { ...snapshot, mannequinReference }
+  const plan = assetBodyPlan(asset.meta)
+  if (!plan) throw new Error('자세를 그릴 몸 틀이 없습니다. 몸 틀을 고르거나 마네킹 자세 참고를 꺼 주세요.')
+  // Check before queuing so an unavailable pose has an actionable error.
+  try {
+    drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset))
+  } catch (error) {
+    throw new Error('마네킹 자세 그림을 만들 수 없습니다. 몸 틀을 확인하거나 마네킹 자세 참고를 꺼 주세요.', { cause: error })
+  }
+  return { ...snapshot, mannequinReference }
 }
 
 /** The 그림 칸 크기 is picked when 02 starts from the design: a pixel character's, or (W58) a material's. */
@@ -792,7 +791,7 @@ function gridWant(defaults: StageDefaults): string {
 
 function pixelFailure(reason: string, error?: unknown, report?: unknown): Error {
   const fields = report as Record<string, unknown> | undefined
-  if (fields && (fields.cause === 'design' || fields.cause === 'size' || fields.cause === 'tool') &&
+  if (fields && (fields.cause === 'design' || fields.cause === 'size' || fields.cause === 'tool' || fields.cause === 'grid') &&
       typeof fields.result === 'string' && typeof fields.reason === 'string' &&
       typeof fields.judgment === 'string' && typeof fields.next === 'string') {
     return new Error(`결과 ${fields.result} · 원인 [${fields.cause}] ${fields.reason} · 판단 ${fields.judgment} · 다음 작업 ${fields.next}`, { cause: error })
@@ -1401,7 +1400,7 @@ function materialSwatch(bytes: Uint8Array): Buffer {
   return encodePng(magnify(swatch, Math.max(1, Math.round(384 / swatch.width))))
 }
 
-export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number; images: string[] }> {
+export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) {
   const { asset, design, spec } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const dirPath = resolve(dir)
@@ -1420,6 +1419,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     await writeFile(file, await asset.blobs.get(blob))
     refs.push({ name, file })
   }
+  const profileRefs = refs.slice()
   const tile = await readTileRequest(asset)
   const settings = tile?.settings
   const viewLabel = (view: 'side' | 'top-down' | 'quarter') => ({ side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' })[view]
@@ -1476,8 +1476,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     styleRefs = refs.slice(start)
   }
   const painted = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
-  const designInput = prepared.inputs.some((pin) => isAssetInputRef(pin) && pin.slot === 'design')
-  if (asset.meta.kind === 'character' && !painted && !designInput) {
+  if (asset.meta.kind === 'character' && !painted) {
     if (design.mannequinReference) {
       const plan = assetBodyPlan(asset.meta)
       if (!plan) throw new Error('마네킹 자세를 그릴 몸 틀이 없습니다.')
@@ -1517,23 +1516,41 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   }
   const promptFile = join(dirPath, 'prompt.txt')
   const sheet = await styleReferenceSheet(dirPath, styleRefs.map(({ file }) => file), refs.length - styleRefs.length)
-  const generationRefs = sheet ? [...refs.filter((ref) => !styleRefs.includes(ref)), sheet] : refs
+  const candidates = sheet ? [...refs.filter((ref) => !styleRefs.includes(ref)), sheet] : refs
+  const selected = new Set([
+    ...candidates.filter((ref) => !profileRefs.includes(ref)),
+    ...profileRefs
+  ].slice(0, IMAGE_GEN_REFERENCE_LIMIT))
+  const generationRefs = candidates.filter((ref) => selected.has(ref))
+  const omitted = candidates.filter((ref) => !selected.has(ref))
+  const notice = omitted.length
+    ? `참고 그림 ${omitted.length}장 뺌 · 도구 한도`
+    : undefined
   const references = generationRefs.length
     ? generationRefs.map(({ name, file }) => `${name} — ${file}`).join('\n')
     : '참조 없음: 요청 글만으로 그립니다.'
-  const images = refs.map(({ file }) => file)
+  // Keep the original style pictures available to Codex when they fit its attachment limit.
+  const originals = refs.filter((ref) => selected.has(ref) || (sheet && selected.has(sheet) && styleRefs.includes(ref)))
+  const attachments = originals.length <= IMAGE_GEN_REFERENCE_LIMIT + 1 ? originals : generationRefs
+  const images = attachments.map(({ file }) => file)
+  const run = { count: design.count, images, ...(notice && { notice }) }
   const drawingPrompt = [prepared.prompt, rules.join('\n'), references].filter(Boolean).join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
-  await writeJsonAtomic(join(dirPath, 'design.json'), { ...design, references: refs, ...(sheet && { generationReferences: generationRefs }) })
+  await writeJsonAtomic(join(dirPath, 'design.json'), {
+    ...design, references: attachments,
+    ...(sheet && { generationReferences: generationRefs }),
+    ...(notice && { omittedReferences: omitted, notice })
+  })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
   const tileBackground = tile !== null && candidateAlphaRule(tile.fit, 'codex') === 'some-opaque'
   if (worker.type === 'cli' && worker.choice.tool === 'agy') {
-    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, generationRefs.map(({ file }) => file), tileBackground)}`, count: design.count, images }
+    return { ...run, prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, generationRefs.map(({ file }) => file), tileBackground)}` }
   }
   if (claude) {
+    await writeFile(join(dirPath, 'generation-references.txt'), generationRefs.map(({ file }) => `${basename(file)}\n`).join(''))
     const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
-    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count, images }
+    return { ...run, prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.` }
   }
   const steps = [
     `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${generationRefs.length ? '아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
@@ -1544,7 +1561,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
       : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 픽셀 단계가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
-  return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count, images }
+  return { ...run, prompt: [...steps, '', drawingPrompt].join('\n') }
 }
 
 export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; inputs: InputRef[] }[]> {

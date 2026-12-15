@@ -526,7 +526,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
         : last?.state === 'canceled' ? (received ? '다시 그리기 그만둠 · 받은 안 그대로' : '다시 그리기 그만둠')
           : received && useRedraw ? '다시 그린 안 받음'
             : pickedCandidate ? `시안 ${pickedCandidate.number} 고름` : null)
-  const statusLine = <p className="hint redraw-status" role="status">{status ?? ''}{redrawError ? <span className="hint-warn"> · {redrawError}</span> : null}{redraw.error ? <span className="hint-warn"> · {redraw.error}</span> : null}</p>
+  const referenceNotice = runs.filter((r) => r.target.stageId === stage.def.id && (r.task.kind === 'stage' || r.task.kind === 'redo'))
+    .sort((a, b) => b.number - a.number)[0]?.progress.referenceNotice
+  const statusLine = <p className="hint redraw-status" role="status">{[status, referenceNotice].filter(Boolean).join(' · ')}{redrawError ? <span className="hint-warn"> · {redrawError}</span> : null}{redraw.error ? <span className="hint-warn"> · {redraw.error}</span> : null}</p>
 
   const buttons = (
     <>

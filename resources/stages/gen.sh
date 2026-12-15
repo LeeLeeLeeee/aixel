@@ -11,9 +11,16 @@ fi
 mkdir -p "$run_dir/out"
 shopt -s nullglob
 images=()
-for ref in "$run_dir"/reference-*.png "$run_dir"/source-candidate.png "$run_dir"/painted-mask.png; do
-  [[ -f "$ref" ]] && images+=(-i "$ref")
-done
+if [[ -f "$run_dir/generation-references.txt" ]]; then
+  while IFS= read -r ref; do
+    [[ "$ref" != */* && -f "$run_dir/$ref" ]] || exit 1
+    images+=(-i "$run_dir/$ref")
+  done < "$run_dir/generation-references.txt"
+else
+  for ref in "$run_dir"/reference-*.png "$run_dir"/source-candidate.png "$run_dir"/painted-mask.png; do
+    [[ -f "$ref" ]] && images+=(-i "$ref")
+  done
+fi
 prompt=$(cat "$run_dir/prompt.txt")
 exec "${AIXEL_CODEX_EXECUTABLE:-codex}" exec --skip-git-repo-check -s workspace-write -C "$run_dir" "${images[@]}" -- \
   "$prompt

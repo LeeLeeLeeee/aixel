@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
+import { sha256 } from '../../src/core/hash'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { createCharacter } from '../../src/core/stages'
@@ -11,7 +12,7 @@ import { createStyleDraft, pinAssetStyle, publishStyleDraft, putStyleImages, sav
 import type { AixelRunsApi, RunStartRequest } from '../../src/shared/runs'
 import type { AixelStylesApi, StyleEdit, StyleReply } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { launchTaskApp, openPage, workDir } from './w74Tasks'
+import { button, launchTaskApp, openPage, workDir } from './w74Tasks'
 
 declare global {
   interface Window {
@@ -65,6 +66,16 @@ test('mixed references and the saved edition feed the design, trial and redraw r
     const input = { ...edit, representativeImages: references }
     const raw = join(dir, 'grid.png')
     const smooth = join(dir, 'smooth.png')
+    const python = join(dir, 'python-wrapper')
+    const pauseFit = join(dir, 'pause-fit')
+    const fitStarted = join(dir, 'fit-started')
+    await writeFile(python, `#!/bin/bash
+if [[ "\${2##*/}" == stage.py && "\${3##*/}" == fit && -f "$W79_PAUSE_FIT" ]]; then
+  printf '%s\\n' "$$" > "$W79_FIT_STARTED"
+  exec sleep 30
+fi
+exec "$AIXEL_TEST_PYTHON" "$@"
+`, { mode: 0o755 })
     await writeFile(raw, gridPicture(8))
     const smoothImage = blankImage(128, 128)
     for (let y = 16; y < 112; y++) {
@@ -75,7 +86,7 @@ test('mixed references and the saved edition feed the design, trial and redraw r
     }
     await writeFile(smooth, encodePng(smoothImage))
     await ai.setPlan({ style: { infer: { json: inferred }, test: { png: raw } } })
-    const app = await launchTaskApp(userData, root, ai.env)
+    const app = await launchTaskApp(userData, root, { ...ai.env, W79_PAUSE_FIT: pauseFit, W79_FIT_STARTED: fitStarted }, { pythonPath: python })
     try {
       const page = await openPage(app)
       const inference = { root, target: { draftId: draft.draftId }, images: references }
@@ -159,7 +170,10 @@ test('mixed references and the saved edition feed the design, trial and redraw r
         .toMatchObject({ state: 'draw-failed', error: expect.stringContaining('그림 요청 실패') })
       await ai.setPlan({ style: { redraw: { png: smooth } } })
       const failed = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), { ...redraw, runId: 'test-grid' }))
-      expect(failed).toMatchObject({ state: 'fit-failed', original: { width: 128, height: 128 }, error: expect.stringContaining('격자') })
+      expect(failed).toMatchObject({
+        state: 'fit-failed', original: { width: 128, height: 128 },
+        error: expect.stringMatching(/\[grid\].*픽셀 칸이 또렷한 그림을 다시 요청해 주세요/)
+      })
       if (failed.state === 'fit-failed') {
         expect(await asset.blobs.get({ hash: failed.original.hash, ext: 'png' })).toEqual(await readFile(smooth))
       }
@@ -171,6 +185,29 @@ test('mixed references and the saved edition feed the design, trial and redraw r
       await expect.poll(async () => (await ai.styleCalls()).length).toBe(before + 1)
       expect(await page.evaluate((args) => window.aixelStyles.cancelRedraw(args), pending)).toMatchObject({ ok: true })
       expect(unwrap(await drawing)).toEqual({ state: 'canceled' })
+
+      const fitPng = join(dir, 'canceled-fit.png')
+      const fitBytes = gridPicture(9)
+      const fitBlob = { hash: sha256(fitBytes), ext: 'png' }
+      await writeFile(fitPng, fitBytes)
+      await writeFile(pauseFit, '')
+      await ai.setPlan({ style: { redraw: { png: fitPng } } })
+      const fitting = { ...redraw, runId: 'test-cancel-fit' }
+      const fit = page.evaluate((args) => window.aixelStyles.redraw(args), fitting)
+      await expect.poll(async () => Number(await readFile(fitStarted, 'utf8').catch(() => '0'))).toBeGreaterThan(0)
+      const fitPid = Number(await readFile(fitStarted, 'utf8'))
+      expect(await page.evaluate((args) => window.aixelStyles.cancelRedraw(args), fitting)).toMatchObject({ ok: true })
+      expect(unwrap(await fit)).toEqual({ state: 'canceled' })
+      await expect.poll(() => {
+        try {
+          process.kill(fitPid, 0)
+          return false
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === 'ESRCH'
+        }
+      }).toBe(true)
+      await expect(asset.blobs.get(fitBlob)).rejects.toMatchObject({ code: 'ENOENT' })
+      await rm(pauseFit)
 
       const legacy = await createCharacter(root, { name: '옛 기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const legacyTarget = { ...target, assetId: legacy.asset.meta.assetId }
@@ -186,6 +223,36 @@ test('mixed references and the saved edition feed the design, trial and redraw r
       expect(legacyCall.images.map((path) => basename(path))).toEqual(['design.png'])
       expect(legacyCall.prompt).toMatch(/허용 팔레트 #[\da-f]{6}/)
       expect(legacyCall.prompt).not.toContain('화풍 그림 규칙')
+
+      const single = await saveStyle(library, next.styleId, next.version, { ...input, representativeImages: references.slice(0, 1) })
+      const legacyRequest = join(legacy.asset.dir, 'character-request.json')
+      const profileReferences = await Promise.all(references.slice(0, 4).map(async (_, i) => ({
+        name: `게임 참고 ${i + 1}`, blob: await legacy.asset.blobs.put(gridPicture(i + 1), 'png')
+      })))
+      await withStyleLock(library, async () => {
+        const selection = await pinAssetStyle(legacy.asset, single)
+        await writeJsonAtomic(legacyRequest, { ...await readJson(legacyRequest) as object, ...selection, references: profileReferences })
+      })
+      const trimmed = await page.evaluate((args) => window.aixelRuns.startRun(args), {
+        ...ask, target: legacyTarget, task: { kind: 'stage', design: { count: 1, mannequinReference: true } }
+      } satisfies RunStartRequest)
+      if (!trimmed.ok) throw new Error(trimmed.error)
+      await expect.poll(async () => (await readCandidates(legacy.asset)).length, { timeout: 15_000 }).toBe(2)
+      const call = (await ai.styleCalls()).at(-1)!
+      expect(call.images.map((path) => basename(path))).toEqual([
+        'reference-1.png', 'reference-2.png', 'reference-3.png',
+        expect.stringMatching(/-style-1\.png$/), expect.stringMatching(/-mannequin\.png$/)
+      ])
+      expect(call.prompt).toContain('게임 참고 3')
+      expect(call.prompt).not.toContain('게임 참고 4')
+      const log = await page.evaluate((runId) => window.aixelRuns.runLog(runId), trimmed.run.runId)
+      const notice = '참고 그림 1장 뺌 · 도구 한도'
+      expect(log?.lines).toContainEqual(expect.objectContaining({ text: notice }))
+      expect(await readCandidateDesignStyle(legacy.asset, (await readCandidates(legacy.asset)).at(-1)!))
+        .toMatchObject({ mannequinReference: true })
+      await page.reload()
+      await button(page, '옛 기사').click()
+      await expect(page.locator('.redraw-status')).toContainText(notice)
     } finally {
       await app.close()
     }

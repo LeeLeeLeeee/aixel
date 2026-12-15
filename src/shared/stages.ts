@@ -227,6 +227,8 @@ export const REDO_LABELS: Record<RedoRequest['kind'], string> = {
 export interface DesignRedo {
   /** How many new candidates to ask for. */
   count: number
+  /** Pixel character pose reference for this run. Uses the asset setting when omitted. */
+  mannequinReference?: boolean
   /** Redo one candidate (시안 2를 다시 요청), or null for fresh ones from the request text. */
   fromCandidate: string | null
   /**
