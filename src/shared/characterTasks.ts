@@ -158,6 +158,8 @@ export interface ConfirmTaskRequest {
   note?: ConfirmNote | null
   /** Required when confirming a design and carrying a conversion into pixel work. */
   previewKey?: string
+  /** W79: confirm the design with the 다시 그린 안 taken by 받기 in this run instead of the 게임 크기 미리보기. */
+  redrawRunId?: string
 }
 
 export interface RestoreTaskRequest {

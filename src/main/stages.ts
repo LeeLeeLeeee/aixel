@@ -1,4 +1,5 @@
 import { confirmDesignTask, previewDesign } from '../core/stages/designPreview'
+import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
@@ -45,7 +46,7 @@ import { PROP_FINISH_STAGE, type KindAssetRequest, type KindFinish } from '../sh
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
@@ -289,6 +290,21 @@ export function registerStageIpc(): void {
   ipcMain.handle(CHARACTER_TASK_IPC.restoreVersionAsDraft, (_event, target: CharacterTaskTarget, request: RestoreTaskRequest) =>
     taskResult(target, () => restoreVersionAsDraft(target, request))
   )
+  // W79: 남길 특징, 다시 그리기 상태와 화풍 판 바꾸기 (디자인 고르기).
+  ipcMain.handle(DESIGN_REDRAW_IPC.read, async (_event, target: StageTarget) => {
+    try {
+      return { ok: true, view: await readDesignRedraw(target) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(DESIGN_REDRAW_IPC.act, async (_event, target: StageTarget, action: DesignRedrawAction) => {
+    try {
+      return { ok: true, view: await actDesignRedraw(target, action) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(CHARACTER_TASK_IPC.designPreview, async (_event, target: StageTarget, request: DesignPreviewRequest) => {
     try {
       return { ok: true, view: await previewDesign(target, request, await getStageRunOptions()) }

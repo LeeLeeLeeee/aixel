@@ -10,6 +10,14 @@ import { wordRo } from '../../../shared/korean'
 import { timesText } from '../../../shared/bodySize'
 import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
+import {
+  boxToShare, ErrorDetail, FEATURE_COLORS, FeatureCard, FeaturePicture, mapBox, RedrawCompare, RedrawResultCard, runRedraw, SideBySideToggle,
+  StyleImagesColumn, styleWord, useDesignRedrawView, useForegroundBox, type FeatureEdit
+} from './DesignRedraw'
+import type { DesignFeature } from '../../../shared/stages'
+
+/** W79 「새 판으로 다시」 · 「다른 화풍 고르기」: the 시안 request to send once 디자인 고르기 opens (per asset). */
+export const RESTART_DESIGN_KEY = (assetId: string): string => `aixel.restartDesign.${assetId}`
 
 /**
  * One 시안's 게임 크기 미리보기: asked, answered, or failed. `token` drops an answer to an older ask; `size` is the 그림 칸
@@ -127,11 +135,17 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   refreshing: boolean
   setBusy: (busy: boolean | 'sending') => void
 }) {
-  const locked = !!busy || refreshing
   const target: StageTarget = { root, assetId, stageId: stage.def.id }
   const candidates = stage.design?.candidates ?? []
   const picked = stage.design?.pickedId ?? null
   const pickedCandidate = candidates.find(({ id }) => id === picked) ?? null
+  // ── W79 다시 그리기 ──
+  const redraw = useDesignRedrawView(root, assetId)
+  const record = picked ? redraw.view?.candidates[picked] ?? null : null
+  const redrawing = Object.values(redraw.view?.candidates ?? {}).some(({ running }) => running !== null)
+  const [edit, setEdit] = useState<FeatureEdit | null>(null)
+  const [redrawError, setRedrawError] = useState<string | null>(null)
+  const locked = !!busy || refreshing || redrawing || edit !== null
   const [entries, setEntries] = useState<Record<string, PreviewEntry>>({})
   const tokens = useRef(0)
   const [now, setNow] = useState(Date.now())
@@ -199,13 +213,16 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
 
   const pickedEntry = picked ? entries[picked] : undefined
   const resume = task.confirmHash !== null && stage.state === 'confirmed'
-  const confirmWhy = resume ? null : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey)
+  const useRedraw = record?.use === 'redraw' && record.received !== null
+  const confirmWhy = resume ? null : redrawing ? '다시 그리는 중' : edit ? '남길 특징 고치는 중'
+    : useRedraw ? (picked ? null : '고른 시안 없음') : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey)
   const confirm = async (): Promise<void> => {
     if (!task.confirmHash || confirmWhy) return
     setBusy(true)
     try {
       const previewKey = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view.previewKey : undefined
-      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: task.confirmHash, ...(resume ? {} : { previewKey }) })
+      const how = resume ? {} : useRedraw ? { redrawRunId: record!.received!.runId } : { previewKey }
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: task.confirmHash, ...how })
       if (!r.ok) return setFailed(r.error)
       setFailed(null)
       setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
@@ -249,6 +266,19 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       setBusy(false)
     }
   }
+  // W79 「새 판으로 다시」: the 시안 request asked from the asset line goes out once the request card can send it.
+  const [restart, setRestart] = useState(() => {
+    const asked = sessionStorage.getItem(RESTART_DESIGN_KEY(assetId)) !== null
+    sessionStorage.removeItem(RESTART_DESIGN_KEY(assetId))
+    return asked
+  })
+  useEffect(() => {
+    if (!restart) return
+    if (!firstRun && form.kind !== 'restart') return setForm({ ...form, kind: 'restart' })
+    if (sendWhy) return
+    setRestart(false)
+    void send()
+  }, [restart, form.kind, sendWhy])
   const pick = <RunChoiceFields pick={pickedWorker} />
   const batch = designBatch(stage, runs)
   const request = firstRun
@@ -270,6 +300,11 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
               <span style={{ visibility: on ? 'visible' : 'hidden' }}><StateChip chip={{ text: '선택됨', tone: 'mine' }} /></span>
             </div>
             <div className="design-card-big">{c.preview ? <img src={c.preview} alt={`AI가 그린 시안 ${c.number}`} /> : null}</div>
+            <div className="design-card-tags">
+              <span className="chip chip-wait">자세 · {redraw.view?.candidates[c.id]?.pose === 'mannequin' ? '마네킹' : '자유'}</span>
+              <span className="hint">{redraw.view ? styleWord(redraw.view.candidates[c.id]?.style ?? null) : ''}</span>
+              {redraw.view?.candidates[c.id]?.style?.missing ? <span className="hint hint-warn">찾을 수 없음</span> : null}
+            </div>
             <div className="design-card-head">
               <span className="strong design-card-sub">게임 크기 미리보기</span>
               <StateChip chip={!entry || entry.state === 'busy' ? { text: '계산 중', tone: 'work' } : entry.state === 'failed' ? { text: '실패', tone: 'blocked' } : { text: '계산 끝', tone: 'wait' }} />
@@ -323,14 +358,186 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     </section>
   )
 
+  // ── W79 남길 특징, 다시 그리기, 비교, 쓸 그림 ──
+  const act = async (action: Parameters<typeof redraw.act>[0]): Promise<boolean> => {
+    const error = await redraw.act(action)
+    setRedrawError(error)
+    return error === null
+  }
+  const [suggest, setSuggest] = useState<{ candidateId: string; busy: boolean; error: string | null; empty: boolean } | null>(null)
+  const suggestHere = suggest?.candidateId === picked ? suggest : null
+  const askSuggest = async (): Promise<void> => {
+    if (!picked) return
+    const candidateId = picked
+    setSuggest({ candidateId, busy: true, error: null, empty: false })
+    try {
+      const r = await window.aixelStyles.suggestFeatures({ root, assetId, stageId: stage.def.id, candidateId })
+      if (!r.ok) return setSuggest({ candidateId, busy: false, error: r.error, empty: false })
+      const size = candidates.find(({ id }) => id === candidateId) ?? { width: 1, height: 1 }
+      const shared = r.value.map((f) => ({ ...f, box: boxToShare(f.box, size) }))
+      const saved = await redraw.act({ kind: 'features', candidateId, features: shared, removed: [] })
+      setSuggest({ candidateId, busy: false, error: saved, empty: saved === null && r.value.length === 0 })
+    } catch (e) {
+      setSuggest({ candidateId, busy: false, error: errorText(e), empty: false })
+    }
+  }
+  const [showFeatures, setShowFeatures] = useState(true)
+  const [sideBySide, setSideBySide] = useState(false)
+  const candidateStyle = record?.style ?? null
+  const styleOff = candidateStyle?.missing ? '화풍 찾을 수 없음' : null
+  const running = record?.running ?? null
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running?.runId])
+  const startRedraw = async (): Promise<void> => {
+    if (!picked || !record) return
+    setRedrawError(null)
+    if (!pickedCandidate) return
+    const error = await runRedraw(root, assetId, pickedCandidate, record.features ?? [], redraw.act)
+    if (error) setRedrawError(error)
+  }
+  const stopRedraw = async (): Promise<void> => {
+    if (!picked || !running) return
+    await window.aixelStyles.cancelRedraw({ root, assetId, stageId: stage.def.id, candidateId: picked, runId: running.runId }).catch(() => undefined)
+    await act({ kind: 'stop', candidateId: picked, runId: running.runId })
+  }
+  const redrawWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? (going ? '시안 요청 중' : !!busy || refreshing ? '작업 중' : edit ? '남길 특징 고치는 중' : null)
+  const redrawButton = running
+    ? <button type="button" className="btn redraw-main" onClick={() => void stopRedraw()}>그만두기</button>
+    : <button type="button" className="btn redraw-main" disabled={redrawWhy !== null || redrawing} title={redrawWhy ?? undefined} onClick={() => void startRedraw()}>다시 그리기</button>
+  const sizeWords = pickedView ? `${pickedView.gameSize.width}×${pickedView.gameSize.height}` : null
+  const attach = ['다시 그리기에 붙임', `특징 ${record?.features?.length ?? 0}`,
+    candidateStyle ? `${styleWord(candidateStyle)} 그림과 픽셀화 값` : null, '팔레트', sizeWords, candidateStyle ? null : '화풍 없음'].filter(Boolean).join(' · ')
+  const features = (
+    <FeatureCard record={record} edit={edit} setEdit={setEdit} locked={!!busy || refreshing || running !== null || redrawing}
+      suggest={{ busy: !!suggestHere?.busy, error: suggestHere?.error ?? null, empty: !!suggestHere?.empty, run: () => void askSuggest() }}
+      onSave={(f: DesignFeature[], removed: DesignFeature[]) => { if (picked) void act({ kind: 'features', candidateId: picked, features: f, removed }) }}
+      attach={attach} redraw={redrawButton} />
+  )
+
+  // Feature boxes on the 시안 and, through the drawn parts of both pictures, on the 게임 크기 미리보기.
+  const sourceBox = useForegroundBox(pickedCandidate?.preview ?? null)
+  const previewSrc = pickedEntry?.state === 'done' ? pickedEntry.view.preview : null
+  const previewBox = useForegroundBox(previewSrc)
+  const shownFeatures = (record?.features ?? []).map((feature, i) => ({ feature, color: FEATURE_COLORS[i % FEATURE_COLORS.length], box: feature.box }))
+  const movingBox = edit?.kind === 'move' ? edit.box : null
+  const onSource = shownFeatures.map((f) => edit?.kind === 'move' && edit.id === f.feature.id && movingBox ? { ...f, box: movingBox } : f)
+  const onPreview = sourceBox && previewBox ? onSource.map((f) => ({ ...f, box: mapBox(f.box, sourceBox, previewBox) })) : []
+  const last = record?.last ?? null
+  const received = record?.received ?? null
+  const [compareFor, setCompareFor] = useState<string | null>(null)
+  // A new 다시 그린 안 opens the comparison by itself; 비교 닫기 keeps it waiting for 받기 or 버리기.
+  useEffect(() => {
+    if (last?.state === 'ready') setCompareFor(`${picked}|${last.runId}`)
+  }, [last?.state === 'ready' ? last.runId : null])
+  const lastReady = last?.state === 'ready' ? last : null
+  const compareResult = lastReady ?? received
+  const compareOpen = compareResult !== null && (compareFor === `${picked}|${lastReady?.runId ?? 'received'}`)
+  const redrawColumn = (() => {
+    if (running) {
+      return (
+        <div className="redraw-picture redraw-progress">
+          {received ? <img className="redraw-pixel redraw-dim" src={received.fitted} alt="받은 다시 그린 안" /> : null}
+          <div className="redraw-steps" role="status">
+            <div className="task-line"><span>새로 그리기</span><span>그리는 중 · {Math.max(0, Math.round((now - Date.parse(running.startedAt)) / 1000))}초</span></div>
+            <div className="task-line"><span>격자·팔레트·크기 맞춤</span><span>대기</span></div>
+          </div>
+        </div>
+      )
+    }
+    if (last && last.state !== 'canceled' && last.state !== 'ready') {
+      const fit = last.state === 'fit-failed'
+      return (
+        <div className="redraw-picture redraw-failed">
+          {fit ? <img className="redraw-dim" src={last.original} alt="새로 그린 그림" /> : null}
+          <div className="redraw-steps" role="status">
+            <span className="strong">{fit ? '격자 맞추지 못함' : '새로 그리지 못함'}</span>
+            <ErrorDetail text={last.error} />
+          </div>
+        </div>
+      )
+    }
+    const shown = lastReady ?? received
+    return <FeaturePicture src={shown?.fitted ?? null} alt="다시 그린 안" features={[]} shown={false} draw={false} pixel />
+  })()
+  const redrawTag = running ? '그리는 중' : lastReady ? '받기 전' : last?.state === 'draw-failed' || last?.state === 'fit-failed' ? '실패' : received ? '받음' : '없음'
+  const work = pickedCandidate && !compareOpen ? (
+    <section className="redraw-work" aria-label="고른 시안 다시 그리기">
+      <div className="redraw-row">
+        <div className="redraw-col">
+          <div className="redraw-col-head"><span className="strong">시안 {pickedCandidate.number}</span><span className="chip chip-wait">{styleWord(candidateStyle)}</span></div>
+          <FeaturePicture src={pickedCandidate.preview} alt={`시안 ${pickedCandidate.number}과 남길 특징`} features={onSource} shown={showFeatures || edit !== null}
+            draw={edit !== null} pending={edit?.box ?? null}
+            onDrawn={(box) => edit && setEdit({ ...edit, box })} />
+        </div>
+        <div className="redraw-col">
+          <div className="redraw-col-head"><span className="strong">게임 크기 미리보기</span>
+            <span className="hint">{pickedView ? `${pickedView.gameSize.width}×${pickedView.gameSize.height} · ${pickedView.usedColors}색` : pickedEntry?.state === 'failed' ? '계산 실패' : '계산 중'}</span></div>
+          {pickedEntry?.state === 'failed' ? (
+            <div className="redraw-picture redraw-failed">
+              <div className="redraw-steps" role="status">
+                <span className="strong">계산 실패</span>
+                <button type="button" className="btn" onClick={() => ask(pickedCandidate.id, grid.logicalSize)}>다시 계산</button>
+                <ErrorDetail text={pickedEntry.error} />
+              </div>
+            </div>
+          ) : <FeaturePicture src={previewSrc} alt="게임 크기 미리보기와 남길 특징" features={onPreview} shown={showFeatures} draw={false} pixel />}
+        </div>
+        <div className="redraw-col">
+          <div className="redraw-col-head"><span className="strong">다시 그린 안</span><span className="hint">{redrawTag}</span></div>
+          {redrawColumn}
+        </div>
+        <StyleImagesColumn style={candidateStyle} on={sideBySide && !!candidateStyle && !candidateStyle.missing} />
+      </div>
+      <div className="redraw-toggles">
+        <button type="button" className="btn" aria-pressed={showFeatures} onClick={() => setShowFeatures(!showFeatures)}>특징 표시 · {showFeatures ? '켬' : '끔'}</button>
+        <SideBySideToggle style={candidateStyle} on={sideBySide} setOn={setSideBySide} />
+        {compareResult ? <button type="button" className="btn" disabled={running !== null} onClick={() => setCompareFor(`${picked}|${lastReady?.runId ?? 'received'}`)}>비교 열기</button> : null}
+      </div>
+    </section>
+  ) : null
+  const redrawCompare = compareOpen && compareResult ? (
+    <RedrawCompare key={`${picked}|${compareResult.runId}`} size={{ width: compareResult.width, height: compareResult.height }}
+      pictures={{ 시안: pickedCandidate?.preview ?? null, '게임 크기 미리보기': previewSrc, '다시 그린 안': compareResult.fitted }}
+      onClose={() => setCompareFor(null)} />
+  ) : null
+  const resultCard = compareOpen && compareResult ? (
+    <RedrawResultCard result={compareResult} previewSrc={previewSrc} features={record?.features ?? []} palette={redraw.view?.palette !== null} busy={!!busy}
+      onDecide={lastReady && picked ? (take) => {
+        void act({ kind: 'decide', candidateId: picked, runId: lastReady.runId, take }).then((ok) => { if (ok) setCompareFor(null) })
+      } : null} />
+  ) : null
+  const useSeg = pickedCandidate && stage.state !== 'confirmed' ? (
+    <div className="seg redraw-use" role="group" aria-label="쓸 그림">
+      <button type="button" aria-pressed={!useRedraw} disabled={running !== null || !!busy} onClick={() => { if (picked) void act({ kind: 'use', candidateId: picked, use: 'preview' }) }}>
+        <span className="redraw-mark">{useRedraw ? '' : '✓'}</span>게임 크기 미리보기
+      </button>
+      <button type="button" aria-pressed={useRedraw} disabled={running !== null || !!busy || !received} onClick={() => { if (picked) void act({ kind: 'use', candidateId: picked, use: 'redraw' }) }}>
+        <span className="redraw-mark">{useRedraw ? '✓' : ''}</span>다시 그린 안
+      </button>
+    </div>
+  ) : null
+  const editing = edit ? (edit.kind === 'move' ? `${record?.features?.find(({ id }) => id === edit.id)?.name ?? '특징'} 옮기는 중` : '특징 더하는 중') : null
+  const status = editing ?? (running ? `다시 그리는 중 · ${Math.max(0, Math.round((now - Date.parse(running.startedAt)) / 1000))}초`
+    : lastReady ? '다시 그림 · 받기 전'
+      : last?.state === 'draw-failed' || last?.state === 'fit-failed' ? '다시 그리지 못함'
+        : last?.state === 'canceled' ? (received ? '다시 그리기 그만둠 · 받은 안 그대로' : '다시 그리기 그만둠')
+          : received && useRedraw ? '다시 그린 안 받음'
+            : pickedCandidate ? `시안 ${pickedCandidate.number} 고름` : null)
+  const statusLine = <p className="hint redraw-status" role="status">{status ?? ''}{redrawError ? <span className="hint-warn"> · {redrawError}</span> : null}{redraw.error ? <span className="hint-warn"> · {redraw.error}</span> : null}</p>
+
   const buttons = (
     <>
+      {useSeg}
       <button type="button" className="btn btn-primary" disabled={locked || confirmWhy !== null || !task.confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
         {resume ? '픽셀 작업본 인계 다시 시도' : !pickedCandidate ? '시안을 고른 뒤 확정'
           : stage.state === 'confirmed' ? `시안 ${pickedCandidate.number} 확정함`
-            : `시안 ${pickedCandidate.number}${wordRo(String(pickedCandidate.number))} 확정`}
+            : `시안 ${pickedCandidate.number}${wordRo(String(pickedCandidate.number))} 확정 · ${useRedraw ? '다시 그린 안'
+              : pickedEntry?.state === 'failed' ? '게임 크기 미리보기 없음' : '게임 크기 미리보기'}`}
       </button>
-      <button type="button" className="btn" disabled={firstRun} onClick={() => {
+      <button type="button" className="btn" disabled={firstRun || redrawing} onClick={() => {
         // 시안을 바탕으로 삼지 않는 요청: the card switches to 처음부터 다시; it is sent with the card's own button.
         setForm({ ...form, kind: 'restart' })
         redoCard.current?.scrollIntoView({ block: 'center' })
@@ -341,7 +548,10 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const text = confirmWhy
   const pair = designComparePair(stage.design, entries, picked, baseline)
   const compare = pair ? <DesignCompare pair={pair} /> : null
-  return { grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text }
+  return {
+    grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text,
+    work, features, redrawCompare, resultCard, status: statusLine, comparing: compareOpen
+  }
 }
 
 /** The design task's columns; the frame gives 「지금 할 일」 (with these buttons), the records and the todo list. */
@@ -356,13 +566,21 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
     <div className="task-body">
       <main className="task-main">
         {p.head}
-        {d.grid}
+        {d.status}
+        {d.comparing ? d.redrawCompare : (
+          <>
+            {d.grid}
+            {d.work}
+          </>
+        )}
         {d.compare}
         {p.records}
       </main>
       <aside className="task-side">
+        {/* 확정 and 게임에서 보이는 값 keep their places (W74 자리 고정): 남길 특징 and the 다시 그린 안 card come under them. */}
         {p.action(d.buttons, d.text)}
         {d.summary}
+        {d.comparing ? d.resultCard : d.features}
         {d.batch}
         {d.request}
         {p.side}

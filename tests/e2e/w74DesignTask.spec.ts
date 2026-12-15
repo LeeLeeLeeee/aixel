@@ -316,7 +316,7 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       await pick(first).click()
       await expect(picked(first)).toBeVisible()
       await expect(pick(third)).toBeVisible()
-      const confirm = button(page, '시안 1로 확정')
+      const confirm = button(page, '시안 1로 확정 · 게임 크기 미리보기')
       await expect(confirm).toBeEnabled({ timeout: 60_000 })
       const gamePicture = () => first.locator('img.design-card-fit').getAttribute('src')
       const autoPicture = await gamePicture()
@@ -428,7 +428,7 @@ test('D03 게임 크기 미리보기 실패와 다시 계산', async () => {
       await expect(second).toContainText('계산 중')
       await expect(second).toContainText('실패', { timeout: 60_000 })
       await second.getByRole('button', { name: '이 시안 고르기' }).click()
-      await expect(button(page, '시안 2로 확정')).toBeDisabled()
+      await expect(button(page, '시안 2로 확정 · 게임 크기 미리보기 없음')).toBeDisabled()
     } finally {
       await app.close()
     }
@@ -538,7 +538,7 @@ async function gridCase(name: string, input: GridInput) {
     try {
       const page = await openPage(app)
       const card = page.locator('.design-card').first()
-      const confirm = button(page, '시안 1로 확정')
+      const confirm = button(page, '시안 1로 확정 · 게임 크기 미리보기')
       const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^게임에서 보이는 값/ }) })
       const size = summary.getByRole('group', { name: '그림 칸 크기' })
       const hint = summary.locator('.pixel-grid-options .hint')

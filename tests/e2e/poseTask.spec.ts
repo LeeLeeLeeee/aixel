@@ -38,7 +38,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       const stripTop = () => strip.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
       const designTop = await stripTop()
       await button(page, '이 시안 고르기').first().click()
-      const design = button(page, /^시안 \d+(로|으로) 확정$/)
+      const design = button(page, /^시안 \d+(로|으로) 확정 · 게임 크기 미리보기$/)
       await expect(design).toBeEnabled({ timeout: 60_000 })
       await design.click()
       await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 2판', { timeout: 60_000 })
