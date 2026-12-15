@@ -16,6 +16,9 @@ import { addLayer } from '../../src/core/methods/pixel/docChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 
+// The cut heads and row names: the A stand-in (.ws-*) or B's timeline (.wt-*).
+const CUT = '.ws-cut-head, .wt-cut'
+const ROW_NAME = '.ws-row-name, .wt-row-name'
 const DARK = '#14121a'
 const RED = '#c0602e'
 const LIGHT = '#f0c09a'
@@ -130,15 +133,15 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       expect(listBox.y + listBox.height).toBeLessThanOrEqual(canvas.y + canvas.height)
       await shot(page, 'w81a-checks')
       await list.getByRole('button', { name: /떨어진 점/ }).click()
-      await expect(page.locator('.ws-cut-head').nth(3)).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.locator('.ws-cut-head').nth(3)).toContainText('고름')
+      await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator(CUT).nth(3)).toContainText('고름')
       await page.keyboard.press('Escape')
 
       // 긴 행 목록: 맨 아래 레이어를 고르면 그 행이 다 보인다; 위로 넘겨도 이름 칸과 머리 줄은 남는다.
       const rows = page.locator('.ws-rows')
       await rows.evaluate((el) => { el.scrollTop = el.scrollHeight })
       const bottom = page.locator('.ws-row').last()
-      await bottom.locator('.ws-row-name').click()
+      await bottom.locator(ROW_NAME).click()
       await expect(bottom).toHaveAttribute('aria-selected', 'true')
       const fully = async (row: ReturnType<Page['locator']>): Promise<boolean> => {
         const r = (await row.boundingBox())!
@@ -147,11 +150,10 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       }
       expect(await fully(bottom)).toBe(true)
       await expect(page.locator('.ws-rows-head')).toBeVisible()
-      const pickedLayer = await bottom.locator('.ws-row-name').textContent()
+      const pickedLayer = await bottom.locator(ROW_NAME).textContent()
 
       // 칠하기 → 되돌리기 → 다시 하기, 크게 보기 한 번.
-      await page.locator('.ws-row-name', { hasText: '불꽃' }).first().click().catch(() => undefined)
-      await bottom.locator('.ws-row-name').click()
+      await bottom.locator(ROW_NAME).click()
       const art = page.locator('.ed-hit')
       const artBox = (await art.boundingBox())!
       await page.mouse.click(artBox.x + artBox.width / 2, artBox.y + artBox.height / 2)
@@ -173,9 +175,9 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await button('불꽃').click()
       await button('직접 고치기').click()
       await expect(page.locator('.ed-hit')).toBeVisible()
-      await expect(page.locator('.ws-cut-head').nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
       const back = page.locator('.ws-row[aria-selected="true"]')
-      await expect(back.locator('.ws-row-name')).toHaveText(pickedLayer!)
+      await expect(back.locator(ROW_NAME)).toHaveText(pickedLayer!)
       expect(await fully(back)).toBe(true)
       await expect(page.locator('.ws-info')).toContainText(`${zoomText}배`)
       await expect(page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ })).toBeEnabled()
