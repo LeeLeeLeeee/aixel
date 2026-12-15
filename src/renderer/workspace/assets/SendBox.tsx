@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
 import { DIRECTION_WORDS } from '../../../shared/rig'
+import { gameLabel } from '../../../shared/stages'
 import { OldMotionsAsk, oldMotionsWords } from '../../stage/OldMotionsAsk'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -24,6 +25,20 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
   const [sent, setSent] = useState<number | null>(null)
   /** 리뷰 5: as the old send, motions on an older 기준 그림 are asked about before sending. */
   const [ask, setAsk] = useState(false)
+  /**
+   * W81 F2b: the game it goes to. A character's bundle carries the game it was made for (its profile), so with several
+   * connected games the box names that one rather than offering a choice the bundle would not follow.
+   */
+  const [gameName, setGameName] = useState('game-workbench')
+  useEffect(() => {
+    let live = true
+    void Promise.all([window.aixelStageSetup.listProfiles(root), window.aixelExport.gameInfo({ root, assetId })]).then(([profiles, info]) => {
+      const own = info.ok ? info.info.gameId ?? null : null
+      const profile = profiles.ok ? profiles.profiles.find((p) => p.gameId === own) : undefined
+      if (live && profile) setGameName(gameLabel(profile))
+    }, () => undefined)
+    return () => { live = false }
+  }, [root, assetId])
   const read = useCallback(async () => {
     const result = await window.aixelExport.inspectCharacterSend({ root, assetId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     if (result.ok) setPreview(result.preview)
@@ -62,7 +77,7 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
     <div className="wa-side" aria-label="게임에 보내기 확인">
       <div className="wa-side-head"><h2>게임에 보내기</h2><span className="wa-bar-text">{baseMotions.length ? `동작 ${baseMotions.length}` : '자세만'}</span></div>
       <dl>
-        <dt>받는 곳</dt><dd><span className="wa-chip wa-chip-off">aixel 보관함 → game-workbench</span></dd>
+        <dt>받는 곳</dt><dd><span className="wa-chip wa-chip-off">aixel 보관함 → {gameName}</span></dd>
         <dt>보낼 판</dt><dd><span className="wa-chip">{base ? `${base.label} ${base.version ?? '-'}판` : '읽는 중'}</span></dd>
         <dt>동작</dt><dd>{baseMotions.length ? baseMotions.map((row) => (
           <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
@@ -75,7 +90,7 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
           </span>
         ))}</dd></> : null}
       </dl>
-      {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · game-workbench 「aixel에서 가져오기」</p>
+      {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
         : why ? <p className="wa-side-why" role="status">{why}</p> : null}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
       {oldLabels.length && !ask ? <p className="wa-side-why">{oldMotionsWords(oldLabels)} 게임에서 동작마다 기준 그림이 다르게 보입니다.</p> : null}

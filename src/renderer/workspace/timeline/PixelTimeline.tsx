@@ -6,7 +6,7 @@ import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playba
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
 export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onSelectCut, onSelectLayer, onChecked, canCheck,
-  playing, onPlaying, onPlayFrame, tag }: {
+  playing, onPlaying, onPlayFrame, tag, rowsFor, onOtherRowVisible }: {
   view: EditorView
   activeId: string | null
   checked: string[]
@@ -21,6 +21,10 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   onPlaying(playing: boolean): void
   onPlayFrame(frameId: string | null): void
   tag: string | null
+  /** W81 F2b: the rows as a kind shows them (a motion's 구간 above, its cut pictures, 몸 틀 below). */
+  rowsFor?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
+  /** A row that is not a layer was shown or hidden. */
+  onOtherRowVisible?: (rowId: string, visible: boolean) => void
 }): React.JSX.Element {
   const columns = useMemo<TimelineColumn[]>(() => view.frames.map((frame, index) => ({
     id: frame.id,
@@ -45,22 +49,29 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   const playingId = playback.playing ? view.frames[at]?.id ?? null : null
   useLayoutEffect(() => onPlayFrame(playingId), [onPlayFrame, playingId])
 
-  const rows = useMemo<TimelineRow[]>(() => [...view.layers].reverse().map((layer) => ({
-    id: layer.id,
-    name: layer.name,
-    visible: layer.visible,
-    note: layer.kind === 'reference' ? '참고' : undefined,
-    cells: Object.fromEntries(Object.entries(layer.cutPreviews ?? {}).map(([id, src]) => [id, <img src={src} alt="" />]))
-  })), [view])
+  const rows = useMemo<TimelineRow[]>(() => {
+    const own = [...view.layers].reverse().map((layer) => ({
+      id: layer.id,
+      name: layer.name,
+      visible: layer.visible,
+      note: layer.kind === 'reference' ? '참고' : undefined,
+      cells: Object.fromEntries(Object.entries(layer.cutPreviews ?? {}).map(([id, src]) => [id, <img src={src} alt="" />]))
+    }))
+    return rowsFor ? rowsFor(own, view.frames) : own
+  }, [view, rowsFor])
 
   const command = (action: TimelineCommand): void => {
+    // A row that is not a layer (구간, 몸 틀) picks no layer.
+    const layerRow = view.layers.some(({ id }) => id === (action.type === 'selectRow' || action.type === 'selectCell' ? action.rowId : ''))
     switch (action.type) {
-      case 'selectRow': return onSelectLayer(action.rowId)
+      case 'selectRow': return layerRow ? onSelectLayer(action.rowId) : undefined
       case 'selectCut': return onSelectCut(action.cutId)
       case 'selectCell':
-        onSelectLayer(action.rowId)
+        if (layerRow) onSelectLayer(action.rowId)
         return onSelectCut(action.cutId)
-      case 'setRowVisible': return act({ type: 'setLayerVisible', layerId: action.rowId, visible: action.visible })
+      case 'setRowVisible':
+        if (!view.layers.some(({ id }) => id === action.rowId)) return onOtherRowVisible?.(action.rowId, action.visible)
+        return act({ type: 'setLayerVisible', layerId: action.rowId, visible: action.visible })
       case 'checkCut': return onChecked(view.frames.map(({ id }) => id).filter((id) => id === action.cutId ? action.checked : checked.includes(id)))
       case 'setCutDuration': return act({ type: 'setDuration', frameId: action.cutId, ms: action.durationMs, expectedHash: action.expectedHash })
       case 'setInterval': return
