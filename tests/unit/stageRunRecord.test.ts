@@ -16,7 +16,8 @@ import { DARK, RED, tempLibrary } from './helpers'
 
 /**
  * M23 C pin: what prepareStageRun answers for each kind of request on each stage — the refusal it shows first, or the
- * main values of the prepared run. Recorded on main 0238a9e before prepareStageRun was split; it must not change.
+ * main values of the prepared run. Recorded on main 0238a9e before prepareStageRun was split.
+ * Update the snapshot only when stage preparation intentionally changes.
  */
 
 type Worker = RunStartRequest['worker']

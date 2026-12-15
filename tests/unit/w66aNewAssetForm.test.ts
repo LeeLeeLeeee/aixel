@@ -112,8 +112,8 @@ describe('W66a 시안 요청 글의 시점 (runs.ts 덧붙임)', () => {
       const prepared = await prepareStageRun({ target, worker: codex, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
       return (await prepareDesignRun(prepared, await tempDir())).prompt
     }
-    expect(await promptFor('q')).toMatch(/ · 쿼터뷰 · 키 48px/)
-    expect(await promptFor('s')).toMatch(/ · 옆모습 · 키 48px/)
+    expect(await promptFor('q')).toMatch(/^시점 쿼터뷰$/m)
+    expect(await promptFor('s')).toMatch(/^시점 옆모습$/m)
   })
 
   it('쿼터뷰 게임의 아이템과 프레임 이펙트도 「쿼터뷰」로, 시점 없이 저장된 옛 요청은 만든 때 프로필의 시점으로 (리뷰 5)', async () => {
@@ -131,14 +131,14 @@ describe('W66a 시안 요청 글의 시점 (runs.ts 덧붙임)', () => {
     const effect = await createKindAsset({ root: lib.root, name: '불', request: '불꽃', gameId: 'q',
       settings: { kind: 'effect', effect: { frameWidth: 48, frameHeight: 40, frameCount: 6, durationMs: 80, loop: true } } })
     expect(item.defaults.camera).toBe('quarter')
-    expect(await promptOf(item.asset.meta.assetId)).toMatch(/ · 쿼터뷰 · /)
-    expect(await promptOf(effect.asset.meta.assetId)).toMatch(/ · 쿼터뷰 · /)
+    expect(await promptOf(item.asset.meta.assetId)).toMatch(/^시점 쿼터뷰$/m)
+    expect(await promptOf(effect.asset.meta.assetId)).toMatch(/^시점 쿼터뷰$/m)
 
     const file = join(item.asset.dir, 'kind-request.json')
     const saved = JSON.parse(await readFile(file, 'utf8'))
     delete saved.defaults.camera
     await writeFile(file, JSON.stringify(saved))
-    expect(await promptOf(item.asset.meta.assetId)).toMatch(/ · 쿼터뷰 · /)
+    expect(await promptOf(item.asset.meta.assetId)).toMatch(/^시점 쿼터뷰$/m)
   })
 })
 
