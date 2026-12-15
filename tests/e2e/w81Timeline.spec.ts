@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -88,6 +89,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
     for (let y = 2; y < 30; y++) for (let x = 2; x < 30; x++) {
       if (x === 2 || y === 2 || x === 29 || y === 29) setPixel(reference, x, y, '#61b6ef')
     }
+    setPixel(reference, 16, 18, '#61b6ef')
     const refPath = join(temp, '빛의 범위.png')
     await writeFile(refPath, encodePng(reference))
     await session.addReference(refPath)
@@ -120,6 +122,9 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       const selected = cut.locator('.wt-cut')
       await selected.click()
       await expect(selected).toHaveAttribute('aria-pressed', 'true')
+      const thumbnails = page.locator('.ws-row[aria-selected=true] .wt-cell img')
+      await expect(thumbnails).toHaveCount(3)
+      expect(new Set(await thumbnails.evaluateAll((images) => images.map((img) => img.getAttribute('src')))).size).toBe(3)
       for (const side of ['앞', '뒤']) {
         const onion = page.getByRole('button', { name: new RegExp(`${side} 컷 겹쳐 보기`) })
         await expect(onion).toBeEnabled()
@@ -129,6 +134,12 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       const speed = page.locator('.wt-speed')
       const repeat = page.locator('.wt-repeat')
       const head = page.locator('.wt-ruler .wt-playhead')
+      const headPosition = () => head.evaluate((item) => (item as HTMLElement).offsetLeft)
+      const art = page.locator('canvas.ed-layer').first()
+      const center = () => art.evaluate((canvas: HTMLCanvasElement) => {
+        const zoom = canvas.width / 32
+        return Array.from(canvas.getContext('2d')!.getImageData(16 * zoom + 1, 18 * zoom + 1, 1, 1).data)
+      })
       const selectors = ['.wt-play', '.wt-speed', '.wt-repeat', '.ws-canvas', '.ed-hit', '.ws-timeline', '.ws-rows-name']
       const before = await boxes(page, selectors)
       expect(before['.wt-play'].width).toBe(76)
@@ -139,7 +150,8 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       if (recordDir) await page.waitForTimeout(350)
       await play.click()
       await expect(play).toHaveAttribute('aria-pressed', 'true')
-      await expect.poll(() => head.evaluate((item) => (item as HTMLElement).offsetLeft)).toBeGreaterThan(150)
+      await expect.poll(async () => ({ third: await headPosition() > 300, color: await center(), selected: await selected.getAttribute('aria-pressed') }))
+        .toEqual({ third: true, color: [255, 218, 122, 255], selected: 'true' })
       const during = await boxes(page, selectors)
       await expect(selected).toHaveAttribute('aria-pressed', 'true')
       for (const i of [1, 2, 3, 4, 5]) await shot(page, `w81b-play-0${i}`)
@@ -157,7 +169,6 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
 
       await page.getByRole('button', { name: /빛의 범위 · 숨김/ }).click()
       await expect(page.getByRole('button', { name: /빛의 범위 · 보임/ })).toBeVisible()
-      const art = page.locator('canvas.ed-layer').first()
       const alpha = () => art.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')!.getImageData(2 * 11 + 1, 2 * 11 + 1, 1, 1).data[3])
       expect(await alpha()).toBeGreaterThan(0)
       await speed.selectOption('0.5')
@@ -205,11 +216,48 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       expect(duration((await times()).document)).toBe(320)
       expect((await times()).history.done).toHaveLength(saved.history.done.length + 1)
 
+      const scoped = blankImage(32, 32)
+      setPixel(scoped, 16, 18, '#53d87b')
+      const thirdId = draft.frames[2].id
+      const scopedBlob = await stage.asset.blobs.put(encodePng(scoped), 'png')
+      const beforeReference = (await stage.readDraft()).document
+      await stage.applyEdit({ author: 'tool:test', reason: '컷 3 참고', baseHash: documentHash(beforeReference),
+        changes: addReferenceLayer(beforeReference, scopedBlob, '마지막 컷 참고', thirdId).changes })
+      const referenceRow = page.locator('.ws-row').filter({ has: page.getByRole('button', { name: '마지막 컷 참고', exact: true }) })
+      await expect(referenceRow.locator('.wt-cell').nth(2).locator('img')).toHaveCount(1)
+      await expect(referenceRow.locator('.wt-cell').nth(1).locator('img')).toHaveCount(0)
+      await session.act({ type: 'setDuration', frameId: thirdId, ms: 2000 })
+      await expect(page.locator('[data-cut-id]').nth(2).locator('.wt-ms')).toHaveText('2000ms')
+      await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()
+      await page.getByRole('menuitemcheckbox', { name: /위 그림 옅게/ }).click()
+      const opacity = page.getByRole('slider', { name: '위 그림', exact: true })
+      await opacity.press('Home')
+      await expect.poll(center).toEqual([97, 182, 239, 255])
+      await repeat.click()
+      await play.click()
+      await expect.poll(center).toEqual([83, 216, 123, 255])
+      await expect(selected).toHaveAttribute('aria-pressed', 'true')
+      await opacity.press('End')
+      await expect.poll(center).toEqual([255, 218, 122, 255])
+      await play.click()
+
       await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '컷 구간 이름 붙이기' }).click()
       const tag = page.getByRole('dialog', { name: '새 구간' })
       await expect(tag).toBeInViewport()
-      await tag.getByRole('button', { name: '닫기' }).click()
+      await expect(tag.getByLabel('첫 컷')).toHaveValue(secondId)
+      await expect(tag.getByLabel('끝 컷')).toHaveValue(secondId)
+      await tag.getByLabel('이름').fill('한 컷')
+      await tag.getByRole('button', { name: '만들기' }).click()
+      await expect(selected).toHaveAttribute('title', '한 컷')
+      await play.click()
+      await expect(play).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(headPosition).toBeGreaterThan(150)
+      await session.act({ type: 'setDuration', frameId: original, ms: 5000 })
+      await expect(page.locator('[data-cut-id]').first().locator('.wt-ms')).toHaveText('5000ms')
+      expect(await headPosition()).toBeGreaterThanOrEqual(150)
+      await expect.poll(center).toEqual([254, 172, 88, 255])
+      await play.click()
     } finally {
       await app.close()
     }
@@ -262,6 +310,10 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       await expect(page.locator('.wt-cut').last()).toContainText('키컷 · 막힘 · 고름')
       await expect(page.locator('.ws-row[aria-selected=true] .wt-row-name')).toHaveText('레이어 17')
       await shot(page, 'w81b-scroll')
+      await page.getByRole('button', { name: '끝 조각을 앞으로' }).click()
+      const moved = await boxes(page, ['[data-cut-id="piece-47"]'])
+      expect(moved['[data-cut-id="piece-47"]'].x).toBeGreaterThanOrEqual(scroll.x + 240)
+      await expect(page.locator('[data-cut-id="piece-47"] .wt-cut')).toHaveAttribute('aria-pressed', 'true')
 
       url.searchParams.set('time', '')
       await page.goto(url.href)
@@ -280,11 +332,41 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       await expect(page.locator('.ws-info')).toHaveText('저장 1번')
       await shot(page, 'w81b-layer-02')
       if (recordDir) await page.waitForTimeout(550)
-      await page.getByRole('button', { name: '되돌리기' }).click()
+      await page.getByRole('button', { name: '되돌리기', exact: true }).click()
       await expect(page.locator('.wt-interval-label')).toHaveText('빛 · 440ms')
       await shot(page, 'w81b-layer-03')
       if (recordDir) await page.waitForTimeout(350)
       await stopLayerClip()
+
+      await page.evaluate(() => {
+        const pending = new Map<number, FrameRequestCallback>()
+        let id = 0
+        let now = 0
+        window.requestAnimationFrame = (callback) => {
+          pending.set(++id, callback)
+          return id
+        }
+        window.cancelAnimationFrame = (frame) => { pending.delete(frame) }
+        document.body.addEventListener('test-frame', () => {
+          now += 100
+          const callbacks = [...pending.values()]
+          pending.clear()
+          for (const callback of callbacks) callback(now)
+        })
+      })
+      const clock = page.locator('.wt-row-time')
+      const play = page.locator('.wt-play')
+      await play.click()
+      await expect(play).toHaveAttribute('aria-pressed', 'true')
+      for (const ms of [440, 540, 640, 740]) {
+        await page.locator('body').dispatchEvent('test-frame')
+        await expect(clock).toContainText(`장면 ${ms}ms`)
+      }
+      await page.getByRole('button', { name: '빈 구간으로 바꾸기' }).click()
+      await expect(play).toBeDisabled()
+      await page.getByRole('button', { name: '구간 되돌리기' }).click()
+      await expect(play).toBeEnabled()
+      await expect(play).toHaveAttribute('aria-pressed', 'false')
     } finally {
       await app.close()
     }

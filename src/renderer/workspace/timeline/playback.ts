@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { TimelineColumn, TimelineInterval, TimelinePlayback, TimelineSpeed } from './types'
 
 export interface TimelineSpan {
@@ -39,16 +39,19 @@ export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, play
   const [sceneMs, setSceneMs] = useState(selectedMs)
   const at = useRef(selectedMs)
   const canPlay = endMs > startMs
+  const stop = useEffectEvent(() => setPlaying(false))
 
   useEffect(() => {
-    if (!playing || !canPlay) return
+    if (!playing) return
+    if (!canPlay) return stop()
+    if (at.current < startMs || at.current >= endMs) at.current = startMs
     let previous: number | undefined
     let frame: number
     const tick = (now: number): void => {
       const next = at.current + (previous === undefined ? 0 : (now - previous) * speed)
       previous = now
       if (!repeat && next >= endMs) {
-        setPlaying(false)
+        stop()
         return
       }
       at.current = next >= endMs ? startMs + (next - startMs) % (endMs - startMs) : next
@@ -57,18 +60,18 @@ export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, play
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [playing, canPlay, startMs, endMs, repeat, speed, setPlaying])
+  }, [playing, canPlay, startMs, endMs, repeat, speed])
 
   return {
     playing: playing && canPlay,
-    sceneMs: playing && canPlay ? sceneMs : selectedMs,
+    sceneMs: playing && canPlay ? (sceneMs >= startMs && sceneMs < endMs ? sceneMs : startMs) : selectedMs,
     speed,
     repeat,
     canPlay,
     toggle: () => {
       if (playing) return setPlaying(false)
       if (!canPlay) return
-      at.current = Math.min(Math.max(startMs, selectedMs), endMs - 1)
+      at.current = selectedMs >= startMs && selectedMs < endMs ? selectedMs : startMs
       setSceneMs(at.current)
       setPlaying(true)
     },

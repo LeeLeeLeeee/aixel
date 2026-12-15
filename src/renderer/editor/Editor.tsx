@@ -611,6 +611,9 @@ export function Editor({
     : compare ? '비교 끄기 먼저'
       : look !== 'plain' ? '그대로 보기에서만' : undefined
   const showUnderlay = underlayView && !underlayViewWhy
+  const wsPlayedId = wsLayout && wsPlaying ? played?.id : undefined
+  const canvasUnderlay = wsPlayedId ? underlayView && !compare && look === 'plain' && !!view?.layers.some((layer) =>
+    layer.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === wsPlayedId)) : showUnderlay
   const toggleUnderlay = (): void => {
     if (!useUnderlay && !underlaySource) setNote({ text: missingUnderlay, refused: true, scope: 'underlay' })
     setUseUnderlay(!useUnderlay)
@@ -1295,13 +1298,13 @@ export function Editor({
                 poseWipeCells={poseWipeCells}
                 poseWipeModel={poseWipeCells && (look === 'plain' || showUnderlay) ? canvasShown?.layers.get(MODEL_LAYER_ID) : undefined}
                 poseChange={poseChangeCells ? { cells: poseChangeCells, opacity: poseChangeOpacity } : undefined}
-                underlayView={showUnderlay}
-                underlayOpacity={showUnderlay ? underlayOpacity : undefined}
+                underlayView={canvasUnderlay}
+                underlayOpacity={canvasUnderlay ? underlayOpacity : undefined}
                 underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
                 selection={played ? null : shownSel}
                 marks={compare || played ? [] : marks}
                 playCells={played?.cells ?? null}
-                playFrameId={ws && wsPlaying ? played?.id : null}
+                playFrameId={wsPlayedId}
                 spot={spot}
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}

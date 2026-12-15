@@ -34,6 +34,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   const showLine = !!playback && lineX !== null
   const line = showLine ? <span aria-hidden="true" className="wt-playhead" style={{ left: lineX ?? 0 }} /> : null
   const canCheck = axis.kind === 'columns' && !!axis.canCheck
+  const selectedIndex = columns?.findIndex(({ id }) => id === selection.cutId)
 
   useLayoutEffect(() => {
     const cut = selected.current
@@ -46,7 +47,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
     const viewportRight = viewport.left + scroll.clientWidth
     if (right > viewportRight) scroll.scrollLeft += right - viewportRight
     else if (left < pinnedRight) scroll.scrollLeft += left - pinnedRight
-  }, [selection.cutId, columns?.length, columnWidth])
+  }, [selection.cutId, selectedIndex, columns?.length, columnWidth])
 
   const ruler = columns ? columns.map((column) => {
     const chosen = selection.cutId === column.id

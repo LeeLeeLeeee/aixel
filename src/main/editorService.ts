@@ -33,6 +33,7 @@ import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/p
 import { DIRECTION_SETS, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
+import { resize } from '../core/methods/paint/runPixels'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
@@ -210,6 +211,7 @@ export class EditorSession {
   private watcher: FSWatcher | null = null
   private timer: NodeJS.Timeout | null = null
   private lastHash = ''
+  private cutPreviews: { hash: string; byLayer: Map<string, Record<string, string>> } | null = null
   /** This session's own save while it runs: the watcher waits for it, so a save slow to return is not an outside change. */
   private saving: Promise<unknown> | null = null
   /** The cut the window shows; falls back to the first when it is gone (deleted, undone). */
@@ -276,20 +278,59 @@ export class EditorSession {
     return doc.frames.some((f) => f.id === this.selected) && this.selected ? this.selected : doc.frames[0].id
   }
 
-  async view(): Promise<EditorView> {
+  private async timelinePreviews(doc: PixelDocument, hash: string): Promise<Map<string, Record<string, string>>> {
+    if (this.cutPreviews?.hash === hash) return this.cutPreviews.byLayer
+    const byLayer = new Map<string, Record<string, string>>()
+    const scale = Math.min(42 / doc.width, 30 / doc.height)
+    const fit = scale >= 1 ? Math.floor(scale) : scale
+    const width = Math.max(1, Math.round(doc.width * fit))
+    const height = Math.max(1, Math.round(doc.height * fit))
+    for (const layer of doc.layers) {
+      const previews: Record<string, string> = Object.create(null)
+      const alone = { ...doc, layers: [{ ...layer, visible: true }] }
+      const shared = layer.kind === 'reference' && layer.frameId === undefined
+      let sharedPreview: string | null = null
+      for (const { id } of doc.frames) {
+        const hasPicture = layer.kind === 'reference' ? shared || layer.frameId === id
+          : layer.kind === 'rig-part' ? layer.frames[id]?.length : layer.cels[id]
+        if (!hasPicture) continue
+        if (shared && sharedPreview) {
+          previews[id] = sharedPreview
+          continue
+        }
+        const image = await renderFrame(alone, this.ctx, id, [layer.kind])
+        const preview = pngUrl(encodePng(resize(image, width, height, true)))
+        if (shared) sharedPreview = preview
+        previews[id] = preview
+      }
+      byLayer.set(layer.id, previews)
+    }
+    this.cutPreviews = { hash, byLayer }
+    return byLayer
+  }
+
+  async view(workspace = false): Promise<EditorView> {
     const draft = await this.stage.readDraft()
     const doc = draft.document
     const frameId = this.shownFrame(doc)
     const rig = await this.rigView(doc, frameId, draft.origin)
     const drawnSettings = await this.drawnSettings()
     const drawn = drawnSettings ? await this.drawnView(doc, frameId, drawnSettings) : null
+    const hash = documentHash(doc)
+    const timelineDetails = workspace && !rig && !drawn && !MOTION_STAGE.test(this.stage.stageId) && !parseLayerPaintStage(this.stage.stageId)
+    const previews = timelineDetails ? await this.timelinePreviews(doc, hash) : null
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
+      const scope = layer.kind === 'reference' ? layer.frameId : undefined
+      const referenceCells = timelineDetails && scope !== undefined && scope !== frameId && doc.frames.some(({ id }) => id === scope)
+        ? (await layerGrid(doc, this.ctx, layer, scope)).cells : undefined
       layers.push({
         id: layer.id, name: drawn?.poseLayerId === layer.id ? POSE_LAYER_NAME : await layerDisplayName(this.asset.dir, layer), kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
         lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
-        ...(layer.kind === 'reference' && layer.frameId !== undefined && { referenceFrameId: layer.frameId }),
+        ...(scope !== undefined && { referenceFrameId: scope }),
+        ...(referenceCells && { referenceCells }),
+        ...(previews && { cutPreviews: previews.get(layer.id) }),
         dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined
       })
     }
@@ -303,7 +344,6 @@ export class EditorSession {
       }, 0)
       history.push({ id, who: whoLabel(bundle.author), reason: bundle.reason, amount: cells > 0 ? `${cells}칸` : '-', at: bundle.at })
     }
-    const hash = documentHash(doc)
     const latest = await this.stage.latestVersion()
     const same = latest !== null && latest.documentHash === hash
     this.lastHash = hash

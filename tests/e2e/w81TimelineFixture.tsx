@@ -23,7 +23,9 @@ function Fixture(): React.JSX.Element {
   const [saves, setSaves] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [repeat, setRepeat] = useState(true)
-  const playback = useTimelinePlayback({ startMs: 0, endMs: 1400, selectedMs: 440, playing, setPlaying, repeat, setRepeat })
+  const [endMs, setEndMs] = useState(1400)
+  const [columns, setColumns] = useState(pieces)
+  const playback = useTimelinePlayback({ startMs: 0, endMs, selectedMs: 440, playing, setPlaying: (value) => setPlaying(value), repeat, setRepeat })
   const command = (action: TimelineCommand): void => {
     if (action.type === 'selectRow') setSelection((current) => ({ ...current, rowId: action.rowId }))
     if (action.type !== 'setInterval' || action.expectedHash !== String(saves)) return
@@ -33,9 +35,15 @@ function Fixture(): React.JSX.Element {
   }
   return <WorkspaceFrame root={null} crumbs={[{ label: timed ? '빛' : '조각' }]} task="손질" tasks={[]} state="작업본" next={null}
     tools={null} palette={null} canvas={null} checks={null}
-    bar={timed ? null : <button className="ws-btn" type="button" onClick={() => setSelection({ rowId: 'layer-17', cutId: 'piece-47' })}>끝 고르기</button>}
+    bar={timed ? <>
+      <button className="ws-btn" type="button" onClick={() => setEndMs(0)}>빈 구간으로 바꾸기</button>
+      <button className="ws-btn" type="button" onClick={() => setEndMs(1400)}>구간 되돌리기</button>
+    </> : <>
+      <button className="ws-btn" type="button" onClick={() => setSelection({ rowId: 'layer-17', cutId: 'piece-47' })}>끝 고르기</button>
+      <button className="ws-btn" type="button" onClick={() => setColumns([pieces[46], ...pieces.slice(0, -1)])}>끝 조각을 앞으로</button>
+    </>}
     timeline={<WorkspaceTimeline
-      axis={timed ? { kind: 'time', durationMs: 1400 } : { kind: 'columns', columns: pieces, columnWidth: 100 }}
+      axis={timed ? { kind: 'time', durationMs: 1400 } : { kind: 'columns', columns, columnWidth: 100 }}
       rows={timed ? [{ id: 'light', name: '빛', intervals: [interval] }] : layers}
       draftHash={String(saves)} playback={timed ? playback : undefined} onCommand={command} selection={selection} />}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: undo.length ? null : '되돌릴 것 없음', run: () => {

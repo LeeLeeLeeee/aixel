@@ -80,7 +80,7 @@
 .wt-ms { display: inline-grid; place-items: center; font-size: 11px; font-variant-numeric: tabular-nums; }
 .wt-ms-input { width: 48px; border-color: #595959; background: #101010; }
 .wt-cell { display: grid; place-items: center; overflow: hidden; }
-.wt-cell canvas { image-rendering: pixelated; }
+.wt-cell :is(canvas, img) { image-rendering: pixelated; }
 .wt-cut-handle { flex: none; width: 7px; height: 28px; border-right: 2px solid #676767; }
 .wt-cut-handle, .wt-interval-handle { cursor: ew-resize; touch-action: none; }
 .wt-cut-handle:focus-visible, .wt-interval-handle:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }

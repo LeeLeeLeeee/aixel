@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import type { EditorAction, EditorView } from '../../../shared/editor'
-import { drawFit, playRange } from '../../editor/Timeline'
+import { playRange } from '../../editor/Timeline'
 import { WorkspaceTimeline } from './WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playback'
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
@@ -35,7 +35,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   const first = view.frames.findIndex(({ id }) => id === range.frames[0]?.id)
   const selected = view.frames.findIndex(({ id }) => id === view.frameId)
   const startMs = spans[first]?.startMs ?? 0
-  const endMs = range.frames.length > 1 ? spans[first + range.frames.length - 1]?.endMs ?? 0 : startMs
+  const endMs = range.frames.length > 0 ? spans[first + range.frames.length - 1]?.endMs ?? startMs : startMs
   const [repeat, setRepeat] = useState<boolean | null>(null)
   const playback = useTimelinePlayback({
     startMs, endMs, selectedMs: spans[selected]?.startMs ?? startMs,
@@ -43,16 +43,14 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   })
   const at = timelineFrameIndex(spans, playback.sceneMs)
   const playingId = playback.playing ? view.frames[at]?.id ?? null : null
-  useEffect(() => onPlayFrame(playingId), [onPlayFrame, playingId])
+  useLayoutEffect(() => onPlayFrame(playingId), [onPlayFrame, playingId])
 
   const rows = useMemo<TimelineRow[]>(() => [...view.layers].reverse().map((layer) => ({
     id: layer.id,
     name: layer.name,
     visible: layer.visible,
     note: layer.kind === 'reference' ? '참고' : undefined,
-    cells: layer.cells.some(Boolean) ? {
-      [view.frameId]: <Thumbnail view={view} cells={layer.cells} />
-    } : undefined
+    cells: Object.fromEntries(Object.entries(layer.cutPreviews ?? {}).map(([id, src]) => [id, <img src={src} alt="" />]))
   })), [view])
 
   const command = (action: TimelineCommand): void => {
@@ -71,10 +69,4 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   return <WorkspaceTimeline axis={{ kind: 'columns', columns, canCheck }} rows={rows}
     selection={{ rowId: activeId, cutId: view.frameId, checkedIds: checked }}
     draftHash={view.docHash} playback={playback} onCommand={command} />
-}
-
-function Thumbnail({ view, cells }: { view: EditorView; cells: (string | null)[] }): React.JSX.Element {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => drawFit(ref.current, view, cells, 42, 30), [view, cells])
-  return <canvas ref={ref} aria-hidden="true" />
 }

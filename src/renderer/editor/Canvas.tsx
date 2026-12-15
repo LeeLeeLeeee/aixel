@@ -181,6 +181,24 @@ export function Canvas(props: Props): React.JSX.Element {
     const canvas = artRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, width, height)
+    if (props.playCells) {
+      if (props.playFrameId && !props.compare && props.look === 'plain') {
+        for (const id of view.drawOrder) {
+          const layer = layers.get(id)
+          if (layer?.kind !== 'reference' || !layer.visible) continue
+          if (layer.referenceFrameId !== undefined && layer.referenceFrameId !== props.playFrameId) continue
+          const cells = layer.referenceCells ?? layer.cells
+          ctx.globalAlpha = props.underlayView ? 1 : (props.layerOpacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
+          ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0, width, height)
+        }
+        ctx.globalAlpha = props.underlayView ? (props.underlayOpacity ?? 50) / 100 : 1
+      }
+      ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
+      ctx.globalAlpha = 1
+      return
+    }
     const one = document.createElement('canvas')
     one.width = view.width
     one.height = view.height
@@ -190,22 +208,6 @@ export function Canvas(props: Props): React.JSX.Element {
       references: !props.compare && props.look === 'plain', fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity,
       opacity: props.layerOpacity
     })
-    ctx.imageSmoothingEnabled = false
-    ctx.clearRect(0, 0, width, height)
-    if (props.playCells) {
-      if (props.playFrameId && !props.compare && props.look === 'plain') {
-        for (const id of view.drawOrder) {
-          const layer = layers.get(id)
-          if (layer?.kind !== 'reference' || !layer.visible) continue
-          if (layer.referenceFrameId && layer.referenceFrameId !== props.playFrameId) continue
-          ctx.globalAlpha = (props.layerOpacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
-          ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0, width, height)
-        }
-        ctx.globalAlpha = 1
-      }
-      ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
-      return
-    }
     for (const { cells, tint } of props.onion ?? []) ctx.drawImage(tintedCanvas(view.width, view.height, cells, tint), 0, 0, width, height)
     const opacity = props.onion?.length ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
