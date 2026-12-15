@@ -96,7 +96,7 @@ export async function readDraft(lib: Library, draftId: string): Promise<StyleDra
     updatedAt: asString(draft.updatedAt, '초안 저장 시각'),
     fields: draft.fields === null ? null : parseStyleFields(draft.fields, { allowEmptyName: true }),
     representativeImages: parseStyleImages(draft.representativeImages),
-    ...(draft.inferred === undefined ? {} : { inferred: parseStyleEdit(draft.inferred) })
+    ...(draft.inferred === undefined ? {} : { inferred: parseStyleEdit(draft.inferred, { allowEmptyName: true }) })
   }
 }
 
@@ -185,7 +185,7 @@ export async function saveStyleDraft(lib: Library, input: StyleDraft): Promise<S
       ...current, revision: current.revision + 1, updatedAt: new Date().toISOString(),
       fields: input.fields === null ? null : parseStyleFields(input.fields, { allowEmptyName: true }),
       representativeImages: parseStyleImages(input.representativeImages),
-      ...(input.inferred === undefined ? {} : { inferred: parseStyleEdit(input.inferred) })
+      ...(input.inferred === undefined ? {} : { inferred: parseStyleEdit(input.inferred, { allowEmptyName: true }) })
     }
     await checkImages(lib, draft, draft.representativeImages)
     await writeJsonAtomic(draftPath(lib, draft.draftId), draft)
@@ -220,7 +220,7 @@ export async function publishStyleDraft(lib: Library, draftId: string, input: St
     }
     await readDraft(lib, draftId)
     const style = firstVersion(styleId, parseStyleEdit(input))
-    const history = await readHistory(lib, target)
+    const history = await readHistory(lib, target, true)
     await copyImages(lib, target, style, [...style.representativeImages, ...history.records.flatMap(testImages)])
     await writeJsonAtomic(testsPath(lib, style), history, hooks)
     await writeStyleVersion(lib, style, hooks)
@@ -258,7 +258,7 @@ interface StyleHistory {
   records: StyleTestResult[]
 }
 
-function parseTest(value: unknown): StyleTestResult {
+function parseTest(value: unknown, preserveDrawing = false): StyleTestResult {
   const raw = asRecord(value, '시험 그림 기록')
   const fit = asRecord(raw.quickFit, '빠른 변환')
   if (fit.state !== 'ready' && fit.state !== 'failed') throw new Error('빠른 변환 상태를 읽을 수 없습니다.')
@@ -266,9 +266,12 @@ function parseTest(value: unknown): StyleTestResult {
   if (!subject) throw new Error('그릴 대상을 적어 주세요.')
   const converted = fit.state === 'ready' ? parseStyleImage(fit.image) : null
   if (converted && (converted.width !== 64 || converted.height !== 64)) throw new Error('빠른 변환 그림은 64×64여야 합니다.')
+  const rawEdit = asRecord(raw.edit, '화풍 값')
+  const edit = parseStyleEdit(rawEdit)
   return {
     testId: parseStyleUuid(raw.testId), number: asInt(raw.number, '시험 번호', 1),
-    createdAt: asString(raw.createdAt, '시험 시각'), subject, edit: parseStyleEdit(raw.edit),
+    createdAt: asString(raw.createdAt, '시험 시각'), subject,
+    edit: { ...edit, ...(preserveDrawing && rawEdit.drawing !== undefined ? { drawing: rawEdit.drawing } : {}) },
     version: raw.version === null ? null : asInt(raw.version, '시험의 화풍 판 번호', 1),
     image: parseStyleImage(raw.image),
     quickFit: converted ? { state: 'ready', image: converted } : { state: 'failed', error: asString(fit.error, '빠른 변환 오류') }
@@ -279,12 +282,13 @@ function testImages(test: StyleTestResult): StyleImageRef[] {
   return [...test.edit.representativeImages, test.image, ...(test.quickFit.state === 'ready' ? [test.quickFit.image] : [])]
 }
 
-async function readHistory(lib: Library, target: StyleTarget): Promise<StyleHistory> {
+// Keep retired fields in existing records when writing a history file back to disk.
+async function readHistory(lib: Library, target: StyleTarget, preserveDrawing = false): Promise<StyleHistory> {
   const raw = await optionalJson(testsPath(lib, target))
   if (raw === undefined) return { schemaVersion: 1, nextNumber: 1, records: [] }
   const history = asRecord(raw, '시험 그림 기록')
   if (history.schemaVersion !== 1) throw new Error('시험 그림 기록의 저장 형식 판을 읽을 수 없습니다.')
-  const records = asArray(history.records, '시험 그림 기록').map(parseTest)
+  const records = asArray(history.records, '시험 그림 기록').map((record) => parseTest(record, preserveDrawing))
   return { schemaVersion: 1, nextNumber: asInt(history.nextNumber, '다음 시험 번호', 1), records }
 }
 
@@ -298,7 +302,7 @@ export async function recordStyleTest(
 ): Promise<StyleTestResult> {
   return withStyleLock(lib, async () => {
     await requireTarget(lib, target)
-    const history = await readHistory(lib, target)
+    const history = await readHistory(lib, target, true)
     const test = parseTest({ ...input, testId: randomUUID(), number: history.nextNumber, createdAt: new Date().toISOString() })
     if (test.version !== null) {
       if (!('styleId' in target)) throw new Error('초안 시험에는 저장 판이 없습니다.')
@@ -317,7 +321,7 @@ export async function removeStyleTest(lib: Library, target: StyleTarget, testId:
   await withStyleLock(lib, async () => {
     await requireTarget(lib, target)
     const id = parseStyleUuid(testId)
-    const history = await readHistory(lib, target)
+    const history = await readHistory(lib, target, true)
     history.records = history.records.filter((test) => test.testId !== id)
     await writeJsonAtomic(testsPath(lib, target), history)
   })

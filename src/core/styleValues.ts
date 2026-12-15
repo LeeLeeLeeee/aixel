@@ -1,6 +1,6 @@
 import {
-  STYLE_IMAGE_LIMIT, STYLE_SHADING_STEPS, type LibraryStyle, type StyleEdit, type StyleFields,
-  type StyleImageRef, type StyleTarget
+  STYLE_IMAGE_LIMIT, type LibraryStyle, type StyleEdit, type StyleFields,
+  type StyleImageRef, type StylePixelization, type StyleTarget
 } from '../shared/styles'
 import { isBlobRef } from './blobs'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
@@ -20,30 +20,31 @@ export function styleName(value: unknown): string {
   return name
 }
 
+function parseOutline(value: unknown, legacyDrawing: unknown): StylePixelization['outline'] {
+  if (value === undefined) {
+    if (!legacyDrawing || typeof legacyDrawing !== 'object' || !('outline' in legacyDrawing)) return { mode: 'keep' }
+    const legacy = legacyDrawing.outline
+    if (!legacy || typeof legacy !== 'object' || !('mode' in legacy) || legacy.mode !== 'one-color') return { mode: 'keep' }
+    value = legacy
+  }
+
+  const outline = asRecord(value, '외곽선')
+  const mode = choice(outline.mode, ['keep', 'none', 'one-color'], '외곽선')
+  if (mode !== 'one-color') return { mode }
+  const color = typeof outline.color === 'string' ? outline.color.toLowerCase() : null
+  if (!isHexColor(color)) throw new Error('외곽선 색은 #rrggbb 꼴로 넣어 주세요.')
+  return { mode, color }
+}
+
 export function parseStyleFields(value: unknown, { allowEmptyName = false } = {}): StyleFields {
   const raw = asRecord(value, '화풍 값')
-  const drawing = asRecord(raw.drawing, '그림 값')
-  const outline = asRecord(drawing.outline, '외곽선')
-  const mode = choice(outline.mode, ['none', 'one-color', 'by-part'], '외곽선')
-  const color = typeof outline.color === 'string' ? outline.color.toLowerCase() : null
-  if (mode === 'one-color' && !isHexColor(color)) throw new Error('외곽선 색은 #rrggbb 꼴로 넣어 주세요.')
-  const shadingSteps = asInt(drawing.shadingSteps, '명암 단계', STYLE_SHADING_STEPS.min)
-  if (shadingSteps > STYLE_SHADING_STEPS.max) {
-    throw new Error(`명암 단계는 ${STYLE_SHADING_STEPS.max}단계까지 넣어 주세요.`)
-  }
   const pixel = asRecord(raw.pixelization, '픽셀화 값')
   if (typeof raw.description !== 'string') throw new Error('설명 글을 읽을 수 없습니다.')
   return {
     name: allowEmptyName && typeof raw.name === 'string' ? raw.name.trim() : styleName(raw.name),
     description: raw.description,
-    drawing: {
-      outline: mode === 'one-color' ? { mode, color: color! } : { mode },
-      shadingSteps,
-      lightDirection: choice(drawing.lightDirection, ['upper-left', 'above', 'upper-right'], '빛 방향'),
-      proportions: choice(drawing.proportions, ['mannequin', 'large-head'], '비율'),
-      detail: choice(drawing.detail, ['simple', 'normal', 'detailed'], '묘사 정도')
-    },
     pixelization: {
+      outline: parseOutline(pixel.outline, raw.drawing),
       dithering: choice(pixel.dithering, ['off', 'shadow-edge', 'on'], '디더링'),
       edgeMidtones: asBool(pixel.edgeMidtones, '경계 중간색')
     },
@@ -66,9 +67,9 @@ export function parseStyleImages(value: unknown): StyleImageRef[] {
   return images
 }
 
-export function parseStyleEdit(value: unknown): StyleEdit {
+export function parseStyleEdit(value: unknown, options?: Parameters<typeof parseStyleFields>[1]): StyleEdit {
   const raw = asRecord(value, '화풍 값')
-  return { ...parseStyleFields(raw), representativeImages: parseStyleImages(raw.representativeImages) }
+  return { ...parseStyleFields(raw, options), representativeImages: parseStyleImages(raw.representativeImages) }
 }
 
 export function parseLibraryStyle(value: unknown): LibraryStyle {

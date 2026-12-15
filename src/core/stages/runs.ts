@@ -6,7 +6,7 @@ import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
 import { drawPoseGuidePng, mannequinDesignRule, standardDesignPoseRule } from '../methods/pixel/mannequin'
 import { readAssetStyleImage, readAssetStyleSnapshot } from '../styles'
-import { IMAGE_GEN_REFERENCE_LIMIT, STYLE_REFERENCE_RULE, styleDrawingRules, styleReferenceSheet, type CandidateDesignStyle } from './stylePrompts'
+import { IMAGE_GEN_REFERENCE_LIMIT, STYLE_REFERENCE_RULE, styleDescription, styleReferenceSheet, type CandidateDesignStyle } from './stylePrompts'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -533,7 +533,7 @@ export function promptSize(defaults: StageDefaults, design: boolean, sideAspect:
   const length = defaults.bodySize?.measure === 'length' ? defaults.bodySize : null
   const size = length ? `${MEASURE_WORDS.length} ${length.cells}px(사람 키 ${length.personHeight}px의 ${timesText(length.times)})` : `키 ${defaults.characterHeight}px`
   // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
-  const shrink = '이 크기는 픽셀 단계가 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다.'
+  const shrink = '시안 원본은 크게 그리고 원본 크기로 거르지 않습니다.'
   const shape = !length ? `원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.`
     : `몸길이가 캔버스 가로를 넘어도 됩니다. 픽셀 단계가 몸길이에 맞춰 줄이고 캔버스를 넓힙니다.${side && sideAspect ? ` 몸 전체가 들어가게, 이 몸 틀을 옆에서 본 비율(가로:세로 약 ${Number(sideAspect.toFixed(1))}:1)대로 그립니다.` : ''}`
   return { size, design: design ? `\n${shrink} ${shape}` : '' }
@@ -545,10 +545,13 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   const { width, height } = spec.defaults.canvas
   const camera = spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')
   const sized = promptSize(spec.defaults, !!design, spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
+  const canvas = design
+    ? tile ? '' : `시점 ${DEFAULTS_VIEW[camera]}${sized.design}`
+    : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]} · ${sized.size}`}`
+  const palette = design || (ctx.id === DESIGN && tile?.settings.kind === 'tileset') ? ''
+    : spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]} · ${sized.size}`}${sized.design}`,
-    ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
-      spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
+    canvas, palette, work, scope, rigScope].filter(Boolean).join('\n\n')
 }
 
 /**
@@ -1439,20 +1442,17 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   const viewLabel = (view: 'side' | 'top-down' | 'quarter') => ({ side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' })[view]
   const rules: string[] = []
   if (settings?.kind === 'material') {
-    const { tileSize, view, repeat, variants } = settings.material
-    rules.push(`${viewLabel(view)} · 한 칸 ${tileSize}px · 논리 견본 ${tileSize * 2}×${tileSize * 2}칸 · ${REPEAT_LABELS[repeat]} 반복 · 변형 ${variants}장`)
+    const { view, repeat } = settings.material
+    rules.push(`${viewLabel(view)} · ${REPEAT_LABELS[repeat]} 반복`)
   } else if (settings?.kind === 'tileset') {
     const shape = settings.tileset
-    rules.push(`${viewLabel(shape.view)} · 한 칸 ${shape.tileSize}px · 경계 타일 ${shape.layout}장`)
+    rules.push(`${viewLabel(shape.view)} · 경계 타일 ${shape.layout}장`)
     if (shape.layout === 47) rules.push('섬 오른쪽에 위 재질 변형 견본을 4×4칸으로 그립니다.')
     // M54 경계 다듬기: the joined island stands in for the guide, so no blue and grey guide is sent with it.
     if (!design.band) await addReference('섬 본보기', 'tileset-ref.png', tilesetReferencePng(shape))
     const materials = await tileMaterialPictures(prepared)
     const palette = new Set([...(spec.defaults.palette ?? []), ...Object.values(materials).flatMap(({ palette }) => palette)])
     if (palette.size > 64) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
-    if (palette.size) {
-      rules.push(spec.defaults.palette ? `합친 팔레트 ${[...palette].join(' ')}` : `재질에서 유지할 색 ${[...palette].join(' ')}`)
-    }
     for (const side of ['upper', 'lower'] as const) {
       const label = side === 'upper' ? '위 재질' : '아래 재질'
       const choice = shape[side]
@@ -1463,8 +1463,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     }
     if (design.band) rules.push(BAND_RULE)
   } else if (settings?.kind === 'wall') {
-    const { tileSize, height, layout } = settings.wall
-    rules.push(`쿼터뷰 · 한 칸 ${tileSize}px · 벽 높이 ${height}칸 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
+    const { layout } = settings.wall
+    rules.push(`쿼터뷰 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
     const { frame, room } = wallReferencePngs(settings.wall)
     await addReference('벽 조각 틀', 'wall-ref.png', frame)
     await addReference('이은 방 본보기', 'wall-ref-room.png', room)
@@ -1480,7 +1480,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   if (design.styleSnapshotId) {
     const style = await readAssetStyleSnapshot(asset, design.styleSnapshotId)
     if (!style) throw new Error('시안 요청의 화풍 사본을 읽을 수 없습니다.')
-    rules.push(styleDrawingRules(style))
+    rules.push(styleDescription(style))
     if (style.representativeImages.length) rules.push(STYLE_REFERENCE_RULE)
     const start = refs.length
     for (const [index, { hash, name }] of style.representativeImages.entries()) {
@@ -1509,7 +1509,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     const { width, height } = island.image
     const file = join(dirPath, 'source-candidate.png')
     await writeFile(file, encodePng(magnify(island.image, scale)))
-    refs.unshift({ file, name: `다시 그릴 시안 · ${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 합친 섬 (논리 픽셀 하나가 ${scale}×${scale} 블록, 논리 크기 ${width}×${height})` })
+    refs.unshift({ file, name: `다시 그릴 시안 · ${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 합친 섬` })
     const maskPath = join(dirPath, 'painted-mask.png')
     await writeFile(maskPath, encodePng(magnify(bandMaskImage(island.band, width, height), scale)))
     refs.push({ file: maskPath, name: '흰 칸은 두 재질이 만나는 경계 띠입니다. 흰 칸 안만 다시 그리고 검은 칸은 그대로 둡니다.' })
@@ -1571,8 +1571,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
     tileBackground
       // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
-      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 픽셀 단계가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
-      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 픽셀 단계가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
+      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 요청한 시점과 가로세로 비율을 확인합니다. 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
   return { ...run, prompt: [...steps, '', drawingPrompt].join('\n') }

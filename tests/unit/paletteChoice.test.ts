@@ -53,7 +53,7 @@ async function confirmDesign(target: StageTarget): Promise<void> {
 }
 
 describe('새 에셋의 팔레트 (M26 P3)', () => {
-  it('고른 팔레트 판을 요청 파일에 복사하고 시안 요청 글의 팔레트 줄에 넣는다', async () => {
+  it('고른 팔레트 판은 요청 파일에 복사하고 시안 요청 글에서 색 코드를 뺀다', async () => {
     const lib = await tempLibrary()
     await profile(lib)
     const made = await createPalette(lib, '던전', [DARK, RED, WHITE])
@@ -65,8 +65,7 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
     const prepared = await prepareStageRun({ target, worker: codex, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
     const run = await prepareDesignRun(prepared, await tempDir())
-    expect(run.prompt).toContain(`팔레트 ${DARK} ${RED} ${WHITE}`)
-    expect(run.prompt).not.toContain(BLUE)
+    for (const color of [DARK, RED, WHITE, BLUE]) expect(run.prompt).not.toContain(color)
   })
 
   it('프로필 색은 id 없이 색만, 「고르지 않음」은 사본 없이 시안에서 제안으로 만든다', async () => {

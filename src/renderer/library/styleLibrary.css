@@ -1,4 +1,4 @@
-.style-note, .style-card-title small, .style-subheading small { color: #a3a3a3; }
+.style-note, .style-card-title small { color: #a3a3a3; }
 .style-warning { color: #ffb4a4; }
 .style-actions, .style-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .style-card-title { justify-content: space-between; }
@@ -84,8 +84,7 @@
 }
 .style-field-marker { display: block; min-height: 14px; color: #a3a3a3; font-size: 11px; }
 .style-field-control { min-width: 0; }
-.style-choices, .style-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.style-stepper output { min-width: 3em; text-align: center; }
+.style-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .style-choices .btn { padding-inline: 6px; }
 .style-check { display: inline-block; width: 1em; }
 .style-editor .btn[aria-pressed='true'] { background: #303030; border-color: #777; }

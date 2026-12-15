@@ -11,8 +11,8 @@ import {
   styleTestConversionSettings, type PrepareStageOptions
 } from '../core/stages/runs'
 import {
-  parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDrawingRules,
-  styleFeaturePrompt, styleInferencePrompt, stylePixelRules, styleReferenceSheet, suggestedStyleFeatures
+  parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDescription,
+  styleFeaturePrompt, styleInferencePrompt, styleReferenceSheet, suggestedStyleFeatures
 } from '../core/stages/stylePrompts'
 import { parseStyleEdit, parseStyleImages, parseStyleTarget } from '../core/styleValues'
 import {
@@ -125,7 +125,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         const bytes = await draw([
           `시험 그림\n그릴 대상\n${subject}`,
           '대상 하나를 투명 배경으로 그립니다. 본체가 한 장에 들어가게 두고 사방에 여백을 둡니다.',
-          styleDrawingRules(edit),
+          styleDescription(edit),
           images.length ? STYLE_REFERENCE_RULE : ''
         ].filter(Boolean).join('\n\n'), images, dir, options, signal)
         let fitted: Buffer | undefined
@@ -177,17 +177,13 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             assetStyleImagePath(asset, style.snapshotId, hash))) : []
           const options = await getStageRunOptions()
           const settings = await redrawConversionSettings(ctx)
-          const palette = await styleDesignPalette(png, settings, dir, { ...options, signal })
-          const size = settings.bodyLength === undefined ? `키 ${settings.characterHeight}칸` : `몸길이 ${settings.bodyLength}칸`
           const prompt = [
             '다시 그리기',
             '첫 첨부는 생김새 참고 시안입니다. 시안의 실루엣, 자세, 방향, 장비와 색 배치를 유지하며 처음부터 픽셀풍으로 새로 그립니다.',
-            `투명 바탕의 ${settings.width}×${settings.height}칸 캔버스에 ${size}로 맞춥니다. 본체를 가운데와 바닥 줄에 두고 둘레를 한 칸 이상 비웁니다.`,
+            '투명 바탕에 본체 전체를 가운데에 놓고 둘레에 여백을 둡니다.',
             '각 칸은 불투명한 한 색 또는 완전 투명입니다. 큰 원본은 같은 크기의 픽셀 칸을 정수배로 그립니다. 격자선, 글, 반투명 경계는 그리지 않습니다.',
-            style ? styleDrawingRules(style) : '',
-            style ? stylePixelRules(style.pixelization) : '',
+            style ? styleDescription(style) : '',
             references.length ? STYLE_REFERENCE_RULE : '',
-            `허용 팔레트 ${palette.join(' ')}\n이 색만 씁니다. 화풍의 선 색도 허용 팔레트에서 가장 가까운 색으로 그립니다.`,
             features.length ? `남길 특징\n${features.map(({ name, note, box }) =>
               `- ${name} (${box.x}, ${box.y}, ${box.width}×${box.height}): ${note}`).join('\n')}` : ''
           ].filter(Boolean).join('\n\n')
@@ -207,6 +203,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
           }
           let fitted: Awaited<ReturnType<typeof convertCharacterDesign>>
           try {
+            const palette = await styleDesignPalette(png, settings, dir, { ...options, signal })
             fitted = await convertCharacterDesign(bytes, { ...settings, palette }, join(dir, 'fit'),
               options.resourceRoot ?? process.cwd(), options.pythonPath ?? 'python3', { signal })
           } catch (error) {

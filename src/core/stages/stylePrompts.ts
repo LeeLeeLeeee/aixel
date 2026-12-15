@@ -1,9 +1,7 @@
 import { join } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
 import type { DesignCandidate } from '../../shared/stages'
-import {
-  STYLE_SHADING_STEPS, type StyleDrawing, type StyleFeature, type StyleFields, type StylePixelization
-} from '../../shared/styles'
+import type { InferredStyleFields, StyleFeature, StyleFields } from '../../shared/styles'
 import type { AssetHandle } from '../asset'
 import { readJson } from '../fsx'
 import { asArray, asInt, asRecord, asString } from '../json'
@@ -34,28 +32,9 @@ export async function readCandidateDesignStyle(asset: AssetHandle, candidate: Pi
   }
 }
 
-export function styleDrawingRules(style: Pick<StyleFields, 'drawing' | 'description'>): string {
-  const { outline, shadingSteps, lightDirection, proportions, detail } = style.drawing
-  const outlines: Record<StyleDrawing['outline']['mode'], string> = {
-    none: '선 없이 색면으로 경계를 표현합니다.',
-    'one-color': '한 가지 색으로 외곽선을 그립니다.',
-    'by-part': '부위의 색에 따라 외곽선 색을 달리합니다.'
-  }
-  const light = { 'upper-left': '왼쪽 위', above: '위', 'upper-right': '오른쪽 위' }[lightDirection]
-  return [
-    '화풍 그림 규칙',
-    `- 외곽선: ${outlines[outline.mode]}${outline.mode === 'one-color' ? ` 선 색 ${outline.color}.` : ''}`,
-    `- 명암: ${shadingSteps}단계. 빛은 ${light}에서 옵니다.`,
-    `- 비율: ${proportions === 'large-head' ? '큰 머리 비율' : '마네킹 비율'}.`,
-    `- 묘사: ${{ simple: '간결하게', normal: '보통', detailed: '세밀하게' }[detail]}.`,
-    '화풍의 그림 규칙을 대표 그림 및 덧붙인 설명 글보다 우선합니다.',
-    ...(style.description.trim() ? [`그림에 덧붙이는 설명 글\n${style.description}`] : [])
-  ].join('\n')
-}
-
-export function stylePixelRules({ dithering, edgeMidtones }: StylePixelization): string {
-  const dither = { off: '쓰지 않습니다.', 'shadow-edge': '그림자 경계에서만 씁니다.', on: '쓸 수 있습니다.' }[dithering]
-  return `화풍 픽셀화 규칙\n- 디더링은 ${dither}\n- 경계 중간색은 ${edgeMidtones ? '쓸 수 있습니다.' : '쓰지 않습니다.'}`
+export function styleDescription({ description }: Pick<StyleFields, 'description'>): string {
+  const text = description.trim()
+  return text ? `화풍 설명 글\n${text}` : ''
 }
 
 export const STYLE_REFERENCE_RULE = '화풍 대표 그림은 선, 색면, 빛과 명암의 표현을 보여 줍니다. 각 그림의 대상, 장비, 자세, 구도는 가져오지 않습니다. 큰 시안과 작은 픽셀 그림을 모두 살펴봅니다.'
@@ -86,11 +65,10 @@ export function styleInferencePrompt(count: number): string {
   return [
     `대표 그림 ${count}장 전체에서 반복되는 화풍을 살펴봅니다. 대상과 자세가 달라도 공통으로 적용할 값을 고릅니다.`,
     '다음 키를 지닌 JSON 객체 하나를 답합니다. 앞뒤에 설명이나 코드 표시를 붙이지 않습니다.',
-    'name: 짧은 한국어 이름. description: 선, 색면, 명암, 빛, 비율과 묘사 중 새 대상에도 적용할 화풍을 짧은 한국어로 설명합니다.',
-    '설명 글에서 대상, 장비, 자세, 방향, 구도와 특정 색 배치는 뺍니다. 디더링과 경계 중간색은 pixelization에만 답합니다.',
-    `drawing: {outline: {mode: "none" | "one-color" | "by-part", color?: "#rrggbb"}, shadingSteps: 정수 ${STYLE_SHADING_STEPS.min}–${STYLE_SHADING_STEPS.max}, lightDirection: "upper-left" | "above" | "upper-right", proportions: "mannequin" | "large-head", detail: "simple" | "normal" | "detailed"}`,
-    '외곽선이 "one-color"일 때 color를 넣습니다.',
-    'pixelization: {dithering: "off" | "shadow-edge" | "on", edgeMidtones: 불리언}'
+    'description: 선, 색면, 명암, 빛, 비율과 묘사 중 새 대상에도 적용할 화풍을 짧은 한국어로 설명합니다.',
+    '설명 글에서 대상, 장비, 자세, 방향, 구도와 특정 색 배치는 뺍니다. 외곽선 방식과 색, 디더링, 경계 중간색의 설정값은 pixelization에 답합니다.',
+    'pixelization: {outline: {mode: "keep" | "none" | "one-color", color?: "#rrggbb"}, dithering: "off" | "shadow-edge" | "on", edgeMidtones: 불리언}',
+    '외곽선은 원본을 유지하면 "keep", 없애면 "none", 한 색으로 맞추면 "one-color"를 씁니다. "one-color"일 때만 color를 넣습니다.'
   ].join('\n')
 }
 
@@ -104,10 +82,10 @@ function answerJson(answer: string): unknown {
   }
 }
 
-export function parseInferredStyle(answer: string): Omit<StyleFields, 'paletteRef'> {
+export function parseInferredStyle(answer: string): InferredStyleFields {
   const raw = asRecord(answerJson(answer), '화풍 초안')
-  const { paletteRef: _recommendation, ...fields } = parseStyleFields({ ...raw, paletteRef: null })
-  return fields
+  const { description, pixelization } = parseStyleFields({ ...raw, name: '', paletteRef: null }, { allowEmptyName: true })
+  return { description, pixelization }
 }
 
 export function styleFeaturePrompt({ width, height }: { width: number; height: number }): string {

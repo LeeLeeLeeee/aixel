@@ -32,8 +32,7 @@ async function setupStyles(lib: Library) {
   const edit: StyleEdit = {
     name: '먹선', description: '선이 뚜렷함', representativeImages,
     paletteRef: { paletteId: palette.paletteId, version: palette.version },
-    drawing: { outline: { mode: 'by-part' }, shadingSteps: 2, lightDirection: 'upper-left', proportions: 'mannequin', detail: 'simple' },
-    pixelization: { dithering: 'off', edgeMidtones: false }
+    pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false }
   }
   const firstTest = await readFile(drawings[1])
   const [firstPicture] = await putStyleImages(lib, draft, [{ bytes: firstTest, name: '첫 저장 전 경비병' }])
@@ -42,7 +41,7 @@ async function setupStyles(lib: Library) {
     quickFit: { state: 'failed', error: '시험 변환 실패' }
   })
   const first = await publishStyleDraft(lib, draft.draftId, edit)
-  const latest = await saveStyle(lib, first.styleId, first.version, { ...edit, name: '새 먹선', drawing: { ...edit.drawing, shadingSteps: 3 } })
+  const latest = await saveStyle(lib, first.styleId, first.version, { ...edit, name: '새 먹선', pixelization: { ...edit.pixelization, edgeMidtones: true } })
   const [testPicture] = await putStyleImages(lib, latest, [{ bytes: await readFile(drawings[2]), name: '2판 경비병' }])
   await recordStyleTest(lib, latest, {
     subject: '경비병', edit: latest, version: latest.version, image: testPicture,
@@ -136,7 +135,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       expect(character.meta.mannequin).toBeFalsy()
       expect(spec).toMatchObject({ styleRef: ref, mannequinReference: true })
       expect(await readCandidates(character)).toMatchObject([{ tool: 'asset' }])
-      expect(await readAssetStyleSnapshot(character)).toMatchObject({ ...ref, drawing: first.drawing })
+      expect(await readAssetStyleSnapshot(character)).toMatchObject({ ...ref, pixelization: first.pixelization })
       const [representative] = first.representativeImages
       expect(await character.blobs.get(representative)).toEqual(bytes)
       expect(await fixture.calls()).toHaveLength(0)
@@ -175,7 +174,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(page.getByRole('heading', { name: '디자인', exact: true, level: 1 })).toBeVisible()
       const item = await assetNamed(fixture.library, '복제 화풍 아이템')
       expect((await readKindRequest(item))?.styleRef?.styleId).not.toBe(first.styleId)
-      expect(await readAssetStyleSnapshot(item)).toMatchObject({ name: '새 먹선 복제', version: 1, drawing: { shadingSteps: 3 } })
+      expect(await readAssetStyleSnapshot(item)).toMatchObject({ name: '새 먹선 복제', version: 1, pixelization: { edgeMidtones: true } })
 
       await backToLibrary(page)
       await openNewAsset(page)

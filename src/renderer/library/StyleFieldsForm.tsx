@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import type { LibraryPalette } from '../../shared/palettes'
-import { STYLE_SHADING_STEPS, type StyleDrawing, type StyleFields } from '../../shared/styles'
+import type { StyleFields, StylePixelization } from '../../shared/styles'
 import { paletteLabel, StyleError, useStylePalette } from './StyleLibraryParts'
-import { DETAILS, DITHERING, LIGHTS, MANUAL_FIELDS, OUTLINES, paletteKey, PROPORTIONS, styleRows } from './styleLibraryModel'
+import { DITHERING, MANUAL_FIELDS, OUTLINES, paletteKey, styleRows } from './styleLibraryModel'
 
 function Choices<T extends string>({ label, options, value, onChange }: {
   label: string; options: Record<T, string>; value: T; onChange: (value: T) => void
@@ -21,27 +21,27 @@ export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteE
   disabled: boolean; state: string; showStatus: boolean; statusError: string; actions?: ReactNode; onChange: (fields: StyleFields) => void
 }) {
   const current = fields ?? MANUAL_FIELDS
-  const { drawing, pixelization, paletteRef } = current
+  const { pixelization, paletteRef } = current
+  const { outline } = pixelization
   const palette = useStylePalette(root, paletteRef, palettes)
   const [outlineColor, setOutlineColor] = useState('#241c2a')
-  const changeDrawing = <K extends keyof StyleDrawing>(key: K, next: StyleDrawing[K]) =>
-    onChange({ ...current, drawing: { ...drawing, [key]: next } })
-  function chooseOutline(mode: StyleDrawing['outline']['mode']) {
-    if (drawing.outline.mode === 'one-color') setOutlineColor(drawing.outline.color)
-    changeDrawing('outline', mode === 'one-color'
-      ? { mode, color: drawing.outline.mode === 'one-color' ? drawing.outline.color : outlineColor }
+  const changeOutline = (next: StylePixelization['outline']) =>
+    onChange({ ...current, pixelization: { ...pixelization, outline: next } })
+  function chooseOutline(mode: StylePixelization['outline']['mode']) {
+    if (outline.mode === 'one-color') setOutlineColor(outline.color)
+    changeOutline(mode === 'one-color'
+      ? { mode, color: outline.mode === 'one-color' ? outline.color : outlineColor }
       : { mode })
   }
   const currentRows = new Map<string, string>(styleRows(current))
   const baseRows = new Map<string, string>(baseline ? styleRows(baseline) : [])
-  const row = (label: string, control: ReactNode, note?: string) => {
+  const row = (label: string, control: ReactNode) => {
     const changed = baseline && (label === '어울리는 팔레트'
       ? paletteKey(paletteRef) !== paletteKey(baseline.paletteRef)
       : currentRows.get(label) !== baseRows.get(label))
-    const marker = changed ? '고침' : ai && label !== '어울리는 팔레트' ? 'AI 초안' : ''
+    const marker = ai && label === '이름' ? '' : changed ? '고침' : ai && label !== '어울리는 팔레트' ? 'AI 초안' : ''
     return <div className="style-field">
-      <span>{label}<span className="style-field-marker">{fields ? marker : ''}</span>
-        {note && <small>{note}</small>}</span>
+      <span>{label}<span className="style-field-marker">{fields ? marker : ''}</span></span>
       <div className="style-field-control">{control}</div>
     </div>
   }
@@ -55,27 +55,7 @@ export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteE
     </div>}
     <fieldset className={fields ? '' : 'style-skeleton'} disabled={disabled || !fields} aria-label="화풍 값">
       {row('이름', <input aria-label="화풍 이름" value={current.name} onChange={(event) => onChange({ ...current, name: event.target.value })} />)}
-      {row('설명 글', <textarea aria-label="설명 글" value={current.description} onChange={(event) => onChange({ ...current, description: event.target.value })} />, '고른 값 우선')}
-      <h3 className="style-subheading">그림 <small>디자인 시안 요청부터</small></h3>
-      {row('외곽선', <Choices label="외곽선" options={OUTLINES} value={drawing.outline.mode} onChange={chooseOutline} />)}
-      {row('외곽선 색', <input className="style-color" aria-label="외곽선 색" type="color"
-        value={drawing.outline.mode === 'one-color' ? drawing.outline.color : outlineColor}
-        disabled={drawing.outline.mode !== 'one-color'} onChange={(event) => changeDrawing('outline', { mode: 'one-color', color: event.target.value })} />)}
-      {row('명암 단계', <div className="style-stepper">
-        <button type="button" className="btn" aria-label="명암 단계 줄이기" disabled={drawing.shadingSteps <= STYLE_SHADING_STEPS.min}
-          onClick={() => changeDrawing('shadingSteps', drawing.shadingSteps - 1)}>−</button>
-        <output aria-label="명암 단계">{drawing.shadingSteps}단계</output>
-        <button type="button" className="btn" aria-label="명암 단계 늘리기" disabled={drawing.shadingSteps >= STYLE_SHADING_STEPS.max}
-          onClick={() => changeDrawing('shadingSteps', drawing.shadingSteps + 1)}>+</button>
-      </div>)}
-      {row('빛 방향', <Choices label="빛 방향" options={LIGHTS} value={drawing.lightDirection} onChange={(next) => changeDrawing('lightDirection', next)} />)}
-      {row('비율', <Choices label="비율" options={PROPORTIONS} value={drawing.proportions} onChange={(next) => changeDrawing('proportions', next)} />)}
-      {row('묘사 정도', <Choices label="묘사 정도" options={DETAILS} value={drawing.detail} onChange={(next) => changeDrawing('detail', next)} />)}
-      <h3 className="style-subheading">픽셀화 <small>다시 그리기 요청에만</small></h3>
-      {row('디더링', <Choices label="디더링" options={DITHERING} value={pixelization.dithering}
-        onChange={(dithering) => onChange({ ...current, pixelization: { ...pixelization, dithering } })} />)}
-      {row('경계 중간색', <Choices label="경계 중간색" options={{ off: '안 씀', on: '씀' }} value={pixelization.edgeMidtones ? 'on' : 'off'}
-        onChange={(next) => onChange({ ...current, pixelization: { ...pixelization, edgeMidtones: next === 'on' } })} />)}
+      {row('설명 글', <textarea aria-label="설명 글" value={current.description} onChange={(event) => onChange({ ...current, description: event.target.value })} />)}
       {row('어울리는 팔레트', <div className="style-actions">
         <select aria-label="어울리는 팔레트" value={paletteKey(paletteRef)} onChange={(event) => {
           const picked = palettes.find((item) => paletteKey(item) === event.target.value)
@@ -95,6 +75,15 @@ export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteE
           <button className="btn" type="button" onClick={onRetryPalettes}>팔레트 다시 읽기</button>
         </>}
       </div>)}
+      <h3 className="style-subheading">픽셀화</h3>
+      {row('외곽선', <Choices label="외곽선" options={OUTLINES} value={outline.mode} onChange={chooseOutline} />)}
+      {row('외곽선 색', <input className="style-color" aria-label="외곽선 색" type="color"
+        value={outline.mode === 'one-color' ? outline.color : outlineColor}
+        disabled={outline.mode !== 'one-color'} onChange={(event) => changeOutline({ mode: 'one-color', color: event.target.value })} />)}
+      {row('디더링', <Choices label="디더링" options={DITHERING} value={pixelization.dithering}
+        onChange={(dithering) => onChange({ ...current, pixelization: { ...pixelization, dithering } })} />)}
+      {row('경계 중간색', <Choices label="경계 중간색" options={{ off: '안 씀', on: '씀' }} value={pixelization.edgeMidtones ? 'on' : 'off'}
+        onChange={(next) => onChange({ ...current, pixelization: { ...pixelization, edgeMidtones: next === 'on' } })} />)}
     </fieldset>
   </section>
 }

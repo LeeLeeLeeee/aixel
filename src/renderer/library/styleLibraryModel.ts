@@ -1,16 +1,12 @@
 import type { PaletteRef } from '../../shared/palettes'
 import type { StyleEdit, StyleFields, StyleReply, StyleUsage } from '../../shared/styles'
 
-export const OUTLINES = { none: '없음', 'one-color': '한 색', 'by-part': '부위별' }
-export const LIGHTS = { 'upper-left': '왼쪽 위', above: '위', 'upper-right': '오른쪽 위' }
-export const PROPORTIONS = { mannequin: '마네킹 비율', 'large-head': '큰 머리' }
-export const DETAILS = { simple: '단순', normal: '보통', detailed: '자세히' }
+export const OUTLINES = { keep: '그대로', none: '없음', 'one-color': '한 색' }
 export const DITHERING = { off: '안 씀', 'shadow-edge': '그림자 경계만', on: '씀' }
 
 export const MANUAL_FIELDS: StyleFields = {
   name: '', description: '', paletteRef: null,
-  drawing: { outline: { mode: 'none' }, shadingSteps: 2, lightDirection: 'upper-left', proportions: 'mannequin', detail: 'normal' },
-  pixelization: { dithering: 'off', edgeMidtones: false }
+  pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false }
 }
 
 export function value<T>(reply: StyleReply<T>): T {
@@ -27,17 +23,13 @@ export function paletteKey(ref: PaletteRef | null): string {
 }
 
 export function styleRows(fields: StyleFields) {
-  const { drawing, pixelization } = fields
-  const { outline } = drawing
+  const { pixelization } = fields
+  const { outline } = pixelization
   return [
     ['이름', fields.name.trim()],
     ['설명 글', fields.description],
     ['외곽선', OUTLINES[outline.mode]],
     ['외곽선 색', outline.mode === 'one-color' ? outline.color.toLowerCase() : ''],
-    ['명암 단계', `${drawing.shadingSteps}단계`],
-    ['빛 방향', LIGHTS[drawing.lightDirection]],
-    ['비율', PROPORTIONS[drawing.proportions]],
-    ['묘사 정도', DETAILS[drawing.detail]],
     ['디더링', DITHERING[pixelization.dithering]],
     ['경계 중간색', pixelization.edgeMidtones ? '씀' : '안 씀']
   ] as const

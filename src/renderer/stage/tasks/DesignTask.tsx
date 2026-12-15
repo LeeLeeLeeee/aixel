@@ -419,8 +419,8 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     ? <button type="button" className="btn redraw-main" onClick={() => void stopRedraw()}>그만두기</button>
     : <button type="button" className="btn redraw-main" disabled={redrawWhy !== null || redrawing} title={redrawWhy ?? undefined} onClick={() => void startRedraw()}>다시 그리기</button>
   const sizeWords = pickedView ? `${pickedView.gameSize.width}×${pickedView.gameSize.height}` : null
-  const attach = ['다시 그리기에 붙임', `특징 ${record?.features?.length ?? 0}`,
-    candidateStyle ? `${styleWord(candidateStyle)} 그림과 픽셀화 값` : null, '팔레트', sizeWords, candidateStyle ? null : '화풍 없음'].filter(Boolean).join(' · ')
+  const attach = ['다시 그리기 참고', `특징 ${record?.features?.length ?? 0}`,
+    candidateStyle ? styleWord(candidateStyle) : '화풍 없음', '변환 시 팔레트', sizeWords].filter(Boolean).join(' · ')
   const features = (
     <FeatureCard record={record} edit={edit} setEdit={setEdit} locked={!!busy || refreshing || running !== null || redrawing || !!suggestHere?.busy}
       suggest={{ busy: !!suggestHere?.busy, error: suggestHere?.error ?? null, empty: !!suggestHere?.empty, run: () => void askSuggest() }}

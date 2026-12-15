@@ -28,11 +28,13 @@ function unwrap<T>(reply: StyleReply<T>): T {
 
 const edit: StyleEdit = {
   name: '등불 먹선', description: '  등불에는 둥근 색면을 씁니다.\n',
-  drawing: { outline: { mode: 'one-color', color: '#14121a' }, shadingSteps: 3, lightDirection: 'upper-left', proportions: 'large-head', detail: 'simple' },
-  pixelization: { dithering: 'shadow-edge', edgeMidtones: false },
+  pixelization: { outline: { mode: 'one-color', color: '#14121a' }, dithering: 'shadow-edge', edgeMidtones: false },
   paletteRef: { paletteId: 'other-palette', version: 1 }, representativeImages: []
 }
-const { paletteRef: _palette, representativeImages: _images, ...inferred } = edit
+const pixelizationRule = /화풍 (그림|픽셀화) 규칙|디더링|경계 중간색|외곽선|#[\da-f]{6}|기준 캔버스|허용 팔레트|키 \d+(px|칸)/
+
+const { description, pixelization } = edit
+const inferred = { description, pixelization }
 
 function gridPicture(scale: number): Buffer {
   const picture = blankImage(64 * scale, 64 * scale)
@@ -102,11 +104,14 @@ exec "$AIXEL_TEST_PYTHON" "$@"
         .toContainEqual(result)
       const [inferCall, testCall] = await ai.styleCalls()
       expect(inferCall).toMatchObject({ kind: 'infer', prompt: expect.stringContaining('대표 그림 6장') })
+      expect(inferCall.prompt).toContain('pixelization:')
+      expect(inferCall.prompt).not.toMatch(/name:|drawing:|shadingSteps|paletteRef/)
       expect(inferCall.images.map((path) => basename(path, '.png'))).toEqual(references.map(({ hash }) => hash))
       expect(testCall).toMatchObject({ kind: 'test', prompt: expect.stringContaining(trial.subject), images: inferCall.images })
       expect(testCall.prompt).toContain('reference-style-sheet.png')
       expect(testCall.prompt).not.toContain(inferCall.images[5])
-      expect(testCall.prompt).not.toContain('디더링은')
+      expect(testCall.prompt).toContain(input.description.trim())
+      expect(testCall.prompt).not.toMatch(pixelizationRule)
 
       const saved = await publishStyleDraft(library, draft.draftId, input)
       const { asset, defaults } = await createCharacter(root, { name: '기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
@@ -131,7 +136,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const [, , designCall] = await ai.styleCalls()
       expect(designCall).toMatchObject({ kind: 'design', prompt: expect.stringContaining('표준 자세') })
       expect(designCall.prompt).toContain(input.description.trim())
-      expect(designCall.prompt).toContain('명암: 3단계')
+      expect(designCall.prompt).not.toMatch(pixelizationRule)
       expect(designCall.prompt).not.toMatch(/디더링은|mannequin\.png|other-palette/)
       expect(designCall.images.map((file) => basename(file))).toEqual(references.map((_, i) =>
         `reference-auto-${String(i + 1).padStart(3, '0')}-style-${i + 1}.png`))
@@ -142,7 +147,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const sheet = decodePng(await readFile(join(dirname(designCall.images[0]), 'reference-style-sheet.png')))
       expect(colors.map((_, i) => pixelAt(sheet, (i % 3) * 512 + 256, Math.floor(i / 3) * 512 + 256))).toEqual(colors)
 
-      const next = await saveStyle(library, saved.styleId, saved.version, { ...input, drawing: { ...input.drawing, shadingSteps: 1 } })
+      const next = await saveStyle(library, saved.styleId, saved.version, { ...input, description: '새 판의 선은 가늘게 그립니다.' })
       await withStyleLock(library, async () => {
         const selection = await pinAssetStyle(asset, next)
         await writeJsonAtomic(requestPath, { ...await readJson(requestPath) as object, ...selection })
@@ -155,14 +160,24 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const redraw = { ...selected, features, runId: 'test-ready' }
       const ready = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), redraw))
       expect(ready).toMatchObject({ state: 'ready', original: { width: 512, height: 512 }, fitted: defaults.canvas })
+      if (ready.state !== 'ready') throw new Error('변환한 그림이 필요합니다.')
+      const converted = decodePng(await asset.blobs.get(ready.fitted))
+      const convertedColors = new Set<string>()
+      for (let y = 0; y < converted.height; y++) {
+        for (let x = 0; x < converted.width; x++) {
+          const color = pixelAt(converted, x, y)
+          if (color) convertedColors.add(color)
+        }
+      }
+      expect(convertedColors).toEqual(new Set(['#14121a', '#c0602e']))
       const last = (await ai.styleCalls()).at(-1)!
       expect(last.images.map((path) => basename(path, '.png'))).toEqual(['design', ...references.map(({ hash }) => hash)])
       expect(last.prompt).toContain('reference-style-sheet.png')
       expect(last.prompt).toContain(last.images[0])
       expect(last.prompt).not.toContain(last.images[6])
-      expect(last.prompt).toContain('명암: 3단계')
-      expect(last.prompt).toContain('그림자 경계에서만')
-      expect(last.prompt).toContain('허용 팔레트 #14121a #c0602e')
+      expect(last.prompt).toContain(input.description.trim())
+      expect(last.prompt).not.toContain(next.description)
+      expect(last.prompt).not.toMatch(pixelizationRule)
       expect(last.prompt).toContain('등불 (20, 30, 10×10): 둥근 붉은 빛')
 
       await ai.setPlan({ style: { redraw: { error: '그림 요청 실패' } } })
@@ -221,8 +236,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
         .toMatchObject({ state: 'ready', fitted: legacy.defaults.canvas })
       const legacyCall = (await ai.styleCalls()).at(-1)!
       expect(legacyCall.images.map((path) => basename(path))).toEqual(['design.png'])
-      expect(legacyCall.prompt).toMatch(/허용 팔레트 #[\da-f]{6}/)
-      expect(legacyCall.prompt).not.toContain('화풍 그림 규칙')
+      expect(legacyCall.prompt).not.toMatch(pixelizationRule)
 
       const single = await saveStyle(library, next.styleId, next.version, { ...input, representativeImages: references.slice(0, 1) })
       const legacyRequest = join(legacy.asset.dir, 'character-request.json')

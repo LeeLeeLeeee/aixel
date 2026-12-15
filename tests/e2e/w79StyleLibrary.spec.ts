@@ -8,14 +8,13 @@ import { createPalette, listPalettes, savePalette } from '../../src/core/palette
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { createStyleDraft, listStyleDrafts, listStyles, listStyleTests, putStyleImages, readStyle, recordStyleTest, saveStyleDraft } from '../../src/core/styles'
 import { PALETTE_IPC } from '../../src/shared/palettes'
-import { STYLE_IPC, STYLE_RUN_IPC, type StyleFields, type StyleInferenceCancelInput, type StyleInferenceInput, type StyleInferenceReply,
+import { STYLE_IPC, STYLE_RUN_IPC, type InferredStyleFields, type StyleInferenceCancelInput, type StyleInferenceInput, type StyleInferenceReply,
   type StyleReply, type StyleTarget, type StyleTestRequest, type StyleTestResult } from '../../src/shared/styles'
 import { button, expectHitHeight, lnFixture, tab } from './w74LnFixture'
 
-const inferred: Omit<StyleFields, 'paletteRef'> = {
-  name: '먹선', description: '선과 면을 또렷하게 그린다.',
-  drawing: { outline: { mode: 'by-part' }, shadingSteps: 2, lightDirection: 'above', proportions: 'mannequin', detail: 'normal' },
-  pixelization: { dithering: 'off', edgeMidtones: false }
+const inferred: InferredStyleFields = {
+  description: '선과 면을 또렷하게 그린다.',
+  pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false }
 }
 
 function png(size: number, color: string) {
@@ -202,16 +201,20 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       await expect(reps.getByRole('img')).toHaveCount(3)
       await requestInference(page, app, '다시 시도')
       await finishInference(app, { ok: true, value: inferred })
-      await expect(page.getByLabel('화풍 이름')).toHaveValue('먹선')
+      await expect(fields.getByRole('heading', { name: '픽셀화', exact: true })).toBeVisible()
+      await expect(fields.getByRole('heading', { name: '그림', exact: true })).toHaveCount(0)
+      await expect(page.getByLabel('화풍 이름')).toHaveValue('')
       await expect(fields.getByText('AI 초안').first()).toBeVisible()
+      await expect(panel.getByText('화풍 이름 필요', { exact: true })).toBeVisible()
       await expect(button(page, '시험 그림 요청')).toBeDisabled()
 
+      await page.getByLabel('화풍 이름').fill('먹선')
       await page.getByLabel('그릴 대상').fill('옆모습 여행자')
       const first = await requestTest(page, app)
-      expect(first).toMatchObject({ version: null, subject: '옆모습 여행자', edit: { drawing: inferred.drawing, representativeImages: expect.any(Array) } })
+      expect(first).toMatchObject({ version: null, subject: '옆모습 여행자', edit: { pixelization: inferred.pixelization, representativeImages: expect.any(Array) } })
       const base = await saveTest(lib, first, '#150011')
       await finishTest(app, { ok: true, value: base })
-      await expect(history.getByRole('button', { name: '시험 1 · 초안 값' })).toBeVisible()
+      await expect(history.getByRole('button', { name: '시험 1 · 고친 값' })).toBeVisible()
       const fit = panel.getByRole('img', { name: '빠른 변환 결과' })
       await expect(fit).toBeVisible()
       expect(await fit.evaluate((image) => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight])).toEqual([64, 64])
@@ -220,13 +223,13 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       await button(page, '화풍').click()
       await button(page, '먹선 · 대표 그림 3장 · 이어서').click()
       await expect(fields.getByText('AI 초안').first()).toBeVisible()
-      await expect(history.getByRole('button', { name: '시험 1 · 초안 값' })).toBeVisible()
+      await expect(history.getByRole('button', { name: '시험 1 · 고친 값' })).toBeVisible()
       await expect(page.getByLabel('그릴 대상')).toHaveValue('옆모습 여행자')
       await page.getByLabel('어울리는 팔레트').selectOption({ label: '밤의 먹색 1판 · 2색' })
-      await fields.getByRole('button', { name: '단순', exact: true }).click()
+      await fields.getByRole('group', { name: '외곽선', exact: true }).getByRole('button', { name: '없음', exact: true }).click()
       await expect(fields.getByText('고침', { exact: true })).toHaveCount(2)
       const failed = await requestTest(page, app)
-      expect(failed.edit.drawing.detail).toBe('simple')
+      expect(failed.edit.pixelization.outline.mode).toBe('none')
       expect(failed.edit.paletteRef).toEqual({ paletteId: palette.paletteId, version: 1 })
       await finishTest(app, { ok: false, error: '그림 생성 실패' })
       await expect(panel.getByRole('status').filter({ hasText: '시험 그림 그리지 못함' })).toBeVisible()
@@ -236,13 +239,14 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
       await finishTest(app, { ok: true, value: unfitted })
       await expect(panel.getByRole('img', { name: '시험 그림 원본' })).toBeVisible()
       await expect(panel.getByText('64×64 · 변환 실패')).toBeVisible()
-      await expect(panel.getByText('묘사 정도 보통 → 단순')).toBeVisible()
+      await expect(panel.getByText('외곽선 그대로 → 없음')).toBeVisible()
       await savePalette(lib, palette.paletteId, { name: '새 먹색', colors: ['#000000', '#666666', '#ffffff'] })
       await page.evaluate(() => window.dispatchEvent(new Event('focus')))
       await page.getByLabel('어울리는 팔레트').selectOption({ label: '새 먹색 2판 · 3색' })
       await panel.getByText('당시 값', { exact: true }).click()
       await expect(panel.getByText('밤의 먹색 1판 · 2색')).toBeVisible()
-      await expect(panel.getByText('단순', { exact: true })).toBeVisible()
+      const outlineRow = panel.locator('dl > div').filter({ has: page.getByText('외곽선', { exact: true }) })
+      await expect(outlineRow.locator('dd')).toHaveText('없음')
       await button(page, '대표 그림으로 더하기').click()
       await expect(reps.getByRole('img')).toHaveCount(4)
       await expect(panel.getByText('더함 · 대표 그림 4')).toBeVisible()
@@ -349,12 +353,12 @@ test('직접 채운 초안의 이름과 이어서 넣은 그림이 다시 열어
       await finishInference(app, { ok: false, error: '초안 응답 실패' })
       await button(page, '직접 채우기').click()
       await page.getByLabel('설명 글').fill('이름보다 설명을 먼저 적는다.')
-      await button(page, '명암 단계 늘리기').click()
+      await page.getByRole('group', { name: '외곽선', exact: true }).getByRole('button', { name: '한 색', exact: true }).click()
       await button(page, '화풍').click()
       await button(page, '새 화풍 초안 · 대표 그림 3장 · 이어서').click()
       await expect(page.getByLabel('화풍 이름')).toHaveValue('')
       await expect(page.getByLabel('설명 글')).toHaveValue('이름보다 설명을 먼저 적는다.')
-      await expect(page.getByText('3단계', { exact: true })).toBeVisible()
+      await expect(page.getByLabel('외곽선 색')).toBeEnabled()
       await expect(button(page, '저장 · 1판')).toBeDisabled()
       const extraPicture = join(fixture.dir, '더한 그림.png')
       await writeFile(extraPicture, png(8, '#991133'))
@@ -387,7 +391,7 @@ test('목록 오류를 복구하고 첫 저장의 새 시험 기록이 도착할
     await createPalette(lib, '기본 두 색')
     const { palettes } = await listPalettes(lib)
     const draft = await createStyleDraft(lib)
-    const fields = { ...inferred, paletteRef: null }
+    const fields = { ...inferred, name: '먹선', paletteRef: null }
     const edit = { ...fields, representativeImages: [] }
     await saveStyleDraft(lib, { ...draft, fields })
     const savedTest = await saveTest(lib, { root: lib.root, target: draft, subject: '여행자', version: null, edit }, '#121212')
