@@ -64,7 +64,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

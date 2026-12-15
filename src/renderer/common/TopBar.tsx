@@ -177,7 +177,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
           <label className="check-line">
             <input type="checkbox" checked={draft.workspace === true} onChange={(e) => setEdited({ ...draft, workspace: e.target.checked })} disabled={saving} />
             새 작업 화면
-            <span className="hint">켜면 편집기가 새 작업 화면으로 열림</span>
+            <span className="hint">기본 켜짐 · 끄면 이전 화면으로 열림</span>
           </label>
           <label className="run-pick">
             <span className="hint">기본 AI</span>

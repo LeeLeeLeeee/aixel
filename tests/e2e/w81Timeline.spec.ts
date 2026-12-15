@@ -100,7 +100,6 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspace: true }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

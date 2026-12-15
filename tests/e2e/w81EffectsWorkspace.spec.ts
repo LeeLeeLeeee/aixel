@@ -19,7 +19,7 @@ import { EditorSession } from '../../src/main/editorService'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
-import { pauseIpc } from './taskFixture'
+import { pauseIpc, writeClassicSettings } from './taskFixture'
 
 async function sendEffect(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
@@ -31,8 +31,10 @@ async function sendEffect(page: Page, name: string): Promise<void> {
 
 async function expectClassicBundle(temp: string, root: string, name: string, assetId: string): Promise<void> {
   const classic = join(temp, 'classic')
+  const user = join(temp, 'classic-user')
+  await writeClassicSettings(user)
   const app = await electron.launch({
-    args: ['.', `--user-data-dir=${join(temp, 'classic-user')}`], env: { ...process.env, AIXEL_LIBRARY: classic }
+    args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: classic }
   })
   try {
     const page = await app.firstWindow()
@@ -70,7 +72,7 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     const bin = join(temp, 'bin')
     await Promise.all([mkdir(user), mkdir(bin)])
     await writeFile(join(user, 'stage-settings.json'), JSON.stringify({
-      workspace: true, defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+      defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh', 'mkdir -p out',
@@ -264,7 +266,6 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
 
     const user = join(temp, 'user')
     await mkdir(user)
-    await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ workspace: true }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     try {
       const page = await app.firstWindow()
@@ -359,7 +360,7 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
     const bin = join(temp, 'bin')
     await Promise.all([mkdir(user), mkdir(bin)])
     await writeFile(join(user, 'stage-settings.json'), JSON.stringify({
-      workspace: true, defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+      defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh', 'mkdir -p out', 'cp reference-03-layer.png out/candidate-1.png',
@@ -468,7 +469,6 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
     })
     const user = join(temp, 'user')
     await mkdir(user)
-    await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ workspace: true }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     let sentAssetId = ''
     try {

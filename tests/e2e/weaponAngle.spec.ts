@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +19,7 @@ test('W56b 무기 각도: 동작 편집기에서 컷마다 고치고, 좌우 뒤
     const { id } = await addLibraryMotion(lib, 'sword', { ...base, name: '검 내려 베기' }, false)
     const draft = async () => (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
 
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

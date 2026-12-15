@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -48,6 +49,7 @@ test('palette and tools open by the mouse; area actions each make one edit that 
     const original = await rows()
     expect(original.slice(2, 4)).toEqual(['..rddd....', '..dddd....'])
 
+    await writeClassicSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -254,6 +256,7 @@ test('the area action row settles in a narrow pane as tall as the picture', asyn
     const png = join(temp, '기준그림.png')
     await writeFile(png, encodePng(image))
     await importPicture(lib, png, { name: '큰 블록' })
+    await writeClassicSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     const errors: string[] = []

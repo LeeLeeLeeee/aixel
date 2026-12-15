@@ -156,7 +156,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const bin = join(temp, 'local-bin')
     await mkdir(bin)
     await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })

@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +29,7 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await writeClassicSettings(join(temp, 'settings'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'settings')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

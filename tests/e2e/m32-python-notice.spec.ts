@@ -16,7 +16,7 @@ test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다'
     await mkdir(userData)
     const noPil = join(temp, 'python-no-pil')
     await writeFile(noPil, '#!/bin/sh\necho "ModuleNotFoundError: No module named \'PIL\'" >&2\nexit 1\n', { mode: 0o755 })
-    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: noPil, agyDraw: false })
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { workspaceOptOut: true, pythonPath: noPil, agyDraw: false })
     const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + userData], env: { ...Object.fromEntries(inherited), AIXEL_LIBRARY: root } })
     try {

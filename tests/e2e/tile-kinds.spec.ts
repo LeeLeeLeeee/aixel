@@ -12,7 +12,7 @@ import { StageStore } from '../../src/core/stage'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { openNewAsset } from './newAsset'
 
@@ -38,6 +38,7 @@ test('tile settings and the pinned material version', async () => {
       await store.commitVersion('human')
     }
     await publish('#a6a091')
+    await writeClassicSettings(join(folder, 'user-data'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(folder, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
@@ -137,6 +138,7 @@ test('tileset sheet: picking a tile keeps the layout and the lower fill is not t
   try {
     const lib = await createLibrary(join(folder, 'lib'), '타일 시험')
     await tilesetSheet(lib)
+    await writeClassicSettings(join(folder, 'user-data'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(folder, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
@@ -192,7 +194,7 @@ test('W74 T02 · 타일 하나를 뒤집어 적용하고 아래 바탕과 재열
   try {
     const { asset, store } = await tilesetSheet(fixture.library)
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath: process.env.AIXEL_TEST_PYTHON }))
     const readCels = async () => {
       const layer = (await store.readDraft()).document.layers[0]
       if (layer?.kind !== 'pixel') throw new Error('타일 픽셀 레이어를 읽지 못했습니다')
@@ -258,7 +260,7 @@ test('W74 T01a · 이끼 낀 돌벽돌의 견본 크기를 바꿔 버리고 다�
     const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
     const source = await design.readVersion(1)
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath: process.env.AIXEL_TEST_PYTHON }))
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -331,7 +333,7 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     const fake = await prepareFakeAi(resolve(fixture.userData, '..'))
     await fake.setPlan({ loginRequired: true })
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
     const page = await app.firstWindow()
     const button = (name: string) => page.getByRole('button', { name, exact: true })

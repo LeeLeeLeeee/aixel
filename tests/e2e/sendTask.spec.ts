@@ -23,7 +23,7 @@ import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { openNewAsset } from './newAsset'
 import { openTaskSend, toStageScreen } from './stageScreen'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
 
 test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보낸다', async () => {
   registerBuiltinMethods()
@@ -39,6 +39,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
     await seedPixel(asset)
     await sendToGame(lib, asset.meta.assetId, 1)
 
+    await writeClassicSettings(fixture.userData)
     const app = await electron.launch(fixture.launch)
     try {
       const page = await app.firstWindow()
@@ -157,7 +158,9 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
     const bundle = join(libraryPaths.export(lib.root, asset.meta.assetId), 'export.json')
     const readBundle = async () => JSON.parse(await readFile(bundle, 'utf8'))
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const userData = join(temp, 'user')
+    await writeClassicSettings(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -233,6 +236,7 @@ async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnTy
   const fixture = await prepareTaskFixture(name)
   try {
     const data = await seed(fixture)
+    await writeClassicSettings(fixture.userData)
     const app = await electron.launch(fixture.launch)
     try { await check(app, data) } finally { await app.close() }
   } finally { await fixture.dispose() }

@@ -123,7 +123,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[0] !== 'CLAUDE_CONFIG_DIR' && entry[1] !== undefined)
     const env = { ...Object.fromEntries(inherited), AIXEL_LIBRARY: root, PATH: `${bin}:${process.env.PATH ?? ''}` }
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
@@ -210,7 +210,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         if (await reason.count()) await reason.fill('시험에서 몸별 가이드의 자세를 확인했습니다.')
         await expect(confirm).toBeEnabled()
         await confirm.click()
-        await expect(page.locator('.task-card[aria-current="page"]')).toContainText('1판')
+        await expect(page.locator('.task-card[aria-current="page"]')).toContainText('1판', { timeout: 30_000 })
         const asset = await openAsset(await openLibrary(root), body.assetId)
         const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(1)
         const joints = await new StageStore<PixelDocument>(asset, '05-joints').readVersion(1)

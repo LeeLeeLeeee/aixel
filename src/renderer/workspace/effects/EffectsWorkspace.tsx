@@ -60,7 +60,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [playing, setPlaying] = useState(false)
   const [repeat, setRepeat] = useState<boolean | null>(null)
   const [seam, setSeam] = useState(false)
-  const [request, setRequest] = useState<{ interval: Interval; hash: string } | null>(null)
+  const [request, setRequest] = useState<{ interval: Interval; cuts: Cut[]; hash: string } | null>(null)
   const [sending, setSending] = useState<{ gameId?: string } | null>(null)
   const [editing, setEditing] = useState(false)
   const editingRef = useRef(false)
@@ -295,7 +295,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         <button type="button" className="ws-btn" aria-pressed={!!current?.locked} disabled={readOnly || !current}
           onClick={() => mark('locked')}>{current?.locked ? '잠금 해제' : '잠금'}</button>
         <button type="button" className="ws-btn" disabled={readOnly || !interval} title={interval ? undefined : '그림이 있는 두 키컷과 사이 컷이 필요합니다.'}
-          onClick={() => { if (interval && hash) setRequest({ interval, hash }) }}>사이 컷 요청</button>
+          onClick={() => { if (interval && hash) setRequest({ interval, cuts, hash }) }}>사이 컷 요청</button>
         {betweenActive && run.betweenRun ? <button type="button" className="ws-btn" disabled={run.busy}
           onClick={() => void run.cancel(run.betweenRun!)}>그만두기</button> : null}
         {betweenWaiting && run.betweenRun ? <>
@@ -307,7 +307,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     </div>}
     checks={checks} onCheck={(check) => { if (check.spot?.frameId) select(check.spot.frameId) }} undo={undo} redo={redoEdit}
     note={staleFinish ? '마무리를 실행한 뒤 확정한 프레임 판이 바뀌었습니다.' : failures || candidateBlocked || message} info={frames && shown ? `${frames.width} × ${frames.height} · ${scale}배 · 컷 ${shownIndex + 1} · ${shown.durationMs}ms` : ''}>
-    {request ? <BetweenDialog interval={request.interval} cuts={cuts} selected={selected} busy={run.busy} onClose={() => setRequest(null)}
+    {request ? <BetweenDialog interval={request.interval} cuts={request.cuts} selected={selected} busy={run.busy} onClose={() => setRequest(null)}
       onRequest={async (ids, reason, choice) => {
         const started = await run.request({ kind: 'cuts', reason, frameIds: ids, overwriteHand: true,
           between: { leftId: request.interval.left.id, rightId: request.interval.right.id } }, choice, request.hash)

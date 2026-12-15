@@ -15,6 +15,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { OpenRequest } from '../../src/shared/openRequest'
 import { toStageScreen } from './stageScreen'
+import { writeClassicSettings } from './taskFixture'
 
 const ELECTRON = createRequire(__filename)('electron') as unknown as string
 const APP = join(__dirname, '..', '..')
@@ -97,6 +98,7 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const { root, assetId } = await library(temp, 'A')
+    await writeClassicSettings(userData)
     app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_LIBRARY: '' } })
     const page = await app.firstWindow()
     const request: OpenRequest = { library: root, screen: 'motions', assetId, motion: '걷기' }

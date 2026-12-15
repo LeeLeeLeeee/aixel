@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -92,6 +93,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
     await saveAssetMeta(quarter)
     const side = await withTouch(lib, '옆모습 64', 'biped', true, figure())
 
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -420,6 +422,7 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
     const lib = await createLibrary(join(temp, 'lib'), '모형 시험')
     const assetId = await withTouch(lib, '두발 모형', 'biped', true, figure())
     const model = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -524,6 +527,7 @@ test('W77 axe · 부위를 고른 채 몸 틀 새 판 받기와 사본 만들기
     plan = await actBodyPlan(lib, id, { type: 'edit', hash: plan.hash, edit: { type: 'label', label: '시험 새 틀' } })
     await actBodyPlan(lib, id, { type: 'confirm', hash: plan.hash })
 
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

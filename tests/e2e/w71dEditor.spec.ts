@@ -21,6 +21,7 @@ import type { RunWorker } from '../../src/shared/runs'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { holdMotion } from './editorMotionFixture'
+import { writeClassicSettings } from './taskFixture'
 
 // W71 묶음 D (design _lead/w71/design.md 8절): the editor on a drawn motion. Turning a pose handle changes only the
 // 자세 그림 and marks the cut 「자세가 바뀜」; 「이 자세로 다시 그리기」 opens the send box with that cut, and the stand-in
@@ -112,7 +113,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
     await mkdir(bin)
     await writeFile(join(bin, 'codex'), drawPoseSheet)
     await chmod(join(bin, 'codex'), 0o755)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` }
@@ -504,8 +505,10 @@ test('W74 E01a · 전후·자세 비교를 번갈아 열어 같은 칸을 보고
       cells: [{ x, y, before: drawnCells[index], after: null }] })
     const editedHash = documentHash((await stage.readDraft()).document)
 
+    const userData = join(temp, 'user')
+    await writeClassicSettings(userData)
     app = await electron.launch({
-      args: ['.', '--user-data-dir=' + join(temp, 'user')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+      args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -603,8 +606,10 @@ test('W74 E01b · 고른 컷과 비교선을 유지하고 동작 복귀 때 최�
   try {
     const { lib, stage } = await drawnWalk(temp)
     const hold = await holdMotion(temp, lib, pythonPath!)
+    const userData = join(temp, 'user')
+    await writeClassicSettings(userData)
     app = await electron.launch({
-      args: ['.', '--user-data-dir=' + join(temp, 'user')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+      args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

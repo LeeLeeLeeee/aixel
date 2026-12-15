@@ -10,6 +10,7 @@
 // 4-8 값 이펙트의 「팔레트 고르지 않음」은 층에 정한 색을 씀.
 // 라이브러리와 앱 사용자 폴더는 임시 폴더.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,6 +36,7 @@ async function withApp(name: string, setup: (lib: Library, temp: string) => Prom
     await setup(lib, temp)
     const userData = join(temp, 'user')
     await mkdir(userData)
+    if (name === 'layers' || name === 'tileset') await writeClassicSettings(userData)
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     page.setDefaultTimeout(10_000)

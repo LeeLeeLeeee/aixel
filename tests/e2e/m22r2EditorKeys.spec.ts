@@ -10,7 +10,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession } from '../../src/main/editorService'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeClassicSettings } from './taskFixture'
 
 const RED = '#c0602e'
 
@@ -40,6 +40,7 @@ test('팝업이 Delete를 먼저 받고, 재생을 멈춘 Delete는 떼기 전�
     const before = await draftHash()
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -102,6 +103,7 @@ test('W74 E02 · 재생과 팝업을 닫아도 편집 조작이 제자리에 있
     const session = await EditorSession.open(fixture.library.root, assetId, '04-touch')
     const layerId = (await session.act({ type: 'addLayer', kind: 'pixel', name: '덧칠' }))!
     const before = (await stage.readDraft()).document
+    await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
