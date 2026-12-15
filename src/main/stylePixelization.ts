@@ -18,17 +18,20 @@ import { parseStyleFeatures, readCandidateDesignStyle } from '../core/stages/sty
 import { aiKeys, issueRunKey, startAiServer } from './aiServer'
 import { runPixelization } from './runner/runner'
 
-function pixelStyleRules(style: StylePixelization | undefined): string {
-  const outline = style?.outline ?? { mode: 'keep' as const }
-  const outlineRule = outline.mode === 'one-color' ? `한 색 (${outline.color}). 팔레트에 없으면 가장 가까운 팔레트 색을 씁니다.`
-    : outline.mode === 'none' ? '없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.'
-      : '그대로. 첨부 시안의 외곽선을 유지합니다.'
-  const rules = [`외곽선: ${outlineRule}`]
+function pixelStyleRules(style: StylePixelization | undefined, includeOutline: boolean): string {
+  const rules: string[] = []
+  if (includeOutline) {
+    const outline = style?.outline ?? { mode: 'keep' as const }
+    const outlineRule = outline.mode === 'one-color' ? `한 색 (${outline.color}). 팔레트에 없으면 가장 가까운 팔레트 색을 씁니다.`
+      : outline.mode === 'none' ? '없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.'
+        : '그대로. 첨부 시안의 외곽선을 유지합니다.'
+    rules.push(`외곽선: ${outlineRule}`)
+  }
   if (style) {
     const dither = { off: '안 씁니다.', 'shadow-edge': '그림자 경계에만 씁니다.', on: '씁니다.' }
     rules.push(`디더링은 ${dither[style.dithering]}`, `경계 중간색은 ${style.edgeMidtones ? '씁니다.' : '안 씁니다.'}`)
   }
-  return ['화풍 픽셀화 값', ...rules].join('\n')
+  return rules.length ? ['화풍 픽셀화 값', ...rules].join('\n') : ''
 }
 
 function featureNotes(features: StyleFeature[]): string {
@@ -115,7 +118,7 @@ export async function pixelizeStyle(
           'pixel_read(layer: body, frame: f1)로 초안 그림, 좌표 격자와 문서 해시를 함께 읽습니다. 시안의 모양과 남길 특징이 작은 크기에서도 보이도록 필요한 곳을 고칩니다.',
           kind && size.width * size.height > 16_384 ? '전체 격자는 region으로 나누어 한 번에 128×128 이하로 읽습니다. 좌표는 캔버스 기준입니다.' : '',
           `${targetSummary}, 팔레트 ${palette.join(', ')}를 지킵니다. ${layoutRules(size)} 모든 칸은 불투명하거나 완전히 투명합니다.`,
-          size.kind === 'effect' ? '' : pixelStyleRules(style?.pixelization),
+          pixelStyleRules(style?.pixelization, size.kind !== 'effect'),
           featureNotes(features),
           `시작 전에 읽고 지킬 규칙\n\n${rules}`,
           '같은 색으로 바꿀 연속 칸은 spans의 {x, y, length, color}로 한 줄씩 묶고 pixel_set_cells로 보냅니다. 한 칸은 length 1, 투명은 color null입니다. 한 번에 최대 4096칸을 보내고 매번 최신 문서 해시를 baseHash로 씁니다. 도구가 돌려준 전후 그림으로 확인하고 짧게 답합니다. 앱이 크기와 팔레트, 투명도와 그림 위치를 검사합니다.'

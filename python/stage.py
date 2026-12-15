@@ -311,10 +311,13 @@ def pixelize(image, spec, run_dir):
         limit_w, limit_h = width - 2, height - (1 if fit == "floor" else 2)
         try:
             if figure.shape[1] > limit_w or figure.shape[0] > limit_h:
-                # Keep the silhouette's edge against transparency in the grid search.
-                restored, grid = pixel.detect_grid(np.pad(figure, ((1, 1), (1, 1), (0, 0))))
-                restored = trim(restored, keep_specks) if grid["gridContrast"] >= 0.06 else None
-                figure = restored if restored is not None else area_sample(figure, limit_w, limit_h)
+                if keep_specks:
+                    figure = area_sample(figure, limit_w, limit_h, keep_specks=True)
+                else:
+                    # Keep the silhouette's edge against transparency in the grid search.
+                    restored, grid = pixel.detect_grid(np.pad(figure, ((1, 1), (1, 1), (0, 0))))
+                    restored = trim(restored) if grid["gridContrast"] >= 0.06 else None
+                    figure = restored if restored is not None else area_sample(figure, limit_w, limit_h)
             colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
             mapped = pixel.to_palette(figure, colors)
             line = pixel.darkest(colors)

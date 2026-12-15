@@ -6,13 +6,16 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { appendDesignCandidates } from '../../src/core/stages'
 import { createKindAsset, readKindRequest } from '../../src/core/stages/kinds'
+import { resizePropCanvas } from '../../src/core/stages/propResize'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { createStyleDraft, publishStyleDraft } from '../../src/core/styles'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { writeRegionReferences } from '../../src/core/stages/regionReference'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { DesignRedrawAction, StageTarget } from '../../src/shared/stages'
+import type { StyleRef } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
 
@@ -47,13 +50,16 @@ function picture(kind: KindSettings['kind'], color: string, scale = 1) {
 
 const dataBytes = (src: string) => Buffer.from(src.split(',')[1], 'base64')
 
-async function addDesign(root: string, settings: KindSettings, bytes: Uint8Array) {
-  const { asset } = await createKindAsset({ root, name: '붉은 부품', request: '금속 테두리가 있는 붉은 부품', gameId: null, settings })
+async function addDesign(root: string, settings: KindSettings, bytes: Uint8Array, styleRef?: StyleRef) {
+  const { asset } = await createKindAsset({ root, name: '붉은 부품', request: '금속 테두리가 있는 붉은 부품', gameId: null, settings, styleRef })
   const requestPath = join(asset.dir, 'kind-request.json')
   const request = (await readKindRequest(asset))!
-  await writeJsonAtomic(requestPath, { ...await readJson(requestPath) as object, defaults: { ...request.defaults, palette } })
+  const saved = await readJson(requestPath) as { styleSnapshotId?: string }
+  await writeJsonAtomic(requestPath, { ...saved, defaults: { ...request.defaults, palette } })
   const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
-  const [candidate] = await appendDesignCandidates(target, [{ bytes }])
+  const runId = saved.styleSnapshotId ? 'style-design' : null
+  if (runId) await writeJsonAtomic(join(asset.dir, 'runs', runId, 'prepared.json'), { design: { styleSnapshotId: saved.styleSnapshotId } })
+  const [candidate] = await appendDesignCandidates(target, [{ bytes, runId }])
   return { asset, target, candidateId: candidate.id }
 }
 
@@ -78,13 +84,17 @@ async function runPixel(page: Page, target: StageTarget, dir: string, take: { ca
   const confirmed = await page.evaluate(({ target, hash, take }) => window.aixelStages.confirmStage(target, hash, null, take),
     { target, hash: picked.stage.draft.documentHash, take })
   if (!confirmed.ok) throw new Error(confirmed.error)
-  const prepared = await prepareStageRun({
+  const prepared = await preparePixel(target)
+  const result = await runPixelStage(prepared, dir)
+  await acceptPixelStage(prepared, result, 'w80-02')
+  return result
+}
+
+function preparePixel(target: StageTarget) {
+  return prepareStageRun({
     target: { ...target, stageId: '02-pixel' }, seenDraftHash: null,
     task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: '픽셀' }
   }, { pythonPath })
-  const result = await runPixelStage(prepared, dir)
-  await acceptPixelStage(prepared, result, 'w80-02')
-  return { prepared, result }
 }
 
 for (const setup of settings) {
@@ -93,7 +103,12 @@ for (const setup of settings) {
     const fixture = await prepareTaskFixture('W80 종류 픽셀화')
     try {
       const dir = workDir(fixture)
-      const { asset, target, candidateId } = await addDesign(fixture.library.root, setup, picture(setup.kind, dark))
+      const lib = fixture.library
+      const style = setup.kind === 'effect' ? await publishStyleDraft(lib, (await createStyleDraft(lib)).draftId, {
+        name: '불꽃 화풍', description: '작은 불꽃', paletteRef: null, representativeImages: [],
+        pixelization: { outline: { mode: 'one-color', color: dark }, dithering: 'off', edgeMidtones: false }
+      }) : undefined
+      const { asset, target, candidateId } = await addDesign(lib.root, setup, picture(setup.kind, dark), style)
       const improved = picture(setup.kind, mid, setup.kind === 'prop' ? 4 : 1)
       const improvedPath = join(dir, 'improved.png')
       await writeFile(improvedPath, improved)
@@ -150,7 +165,9 @@ for (const setup of settings) {
         expect(call.prompt).not.toMatch(/인체|키 \d+칸|발을 캔버스|{{/)
         if (setup.kind === 'effect') {
           expect(call.prompt).toContain('발광 중심과 주변 발광 띠')
-          expect(call.prompt).not.toContain('DOUBLE PIXEL')
+          expect(call.prompt).toContain('디더링은 안 씁니다.')
+          expect(call.prompt).toContain('경계 중간색은 안 씁니다.')
+          expect(call.prompt).not.toMatch(/외곽선:|DOUBLE PIXEL/)
         } else {
           expect(call.prompt).toContain('DOUBLE PIXEL')
           expect(call.prompt).toContain('외곽선: 그대로')
@@ -174,10 +191,39 @@ for (const setup of settings) {
         const layer = saved.document.layers[0]
         const grid = await layerGrid(saved.document, { blobs: asset.blobs }, layer, 'f1')
         expect(grid.cells[y * width + x]).toBe(light)
-        expect(saved.document).toEqual(pixel.result.document)
+        expect(saved.document).toEqual(pixel.document)
         expect(layer.kind === 'pixel' && layer.cels.f1?.image?.hash).toBe(ready.resultHash)
         const refs = await writeRegionReferences(asset, '02-pixel', saved, [{ x, y }], dir)
         expect(refs).toHaveLength(setup.kind === 'prop' ? 1 : 2)
+        if (setup.kind === 'item') {
+          await act({ kind: 'use', candidateId, use: 'preview' })
+          const confirmed = await page.evaluate(async (target) => {
+            const opened = await window.aixelStages.openStage(target)
+            if (!opened.ok || !opened.stage.draft) throw new Error('확정할 디자인 작업본이 없습니다.')
+            return window.aixelStages.confirmStage(target, opened.stage.draft.documentHash)
+          }, target)
+          if (!confirmed.ok) throw new Error(confirmed.error)
+          const designStore = new StageStore<PixelDocument>(asset, '01-design')
+          expect(await designStore.listVersions()).toEqual([1, 2])
+          expect((await designStore.readVersion(1)).kindPixelization?.runId).toBe(px.runId)
+          expect((await designStore.readVersion(2)).kindPixelization).toBeUndefined()
+          const fallback = await runPixelStage(await preparePixel(target), join(dir, 'game-size-preview'))
+          const base = fallback.document.layers[0]
+          expect(base.kind === 'pixel' && base.cels.f1?.image?.hash).not.toBe(ready.resultHash)
+        }
+        if (setup.kind === 'prop') {
+          // The person has finished 손질 and runs 02 again before resizing from the confirmed 04.
+          const touch = new StageStore<PixelDocument>(asset, '04-touch')
+          await touch.createDraft(saved.document, 'human', { inputs: [], startedFrom: null })
+          const finished = await touch.commitVersion('human')
+          const pending = await preparePixel(target)
+          const oldSize = await runPixelStage(pending, join(dir, 'pixel-rerun'))
+          expect(oldSize.document).toMatchObject({ width: 32, height: 32 })
+          const resized = await resizePropCanvas(target, { cols: 2, rows: 1, heightAllowance: 2 }, 'both', finished.documentHash, false)
+          expect(resized).toMatchObject({ kind: 'done', to: { width: 32, height: 48 } })
+          await expect(acceptPixelStage(pending, oldSize, 'stale-pixel')).rejects.toThrow('픽셀화 설정이 바뀌었습니다')
+          expect(await store.readDraft()).toEqual(saved)
+        }
         if (setup.kind === 'effect') {
           const confirmed = await page.evaluate(({ target, hash }) => window.aixelStages.confirmStage(target, hash), {
             target: { ...target, stageId: '02-pixel' }, hash: documentHash(saved.document)

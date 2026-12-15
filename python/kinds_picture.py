@@ -51,14 +51,31 @@ def trim(image, keep_specks=False):
     return image[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(xs) else None
 
 
-def area_sample(figure, width, height):
-    """Remove excess source resolution while leaving room to thin the recovered pixels."""
+def area_sample(figure, width, height, *, keep_specks=False):
+    """Reduce resolution. Fit effects directly so row thinning cannot remove sparks."""
     h, w = figure.shape[:2]
-    ratio = min(width / w, height / h) * (1 + pixel.FIT_MAX)
+    ratio = min(width / w, height / h)
+    if not keep_specks:
+        ratio *= 1 + pixel.FIT_MAX
     if ratio >= 1:
         return figure
     cols, rows = max(1, round(w * ratio)), max(1, round(h * ratio))
-    return pixel.block_mode(figure, w / cols, 0, h / rows, 0)[0]
+    sampled, _ = pixel.block_mode(figure, w / cols, 0, h / rows, 0)
+    if keep_specks:
+        # Give a dropped component one cell where it has the most source coverage.
+        bx, by = pixel.block_index(w, w / cols, 0), pixel.block_index(h, h / rows, 0)
+        cells = sampled.reshape(-1, 4)
+        for piece in pixel.components(figure[..., 3] >= pixel.ALPHA):
+            y, x = np.asarray(piece).T
+            bins = by[y] * cols + bx[x]
+            if cells[bins, 3].any():
+                continue
+            unique, first, counts = np.unique(bins, return_index=True, return_counts=True)
+            best = counts.argmax()
+            index = first[best]
+            cells[unique[best], :3] = figure[y[index], x[index], :3]
+            cells[unique[best], 3] = 255
+    return sampled
 
 
 def place_design(figure, design, width, height, fit, line, keep_specks=False):

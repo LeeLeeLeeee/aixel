@@ -1110,8 +1110,12 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
   }
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
-    if (!take) return confirmPixelStageInLock(ctx, seenHash, note)
-    if (ctx.id !== DESIGN || ctx.asset.meta.kind === 'character' || ctx.asset.meta.method !== 'pixel') {
+    const kindDesign = ctx.id === DESIGN && ctx.asset.meta.kind !== 'character' && ctx.asset.meta.method === 'pixel'
+    if (!take) {
+      const latest = kindDesign ? await store(ctx).latestVersion() : null
+      return confirmPixelStageInLock(ctx, seenHash, note, Boolean(latest?.kindPixelization))
+    }
+    if (!kindDesign) {
       throw new Error('이 단계에는 받을 픽셀화 결과가 없습니다.')
     }
     if (await redrawRunning(ctx.asset)) throw new Error('이미지 개선이나 픽셀화가 진행 중입니다.')
@@ -1127,7 +1131,7 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
 }
 
 /** The caller holds the asset graph lock. */
-/** `again`: W79 디자인 고르기 confirms the same 시안 again when it hands another picture over (다시 그린 안). */
+/** `again` allows confirming the same design again when the drawing handed to the next stage changes. */
 export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null, again = false, kindPixelization?: KindPixelizationPin) {
   const draft = await readDraft(ctx)
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {

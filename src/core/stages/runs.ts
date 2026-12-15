@@ -911,6 +911,18 @@ function validatePixelOutput(image: Rgba, palette: string[], inputPalette: strin
   return used.size
 }
 
+async function checkedKindPixelizationInput(prepared: PreparedStageRun) {
+  const { ctx } = prepared
+  if (ctx.id !== PIXEL || prepared.aiDraft?.from !== 'document' || isCharacterPixelStage(ctx)) return null
+  const { kindPixelization: taken } = await readPinned(ctx.asset, prepared.inputs[0])
+  if (!taken) return null
+  const kind = await readKindPixelization(ctx.asset)
+  if (!kind || kind.settingsHash !== taken.settingsHash) {
+    throw new Error('픽셀화 설정이 바뀌었습니다. 디자인에서 다시 픽셀화해 주세요.')
+  }
+  return { taken, kind }
+}
+
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
   const { ctx, baseDocument } = prepared
   const check = prepared.task.kind === 'check' && prepared.worker.type === 'app'
@@ -962,26 +974,20 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     const { bytes, image, palette, checks, proposals, skipped } = converted
     return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
   }
-  if (fromDesign) {
-    const design = await readPinned(ctx.asset, prepared.inputs[0])
-    const taken = design.kindPixelization
-    if (taken) {
-      const kind = await readKindPixelization(ctx.asset)
-      if (!kind || kind.settingsHash !== taken.settingsHash) {
-        throw new Error('픽셀화 설정이 바뀌었습니다. 디자인에서 다시 픽셀화해 주세요.')
-      }
-      const bytes = await ctx.asset.blobs.get(taken.result)
-      const image = decodePng(bytes)
-      validatePixelization(image, taken.targetSize, kind.defaults.palette ?? taken.palette)
-      const checked = await convertCharacterDesign(bytes, {
-        ...kindPixelizationSettings(ctx, kind), fromDesign: false, palette: taken.palette,
-        skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
-      }, runDir, prepared.resourceRoot, python, options, prepared.inputs)
-      await assertStageInputs(prepared)
-      return {
-        document: pixelDocument(image.width, image.height, taken.palette, { hash: taken.result.hash, ext: taken.result.ext }),
-        checks: checked.checks, proposals: checked.proposals, skipped: checked.skipped
-      }
+  const kindInput = await checkedKindPixelizationInput(prepared)
+  if (kindInput) {
+    const { taken, kind } = kindInput
+    const bytes = await ctx.asset.blobs.get(taken.result)
+    const image = decodePng(bytes)
+    validatePixelization(image, taken.targetSize, kind.defaults.palette ?? taken.palette)
+    const checked = await convertCharacterDesign(bytes, {
+      ...kindPixelizationSettings(ctx, kind), fromDesign: false, palette: taken.palette,
+      skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
+    }, runDir, prepared.resourceRoot, python, options, prepared.inputs)
+    await assertStageInputs(prepared)
+    return {
+      document: pixelDocument(image.width, image.height, taken.palette, { hash: taken.result.hash, ext: taken.result.ext }),
+      checks: checked.checks, proposals: checked.proposals, skipped: checked.skipped
     }
   }
   const dither = new Set<number>()
@@ -1367,6 +1373,7 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
+    await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared
     if (result.cleanupReview) await assertCleanupInputs(prepared, result.cleanupReview.plan)
     await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, kind: result.kind, skipped: result.skipped })
