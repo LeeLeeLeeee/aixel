@@ -1,18 +1,22 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTarget, type RunView } from '../../shared/runs'
+import { readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTileRepairRequest, type RunTarget, type RunView } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { betweenRedo, effectBetweenChanges } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
-import { tileProtectionChecks } from '../../core/kinds/tileProtection'
+import { rejectedTileCells, tileProtectionChecks } from '../../core/kinds/tileProtection'
 import { compareRun, openAiDraft, outsidePainted, previewDataUrl, readAiBase, takeRun } from '../../core/aiDraft'
 import { withMethodRunLock } from '../../core/ai/methodAccess'
 import type { AssetHandle } from '../../core/asset'
 import type { EditChange } from '../../core/edits'
-import type { PixelDocument } from '../../core/methods/pixel/document'
+import { parsePixelDocument, type PixelDocument } from '../../core/methods/pixel/document'
+import { applyCellsChange, type CellEdit } from '../../core/methods/pixel/cells'
+import { stageContext } from '../../core/stages/character'
+import { tileMotionPictures } from '../../core/stages/tileMotion'
+import { tileWorkspaceFillHoles, tileWorkspacePaint, tileWorkspaceView } from '../../core/stages/tileWorkspace'
 import { findRigLayer } from '../../core/methods/pixel/rigChanges'
 import { rigOnlyProblem } from '../../core/methods/pixel/rigScope'
 import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
@@ -22,7 +26,7 @@ import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
-import { readJson } from '../../core/fsx'
+import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
 import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
 import { takeUnderlay } from '../../core/underlay'
@@ -206,6 +210,105 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return { view, request, prepared, asset, guard }
   }
 
+  type Repair = { sourceHash: string; document: PixelDocument; checked: boolean; result?: S }
+
+  const repairPath = (l: L) => join(l.folder, 'tile-repair.json')
+  const isBlock = ({ id, level, ok }: NonNullable<RunResult['tileChecks']>[number]) =>
+    level === 'block' && !ok && id !== 'motion-pattern'
+
+  async function readRepair(l: L, source: PixelDocument): Promise<Repair | null> {
+    const path = repairPath(l)
+    if (!await exists(path)) return null
+    const raw = await readJson(path) as Repair
+    if (raw.sourceHash !== documentHash(source)) throw new Error('손질할 원래 후보가 바뀌었습니다.')
+    return { ...raw, document: parsePixelDocument(raw.document), ...(raw.result && bridge.parseScriptResult
+      ? { result: bridge.parseScriptResult(raw.result) } : {}) }
+  }
+
+  function repairBase(base: PixelDocument, repair: Repair) {
+    const result = repair.result
+    return base.finish?.kind !== 'tileset' && result && !result.methodScript && result.document.finish?.kind === 'tileset'
+      ? result.document : base
+  }
+
+  async function repairView(view: RunView, repair: Repair | null, base: PixelDocument) {
+    if (!repair) return {}
+    const ctx = await stageContext(view.target)
+    const options = ctx.asset.meta.kind === 'wall' ? await bridge.tileWorkspaceOptions?.() : undefined
+    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, repairBase(base, repair), options), checked: repair.checked } }
+  }
+
+  async function recoverTileAi(l: L, asset: AssetHandle, base: PixelDocument, source: PixelDocument) {
+    const ctx = { blobs: asset.blobs }
+    const selection = tileRunSelection(l.record)
+    const { aiCells } = await compareRun(base, source, base, ctx)
+    let document = base
+    for (const layer of base.layers.filter(({ kind }) => kind === 'pixel')) {
+      for (const frame of base.frames) {
+        const proposed: CellEdit[] = aiCells.filter(({ frameId, layerId }) => frame.id === frameId && layer.id === layerId)
+          .map(({ x, y, base: before, ai: after }) => ({ x, y, before, after }))
+        if (!proposed.length) continue
+        const rejected = new Set(await rejectedTileCells(asset, base, frame.id, layer.id, proposed, selection))
+        const cells = proposed.filter((cell) => !rejected.has(cell))
+        if (cells.length) document = (await applyCellsChange(document, { type: 'cells', layerId: layer.id, frameId: frame.id, cells }, ctx, 'forward')).doc
+      }
+    }
+    return document
+  }
+
+  async function repairTile(l: L, request: RunTileRepairRequest): Promise<RunResult> {
+    const { view } = l.record
+    const asset = await openTarget(view.target)
+    if (!isTileKind(asset.meta.kind) || l.record.method) throw new Error('손질할 타일 후보가 없습니다.')
+    const input = { runId: request.runId, view, asset }
+    const fromScript = view.worker.type === 'app'
+    const stageId = view.target.stageId
+    const script = fromScript ? await readScriptResult(l) : null
+    if (script?.methodScript) throw new Error('손질할 타일 후보가 없습니다.')
+    const source = script?.document ?? (await openAiDraft(asset, stageId, view.runId).readDraft()).document
+    const base = fromScript ? source : await readAiBase(asset, stageId, view.runId)
+    const ctx = await stageContext(view.target)
+    const handlers = handlersFor(l.record.method, view.worker)
+    const current = await readRepair(l, source)
+    const { action } = request
+    if (request.hash !== documentHash(current?.document ?? source)) throw new Error('후보가 바뀌었습니다. 다시 열어 주세요.')
+    let next: Repair
+    if (action.kind === 'open') {
+      if (current) return handlers.read(l, input)
+      if (!(await handlers.read(l, input)).pixelClashBlockedWhy) throw new Error('검사에 막힌 후보에서 손질을 시작할 수 있습니다.')
+      next = { sourceHash: request.hash, document: fromScript ? source : await recoverTileAi(l, asset, base, source), checked: false }
+    } else {
+      if (!current) throw new Error('문제 칸 손질을 먼저 열어 주세요.')
+      if (action.kind === 'paint' || action.kind === 'fill-holes') {
+        if (action.kind === 'fill-holes' && !fromScript) throw new Error('앱이 검사한 벽 후보의 구멍을 골라 주세요.')
+        const protectedBase = repairBase(base, current)
+        const change = action.kind === 'fill-holes'
+          ? await tileWorkspaceFillHoles(ctx, current.document, action.cut, protectedBase)
+          : (await tileWorkspacePaint(ctx, current.document, action, false, protectedBase)).change
+        if (!fromScript && (await rejectedTileCells(asset, base, change.frameId, change.layerId, change.cells, tileRunSelection(l.record))).length) {
+          throw new Error('실행에서 칠한 범위 안의 보호되지 않은 칸을 골라 주세요.')
+        }
+        if (!change.cells.length) return handlers.read(l, input)
+        const { doc } = await applyCellsChange(current.document, change, { blobs: asset.blobs }, 'forward')
+        next = { sourceHash: current.sourceHash, document: doc, checked: false, ...(current.result && { result: current.result }) }
+      } else if (action.kind === 'check') {
+        if (fromScript) {
+          if (!bridge.runPixelStage || !bridge.parseScriptResult) throw new Error('후보의 타일 검사를 실행할 수 없습니다.')
+          const result = await bridge.runPixelStage(await preparedOf(l), join(l.workDir, 'tile-repair'), {
+            tileRepair: current.document, signal: new AbortController().signal, progress: () => undefined
+          })
+          if (result.methodScript) throw new Error('타일 검사 결과를 읽을 수 없습니다.')
+          next = { ...current, document: result.document, result, checked: !(result.checks ?? []).some(isBlock) }
+        } else {
+          const problems = await tileProtectionChecks(asset, base, current.document, tileRunSelection(l.record))
+          next = { ...current, checked: !problems.length }
+        }
+      } else throw new Error('후보 손질 명령을 확인해 주세요.')
+    }
+    await writeJsonAtomic(repairPath(l), next)
+    return handlers.read(l, input)
+  }
+
   // ---------- app scripts ----------
 
   async function readScriptResult(l: L): Promise<S> {
@@ -220,7 +323,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const acceptedClean = input.view.decision === 'accepted' && input.view.target.stageId === '03-clean' &&
       mineDraft?.origin?.runId === input.runId
     if (input.view.decision !== 'waiting' && !acceptedClean) return empty
-    const script = await readScriptResult(l)
+    const tile = isTileKind(input.asset.meta.kind)
+    const original = await readScriptResult(l)
+    const repair = input.view.decision === 'waiting' && !original.methodScript && tile ? await readRepair(l, original.document) : null
+    const script = repair?.result ?? original
     const review = scriptCleanupReview(script)
     const cleanup = {
       ...readCleanFields('cleaned' in script ? script.cleaned : null, 'cleanedCells' in script ? script.cleanedCells : null),
@@ -234,25 +340,29 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       if (!bridge.scriptPreview) throw new Error('그림 결과를 표시할 수 없습니다.')
       return { ...empty, aiHash: documentHash(script.document), ...await bridge.scriptPreview(await preparedOf(l), script) }
     }
-    const out = script.document
+    const out = repair?.document ?? script.document
     const joints = comparesJoints(l.record.view.target.stageId)
-    const prepared = joints || review ? await savedPreparation(l) : null
-    const before = joints || review ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mineDraft?.document ?? null
+    const usePrepared = joints || review || (tile && input.view.target.stageId === '03-clean')
+    const prepared = usePrepared ? await savedPreparation(l) : null
+    const before = prepared?.baseDocument ?? prepared?.draft?.document ?? (joints || review ? null : mineDraft?.document ?? null)
     const cmp = before ? await compareRun(before, out, before, ctx) : null
-    const tileChecks = isTileKind(input.asset.meta.kind) && script.checks && await Promise.all(script.checks.map(async (row) => {
+    const tileChecks = tile && script.checks && await Promise.all(script.checks.map(async (row) => {
       if (!row.picture) return row
       const bytes = await input.asset.blobs.get({ hash: row.picture, ext: 'png' }).catch(() => null)
       return bytes ? { ...row, pictureUrl: pngUrl(bytes) } : row
     }))
-    const blocks = tileChecks ? tileChecks.filter(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern') : []
+    const blocks = tileChecks ? tileChecks.filter(isBlock) : []
+    const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
+      ...(!original.methodScript ? await repairView(input.view, repair, original.document) : {}),
+      ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
       ...(cmp?.finish ? { finish: cmp.finish } : {}),
-      beforePreview: before ? await preview(before, ctx) : null,
+      beforePreview: repair && !original.methodScript ? await preview(original.document, ctx) : before ? await preview(before, ctx) : null,
       afterPreview: await preview(out, ctx),
-      ...(tileChecks ? { tileChecks } : {}),
+      ...(tileChecks ? { tileChecks, tileResultSize: { width: out.width, height: out.height } } : {}),
       ...(blocks.length ? { pixelClashBlockedWhy: blocks.map(({ text }) => text).join('\n') } : {}),
       ...(joints ? { jointComparison: { before: before ? rigSnapshot(before) : null, after: rigSnapshot(out) } } : {}),
       ...cleanup,
@@ -262,7 +372,13 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
 
   async function acceptScript(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
     const { prepared, asset, guard } = await prepareAcceptance(l, view, request)
-    const res = await readScriptResult(l)
+    const original = await readScriptResult(l)
+    const repair = !original.methodScript && isTileKind(asset.meta.kind) ? await readRepair(l, original.document) : null
+    if (repair && (!repair.checked || !repair.result)) return refuse('손질한 후보의 검사를 통과해 주세요.', view)
+    const res = repair?.result ?? original
+    if (request.requireTileChecks && !res.methodScript && isTileKind(asset.meta.kind) && res.checks?.some(isBlock)) {
+      return refuse('막힌 칸을 고치고 다시 검사해 주세요.', view)
+    }
     if (documentHash(res.document) !== request.aiHash) return refuse('결과가 바뀌었습니다. 다시 보고 받아들여 주세요', view)
     const review = scriptCleanupReview(res)
     if (review) {
@@ -290,7 +406,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const { empty, ctx, preview, mineDraft, sheet, frameId, stage } = await readPixelComparison(l, input)
     if (view.decision !== 'waiting' || !l.record.aiDraft) return empty
     const aiStore = openAiDraft(asset, view.target.stageId, runId)
-    const aiDraft = await aiStore.readDraft()
+    const original = await aiStore.readDraft()
+    const repair = isTileKind(asset.meta.kind) ? await readRepair(l, original.document) : null
+    const aiDraft = repair ? { ...original, document: repair.document } : original
     const base = await readAiBase(asset, view.target.stageId, runId)
     const between = betweenRedo(view.task.kind === 'redo' ? view.task.redo : null)
     if (between) {
@@ -325,13 +443,14 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
+      ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
       ...(problems.length ? { pixelClashBlockedWhy: problems.join('\n') } : {}),
-      ...(protection.length ? { tileProtection: protection } : {}),
+      ...(protection.length ? { tileProtection: protection, tileResultSize: { width: aiDraft.document.width, height: aiDraft.document.height } } : {}),
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
@@ -428,7 +547,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   async function acceptAi(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
     const acceptance = await prepareAcceptance(l, view, request)
     const aiStore = openAiDraft(acceptance.asset, view.target.stageId, view.runId)
-    const aiDraft = await aiStore.readDraft()
+    const original = await aiStore.readDraft()
+    const repair = isTileKind(acceptance.asset.meta.kind) ? await readRepair(l, original.document) : null
+    if (repair && !repair.checked) return refuse('손질한 후보의 검사를 통과해 주세요.', view)
+    const aiDraft = repair ? { ...original, document: repair.document } : original
     if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
     const between = betweenRedo(view.task.kind === 'redo' ? view.task.redo : null)
     if (between) {
@@ -493,6 +615,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
 
   return {
     readScriptResult,
+    repairTile,
     async read(l: L, runId: string): Promise<RunResult> {
       const { view } = l.record
       const asset = await openTarget(view.target)

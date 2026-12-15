@@ -630,12 +630,12 @@ def tile_location_check(check_id, label, text, marks, *, level="notice", amount=
 def tileset_contacts(image, settings):
     from kinds_tileset import contact_problems
     rows = []
-    for index, (failed, total, marks) in enumerate(contact_problems(image, settings)):
+    for index, (failed, total, marks, links) in enumerate(contact_problems(image, settings)):
         if not total:
             continue
         check_id, label = (("tileContacts", "맞닿는 칸"), ("tileDiagonal", "사선 꼭짓점"))[index]
-        rows.append(tile_location_check(check_id, label, f"{total}쌍 중 색이 다른 {failed}쌍",
-                                        marks, level="block", amount=f"{failed}쌍"))
+        row = tile_location_check(check_id, label, f"{total}쌍 중 색이 다른 {failed}쌍", marks, level="block", amount=f"{failed}쌍")
+        rows.append({**row, "tilePairs": links})
     return rows
 
 

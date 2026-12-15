@@ -10,6 +10,8 @@ import { KIND_STAGE_LABELS, type RunScope } from '../../shared/kinds'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
 import type { BlobStore } from '../../core/blobs'
+import type { TileRunOptions } from '../../core/kinds/tileRun'
+import type { KindArtifacts } from '../../core/stages/kinds'
 import type { MethodScriptResult } from '../../core/stages/methodScript'
 import type { PixelDocument } from '../../core/methods/pixel/document'
 import { StageStore, type DraftFile, type InputRef } from '../../core/stage'
@@ -47,14 +49,16 @@ export interface DesignOutput {
   band?: true
 }
 
-export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument; checks?: StageCheck[] } | (MethodScriptResult & { keptDraft?: false })
+export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument; checks?: StageCheck[]; kind?: KindArtifacts } | (MethodScriptResult & { keptDraft?: false })
 
 export interface ScriptOptions {
+  tileRepair?: PixelDocument
   signal: AbortSignal
   progress(line: string, done: number | null, total: number | null): void
 }
 
 export interface StageBridge<P extends PreparedRun = PreparedRun, S extends ScriptResult = ScriptResult> {
+  tileWorkspaceOptions?(): Promise<TileRunOptions>
   methodResourceRoot?(): Promise<string>
   prepare(request: RunStartRequest): Promise<P>
   /**

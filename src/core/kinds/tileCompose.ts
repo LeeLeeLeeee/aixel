@@ -12,6 +12,7 @@ import { isAssetInputRef } from './tileRegistry'
 
 export interface ComposedIsland {
   image: Rgba
+  original: Rgba
   band: Uint8Array
   corrections: number[]
   /** 풀밭 v1, for the candidate note and the 경계 다듬기 reference. */
@@ -36,6 +37,6 @@ export async function composedIsland(root: string, tileset: TilesetSettings, inp
     names[pin.slot] = `${source.meta.name} ${pin.version}판`
   }
   if (!pictures.upper || !pictures.lower) return null
-  const { image, band, corrections } = tilesetComposed(tileset, pictures.upper, pictures.lower)
-  return { image, band, corrections, names: { upper: names.upper!, lower: names.lower! } }
+  const { image, original, band, corrections } = tilesetComposed(tileset, pictures.upper, pictures.lower)
+  return { image, original, band, corrections, names: { upper: names.upper!, lower: names.lower! } }
 }
