@@ -254,7 +254,7 @@ test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사�
   }
 })
 
-test('초안을 직접 채우고 목록에서 이어서 열거나 버린다', async () => {
+test('직접 채운 초안의 이름과 이어서 넣은 그림이 다시 열어도 남는다', async () => {
   const fixture = await lnFixture('초안 이어서')
   try {
     const files = await Promise.all(['#113355', '#557799', '#334411'].map(async (color, i) => {
@@ -272,11 +272,19 @@ test('초안을 직접 채우고 목록에서 이어서 열거나 버린다', as
       await finishInference(app, { ok: false, error: '초안 응답 실패' })
       await button(page, '직접 채우기').click()
       await expect(button(page, '저장 · 1판')).toBeDisabled()
+      const extraPicture = join(fixture.dir, '더한 그림.png')
+      await writeFile(extraPicture, png(8, '#991133'))
+      await setPictures(app, [extraPicture])
       await page.getByLabel('화풍 이름').fill('직접 채운 화풍')
+      await button(page, '파일 고르기').click()
+      const reps = page.getByRole('region', { name: '대표 그림', exact: true })
+      await expect(reps.getByRole('img', { name: '더한 그림.png' })).toBeVisible()
       await page.getByLabel('설명 글').fill('두 가지 색으로 나눈다.')
       await button(page, '화풍').click()
-      const resume = button(page, '직접 채운 화풍 · 대표 그림 3장 · 이어서')
+      const resume = button(page, '직접 채운 화풍 · 대표 그림 4장 · 이어서')
       await resume.click()
+      await expect(page.getByLabel('화풍 이름')).toHaveValue('직접 채운 화풍')
+      await expect(reps.getByRole('img', { name: '더한 그림.png' })).toBeVisible()
       await expect(page.getByLabel('설명 글')).toHaveValue('두 가지 색으로 나눈다.')
       await button(page, '초안 버리기').click()
       await expect(resume).toHaveCount(0)

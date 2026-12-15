@@ -5,6 +5,7 @@ import {
   type StyleImageRef, type StyleListItem, type StyleTarget, type StyleTestResult, type StyleUsage
 } from '../../shared/styles'
 import { StyleImageInput } from '../common/StyleImageInput'
+import { styleDraftSaver } from '../common/styleDraftSaver'
 import { TopBar } from '../common/TopBar'
 import { useProfileRefresh } from '../useFocus'
 import { StyleFieldsForm } from './StyleFieldsForm'
@@ -21,6 +22,8 @@ interface Props {
   onSaved?: (style: LibraryStyle) => void
   showUsage?: boolean
 }
+
+type DraftContents = Pick<StyleDraft, 'fields' | 'representativeImages'>
 
 export function StyleEditor(props: Props) {
   return <StyleEditorScreen key={JSON.stringify([props.root, props.target])} {...props} />
@@ -66,9 +69,9 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   const [conflict, setConflict] = useState<LibraryStyle | null>(null)
   const [confirmRemoval, setConfirmRemoval] = useState(false)
   const [added, setAdded] = useState('')
-  const writes = useRef(Promise.resolve(''))
-  const draftUpdate = useRef<StyleDraft | null>(null)
-  const persistedFields = useRef<StyleFields | null>(null)
+  const draftSaver = useRef<ReturnType<typeof styleDraftSaver> | null>(null)
+  const draftContents = useRef<DraftContents | null>(null)
+  const writes = useRef(Promise.resolve(true))
   const [reload, setReload] = useState(0)
   const [historyReload, setHistoryReload] = useState(0)
 
@@ -90,15 +93,16 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         setSaved(document)
         setFields(document)
       } else {
+        draftSaver.current = styleDraftSaver(async (next) => value(await api.saveDraft(root, next)), document)
+        draftContents.current = { fields: document.fields, representativeImages: document.representativeImages }
         setDraft(document)
         setFields(document.fields)
-        persistedFields.current = document.fields
         setStarted(document.fields !== null)
       }
       setImages(document.representativeImages)
     }, (error) => { if (live) setError(errorText(error)) })
     return () => { live = false }
-  }, [root, entry, reload])
+  }, [api, root, entry, reload])
 
   useEffect(() => {
     if (!styleId && !draftId) return
@@ -143,36 +147,39 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     if (showUsage && usageRef.current) usageRef.current.focus()
   }, [showUsage, styleId])
 
-  async function writeDraft(update: StyleDraft): Promise<string> {
-    try {
-      value(await api.saveDraft(root, update))
+  function queueDraftSave(change: Partial<DraftContents>) {
+    const saver = draftSaver.current
+    if (!saver || !draftContents.current) return
+    const contents = { ...draftContents.current, ...change }
+    draftContents.current = contents
+    writes.current = saver.update((latest) => ({ ...latest, ...contents })).then(() => {
       setDraftError('')
-      return ''
-    } catch (error) {
-      const failure = errorText(error)
-      setDraftError(failure)
-      return failure
-    }
+      return true
+    }, (error) => {
+      setDraftError(errorText(error))
+      return false
+    })
   }
 
-  // The draft format accepts complete fields. Keep its last valid fields while the name is being edited.
-  function keepDraft(next: StyleFields | null, representativeImages: StyleImageRef[]) {
-    if (!draft) return
-    if (next?.name.trim()) {
-      const { name, description, drawing, pixelization, paletteRef } = next
-      persistedFields.current = { name, description, drawing, pixelization, paletteRef }
-    }
-    const update = { ...draft, fields: persistedFields.current, representativeImages }
-    draftUpdate.current = update
-    writes.current = writes.current.then(() => writeDraft(update))
+  async function flushDraft(): Promise<boolean> {
+    if (await writes.current) return true
+    queueDraftSave({})
+    return writes.current
   }
 
-  function update(next: StyleFields | null, representativeImages: StyleImageRef[]) {
+  function changeFields(next: StyleFields) {
     setFields(next)
+    setAdded('')
+    setMessage('')
+    // Keep the last valid fields while the name is temporarily empty.
+    if (next.name.trim()) queueDraftSave({ fields: next })
+  }
+
+  function changeImages(representativeImages: StyleImageRef[]) {
     setImages(representativeImages)
     setAdded('')
     setMessage('')
-    keepDraft(next, representativeImages)
+    queueDraftSave({ representativeImages })
   }
 
   async function infer() {
@@ -186,7 +193,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
       if (inferenceId.current !== id) return
       const inferred = { ...result, paletteRef: null }
       setAi({ ...inferred, representativeImages: images })
-      update(inferred, images)
+      changeFields(inferred)
       setInference('idle')
     } catch (error) {
       if (inferenceId.current !== id) return
@@ -204,12 +211,11 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     setActivity('leave')
     setError('')
     try {
-      const failure = await writes.current
       if (draft && (discard || (!images.length && !fields))) {
+        await writes.current
         value(await api.discardDraft(root, draft.draftId))
-      } else if (failure && draftUpdate.current) {
-        writes.current = writeDraft(draftUpdate.current)
-        if (await writes.current) return
+      } else if (!(await flushDraft())) {
+        return
       }
       back()
     } catch (error) {
@@ -220,6 +226,8 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   }
 
   function finishFirst(style: LibraryStyle) {
+    draftSaver.current = null
+    draftContents.current = null
     setSaved(style)
     setDraft(null)
     setFields(style)
@@ -235,7 +243,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     setActivity('save')
     setError('')
     try {
-      await writes.current
+      if (!(await flushDraft())) return
       const style = value(await api.duplicate(root, { styleId: existing.styleId, version: existing.version }, `${existing.name} 복제`))
       setRecords([])
       finishFirst(style)
@@ -253,8 +261,8 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     setError('')
     setMessage('')
     try {
-      await writes.current
       if (!saved && draft) {
+        if (!(await flushDraft())) return
         finishFirst(value(await api.publishDraft(root, draft.draftId, edit)))
         return
       }
@@ -347,7 +355,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     aria-label={first ? '그림 넣기' : undefined}>
     <div className="style-card-title"><h2>{first ? '그림 넣기' : '대표 그림'}</h2><small>{images.length}장</small></div>
     <StyleImageInput root={root} target={target} images={images} disabled={busy} minImages={first ? STYLE_INFERENCE_MIN_IMAGES : undefined}
-      minimumStatus="그림 3장부터" onChange={(next) => update(fields, next)} />
+      minimumStatus="그림 3장부터" onChange={changeImages} />
     {added && <span className="style-note" role="status">{added}</span>}
   </section>
 
@@ -392,12 +400,12 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
       </div> : <div className="style-editor-grid">
         <div className="style-editor-column">
           <StyleFieldsForm root={root} fields={fields} baseline={saved ?? ai} palettes={paletteList} ai={!!ai && !saved} disabled={busy}
-            state={stage} showStatus={!!draft} statusError={inferError} onChange={(next) => update(next, images)}
+            state={stage} showStatus={!!draft} statusError={inferError} onChange={changeFields}
             actions={stage && inference !== 'running' ? <>
               <button type="button" className="btn" onClick={() => {
                 setInference('idle')
                 setInferError('')
-                update(MANUAL_FIELDS, images)
+                changeFields(MANUAL_FIELDS)
               }} disabled={busy}>직접 채우기</button>
               {!enoughImages && <span className="style-note">그림 3장부터</span>}
               <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>다시 시도</button>
@@ -420,7 +428,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
           {historyReady && <StyleTestPanel root={root} target={target} records={records} ready={canTest} baseline={ai}
             saved={saved} sessionTests={sessionTests} hasFields={!!fields} images={images} testing={activity === 'test'} disabled={busy}
             onTest={requestTest} onRemove={removeTest} onAdd={(test) => {
-              update(fields, [...images, { ...test.image, name: `시험 ${test.number}` }])
+              changeImages([...images, { ...test.image, name: `시험 ${test.number}` }])
               setAdded(`시험 ${test.number} 더함`)
             }} />}
           {historyError && <div className="style-actions"><span role="status">시험 기록 읽기 실패</span><StyleError error={historyError} />
