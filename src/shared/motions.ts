@@ -219,6 +219,11 @@ export interface MotionSummary {
   name: string
   version: number | null
   upstreamChanged: boolean
+  /**
+   * W81jointfix: the confirmed version was confirmed on an older 기준 그림 or 자세 판 than the newest (and the person did
+   * not choose to keep it on that one). A draft made again on the newest does not change it.
+   */
+  confirmedOnOld?: boolean
   sourceVersion: number
   /** A direction’s motion refers to the base direction by name (of). */
   direction?: { dir: Direction; of: string }

@@ -127,6 +127,37 @@ async function handEdited(asset: AssetHandle, parts: DraftFile<PixelDocument>): 
   return !baseline || documentHash(withoutGuides(baseline)) !== documentHash(withoutGuides(parts.document))
 }
 
+/**
+ * W81jointfix: parts with no first cut on record (pose versions from before it was kept): whether a person ever edited
+ * them. A draft answers by its edits' authors and the version it started from; a version is cut again from its own
+ * 관절, 모형 and 손질 and compared. Untouched parts are cut again without asking; anything unsure asks as before.
+ */
+async function untouchedParts(asset: AssetHandle, parts: DraftFile<PixelDocument> | null, version: VersionFile<PixelDocument> | null, options: Options): Promise<boolean> {
+  const stage = store(asset, PARTS)
+  if (parts) {
+    for (const id of parts.history.done) if ((await stage.readEdit(id)).author === 'human') return false
+    const from = parts.origin?.startedFrom
+    // Made by the app's own cut (no AI result in it), or started from a version that is itself untouched.
+    if (!from || from.stageId !== PARTS) return !parts.origin?.runId
+    const started = await readPinned(asset, from).catch(() => null)
+    return !!started && cutAgainSame(asset, started, options)
+  }
+  return !!version && cutAgainSame(asset, version, options)
+}
+
+/** A parts version cut again from the 관절, 모형 and 손질 it was cut from gives the very same parts (guides aside). */
+async function cutAgainSame(asset: AssetHandle, version: VersionFile<PixelDocument>, options: Options): Promise<boolean> {
+  const own = (from: VersionFile<PixelDocument>, stageId: string) => from.inputs.find((input) => input.stageId === stageId && input.assetId === asset.meta.assetId)
+  const jointRef = own(version, JOINTS)
+  const joints = jointRef ? await readPinned(asset, jointRef).catch(() => null) : null
+  const modelRef = joints && own(joints, MANNEQUIN_STAGE)
+  const touchRef = joints && own(joints, TOUCH)
+  if (!joints || !modelRef || !touchRef) return false
+  const [model, touch] = await Promise.all([readPinned(asset, modelRef), readPinned(asset, touchRef)])
+  const again = await calculatePoseParts({ asset, touch: touch.document, model: model.document, joints: joints.document }, options).catch(() => null)
+  return again?.kind === 'ready' && documentHash(withoutGuides(again.result.document)) === documentHash(withoutGuides(version.document))
+}
+
 /** W75 리뷰: parts cut by an older rule (PART_CUT_RULE) stay as they are until the person asks for the new cut. */
 function oldCut(origin: DraftOrigin | undefined): boolean {
   return origin?.pose?.cut !== PART_CUT_RULE
@@ -367,7 +398,9 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   const incompatible = guides && (guides.width !== document.width || guides.height !== document.height ||
     (guides.bodyPlan && !samePlan(guides.bodyPlan, fit)) || guides.direction !== direction)
   const baseline = oldParts && !fresh ? await partsBaseline(asset, s.parts, s.partVersion) : null
-  const prior = oldParts && !fresh ? { document: oldParts, baseline } : undefined
+  // W81jointfix: parts no person edited are cut again without the 「처음 자른 부위를 찾지 못함」 question.
+  const untouched = !!oldParts && !fresh && !baseline && !request.decision && await untouchedParts(asset, s.parts, s.parts ? null : s.partVersion, options)
+  const prior = oldParts && !fresh && !untouched ? { document: oldParts, baseline } : undefined
   let slotOrder: string[] | undefined
   if ((guides || guideRecut) && oldLayer) {
     const usedJoint = s.parts?.origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash ??

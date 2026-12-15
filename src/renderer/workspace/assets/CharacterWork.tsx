@@ -15,11 +15,11 @@ import { WorkspaceRows } from '../WorkspaceFrame'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
+import { usePoseWork } from './usePoseWork'
 import type { CanvasAt, CharacterSlots } from './types'
 
 const PARTS = '06-parts'
 const JOINTS = '05-joints'
-const POSE_STAGES = ['mannequin', JOINTS, PARTS]
 /** The templates offered first, in the order of the design (걷기 · 대기 · 뛰기 · 공격). */
 const FIRST = ['걷기', '대기', '뛰기', '공격']
 
@@ -356,12 +356,41 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   const target = useMemo(() => ({ root, assetId, stageId: editorStage }), [root, assetId, editorStage])
   const fit = read?.list.pick?.fit ?? null
   const templates = useMemo(() => fit ? templatesFor(fit) : [], [fit])
+  // W81 joint: the pose's work (마네킹, AI 모형 맞추기, 다시 계산, 확정) on the 관절 and 자세 확인 places. The editor's
+  // document ahead of the pose as read (an edit just made): nothing is confirmed or worked out on the old reading.
+  const editorStageRead = read?.tasks.stages.find(({ def }) => def.id === editorStage)
+  const editorAhead = !!poseDraft && poseDraft !== (editorStageRead?.draft?.documentHash ?? editorStageRead?.versions.at(-1)?.documentHash ?? poseDraft)
+  const poseDraftNow = useRef<string | null>(null)
+  poseDraftNow.current = poseDraft
+  const reloadPose = async (editor: boolean): Promise<void> => {
+    const next = await load()
+    if (!editor || !next) return
+    // The stage under the open editor changed by the work (not by the editor): it opens again on the new draft.
+    const hash = next.tasks.stages.find(({ def }) => def.id === editorStage)?.draft?.documentHash ?? null
+    if (hash && hash !== poseDraftNow.current) setOpened((n) => n + 1)
+  }
+  // 첫 맞춤 (no 관절 yet): the 관절 and 부위 are worked out from the 모형 by themselves, and the 관절 place opens on them.
+  const firstFit = !!read && !read.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
+  const wasFirstFit = useRef(false)
+  useEffect(() => {
+    if (place?.kind !== 'pose' && place?.kind !== 'joints') return
+    if (firstFit) wasFirstFit.current = true
+    else if (wasFirstFit.current) {
+      wasFirstFit.current = false
+      if (place.kind === 'pose') setPlace({ kind: 'joints' })
+    }
+  }, [firstFit, place?.kind])
+  const poseWork = usePoseWork({
+    root, assetId, active: place?.kind === 'joints' || place?.kind === 'pose', autoCalc: place?.kind === 'joints' || firstFit, tools: place?.kind === 'joints' || firstFit,
+    tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
+    setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
+    confirm: (note) => confirmPose(note)
+  })
 
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
   const { tasks, list } = read
   const motions = baseMotions(list)
-  const poseTask = tasks.tasks.find(({ id }) => id === 'pose') ?? null
   const posePrepared = tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
   // 리뷰 8: 관절 opens on its own 05 (a 05 made before 06 failed opens too).
   const jointsPrepared = tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
@@ -382,11 +411,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   const template = (name: string): MotionTemplate | null => templates.find((t) => t.name === name) ?? null
   const newNames = FIRST.filter((name) => template(name) && !motions.some((m) => m.name === name))
 
-  const confirmPose = async (): Promise<void> => {
+  async function confirmPose(note?: { reason: string; checks: string[] }): Promise<void> {
+    const poseTask = read?.tasks.tasks.find(({ id }) => id === 'pose') ?? null
     if (!poseTask?.confirmHash || busy) return
     setBusy('자세 확정 중')
     try {
-      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'pose' }, { confirmHash: poseTask.confirmHash })
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'pose' }, { confirmHash: poseTask.confirmHash, ...(note && { note }) })
       setNote(r.ok ? r.message ?? '자세를 확정함' : r.error)
       const next = await load()
       if (r.ok && next && baseMotions(next.list).length === 0) {
@@ -546,31 +576,25 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
           { id: 'body', name: <span className="wa-motion-row">몸 틀 <span className="wa-bar-text">참고</span></span> }
         ]} />
     }
-  } else if (place.kind === 'pose') {
-    const canConfirm = !!poseTask?.confirmHash && !poseTask.confirmWhy
+  } else if (place.kind === 'pose' || place.kind === 'joints') {
+    // W81 joint: 관절 (05, dragged on the canvas or picked in the rows) and 자세 확인 (06) do the pose's whole work here:
+    // the 관절 and 부위 are worked out again as they change, and 「자세 확정」 confirms 모형, 관절 and 부위 together.
+    const joints = place.kind === 'joints'
+    const done: WorkspaceCommand = joints ? { id: 'pose', label: '자세 확인으로', run: () => setPlace({ kind: 'pose' }) }
+      : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
+        : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }
     slots = {
-      crumbMenus, tasks: tasksMenu, task: '자세 확인',
-      state: busy ?? (canConfirm ? `${poseTask?.versions.length ?? 0}판 확정 · 작업본 바뀜` : poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : poseTask?.confirmWhy ?? '자세 확인 중'),
+      crumbMenus, tasks: tasksMenu, task: joints ? '관절' : '자세 확인',
+      ...(joints && { tools: ['part', 'joint'] as CharacterSlots['tools'] }),
+      state: busy ?? poseWork.state ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
       onDraft: onPoseDraft,
-      next: sendOpen ? sendNext : poseReading ? { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: '자세 읽는 중' }
-        : canConfirm ? { id: 'confirm', label: '자세 확정', run: () => void confirmPose(), disabledWhy: busy }
-        // The pose needs its 관절 and 부위 worked out again (or another choice) first: the pose task screen does that.
-        : !poseConfirmed && poseTask?.confirmWhy && !poseTask.lockedWhy ? { id: 'pose-task', label: '자세 확인 화면에서 확정', run: () => onOld(PARTS) }
-          : !poseConfirmed ? { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: poseTask?.confirmWhy ?? '확정할 것 없음' }
-          : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
-            : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) },
+      bar: poseWork.bar,
+      checks: poseWork.checks,
+      overlay: poseWork.overlay,
+      next: sendOpen ? sendNext : poseWork.next ?? done,
       side: sendBox
     }
-  } else if (place.kind === 'joints') {
-    // W81 F2b 관절: the joints on the 모형, dragged on the canvas or picked in the rows; confirmed with the pose.
-    slots = {
-      crumbMenus, tasks: tasksMenu, task: '관절',
-      tools: ['part', 'joint'],
-      state: busy ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : poseTask?.confirmWhy ?? '관절 고치는 중'),
-      onDraft: onPoseDraft,
-      next: sendOpen ? sendNext : { id: 'pose', label: '자세 확인으로', run: () => setPlace({ kind: 'pose' }) },
-      side: sendBox
-    }
+    live = !sendOpen && poseWork.live && !!poseWork.state
   } else {
     const name = currentBase?.name ?? '동작'
     const fresh = motion && motion.draftHash === draft ? motion : null
@@ -685,8 +709,26 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
 
   if (place.kind === 'joints' ? !jointsPrepared : !posePrepared && place.kind !== 'motion') {
-    return <main className="page"><p className="hint">자세 준비 전 · 모형 맞추기 먼저</p>
-      <button type="button" className="btn" onClick={() => onOld(POSE_STAGES[0])}>자세 확인 열기</button></main>
+    // W81 joint 첫 맞춤: no 관절 yet. The 모형 over the picture, fitted by the AI (its candidate laid over it) or used as
+    // it is; the 관절 and 부위 are worked out from it, and the 관절 place opens on them.
+    const model = tasks.stages.find(({ def }) => def.id === 'mannequin')
+    const touch = tasks.stages.find(({ def }) => def.id === '04-touch')
+    const picture = model?.model?.picture ?? touch?.versions.at(-1)?.preview ?? null
+    const next = sendOpen ? sendNext : poseWork.next
+    const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
+    return (
+      <main className="page wa-pose-first" aria-label="첫 맞춤">
+        <div className="ws-bar">{poseWork.bar}<span className="wa-bar-text" role="status">{busy ?? (poseWork.live ? poseWork.state : null) ?? (note && note.at === placeKey(place) ? note.text : null) ?? poseWork.state ?? '모형 맞추기 전'}</span>
+          {next ? <button type="button" className="ws-next" disabled={!!next.disabledWhy} title={next.disabledWhy ?? undefined} onClick={next.run}>{next.label}</button> : null}
+        </div>
+        <div className="wa-pose-first-picture">
+          {picture ? <img src={picture} alt="모형과 그림" /> : <p className="hint">그림 읽는 중</p>}
+          {model?.model?.guide ? <img src={model.model.guide} alt="" /> : null}
+          {poseWork.overlay?.(box)}
+        </div>
+        {sendBox}
+      </main>
+    )
   }
   return (
     <Editor
