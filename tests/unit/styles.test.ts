@@ -94,6 +94,20 @@ describe('화풍 저장', () => {
     expect(await saveStyleDraft(lib, { ...saved, revision: 0 })).toMatchObject({ revision: 1, fields: { name: '새 이름' } })
   })
 
+  it('keeps partial fields and the inferred baseline in a draft with no name', async () => {
+    const draft = await createStyleDraft(lib)
+    const [picture] = await putStyleImages(lib, draft, [{ bytes: small, name: '처음 넣은 그림' }])
+    const inferred = { ...edit, representativeImages: [picture] }
+    const { representativeImages: _, ...original } = edit
+    const fields = { ...original, name: '', drawing: { ...edit.drawing, shadingSteps: 3 } }
+    const changed = await saveStyleDraft(lib, { ...draft, fields, inferred })
+    expect(await readDraft(lib, draft.draftId)).toEqual(changed)
+    expect(changed).toMatchObject({ fields, inferred })
+    const { inferred: _inferred, ...withoutBaseline } = changed
+    expect(await saveStyleDraft(lib, withoutBaseline)).toMatchObject({ fields, inferred })
+    await expect(publishStyleDraft(lib, draft.draftId, { ...edit, name: '' })).rejects.toThrow('화풍 이름')
+  })
+
   it('keeps archived values and rejects concurrent and interrupted publication', async () => {
     const a = await first()
     const target = { ...edit, description: '다른 글' }

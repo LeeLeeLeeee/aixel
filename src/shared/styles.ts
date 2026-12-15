@@ -59,6 +59,7 @@ export interface StyleDraft {
   updatedAt: string
   fields: StyleFields | null
   representativeImages: StyleImageRef[]
+  inferred?: StyleEdit
 }
 
 export type StyleQuickFit =

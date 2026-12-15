@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import type { LibraryPalette } from '../../shared/palettes'
 import { STYLE_IMAGE_LIMIT, type LibraryStyle, type StyleEdit, type StyleImageRef, type StyleTarget, type StyleTestResult } from '../../shared/styles'
-import { StyleError, StylePicture } from './StyleLibraryParts'
+import { paletteLabel, StyleError, StylePicture, useStylePalette } from './StyleLibraryParts'
 import { sameEdit, styleChanges, styleRows } from './styleLibraryModel'
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   hasFields: boolean
   images: StyleImageRef[]
   records: StyleTestResult[]
+  palettes: LibraryPalette[]
+  historyStatus: string
   disabled: boolean
   ready: boolean
   testing: boolean
@@ -47,22 +50,26 @@ function useRecordedVersions(root: string, saved: LibraryStyle | null, records: 
   return versions
 }
 
-export function StyleTestPanel({ root, target, saved, baseline, sessionTests, hasFields, images, records, ready, testing, disabled, onTest, onRemove, onAdd }: Props) {
-  const [subject, setSubject] = useState(records.at(-1)?.subject ?? '')
+export function StyleTestPanel({ root, target, saved, baseline, sessionTests, hasFields, images, records, palettes, historyStatus,
+  ready, testing, disabled, onTest, onRemove, onAdd }: Props) {
+  const [enteredSubject, setSubject] = useState<string>()
+  const subject = enteredSubject ?? records.at(-1)?.subject ?? ''
   const [selectedId, setSelectedId] = useState<string>()
   const [error, setError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const versions = useRecordedVersions(root, saved, records)
   const selected = records.find(({ testId }) => testId === selectedId) ?? records.at(-1)
   const shown = error ? undefined : selected
+  const paletteRef = shown?.edit.paletteRef ?? null
+  const palette = useStylePalette(root, paletteRef, palettes)
   const index = records.findIndex(({ testId }) => shown?.testId === testId)
   const previous = index > 0 ? records[index - 1] : undefined
   const changes = shown && previous ? styleChanges(previous.edit, shown.edit) : []
   const added = shown && images.some(({ hash }) => hash === shown.image.hash)
   const representatives = shown?.edit.representativeImages ?? images
-  const caption = (test: StyleTestResult): string => {
+  const caption = (test: StyleTestResult, result = false): string => {
     const version = test.version ?? versions.get(test.testId)
-    if (version !== undefined) return `${version}판`
+    if (version !== undefined) return `${version}판${result ? ' 값' : ''}`
     if (saved) return sessionTests.includes(test.testId) ? '고친 값' : '저장 안 한 값'
     return baseline && sameEdit(baseline, test.edit) ? '초안 값' : '고친 값'
   }
@@ -91,7 +98,7 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
       <div className="style-test-original">
         <StylePicture root={root} target={target} image={shown?.image} label="시험 그림 원본"
           empty={testing ? '시험 그림 그리는 중' : error ? '시험 그림 그리지 못함' : '시험 그림 없음'} />
-        <span>{shown ? `시험 ${shown.number} · ${caption(shown)}` : ''}</span>
+        <span>{shown ? `시험 ${shown.number} · ${caption(shown, true)}` : ''}</span>
         {shown && <span className="style-note">{shown.subject}</span>}
         <div role="status" className={error ? 'style-warning' : 'style-note'}>
           {error ? '시험 그림 그리지 못함' : testing ? '시험 그림 그리는 중' : ''}
@@ -134,7 +141,7 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
           <StylePicture root={root} target={target} image={test.image} label="" />
           <span><span className="style-check" aria-hidden="true">{shown?.testId === test.testId ? '✓' : ''}</span>
             시험 {test.number} · {caption(test)}</span>
-        </button>) : <small>없음</small>}
+        </button>) : <small>{historyStatus || '없음'}</small>}
       </div>
     </div>
     <div className="style-actions style-test-details">
@@ -143,7 +150,11 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
       }}>기록 지우기</button>
       {shown && <details key={shown.testId}>
         <summary>당시 값</summary>
-        <dl>{styleRows(shown.edit).map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text || '없음'}</dd></div>)}</dl>
+        <dl>
+          {styleRows(shown.edit).map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{text || '없음'}</dd></div>)}
+          <div><dt>어울리는 팔레트</dt><dd>{palette ? paletteLabel(palette) : !paletteRef ? '고르지 않음'
+            : `${paletteRef.version}판 · ${palette === null ? '팔레트를 찾을 수 없음' : '팔레트 읽는 중'}`}</dd></div>
+        </dl>
       </details>}
       {deleteError && <><span className="style-warning" role="status">기록 지우기 실패</span><StyleError error={deleteError} /></>}
     </div>

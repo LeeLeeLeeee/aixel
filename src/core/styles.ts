@@ -94,8 +94,9 @@ export async function readDraft(lib: Library, draftId: string): Promise<StyleDra
   return {
     schemaVersion: 1, draftId, revision: draft.revision === undefined ? 0 : asInt(draft.revision, '초안 저장 번호', 0),
     updatedAt: asString(draft.updatedAt, '초안 저장 시각'),
-    fields: draft.fields === null ? null : parseStyleFields(draft.fields),
-    representativeImages: parseStyleImages(draft.representativeImages)
+    fields: draft.fields === null ? null : parseStyleFields(draft.fields, { allowEmptyName: true }),
+    representativeImages: parseStyleImages(draft.representativeImages),
+    ...(draft.inferred === undefined ? {} : { inferred: parseStyleEdit(draft.inferred) })
   }
 }
 
@@ -182,8 +183,9 @@ export async function saveStyleDraft(lib: Library, input: StyleDraft): Promise<S
     if (input.revision !== current.revision) throw new Error('화풍 초안이 바뀌었습니다. 초안을 다시 읽어 주세요.')
     const draft: StyleDraft = {
       ...current, revision: current.revision + 1, updatedAt: new Date().toISOString(),
-      fields: input.fields === null ? null : parseStyleFields(input.fields),
-      representativeImages: parseStyleImages(input.representativeImages)
+      fields: input.fields === null ? null : parseStyleFields(input.fields, { allowEmptyName: true }),
+      representativeImages: parseStyleImages(input.representativeImages),
+      ...(input.inferred === undefined ? {} : { inferred: parseStyleEdit(input.inferred) })
     }
     await checkImages(lib, draft, draft.representativeImages)
     await writeJsonAtomic(draftPath(lib, draft.draftId), draft)

@@ -15,8 +15,9 @@ function Choices<T extends string>({ label, options, value, onChange }: {
   </div>
 }
 
-export function StyleFieldsForm({ root, fields, baseline, ai, palettes, disabled, state, showStatus, statusError, actions, onChange }: {
+export function StyleFieldsForm({ root, fields, baseline, ai, palettes, paletteError, onRetryPalettes, disabled, state, showStatus, statusError, actions, onChange }: {
   root: string; fields: StyleFields | null; baseline: StyleFields | null; ai: boolean; palettes: LibraryPalette[]
+  paletteError: string; onRetryPalettes: () => void
   disabled: boolean; state: string; showStatus: boolean; statusError: string; actions?: ReactNode; onChange: (fields: StyleFields) => void
 }) {
   const current = fields ?? MANUAL_FIELDS
@@ -88,6 +89,11 @@ export function StyleFieldsForm({ root, fields, baseline, ai, palettes, disabled
         {palette && <span className="style-palette-colors" aria-hidden="true">
           {palette.colors.map((color, index) => <i key={index} style={{ backgroundColor: color }} />)}
         </span>}
+        {paletteError && <>
+          <span className="style-warning" role="status">팔레트 목록 읽기 실패</span>
+          <StyleError error={paletteError} />
+          <button className="btn" type="button" onClick={onRetryPalettes}>팔레트 다시 읽기</button>
+        </>}
       </div>)}
     </fieldset>
   </section>
