@@ -208,6 +208,7 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 interface CodexPictureOptions {
   path?: string | null
   signal?: AbortSignal
+  pixelization?: { url: string; token: string }
   started?: (child: ChildProcess, account: string | undefined) => void
   ended?: () => void
   output?: (line: string) => void
@@ -223,8 +224,14 @@ export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, sig
   return codexPictureRun(choice, cwd, { signal }, true)
 }
 
+export function codexPixelization(
+  choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal, pixelization: { url: string; token: string }
+): CleanupJudge {
+  return codexPictureRun(choice, cwd, { signal, pixelization }, false)
+}
+
 function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: CodexPictureOptions, draw: boolean): CleanupJudge {
-  const { signal = new AbortController().signal } = options
+  const { signal = new AbortController().signal, pixelization } = options
   let disabledMcpServers: string[] | undefined
   return async ({ prompt, images }) => {
     signal.throwIfAborted()
@@ -235,13 +242,14 @@ function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: 
     const env = withAccount('codex', choice.account, await toolEnv(located.path))
     const spec: LaunchSpec = {
       prompt, images, cwd, choice: { ...choice, tool: 'codex' },
-      standalone: true, imagesOnly: !draw, design: draw, mcpUrl: '', token: '', write: draw ? [cwd] : [], commands: []
+      standalone: !pixelization, imagesOnly: !draw && !pixelization, design: draw, pixelization: !!pixelization,
+      mcpUrl: pixelization?.url ?? '', token: pixelization?.token ?? '', write: draw ? [cwd] : [], commands: []
     }
-    TOOL_SPECS.codex.prepare(spec, env, { looking: null })
     if (!draw) {
       disabledMcpServers ??= await codexReviewServers(located.path, cwd, env, signal)
       spec.disabledMcpServers = disabledMcpServers
     }
+    TOOL_SPECS.codex.prepare(spec, env, { looking: null })
     signal.throwIfAborted()
     return new Promise<string>((resolve, reject) => {
       const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -256,7 +264,7 @@ function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: 
       const timeout = setTimeout(() => {
         timedOut = true
         stop()
-      }, draw ? 300_000 : 60_000)
+      }, draw || pixelization ? 300_000 : 60_000)
       const readLine = createLineReader('codex')
       let end: LineEvent['end']
       let problem: string | undefined
@@ -276,8 +284,8 @@ function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: 
         signal.removeEventListener('abort', stop)
         options.ended?.()
         if (signal.aborted) reject(signal.reason)
-        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : 'Codex 판단 시간이 초과됐습니다.'))
-        else if (problem || code !== 0 || !end?.ok || (!draw && !end.message)) {
+        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? 'Codex가 픽셀화 초안을 손질할 시간이 초과됐습니다.' : 'Codex 판단 시간이 초과됐습니다.'))
+        else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
           reject(new Error(problem ?? end?.message ?? `Codex 응답을 받지 못했습니다 (종료 ${code}).`))
         } else resolve(end.message ?? '')
       })

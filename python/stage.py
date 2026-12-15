@@ -242,6 +242,44 @@ def resize_index(n, m):
     return np.minimum(m - 1, (np.arange(n) * m) // n)
 
 
+def direct_pixelize(image, spec):
+    """Resize the source body once, leaving a one-cell ring on the requested canvas."""
+    bounds = source_body(image)
+    if bounds is None:
+        raise empty_design("흩어진 작은 점을 지운 뒤 본체가 없습니다.")
+    spec["sourceBody"] = bounds
+    x, y, w, h = bounds
+    width, height, want = spec["width"], spec["height"], spec["characterHeight"]
+    scaled_width = max(1, round(w * want / h))
+    if scaled_width > width - 2:
+        raise StageFailure("size", "본체가 픽셀화 캔버스에 들어가지 않습니다.",
+                           f"키 {want}칸의 본체 너비는 {scaled_width}칸입니다.",
+                           "그림 둘레에 투명한 한 칸이 필요합니다.", "캔버스를 넓히거나 키를 낮춰 주세요.")
+    source = Image.fromarray(image[y:y + h, x:x + w])
+    reduced = np.array(source.resize((scaled_width, want), Image.Resampling.BOX))
+    # BOX can leave a thin extremity with less than half coverage. Keep its best-covered cell.
+    for row in (reduced[0], reduced[-1]):
+        alpha = row[:, 3]
+        strongest = int(alpha.argmax())
+        if not alpha[strongest]:
+            raise empty_design("목표 키로 줄인 뒤 본체의 끝이 사라졌습니다.")
+        if alpha[strongest] < pixel.ALPHA:
+            alpha[strongest] = pixel.ALPHA
+    colors = spec["palette"] or suggested_palette(reduced, spec["maxColors"])
+    mapped = pixel.to_palette(reduced, colors)
+    visible = mapped[..., 3] > 0
+    _, columns = np.nonzero(visible)
+    left, right = int(columns.min()), int(columns.max()) + 1
+    x0 = (width - (right - left)) // 2
+    y0 = height - want - 1
+    area = np.s_[y0:y0 + want, x0:x0 + right - left]
+    placed = np.zeros((height, width, 4), np.uint8)
+    placed[area] = mapped[:, left:right]
+    design = np.zeros_like(placed)
+    design[area] = np.where(visible[..., None], reduced, 0)[:, left:right]
+    return placed, colors, None, None, "본체 바로 줄이기", width, design
+
+
 def pixelize(image, spec, run_dir):
     width, height = spec["width"], spec["height"]
     fit = spec.get("fit", "stand")
@@ -251,6 +289,8 @@ def pixelize(image, spec, run_dir):
         design = np.asarray(Image.fromarray(image).resize((width, height), Image.Resampling.BOX))
         return pixel.to_palette(design, colors), colors, None, None, fit, width, design
     check_design_alpha(image)
+    if spec.get("directHeight"):
+        return direct_pixelize(image, spec)
     want = wanted_height(image, spec) if fit == "stand" else spec["characterHeight"]
     if fit == "stand" and spec.get("widen") and body_length(spec) is not None and want > height - 2:
         # W75 size 리뷰 3: a long body (a whale four people long) may be taller than the default canvas, so the
@@ -742,7 +782,10 @@ def main(run_dir):
         if width != before["width"] or spec["height"] != before["height"]:
             spec["widenedFrom"] = before
             spec["width"] = width
-        print(f"격자를 기준 크기로 변환했습니다 ({method})", flush=True)
+        if spec.get("directHeight"):
+            print("시안 본체를 목표 키로 줄였습니다.", flush=True)
+        else:
+            print(f"격자를 기준 크기로 변환했습니다 ({method})", flush=True)
     else:
         if not colors:
             raise ValueError("작업본에 팔레트가 없습니다.")

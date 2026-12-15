@@ -104,12 +104,13 @@ async function redrawConversion(target: Omit<StageTarget, 'stageId'>, candidateI
   const { settings } = await candidateConversion(ctx, candidateId)
   const { bytes, image } = picture
   const used = [...usedColors(image)].sort()
-  const fixed = settings.palette?.map((c) => c.toLowerCase()) ?? null
-  if (fixed && used.some((c) => !fixed.includes(c))) throw new Error('다시 그린 안에 팔레트 밖 색이 있어 확정할 수 없습니다.')
-  if (used.some((c) => c.length !== 7)) throw new Error('다시 그린 안에 반투명 픽셀이 있어 확정할 수 없습니다.')
+  const palette = picture.palette ?? settings.palette
+  const fixed = palette?.map((c) => c.toLowerCase()) ?? null
+  if (fixed && used.some((c) => !fixed.includes(c))) throw new Error('픽셀화 결과에 팔레트 밖 색이 있어 확정할 수 없습니다.')
+  if (used.some((c) => c.length !== 7)) throw new Error('픽셀화 결과에 반투명 칸이 있어 확정할 수 없습니다.')
   return {
     request: { candidateId },
-    converted: { bytes, image, colors: used.length, palette: settings.palette ?? used, checks: [], proposals: [], skipped: [], fit: null }
+    converted: { bytes, image, colors: used.length, palette: palette ?? used, checks: [], proposals: [], skipped: [], fit: null }
   }
 }
 
@@ -122,7 +123,7 @@ export async function confirmDesignTask(
   target: CharacterTaskTarget, request: ConfirmTaskRequest, options: PrepareStageOptions, guard: () => void
 ): Promise<string | undefined> {
   const design = await stageContext({ ...target, stageId: DESIGN })
-  if (await redrawRunning(design.asset)) throw new Error('다시 그리기가 끝난 뒤 확정해 주세요.')
+  if (await redrawRunning(design.asset)) throw new Error('이미지 개선과 픽셀화가 끝난 뒤 확정해 주세요.')
   const handoff = await designHandoff(design.asset.dir)
   const resumed = handoff?.draftHash === request.confirmHash ? handoff : null
   const redrawRunId = request.redrawRunId ?? (request.previewKey ? undefined : resumed?.redrawRunId)
@@ -138,6 +139,7 @@ export async function confirmDesignTask(
       return cached
     })()
   return graphLock(design.asset, async () => {
+    if (await redrawRunning(design.asset)) throw new Error('이미지 개선과 픽셀화가 끝난 뒤 확정해 주세요.')
     const input = await conversion({ ...target, stageId: PIXEL }, cachedResult.request, options)
     const { ctx } = input
     const designCtx = { ...design, asset: ctx.asset }

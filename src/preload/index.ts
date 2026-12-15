@@ -367,6 +367,8 @@ const stylesApi: AixelStylesApi = {
   suggestFeatures: (...args) => ipcRenderer.invoke(STYLE_IPC.suggestFeatures, ...args),
   redraw: (...args) => ipcRenderer.invoke(STYLE_IPC.redraw, ...args),
   cancelRedraw: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelRedraw, ...args),
+  pixelize: (...args) => ipcRenderer.invoke(STYLE_IPC.pixelize, ...args),
+  cancelPixelize: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelPixelize, ...args),
 }
 
 contextBridge.exposeInMainWorld('aixelStyles', stylesApi)

@@ -1,6 +1,6 @@
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, TaskResponse } from './characterTasks'
-import type { StyleFeature, StyleRedrawResult, StyleRef } from './styles'
+import type { PixelizationSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -693,6 +693,7 @@ export interface DesignFeature extends StyleFeature {
 
 /** One 다시 그리기 that came back and waits for 받기 or 버리기, or ended without a picture to take. */
 export type DesignRedrawOutcome =
+  | { state: 'improved'; original: string }
   | { state: 'ready'; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null }
   | { state: 'draw-failed'; error: string }
   | { state: 'fit-failed'; original: string; error: string }
@@ -708,6 +709,35 @@ export interface DesignStyleSeen {
   missing: boolean
   /** 대표 그림 of the fixed copy (data URLs). */
   images: { hash: string; name: string; src: string }[]
+}
+
+interface PixelizationPictures {
+  source: string
+  draft: string
+  result: string
+  resultHash: string
+}
+
+interface PixelizationResult {
+  runId: string
+  at: string
+  targetSize: PixelizationSize
+}
+
+export interface DesignPixelizationView {
+  running: {
+    runId: string
+    startedAt: string
+    phaseAt: string
+    phase: 'draft' | 'codex'
+    targetSize: PixelizationSize
+  } | null
+  last: (PixelizationResult & (
+    | ({ state: 'ready' } & PixelizationPictures)
+    | { state: 'failed'; error: string }
+    | { state: 'canceled' }
+  )) | null
+  received: (PixelizationResult & PixelizationPictures) | null
 }
 
 export interface DesignCandidateRedraw {
@@ -726,6 +756,8 @@ export interface DesignCandidateRedraw {
   last: ({ runId: string; at: string } & DesignRedrawOutcome) | null
   /** The 다시 그린 안 taken with 받기. */
   received: { runId: string; at: string; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null } | null
+  improved: { runId: string; at: string; src: string } | null
+  pixelization: DesignPixelizationView
   /** 쓸 그림 for 확정. */
   use: 'preview' | 'redraw'
 }
@@ -735,6 +767,7 @@ export interface DesignRedrawView {
   style: (DesignStyleSeen & { newer: { version: number; changes: string[]; image: string | null } | null }) | null
   /** The palette the asset converts to (fixed colors), or null when 02 picks one. */
   palette: { name: string | null; colors: string[] } | null
+  pixelizationDefaults: PixelizationSize | null
   candidates: Record<string, DesignCandidateRedraw>
   /** 리뷰 1·4: by design version, the 다시 그린 안 it handed to 픽셀 손질 (versions not listed handed the 게임 크기 미리보기). */
   confirmed: Record<string, { candidateId: string; runId: string; src: string; width: number; height: number }>
@@ -746,6 +779,7 @@ export type DesignRedrawAction =
   | { kind: 'finish'; candidateId: string; runId: string; result: StyleRedrawResult }
   | { kind: 'stop'; candidateId: string; runId: string }
   | { kind: 'decide'; candidateId: string; runId: string; take: boolean }
+  | { kind: 'decide-pixelization'; candidateId: string; runId: string; take: boolean }
   | { kind: 'use'; candidateId: string; use: 'preview' | 'redraw' }
   /** 새 판으로 다시 / 다른 화풍 고르기: the request now asks with this exact 판 (the 시안 request is sent after). */
   | { kind: 'restyle'; styleRef: StyleRef }

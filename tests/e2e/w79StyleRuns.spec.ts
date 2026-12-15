@@ -2,15 +2,18 @@ import { expect, test } from '@playwright/test'
 import { readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
-import { sha256 } from '../../src/core/hash'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { StageStore } from '../../src/core/stage'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { createCharacter } from '../../src/core/stages'
+import { PIXEL, TOUCH } from '../../src/core/stages/character'
 import { readCandidates } from '../../src/core/stages/state'
 import { readCandidateDesignStyle } from '../../src/core/stages/stylePrompts'
 import { createStyleDraft, pinAssetStyle, publishStyleDraft, putStyleImages, saveStyle, withStyleLock } from '../../src/core/styles'
 import type { AixelRunsApi, RunStartRequest } from '../../src/shared/runs'
-import type { AixelStylesApi, StyleEdit, StyleReply } from '../../src/shared/styles'
+import type { AixelDesignRedrawApi, AixelStagesApi, DesignRedrawAction } from '../../src/shared/stages'
+import type { AixelStylesApi, PixelizationRequest, StyleEdit, StyleReply } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, workDir } from './w74Tasks'
 
@@ -18,6 +21,8 @@ declare global {
   interface Window {
     aixelStyles: AixelStylesApi
     aixelRuns: AixelRunsApi
+    aixelStages: AixelStagesApi
+    aixelDesignRedraw: AixelDesignRedrawApi
   }
 }
 
@@ -49,7 +54,7 @@ function gridPicture(scale: number): Buffer {
   return encodePng(picture)
 }
 
-test('mixed references and the saved edition feed the design, trial and redraw requests', async () => {
+test('saved style feeds image improvement, pixelization and the accepted pixel draft', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('W79 화풍 실행')
   try {
@@ -158,18 +163,8 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const features = unwrap(await page.evaluate((args) => window.aixelStyles.suggestFeatures(args), selected))
       expect(features).toEqual([{ id: 'feature-1', ...feature }])
       const redraw = { ...selected, features, runId: 'test-ready' }
-      const ready = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), redraw))
-      expect(ready).toMatchObject({ state: 'ready', original: { width: 512, height: 512 }, fitted: defaults.canvas })
-      if (ready.state !== 'ready') throw new Error('변환한 그림이 필요합니다.')
-      const converted = decodePng(await asset.blobs.get(ready.fitted))
-      const convertedColors = new Set<string>()
-      for (let y = 0; y < converted.height; y++) {
-        for (let x = 0; x < converted.width; x++) {
-          const color = pixelAt(converted, x, y)
-          if (color) convertedColors.add(color)
-        }
-      }
-      expect(convertedColors).toEqual(new Set(['#14121a', '#c0602e']))
+      const improved = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), redraw))
+      expect(improved).toMatchObject({ state: 'improved', original: { width: 512, height: 512 } })
       const last = (await ai.styleCalls()).at(-1)!
       expect(last.images.map((path) => basename(path, '.png'))).toEqual(['design', ...references.map(({ hash }) => hash)])
       expect(last.prompt).toContain('reference-style-sheet.png')
@@ -184,14 +179,109 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), { ...redraw, runId: 'test-error' })))
         .toMatchObject({ state: 'draw-failed', error: expect.stringContaining('그림 요청 실패') })
       await ai.setPlan({ style: { redraw: { png: smooth } } })
-      const failed = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), { ...redraw, runId: 'test-grid' }))
-      expect(failed).toMatchObject({
-        state: 'fit-failed', original: { width: 128, height: 128 },
-        error: expect.stringMatching(/\[grid\].*픽셀 칸이 또렷한 그림을 다시 요청해 주세요/)
-      })
-      if (failed.state === 'fit-failed') {
-        expect(await asset.blobs.get({ hash: failed.original.hash, ext: 'png' })).toEqual(await readFile(smooth))
+      const request = { ...redraw, runId: 'test-improved' }
+      const choose = async (action: DesignRedrawAction) => {
+        const response = await page.evaluate(({ target, action }) => window.aixelDesignRedraw.act(target, action), { target, action })
+        if (!response.ok) throw new Error(response.error)
+        return response.view.candidates[candidate.id]
       }
+      const read = async () => {
+        const response = await page.evaluate((target) => window.aixelDesignRedraw.read(target), target)
+        if (!response.ok) throw new Error(response.error)
+        expect(response.view.pixelizationDefaults).toEqual({ ...defaults.canvas, characterHeight: defaults.characterHeight })
+        return response.view.candidates[candidate.id]
+      }
+      const runPixelization = (request: PixelizationRequest) => page.evaluate((args) => window.aixelStyles.pixelize(args), request)
+      const decodeUrl = (src: string) => decodePng(Buffer.from(src.split(',')[1], 'base64'))
+      const checkPixels = (src: string, width: number, height: number, key: number) => {
+        const image = decodeUrl(src)
+        expect([image.width, image.height]).toEqual([width, height])
+        const colors = new Set<string>()
+        const rows = new Set<number>()
+        let touchesBorder = false
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            const color = pixelAt(image, x, y)
+            if (color === null) continue
+            if (x === 0 || x === width - 1 || y === 0 || y === height - 1) touchesBorder = true
+            colors.add(color)
+            rows.add(y)
+          }
+        }
+        expect(Math.max(...rows) - Math.min(...rows) + 1).toBe(key)
+        expect(Math.max(...rows)).toBe(height - 2)
+        expect(touchesBorder).toBe(false)
+        expect([...colors].filter((color) => !['#14121a', '#c0602e'].includes(color))).toEqual([])
+        return image
+      }
+
+      await choose({ kind: 'start', candidateId: candidate.id, runId: request.runId })
+      const smoothImproved = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), request))
+      expect(smoothImproved).toMatchObject({ state: 'improved', original: { width: 128, height: 128 } })
+      await choose({ kind: 'finish', candidateId: candidate.id, runId: request.runId, result: smoothImproved })
+      const taken = await choose({ kind: 'decide', candidateId: candidate.id, runId: request.runId, take: true })
+      expect(taken.improved?.runId).toBe(request.runId)
+      expect(taken.use).toBe('preview')
+
+      const px: PixelizationRequest = { ...redraw, runId: 'test-pixelize', source: 'improved', targetSize: { width: 64, height: 64, characterHeight: 48 } }
+      await ai.setPlan({ style: { pixelize: { cells: [{ x: 13, y: 31, after: '#c0602e' }] } } })
+      unwrap(await runPixelization(px))
+      const pixelized = (await read()).pixelization.last
+      if (pixelized?.state !== 'ready') throw new Error(JSON.stringify(pixelized))
+      expect(Buffer.from(pixelized.source.split(',')[1], 'base64')).toEqual(await readFile(smooth))
+      expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
+      expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBe('#c0602e')
+      const pxCall = (await ai.styleCalls()).at(-1)!
+      expect(pxCall.prompt).toContain('외곽선: 한 색 (#14121a)')
+      expect(pxCall.prompt).toContain('디더링은 그림자 경계에만')
+      expect(pxCall.prompt).toContain('경계 중간색은 안 씁니다.')
+      expect(pxCall.prompt).toContain('둥근 붉은 빛')
+      expect(pxCall.prompt).toContain('팔레트 #14121a, #c0602e')
+      expect(pxCall.prompt).toContain('시작 전에 읽고 지킬 규칙')
+      expect(pxCall.prompt).toContain('JAGGIES')
+      expect(pxCall.prompt).toContain('DOUBLE PIXEL')
+      expect(pxCall.prompt).toContain('HUGGING')
+      expect(pxCall.prompt).toContain('끝 행−첫 행+1=48')
+      expect(pxCall.prompt).not.toMatch(/https?:|\.\.\/|{{/)
+      const received = await choose({ kind: 'decide-pixelization', candidateId: candidate.id, runId: px.runId, take: true })
+      expect(received.pixelization.received?.resultHash).toBe(pixelized.resultHash)
+      expect(received.use).toBe('redraw')
+      expect((await choose({ kind: 'use', candidateId: candidate.id, use: 'preview' })).use).toBe('preview')
+      expect((await choose({ kind: 'use', candidateId: candidate.id, use: 'redraw' })).use).toBe('redraw')
+      expect((await read()).use).toBe('redraw')
+
+      await ai.setPlan({ style: { pixelize: {} } })
+      const fromDesign = { ...px, runId: 'test-original', source: 'design', targetSize: { width: 72, height: 70, characterHeight: 46 } } as const
+      unwrap(await runPixelization(fromDesign))
+      const original = (await read()).pixelization.last
+      if (original?.state !== 'ready') throw new Error(JSON.stringify(original))
+      expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
+      expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
+      const adjusted = (await ai.styleCalls()).at(-1)!.prompt
+      expect(adjusted).toContain('이번 작업의 목표는 72×70 캔버스에 키 46칸')
+      expect(adjusted).toContain('끝 행−첫 행+1=46')
+      expect(adjusted).not.toMatch(/64×64|키 48칸|\+1=48|{{/)
+
+      await ai.setPlan({ style: { pixelize: { cells: [{ x: 0, y: 0, after: '#14121a' }] } } })
+      unwrap(await runPixelization({ ...px, runId: 'test-invalid' }))
+      const rejected = (await read()).pixelization
+      expect(rejected.last).toMatchObject({ state: 'failed', error: expect.stringMatching(/키는 48칸.*테두리/) })
+      expect(rejected.received?.runId).toBe(px.runId)
+      const aiPath = join(asset.dir, 'stages', TOUCH, 'ai')
+      await expect(stat(aiPath)).rejects.toMatchObject({ code: 'ENOENT' })
+
+      await ai.setPlan({ style: { pixelize: { waitMs: 30_000 } } })
+      const pixelCallCount = (await ai.styleCalls()).length
+      const paused = { ...px, runId: 'test-cancel-pixels' }
+      const pixelTask = runPixelization(paused)
+      await expect.poll(async () => (await ai.styleCalls()).length).toBe(pixelCallCount + 1)
+      await expect(stat(aiPath)).resolves.toBeDefined()
+      expect((await read()).pixelization.running).toMatchObject({ runId: paused.runId, phase: 'codex' })
+      expect(await runPixelization({ ...paused, runId: 'test-overlap' })).toMatchObject({ ok: false, error: expect.stringContaining('진행 중') })
+      expect(await page.evaluate((args) => window.aixelStyles.cancelPixelize(args), paused)).toMatchObject({ ok: true })
+      unwrap(await pixelTask)
+      expect((await read()).pixelization.last).toMatchObject({ state: 'canceled', runId: paused.runId })
+      await expect(stat(aiPath)).rejects.toMatchObject({ code: 'ENOENT' })
 
       await ai.setPlan({ style: { redraw: { png: raw, waitMs: 30_000 } } })
       const before = (await ai.styleCalls()).length
@@ -201,18 +291,15 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(await page.evaluate((args) => window.aixelStyles.cancelRedraw(args), pending)).toMatchObject({ ok: true })
       expect(unwrap(await drawing)).toEqual({ state: 'canceled' })
 
-      const fitPng = join(dir, 'canceled-fit.png')
-      const fitBytes = gridPicture(9)
-      const fitBlob = { hash: sha256(fitBytes), ext: 'png' }
-      await writeFile(fitPng, fitBytes)
       await writeFile(pauseFit, '')
-      await ai.setPlan({ style: { redraw: { png: fitPng } } })
-      const fitting = { ...redraw, runId: 'test-cancel-fit' }
-      const fit = page.evaluate((args) => window.aixelStyles.redraw(args), fitting)
+      const fitting = { ...px, runId: 'test-cancel-fit' }
+      const fit = runPixelization(fitting)
       await expect.poll(async () => Number(await readFile(fitStarted, 'utf8').catch(() => '0'))).toBeGreaterThan(0)
       const fitPid = Number(await readFile(fitStarted, 'utf8'))
-      expect(await page.evaluate((args) => window.aixelStyles.cancelRedraw(args), fitting)).toMatchObject({ ok: true })
-      expect(unwrap(await fit)).toEqual({ state: 'canceled' })
+      expect((await read()).pixelization.running).toMatchObject({ runId: fitting.runId, phase: 'draft' })
+      expect(await page.evaluate((args) => window.aixelStyles.cancelPixelize(args), fitting)).toMatchObject({ ok: true })
+      unwrap(await fit)
+      expect((await read()).pixelization.last).toMatchObject({ state: 'canceled', runId: fitting.runId })
       await expect.poll(() => {
         try {
           process.kill(fitPid, 0)
@@ -221,8 +308,22 @@ exec "$AIXEL_TEST_PYTHON" "$@"
           return (error as NodeJS.ErrnoException).code === 'ESRCH'
         }
       }).toBe(true)
-      await expect(asset.blobs.get(fitBlob)).rejects.toMatchObject({ code: 'ENOENT' })
       await rm(pauseFit)
+
+      const task = { root, assetId: asset.meta.assetId, taskId: 'design' } as const
+      const confirmed = await page.evaluate(async ({ target, task, candidateId, redrawRunId }) => {
+        const picked = await window.aixelStages.pickCandidate(target, candidateId)
+        if (!picked.ok) throw new Error(picked.error)
+        const view = await window.aixelStages.readCharacterTasks(task)
+        if (!view.ok) throw new Error(view.error)
+        const confirmHash = view.view.tasks.find(({ id }) => id === 'design')?.confirmHash
+        if (!confirmHash) throw new Error('확정할 시안을 읽을 수 없습니다.')
+        return window.aixelStages.confirmTask(task, { confirmHash, redrawRunId })
+      }, { target, task, candidateId: candidate.id, redrawRunId: px.runId })
+      expect(confirmed).toMatchObject({ ok: true })
+      const handed = (await new StageStore<PixelDocument>(asset, PIXEL).readDraft()).document
+      expect(handed).toMatchObject({ width: 64, height: 64, palette: ['#14121a', '#c0602e'],
+        layers: [{ cels: { f1: { image: { hash: pixelized.resultHash } } } }] })
 
       const legacy = await createCharacter(root, { name: '옛 기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const legacyTarget = { ...target, assetId: legacy.asset.meta.assetId }
@@ -233,12 +334,14 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const [legacyCandidate] = await readCandidates(legacy.asset)
       const legacyRedraw = { ...legacyTarget, candidateId: legacyCandidate.id, features: [], runId: 'test-legacy' }
       expect(unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), legacyRedraw)))
-        .toMatchObject({ state: 'ready', fitted: legacy.defaults.canvas })
+        .toMatchObject({ state: 'improved', original: { width: 512, height: 512 } })
       const legacyCall = (await ai.styleCalls()).at(-1)!
       expect(legacyCall.images.map((path) => basename(path))).toEqual(['design.png'])
       expect(legacyCall.prompt).not.toMatch(pixelizationRule)
 
-      const single = await saveStyle(library, next.styleId, next.version, { ...input, representativeImages: references.slice(0, 1) })
+      const single = await saveStyle(library, next.styleId, next.version, {
+        ...input, representativeImages: references.slice(0, 1), pixelization: { ...input.pixelization, outline: { mode: 'none' } }
+      })
       const legacyRequest = join(legacy.asset.dir, 'character-request.json')
       const profileReferences = await Promise.all(references.slice(0, 4).map(async (_, i) => ({
         name: `게임 참고 ${i + 1}`, blob: await legacy.asset.blobs.put(gridPicture(i + 1), 'png')
@@ -262,8 +365,14 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const log = await page.evaluate((runId) => window.aixelRuns.runLog(runId), trimmed.run.runId)
       const notice = '참고 그림 1장 뺌 · 도구 한도'
       expect(log?.lines).toContainEqual(expect.objectContaining({ text: notice }))
-      expect(await readCandidateDesignStyle(legacy.asset, (await readCandidates(legacy.asset)).at(-1)!))
-        .toMatchObject({ mannequinReference: true })
+      const noOutline = (await readCandidates(legacy.asset)).at(-1)!
+      expect(await readCandidateDesignStyle(legacy.asset, noOutline)).toMatchObject({ mannequinReference: true })
+      await ai.setPlan({ style: { pixelize: {} } })
+      unwrap(await runPixelization({ ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design' }))
+      const noOutlinePrompt = (await ai.styleCalls()).at(-1)!.prompt
+      expect(noOutlinePrompt).toContain('외곽선: 없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.')
+      expect(noOutlinePrompt).toContain('외곽선이 없어도 JAGGIES와 DOUBLE PIXEL을 실루엣 가장자리에 적용한다.')
+      expect(noOutlinePrompt).toContain('「한 색」이나 「그대로」일 때 안쪽 선은 겹침을 구분할 곳에만 남겨라.')
       await page.reload()
       await button(page, '옛 기사').click()
       await expect(page.locator('.redraw-status')).toContainText(notice)

@@ -37,6 +37,7 @@ import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame } from '../methods/pixel/render'
+import type { PixelizationSize } from '../../shared/styles'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
@@ -174,7 +175,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   // Reading the draft and the inputs, and checking them, happen under the lock: another run cannot move them in between.
   return graphLock(ctx.asset, async () => {
     // W79 리뷰 7: the 시안 list stays as it is while a 다시 그리기 of one of them goes on.
-    if (ctx.id === DESIGN && task.kind !== 'check' && await redrawRunning(ctx.asset)) throw new Error('다시 그리기가 끝난 뒤 시안을 요청해 주세요.')
+    if (ctx.id === DESIGN && task.kind !== 'check' && await redrawRunning(ctx.asset)) throw new Error('이미지 개선과 픽셀화가 끝난 뒤 시안을 요청해 주세요.')
     const draft = await readDraft(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const pixelSelectionHash = redo?.kind === 'painted' && draft ? await pixelTaskRunHash(ctx, draft) : null
@@ -826,36 +827,13 @@ export async function candidateConversion(ctx: StageContext, candidateId: string
   return { candidate, png, spec, settings }
 }
 
-type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { requireGrid?: boolean }
+type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { directHeight?: boolean }
 
-export async function redrawConversionSettings(ctx: StageContext): Promise<StyleConversionSettings> {
-  const { defaults } = await readCharacterSpec(ctx.asset)
-  const { width, height } = defaults.canvas
-  const { characterHeight, palette, maxColors } = defaults
+export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec['defaults'], size: PixelizationSize): StyleConversionSettings {
+  const { palette, maxColors } = defaults
   return {
-    stageId: PIXEL, width, height, characterHeight, ...bodyLength(defaults), maxColors, palette,
-    widen: false, outline: outlineRule(ctx.asset.meta), check: false, logicalSize: undefined,
-    fromDesign: true, fromScene: false, skip: [], requireGrid: true
-  }
-}
-
-export async function styleDesignPalette(
-  png: Buffer, settings: StyleConversionSettings, dir: string, options: PrepareStageOptions & { signal: AbortSignal }
-): Promise<string[]> {
-  if (settings.palette?.length) return settings.palette
-  await Promise.all([
-    writeFile(join(dir, 'input.png'), png),
-    writeJsonAtomic(join(dir, 'input.json'), settings)
-  ])
-  try {
-    const script = join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py')
-    const { stdout } = await runProcess(options.pythonPath ?? 'python3', ['-B', script, '--design-palette', dir], { cwd: dir, signal: options.signal })
-    const colors = asArray(JSON.parse(stdout), '시안 팔레트')
-    if (!colors.length || colors.length > settings.maxColors || !colors.every(isHexColor)) throw new Error('시안 팔레트를 읽을 수 없습니다.')
-    return colors
-  } catch (error) {
-    options.signal.throwIfAborted()
-    throw new Error('시안에서 팔레트 색을 고를 수 없습니다. 에셋에 팔레트를 지정한 뒤 다시 그려 주세요.', { cause: error })
+    stageId: PIXEL, ...size, maxColors, palette, widen: false, outline: outlineRule(ctx.asset.meta),
+    check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [], directHeight: true
   }
 }
 
@@ -882,10 +860,6 @@ export async function convertCharacterDesign(
   })
   const image = decodePng(bytes)
   const colors = validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors, settings.widen, settings.widen && settings.bodyLength !== undefined)
-  if (settings.requireGrid) {
-    const failed = report.checks.find(({ level, ok }) => level === 'block' && !ok)
-    if (failed) throw pixelFailure(failed.text)
-  }
   return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [], fit: designFit(report.fit) }
 }
 

@@ -31,6 +31,7 @@ export interface LaunchSpec {
   /** M33c 값 후보: Codex writes effect value files from the request (no pictures, no aixel tools). */
   values?: boolean
   imagesOnly?: boolean
+  pixelization?: boolean
   disabledMcpServers?: string[]
   images?: string[]
   /** W55b: the run reads only its prompt and answers in words (a JSON object): no pictures, files, tools or shell. */
@@ -177,17 +178,23 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.design ? ['--enable', 'image_generation'] : []),
     ...(model ? ['-m', model] : []),
     ...(effort ? ['-c', `model_reasoning_effort=${toml(effort)}`] : []),
-    ...(spec.standalone && spec.imagesOnly ? [
+    ...(spec.imagesOnly || spec.pixelization ? [
       ...CODEX_NO_EXTERNAL_TOOLS,
       '-c', 'approval_policy="never"',
-      ...(spec.disabledMcpServers ?? []).flatMap((server) => ['-c', `mcp_servers.${server}.enabled=false`])
-    ] : spec.standalone ? ['--ignore-user-config'] : [
+      ...(spec.disabledMcpServers ?? []).filter((server) => !spec.pixelization || server !== MCP_NAME)
+        .flatMap((server) => ['-c', `mcp_servers.${server}.enabled=false`])
+    ] : []),
+    ...(spec.standalone ? (spec.imagesOnly ? [] : ['--ignore-user-config']) : [
       '-c', `mcp_servers.${MCP_NAME}.url=${toml(spec.mcpUrl)}`,
       '-c', `mcp_servers.${MCP_NAME}.bearer_token_env_var=${toml(KEY_ENV)}`,
       '-c', `mcp_servers.${MCP_NAME}.default_tools_approval_mode="approve"`
     ]),
-    ...(spec.imagesOnly || spec.textOnly ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
-    ...(spec.imagesOnly ? ['--disable', 'unified_exec'] : []),
+    ...(spec.pixelization ? [
+      '-c', `mcp_servers.${MCP_NAME}.enabled=true`,
+      '-c', `mcp_servers.${MCP_NAME}.enabled_tools=["pixel_read","pixel_set_cells","pixel_replace_color","pixel_fill","pixel_copy_region","pixel_undo","pixel_checks","pixel_preview"]`
+    ] : []),
+    ...(spec.imagesOnly || spec.textOnly || spec.pixelization ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
+    ...(spec.imagesOnly || spec.pixelization ? ['--disable', 'unified_exec'] : []),
     '-s',
     spec.write.length > 0 ? 'workspace-write' : 'read-only',
     '-C',

@@ -1,0 +1,110 @@
+import { randomUUID } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { PixelizationRequest, PixelizationSize, StyleFeature, StyleImageRef, StylePixelization } from '../shared/styles'
+import { aiDraftStageId, createAiDraft, openAiDraft, removeAiDraft } from '../core/aiDraft'
+import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
+import { encodePng } from '../core/png'
+import { readAssetStyleSnapshot } from '../core/styles'
+import { readCharacterSpec, TOUCH, type StageContext } from '../core/stages/character'
+import { runDesignPixelization } from '../core/stages/designRedraw'
+import { pixelDocument } from '../core/stages/pictures'
+import { parsePixelizationSize, validatePixelization } from '../core/stages/pixelization'
+import { convertCharacterDesign, pixelizationSettings, type candidatePng, type PrepareStageOptions } from '../core/stages/runs'
+import { parseStyleFeatures, readCandidateDesignStyle } from '../core/stages/stylePrompts'
+import { aiKeys, issueRunKey, startAiServer } from './aiServer'
+import { codexPixelization } from './runner/runner'
+
+function pixelStyleRules(style: StylePixelization | undefined): string {
+  const outline = style?.outline ?? { mode: 'keep' as const }
+  const outlineRule = outline.mode === 'one-color' ? `한 색 (${outline.color}). 팔레트에 없으면 가장 가까운 팔레트 색을 씁니다.`
+    : outline.mode === 'none' ? '없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.'
+      : '그대로. 첨부 시안의 외곽선을 유지합니다.'
+  const rules = [`외곽선: ${outlineRule}`]
+  if (style) {
+    const dither = { off: '안 씁니다.', 'shadow-edge': '그림자 경계에만 씁니다.', on: '씁니다.' }
+    rules.push(`디더링은 ${dither[style.dithering]}`, `경계 중간색은 ${style.edgeMidtones ? '씁니다.' : '안 씁니다.'}`)
+  }
+  return ['화풍 픽셀화 값', ...rules].join('\n')
+}
+
+function featureNotes(features: StyleFeature[]): string {
+  if (!features.length) return ''
+  return '남길 특징 (범위는 개선하기 전 시안의 위치 참고)\n' + features.map(({ name, note, box }) =>
+    `- ${name} (${box.x}, ${box.y} / ${box.width}×${box.height}) ${note}`).join('\n')
+}
+
+async function pixelizationRules(resourceRoot: string, target: PixelizationSize): Promise<string> {
+  const rules = await readFile(join(resourceRoot, 'resources', 'stages', 'pixelize-rules.md'), 'utf8')
+  return rules.replaceAll('{{canvasWidth}}', String(target.width))
+    .replaceAll('{{canvasHeight}}', String(target.height))
+    .replaceAll('{{characterHeight}}', String(target.characterHeight))
+    .trim()
+}
+
+export async function pixelizeStyle(
+  ctx: StageContext, candidate: Awaited<ReturnType<typeof candidatePng>>['candidate'], input: PixelizationRequest,
+  dir: string, signal: AbortSignal, getOptions: () => Promise<PrepareStageOptions>
+): Promise<void> {
+  if (input.source !== 'design' && input.source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
+  const { asset } = ctx
+  const { defaults } = await readCharacterSpec(asset)
+  const target = parsePixelizationSize(input.targetSize ?? { ...defaults.canvas, characterHeight: defaults.characterHeight })
+  const features = parseStyleFeatures(input.features, candidate)
+  const design = { hash: candidate.blob, ext: 'png' as const, width: candidate.width, height: candidate.height, name: '시안' }
+  await runDesignPixelization(asset, input, design, target, signal, async (source, startCodex) => {
+    const { styleSnapshotId } = await readCandidateDesignStyle(asset, candidate)
+    const style = styleSnapshotId ? await readAssetStyleSnapshot(asset, styleSnapshotId) : null
+    const options = await getOptions()
+    const resourceRoot = options.resourceRoot ?? process.cwd()
+    const rules = await pixelizationRules(resourceRoot, target)
+    const sourcePath = join(dir, 'design.png')
+    const sourceBytes = await asset.blobs.get({ hash: source.hash, ext: 'png' })
+    await writeFile(sourcePath, sourceBytes)
+    const settings = pixelizationSettings(ctx, defaults, target)
+    const converted = await convertCharacterDesign(sourceBytes, settings, join(dir, 'fit'),
+      resourceRoot, options.pythonPath ?? 'python3', { signal })
+    const { image, palette } = converted
+    validatePixelization(image, target, palette)
+    const draft: StyleImageRef = { ...await asset.blobs.put(converted.bytes, 'png'), ext: 'png', width: image.width, height: image.height, name: '앱 초안' }
+    const doc = pixelDocument(image.width, image.height, palette, draft)
+    const privateRun = randomUUID()
+    const server = await startAiServer()
+    signal.throwIfAborted()
+    try {
+      await createAiDraft(asset, TOUCH, privateRun, doc)
+      const key = issueRunKey({
+        runId: privateRun, libraryRoot: asset.lib.root, assets: [asset.meta.assetId], stageId: TOUCH,
+        aiDraft: aiDraftStageId(TOUCH, privateRun), permission: 'edit', cuts: ['f1'], scope: { layerId: 'body', cells: true, finish: null, durations: false }
+      })
+      const revoke = () => aiKeys().revoke(key.token)
+      const onAbort = () => { void revoke() }
+      signal.addEventListener('abort', onAbort, { once: true })
+      try {
+        await startCodex()
+        const prompt = [
+          '픽셀화 초안을 손질합니다. 첨부는 이 작업의 생김새 기준 시안입니다.',
+          'pixel_read로 body 레이어의 f1 컷과 현재 그림을 읽습니다. 첨부 시안의 자세와 실루엣을 살리고 남길 특징이 작은 크기에서도 보이도록 필요한 칸을 고칩니다.',
+          `캔버스 ${target.width}×${target.height}칸, 키 ${target.characterHeight}칸, 팔레트 ${palette.join(', ')}를 지킵니다. 본체는 바닥에서 한 칸 위에 놓고 둘레 한 칸은 모두 비웁니다. 모든 칸은 불투명하거나 완전히 투명합니다.`,
+          pixelStyleRules(style?.pixelization),
+          featureNotes(features),
+          `시작 전에 읽고 지킬 규칙\n\n${rules}`,
+          '칸을 바꿀 때는 읽은 색과 문서 해시를 씁니다. pixel_preview로 결과를 보고 마치면 짧게 답합니다.'
+        ].filter(Boolean).join('\n\n')
+        await codexPixelization({ account: null, model: null, ...options.runDefaults?.codex, effort: null }, dir, signal,
+          { url: server.url, token: key.token })({ prompt, images: [sourcePath] })
+      } finally {
+        signal.removeEventListener('abort', onAbort)
+        await revoke()
+      }
+      signal.throwIfAborted()
+      const changed = (await openAiDraft(asset, TOUCH, privateRun).readDraft()).document
+      const final = await renderFrame(changed, { blobs: asset.blobs }, 'f1', PREVIEW_KINDS)
+      validatePixelization(final, target, palette)
+      const result: StyleImageRef = { ...await asset.blobs.put(encodePng(final), 'png'), ext: 'png', width: final.width, height: final.height, name: '픽셀화 결과' }
+      return { draft, result, palette }
+    } finally {
+      await removeAiDraft(asset, TOUCH, privateRun)
+    }
+  })
+}

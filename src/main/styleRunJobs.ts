@@ -11,12 +11,12 @@ type JobKey = { id: string; duplicateError: string }
 const active = new Map<string | symbol, { abort: AbortController; done: Promise<unknown> }>()
 let stopping = false
 
-export function redrawJobKey(input: RedrawKey): JobKey {
+export function redrawJobKey(input: RedrawKey, kind: 'redraw' | 'pixelize' = 'redraw'): JobKey {
   const id = JSON.stringify([
-    'redraw', resolve(asString(input.root, '라이브러리 경로')), asString(input.assetId, '에셋 ID'),
+    kind, resolve(asString(input.root, '라이브러리 경로')), asString(input.assetId, '에셋 ID'),
     asString(input.stageId, '단계 ID'), asString(input.candidateId, '시안 ID'), asString(input.runId, '실행 ID')
   ])
-  return { id, duplicateError: '이 시안을 다시 그리고 있습니다.' }
+  return { id, duplicateError: kind === 'redraw' ? '이 시안의 이미지를 개선하고 있습니다.' : '이 시안을 픽셀화하고 있습니다.' }
 }
 
 export function inferJobKey(input: StyleInferenceCancelInput): JobKey {
@@ -55,6 +55,13 @@ export async function styleRun<T>(work: (dir: string, signal: AbortSignal) => Pr
 
 export function cancelStyleRedraw(input: RedrawKey): void {
   active.get(redrawJobKey(input).id)?.abort.abort()
+}
+
+export async function cancelStylePixelization(input: RedrawKey): Promise<void> {
+  const job = active.get(redrawJobKey(input, 'pixelize').id)
+  if (!job) return
+  job.abort.abort()
+  await Promise.allSettled([job.done])
 }
 
 export async function cancelStyleInference(input: StyleInferenceCancelInput): Promise<void> {
