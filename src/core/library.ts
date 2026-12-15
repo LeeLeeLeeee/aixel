@@ -46,6 +46,7 @@ export const libraryPaths = {
   asset: (root: string, assetId: string) => join(root, 'assets', assetId),
   profiles: (root: string) => join(root, 'profiles'),
   palettes: (root: string) => join(root, 'palettes'),
+  styles: (root: string) => join(root, 'styles'),
   /** M10f: aixel's own per-game choices; `profiles/` is the game app's and is rewritten from the game. */
   gameChoices: (root: string, gameId: string) => join(root, 'game-choices', `${gameId}.json`),
   exports: (root: string) => join(root, 'exports'),

@@ -1,0 +1,188 @@
+import { clipboard, dialog, ipcMain, nativeImage } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { basename } from 'node:path'
+import {
+  STYLE_IMAGE_LIMIT, STYLE_IPC, STYLE_RUN_IPC, type AixelStyleRunApi, type StyleAssetImage,
+  type StyleDraft, type StyleEdit, type StyleImageRef, type StyleRef, type StyleReply, type StyleTarget
+} from '../shared/styles'
+import type { InputVersionRef } from '../shared/stages'
+import { openAsset, type AssetHandle } from '../core/asset'
+import { listAssetIds, openLibrary, readProfile, type Library } from '../core/library'
+import { getMethod } from '../core/method'
+import { StageStore, type VersionFile } from '../core/stage'
+import { stageGraph } from '../core/stages/kinds'
+import { pngUrl } from '../core/stages/pictures'
+import {
+  createStyleDraft, discardStyleDraft, duplicateStyle, listStyleDrafts, listStyleTests, listStyles,
+  publishStyleDraft, putStyleImages, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage,
+  removeStyle, removeStyleTest, saveStyle, saveStyleDraft, styleUsage
+} from '../core/styles'
+
+async function reply<T>(root: string, work: (lib: Library) => Promise<T>): Promise<StyleReply<T>> {
+  try {
+    return { ok: true, value: await work(await openLibrary(root)) }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function checkId(id: string): void {
+  if (typeof id !== 'string' || !id || id.startsWith('.') || /[/\\\0]/.test(id)) {
+    throw new Error('저장 경로를 읽을 수 없습니다.')
+  }
+}
+
+function localAsset(lib: Library, id: string): Promise<AssetHandle> {
+  checkId(id)
+  return openAsset(lib, id)
+}
+
+const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+
+function asPng(bytes: Uint8Array): Buffer {
+  if (!(bytes instanceof Uint8Array)) throw new Error('그림이 아님')
+  const buffer = Buffer.from(bytes)
+  const image = nativeImage.createFromBuffer(buffer)
+  if (image.isEmpty()) throw new Error('그림이 아님')
+  return buffer.subarray(0, pngSignature.length).equals(pngSignature) ? buffer : image.toPNG()
+}
+
+async function pickImages(lib: Library, target: StyleTarget, limit: number): Promise<StyleImageRef[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > STYLE_IMAGE_LIMIT) throw new Error('그림을 더 넣을 수 없습니다.')
+  const picked = await dialog.showOpenDialog({
+    title: '그림 고르기',
+    properties: limit === 1 ? ['openFile'] : ['openFile', 'multiSelections'],
+    filters: [{ name: '그림', extensions: ['png', 'jpg', 'jpeg'] }]
+  })
+  if (picked.canceled) return []
+  if (picked.filePaths.length > limit) throw new Error(`그림을 ${limit}장까지 더 넣을 수 있습니다.`)
+  const images = await Promise.all(picked.filePaths.map(async (path) => ({ bytes: asPng(await readFile(path)), name: basename(path) })))
+  return putStyleImages(lib, target, images)
+}
+
+async function clipboardPng(): Promise<Buffer> {
+  for (const item of await clipboard.read()) {
+    const type = item.types.includes('image/png') ? 'image/png'
+      : item.types.find((mime): mime is `image/${string}` => mime.startsWith('image/'))
+    if (type) return asPng(new Uint8Array(await (await item.getType(type)).arrayBuffer()))
+  }
+  throw new Error('그림이 아님')
+}
+
+async function pasteImage(lib: Library, target: StyleTarget, bytes?: Uint8Array): Promise<StyleImageRef> {
+  const png = bytes === undefined ? await clipboardPng() : asPng(bytes)
+  const [image] = await putStyleImages(lib, target, [{ bytes: png, name: '붙여넣은 그림' }])
+  return image
+}
+
+async function confirmedPictureStages(asset: AssetHandle): Promise<string[]> {
+  const graph = await stageGraph(asset)
+  const output = graph.exportStage ?? getMethod(asset.meta.method).exportStage
+  return [...new Set([output, ...graph.stages.slice().reverse().map(({ id }) => id)])]
+}
+
+function preview(asset: AssetHandle, stageId: string, version: VersionFile<unknown>): Promise<Buffer | null> {
+  return getMethod(asset.meta.method).renderPreview(version.document, { blobs: asset.blobs, stage: { asset, id: stageId } })
+}
+
+async function assetImages(lib: Library): Promise<StyleAssetImage[]> {
+  const choices = await Promise.allSettled((await listAssetIds(lib)).map(async (assetId) => {
+    const asset = await openAsset(lib, assetId)
+    for (const stageId of await confirmedPictureStages(asset)) {
+      const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
+      if (version && await preview(asset, stageId, version).catch(() => null)) {
+        return { name: asset.meta.name, version: { assetId, stageId, version: version.version, hash: version.documentHash } }
+      }
+    }
+    return null
+  }))
+  return choices.flatMap((choice) => choice.status === 'fulfilled' && choice.value ? [choice.value] : [])
+    .sort((a, b) => a.name.localeCompare(b.name, 'ko'))
+}
+
+async function copyAssetImage(lib: Library, target: StyleTarget, source: InputVersionRef): Promise<StyleImageRef> {
+  const asset = await localAsset(lib, source.assetId)
+  if (!Number.isSafeInteger(source.version) || source.version < 1 ||
+      !(await confirmedPictureStages(asset)).includes(source.stageId)) {
+    throw new Error('확정한 에셋 그림을 골라 주세요.')
+  }
+  const stage = new StageStore(asset, source.stageId)
+  const version = await stage.readVersion(source.version)
+  if (version.documentHash !== source.hash) throw new Error('고른 에셋 판을 찾을 수 없습니다.')
+  const bytes = await preview(asset, source.stageId, version)
+  if (!bytes) throw new Error('확정한 에셋 그림을 찾을 수 없습니다.')
+  const [image] = await putStyleImages(lib, target, [{ bytes, name: asset.meta.name }])
+  return image
+}
+
+async function gameStyle(lib: Library, gameId: string): Promise<StyleRef | null> {
+  checkId(gameId)
+  try {
+    const profile = await readProfile(lib, gameId)
+    if (profile.gameId !== gameId) throw new Error('게임 프로필을 읽을 수 없습니다.')
+    return profile.styleRef ?? null
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+const runHandlers: Partial<AixelStyleRunApi> = {}
+
+export function registerStyleRunHandlers(handlers: Partial<AixelStyleRunApi>): void {
+  Object.assign(runHandlers, handlers)
+}
+
+function registerRun<K extends keyof AixelStyleRunApi>(
+  key: K, invoke: (api: Partial<AixelStyleRunApi>, input: Parameters<AixelStyleRunApi[K]>[0]) => ReturnType<AixelStyleRunApi[K]> | undefined
+): void {
+  ipcMain.handle(STYLE_RUN_IPC[key], async (_event, input: Parameters<AixelStyleRunApi[K]>[0]) => {
+    try {
+      return await invoke(runHandlers, input) ?? { ok: false, error: '아직 화풍 요청을 보낼 수 없습니다.' }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+}
+
+export function registerStyleIpc(): void {
+  ipcMain.handle(STYLE_IPC.list, (_event, root: string) => reply(root, listStyles))
+  ipcMain.handle(STYLE_IPC.read, (_event, root: string, styleId: string, version?: number) =>
+    reply(root, (lib) => readStyle(lib, styleId, version)))
+  ipcMain.handle(STYLE_IPC.usage, (_event, root: string, styleId: string) => reply(root, (lib) => styleUsage(lib, styleId)))
+  ipcMain.handle(STYLE_IPC.save, (_event, root: string, styleId: string, expectedVersion: number, edit: StyleEdit) =>
+    reply(root, (lib) => saveStyle(lib, styleId, expectedVersion, edit)))
+  ipcMain.handle(STYLE_IPC.duplicate, (_event, root: string, source: StyleRef, name: string) =>
+    reply(root, (lib) => duplicateStyle(lib, source, name)))
+  ipcMain.handle(STYLE_IPC.remove, (_event, root: string, styleId: string) => reply(root, (lib) => removeStyle(lib, styleId)))
+  ipcMain.handle(STYLE_IPC.createDraft, (_event, root: string) => reply(root, createStyleDraft))
+  ipcMain.handle(STYLE_IPC.listDrafts, (_event, root: string) => reply(root, listStyleDrafts))
+  ipcMain.handle(STYLE_IPC.saveDraft, (_event, root: string, draft: StyleDraft) => reply(root, (lib) => saveStyleDraft(lib, draft)))
+  ipcMain.handle(STYLE_IPC.publishDraft, (_event, root: string, draftId: string, edit: StyleEdit) =>
+    reply(root, (lib) => publishStyleDraft(lib, draftId, edit)))
+  ipcMain.handle(STYLE_IPC.discardDraft, (_event, root: string, draftId: string) =>
+    reply(root, (lib) => discardStyleDraft(lib, draftId)))
+  ipcMain.handle(STYLE_IPC.tests, (_event, root: string, target: StyleTarget) => reply(root, (lib) => listStyleTests(lib, target)))
+  ipcMain.handle(STYLE_IPC.removeTest, (_event, root: string, target: StyleTarget, testId: string) =>
+    reply(root, (lib) => removeStyleTest(lib, target, testId)))
+  ipcMain.handle(STYLE_IPC.readImage, (_event, root: string, target: StyleTarget, image: StyleImageRef) =>
+    reply(root, async (lib) => pngUrl(await readStyleImage(lib, target, image))))
+  ipcMain.handle(STYLE_IPC.pickImages, (_event, root: string, target: StyleTarget, limit: number) =>
+    reply(root, (lib) => pickImages(lib, target, limit)))
+  ipcMain.handle(STYLE_IPC.pasteImage, (_event, root: string, target: StyleTarget, bytes?: Uint8Array) =>
+    reply(root, (lib) => pasteImage(lib, target, bytes)))
+  ipcMain.handle(STYLE_IPC.assetImages, (_event, root: string) => reply(root, assetImages))
+  ipcMain.handle(STYLE_IPC.copyAssetImage, (_event, root: string, target: StyleTarget, source: InputVersionRef) =>
+    reply(root, (lib) => copyAssetImage(lib, target, source)))
+  ipcMain.handle(STYLE_IPC.gameStyle, (_event, root: string, gameId: string) => reply(root, (lib) => gameStyle(lib, gameId)))
+  ipcMain.handle(STYLE_IPC.assetSnapshot, (_event, root: string, assetId: string, snapshotId?: string) =>
+    reply(root, async (lib) => readAssetStyleSnapshot(await localAsset(lib, assetId), snapshotId)))
+  ipcMain.handle(STYLE_IPC.assetImage, (_event, root: string, assetId: string, snapshotId: string, hash: string) =>
+    reply(root, async (lib) => pngUrl(await readAssetStyleImage(await localAsset(lib, assetId), snapshotId, hash))))
+
+  registerRun('infer', (api, input) => api.infer?.(input))
+  registerRun('test', (api, input) => api.test?.(input))
+  registerRun('suggestFeatures', (api, input) => api.suggestFeatures?.(input))
+  registerRun('redraw', (api, input) => api.redraw?.(input))
+  registerRun('cancelRedraw', (api, input) => api.cancelRedraw?.(input))
+}

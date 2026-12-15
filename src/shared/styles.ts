@@ -1,0 +1,231 @@
+import type { PaletteRef } from './palettes'
+import type { InputVersionRef, StageTarget } from './stages'
+
+export const STYLE_IMAGE_LIMIT = 6
+export const STYLE_INFERENCE_MIN_IMAGES = 3
+export const STYLE_TEST_LIMIT = 20
+export const STYLE_SHADING_STEPS = { min: 1, max: 8 } as const
+
+export interface StyleRef {
+  styleId: string
+  version: number
+}
+
+export interface StyleDrawing {
+  outline: { mode: 'none' | 'by-part' } | { mode: 'one-color'; color: string }
+  shadingSteps: number
+  lightDirection: 'upper-left' | 'above' | 'upper-right'
+  proportions: 'mannequin' | 'large-head'
+  detail: 'simple' | 'normal' | 'detailed'
+}
+
+export interface StylePixelization {
+  dithering: 'off' | 'shadow-edge' | 'on'
+  edgeMidtones: boolean
+}
+
+export interface StyleImageRef {
+  hash: string
+  ext: 'png'
+  name: string
+  width: number
+  height: number
+}
+
+export interface StyleFields {
+  name: string
+  description: string
+  drawing: StyleDrawing
+  pixelization: StylePixelization
+  paletteRef: PaletteRef | null
+}
+
+export interface StyleEdit extends StyleFields {
+  representativeImages: StyleImageRef[]
+}
+
+export interface LibraryStyle extends StyleRef, StyleEdit {
+  schemaVersion: 1
+  updatedAt: string
+}
+
+export type StyleTarget = { styleId: string } | { draftId: string }
+
+export interface StyleDraft {
+  schemaVersion: 1
+  draftId: string
+  updatedAt: string
+  fields: StyleFields | null
+  representativeImages: StyleImageRef[]
+}
+
+export type StyleQuickFit =
+  | { state: 'ready'; image: StyleImageRef }
+  | { state: 'failed'; error: string }
+
+export interface StyleTestInput {
+  subject: string
+  /** null for unsaved inputs. */
+  version: number | null
+  edit: StyleEdit
+}
+
+export interface StyleTestResult extends StyleTestInput {
+  testId: string
+  number: number
+  createdAt: string
+  image: StyleImageRef
+  quickFit: StyleQuickFit
+}
+
+export interface StyleAssetUse {
+  assetId: string
+  name: string
+  versions: number[]
+  gameId?: string
+}
+
+export interface StyleGameUse {
+  gameId: string
+  name?: string
+  folderName?: string
+  version: number
+  pending?: true
+}
+
+/** Game settings saved while automatic profile writing is off. Stored in the connected library. */
+export interface PendingGameStyle {
+  schemaVersion: 1
+  gameId: string
+  styleRef: StyleRef
+  name?: string
+  folderName?: string
+}
+
+export interface StyleUsage {
+  assets: StyleAssetUse[]
+  profiles: StyleGameUse[]
+}
+
+export interface StyleListItem extends LibraryStyle, StyleUsage {
+  latestTest: StyleTestResult | null
+}
+
+export type StyleDeleteResult = { deleted: true } | ({ deleted: false } & StyleUsage)
+
+/** Request files retain an exact library ref and the asset-local version used for an individual run. */
+export interface AssetStyleSelection {
+  styleRef: StyleRef
+  styleSnapshotId: string
+}
+
+export interface AssetStyleSnapshot extends LibraryStyle {
+  snapshotId: string
+}
+
+export interface StyleAssetImage {
+  name: string
+  version: InputVersionRef
+}
+
+export type StyleReply<T> = { ok: true; value: T } | { ok: false; error: string }
+
+export interface AixelStyleStorageApi {
+  list(root: string): Promise<StyleReply<{ styles: StyleListItem[]; unreadable: string[] }>>
+  read(root: string, styleId: string, version?: number): Promise<StyleReply<LibraryStyle>>
+  usage(root: string, styleId: string): Promise<StyleReply<StyleUsage>>
+  save(root: string, styleId: string, expectedVersion: number, edit: StyleEdit): Promise<StyleReply<LibraryStyle>>
+  duplicate(root: string, source: StyleRef, name: string): Promise<StyleReply<LibraryStyle>>
+  remove(root: string, styleId: string): Promise<StyleReply<StyleDeleteResult>>
+  createDraft(root: string): Promise<StyleReply<StyleDraft>>
+  listDrafts(root: string): Promise<StyleReply<StyleDraft[]>>
+  saveDraft(root: string, draft: StyleDraft): Promise<StyleReply<StyleDraft>>
+  publishDraft(root: string, draftId: string, edit: StyleEdit): Promise<StyleReply<LibraryStyle>>
+  discardDraft(root: string, draftId: string): Promise<StyleReply<void>>
+  tests(root: string, target: StyleTarget): Promise<StyleReply<StyleTestResult[]>>
+  removeTest(root: string, target: StyleTarget, testId: string): Promise<StyleReply<void>>
+  readImage(root: string, target: StyleTarget, image: StyleImageRef): Promise<StyleReply<string>>
+  pickImages(root: string, target: StyleTarget, limit: number): Promise<StyleReply<StyleImageRef[]>>
+  pasteImage(root: string, target: StyleTarget, bytes?: Uint8Array): Promise<StyleReply<StyleImageRef>>
+  assetImages(root: string): Promise<StyleReply<StyleAssetImage[]>>
+  copyAssetImage(root: string, target: StyleTarget, source: InputVersionRef): Promise<StyleReply<StyleImageRef>>
+  gameStyle(root: string, gameId: string): Promise<StyleReply<StyleRef | null>>
+  assetSnapshot(root: string, assetId: string, snapshotId?: string): Promise<StyleReply<AssetStyleSnapshot | null>>
+  assetImage(root: string, assetId: string, snapshotId: string, hash: string): Promise<StyleReply<string>>
+}
+
+export interface StyleInferenceInput {
+  root: string
+  target: StyleTarget
+  images: StyleImageRef[]
+}
+
+export interface StyleTestRequest extends StyleTestInput {
+  root: string
+  target: StyleTarget
+}
+
+export interface StyleCandidateTarget extends StageTarget {
+  candidateId: string
+}
+
+export interface StyleFeature {
+  id: string
+  name: string
+  note: string
+  box: { x: number; y: number; width: number; height: number }
+}
+
+export interface StyleRedrawRequest extends StyleCandidateTarget {
+  features: StyleFeature[]
+  runId: string
+}
+
+export type StyleRedrawResult =
+  | { state: 'ready'; original: StyleImageRef; fitted: StyleImageRef }
+  | { state: 'draw-failed'; error: string }
+  | { state: 'fit-failed'; original: StyleImageRef; error: string }
+  | { state: 'canceled' }
+
+export interface AixelStyleRunApi {
+  infer(input: StyleInferenceInput): Promise<StyleReply<Omit<StyleFields, 'paletteRef'>>>
+  test(input: StyleTestRequest): Promise<StyleReply<StyleTestResult>>
+  suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<StyleFeature[]>>
+  redraw(input: StyleRedrawRequest): Promise<StyleReply<StyleRedrawResult>>
+  cancelRedraw(input: Pick<StyleRedrawRequest, 'root' | 'assetId' | 'stageId' | 'candidateId' | 'runId'>): Promise<StyleReply<void>>
+}
+
+export type AixelStylesApi = AixelStyleStorageApi & AixelStyleRunApi
+
+export const STYLE_RUN_IPC = {
+  infer: 'styles:infer',
+  test: 'styles:test',
+  suggestFeatures: 'styles:suggest-features',
+  redraw: 'styles:redraw',
+  cancelRedraw: 'styles:cancel-redraw'
+} as const satisfies Record<keyof AixelStyleRunApi, string>
+
+export const STYLE_IPC = {
+  list: 'styles:list',
+  read: 'styles:read',
+  usage: 'styles:usage',
+  save: 'styles:save',
+  duplicate: 'styles:duplicate',
+  remove: 'styles:remove',
+  createDraft: 'styles:create-draft',
+  listDrafts: 'styles:list-drafts',
+  saveDraft: 'styles:save-draft',
+  publishDraft: 'styles:publish-draft',
+  discardDraft: 'styles:discard-draft',
+  tests: 'styles:tests',
+  removeTest: 'styles:remove-test',
+  readImage: 'styles:read-image',
+  pickImages: 'styles:pick-images',
+  pasteImage: 'styles:paste-image',
+  assetImages: 'styles:asset-images',
+  copyAssetImage: 'styles:copy-asset-image',
+  gameStyle: 'styles:game-style',
+  assetSnapshot: 'styles:asset-snapshot',
+  assetImage: 'styles:asset-image',
+  ...STYLE_RUN_IPC
+} as const satisfies Record<keyof AixelStylesApi, string>
