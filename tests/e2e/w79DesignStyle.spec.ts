@@ -161,7 +161,7 @@ test('F01 남길 특징, 이미지 개선 받기, 픽셀화 받기와 확정, �
     const improved = await improvedPicture(asset)
     await saveStyle(lib, style.styleId, 1, { ...edit, representativeImages: style.representativeImages, pixelization: { ...edit.pixelization, edgeMidtones: true } })
     const ai = await prepareFakeAi(workDir(fixture))
-    await ai.setPlan({ style: { pixelize: { waitMs: 1500 } } })
+    await ai.setPlan({ style: { pixelize: { waitMs: 8000 } } })
     const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
@@ -417,7 +417,7 @@ test('F02 이미지 개선 그만두기·늦은 응답·실패·버리기, 건�
       await expect(status(page)).toHaveText('이미지 개선 건너뜀')
       await expect(flow(page).getByRole('button', { name: /^이미지 개선/ })).toContainText('건너뜀')
       const sourceGroup = pixelCard(page).getByRole('group', { name: '픽셀화 원본' })
-      await expect(sourceGroup.getByRole('button', { name: /시안$/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(sourceGroup.getByRole('button', { name: /^(✓ )?시안$/ })).toHaveAttribute('aria-pressed', 'true')
       await expect(page.getByRole('region', { name: '픽셀화 비교' }).locator('.redraw-compare-labels')).toHaveText(/왼쪽 · 시안 1\s*오른쪽 · 픽셀화 결과 없음/)
 
       // 픽셀화 그만두기.
