@@ -1,0 +1,288 @@
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { importPicture } from '../../src/core/importPicture'
+import { libraryPaths, type Library } from '../../src/core/library'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { listStyleDrafts, listStyles, listStyleTests, putStyleImages, readStyle, recordStyleTest } from '../../src/core/styles'
+import { STYLE_RUN_IPC, type StyleFields, type StyleInferenceInput, type StyleReply, type StyleTestRequest, type StyleTestResult } from '../../src/shared/styles'
+import { button, expectHitHeight, lnFixture, tab } from './w74LnFixture'
+
+const inferred: Omit<StyleFields, 'paletteRef'> = {
+  name: '먹선', description: '선과 면을 또렷하게 그린다.',
+  drawing: { outline: { mode: 'by-part' }, shadingSteps: 2, lightDirection: 'above', proportions: 'mannequin', detail: 'normal' },
+  pixelization: { dithering: 'off', edgeMidtones: false }
+}
+
+function png(size: number, color: string) {
+  const image = blankImage(size, size)
+  setPixel(image, 0, 0, color)
+  return encodePng(image)
+}
+
+async function installFake(app: ElectronApplication) {
+  await app.evaluate(({ ipcMain }, { infer, test }) => {
+    let inference: StyleInferenceInput | undefined
+    let request: StyleTestRequest | undefined
+    ipcMain.on('w79:b:read-infer', (_event, reply: (input: StyleInferenceInput | undefined) => void) => reply(inference))
+    ipcMain.on('w79:b:read-test', (_event, reply: (input: StyleTestRequest | undefined) => void) => reply(request))
+    ipcMain.removeHandler(infer)
+    ipcMain.handle(infer, (_event, input: StyleInferenceInput) => {
+      inference = input
+      return new Promise((resolve) => ipcMain.once('w79:b:finish-infer', (_event, reply) => {
+        inference = undefined
+        resolve(reply)
+      }))
+    })
+    ipcMain.removeHandler(test)
+    ipcMain.handle(test, (_event, input: StyleTestRequest) => {
+      request = input
+      return new Promise((resolve) => ipcMain.once('w79:b:finish-test', (_event, reply) => {
+        request = undefined
+        resolve(reply)
+      }))
+    })
+  }, STYLE_RUN_IPC)
+}
+
+async function finishInference(app: ElectronApplication, reply: StyleReply<typeof inferred>) {
+  expect(await app.evaluate(({ ipcMain }, result) => ipcMain.emit('w79:b:finish-infer', null, result), reply)).toBe(true)
+}
+
+async function finishTest(app: ElectronApplication, reply: StyleReply<StyleTestResult>) {
+  expect(await app.evaluate(({ ipcMain }, result) => ipcMain.emit('w79:b:finish-test', null, result), reply)).toBe(true)
+}
+
+async function requestInference(page: Page, app: ElectronApplication, label: string) {
+  await button(page, label).click()
+  await expect(page.getByRole('region', { name: '고를 값' }).getByText('초안 채우는 중', { exact: true })).toBeVisible()
+  await expect.poll(() => app.evaluate(({ ipcMain }) => {
+    let input: StyleInferenceInput | undefined
+    ipcMain.emit('w79:b:read-infer', null, (request: StyleInferenceInput | undefined) => { input = request })
+    return input?.images.length
+  })).toBe(3)
+}
+
+async function requestTest(page: Page, app: ElectronApplication, label = '시험 그림 요청') {
+  await button(page, label).click()
+  await expect(page.getByRole('region', { name: '시험 그림', exact: true })).toHaveAttribute('aria-busy', 'true')
+  let request: StyleTestRequest | undefined
+  await expect.poll(async () => {
+    request = await app.evaluate(({ ipcMain }) => {
+      let input: StyleTestRequest | undefined
+      ipcMain.emit('w79:b:read-test', null, (request: StyleTestRequest | undefined) => { input = request })
+      return input
+    })
+    return request?.subject
+  }).toBeTruthy()
+  if (!request) throw new Error('시험 그림 요청이 도착하지 않았습니다.')
+  return request
+}
+
+async function saveTest(lib: Library, request: StyleTestRequest, color: string, fit = true) {
+  const { target, subject, version, edit } = request
+  const [image, fitted] = await putStyleImages(lib, target, [
+    { bytes: png(128, color), name: '시험 원본.png' },
+    { bytes: png(64, color), name: '빠른 변환.png' }
+  ])
+  return recordStyleTest(lib, target, {
+    subject, version, edit, image,
+    quickFit: fit ? { state: 'ready', image: fitted } : { state: 'failed', error: '격자 없음' }
+  })
+}
+
+async function setPictures(app: ElectronApplication, paths: string[]) {
+  await app.evaluate(({ dialog, clipboard, ClipboardItem }, filePaths) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
+    clipboard.read = async () => [new ClipboardItem({ 'text/plain': '그림 없는 글자' })]
+  }, paths)
+}
+
+test('대표 그림 3장으로 초안을 채우고 시험한 뒤 새 판과 사용처를 다시 읽는다', async () => {
+  const fixture = await lnFixture('화풍 보관')
+  try {
+    const lib = fixture.library
+    const files = await Promise.all(['#121212', '#aa0000', '#00aa00'].map(async (color, i) => {
+      const path = join(fixture.dir, `그림 ${i + 1}.png`)
+      await writeFile(path, png(i + 2, color))
+      return path
+    }))
+    const { assetId } = await importPicture(lib, files[0], { name: '종지기', palette: ['#121212'] })
+    await fixture.run(async (page, app) => {
+      await installFake(app)
+      const library = page.getByRole('region', { name: '화풍 목록' })
+      const reps = page.getByRole('region', { name: '대표 그림', exact: true })
+      const fields = page.getByRole('region', { name: '고를 값' })
+      const panel = page.getByRole('region', { name: '시험 그림', exact: true })
+      const history = panel.getByLabel('시험 그림 기록')
+      await tab(page, '화풍').click()
+      await expect(library.getByText('화풍 없음', { exact: true })).toBeVisible()
+      await button(page, '새 화풍').click()
+      const fill = button(page, '초안 채우기')
+      await expectHitHeight(fill)
+      await expect(fill).toBeDisabled()
+      await setPictures(app, files.slice(0, 2))
+      await button(page, '파일 고르기').click()
+      await expect(reps.getByRole('img')).toHaveCount(2)
+      await expect(fill).toBeDisabled()
+      await button(page, '붙여넣기 ⌘V').click()
+      await expect(reps.getByText('클립보드에 그림 없음')).toBeVisible()
+      await expect(reps.getByRole('img')).toHaveCount(2)
+      await setPictures(app, files.slice(2))
+      await button(page, '파일 고르기').click()
+      await expect(reps.getByRole('img')).toHaveCount(3)
+      await expect(reps.getByRole('status')).toBeEmpty()
+      await reps.focus()
+      await reps.evaluate((section) => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', '그림 없는 붙여넣기')
+        section.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
+      })
+      await expect(reps.getByRole('status')).toHaveText('클립보드에 그림 없음')
+      await expect(reps.getByRole('img')).toHaveCount(3)
+      await requestInference(page, app, '초안 채우기')
+      await expect(page.getByLabel('화풍 이름')).toBeDisabled()
+      await expect(button(page, '시험 그림 요청')).toBeDisabled()
+      await finishInference(app, { ok: false, error: '초안 응답 실패' })
+      await expect(fields.getByText('초안 채우지 못함', { exact: true })).toBeVisible()
+      await expect(reps.getByRole('img')).toHaveCount(3)
+      await requestInference(page, app, '다시 시도')
+      await finishInference(app, { ok: true, value: inferred })
+      await expect(page.getByLabel('화풍 이름')).toHaveValue('먹선')
+      await expect(fields.getByText('AI 초안').first()).toBeVisible()
+      await expect(button(page, '시험 그림 요청')).toBeDisabled()
+
+      await page.getByLabel('그릴 대상').fill('옆모습 여행자')
+      const first = await requestTest(page, app)
+      expect(first).toMatchObject({ version: null, subject: '옆모습 여행자', edit: { drawing: inferred.drawing, representativeImages: expect.any(Array) } })
+      const base = await saveTest(lib, first, '#150011')
+      await finishTest(app, { ok: true, value: base })
+      await expect(history.getByRole('button', { name: '시험 1 · 초안 값' })).toBeVisible()
+      const fit = panel.getByRole('img', { name: '빠른 변환 결과' })
+      await expect(fit).toBeVisible()
+      expect(await fit.evaluate((image) => [(image as HTMLImageElement).naturalWidth, (image as HTMLImageElement).naturalHeight])).toEqual([64, 64])
+      await expect(panel.getByText('64×64 · 계산 끝')).toBeVisible()
+
+      await fields.getByRole('button', { name: '단순', exact: true }).click()
+      await expect(fields.getByText('고침', { exact: true })).toBeVisible()
+      const failed = await requestTest(page, app)
+      expect(failed.edit.drawing.detail).toBe('simple')
+      await finishTest(app, { ok: false, error: '그림 생성 실패' })
+      await expect(panel.getByRole('status').filter({ hasText: '시험 그림 그리지 못함' })).toBeVisible()
+      await expect(history.getByRole('button')).toHaveCount(1)
+      const second = await requestTest(page, app, '다시 요청')
+      const unfitted = await saveTest(lib, second, '#003366', false)
+      await finishTest(app, { ok: true, value: unfitted })
+      await expect(panel.getByRole('img', { name: '시험 그림 원본' })).toBeVisible()
+      await expect(panel.getByText('64×64 · 변환 실패')).toBeVisible()
+      await expect(panel.getByText('묘사 정도 보통 → 단순')).toBeVisible()
+      await panel.getByText('당시 값', { exact: true }).click()
+      await expect(panel.getByText('단순', { exact: true })).toBeVisible()
+      await button(page, '대표 그림으로 더하기').click()
+      await expect(reps.getByRole('img')).toHaveCount(4)
+      await expect(panel.getByText('더함 · 대표 그림 4')).toBeVisible()
+
+      await button(page, '저장 · 1판').click()
+      await expect(page.getByText('1판 저장됨')).toBeVisible()
+      const [style] = (await listStyles(lib)).styles
+      const ref = { styleId: style.styleId, version: 1 }
+      expect(style.representativeImages).toHaveLength(4)
+      expect(await listStyleDrafts(lib)).toHaveLength(0)
+      await expect(history.getByRole('button', { name: '시험 2 · 저장 안 한 값' })).toBeVisible()
+      await history.getByRole('button', { name: '시험 1 · 저장 안 한 값' }).click()
+      await button(page, '기록 지우기').click()
+      await expect(history.getByRole('button')).toHaveCount(1)
+      await page.getByLabel('설명 글').fill('검은 선과 납작한 면')
+      const third = await requestTest(page, app)
+      expect(third).toMatchObject({ version: null, edit: { description: '검은 선과 납작한 면' } })
+      await finishTest(app, { ok: true, value: await saveTest(lib, third, '#006655') })
+      await expect(history.getByRole('button', { name: '시험 3 · 고친 값' })).toBeVisible()
+      await button(page, '새 판 저장 · 2판').click()
+      await expect(page.getByText('2판 저장됨')).toBeVisible()
+      await expect(history.getByRole('button', { name: '시험 3 · 2판' })).toBeVisible()
+      expect(await readStyle(lib, ref.styleId, 1)).toMatchObject({ description: inferred.description })
+      expect(await listStyleTests(lib, ref)).toMatchObject([
+        { number: 2, quickFit: { state: 'failed' } }, { number: 3, version: null }
+      ])
+      await page.getByLabel('설명 글').fill('굵은 선과 납작한 면')
+      await button(page, '새 판 저장 · 3판').click()
+      await expect(page.getByText('3판 저장됨')).toBeVisible()
+      await button(page, '화풍').click()
+      await button(page, '먹선').click()
+      await expect(history.getByRole('button', { name: '시험 3 · 2판' })).toBeVisible()
+      await button(page, '화풍').click()
+
+      const latest = await readStyle(lib, ref.styleId)
+      for (let i = 0; i < 20; i++) {
+        await recordStyleTest(lib, ref, {
+          subject: `기록 속 대상 ${i}`, version: latest.version, edit: latest, image: base.image, quickFit: base.quickFit
+        })
+      }
+      await writeJsonAtomic(join(libraryPaths.asset(lib.root, assetId), 'kind-request.json'), { styleRef: ref })
+      await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-a.json'), {
+        schemaVersion: 1, gameId: 'game-a', name: '종탑', version: 1, view: 'side', tileSize: null, palette: null, style: null,
+        styleRef: ref, referenceHeight: null, characters: [], items: []
+      })
+      await button(page, '먹선 지우기').click()
+      await expect(library.getByText(/지울 수 없음 · 쓰는 에셋 1 · 게임 1 · 종탑/)).toBeVisible()
+      await button(page, '쓰는 에셋 보기').click()
+      const usage = page.getByRole('region', { name: '이 화풍을 쓰는 에셋' })
+      await expect(usage.getByText('종탑', { exact: true })).toBeVisible()
+      await expect(usage.getByText('종지기', { exact: true })).toBeVisible()
+      await expect(button(page, '화풍 지우기')).toBeDisabled()
+      await expect(history.getByRole('button')).toHaveCount(20)
+      await expect(history.getByRole('button', { name: '시험 4 · 3판' })).toBeVisible()
+      await expect(history.getByRole('button', { name: '시험 2 · 저장 안 한 값' })).toHaveCount(0)
+      await expect(page.getByLabel('설명 글')).toHaveValue('굵은 선과 납작한 면')
+
+      await button(page, '화풍').click()
+      await button(page, '새 화풍').click()
+      await page.getByLabel('복제할 화풍').selectOption({ label: '먹선 · 3판' })
+      await button(page, '복제').click()
+      await expect(page.getByRole('heading', { name: '먹선 복제' })).toBeVisible()
+      await expect(page.getByLabel('설명 글')).toHaveValue('굵은 선과 납작한 면')
+      await expect(reps.getByRole('img')).toHaveCount(4)
+      await expect(history.getByRole('button')).toHaveCount(0)
+      await button(page, '화풍').click()
+      await button(page, '먹선 복제 지우기').click()
+      await button(page, '먹선 복제 지우기 확인').click()
+      await expect(button(page, '먹선 복제')).toHaveCount(0)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('초안을 직접 채우고 목록에서 이어서 열거나 버린다', async () => {
+  const fixture = await lnFixture('초안 이어서')
+  try {
+    const files = await Promise.all(['#113355', '#557799', '#334411'].map(async (color, i) => {
+      const path = join(fixture.dir, `그림 ${i + 1}.png`)
+      await writeFile(path, png(8, color))
+      return path
+    }))
+    await fixture.run(async (page, app) => {
+      await installFake(app)
+      await tab(page, '화풍').click()
+      await button(page, '새 화풍').click()
+      await setPictures(app, files)
+      await button(page, '파일 고르기').click()
+      await requestInference(page, app, '초안 채우기')
+      await finishInference(app, { ok: false, error: '초안 응답 실패' })
+      await button(page, '직접 채우기').click()
+      await expect(button(page, '저장 · 1판')).toBeDisabled()
+      await page.getByLabel('화풍 이름').fill('직접 채운 화풍')
+      await page.getByLabel('설명 글').fill('두 가지 색으로 나눈다.')
+      await button(page, '화풍').click()
+      const resume = button(page, '직접 채운 화풍 · 대표 그림 3장 · 이어서')
+      await resume.click()
+      await expect(page.getByLabel('설명 글')).toHaveValue('두 가지 색으로 나눈다.')
+      await button(page, '초안 버리기').click()
+      await expect(resume).toHaveCount(0)
+      expect(await listStyleDrafts(fixture.library)).toHaveLength(0)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
