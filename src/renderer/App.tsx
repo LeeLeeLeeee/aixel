@@ -39,8 +39,9 @@ import { StartShapesScreen } from './effects/StartShapesScreen'
 import type { OpenDelivery } from '../shared/openRequest'
 import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
 
-/** W81 F: 자세 확인 on the character's work screen is the 부위 stage (모형 and 관절 keep their own screens). */
+/** W81 F: 자세 확인 on the character's work screen is the 부위 stage, 관절 its joints (모형 keeps its own screen). */
 const PARTS_STAGE = '06-parts'
+const JOINTS_STAGE = '05-joints'
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -393,8 +394,6 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
-      onRedoCuts={(stageId, frameIds) => setScreen({ kind: 'motion', assetId, stageId, frameIds, redo: 1 })}
-      onOldMotion={(stageId) => setScreen({ kind: 'motion', assetId, stageId, old: true })}
       onRecut={() => {
         let pending = true
         const cut: PoseGuideReturn = {
@@ -497,6 +496,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.kind === 'motion') return screen.frameIds ? null : { kind: 'motion', stageId: screen.stageId }
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
   if (screen.send) return { kind: 'send' }
-  // 리뷰 8: 자세 확인 is the 부위 stage; 모형 and 관절 (a run's result among them) open on their own screens.
+  // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
+  if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : null
 }
