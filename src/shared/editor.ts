@@ -156,7 +156,8 @@ export interface EditorRigPart {
   order: number
   /** Position in this cut's actual draw order; null if absent. */
   frameOrder: number | null
-  turnBones: { id: string; pivot: { x: number; y: number }; disabledWhy: string | null }[]
+  /** `parent`: the bone it hangs from (W81 F2b 몸 틀), null for the root. */
+  turnBones: { id: string; pivot: { x: number; y: number }; disabledWhy: string | null; parent?: string | null }[]
   /** Where it sits in the shown cut, or null when the cut does not show it; `width`, `height`: its shape picture's size. */
   placed: { shapeId: string; x: number; y: number; z: number; width: number; height: number; swap?: Record<string, string> } | null
   /** Canvas-sized cells of its shape in the shown cut, hidden ones included. */
@@ -273,9 +274,14 @@ export type EditorAction =
 
 export type EditorResult =
   /** `reasonFor` (M51): 「판 확정」 on a motion the picture review said 「아니요」 to; the review's words, and a reason is asked. */
-  | { ok: true; view: EditorView; message: string | null; reasonFor?: string; addedLayerId?: string; stageId?: string }
+  | { ok: true; view: EditorView; message: string | null; reasonFor?: string; addedLayerId?: string }
   /** One line for display, with a separate diagnostic when it adds information. */
   | { ok: false; error: string; errorDetail?: string; view: EditorView | null }
+
+export interface EditorChanged {
+  target: EditorTarget & { stageId: string }
+  result: Extract<EditorResult, { ok: true }>
+}
 
 export interface EditorTarget {
   root: string

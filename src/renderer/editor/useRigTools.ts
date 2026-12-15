@@ -8,7 +8,7 @@ import { nextPartAt, partsAt, RANGE_STRENGTH, type RangeMode } from './partRange
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint' | 'guide'
 
-export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId }: {
+export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId, hiddenParts }: {
   view: EditorView | null
   zoom: number
   flip: boolean
@@ -16,6 +16,8 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
   setNote: (note: { text: string; refused: boolean }) => void
   initialPartId?: string
   initialJointId?: string
+  /** W81 F2b: parts hidden from view in the work screen. */
+  hiddenParts?: ReadonlySet<string>
 }) {
   const [partId, setPartId] = useState<string | null>(initialPartId ?? null)
   const [boneId, setBoneId] = useState<string | null>(null)
@@ -27,6 +29,8 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
   const [splitParts, setSplitParts] = useState<ReadonlySet<string>>(new Set())
   const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
   const [focusedJointId, setFocusedJointId] = useState(initialJointId)
+  /** W81 F2b: the joint picked in the work screen's rows (kind and name: end points can share a cell). */
+  const [pickedJoint, setPickedJoint] = useState<{ kind: EditorRigJoint['kind']; name: string } | null>(null)
   const [jointDrag, setJointDrag] = useState<EditorRigJoint | null>(null)
   const moving = useRef<Map<string, Point>>(new Map())
   const rig = view?.rig ?? null
@@ -56,7 +60,8 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
     if (tool === 'part') {
       if (kind !== 'down') return
       // W70b 부위 범위 보기: on a cell where parts lie over each other, pressing again picks the next one down.
-      const stack = partsAt(rig, cell.y * view.width + cell.x)
+      // W81 F2b 리뷰 5: a part hidden from view is not picked.
+      const stack = partsAt(rig, cell.y * view.width + cell.x).filter((p) => !hiddenParts?.has(p.id))
       const picked = nextPartAt(stack, partId)
       if (!picked) return setNote({ text: '부위 없는 픽셀', refused: false })
       setPartId(picked.id)
@@ -86,7 +91,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
       return act({ type: 'rigMoveCells', to: part.id, cells })
     }
     if (kind === 'down') {
-      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, focusedJointId)
+      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, pickedJoint ?? focusedJointId)
       if (index === null) return setNote({ text: '가까운 관절 없음 · 관절 점 가까이 끌기', refused: false })
       setFocusedJointId(undefined)
       return setJointDrag({ ...rig.joints[index] })
@@ -101,7 +106,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
 
   return {
     rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell
   }
 }
 

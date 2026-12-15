@@ -23,6 +23,15 @@ export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalette
     try {
       const sampler = valueLayerSampler(doc, palettes, layer)
       const { cuts, anchor, loop, canvas: { width, height } } = sampler
+      const byCut = new Map(touches.map((touch) => [touch.cutId, touch]))
+      const problemsBefore = problems.length
+      for (const touch of touches) {
+        const cut = cuts.find(({ id }) => id === touch.cutId)
+        if (!cut || !attachedTouch(touch, sampler.sample(cut))) {
+          problems.push(`${layerId} 층의 ${touch.timeMs}ms 손질이 끊겼습니다. 다른 컷에 붙이거나 버려 주세요.`)
+        }
+      }
+      if (problems.length > problemsBefore || layer.hidden) continue
       const columns = Math.min(cuts.length, Math.floor(GAME_SHEET_EDGE / width))
       if (height * Math.ceil(cuts.length / columns) > GAME_SHEET_EDGE) {
         problems.push(`${layerId} 층의 게임용 시트가 4096×4096px을 넘습니다. 표본 크기나 컷 수를 줄여 주세요.`)
@@ -32,15 +41,6 @@ export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalette
         problems.push(`${layerId} 층의 시트 기준점이 -1024…2048px 범위를 벗어났습니다. 표본 원점을 층의 위치에 가깝게 옮겨 주세요.`)
         continue
       }
-      const byCut = new Map(touches.map((touch) => [touch.cutId, touch]))
-      const problemsBefore = problems.length
-      for (const touch of touches) {
-        const cut = cuts.find(({ id }) => id === touch.cutId)
-        if (!cut || !attachedTouch(touch, sampler.sample(cut))) {
-          problems.push(`${layerId} 층의 ${touch.timeMs}ms 손질이 끊겼습니다. 다른 컷에 붙이거나 버려 주세요.`)
-        }
-      }
-      if (problems.length > problemsBefore) continue
       const image = buildFiles ? blankImage(width * cuts.length, height) : null
       const colors = new Map<string, number>()
       for (const [index, cut] of cuts.entries()) {

@@ -163,7 +163,11 @@ function jointPixel(point: Point, { width, zoom, flip }: JointGeometry): Point {
   return { x: (x + 0.5) * zoom, y: (point.y + 0.5) * zoom }
 }
 
-export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, geometry: JointGeometry, focusedJointId?: string): number | null {
+export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, geometry: JointGeometry, focusedJointId?: string | { kind: EditorRigJoint['kind']; name: string }): number | null {
+  // W81 F2b 리뷰 2: a joint picked by its kind and name (an end point too), or a pivot by its name.
+  const isFocused = (joint: EditorRigJoint): boolean => typeof focusedJointId === 'string'
+    ? joint.kind === 'pivot' && joint.name === focusedJointId
+    : !!focusedJointId && joint.kind === focusedJointId.kind && joint.name === focusedJointId.name
   let best: number | null = null
   let focused = false
   let reach = Math.max(10, geometry.zoom * 2)
@@ -173,7 +177,7 @@ export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, 
     if (distance > reach || (distance === reach && focused)) continue
     // At the same distance, prefer the focused pivot, then the point drawn last.
     best = index
-    focused = joint.kind === 'pivot' && joint.name === focusedJointId
+    focused = isFocused(joint)
     reach = distance
   }
   return best

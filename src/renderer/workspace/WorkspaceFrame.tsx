@@ -37,6 +37,8 @@ export function WorkspaceFrame(p: {
   checkActions?: WorkspaceCommand[]
   /** Told when the check list (or its 「검사 설정」) opens and closes: the kind marks the picked check's cells meanwhile. */
   onChecksOpen?: (open: boolean) => void
+  /** W81 F2b: a new number opens the check list (a kind's 「막힌 곳 보기」). */
+  openChecks?: number
   /** The kind's full check panel (settings, proposals), opened from 「검사 설정」 in the list. */
   checkDetail?: React.ReactNode
   undo: WorkspaceCommand
@@ -53,6 +55,8 @@ export function WorkspaceFrame(p: {
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
+  const openChecks = p.openChecks
+  useEffect(() => { if (openChecks) setOpen('checks') }, [openChecks])
   const toggle = (which: NonNullable<typeof open>): void => setOpen(open === which ? null : which)
   useEffect(() => {
     if (!open) return

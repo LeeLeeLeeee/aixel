@@ -3,6 +3,8 @@ import { openAsset } from '../core/asset'
 import { openLibrary } from '../core/library'
 import { effectPalettesFor } from '../core/methods/effectValues'
 import { effectCheckProfile } from '../core/methods/effectValues/export'
+import { prepareValueTouchSheets } from '../core/methods/effectValues/touchBake'
+import { pngUrl } from '../core/stages/pictures'
 import { editValueTouch, readValueTouchReference, readValueTouchSample } from '../core/methods/effectValues/touchEdits'
 import { valueTimeline, valueTouchStatuses } from '../core/methods/effectValues/touches'
 import { documentHash, StageStore } from '../core/stage'
@@ -64,6 +66,12 @@ export function registerEffectEditorIpc(): void {
       input.gameId === undefined ? null : effectCheckProfile(stage.asset, input.gameId)
     ])
     return readValueTouchSample(document, palettes, input, profile?.colors ?? palettes.game ?? [])
+  }))
+  ipcMain.handle(EFFECT_EDITOR_IPC.touchPreview, (_event, ...[target, hash]: Parameters<AixelEffectEditorApi['touchPreview']>) => reply(async () => {
+    const stage = await store(target)
+    const [document, palettes] = await Promise.all([seenDocument(stage, hash), effectPalettesFor(stage.asset)])
+    const { sheets } = prepareValueTouchSheets(document, palettes, true)
+    return [...sheets].flatMap(([layerId, { layer, bytes }]) => bytes ? [{ layerId, layer, picture: pngUrl(bytes) }] : [])
   }))
   ipcMain.handle(EFFECT_EDITOR_IPC.touchReference, (_event, ...[target, input]: Parameters<AixelEffectEditorApi['touchReference']>) => reply(async () => {
     const stage = await store(target)

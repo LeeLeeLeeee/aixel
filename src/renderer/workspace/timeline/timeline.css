@@ -126,3 +126,8 @@
   left: 240px;
   bottom: 226px;
 }
+
+.wt-controls-action { gap: 3px; }
+.wt-controls-action .wt-play { min-width: 0; }
+.wt-controls-action .wt-speed { width: 45px; }
+.wt-seek { position: absolute; left: 0; width: 100%; bottom: 0; height: 15px; margin: 0; opacity: .65; }

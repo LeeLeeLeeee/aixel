@@ -1,3 +1,4 @@
+import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace } from '../workspace/assets/KindWorkspace'
 import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
@@ -75,6 +76,7 @@ import {
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
+import { DesignWorkspace } from './tasks/DesignWorkspace'
 import { ALREADY_CONFIRMED, isKindDesign, useKindDesign } from './tasks/KindDesign'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
@@ -274,6 +276,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       </div>
     )
   }
+  if (!props.classic && settings?.workspace && stage.kindPanel?.layered?.kind === 'effect') {
+    return <LayeredEffectsWorkspace key={assetId} {...props} stage={stage} view={stage.kindPanel.layered} applyStage={applyStage} />
+  }
   const effectFrames = stages.find(({ def }) => def.id === EFFECT_FRAMES_STAGE)
   const effectFinish = stages.find(({ def }) => def.id === EFFECT_FINISH_STAGE)
   if (!props.classic && settings?.workspace && graph.kind === 'effect' && graph.method === 'pixel' && effectFrames && effectFinish &&
@@ -286,6 +291,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       {...props}
       key={`${assetId}/${stage.def.id}`}
       graph={graph}
+      workspace={!props.classic && !!settings?.workspace}
       onGraphChanged={() => setRelist((n) => n + 1)}
       stage={stage}
       stages={stages}
@@ -301,6 +307,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
 }
 
 interface BodyProps extends StagesScreenProps {
+  workspace?: boolean
   graph: StageGraph
   /** Reads the stage list again (a direction set added 07). */
   onGraphChanged: () => void
@@ -1641,6 +1648,24 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </>
     )
   })()
+
+  if (p.workspace && kindDesignOn) return (
+    <div ref={stagePage} className="app" data-method={graph.method}>
+      <DesignWorkspace root={root} assetId={assetId} assetName={p.assetName} stage={stage} runs={runs}
+        flow={kindDesign.improve} busy={p.busy} onLibrary={p.onLibrary} onClassic={() => p.onClassic?.(stage.def.id)}
+        onPick={(id) => void pickCandidate(id)} handoff={() => p.onStage('02-pixel')}
+        request={{ first: firstRun, count: form.count, setCount: (count) => setForm({ ...form, count }), reason: form.reason,
+          setReason: (reason) => setForm({ ...form, reason }), restart: form.kind === 'restart',
+          setRestart: (restart) => setForm({ ...form, kind: restart ? 'restart' : 'reason' }),
+          worker: pick, send: () => void send(), why: sendWhy }}
+        confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', run: () => void confirm(),
+          disabledWhy: p.busy ? '작업 중' : kindDesign.why ?? (kindDesign.again && stage.confirmWhy === ALREADY_CONFIRMED ? null : stage.confirmWhy) }}
+        taskLinks={stages.filter(({ def }) => def.id !== stage.def.id).map(({ def, blocked }) => ({
+          id: def.id, label: def.label, status: blocked ? '앞 단계 대기' : '', open: () => p.onStage(def.id)
+        }))}
+        settings={kindDesign.useCard} note={p.message} />
+    </div>
+  )
 
   const cleanupStatus = going ? run?.progress.lastLine === 'AI 판단을 받는 중' ? 'AI 판단을 받는 중' : '후보를 찾는 중'
     : cleanupReview ? (cleanupReview.plan.candidates.length ? '후보 있음' : '후보 없음') : null

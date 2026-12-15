@@ -1,5 +1,15 @@
 import type { ReactNode } from 'react'
-import type { WorkspaceCommand, WorkspaceCrumbMenu, WorkspaceTaskGroup } from '../contract'
+import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, WorkspaceTaskGroup } from '../contract'
+import type { TimelineRow } from '../timeline/types'
+
+/** Where the editor's canvas stands, for a picture drawn over it (a run's candidate on its cut). */
+export interface CanvasAt {
+  frameId: string
+  width: number
+  height: number
+  zoom: number
+  flip: boolean
+}
 
 /**
  * W81 F: what a character's work screen puts into the editor's frame. The editor keeps its canvas, tools, palette and
@@ -30,4 +40,19 @@ export interface CharacterSlots {
   onLost?: (error: string) => void
   /** The draft's hash each time it changes (a motion's review and confirm are read for it). */
   onDraft?: (docHash: string) => void
+  /** W81 F2b: the motion's own checks (계획 검사, 그림 검사 지적, 알림) in place of the editor's; a check goes to its cut and cell. */
+  checks?: WorkspaceCheck[] | null
+  checkActions?: WorkspaceCommand[]
+  /** A new number opens the check list (「막힌 곳 보기」). */
+  openChecks?: number
+  /** Drawn over the picture (a run's candidate on its cut). */
+  overlay?: (at: CanvasAt) => ReactNode
+  /** The timeline's rows as the motion shows them (구간 above, the cut pictures, 몸 틀 below). */
+  timelineRows?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
+  /** A row the editor does not own was shown or hidden (몸 틀). */
+  onRowVisible?: (rowId: string, visible: boolean) => void
+  /** 「몸 틀」 lines over a motion cut. */
+  body?: boolean
+  /** 「고른 컷만 다시 요청」 from the edit menu: the picked cuts, or the shown cut when none is picked. */
+  onRedoCuts?: (frameIds: string[]) => void
 }

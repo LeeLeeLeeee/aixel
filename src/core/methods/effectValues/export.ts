@@ -1,5 +1,6 @@
 import { effectColors } from '../../../shared/effectTemplates'
 import type { LayeredEffectSendInfo } from '../../../shared/api'
+import { STYLE_LABEL } from '../../../shared/effects/params'
 import type { EffectFile } from '../../../shared/effects/types'
 import { KIND_BUNDLE_FILES, type KindAssetJson } from '../../../shared/kinds'
 import type { AssetHandle } from '../../asset'
@@ -88,12 +89,13 @@ export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle,
   }
   let layered: LayeredEffectSendInfo | null = null
   if (touchedIds.size) {
+    const labels = new Map(made.layers.map(({ id, style }) => [id, STYLE_LABEL[style]]))
     const checkPalette = profile?.colors ?? palette?.colors
     if (checkPalette?.length) {
       const allowed = new Set(checkPalette.map((color) => color.toLowerCase()))
       for (const [id, { colors }] of sheets) {
         const outside = [...colors].filter(([color]) => !allowed.has(color))
-        if (outside.length) problems.push(`${id} 층의 손질 그림에 팔레트 밖 색 ${outside.length}개, ${outside.reduce((sum, [, count]) => sum + count, 0)}칸이 있습니다.`)
+        if (outside.length) problems.push(`${labels.get(id) ?? '손질 레이어'} · 팔레트 밖 색 ${outside.length}개, ${outside.reduce((sum, [, count]) => sum + count, 0)}칸이 있습니다.`)
       }
     }
     colors = [...new Set(checkPalette?.length ? checkPalette : [
@@ -102,8 +104,8 @@ export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle,
     for (const color of ['#000000', '#ffffff']) if (colors.length < 2 && !colors.includes(color)) colors.push(color)
     if (colors.length > 256) problems.push('그림을 포함한 이펙트는 제작 팔레트에 256색까지 담을 수 있습니다.')
     layered = {
-      sheets: [...sheets].map(([name, { layer: { sheet } }]) => ({ name, frameCount: sheet.frameCount })),
-      values: sentValues.layers.filter(({ hidden }) => !hidden).map(({ id }) => id),
+      sheets: [...sheets].map(([id, { layer: { sheet } }]) => ({ name: labels.get(id) ?? '손질 레이어', frameCount: sheet.frameCount })),
+      values: sentValues.layers.filter(({ hidden }) => !hidden).map(({ style }) => STYLE_LABEL[style]),
       checks: problems.length || !sheets.size ? [] : [{ level: 'pass', text: '손질한 컷의 기준 그림·크기·팔레트 확인' }]
     }
   }

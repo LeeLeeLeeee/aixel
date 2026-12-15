@@ -6,7 +6,7 @@ import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../cor
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
-import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
+import { addDesignRender, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
 import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
@@ -45,13 +45,13 @@ import { hashJson } from '../core/hash'
 import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
-import type { LayerPictureHistory, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
+import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import { PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { prepareEffectWorkspace, setCutDurations, setEffectCutMark } from '../core/effectFrames'
 import type { EffectCutMarks } from '../shared/effectStage'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
@@ -237,7 +237,7 @@ async function layerPictureDraft(target: StageTarget, seenHash?: string) {
   const basis = { assetId: asset.meta.assetId, stageId: target.stageId, documentHash: documentHash(document), revision: hashJson(draft) }
   if (seenHash !== undefined && basis.documentHash !== seenHash) throw new Error('작업본이 바뀌었습니다. 최신 작업본에서 다시 열어 주세요.')
   if (!document.layered) throw new Error('레이어 문서를 먼저 열어 주세요.')
-  return { asset, document, layered: document.layered, basis }
+  return { asset, store, document, layered: document.layered, basis }
 }
 
 function layerPictureGuard(target: StageTarget, revision: string) {
@@ -467,17 +467,20 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(STAGE_IPC.putLayerImage, (_event, target: StageTarget, hash: string, layerId: string, png: string | LayerPictureSelection) =>
+  ipcMain.handle(STAGE_IPC.putLayerImage, (_event, target: StageTarget, hash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint) =>
     act(target, async () => {
       const { asset, document, layered, basis } = await layerPictureDraft(target, hash)
-      if (typeof png === 'string') {
-        if (png.includes('#')) throw new Error('실행 기록의 그림은 후보 선택으로 넣어 주세요.')
+      const paint = typeof png !== 'string' && 'painted' in png
+      const selection = paint ? { ...png, cuts: [png.painted] } : png
+      if (typeof png === 'string' || paint) {
+        const picture = paint ? png.painted : png
+        if (typeof picture !== 'string' || picture.includes('#')) throw new Error('실행 기록의 그림은 후보 선택으로 넣어 주세요.')
       } else {
         await verifyLayerPictureSelection(asset, basis, layerId, png)
       }
-      const next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId, png)
-      return setLayered(target, hash, next, typeof png === 'string' ? '레이어 PNG 넣기' : '레이어 그림 후보 선택',
-        undefined, layerPictureGuard(target, basis.revision))
+      const next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId, selection)
+      const reason = paint ? '레이어 직접 칠하기' : typeof png === 'string' ? '레이어 PNG 넣기' : '레이어 그림 후보 선택'
+      return setLayered(target, hash, next, reason, undefined, layerPictureGuard(target, basis.revision))
     })
   )
   ipcMain.handle(STAGE_IPC.resizeLayerPicture, (_event, target: StageTarget, hash: string, layerId: string, resize: LayerPictureResize) =>
@@ -605,6 +608,11 @@ export function registerStageIpc(): void {
     observeAsset(event.sender, target)
     return stage
   }))
+  ipcMain.handle(STAGE_IPC.addDesignRender, (_event, target: StageTarget, version: Parameters<typeof addDesignRender>[1], pick: PictureSetPick) =>
+    act(target, () => addDesignRender(target, version, pick, () => {
+      if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 렌더를 추가해 주세요.')
+    }), () => '3D 렌더를 시안에 추가했습니다.', openStageReadOnly)
+  )
   ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
@@ -677,6 +685,19 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.setLayered, (_event, target: StageTarget, seenHash: string, next: LayeredDoc, reason: string) =>
     act(target, () => setLayered(target, seenHash, next, reason))
+  )
+  ipcMain.handle(STAGE_IPC.editLayerHistory, (_event, ...[target, action]: Parameters<AixelStagesApi['editLayerHistory']>) =>
+    act(target, async () => {
+      const { asset, store } = await layerPictureDraft(target, action.hash)
+      if (asset.meta.kind !== 'effect') throw new Error('레이어 이펙트에서만 편집을 되돌릴 수 있습니다.')
+      if (action.type === 'undo') {
+        const { author } = await store.readEdit(action.id)
+        await store.undoEdit({ id: action.id, author, baseHash: action.hash })
+      } else if (action.type === 'redo') {
+        await store.redo({ id: action.id, baseHash: action.hash })
+      } else throw new Error('알 수 없는 편집 기록 작업입니다.')
+      return openStage(target)
+    })
   )
   ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
     act(target, () => undoFinish(target, hash))
