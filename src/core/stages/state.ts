@@ -270,7 +270,7 @@ export interface CandidateInput {
   inputs?: InputRef[]
 }
 
-async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
+export async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
   await refuseHeld(ctx.asset.dir, 'edit')
   guard?.()
   const candidates = await readCandidates(ctx.asset)

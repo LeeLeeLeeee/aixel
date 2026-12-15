@@ -3,6 +3,8 @@ import type { LibraryView } from '../../shared/api'
 import type { KindId } from '../../shared/kinds'
 import type { FilterKey } from '../stage/words'
 import type { StageView } from '../../shared/stages'
+import type { StyleRef } from '../../shared/styles'
+import type { RunView } from '../../shared/runs'
 
 export type EffectMode = 'values' | 'frames' | 'layers' | 'set'
 
@@ -70,6 +72,8 @@ export interface BatchRow {
   name: string
   request: string
   assetId?: string
+  style?: StyleRef | null
+  styleLabel?: string
 }
 
 export const EMPTY_BATCH_ROW: BatchRow = { name: '', request: '' }
@@ -82,7 +86,13 @@ export interface BatchOutcome {
   text: string
   /** W66 (U6b): the made asset, so the list can put it first and ask for its design again. */
   assetId?: string
+  styleLabel?: string
+  runId?: string
 }
+
+export const styleKey = (style: StyleRef): string => `${style.styleId}@${style.version}`
+export const styleRef = ({ styleId, version }: StyleRef): StyleRef => ({ styleId, version })
+export type DesignStart = { ok: true; run?: RunView } | { ok: false; error: string }
 
 /**
  * W66 (U6a): the assets the table makes, in order: a line with no request is skipped when its name is empty too, and is a
@@ -97,7 +107,7 @@ export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string
     if (!request && !typedName) continue
     if (!request) return { entries: [], why: `${i + 1}번 줄 「${typedName}」 · 요청 글 먼저`, duplicateWarnings: [] }
     const name = typedName || nameOf(request, i)
-    entries.push({ name, request, ...(row.assetId ? { assetId: row.assetId } : {}) })
+    entries.push({ ...row, name, request })
     const lines = linesByName.get(name) ?? []
     lines.push(i + 1)
     linesByName.set(name, lines)
@@ -116,17 +126,20 @@ type Reply<T> = ({ ok: true } & T) | { ok: false; error: string }
  */
 export async function runBatch(entries: readonly BatchRow[], ops: {
   create: (row: BatchRow) => Promise<Reply<{ assetId: string }>>
-  startDesign: (assetId: string) => Promise<Reply<object>>
+  startDesign: (assetId: string) => Promise<DesignStart>
 }, step: (outcomes: BatchOutcome[]) => void = () => {}): Promise<{ outcomes: BatchOutcome[]; left: BatchRow[]; made: number }> {
   const outcomes: BatchOutcome[] = []
   const left: BatchRow[] = []
   let made = 0
   for (const entry of entries) {
     let assetId = entry.assetId
+    const description = { name: entry.name, ...(entry.styleLabel ? { styleLabel: entry.styleLabel } : {}) }
     if (!assetId) {
-      const created = await ops.create(entry)
+      const created = await ops.create(entry).catch((error: unknown) => ({
+        ok: false as const, error: error instanceof Error ? error.message : '에셋 만들기 실패'
+      }))
       if (!created.ok) {
-        outcomes.push({ name: entry.name, state: 'failed', text: created.error })
+        outcomes.push({ ...description, state: 'failed', text: created.error })
         left.push(entry)
         step([...outcomes])
         continue
@@ -134,10 +147,13 @@ export async function runBatch(entries: readonly BatchRow[], ops: {
       assetId = created.assetId
       made++
     }
-    const started = await ops.startDesign(assetId)
-    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청 다시 보냄' : '시안 요청 대기열에 넣음', assetId })
+    const started = await ops.startDesign(assetId).catch((error: unknown) => ({
+      ok: false as const, error: error instanceof Error ? error.message : '시안 요청 실패'
+    }))
+    if (started.ok) outcomes.push({ ...description, state: 'made', text: entry.assetId ? '시안 요청 다시 보냄' : '시안 요청 대기열에 넣음', assetId,
+      ...(started.run ? { runId: started.run.runId } : {}) })
     else {
-      outcomes.push({ name: entry.name, state: 'noDesign', text: started.error, assetId })
+      outcomes.push({ ...description, state: 'noDesign', text: started.error, assetId })
       left.push({ ...entry, assetId })
     }
     step([...outcomes])
@@ -166,9 +182,9 @@ export function routeTableChange(shown: string, key: string, change: TableChange
   return key === shown ? { shown: change, kept: null } : { shown: null, kept: (all) => ({ ...all, [key]: changeTable(all[key], change) }) }
 }
 /** 「시안 다시 보내기」 went: its line leaves the table and its outcome says so. */
-export const resentChange = (assetId: string): TableChange => ({
+export const resentChange = (assetId: string, runId?: string): TableChange => ({
   rows: (rows) => { const rest = rows.filter((row) => row.assetId !== assetId); return rest.length ? rest : FRESH_BATCH },
-  outcomes: (list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청 다시 보냄' } : o))
+  outcomes: (list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청 다시 보냄', ...(runId ? { runId } : {}) } : o))
 })
 
 /** W66 (리뷰 6): on a kind switch the table left is kept, and the kind come back to gets its own table (or a fresh one). */
