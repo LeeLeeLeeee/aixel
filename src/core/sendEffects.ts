@@ -141,8 +141,8 @@ async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: strin
     }
     if (row.valueEffect) {
       const { document } = await new StageStore<EffectFile>(asset, stage.stageId).readVersion(entry.version)
-      const { issues } = await inspectEffectValues(document, asset, gameId)
-      return { ...row, issues }
+      const { issues, layered } = await inspectEffectValues(document, asset, gameId)
+      return { ...row, issues, layered }
     }
     const pixelStage = new StageStore<PixelDocument>(asset, stage.stageId)
     if (await effectMethodFor(asset) === 'layers') return { ...row, ...await inspectLayeredEffect(pixelStage, entry.version, gameId) }

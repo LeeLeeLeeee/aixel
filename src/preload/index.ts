@@ -252,7 +252,9 @@ import { EFFECT_EDITOR_IPC, type AixelEffectEditorApi } from '../shared/effects/
 const effectEditorApi: AixelEffectEditorApi = {
   open: (target) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.open, target),
   act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
-  version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n)
+  version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n),
+  sample: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.sample, target, input),
+  touchReference: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchReference, target, input)
 }
 contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)
 

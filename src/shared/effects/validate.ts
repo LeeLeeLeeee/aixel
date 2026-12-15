@@ -3,7 +3,7 @@ import { readStroke } from './stroke'
 import { EFFECT_PALETTES, type EffectBody, type EffectColor, type EffectFile, type EffectLayer, type EffectPalettes, type ProceduralStyle } from './types'
 
 const HEX = /^#[0-9a-f]{6}$/
-const PLAY_ID = /^[a-z][a-z0-9-]{0,47}$/
+export const EFFECT_ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -64,7 +64,7 @@ class Reader extends FieldReader {
     return value
   }
   id(key: string): string {
-    return this.str(key, { pattern: PLAY_ID, label: '영문 소문자·숫자·- ID여야 합니다' })
+    return this.str(key, { pattern: EFFECT_ID_PATTERN, label: '영문 소문자·숫자·- ID여야 합니다' })
   }
   record(key: string): Record<string, unknown> {
     const value = this.source[key]

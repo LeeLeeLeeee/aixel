@@ -2,10 +2,11 @@ import { join } from 'node:path'
 import { EFFECT_VALUES_METHOD, EFFECT_VALUES_STAGE } from '../../../shared/effects/editor'
 import { newEffectLayer, TEMPLATES, type StartShape } from '../../../shared/effects/params'
 import type { EffectFile, EffectPalettes } from '../../../shared/effects/types'
-import { effectPaletteProblems, parseEffect, resolveEffectColor } from '../../../shared/effects/validate'
+import { effectPaletteProblems, resolveEffectColor } from '../../../shared/effects/validate'
 import type { AssetPaletteSnapshot } from '../../../shared/palettes'
 import type { StageDef } from '../../../shared/stages'
 import { createAsset, type AssetHandle, type AssetMeta } from '../../asset'
+import type { BlobStore } from '../../blobs'
 import { writeJsonAtomic } from '../../fsx'
 import { asRecord } from '../../json'
 import type { Library } from '../../library'
@@ -15,6 +16,7 @@ import type { GameProfile } from '../../profile'
 import { documentHash, StageStore } from '../../stage'
 import { exportEffectValues } from './export'
 import { effectPreviewPng } from './preview'
+import { parseValueEffectDocument as parseDocument } from './touchDocument'
 
 const stages: StageDef[] = [{
   id: EFFECT_VALUES_STAGE, label: '값 맞추기', runner: 'human',
@@ -29,6 +31,7 @@ export interface CreateEffectValuesInput {
   startShape?: StartShape
   document?: Pick<EffectFile, 'layers'> & Partial<Omit<EffectFile, 'layers'>>
   variantOf?: AssetMeta['variantOf']
+  touchReferenceBlobs?: BlobStore
 }
 
 export async function createEffectValues(lib: Library, input: CreateEffectValuesInput): Promise<AssetHandle> {
@@ -42,6 +45,10 @@ export async function createEffectValues(lib: Library, input: CreateEffectValues
     await writeJsonAtomic(join(staged.dir, 'kind-request.json'), { schemaVersion: 1, request: description, profile, palette })
     const layers = input.document?.layers ?? (input.startShape ? [newEffectLayer('layer-1', TEMPLATES[input.startShape])] : [])
     const document: EffectFile = { ...input.document, version: 2, id: `effect-${staged.meta.assetId}`, name, description, layers }
+    for (const { reference } of document.touches ?? []) {
+      if (!input.touchReferenceBlobs) throw new Error('손질 기준 그림을 찾을 수 없습니다.')
+      await staged.blobs.put(await input.touchReferenceBlobs.get(reference), reference.ext)
+    }
     await new StageStore<EffectFile>(staged, EFFECT_VALUES_STAGE).createDraft(document, 'human')
   })
 }
@@ -49,12 +56,6 @@ export async function createEffectValues(lib: Library, input: CreateEffectValues
 export async function effectPalettesFor(asset: AssetHandle): Promise<EffectPalettes> {
   const palette = await readAssetPalette(asset)
   return palette ? { game: palette.colors } : {}
-}
-
-function parseDocument(value: unknown): EffectFile {
-  const parsed = parseEffect(value, { allowEmpty: true })
-  if (!parsed.ok) throw new Error(parsed.problems.join('\n'))
-  return parsed.value
 }
 
 export const effectValuesMethod: DrawingMethod<EffectFile> = {

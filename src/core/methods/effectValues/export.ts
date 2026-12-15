@@ -1,4 +1,5 @@
 import { effectColors } from '../../../shared/effectTemplates'
+import type { LayeredEffectSendInfo } from '../../../shared/api'
 import type { EffectFile } from '../../../shared/effects/types'
 import { KIND_BUNDLE_FILES, type KindAssetJson } from '../../../shared/kinds'
 import type { AssetHandle } from '../../asset'
@@ -7,6 +8,7 @@ import type { DrawingMethod, MethodContext } from '../../method'
 import { readAssetPalette, readPalette } from '../../palette'
 import { effectPaletteProblems, parseEffect, resolveEffectColor } from '../../../shared/effects/validate'
 import { isHex, nearestPaletteColor } from '../../../shared/layered/color'
+import { prepareValueTouchSheets } from './touchBake'
 
 export async function effectCheckProfile(asset: AssetHandle, gameId: string | null | undefined) {
   const id = gameId === undefined ? asset.meta.profile?.gameId : gameId
@@ -63,28 +65,58 @@ function resolveGameSlots(doc: EffectFile, colors: readonly string[] | undefined
   return { doc: { ...doc, layers }, resolved: [...resolved].sort(([a], [b]) => a - b).map(([index, hex]) => `${index + 1}번 → ${hex}`) }
 }
 
-export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle, gameId?: string | null) {
+export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle, gameId?: string | null, buildFiles = false) {
   const [profile, palette] = asset
     ? await Promise.all([effectCheckProfile(asset, gameId), readAssetPalette(asset)])
     : [null, null]
   const noGamePalette = profile !== null && !profile.colors
-  const { doc: own, resolved } = noGamePalette ? resolveGameSlots(made, palette?.colors) : { doc: made, resolved: [] }
+  const { sheets, problems: touchProblems, touchedIds } = prepareValueTouchSheets(made, { game: palette?.colors }, buildFiles)
+  const remaining = { ...made, layers: made.layers.filter(({ id }) => !touchedIds.has(id)) }
+  const { doc: own, resolved } = noGamePalette ? resolveGameSlots(remaining, palette?.colors) : { doc: remaining, resolved: [] }
   const { doc, recolored } = profile?.colors ? snapEffectColors(own, profile.colors) : { doc: own, recolored: [] }
-  const parsed = parseEffect(doc)
-  const colors = palette?.colors ?? profile?.colors ?? []
-  const problems = parsed.ok
-    ? (profile || palette?.colors ? effectPaletteProblems(parsed.value, { game: profile?.colors ?? palette?.colors }) : [])
-    : parsed.problems
-  if (parsed.ok && profile?.colors) {
+  const parsed = parseEffect(doc, { allowEmpty: touchedIds.size > 0 })
+  const sentValues = parsed.ok ? parsed.value : doc
+  let colors = palette?.colors ?? profile?.colors ?? []
+  const problems = [...touchProblems, ...(parsed.ok
+    ? (profile || palette?.colors ? effectPaletteProblems(sentValues, { game: profile?.colors ?? palette?.colors }) : [])
+    : parsed.problems)]
+  if (profile?.colors) {
     const allowed = new Set(profile.colors.map((color) => color.toLowerCase()))
-    const outside = effectColors({ ...parsed.value, layers: parsed.value.layers.filter((layer) => !layer.hidden) })
+    const outside = effectColors({ ...sentValues, layers: sentValues.layers.filter((layer) => !layer.hidden) })
       .filter((color) => !allowed.has(color))
     if (outside.length) problems.push('팔레트 밖 색 ' + outside.length + '개가 있습니다. 이펙트 층의 색을 고쳐 주세요.')
+  }
+  let layered: LayeredEffectSendInfo | null = null
+  if (touchedIds.size) {
+    const checkPalette = profile?.colors ?? palette?.colors
+    if (checkPalette?.length) {
+      const allowed = new Set(checkPalette.map((color) => color.toLowerCase()))
+      for (const [id, { colors }] of sheets) {
+        const outside = [...colors].filter(([color]) => !allowed.has(color))
+        if (outside.length) problems.push(`${id} 층의 손질 그림에 팔레트 밖 색 ${outside.length}개, ${outside.reduce((sum, [, count]) => sum + count, 0)}칸이 있습니다.`)
+      }
+    }
+    colors = [...new Set(checkPalette?.length ? checkPalette : [
+      ...effectColors(sentValues), ...[...sheets.values()].flatMap((sheet) => [...sheet.colors.keys()])
+    ])]
+    for (const color of ['#000000', '#ffffff']) if (colors.length < 2 && !colors.includes(color)) colors.push(color)
+    if (colors.length > 256) problems.push('그림을 포함한 이펙트는 제작 팔레트에 256색까지 담을 수 있습니다.')
+    layered = {
+      sheets: [...sheets].map(([name, { layer: { sheet } }]) => ({ name, frameCount: sheet.frameCount })),
+      values: sentValues.layers.filter(({ hidden }) => !hidden).map(({ id }) => id),
+      checks: problems.length || !sheets.size ? [] : [{ level: 'pass', text: '손질한 컷의 기준 그림·크기·팔레트 확인' }]
+    }
   }
   const issues: { level: 'block' | 'warn'; text: string }[] = problems.map((text) => ({ level: 'block', text }))
   if (resolved.length) issues.push({ level: 'warn', text: `검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (${resolved.join(', ')})` })
   if (recolored.length) issues.push({ level: 'warn', text: `보낼 때 색을 게임 팔레트의 가장 가까운 색으로 바꿈 (${recolored.join(', ')})` })
-  return { issues, colors, doc }
+  const { touches: _touches, sampling: _sampling, ...base } = sentValues
+  const byId = new Map(base.layers.map((layer) => [layer.id, layer]))
+  const layers = made.layers.flatMap((layer) => {
+    const sent = sheets.get(layer.id)?.layer ?? byId.get(layer.id)
+    return sent ? [sent] : []
+  })
+  return { issues, colors, doc: { ...base, layers }, layered, sheets }
 }
 
 interface EffectExportContext extends MethodContext {
@@ -92,14 +124,15 @@ interface EffectExportContext extends MethodContext {
 }
 
 export const exportEffectValues: DrawingMethod<EffectFile>['exportFiles'] = async (doc, ctx: EffectExportContext) => {
-  const { issues, colors, doc: sent } = await inspectEffectValues(doc, ctx.stage?.asset, ctx.exportGameId)
+  const { issues, colors, doc: sent, sheets } = await inspectEffectValues(doc, ctx.stage?.asset, ctx.exportGameId, true)
   const blockers = issues.filter(({ level }) => level === 'block')
   if (blockers.length) throw new Error(blockers.map(({ text }) => text).join(' · '))
   const assetJson: KindAssetJson = { version: 1, kind: 'effect', ...(colors.length ? { palette: { file: null, colors } } : {}) }
   return {
     bundleVersion: 2,
     assetJson: { ...assetJson },
-    files: [{ path: KIND_BUNDLE_FILES.effect.json, bytes: Buffer.from(JSON.stringify(sent, null, 2) + '\n') }],
+    files: [{ path: KIND_BUNDLE_FILES.effect.json, bytes: Buffer.from(JSON.stringify(sent, null, 2) + '\n') },
+      ...[...sheets.values()].flatMap(({ layer, bytes }) => bytes ? [{ path: layer.sheet.file, bytes }] : [])],
     motions: [],
     rig: { body: null, weaponPart: false, hasPartRig: false }
   }

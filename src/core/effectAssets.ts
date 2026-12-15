@@ -124,7 +124,10 @@ export async function createValueEffectV1(lib: Library, input: {
   const palette = input.variantOf ? await readAssetPalette(input.variantOf.asset) : null
   const asset = await createEffectValues(lib, {
     name: input.name, description: input.document.description, document: input.document, profile, palette,
-    ...(input.variantOf ? { variantOf: { assetId: input.variantOf.asset.meta.assetId, version: input.variantOf.version } } : {})
+    ...(input.variantOf ? {
+      variantOf: { assetId: input.variantOf.asset.meta.assetId, version: input.variantOf.version },
+      touchReferenceBlobs: input.variantOf.asset.blobs
+    } : {})
   })
   try {
     const version = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).commitVersion('human')
