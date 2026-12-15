@@ -328,6 +328,39 @@ const palettesApi: AixelPalettesApi = {
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
 
+import { STYLE_IPC, type AixelStylesApi } from '../shared/styles'
+
+const stylesApi: AixelStylesApi = {
+  list: (...args) => ipcRenderer.invoke(STYLE_IPC.list, ...args),
+  read: (...args) => ipcRenderer.invoke(STYLE_IPC.read, ...args),
+  usage: (...args) => ipcRenderer.invoke(STYLE_IPC.usage, ...args),
+  save: (...args) => ipcRenderer.invoke(STYLE_IPC.save, ...args),
+  duplicate: (...args) => ipcRenderer.invoke(STYLE_IPC.duplicate, ...args),
+  remove: (...args) => ipcRenderer.invoke(STYLE_IPC.remove, ...args),
+  createDraft: (...args) => ipcRenderer.invoke(STYLE_IPC.createDraft, ...args),
+  listDrafts: (...args) => ipcRenderer.invoke(STYLE_IPC.listDrafts, ...args),
+  saveDraft: (...args) => ipcRenderer.invoke(STYLE_IPC.saveDraft, ...args),
+  publishDraft: (...args) => ipcRenderer.invoke(STYLE_IPC.publishDraft, ...args),
+  discardDraft: (...args) => ipcRenderer.invoke(STYLE_IPC.discardDraft, ...args),
+  tests: (...args) => ipcRenderer.invoke(STYLE_IPC.tests, ...args),
+  removeTest: (...args) => ipcRenderer.invoke(STYLE_IPC.removeTest, ...args),
+  readImage: (...args) => ipcRenderer.invoke(STYLE_IPC.readImage, ...args),
+  pickImages: (...args) => ipcRenderer.invoke(STYLE_IPC.pickImages, ...args),
+  pasteImage: (...args) => ipcRenderer.invoke(STYLE_IPC.pasteImage, ...args),
+  assetImages: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImages, ...args),
+  copyAssetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.copyAssetImage, ...args),
+  gameStyle: (...args) => ipcRenderer.invoke(STYLE_IPC.gameStyle, ...args),
+  assetSnapshot: (...args) => ipcRenderer.invoke(STYLE_IPC.assetSnapshot, ...args),
+  assetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImage, ...args),
+  infer: (...args) => ipcRenderer.invoke(STYLE_IPC.infer, ...args),
+  test: (...args) => ipcRenderer.invoke(STYLE_IPC.test, ...args),
+  suggestFeatures: (...args) => ipcRenderer.invoke(STYLE_IPC.suggestFeatures, ...args),
+  redraw: (...args) => ipcRenderer.invoke(STYLE_IPC.redraw, ...args),
+  cancelRedraw: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelRedraw, ...args),
+}
+
+contextBridge.exposeInMainWorld('aixelStyles', stylesApi)
+
 // M33c 스킬 그림 묶음, 색 변형, 시작 모양, 값 후보.
 import { EFFECT_SETS_IPC, type AixelEffectSetsApi } from '../shared/effectSets'
 import { START_SHAPES_IPC, type AixelStartShapesApi } from '../shared/startShapes'

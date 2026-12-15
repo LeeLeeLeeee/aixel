@@ -51,6 +51,8 @@ bin/aixel list <라이브러리>
   exports/<assetId>/              공개한 내보내기 묶음(export.json, asset.json, 기준그림.png)
 ```
 
+게임 프로필은 기존 `style` 설명을 유지하고, 선택한 기본 화풍을 `styleRef: { styleId, version }` 또는 `styleRef: null`로 기록합니다. aixel은 라이브러리 `styles/<styleId>/vN.json`에서 지정된 판을 읽습니다.
+
 ## 코어 (`src/core`)
 
 Electron을 모르는 TypeScript입니다. 앱과 CLI가 같은 코어를 씁니다.

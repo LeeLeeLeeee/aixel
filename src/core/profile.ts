@@ -1,6 +1,8 @@
 import { asArray, asInt, asNullableString, asRecord, asString } from './json'
 import type { PaletteRef } from '../shared/palettes'
 import { parsePaletteRef } from './paletteRef'
+import type { StyleRef } from '../shared/styles'
+import { parseStyleRef } from './styleRef'
 
 /** `profiles/<gameId>.json`, written by the game app (export bundle spec, 게임 프로필). aixel only reads it. */
 export interface GameProfile {
@@ -17,6 +19,7 @@ export interface GameProfile {
   palette: string[] | null
   paletteRef?: PaletteRef | null
   style: string | null
+  styleRef?: StyleRef | null
   referenceHeight: number | null
   characters: { name: string; file: string }[]
   items: { name: string; file: string; grip: { x: number; y: number } }[]
@@ -42,7 +45,8 @@ export function parseGameProfile(value: unknown): GameProfile {
     tileSize: tile === null ? null : { width: asInt(tile.width, 'tileSize.width', 1), height: asInt(tile.height, 'tileSize.height', 1) },
     palette: raw.palette === null ? null : asArray(raw.palette, '게임 프로필 palette').map((c, i) => asString(c, `palette[${i}]`)),
     ...(raw.paletteRef === undefined ? {} : { paletteRef: raw.paletteRef === null ? null : parsePaletteRef(raw.paletteRef) }),
-    style: asNullableString(raw.style, '게임 프로필 style'),
+    style: raw.style === undefined ? null : asNullableString(raw.style, '게임 프로필 style'),
+    ...(raw.styleRef === undefined ? {} : { styleRef: raw.styleRef === null ? null : parseStyleRef(raw.styleRef) }),
     referenceHeight: raw.referenceHeight === null ? null : asInt(raw.referenceHeight, '게임 프로필 referenceHeight', 1),
     characters: asArray(raw.characters, '게임 프로필 characters').map((entry, i) => {
       const c = asRecord(entry, `characters[${i}]`)
