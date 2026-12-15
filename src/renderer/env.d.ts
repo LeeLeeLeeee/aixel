@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import type { AixelApi, AixelEditorApi, AixelExportApi } from '../shared/api'
 import type { AixelRunsApi } from '../shared/runs'
-import type { AixelStagesApi } from '../shared/stages'
+import type { AixelDesignRedrawApi, AixelStagesApi } from '../shared/stages'
 import type { AixelStageSetupApi } from '../shared/stageSetup'
 
 import type { AixelMotionsApi } from '../shared/motions'
@@ -42,6 +42,7 @@ declare global {
     aixelCleanup: AixelCleanupApi
     aixelPalettes: AixelPalettesApi
     aixelStyles: AixelStylesApi
+    aixelDesignRedraw: AixelDesignRedrawApi
     aixelBodySketch: AixelBodySketchApi
     aixelEffectStage: AixelEffectStageApi
     aixelEffectPath: AixelEffectPathApi

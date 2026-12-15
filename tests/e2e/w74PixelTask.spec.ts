@@ -761,7 +761,7 @@ async function savedState(asset: AssetHandle, stageIds: readonly string[]) {
 
 /** The task's 확정 fails once: the failure is said, nothing is saved and the draft stays; the retry saves one version. */
 async function confirmAfterFailure(page: Page, app: ElectronApplication, asset: AssetHandle, task: string, stageIds: readonly string[]) {
-  const confirm = page.locator('.task-screen').getByRole('button', { name: new RegExp(`^(${task} 확정|시안 \\d+[로으]+ 확정)$`) })
+  const confirm = page.locator('.task-screen').getByRole('button', { name: new RegExp(`^(${task} 확정|시안 \\d+[로으]+ 확정 · 게임 크기 미리보기)$`) })
   await expect(confirm).toBeEnabled({ timeout: 120_000 })
   const before = await savedState(asset, stageIds)
   await failNextConfirm(app)

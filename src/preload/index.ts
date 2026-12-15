@@ -76,7 +76,7 @@ const bodySketchApi: AixelBodySketchApi = {
 contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 
 // Character stages (M2).
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type AixelDesignRedrawApi, type AixelStagesApi, type StageView } from '../shared/stages'
 import { CHARACTER_TASK_IPC } from '../shared/characterTasks'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 import { RIG_CHAIN_IPC } from '../shared/rigChain'
@@ -163,6 +163,13 @@ const stageSetupApi: AixelStageSetupApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelStages', stagesApi)
+
+// W79 디자인 고르기: 남길 특징과 다시 그리기 (묶음 F).
+const designRedrawApi: AixelDesignRedrawApi = {
+  read: (target) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.read, target),
+  act: (target, action) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.act, target, action)
+}
+contextBridge.exposeInMainWorld('aixelDesignRedraw', designRedrawApi)
 contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
 
 // 게임에 보내기 (M3).

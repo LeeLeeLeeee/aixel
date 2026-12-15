@@ -11,7 +11,8 @@ import type { StageScreenProps } from '../StageScreen'
 import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskRunPhase, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
-import { DesignTask } from './DesignTask'
+import { DesignTask, RESTART_DESIGN_KEY } from './DesignTask'
+import { RestyleDialog, StyleAssetLine, styleWord, useDesignRedrawView, type RestyleAsk } from './DesignRedraw'
 import { PixelTask } from './PixelTask'
 import { PoseTask, recutWords } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
@@ -93,17 +94,37 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
+  // W79: the asset's 화풍 판 in the asset line; 「새 판으로 다시」 and 「다른 화풍 고르기」 ask first, then 디자인 고르기 sends
+  // the 시안 request (RESTART_DESIGN_KEY).
+  const styles = useDesignRedrawView(root, assetId)
+  const [restyle, setRestyle] = useState<{ ask: RestyleAsk; busy: boolean; error: string | null } | null>(null)
+  const [restartTick, setRestartTick] = useState(0)
+  const doRestyle = async (ask: RestyleAsk): Promise<void> => {
+    setRestyle({ ask, busy: true, error: null })
+    const error = await styles.act({ kind: 'restyle', styleRef: ask.styleRef })
+    if (error) return setRestyle({ ask, busy: false, error })
+    setRestyle(null)
+    sessionStorage.setItem(RESTART_DESIGN_KEY(assetId), '1')
+    if (taskId === 'design') setRestartTick((n) => n + 1)
+    else p.onStage('01-design')
+  }
   const frame = (
     <>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
-      <CharacterTaskAssetLine name={p.assetName} />
+      {view.graph.method === 'pixel' ? (
+        <StyleAssetLine root={root} name={p.assetName} view={styles.view} onReload={styles.reload} onAsk={(ask) => setRestyle({ ask, busy: false, error: null })} />
+      ) : <CharacterTaskAssetLine name={p.assetName} />}
+      {restyle ? (
+        <RestyleDialog ask={restyle.ask} oldVersion={styleWord(styles.view?.style ?? null)} busy={restyle.busy} error={restyle.error}
+          onCancel={() => setRestyle(null)} onConfirm={() => void doRestyle(restyle.ask)} />
+      ) : null}
       {/* StageScreen routes a task's stage to its task screen. */}
       <AssetTaskStrip view={view} runs={runs} place={taskId} onTask={(stageId) => p.onStage(stageId)} onSend={p.onSend} onMotions={p.onMotions} />
     </>
   )
   if (!task) return <div className="app task-screen">{frame}<p className="note page">이 일을 읽지 못했습니다.</p></div>
   // Keyed by task: 옛 판 열람, a failed 확정 and the message belong to the task they happened on.
-  return <TaskView key={taskId} {...p} task={task} frame={frame} runs={runs} labels={labels} />
+  return <TaskView key={`${taskId}|${restartTick}`} {...p} task={task} frame={frame} runs={runs} labels={labels} />
 }
 
 function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string> }): React.JSX.Element {

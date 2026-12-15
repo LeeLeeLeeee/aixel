@@ -1,5 +1,6 @@
 import type { BodySize } from './bodySize'
-import type { AixelCharacterTaskCommands } from './characterTasks'
+import type { AixelCharacterTaskCommands, TaskResponse } from './characterTasks'
+import type { StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -680,3 +681,75 @@ export const ADD_PART_RIG_IPC = 'stages:add-part-rig'
 export function checkStateWord(check: Pick<StageCheck, 'ok' | 'level'>): string {
   return check.ok ? '통과' : check.level === 'block' ? '확정 막음' : '알림'
 }
+
+// ── W79 디자인 고르기: 남길 특징, 다시 그리기, 화풍 ─────────────────
+
+/** A 남길 특징 kept for one 시안. `box` is normalized (0–1) on the 시안 picture. `added`: drawn by the person. */
+export interface DesignFeature extends StyleFeature {
+  added?: true
+}
+
+/** One 다시 그리기 that came back and waits for 받기 or 버리기, or ended without a picture to take. */
+export type DesignRedrawOutcome =
+  | { state: 'ready'; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null }
+  | { state: 'draw-failed'; error: string }
+  | { state: 'fit-failed'; original: string; error: string }
+  | { state: 'canceled' }
+
+/** The fixed 화풍 판 a 시안 (or the asset) was asked with, as the screen shows it. */
+export interface DesignStyleSeen {
+  snapshotId: string
+  styleId: string
+  version: number
+  name: string
+  /** The library no longer has that exact 판. */
+  missing: boolean
+  /** 대표 그림 of the fixed copy (data URLs). */
+  images: { hash: string; name: string; src: string }[]
+}
+
+export interface DesignCandidateRedraw {
+  /** 자세 · 자유 or 자세 · 마네킹, read from the 시안 request record (old or hand-made 시안: free). */
+  pose: 'free' | 'mannequin'
+  /** The 화풍 판 the 시안 was asked with, or null (화풍 없음). */
+  style: DesignStyleSeen | null
+  /** null until 제안 받기 answered or the person added one. */
+  features: DesignFeature[] | null
+  /** 빠짐: taken out, kept to 되살리기. */
+  removed: DesignFeature[]
+  running: { runId: string; startedAt: string } | null
+  /** The newest 다시 그리기 not yet taken or thrown away. */
+  last: ({ runId: string; at: string } & DesignRedrawOutcome) | null
+  /** The 다시 그린 안 taken with 받기. */
+  received: { runId: string; at: string; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null } | null
+  /** 쓸 그림 for 확정. */
+  use: 'preview' | 'redraw'
+}
+
+export interface DesignRedrawView {
+  /** The asset's own request: its fixed 화풍 판, or null when it has none. */
+  style: (DesignStyleSeen & { newer: { version: number; changes: string[]; image: string | null } | null }) | null
+  /** The palette the asset converts to (fixed colors), or null when 02 picks one. */
+  palette: { name: string | null; colors: string[] } | null
+  candidates: Record<string, DesignCandidateRedraw>
+}
+
+export type DesignRedrawAction =
+  | { kind: 'features'; candidateId: string; features: DesignFeature[]; removed: DesignFeature[] }
+  | { kind: 'start'; candidateId: string; runId: string }
+  | { kind: 'finish'; candidateId: string; runId: string; result: StyleRedrawResult }
+  | { kind: 'stop'; candidateId: string; runId: string }
+  | { kind: 'decide'; candidateId: string; runId: string; take: boolean }
+  | { kind: 'use'; candidateId: string; use: 'preview' | 'redraw' }
+  /** 새 판으로 다시 / 다른 화풍 고르기: the request now asks with this exact 판 (the 시안 request is sent after). */
+  | { kind: 'restyle'; styleRef: StyleRef }
+
+export interface AixelDesignRedrawApi {
+  read(target: StageTarget): Promise<TaskResponse<DesignRedrawView>>
+  act(target: StageTarget, action: DesignRedrawAction): Promise<TaskResponse<DesignRedrawView>>
+}
+
+export const DESIGN_REDRAW_IPC = {
+  read: 'stages:design-redraw-read',
+  act: 'stages:design-redraw-act'
+} as const

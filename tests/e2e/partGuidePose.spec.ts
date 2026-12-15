@@ -18,7 +18,7 @@ async function prepareSoldier(page: Page): Promise<void> {
   await button(page, '녹 병정').click()
   await toTaskScreen(page, '디자인 고르기')
   await button(page, '이 시안 고르기').first().click()
-  const design = button(page, /^시안 \d+(로|으로) 확정$/)
+  const design = button(page, /^시안 \d+(로|으로) 확정 · 게임 크기 미리보기$/)
   await expect(design).toBeEnabled({ timeout: 60_000 })
   await design.click()
   await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 2판')

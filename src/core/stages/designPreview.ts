@@ -11,6 +11,7 @@ import { readPalette } from '../palette'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { DESIGN, PIXEL, TOUCH, stageContext, type StageContext } from './character'
 import { pixelDocument, pngUrl } from './pictures'
+import { receivedRedraw, redrawRunning, usedColors } from './designRedraw'
 import { savePixelHandoff } from './pixelHandoff'
 import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
 import { confirmPixelStageInLock, designSizesPath, graphLock, readDesignSizes, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
@@ -89,6 +90,26 @@ const handoffPath = (dir: string): string => join(dir, '.design-handoff.json')
 interface DesignHandoff {
   draftHash: string
   request: DesignPreviewRequest
+  /** W79: the 다시 그린 안 (by its run) handed over instead of the 게임 크기 미리보기. */
+  redrawRunId?: string
+}
+
+/**
+ * W79: the 다시 그린 안 taken with 받기, as the conversion 픽셀 손질 starts from. Its PNG goes over as it is: the palette
+ * is the asset's fixed one (a color outside it refuses), or the colors it uses when 02 picks one.
+ */
+async function redrawConversion(target: Omit<StageTarget, 'stageId'>, candidateId: string, runId: string): Promise<{ request: DesignPreviewRequest; converted: Converted }> {
+  const ctx = await stageContext({ ...target, stageId: PIXEL })
+  const { settings } = await candidateConversion(ctx, candidateId)
+  const { bytes, image } = await receivedRedraw(ctx.asset, candidateId, runId)
+  const used = [...usedColors(image)].sort()
+  const fixed = settings.palette?.map((c) => c.toLowerCase()) ?? null
+  if (fixed && used.some((c) => !fixed.includes(c))) throw new Error('다시 그린 안에 팔레트 밖 색이 있어 확정할 수 없습니다.')
+  if (used.some((c) => c.length !== 7)) throw new Error('다시 그린 안에 반투명 픽셀이 있어 확정할 수 없습니다.')
+  return {
+    request: { candidateId },
+    converted: { bytes, image, colors: used.length, palette: settings.palette ?? used, checks: [], proposals: [], skipped: [] }
+  }
 }
 
 export async function designHandoff(dir: string): Promise<DesignHandoff | null> {
@@ -100,28 +121,36 @@ export async function confirmDesignTask(
   target: CharacterTaskTarget, request: ConfirmTaskRequest, options: PrepareStageOptions, guard: () => void
 ): Promise<string | undefined> {
   const design = await stageContext({ ...target, stageId: DESIGN })
+  if (await redrawRunning(design.asset)) throw new Error('다시 그리기가 끝난 뒤 확정해 주세요.')
   const handoff = await designHandoff(design.asset.dir)
-  const previewKey = request.previewKey ?? (handoff?.draftHash === request.confirmHash
-    ? (await previewDesign({ ...target, stageId: DESIGN }, handoff.request, options)).previewKey : null)
-  const cached = previewKey && previews.get(previewKey)
-  if (!cached) throw new Error('고른 시안을 다시 미리 본 뒤 확정해 주세요.')
-  const cachedResult = await cached
+  const resumed = handoff?.draftHash === request.confirmHash ? handoff : null
+  const redrawRunId = request.redrawRunId ?? (request.previewKey ? undefined : resumed?.redrawRunId)
+  const previewKey = redrawRunId ? null : request.previewKey ?? (resumed
+    ? (await previewDesign({ ...target, stageId: DESIGN }, resumed.request, options)).previewKey : null)
+  const cachedResult = redrawRunId
+    ? await redrawConversion(target, (await readDraft(design))?.origin?.candidateId ?? '', redrawRunId)
+    : await (async () => {
+      const cached = previewKey && previews.get(previewKey)
+      if (!cached) throw new Error('고른 시안을 다시 미리 본 뒤 확정해 주세요.')
+      return cached
+    })()
   return graphLock(design.asset, async () => {
     const input = await conversion({ ...target, stageId: PIXEL }, cachedResult.request, options)
     const { ctx } = input
     const designCtx = { ...design, asset: ctx.asset }
     const draft = await readDraft(designCtx)
     if (!draft || draft.origin?.pending || draft.origin?.candidateId !== input.candidate.id ||
-        hashJson(draft) !== request.confirmHash || input.key !== previewKey) {
+        hashJson(draft) !== request.confirmHash || (!redrawRunId && input.key !== previewKey)) {
       throw new Error('시안 선택이나 변환 설정이 바뀌었습니다. 다시 미리 본 뒤 확정해 주세요.')
     }
+    if (redrawRunId) await receivedRedraw(ctx.asset, input.candidate.id, redrawRunId)
     await refuseHeld(ctx.asset.dir, 'edit')
     const pixel = await readDraft(ctx)
     if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
     let saved = await store(designCtx).latestVersion()
     guard()
     const path = handoffPath(ctx.asset.dir)
-    await writeJsonAtomic(path, { draftHash: request.confirmHash, request: cachedResult.request } satisfies DesignHandoff)
+    await writeJsonAtomic(path, { draftHash: request.confirmHash, request: cachedResult.request, ...(redrawRunId ? { redrawRunId } : {}) } satisfies DesignHandoff)
     if (!saved || saved.documentHash !== documentHash(draft.document) || saved.candidateId !== input.candidate.id ||
         hashJson(saved.inputs) !== hashJson(draft.origin.inputs)) {
       try {

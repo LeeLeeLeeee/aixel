@@ -1,0 +1,330 @@
+import { join } from 'node:path'
+import type {
+  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, StageTarget
+} from '../../shared/stages'
+import type { AssetStyleSnapshot, StyleDrawing, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { AssetHandle } from '../asset'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { readPalette } from '../palette'
+import { decodePng, pixelAt, type Rgba } from '../png'
+import {
+  discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
+} from '../styles'
+import { readCharacterSpec, stageContext } from './character'
+import { pngUrl } from './pictures'
+import { readCandidateDesignStyle } from './stylePrompts'
+import { graphLock, readCandidates } from './state'
+
+/**
+ * W79 디자인 고르기: per 시안, the 남길 특징, the 다시 그리기 in progress, the newest result waiting for 받기 or 버리기,
+ * the 다시 그린 안 taken, and 쓸 그림. Pictures are the asset's blobs (the redraw handler stores them there).
+ */
+const filePath = (asset: AssetHandle): string => join(asset.dir, 'design-redraw.json')
+
+interface StoredPicture { original: StyleImageRef; fitted: StyleImageRef }
+type StoredOutcome =
+  | ({ state: 'ready' } & StoredPicture)
+  | { state: 'draw-failed'; error: string }
+  | { state: 'fit-failed'; original: StyleImageRef; error: string }
+  | { state: 'canceled' }
+
+interface CandidateRecord {
+  features: DesignFeature[] | null
+  removed: DesignFeature[]
+  running: { runId: string; startedAt: string } | null
+  last: ({ runId: string; at: string } & StoredOutcome) | null
+  received: ({ runId: string; at: string } & StoredPicture) | null
+  use: 'preview' | 'redraw'
+}
+
+interface RedrawFile {
+  schemaVersion: 1
+  candidates: Record<string, CandidateRecord>
+}
+
+const emptyRecord = (): CandidateRecord => ({ features: null, removed: [], running: null, last: null, received: null, use: 'preview' })
+
+async function readFile(asset: AssetHandle): Promise<RedrawFile> {
+  const path = filePath(asset)
+  if (!(await exists(path))) return { schemaVersion: 1, candidates: {} }
+  const raw = await readJson(path) as RedrawFile
+  if (raw?.schemaVersion !== 1 || typeof raw.candidates !== 'object' || raw.candidates === null) {
+    throw new Error('다시 그리기 기록을 읽을 수 없습니다.')
+  }
+  return raw
+}
+
+/** Runs this app process started and has not seen end: a record left 「다시 그리는 중」 by a closed app reads as stopped. */
+const live = new Set<string>()
+
+const isBox = (box: unknown): boolean => {
+  if (!box || typeof box !== 'object') return false
+  const { x, y, width, height } = box as Record<string, unknown>
+  return [x, y, width, height].every((n) => typeof n === 'number' && Number.isFinite(n)) &&
+    (x as number) >= 0 && (y as number) >= 0 && (width as number) > 0 && (height as number) > 0 &&
+    (x as number) + (width as number) <= 1.0001 && (y as number) + (height as number) <= 1.0001
+}
+
+/** Only well-formed features with a box on the picture are kept (AI 제안 and the person's edits alike). */
+export function cleanFeatures(features: unknown): DesignFeature[] {
+  if (!Array.isArray(features)) throw new Error('남길 특징을 읽을 수 없습니다.')
+  const seen = new Set<string>()
+  return features.flatMap((value): DesignFeature[] => {
+    const f = value as Record<string, unknown>
+    if (!f || typeof f.id !== 'string' || !f.id || seen.has(f.id) || typeof f.name !== 'string' || !f.name.trim() ||
+        typeof f.note !== 'string' || !isBox(f.box)) return []
+    seen.add(f.id)
+    const box = f.box as DesignFeature['box']
+    return [{ id: f.id, name: f.name.trim().slice(0, 40), note: f.note.slice(0, 80), box: { x: box.x, y: box.y, width: box.width, height: box.height },
+      ...(f.added === true ? { added: true as const } : {}) }]
+  })
+}
+
+/** The 시안 request record (E): 자세 and the 화풍 사본 it was asked with; an unreadable record reads as free and none. */
+async function candidateRequest(asset: AssetHandle, runId: string | null): Promise<{ pose: 'free' | 'mannequin'; snapshotId: string | null }> {
+  const design = await readCandidateDesignStyle(asset, { runId }).catch(() => ({ mannequinReference: false }))
+  return { pose: design.mannequinReference ? 'mannequin' : 'free', snapshotId: 'styleSnapshotId' in design && design.styleSnapshotId ? design.styleSnapshotId : null }
+}
+
+async function seen(asset: AssetHandle, snapshot: AssetStyleSnapshot): Promise<DesignStyleSeen> {
+  const missing = await readStyle(asset.lib, snapshot.styleId, snapshot.version).then(() => false, () => true)
+  const images = await Promise.all(snapshot.representativeImages.map(async (image) => ({
+    hash: image.hash, name: image.name,
+    src: pngUrl(await readAssetStyleImage(asset, snapshot.snapshotId, image.hash).catch(() => null)) ?? ''
+  })))
+  return { snapshotId: snapshot.snapshotId, styleId: snapshot.styleId, version: snapshot.version, name: snapshot.name, missing, images: images.filter(({ src }) => src) }
+}
+
+const OUTLINE = { none: '없음', 'one-color': '한 색', 'by-part': '부위별' } as const
+const LIGHT = { 'upper-left': '왼쪽 위', above: '위', 'upper-right': '오른쪽 위' } as const
+const PROPORTIONS = { mannequin: '마네킹 비율', 'large-head': '큰 머리' } as const
+const DETAIL = { simple: '단순', normal: '보통', detailed: '자세히' } as const
+const DITHERING = { off: '안 씀', 'shadow-edge': '그림자 경계만', on: '씀' } as const
+
+/** 「명암 단계 2 → 3」: the 고를 값 that differ between two 판. */
+export function styleChanges(a: { drawing: StyleDrawing; pixelization: StylePixelization }, b: { drawing: StyleDrawing; pixelization: StylePixelization }): string[] {
+  const out: string[] = []
+  const line = (name: string, x: string, y: string): void => { if (x !== y) out.push(`${name} ${x} → ${y}`) }
+  const outline = (d: StyleDrawing): string => d.outline.mode === 'one-color' ? `${OUTLINE['one-color']} ${d.outline.color}` : OUTLINE[d.outline.mode]
+  line('외곽선', outline(a.drawing), outline(b.drawing))
+  line('명암 단계', String(a.drawing.shadingSteps), String(b.drawing.shadingSteps))
+  line('빛 방향', LIGHT[a.drawing.lightDirection], LIGHT[b.drawing.lightDirection])
+  line('비율', PROPORTIONS[a.drawing.proportions], PROPORTIONS[b.drawing.proportions])
+  line('묘사 정도', DETAIL[a.drawing.detail], DETAIL[b.drawing.detail])
+  line('디더링', DITHERING[a.pixelization.dithering], DITHERING[b.pixelization.dithering])
+  line('경계 중간색', a.pixelization.edgeMidtones ? '씀' : '안 씀', b.pixelization.edgeMidtones ? '씀' : '안 씀')
+  return out
+}
+
+async function assetPalette(asset: AssetHandle): Promise<DesignRedrawView['palette']> {
+  const spec = await readCharacterSpec(asset).catch(() => null)
+  const colors = spec?.defaults.palette ?? null
+  if (!colors?.length) return null
+  const ref = spec?.palette
+  const name = ref && 'paletteId' in ref && ref.paletteId
+    ? (await readPalette(asset.lib, ref.paletteId, ref.version).catch(() => null))?.name ?? ref.paletteId : '게임 팔레트'
+  return { name, colors: colors.map((c) => c.toLowerCase()) }
+}
+
+interface PictureFacts { src: string; hash: string; width: number; height: number; colors: number; outside: number | null }
+
+/** The 다시 그린 안's picture and its counts (색 수, 팔레트 밖 색 against the asset's fixed palette). */
+async function fittedFacts(asset: AssetHandle, ref: StyleImageRef, palette: string[] | null): Promise<PictureFacts> {
+  const bytes = await asset.blobs.get({ hash: ref.hash, ext: 'png' })
+  const image = decodePng(bytes)
+  const used = usedColors(image)
+  const allowed = palette ? new Set(palette) : null
+  return {
+    src: pngUrl(bytes), hash: ref.hash, width: image.width, height: image.height, colors: used.size,
+    outside: allowed ? [...used].filter((c) => !allowed.has(c)).length : null
+  }
+}
+
+function usedColors(image: Rgba): Set<string> {
+  const used = new Set<string>()
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const c = pixelAt(image, x, y)
+    if (c !== null) used.add(c.toLowerCase())
+  }
+  return used
+}
+
+async function blobUrl(asset: AssetHandle, ref: StyleImageRef): Promise<string> {
+  return pngUrl(await asset.blobs.get({ hash: ref.hash, ext: 'png' }))
+}
+
+async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: string[] | null): Promise<DesignRedrawOutcome> {
+  if (outcome.state === 'ready') {
+    const f = await fittedFacts(asset, outcome.fitted, palette)
+    return { state: 'ready', original: await blobUrl(asset, outcome.original), fitted: f.src, fittedHash: f.hash, width: f.width, height: f.height, colors: f.colors, outside: f.outside }
+  }
+  if (outcome.state === 'fit-failed') return { state: 'fit-failed', original: await blobUrl(asset, outcome.original), error: outcome.error }
+  return outcome
+}
+
+export async function readDesignRedraw(target: StageTarget): Promise<DesignRedrawView> {
+  const { asset } = await stageContext({ ...target, stageId: '01-design' })
+  const file = await readFile(asset)
+  const palette = await assetPalette(asset)
+  const own = await readAssetStyleSnapshot(asset).catch(() => null)
+  let style: DesignRedrawView['style'] = null
+  if (own) {
+    const base = await seen(asset, own)
+    const current = await readStyle(asset.lib, own.styleId).catch(() => null)
+    const newer = current && current.version > own.version ? {
+      version: current.version, changes: styleChanges(own, current),
+      image: current.representativeImages[0]
+        ? pngUrl(await readStyleImage(asset.lib, { styleId: own.styleId }, current.representativeImages[0]).catch(() => null)) : null
+    } : null
+    style = { ...base, newer }
+  }
+  const snapshots = new Map<string, DesignStyleSeen | null>()
+  const candidates: Record<string, DesignCandidateRedraw> = {}
+  for (const candidate of await readCandidates(asset)) {
+    const request = await candidateRequest(asset, candidate.runId)
+    let styleSeen: DesignStyleSeen | null = null
+    if (request.snapshotId) {
+      if (!snapshots.has(request.snapshotId)) {
+        const snapshot = await readAssetStyleSnapshot(asset, request.snapshotId).catch(() => null)
+        snapshots.set(request.snapshotId, snapshot ? await seen(asset, snapshot) : null)
+      }
+      styleSeen = snapshots.get(request.snapshotId) ?? null
+    }
+    const record = { ...emptyRecord(), ...file.candidates[candidate.id] }
+    const running = record.running && live.has(record.running.runId) ? record.running : null
+    const last = record.running && !running ? { runId: record.running.runId, at: record.running.startedAt, state: 'canceled' as const } : record.last
+    candidates[candidate.id] = {
+      pose: request.pose, style: styleSeen, features: record.features, removed: record.removed, running,
+      last: last ? { runId: last.runId, at: last.at, ...await outcomeView(asset, last, palette?.colors ?? null).catch((e: unknown) => ({ state: 'draw-failed' as const, error: messageOf(e) })) } : null,
+      received: record.received ? await (async () => {
+        const r = record.received!
+        const f = await fittedFacts(asset, r.fitted, palette?.colors ?? null)
+        return { runId: r.runId, at: r.at, original: await blobUrl(asset, r.original), fitted: f.src, fittedHash: f.hash, width: f.width, height: f.height, colors: f.colors, outside: f.outside }
+      })().catch(() => null) : null,
+      use: record.use === 'redraw' && record.received ? 'redraw' : 'preview'
+    }
+  }
+  return { style, palette, candidates }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function storedOutcome(result: StyleRedrawResult): StoredOutcome {
+  if (result.state === 'ready') return { state: 'ready', original: result.original, fitted: result.fitted }
+  if (result.state === 'fit-failed') return { state: 'fit-failed', original: result.original, error: String(result.error) }
+  if (result.state === 'draw-failed') return { state: 'draw-failed', error: String(result.error) }
+  return { state: 'canceled' }
+}
+
+async function checkPictures(asset: AssetHandle, result: StyleRedrawResult): Promise<void> {
+  const refs = result.state === 'ready' ? [result.original, result.fitted] : result.state === 'fit-failed' ? [result.original] : []
+  for (const ref of refs) {
+    if (!ref || typeof ref.hash !== 'string' || !(await asset.blobs.has({ hash: ref.hash, ext: 'png' }))) {
+      throw new Error('다시 그린 그림을 에셋에서 찾을 수 없습니다.')
+    }
+    decodePng(await asset.blobs.get({ hash: ref.hash, ext: 'png' }))
+  }
+}
+
+const REQUEST_FILES = ['character-request.json', 'kind-request.json'] as const
+
+/** 새 판으로 다시 / 다른 화풍 고르기: pin the exact 판 and point the asset's request at it, under the style lock. */
+async function restyle(asset: AssetHandle, input: StyleRef): Promise<void> {
+  const ref = parseStyleRef(input)
+  await withStyleLock(asset.lib, async () => {
+    await readStyle(asset.lib, ref.styleId, ref.version)
+    const name = await (async () => {
+      for (const file of REQUEST_FILES) if (await exists(join(asset.dir, file))) return file
+      return null
+    })()
+    if (!name) throw new Error('에셋 요청을 찾을 수 없습니다.')
+    const pinned = await pinAssetStyle(asset, ref)
+    try {
+      const request = await readJson(join(asset.dir, name)) as Record<string, unknown>
+      await writeJsonAtomic(join(asset.dir, name), { ...request, styleRef: pinned.styleRef, styleSnapshotId: pinned.styleSnapshotId })
+    } catch (error) {
+      await discardUnpublishedAssetStyle(asset, pinned.styleSnapshotId)
+      throw error
+    }
+  })
+}
+
+export async function actDesignRedraw(target: StageTarget, action: DesignRedrawAction): Promise<DesignRedrawView> {
+  const { asset } = await stageContext({ ...target, stageId: '01-design' })
+  if (action.kind === 'restyle') {
+    await restyle(asset, action.styleRef)
+    return readDesignRedraw(target)
+  }
+  await graphLock(asset, async () => {
+    if (!(await readCandidates(asset)).some(({ id }) => id === action.candidateId)) throw new Error('시안을 찾을 수 없습니다.')
+    const file = await readFile(asset)
+    const record: CandidateRecord = { ...emptyRecord(), ...file.candidates[action.candidateId] }
+    const runningHere = record.running && live.has(record.running.runId) ? record.running : null
+    const busy = Object.entries(file.candidates).find(([, r]) => r.running && live.has(r.running.runId))
+    switch (action.kind) {
+      case 'features':
+        if (runningHere) throw new Error('다시 그리는 동안에는 남길 특징을 고칠 수 없습니다.')
+        record.features = cleanFeatures(action.features)
+        record.removed = cleanFeatures(action.removed)
+        break
+      case 'start':
+        if (busy) throw new Error('다른 다시 그리기가 진행 중입니다.')
+        if (!action.runId || typeof action.runId !== 'string') throw new Error('실행을 읽을 수 없습니다.')
+        live.add(action.runId)
+        record.running = { runId: action.runId, startedAt: new Date().toISOString() }
+        record.last = null
+        break
+      case 'finish':
+        // A late answer for another 시안 or an older 다시 그리기 is dropped.
+        if (record.running?.runId !== action.runId) return
+        live.delete(action.runId)
+        record.running = null
+        try {
+          await checkPictures(asset, action.result)
+          record.last = { runId: action.runId, at: new Date().toISOString(), ...storedOutcome(action.result) }
+        } catch (error) {
+          record.last = { runId: action.runId, at: new Date().toISOString(), state: 'draw-failed', error: messageOf(error) }
+        }
+        break
+      case 'stop':
+        if (record.running?.runId !== action.runId) return
+        live.delete(action.runId)
+        record.running = null
+        record.last = { runId: action.runId, at: new Date().toISOString(), state: 'canceled' }
+        break
+      case 'decide':
+        if (record.last?.runId !== action.runId || record.last.state !== 'ready') throw new Error('받을 다시 그린 안이 없습니다.')
+        if (action.take) {
+          record.received = { runId: record.last.runId, at: new Date().toISOString(), original: record.last.original, fitted: record.last.fitted }
+          record.use = 'redraw'
+        }
+        record.last = null
+        break
+      case 'use':
+        if (action.use === 'redraw' && !record.received) throw new Error('받은 다시 그린 안이 없습니다.')
+        record.use = action.use
+        break
+    }
+    await writeJsonAtomic(filePath(asset), { ...file, candidates: { ...file.candidates, [action.candidateId]: record } } satisfies RedrawFile)
+  })
+  return readDesignRedraw(target)
+}
+
+/** Whether a 다시 그리기 of this asset is going on now (확정 waits for it). */
+export async function redrawRunning(asset: AssetHandle): Promise<boolean> {
+  const file = await readFile(asset).catch(() => null)
+  return !!file && Object.values(file.candidates).some((r) => r.running && live.has(r.running.runId))
+}
+
+/** The 다시 그린 안 taken for a 시안 in this run, as the bytes 확정 hands to 픽셀 손질. */
+export async function receivedRedraw(asset: AssetHandle, candidateId: string, runId: string): Promise<{ bytes: Buffer<ArrayBuffer>; image: Rgba }> {
+  const record = (await readFile(asset)).candidates[candidateId]
+  const received = record?.received
+  if (!received || received.runId !== runId) throw new Error('받은 다시 그린 안이 바뀌었습니다. 다시 확인해 주세요.')
+  const bytes = Buffer.from(await asset.blobs.get({ hash: received.fitted.hash, ext: 'png' }))
+  return { bytes, image: decodePng(bytes) }
+}
+
+export { usedColors }
