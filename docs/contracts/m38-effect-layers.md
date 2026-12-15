@@ -270,14 +270,16 @@ layers/<id>.png      시트 층마다 하나
 | 층 `id` | 시트 층은 레이어 id(`^[a-z][a-z0-9-]{0,31}$`), 값 층은 4-3의 다듬은 id. game-workbench `idPattern`(`^[a-z][a-z0-9-]{0,47}$`) 안 | 없음 |
 | `sheet.file` | `'layers/<층 id>.png'`. 층 id와 파일 이름이 같아야 함 | `layers/…` 허용 |
 | 시트 PNG | 가로 한 줄, `frameWidth × frameCount` × `frameHeight`. 칸 한 변 1024 이하, 컷 1–64 | 없음 |
-| `sheet.anchor` | `layers/` 시트는 −1024–2048(칸 밖 허용) | 칸 밖 허용 |
+| `sheet.anchor` | 컷의 왼쪽 위에서 레이어 부착점까지의 좌표. `layers/` 시트는 −1024–2048까지 허용 | 칸 밖 허용 |
 | `sheet.loop` | `lasts`가 `'once'`면 false, 아니면 true | 없음. 옛 애드온은 이 값만 봄 |
 | `lasts` | `'once'` / `'cast'` / `{ "ms": 100–60000 }`. **시트 층에만.** aixel은 레이어 이펙트의 모든 시트 층에 적음. 값 층에 있으면 거절 | 새 칸, 선택 |
 | `blend` | `'add'`만. 없으면 보통. **시트 층과 값 층 모두** | 새 칸, 선택 |
-| `order` | 0 미만은 공격자 뒤, 1 이상은 앞. aixel은 0을 쓰지 않음 | 없음 |
-| `offsetX`, `offsetY`, `scale` | 시트 층은 0, 0, 1 | 없음 |
+| `order` | 0 미만은 공격자 뒤, 0 이상은 앞. 픽셀 방식은 0을 쓰지 않고, 손질한 값 층은 원래 순서를 유지 | 없음 |
+| `offsetX`, `offsetY`, `scale` | 픽셀 방식의 시트 층은 0, 0, 1. 손질한 값 층은 원래 오프셋을 기록하고 배율을 시트 픽셀에 굽기 때문에 `scale`은 1 | 게임이 오프셋에 방향을 적용 |
 
-- `effect.json`에는 대표 재료 칸(최상위 `style` 등)과 `seed`를 적지 않습니다. 값 층의 시드는 안 층 `params` 그대로입니다.
+- 픽셀 방식의 레이어 이펙트는 `effect.json`에 대표 재료 칸(최상위 `style` 등)과 `seed`를 적지 않습니다. 값 층의 시드는 안 층 `params` 그대로입니다.
+- 손질한 값 층을 시트로 구울 때 `orb`는 `lifeMs`와 `pulseMs` 중 짧은 시간, `streak`는 `lifeMs`가 한 바퀴입니다. 두 층은 `sheet.loop: true`와 `lasts: 'cast'`를 씁니다. 투사체 몸통에 붙은 층은 비행이 끝날 때까지 반복합니다.
+- Workbench는 구운 시트를 4096px 너비에 맞춰 여러 행으로 배치합니다. 손질한 값 시트는 `frameHeight × ceil(frameCount ÷ floor(4096 ÷ frameWidth))`가 4096px를 넘으면 Aixel의 보내기에서 막힙니다.
 - **옛 이펙트가 그대로인 까닭:** 새 칸은 모두 선택이고, `sheet.png` 하나뿐인 이펙트의 읽기, 굽기 해시, 구운 칸 경계, 그림 키는 바꾸지 않습니다.
 
 ### 5-3. 스킬 그림 묶음

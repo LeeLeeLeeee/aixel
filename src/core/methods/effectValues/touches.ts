@@ -1,4 +1,4 @@
-import { layerPaint, materialLife, paintMaterial, pixelOpacity, type PaintPixel } from '../../../shared/effects/draw'
+import { DEFAULT_EFFECT_SEED, layerPaint, materialLife, paintMaterial, pixelOpacity, type PaintPixel } from '../../../shared/effects/draw'
 import type { EffectFile, EffectLayer, EffectPalettes } from '../../../shared/effects/types'
 import type { ValueSampleCut, ValueTimeline, ValueTouch, ValueTouchBasis, ValueTouchCanvas, ValueTouchKey, ValueTouchPixel } from '../../../shared/effects/touches'
 import { nearestPaletteColor } from '../../../shared/layered/color'
@@ -15,13 +15,17 @@ function defaultCuts(life: number): ValueSampleCut[] {
   return Array.from({ length: 1 + Math.floor((life - 20) / step) }, (_, i) => ({ id: `sample-${i + 1}`, timeMs: i * step }))
 }
 
+// Use the same cycle as the game-workbench procedural bake.
+const cycleMs = (layer: EffectLayer): number =>
+  layer.style === 'orb' ? Math.min(layer.params.pulseMs, layer.params.lifeMs) : materialLife(layer)
+
 export function valueTimeline(doc: EffectFile, layer: EffectLayer): ValueTimeline {
   const layerId = layer.id
   if (layer.hidden) return { layerId, cuts: [], problem: '보이는 층에서만 픽셀을 손질할 수 있습니다.' }
   if (layer.style === 'trail' || (layer.style === 'sparks' && layer.params.colorSource === 'target')) {
     return { layerId, cuts: [], problem: '게임에서 공격자의 이동이나 피격자의 색을 받아 그리는 층은 표본 그림으로 손질할 수 없습니다.' }
   }
-  const life = materialLife(layer)
+  const life = cycleMs(layer)
   if (life < 20) return { layerId, cuts: [], problem: '값 층의 길이를 20ms 이상으로 늘려 주세요.' }
   const configured = doc.sampling?.find((sampling) => sampling.layerId === layerId)?.cuts
   const cuts = (configured ?? defaultCuts(life)).filter(({ timeMs }) => timeMs <= life - 20)
@@ -51,41 +55,43 @@ export function paintValueCells(image: Rgba, x: number, y: number, w: number, h:
 export function valueLayerSampler(doc: EffectFile, palettes: EffectPalettes, layer: EffectLayer) {
   const { cuts, problem } = valueTimeline(doc, layer)
   if (problem) throw new Error(problem)
-  const life = materialLife(layer)
-  const seed = doc.seed ?? 0
+  const durationMs = cycleMs(layer)
+  const loop = layer.style === 'orb' || layer.style === 'streak'
+  const seed = doc.seed ?? DEFAULT_EFFECT_SEED
   const x0 = Math.round(layer.offsetX)
   const y0 = Math.round(layer.offsetY)
   const paint = (cut: SampleCut, out: PaintPixel) => {
-    const { scale, color, alpha } = layerPaint(layer, cut.timeMs, life, palettes)
+    const { scale, color, alpha } = layerPaint(layer, cut.timeMs, durationMs, palettes)
     // Same scale ceiling as the value preview. Leave larger layers editable as values.
     if (!Number.isFinite(scale) || scale > 16) throw new Error('값 그림의 배율을 16배 이하로 낮춰 주세요.')
     if (scale <= 0 || alpha === 0) return
-    paintMaterial(layer, cut.timeMs, { x: layer.offsetX, y: layer.offsetY }, scale, seed, false, [], color, alpha, out)
+    paintMaterial(layer, cut.timeMs, { x: 0, y: 0 }, scale, seed, false, [], color, alpha, out)
   }
   const autoCanvas = (): ValueTouchCanvas => {
-    // Always include the layer's own origin. Its placement relative to the effect anchor is kept in the sheet anchor.
+    // Rasterize in layer coordinates. The editor still places the canvas relative to the effect anchor.
     let left = 0, top = 0, right = 1, bottom = 1
     for (const cut of cuts) paint(cut, (x, y, w, h, _color, alpha) => {
       if (Math.round(pixelOpacity(alpha) * 255) === 0) return
-      left = Math.min(left, x - x0)
-      top = Math.min(top, y - y0)
-      right = Math.max(right, x - x0 + w)
-      bottom = Math.max(bottom, y - y0 + h)
+      left = Math.min(left, x)
+      top = Math.min(top, y)
+      right = Math.max(right, x + w)
+      bottom = Math.max(bottom, y + h)
     })
     return { width: right - left, height: bottom - top, origin: { x: x0 + left, y: y0 + top } }
   }
   const canvas = doc.sampling?.find(({ layerId }) => layerId === layer.id)?.canvas ?? autoCanvas()
   const { width, height, origin } = canvas
+  const anchor = { x: x0 - origin.x, y: y0 - origin.y }
   if (width > 1024 || height > 1024 || width * cuts.length > 16384 ||
     ![origin.x, origin.y].every((n) => Number.isSafeInteger(n) && n >= -2048 && n <= 1024)) {
     throw new Error('표본 시트는 한 컷 1024×1024px, 한 줄 너비 16384px, 기준점 -1024…2048px 범위에 맞춰 주세요.')
   }
   const fingerprint = hashJson({ layer, cuts, canvas, seed })
   return {
-    cuts, canvas,
+    cuts, canvas, anchor, durationMs, loop,
     sample(cut: SampleCut) {
       const image = blankImage(width, height)
-      paint(cut, (x, y, w, h, color, alpha) => paintValueCells(image, x - origin.x, y - origin.y, w, h, color, alpha))
+      paint(cut, (x, y, w, h, color, alpha) => paintValueCells(image, x + anchor.x, y + anchor.y, w, h, color, alpha))
       const basis: ValueTouchBasis = { ...canvas, fingerprint: hashJson([fingerprint, cut.id, sha256(image.data)]) }
       return { cut, image, basis }
     }

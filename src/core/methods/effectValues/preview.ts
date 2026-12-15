@@ -1,4 +1,4 @@
-import { paintEffect, representativeEffectTime } from '../../../shared/effects/draw'
+import { materialLife, paintEffect, representativeEffectTime } from '../../../shared/effects/draw'
 import type { EffectFile, EffectLayer, EffectPalettes } from '../../../shared/effects/types'
 import { blankImage, encodePng } from '../../png'
 import { attachedTouch, compositeValueTouch, paintValueCells, valueLayerSampler } from './touches'
@@ -16,7 +16,9 @@ function sampleAt(doc: EffectFile, palettes: EffectPalettes, layer: EffectLayer,
       return cut && attachedTouch(touch, sampler.sample(cut))
     })
     if (!attached.length) return null
-    const age = time - layer.delayMs
+    const elapsed = time - layer.delayMs
+    if (elapsed < 0 || elapsed >= materialLife(layer)) return { image: null, origin: sampler.canvas.origin }
+    const age = sampler.loop ? elapsed % sampler.durationMs : elapsed
     const cut = sampler.cuts.find(({ timeMs, durationMs }) => age >= timeMs && age < timeMs + durationMs)
     if (!cut) return { image: null, origin: sampler.canvas.origin }
     const { image } = sampler.sample(cut)

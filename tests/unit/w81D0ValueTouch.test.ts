@@ -121,7 +121,8 @@ it('sends only the touched layer as a sheet with the same RGBA, order, and timin
   const lib = await tempLibrary()
   const layers = [
     { ...newEffectLayer('ring', TEMPLATES.ring), offsetX: 3.5, offsetY: -2, delayMs: 30, follow: 'anchor' as const, order: -2 },
-    { ...newEffectLayer('lines', TEMPLATES.lines), delayMs: 600 }
+    { ...newEffectLayer('lines', { ...TEMPLATES.lines, params: { ...TEMPLATES.lines.params, inner: 0 } }),
+      offsetX: 3.5, offsetY: -2, delayMs: 110 }
   ]
   const asset = await createEffectValues(lib, { name: '고리와 잔선', palette: { colors }, document: { layers } })
   const assetId = asset.meta.assetId
@@ -149,16 +150,16 @@ it('sends only the touched layer as a sheet with the same RGBA, order, and timin
   const configured = await editValueTouch(initial, palettes, asset.blobs, { type: 'set-sampling', layerId: 'ring', sampling })
   const sample = readValueTouchSample(configured, palettes, key, colors)
   const paint = (color: string) => editValueTouch(configured, palettes, asset.blobs, {
-    type: 'write-touch', key, fingerprint: sample.basis.fingerprint, pixels: [{ x: 0, y: 0, color }]
+    type: 'write-touch', key, fingerprint: sample.basis.fingerprint, pixels: [{ x: 0, y: 0, color }, { x: 15, y: 7, color: '#000000' }]
   })
   const touched = await paint('#ffffff7f')
   await save(touched)
   const first = await readFile(effectPath)
   expect(JSON.parse(first.toString())).toMatchObject({ version: 2, layers: [
-    { id: 'ring', style: 'sheet', follow: 'anchor', delayMs: 30, order: -2, scale: 1, offsetX: 0, offsetY: 0, lasts: 'once',
+    { id: 'ring', style: 'sheet', follow: 'anchor', delayMs: 30, order: -2, scale: 1, offsetX: 3.5, offsetY: -2, lasts: 'once',
       sheet: { file: 'layers/ring.png', frameWidth: 24, frameHeight: 20, frameCount: 3, durations: [80, 110, 30],
-        anchor: { x: 11, y: 9 }, loop: false } },
-    { id: 'lines', style: 'lines', delayMs: 600 }
+        anchor: { x: 15, y: 7 }, loop: false } },
+    { id: 'lines', style: 'lines', delayMs: 110 }
   ] })
   expect(JSON.parse(first.toString())).not.toHaveProperty('touches')
   expect(JSON.parse(first.toString())).not.toHaveProperty('sampling')
@@ -172,6 +173,9 @@ it('sends only the touched layer as a sheet with the same RGBA, order, and timin
   expect(strip(png, 1)).toEqual(Buffer.from(decodeUrl(readValueTouchSample(touched, palettes, key, colors).composite).data))
   expect(pixelAt(decodePng(effectPreviewPng(touched, palettes, 110)!), 37, 39)).toBe('#ffffff7f')
   expect(pixelAt(decodePng(effectPreviewPng(touched, palettes, 109)!), 37, 39)).toBeNull()
+  expect(pixelAt(decodePng(effectPreviewPng(touched, palettes, 110)!), 52, 46)).toBe('#ffffff')
+  const reversed = { ...touched, layers: [touched.layers[0], { ...touched.layers[1], order: -3 }] }
+  expect(pixelAt(decodePng(effectPreviewPng(reversed, palettes, 110)!), 52, 46)).toBe('#000000')
   expect(JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')).files[path]).toBe(sha256(png))
   const version = await save(await paint('#ffffffbf'))
   expect(await readFile(effectPath)).toEqual(first)
@@ -191,4 +195,82 @@ it('sends only the touched layer as a sheet with the same RGBA, order, and timin
   await save(await editValueTouch(touched, palettes, asset.blobs, { type: 'discard-touch', key }))
   await expect(readFile(sheetPath)).rejects.toThrow('ENOENT')
   expect(JSON.parse(await readFile(effectPath, 'utf8')).layers).toEqual(layers)
+})
+
+it('checks the game sheet texture limit before sending', async () => {
+  const lib = await tempLibrary()
+  const ring = newEffectLayer('ring', { ...TEMPLATES.ring, params: { ...TEMPLATES.ring.params, lifeMs: 540 } })
+  const asset = await createEffectValues(lib, { name: '큰 표본', document: { layers: [ring] } })
+  const stage = new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE)
+  const { document } = await stage.readDraft()
+  const cuts = Array.from({ length: 27 }, (_, i) => ({ id: `cut-${i}`, timeMs: i * 20 }))
+  const canvas = { width: 600, height: 1024, origin: { x: -10, y: -10 } }
+  const configured = await editValueTouch(document, {}, asset.blobs, {
+    type: 'set-sampling', layerId: 'ring', sampling: { cuts, canvas }
+  })
+  const key = { layerId: 'ring', cutId: 'cut-0' }
+  const sample = readValueTouchSample(configured, {}, key, [])
+  const touched = await editValueTouch(configured, {}, asset.blobs, { type: 'write-touch', key,
+    fingerprint: sample.basis.fingerprint, pixels: [{ x: 0, y: 0, color: '#ffffff' }] })
+  await stage.applyEdit({ author: 'human', reason: '큰 표본 손질', baseHash: documentHash(document),
+    changes: [effectValuesChange(document, touched)] })
+  const { version } = await stage.commitVersion('human')
+  const error = 'ring 층의 게임용 시트가 4096×4096px을 넘습니다.'
+  expect((await inspectEffectValues(touched, asset)).issues).toEqual([{ level: 'block', text: expect.stringContaining(error) }])
+  expect(await sendEffect(lib, { assetId: asset.meta.assetId, version }, null)).toMatchObject({ state: 'failed', error: expect.stringContaining(error) })
+})
+
+it('sends projectile cycles and preserves seed 1 pixels on untouched particle cuts', async () => {
+  const lib = await tempLibrary()
+  const fixture = process.env.W81_D0_BUNDLE_FIXTURE
+  const groups = {
+    projectile: [
+      { ...newEffectLayer('orb', { ...TEMPLATES.orb, params: { ...TEMPLATES.orb.params, lifeMs: 800, pulseMs: 200 } }), offsetX: 10 },
+      newEffectLayer('streak', { ...TEMPLATES.streak, params: { ...TEMPLATES.streak.params, lifeMs: 320 } })
+    ],
+    particles: [newEffectLayer('dust', TEMPLATES.dust), newEffectLayer('sparks', TEMPLATES.sparks), newEffectLayer('lines', TEMPLATES.lines)]
+  }
+  for (const [name, layers] of Object.entries(groups)) {
+    const asset = await createEffectValues(lib, { name, document: { layers } })
+    const assetId = asset.meta.assetId
+    const bundle = libraryPaths.export(lib.root, assetId)
+    const stage = new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE)
+    const { document } = await stage.readDraft()
+    const { version } = await stage.commitVersion('human')
+    expect(await sendEffect(lib, { assetId, version }, null)).toMatchObject({ state: 'sent' })
+    if (fixture) await cp(bundle, join(fixture, name, 'original'), { recursive: true })
+
+    let touched = document
+    for (const layer of layers) {
+      const key = { layerId: layer.id, cutId: 'sample-1' }
+      const sample = readValueTouchSample(touched, {}, key, [])
+      const { origin, width, height } = sample.basis
+      const x = layer.style === 'orb' ? layer.offsetX - origin.x : 0
+      const y = layer.style === 'orb' ? -origin.y : 0
+      touched = await editValueTouch(touched, {}, asset.blobs, { type: 'write-touch', key,
+        fingerprint: sample.basis.fingerprint, pixels: [{ x, y, color: '#ff00ff' }] })
+      if (name === 'particles') {
+        const nextCut = { ...key, cutId: 'sample-2' }
+        const original = readValueTouchSample({ ...document, seed: 1 }, {}, nextCut, []).baseline
+        const seedZero = readValueTouchSample({ ...document, seed: 0 }, {}, nextCut, []).baseline
+        expect(original).not.toBe(seedZero)
+        const { sheets } = await inspectEffectValues(touched, undefined, undefined, true)
+        const png = decodePng(sheets.get(layer.id)!.bytes!)
+        const frame = Buffer.concat(Array.from({ length: height }, (_, y) =>
+          png.data.subarray((y * png.width + width) * 4, (y * png.width + 2 * width) * 4)))
+        expect(frame).toEqual(Buffer.from(decodeUrl(original).data))
+      }
+    }
+    if (name === 'projectile') {
+      const [orb, streak] = (await inspectEffectValues(touched)).doc.layers
+      expect(orb).toMatchObject({ style: 'sheet', offsetX: 10, lasts: 'cast', sheet: { loop: true, durations: [80, 80, 40] } })
+      expect(streak).toMatchObject({ style: 'sheet', lasts: 'cast', sheet: { loop: true, durations: [80, 80, 80, 80] } })
+      expect(pixelAt(decodePng(effectPreviewPng(touched, {}, 400)!), 58, 48)).toBe('#ff00ff')
+    }
+    await stage.applyEdit({ author: 'human', reason: '첫 컷 손질', baseHash: documentHash(document),
+      changes: [effectValuesChange(document, touched)] })
+    const saved = await stage.commitVersion('human')
+    expect(await sendEffect(lib, { assetId, version: saved.version }, null)).toMatchObject({ state: 'sent' })
+    if (fixture) await cp(bundle, join(fixture, name, 'touched'), { recursive: true })
+  }
 })

@@ -5,6 +5,9 @@ import { hashJson } from '../../hash'
 import { blankImage, encodePng, paste } from '../../png'
 import { attachedTouch, compositeValueTouch, valueLayerSampler, valueSampleColors } from './touches'
 
+// game-workbench packs the exported strip into a texture with this edge limit.
+const GAME_SHEET_EDGE = 4096
+
 export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalettes, buildFiles: boolean) {
   const sheets = new Map<string, { layer: EffectSheetLayerJson; colors: Map<string, number>; bytes: Buffer | null }>()
   const problems: string[] = []
@@ -19,7 +22,16 @@ export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalette
     }
     try {
       const sampler = valueLayerSampler(doc, palettes, layer)
-      const { cuts, canvas: { width, height, origin } } = sampler
+      const { cuts, anchor, loop, canvas: { width, height } } = sampler
+      const columns = Math.min(cuts.length, Math.floor(GAME_SHEET_EDGE / width))
+      if (height * Math.ceil(cuts.length / columns) > GAME_SHEET_EDGE) {
+        problems.push(`${layerId} 층의 게임용 시트가 4096×4096px을 넘습니다. 표본 크기나 컷 수를 줄여 주세요.`)
+        continue
+      }
+      if (![anchor.x, anchor.y].every((n) => Number.isSafeInteger(n) && n >= -1024 && n <= 2048)) {
+        problems.push(`${layerId} 층의 시트 기준점이 -1024…2048px 범위를 벗어났습니다. 표본 원점을 층의 위치에 가깝게 옮겨 주세요.`)
+        continue
+      }
       const byCut = new Map(touches.map((touch) => [touch.cutId, touch]))
       const problemsBefore = problems.length
       for (const touch of touches) {
@@ -48,11 +60,11 @@ export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalette
       }
       const sheet: EffectSheetLayerJson['sheet'] = {
         file: `layers/${id}.png`, frameWidth: width, frameHeight: height, frameCount: cuts.length,
-        durations: cuts.map(({ durationMs }) => durationMs), loop: false, anchor: { x: -origin.x || 0, y: -origin.y || 0 }
+        durations: cuts.map(({ durationMs }) => durationMs), loop, anchor
       }
       sheets.set(layerId, { colors, bytes: image ? encodePng(image) : null, layer: {
         style: 'sheet', id, trigger: layer.trigger, follow: layer.follow, delayMs: layer.delayMs, order: layer.order,
-        offsetX: 0, offsetY: 0, scale: 1, lasts: 'once', sheet
+        offsetX: layer.offsetX, offsetY: layer.offsetY, scale: 1, lasts: loop ? 'cast' : 'once', sheet
       } })
     } catch (error) {
       problems.push(`${layerId} 층의 손질을 붙일 수 없습니다. ${error instanceof Error ? error.message : String(error)}`)

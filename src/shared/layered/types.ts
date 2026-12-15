@@ -231,7 +231,7 @@ export interface EffectLayerSheetJson {
   durations: number[]
   /** false when `lasts` is `once`, true otherwise. */
   loop: boolean
-  /** The effect anchor in cell pixels: document `anchor` minus the cell's top-left. −1024–2048, may be outside. */
+  /** The layer's attachment point in cell pixels, measured from the cell's top-left. −1024–2048, may be outside. */
   anchor: { x: number; y: number }
 }
 
@@ -244,10 +244,11 @@ export interface EffectSheetLayerJson {
   trigger: 'inherit'
   delayMs: number
   follow: 'world' | 'anchor'
-  /** −n…−1 behind the attacker, 1…m in front; never 0. */
+  /** Negative behind the attacker, zero or positive in front. */
   order: number
-  offsetX: 0
-  offsetY: 0
+  /** Game placement relative to the attachment point, in facing coordinates. */
+  offsetX: number
+  offsetY: number
   scale: 1
   lasts: EffectLasts
   /** Only `'add'` is written; absent = normal. */

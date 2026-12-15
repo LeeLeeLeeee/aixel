@@ -241,6 +241,7 @@ export function sparksAt(p: SparksParams, age: number, seed: number, scale: numb
 }
 
 export const materialLife = (body: EffectBody): number => body.params.lifeMs
+export const DEFAULT_EFFECT_SEED = 1
 
 export function effectLife(effect: EffectFile): number {
   return effect.layers.reduce((life, layer) =>
@@ -278,7 +279,7 @@ export interface EffectDrawOptions {
 }
 
 export function paintEffect(effect: EffectFile, age: number, origin: EffectPoint, options: EffectDrawOptions, paint: PaintPixel): void {
-  const { flip = false, seed = effect.seed ?? 0, scale = 1, palettes = {}, layerOrigin, pass, maxLayerScale = Infinity } = options
+  const { flip = false, seed = effect.seed ?? DEFAULT_EFFECT_SEED, scale = 1, palettes = {}, layerOrigin, pass, maxLayerScale = Infinity } = options
   for (const layer of [...effect.layers].sort((a, b) => a.order - b.order)) {
     if (layer.hidden || (pass === 'behind' && layer.order >= 0) || (pass === 'front' && layer.order < 0)) continue
     const since = age - layer.delayMs
