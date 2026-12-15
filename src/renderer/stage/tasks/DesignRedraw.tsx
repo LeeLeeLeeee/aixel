@@ -20,8 +20,8 @@ export const FEATURE_COLORS = ['#7cc7ff', '#ffc23d', '#f5a3ff', '#8ef0a8', '#ff8
 export const styleWord = (style: Pick<DesignStyleSeen, 'name' | 'version'> | null): string =>
   !style ? '화풍 없음' : style.version ? `${style.name} ${style.version}판` : style.name
 
-/** The asset's 다시 그리기 view, read again whenever one of its stages changes. */
-export function useDesignRedrawView(root: string, assetId: string): {
+/** The asset's 다시 그리기 view, read again whenever one of its stages changes. Off (`enabled` false): not read. */
+export function useDesignRedrawView(root: string, assetId: string, enabled = true): {
   view: DesignRedrawView | null
   error: string | null
   reload: () => void
@@ -37,6 +37,7 @@ export function useDesignRedrawView(root: string, assetId: string): {
   const seq = useRef(0)
   const readNow = useRef<() => void>(() => undefined)
   useEffect(() => {
+    if (!enabled) return setView(null)
     let live = true
     const read = (): void => {
       const mine = ++seq.current
@@ -57,7 +58,7 @@ export function useDesignRedrawView(root: string, assetId: string): {
       live = false
       off()
     }
-  }, [root, assetId, tries])
+  }, [root, assetId, tries, enabled])
   // An action's answer is the newest state: reads started before it ends are dropped (they may have read the old file).
   const act = async (action: DesignRedrawAction): Promise<string | null> => {
     try {
