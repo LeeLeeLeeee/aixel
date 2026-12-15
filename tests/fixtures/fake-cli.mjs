@@ -109,7 +109,8 @@ if (codex && plan.style) {
   if (reply) {
     const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
     for (const image of images) await realpath(image)
-    await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, `${JSON.stringify({ kind, prompt, images })}\n`)
+    const call = { kind, prompt, images, pid: process.pid, cwd: process.cwd() }
+    await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, `${JSON.stringify(call)}\n`)
     strictEqual(args.includes('image_generation') && args[args.indexOf('image_generation') - 1] === '--enable', ['test', 'redraw', 'design'].includes(kind))
     if (reply.waitMs) await sleep(reply.waitMs)
     if (reply.error) {
