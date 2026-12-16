@@ -364,7 +364,7 @@
 .ed-art canvas.ed-layer, .ed-rig-turn-clip .ed-rig-turn-ghost { filter: var(--ed-picture-filter); }
 .ed-art canvas.ed-layer, .ed-grid { image-rendering: pixelated; }
 .ed-pose-change { pointer-events: none; }
-.ed-grid {
+.ed-grid, .ed-grid-clip {
   position: absolute;
   inset: 0;
   pointer-events: none;

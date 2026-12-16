@@ -69,7 +69,9 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
       if (!box || !viewport) throw new Error('Missing paint canvas')
       if (!classic) expect(box.width / columns).toBeCloseTo(38.375, 2)
       if (process.env.AIXEL_GRID_PHASE !== 'before') {
-        await expect.poll(() => page.locator('.ed-grid').getAttribute('width')).toBe(String(Math.round(box.width * ratio)))
+        const span = Math.min(box.x + box.width, viewport.x + viewport.width) - Math.max(box.x, viewport.x)
+        await expect.poll(async () => Math.abs(Number(await page.locator('.ed-grid').getAttribute('width')) - span * ratio))
+          .toBeLessThanOrEqual(1)
       }
       const screenshot = async () => Buffer.from((await session.send('Page.captureScreenshot', {
         format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }
@@ -118,6 +120,54 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
         return pixelAt(decodePng(await store.asset.blobs.get(cel.image)), x - cel.x, y - cel.y)?.slice(0, 7)
       }).toBe(light)
     }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('a 512×512 picture at 16× keeps a two-pixel grid and a selection on the drawn cell', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('큰 그림 격자 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const image = blankImage(512, 512)
+    setPixel(image, 2, 2, light)
+    setPixel(image, 3, 2, dark)
+    const path = join(dirname(fixture.userData), 'large-grid.png')
+    await writeFile(path, encodePng(image))
+    const { assetId } = await importPicture(fixture.library, path, { name: '큰 격자 그림' })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1251, height: 821 })
+    const session = await page.context().newCDPSession(page)
+    await session.send('Emulation.setDeviceMetricsOverride', { width: 1251, height: 821, deviceScaleFactor: 1, mobile: false })
+    await page.evaluate(({ root, assetId }) => {
+      localStorage.setItem('aixel.editor.popKeysIntro', '1')
+      localStorage.setItem('aixel.workspace.place:' + root + '|' + assetId + '|04-touch',
+        JSON.stringify({ assetId, stageId: '04-touch', view: { zoom: 16, scrollLeft: 15, scrollTop: 11 } }))
+    }, { root: fixture.library.root, assetId })
+    await page.getByRole('button', { name: '큰 격자 그림' }).click()
+    await page.getByRole('button', { name: '직접 고치기' }).click()
+    const grid = page.locator('.ed-grid')
+    await expect(grid).toBeVisible()
+    const hit = page.locator('.ed-hit')
+    const box = (await hit.boundingBox())!
+    expect(box.width).toBe(8192)
+    expect(Number(await grid.getAttribute('width'))).toBeLessThan(1251)
+    const edge = { x: Math.round(box.x) + 32, y: Math.round(box.y) + 32 }
+    const readStrip = () => grid.evaluate((element, edge) => {
+      const canvas = element as HTMLCanvasElement
+      const bounds = canvas.getBoundingClientRect()
+      const { data } = canvas.getContext('2d')!.getImageData(edge.x - Math.round(bounds.x) - 1, edge.y - Math.round(bounds.y) + 8, 4, 1)
+      return [...data].filter((_, index) => index % 4 === 3).map((alpha) => alpha > 0)
+    }, edge)
+    await expect.poll(readStrip).toEqual([false, true, true, false])
+    await page.keyboard.press('m')
+    await page.mouse.click(edge.x + 1, edge.y + 1)
+    const selection = page.locator('.ed-sel')
+    await expect(selection).toBeVisible()
+    expect(await selection.boundingBox()).toEqual({ ...edge, width: 16, height: 16 })
   } finally {
     await app?.close()
     await fixture.dispose()

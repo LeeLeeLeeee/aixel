@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { EditorAction, EditorRig, EditorRigJoint, EditorRigPart } from '../../shared/editor'
 import { guideSpans, type GuideShape } from '../../shared/partGuides'
 import type { useGuideTools } from './useRigTools'
 import { canvasPoint, POSE_CHANGE_TINT, tintedCanvas } from './Canvas'
 import { cellsCanvas } from './paint'
+import { pixelCell, PixelGeometryContext, pixelPosition } from './pixelCanvas'
 import './rigMarks.css'
 
 type Point = { x: number; y: number }
@@ -36,7 +37,9 @@ export function RigHandles(props: Props): React.JSX.Element {
   const savingTurn = useRef(false)
   const [preview, setPreview] = useState<Drag | null>(null)
   const width = props.width * zoom, height = props.height * zoom
-  const pixel = (p: Point): Point => ({ x: (flip ? props.width - 1 - p.x : p.x) * zoom + zoom / 2, y: p.y * zoom + zoom / 2 })
+  const geometry = useContext(PixelGeometryContext)
+  const pixel = (p: Point): Point => geometry ? pixelPosition(geometry, p.x + 0.5, p.y + 0.5, props.width, props.height, flip)
+    : ({ x: (flip ? props.width - 1 - p.x : p.x) * zoom + zoom / 2, y: p.y * zoom + zoom / 2 })
   const chosen = part.turnBones.find((item) => item.id === props.bone) ?? part.turnBones[0]
   const pivot = pixel(chosen?.pivot ?? part.pivot)
   const bone = chosen?.id ?? null
@@ -57,11 +60,14 @@ export function RigHandles(props: Props): React.JSX.Element {
 
   const cellAt = (e: React.PointerEvent, offset: Point): Point => {
     const rect = ref.current!.getBoundingClientRect()
-    const rawX = Math.floor((e.clientX - rect.left - offset.x) / zoom)
-    const rawY = Math.floor((e.clientY - rect.top - offset.y) / zoom)
-    const x = Math.max(0, Math.min(props.width - 1, flip ? props.width - 1 - rawX : rawX))
-    const y = Math.max(0, Math.min(props.height - 1, rawY))
-    if (rawX < 0 || rawY < 0 || rawX >= props.width || rawY >= props.height) props.onNote('그림 가장자리에서 멈춤')
+    const clientX = e.clientX - offset.x
+    const clientY = e.clientY - offset.y
+    const raw = geometry ? pixelCell({ clientX, clientY }, rect, props.width, props.height, window.devicePixelRatio, flip)
+      : { x: flip ? props.width - 1 - Math.floor((clientX - rect.left) / zoom) : Math.floor((clientX - rect.left) / zoom),
+        y: Math.floor((clientY - rect.top) / zoom) }
+    const x = Math.max(0, Math.min(props.width - 1, raw.x))
+    const y = Math.max(0, Math.min(props.height - 1, raw.y))
+    if (x !== raw.x || y !== raw.y) props.onNote('그림 가장자리에서 멈춤')
     return { x, y }
   }
   const angleAt = (e: React.PointerEvent): number => {

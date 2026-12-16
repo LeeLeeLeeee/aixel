@@ -91,12 +91,17 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     for (const [x, y] of [[4, 4], [20, 20], [36, 36]]) await expect.poll(() => rgb(x, y)).toEqual([96, 96, 96, 255])
     const edges = [[124, 129], [125, 129], [129, 124], [129, 125]]
     const readEdges = () => Promise.all(edges.map(([x, y]) => sample(x, y)))
-    const withGrid = await readEdges()
+    const grid = page.locator('.tw-grid')
+    const gridAlpha = () => grid.evaluate((element, edges) => {
+      const ctx = (element as HTMLCanvasElement).getContext('2d')!
+      return edges.map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3])
+    }, edges)
+    await expect.poll(async () => (await gridAlpha()).map((alpha) => alpha > 0)).toEqual([false, true, false, true])
     if (process.env.AIXEL_GRID_SHOTS) {
       const box = await repeat.boundingBox()
       if (!box) throw new Error('재질 반복을 볼 수 없습니다.')
       const { data } = await session.send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } })
-      await writeFile(join(process.env.AIXEL_GRID_SHOTS, 'grid-tile-after.png'), Buffer.from(data, 'base64'))
+      await writeFile(join(process.env.AIXEL_GRID_SHOTS, `grid-tile-${process.env.AIXEL_GRID_PHASE ?? 'after'}.png`), Buffer.from(data, 'base64'))
     }
     const toggleGrid = async () => {
       await button(page, '보기').click()
@@ -104,11 +109,7 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     }
     await toggleGrid()
     await expect.poll(async () => (await readEdges()).map(([red]) => red)).toEqual([160, 96, 160, 96])
-    const artEdges = await readEdges()
-    expect(withGrid[0]).toEqual(artEdges[0])
-    expect(withGrid[1]).not.toEqual(artEdges[1])
-    expect(withGrid[2]).toEqual(artEdges[2])
-    expect(withGrid[3]).not.toEqual(artEdges[3])
+    await expect(grid).toHaveCount(0)
     await toggleGrid()
     await repeat.click({ position: { x: 2, y: 5 * 6 + 2 } })
     await expect(page.locator('.ws-note')).toContainText('보호 칸')
@@ -118,6 +119,41 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     await button(page, '되돌리기').click()
     await expect.poll(() => rgb(0, 6)).toEqual([160, 160, 160, 255])
     await expect.poll(() => rgb(4, 4)).toEqual([96, 96, 96, 255])
+
+    await button(page, '픽셀 칠하기').click()
+    await session.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1.25, mobile: false })
+    for (let i = 0; i < 19; i++) {
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '확대', exact: true }).click()
+    }
+    const surface = page.locator('.tw-drawing')
+    await expect(surface).toHaveCSS('width', '1152px')
+    await expect.poll(async () => Number(await repeat.getAttribute('width'))).toBeLessThan(1440)
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      const original = CanvasRenderingContext2D.prototype.fillRect
+      document.body.dataset.gridDraws = '0'
+      CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+        if (this.canvas.matches('.tw-grid')) {
+          document.body.dataset.gridDraws = String(Number(document.body.dataset.gridDraws) + 1)
+        }
+        original.call(this, x, y, width, height)
+      }
+    })
+    const start = (await surface.boundingBox())!
+    const end = { x: start.x + 8.5 * 24, y: start.y + 5.5 * 24 }
+    await page.mouse.move(start.x + 5.5 * 24, end.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 4 })
+    await expect.poll(() => repeat.evaluate((node, { x, y }) => {
+      const canvas = node as HTMLCanvasElement
+      const box = canvas.getBoundingClientRect()
+      return Array.from(canvas.getContext('2d')!
+        .getImageData(Math.floor(x * devicePixelRatio) - Math.round(box.x * devicePixelRatio),
+          Math.floor(y * devicePixelRatio) - Math.round(box.y * devicePixelRatio), 1, 1).data)
+    }, end)).toEqual([96, 96, 96, 255])
+    await expect(page.locator('body')).toHaveAttribute('data-grid-draws', '0')
+    await page.mouse.up()
   } finally {
     await app?.close()
     await fixture.dispose()

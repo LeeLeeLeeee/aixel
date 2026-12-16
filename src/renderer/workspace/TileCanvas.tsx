@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gridColors } from '../editor/canvasDisplay'
-import { drawPixelGrid, drawPixelImage, pixelBitmap, pixelCell, usePixelRatio } from '../editor/pixelCanvas'
+import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, usePixelViewport } from '../editor/pixelCanvas'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 import type { TileInk, TileWorkspaceCrop, TileWorkspaceCut, TileWorkspacePlacement } from '../../shared/tileWorkspace'
 
@@ -37,12 +37,15 @@ export function TileCanvas(p: {
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const logical = useRef<HTMLCanvasElement>(null)
-  const ratio = usePixelRatio()
+  const gridCanvas = useRef<HTMLCanvasElement>(null)
+  const surface = useRef<HTMLDivElement>(null)
   const width = p.width * p.scale
   const height = p.height * p.scale
   const repeat = p.grid !== undefined
-  const bitmap = repeat ? pixelBitmap(width, height, ratio) : { width: p.width, height: p.height }
   const viewport = useRef<HTMLDivElement>(null)
+  const area = usePixelViewport(surface, viewport, width, height, repeat)
+  const bitmap = area && pixelCanvasProps(area)
+  const showGrid = p.grid && p.scale >= 4
   const pictures = useRef(new Map<string, HTMLImageElement>())
   const [revision, refresh] = useState(0)
   const [staged, setStaged] = useState<TileInk[]>([])
@@ -73,7 +76,7 @@ export function TileCanvas(p: {
   }, [])
   useLayoutEffect(() => {
     const pane = viewport.current
-    const drawing = canvas.current
+    const drawing = surface.current
     if (!pane || !drawing || !p.focus) return
     const a = pane.getBoundingClientRect()
     const b = drawing.getBoundingClientRect()
@@ -82,9 +85,8 @@ export function TileCanvas(p: {
   }, [p.focus, p.scale])
 
   useLayoutEffect(() => {
-    const drawing = canvas.current
-    if (!drawing) return
-    const raster = repeat ? (logical.current ??= document.createElement('canvas')) : drawing
+    const raster = repeat ? (logical.current ??= document.createElement('canvas')) : canvas.current
+    if (!raster) return
     if (raster.width !== p.width) raster.width = p.width
     if (raster.height !== p.height) raster.height = p.height
     const ctx = raster.getContext('2d')
@@ -129,18 +131,23 @@ export function TileCanvas(p: {
     } else for (const { x, y } of p.check?.cells ?? []) ctx.fillRect(x, y, 1, 1)
     ctx.fillStyle = '#ffa43ac7'
     for (const i of p.corrections ?? []) ctx.fillRect(i % p.width, Math.floor(i / p.width), 1, 1)
-    if (!repeat) return
-    const output = drawing.getContext('2d')
-    if (!output) return
-    output.clearRect(0, 0, bitmap.width, bitmap.height)
-    drawPixelImage(output, raster, bitmap.width, bitmap.height)
-    if (p.grid && p.scale >= 4) drawPixelGrid(output, p.width, p.height,
-      Math.max(1, Math.round(bitmap.width / width)), Math.max(1, Math.round(bitmap.height / height)), gridColors('checker'))
-  }, [p, staged, moved, revision, repeat, bitmap.width, bitmap.height, width, height])
+  }, [p, staged, moved, revision, repeat])
 
-  const point = (e: React.PointerEvent<HTMLCanvasElement>): CellPoint => {
+  useLayoutEffect(() => {
+    if (!area || !logical.current) return
+    const draw = beginPixelDraw(canvas.current, area)
+    if (draw) drawPixelImage(draw.ctx, logical.current, area.width, area.height, draw.clip)
+  }, [area, p, staged, moved, revision])
+
+  useLayoutEffect(() => {
+    if (!area || !showGrid) return
+    const draw = beginPixelDraw(gridCanvas.current, area)
+    if (draw) drawPixelGrid(draw.ctx, area, draw.clip, p.width, p.height, gridColors('checker'))
+  }, [area, showGrid, p.width, p.height])
+
+  const point = (e: React.PointerEvent<HTMLDivElement>): CellPoint => {
     const rect = e.currentTarget.getBoundingClientRect()
-    if (repeat) return pixelCell(e, rect, p.width, p.height, bitmap.width, bitmap.height, ratio)
+    if (repeat) return pixelCell(e, rect, p.width, p.height, window.devicePixelRatio)
     return {
       x: Math.floor((e.clientX - rect.left) * p.width / rect.width),
       y: Math.floor((e.clientY - rect.top) * p.height / rect.height)
@@ -213,8 +220,7 @@ export function TileCanvas(p: {
   }
   return <div className="tw-scroll" ref={viewport} onScroll={(e) => p.onScroll?.(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}>
     <div className="tw-surface">
-      <canvas ref={canvas} aria-label={p.label} {...bitmap} data-mode={p.mode}
-        style={{ width, height }}
+      <div className={`tw-drawing tw-mode-${p.mode}`} ref={surface} style={{ width, height }}
         onPointerDown={(e) => {
           if (e.button !== 0 || p.mode === 'view') return
           const at = point(e)
@@ -268,7 +274,12 @@ export function TileCanvas(p: {
           cropDown.current = null
           setMoved(null)
           setStaged([])
-        }} />
+        }}>
+        {repeat ? bitmap && <>
+          <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} className="tw-raster" {...bitmap} />
+          {showGrid && <canvas ref={gridCanvas} aria-hidden="true" className="tw-raster tw-grid" {...bitmap} />}
+        </> : <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} width={p.width} height={p.height} style={{ width, height }} />}
+      </div>
     </div>
   </div>
 }
