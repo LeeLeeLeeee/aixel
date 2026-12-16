@@ -112,6 +112,31 @@ export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutI
   })
 }
 
+/** Recheck the current pixels against the same rules, including cells beyond the saved preview coordinates. */
+export function wallProtectedRepairMask(wall: WallSettings, image: Rgba, editable: Uint8Array,
+  checks: readonly StageCheck[], cut: string, palette: string[]): Uint8Array | undefined {
+  const sheet = wallSlots(wall)
+  if (image.width !== sheet.width || image.height !== sheet.height) return undefined
+  const blockers = checks.filter((row) => !row.ok && row.level === 'block'
+    && (row.frameId === cut || row.frameId === null))
+  const outline = blockers.some(({ id, cellCount }) => id === 'alpha' && cellCount > 0)
+  const offPalette = blockers.some(({ id }) => id === 'palette')
+  if (!outline && !offPalette) return undefined
+  const faces = wallFaces(wall)
+  const colors = new Set(palette)
+  const mask = faces.map((face, i) => {
+    if (editable[i]) return 0
+    const alpha = image.data[i * 4 + 3]
+    if (outline && alpha !== (face ? 255 : 0)) return face ? 1 : 2
+    const color = offPalette ? pixelAt(image, i % image.width, Math.floor(i / image.width))?.slice(0, 7) : null
+    if (color && !colors.has(color)) {
+      return face ? 1 : 2
+    }
+    return 0
+  })
+  return mask.some(Boolean) ? mask : undefined
+}
+
 /** Use the nearest colour on the same face. The original mask keeps edges, ridges and other faces intact. */
 export function fillWallHoles(wall: WallSettings, image: Rgba, allowed: Uint8Array, palette: string[]): CellEdit[] {
   const { width, height } = image
