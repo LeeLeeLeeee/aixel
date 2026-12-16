@@ -190,9 +190,20 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await expect(underlayColor).toHaveAttribute('aria-pressed', 'true')
     const hit = page.locator('.ed-hit')
     const zoom = await pixelZoom()
-    await hit.click({ position: { x: 9.5 * zoom, y: 8.5 * zoom } })
-    expected[1][8 * SIZE + 9] = RED
-    await expect.poll(grids).toEqual(expected)
+    const position = { x: 9.5 * zoom, y: 8.5 * zoom }
+    await hit.hover({ position })
+    await expect(page.locator('.ed-cursor')).toContainText('픽셀 (9, 8)')
+    await expect(page.getByLabel(`밑바탕 색 ${RED}`, { exact: true })).toBeVisible()
+    await hit.click({ position })
+    const cell = 8 * SIZE + 9
+    await expect.poll(async () => {
+      const { document } = await stage.readDraft()
+      const layer = document.layers.find(({ id }) => id === 'body')
+      if (layer?.kind !== 'pixel') throw new Error('몸 레이어가 없습니다')
+      return (await layerGrid(document, { blobs: asset.blobs }, layer, second)).cells[cell]
+    }, { timeout: 15_000 }).toBe(RED)
+    expected[1][cell] = RED
+    expect(await grids()).toEqual(expected)
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

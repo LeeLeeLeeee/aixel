@@ -93,6 +93,10 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       const caption = page.getByTestId('fxs-caption')
       await preview.getByRole('button', { name: '컷 ▶', exact: true }).scrollIntoViewIfNeeded()
       const stagePlace = await box(page.getByTestId('effect-stage-canvas'))
+      await preview.getByRole('button', { name: '멈춤', exact: true }).click()
+      const time = preview.getByRole('slider', { name: '시간' })
+      await time.press('Home')
+      await expect(time).toHaveValue('0')
       const seen: string[] = []
       for (let i = 0; i < 80 && !seen.includes('맞음'); i++) {
         const text = (await caption.textContent()) ?? ''

@@ -125,11 +125,8 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
 
       const paint = async (n: number) => {
         await heads.nth(n).click()
-        const hit = page.locator('.ed-hit')
-        await expect(hit).toBeVisible()
-        const box = await hit.boundingBox()
-        if (!box) throw new Error('그림 칸이 없습니다.')
-        await hit.click({ position: { x: box.width / 2, y: box.height / 2 } })
+        await expect(heads.nth(n)).toHaveAttribute('aria-pressed', 'true')
+        await page.locator('.ed-hit').click()
       }
       await paint(3)
       await expect(button('사이 컷 요청')).toBeEnabled()
@@ -198,6 +195,7 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
 
       await heads.nth(2).click()
       await button('잠금 해제').click()
+      await expect(button('잠금')).toBeEnabled()
       await button('지우개').click()
       await paint(2)
       await expect(heads.nth(2)).toHaveAttribute('title', /빈 컷/)

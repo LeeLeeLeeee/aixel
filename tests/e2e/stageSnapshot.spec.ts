@@ -23,7 +23,7 @@ import type { PropSettings } from '../../src/shared/kinds'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { AixelStagesApi } from '../../src/shared/stages'
 import { backToTaskScreen, openTaskSend, toStageScreen, waitForTaskScreen } from './stageScreen'
-import { prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { onboarding, prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
 
@@ -187,7 +187,6 @@ async function propAtFinish(lib: Library, temp: string, options?: { name: string
   return asset
 }
 
-const onboarding = resolve('../_lead/w69/kit/온보딩')
 const named = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const w74Settings = async (userData: string, python = pythonPath) => {
   await mkdir(userData)

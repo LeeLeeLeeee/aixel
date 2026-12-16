@@ -12,12 +12,12 @@ npm run dev          # 앱 창
 npm run build        # out/ 에 앱과 CLI를 빌드
 npm run typecheck
 npm test             # 코어 단위 시험(vitest)
-npx playwright test  # 빌드한 앱 창 확인(먼저 npm run build)
+npm run test:e2e     # 빌드하고 앱 창 시험
 ```
 
 앱은 마지막으로 연 라이브러리를 엽니다. 환경변수 `AIXEL_LIBRARY`가 있으면 그 폴더를 엽니다.
 
-시험은 Pillow와 NumPy가 든 Python 3.10 이상을 자동으로 찾습니다. `AIXEL_TEST_PYTHON`에 실행 파일 경로를 지정하면 해당 Python만 검사합니다.
+시험은 Pillow와 NumPy가 든 Python 3.10 이상을 자동으로 찾습니다. `AIXEL_TEST_PYTHON`에 실행 파일 경로를 지정하면 해당 Python만 검사합니다. W69 온보딩 견본을 쓰는 화면 시험은 `~/agent-lab/_lead/w69/kit/온보딩`에 견본이 없으면 건너뜁니다. 다른 견본 경로는 `AIXEL_W74_ONBOARDING`에 지정합니다.
 
 `QUIET_WINDOW=1`을 주면 앱이 Dock에 나오지 않고 맨 앞으로 오지도 않아, 쓰던 창의 포커스를 가져가지 않습니다. 창은 투명하고 마우스도 통과하므로, 화면은 Playwright 같은 도구로 찍어서 봅니다. 화면 시험은 이 값을 자동으로 넣습니다. 확인하려고 앱을 직접 띄울 때도 `QUIET_WINDOW=1 npm start`처럼 씁니다.
 

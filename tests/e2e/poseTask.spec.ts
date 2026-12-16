@@ -463,7 +463,8 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         expect(darkArt[0]).toBe(0)
         expect(lightArt[0]).toBe(255)
         expect.soft(Math.max(...darkArt), `${paper} 배경 · 검은 그림 위 연결선`).toBeGreaterThan(150)
-        expect.soft(Math.min(...lightArt), `${paper} 배경 · 흰 그림 위 연결선`).toBeLessThan(110)
+        // A 1.5px stroke can straddle two screenshot rows and leave each partly white.
+        expect.soft(Math.min(...lightArt), `${paper} 배경 · 흰 그림 위 연결선`).toBeLessThan(128)
         if (paper === 'white') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
       }
       await expect(floor).toHaveCSS('background-color', /rgba?\(255, 255, 255/)
