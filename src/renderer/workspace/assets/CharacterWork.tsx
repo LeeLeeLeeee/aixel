@@ -618,7 +618,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     slots = {
       crumbMenus, tasks: tasksMenu, task: joints ? '관절' : '자세 확인',
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
-      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot'],
+      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker'],
       state: busy ?? poseWork.state ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
       onDraft: onPoseDraft,
       bar: <>
@@ -774,7 +774,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   }
   return (
     <Editor
-      key={`${stageId}/${opened}/${slots.poseView ?? ''}`}
+      key={`${stageId}/${opened}`}
       target={target}
       onBack={onLibrary}
       onStage={null}

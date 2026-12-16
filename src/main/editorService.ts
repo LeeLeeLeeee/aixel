@@ -871,7 +871,7 @@ export class EditorSession {
       case 'rigFence':
         if (kind !== 'parts') throw new Error('부위 작업본에서 울타리를 적용해 주세요.')
         assertAppliedRigGuides(layer, guideState)
-        return { changes: await recutPartFence(doc, this.ctx, layer.id, action.partId, action.shapes, action.includeHidden),
+        return { changes: await recutPartFence(doc, this.ctx, layer.id, action.partId, action.shapes, action.includeHidden, action.hiddenPartIds),
           reason: name(action.partId) + ' 울타리로 다시 자르기' }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells, guideState), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }

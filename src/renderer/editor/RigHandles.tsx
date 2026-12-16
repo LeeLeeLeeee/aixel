@@ -194,7 +194,7 @@ export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, 
  * U5: the 관절 단계 skeleton under the joint dots: a bone line from each point to the pivot it hangs from, and the
  * joint's name (「왼 무릎」) by the point nearest the mouse. It takes no clicks: the joint tool drags through the canvas.
  */
-export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; focusedJointId?: string; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
+export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; focusedJointId?: string; pickedJoint?: Pick<EditorRigJoint, 'kind' | 'name'>; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
   const { width, height, zoom, flip, focusedJointId } = props
   const pixels = useContext(PixelGeometryContext)
   const ref = useRef<HTMLDivElement>(null)
@@ -208,7 +208,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
     if (!hit) return
     const update = (): void => {
       const last = pointer.current
-      setNear(last ? jointIndexAt(props.joints, canvasPoint(last, hit), { width, height, zoom, flip, pixels }, focusedJointId) : null)
+      setNear(last ? jointIndexAt(props.joints, canvasPoint(last, hit), { width, height, zoom, flip, pixels }, props.pickedJoint ?? focusedJointId) : null)
     }
     const move = (e: PointerEvent): void => {
       pointer.current = { clientX: e.clientX, clientY: e.clientY }
@@ -222,7 +222,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
     hit.addEventListener('pointermove', move)
     hit.addEventListener('pointerleave', leave)
     return () => { hit.removeEventListener('pointermove', move); hit.removeEventListener('pointerleave', leave) }
-  }, [props.joints, width, height, zoom, flip, focusedJointId, pixels])
+  }, [props.joints, width, height, zoom, flip, focusedJointId, props.pickedJoint, pixels])
 
   const pivots = new Map(joints.filter((j) => j.kind === 'pivot').map((j) => [j.name, px(j)]))
   const gap = 5

@@ -15,6 +15,8 @@ it('울타리 세 도형이 덮는 픽셀과 원통 끝 손잡이의 이동', ()
   expect(guideSpans([newGuideShape('rect', to, from)], 4, 4)).toEqual([[1, 1, 2]])
   expect(guideSpans([newGuideShape('circle', from, to)], 4, 4)).toEqual([[0, 1, 1], [1, 0, 2], [2, 1, 1]])
   const capsule = newGuideShape('capsule', from, to)
+  if (capsule.kind !== 'capsule') throw new Error('원통 생성 실패')
+  expect(guideSpans([{ ...capsule, thickness: 1 }], 4, 4)).toEqual([[1, 1, 2]])
   expect(dragGuide(capsule, 'to', { x: 1, y: 2 }, { x: -1, y: 1 })).toEqual({ ...capsule, to: { x: 1, y: 2 } })
 })
 

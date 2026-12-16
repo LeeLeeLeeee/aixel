@@ -1141,7 +1141,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
 
       // 관절 끌기: one drag is one undo step; the 부위 are worked out again after it.
       const pivotRow = page.locator('.wa-pick-row button[data-kind="pivot"]').nth(2)
-      await page.locator('.wa-pick-group', { hasText: '몸통' }).click()
+      await expect(page.locator('.wa-pick-group', { hasText: '몸통' })).toHaveAttribute('aria-expanded', 'true')
       await pivotRow.click()
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
       const joints1 = await draftHash('05-joints')
@@ -1182,7 +1182,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       const versionFile = join((await stageOf('05-joints')).dir, 'versions', `v${v.joints + 1}.json`)
       const kept = await readFile(versionFile, 'utf8')
       await menu(/^관절/)
-      await page.locator('.wa-pick-group', { hasText: '몸통' }).click()
+      await expect(page.locator('.wa-pick-group', { hasText: '몸통' })).toHaveAttribute('aria-expanded', 'true')
       await pivotRow.click()
       await drag()
       await expect.poll(() => draftHash('05-joints')).not.toBe(joints1)

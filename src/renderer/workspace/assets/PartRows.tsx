@@ -33,6 +33,8 @@ function PickRows({ title, items, picked, children }: {
   picked: string | null
   children: React.ReactNode
 }): React.JSX.Element {
+  const [collapsed, setCollapsed] = useState(false)
+  useEffect(() => setCollapsed(false), [picked])
   const groups = new Map<string, PickItem[]>()
   for (const item of items) {
     const rows = groups.get(item.group) ?? []
@@ -43,10 +45,13 @@ function PickRows({ title, items, picked, children }: {
   return <div className="wa-picks" aria-label={title}>
     <strong>{title} {items.length}</strong>
     {[...groups].map(([name, rows], i) => {
-      const open = current?.group === name
+      const open = !collapsed && current?.group === name
       const page = open ? Math.floor(rows.indexOf(current) / 6) : 0
       return <div key={name}>
-        <button type="button" className="wa-pick-group" aria-expanded={open} onClick={rows[0].pick}>
+        <button type="button" className="wa-pick-group" aria-expanded={open} onClick={() => {
+          if (current?.group === name) return setCollapsed(!collapsed)
+          rows[0].pick()
+        }}>
           <Icon name={open ? 'down' : 'chev_r'} size={16} /><i style={{ background: colors[i % colors.length] }} />
           <b>{name}</b><span>{rows.length}</span>
         </button>
@@ -84,8 +89,9 @@ export function JointRows({ rig, picked, onPick }: {
   </PickRows>
 }
 
-export function PartRows({ rig, picked, hidden, onPick, onOrder, onVisible, fencing }: {
+export function PartRows({ rig, owners, picked, hidden, onPick, onOrder, onVisible, fencing }: {
   rig: EditorRig
+  owners: EditorRig['owners']
   picked: EditorRigPart | null
   hidden: ReadonlySet<string>
   onPick: (partId: string) => void
@@ -94,7 +100,7 @@ export function PartRows({ rig, picked, hidden, onPick, onOrder, onVisible, fenc
   fencing: boolean
 }): React.JSX.Element {
   const placed = rig.parts.filter((p) => p.frameOrder !== null)
-  const visible = picked ? rig.owners.filter((id) => id === picked.id).length : 0
+  const visible = picked ? owners.filter((id) => id === picked.id).length : 0
   const covered = picked ? picked.cells.filter(Boolean).length - visible : 0
   const why = !picked ? '부위 고르기 먼저' : picked.frameOrder === null ? '이 컷에 없는 부위' : null
   return <PickRows title="부위" picked={picked?.id ?? null} items={rig.parts.map((p) => ({
@@ -174,9 +180,10 @@ export function usePartFence(partId: string | undefined, zoom: number, width: nu
   const onCell = (event: 'down' | 'move' | 'up', raw: Cell): void => {
     if (!kind) return
     const x = raw.x / zoom - .5
-    const start = { x: Math.round((flip ? width - 1 - x : x) * 2) / 2, y: Math.round((raw.y / zoom - .5) * 2) / 2 }
+    const pointer = { x: flip ? width - 1 - x : x, y: raw.y / zoom - .5 }
+    const start = { x: Math.round(pointer.x * 2) / 2, y: Math.round(pointer.y * 2) / 2 }
     if (event === 'down') {
-      const handle = last && guideHandles(last).map(({ id, point }) => ({ id, d: Math.hypot(point.x - start.x, point.y - start.y) * zoom }))
+      const handle = last && guideHandles(last).map(({ id, point }) => ({ id, d: Math.hypot(point.x - pointer.x, point.y - pointer.y) * zoom }))
         .filter(({ d }) => d <= 7).sort((a, b) => a.d - b.d)[0]?.id
       const shape = handle && last ? last : newGuideShape(kind, start, start)
       drag.current = { start, shape, handle }
