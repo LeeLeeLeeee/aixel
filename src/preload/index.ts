@@ -121,6 +121,7 @@ const stagesApi: AixelStagesApi = {
   addTileVariant: (target, side, hash) => ipcRenderer.invoke(STAGE_IPC.addTileVariant, target, side, hash),
   removeTileVariant: (target, side, cut, hash) => ipcRenderer.invoke(STAGE_IPC.removeTileVariant, target, side, cut, hash),
   probePixelGrid: (target, version, onlyFromScene) => ipcRenderer.invoke(STAGE_IPC.probePixelGrid, target, version, onlyFromScene),
+  previewTilePalette: (target, version, size, additions) => ipcRenderer.invoke(STAGE_IPC.previewTilePalette, target, version, size, additions),
   previewTileTransform: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.previewTileTransform, target, transform, hash),
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
   readTileWorkspace: (target) => ipcRenderer.invoke(STAGE_IPC.readTileWorkspace, target),

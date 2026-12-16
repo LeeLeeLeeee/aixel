@@ -8,6 +8,7 @@ import { framePng } from '../../src/core/kinds/run'
 import { exportTileFiles } from '../../src/core/kinds/tileExport'
 import { rejectedTileCells } from '../../src/core/kinds/tileProtection'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { createPalette, readPalette } from '../../src/core/palette'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -492,6 +493,60 @@ test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다�
     await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 60_000 })
     await button(page, '받기').click({ timeout: 30_000 })
     await expect(page.locator('.ws-state')).toHaveText('작업본')
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감', async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '팔레트 비교에 Python이 필요합니다')
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('팔레트 작업 화면')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    const palette = await createPalette(fixture.library, '여울빛', ['#646293', '#d6b37a'])
+    const { asset } = await createKindAsset({
+      root, name: '파란 여울', request: '파란 물결과 밝은 모래', gameId: null,
+      palette: { paletteId: palette.paletteId, version: palette.version },
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
+    })
+    const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const picture = blankImage(32, 32)
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      setPixel(picture, x, y, x % 8 < 4 ? '#2361dd' : '#d6b37a')
+    }
+    const [candidate] = await appendDesignCandidates(target, [{ bytes: encodePng(picture), runId: 'design', tool: 'codex' }])
+    const picked = await pickCandidate(target, candidate.id)
+    if (!picked.draft) throw new Error('재질 시안을 골라야 합니다.')
+    await confirmStage(target, picked.draft.documentHash)
+    const store = new StageStore<PixelDocument>(asset, '02-pixel')
+    app = await workspace(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1360, height: 900 })
+    await button(page, '파란 여울').click()
+    if (!(await page.locator('.ws-task').innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
+    await button(page, '실행').click()
+    const review = page.getByRole('dialog', { name: '픽셀화 팔레트 확인' })
+    await expect(review).toContainText(/#2361dd.*#646293/)
+    await expect(review.getByRole('slider', { name: '적용 전후 비교 위치' })).toBeVisible()
+    expect(await store.hasDraft()).toBe(false)
+    const after = review.getByRole('img', { name: '팔레트 적용 후' })
+    const original = await after.getAttribute('src')
+    if (!original) throw new Error('팔레트 적용 그림을 읽지 못했습니다.')
+    const color = review.getByRole('checkbox', { name: '#2361dd' })
+    await color.click()
+    await expect(color).toBeChecked()
+    await expect(after).not.toHaveAttribute('src', original)
+    const dir = process.env.AIXEL_E2E_SHOTS
+    if (dir) await page.screenshot({ path: join(dir, 'w82tilepixel-selection.png') })
+    await button(page, '고른 1색을 더해 실행').click()
+    await expect(review).toHaveCount(0)
+    await button(page, '받기').click()
+    await expect.poll(async () => await store.hasDraft() ? (await store.readDraft()).document.palette : null)
+      .toEqual(['#646293', '#d6b37a', '#2361dd'])
+    expect((await readPalette(fixture.library, palette.paletteId)).colors).toEqual(palette.colors)
   } finally {
     await app?.close()
     await fixture.dispose()

@@ -578,6 +578,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
   /** With `onlyFromScene`, a design that is not a 3D render answers `skipped` without checking. */
   probePixelGrid(target: StageTarget, inputVersion: number | { candidateId: string }, onlyFromScene?: boolean): Promise<PixelGridResult>
+  previewTilePalette(target: StageTarget, inputVersion: number, logicalSize?: PixelLogicalSize, additions?: string[]): Promise<TilePalettePreview>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   readTileWorkspace(target: StageTarget): Promise<TileWorkspaceView | null>
@@ -647,6 +648,14 @@ export type PixelGridResult =
 
 export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }
 
+export type TilePaletteReview = {
+  ok: true; before: string; after: string; width: number; height: number; tileSize: number
+  palette: string[]; changes: { source: string; target: string; cells: number }[]; suggestions: string[]
+  projection: { message: string; x: number; y: number; width: number; height: number } | null
+}
+
+export type TilePalettePreview = TilePaletteReview | { ok: true; skipped: true } | { ok: false; error: string }
+
 export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
   rebuildTileset: 'stages:rebuild-tileset',
@@ -671,6 +680,7 @@ export const STAGE_IPC = {
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
   probePixelGrid: 'stages:probe-pixel-grid',
+  previewTilePalette: 'stages:preview-tile-palette',
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
   readTileWorkspace: 'stages:tile-workspace',

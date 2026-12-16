@@ -27,7 +27,7 @@ import { assetOutput, readAssetInputs, readAssetOutput } from '../core/stages/as
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
-import { probePixelGrid } from '../core/stages/runs'
+import { previewTilePalette, probePixelGrid } from '../core/stages/runs'
 import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/checkSettings'
 import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
@@ -35,7 +35,7 @@ import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
-import { modelProblem, RUN_TOOLS, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
+import { modelProblem, RUN_TOOLS, type PixelLogicalSize, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
@@ -663,6 +663,14 @@ export function registerStageIpc(): void {
     try {
       const grid = await probePixelGrid(target, version, await getStageRunOptions(), onlyFromScene === true)
       return grid ? { ok: true, ...grid } : { ok: true, skipped: true }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.previewTilePalette, async (_event, target: StageTarget, version: number, size?: PixelLogicalSize, additions: string[] = []) => {
+    try {
+      return await previewTilePalette(target, version, size, additions, await getStageRunOptions())
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

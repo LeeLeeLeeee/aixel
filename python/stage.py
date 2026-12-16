@@ -540,8 +540,7 @@ def plain(value):
     return value
 
 
-def fit_tile_design(image, spec, run_dir):
-    """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
+def tile_design_fit(image, spec, run_dir):
     import tile_fit
 
     kind = TILE_FITS[spec["fit"]]
@@ -551,8 +550,31 @@ def fit_tile_design(image, spec, run_dir):
     colors = spec["palette"] or suggested_palette(tile_fit.palette_picture(kind, image, settings), spec["maxColors"])
     if not spec["palette"] and spec.get("requiredColors"):
         colors = list(dict.fromkeys([*spec["requiredColors"], *colors]))[:64]
-    result = tile_fit.fit(kind, image, settings, colors, joined_island(run_dir, settings) if kind == "tileset" else None,
-                          spec.get("logicalSize") if kind == "material" else None)
+    base = colors
+    if spec.get("reviewedPalette") is not None and spec["reviewedPalette"] != base:
+        raise ValueError("팔레트가 바뀌었습니다. 팔레트 적용 전후를 다시 확인해 주세요.")
+    colors = list(dict.fromkeys([*base, *spec.get("paletteAdditions", [])]))
+    if len(colors) > 64:
+        raise ValueError("팔레트는 64색까지 쓸 수 있습니다.")
+    keep = joined_island(run_dir, settings) if kind == "tileset" else None
+    result = tile_fit.fit(kind, image, settings, colors, keep, spec.get("logicalSize") if kind == "material" else None)
+    return result, colors, base, keep
+
+
+def preview_tile_palette(image, spec, run_dir):
+    from tile_palette import preview
+
+    result, colors, base, keep = tile_design_fit(image, spec, run_dir)
+    source = result.get("paletteSource", result["logical"])
+    failure = result.get("failure") or {}
+    report = preview(source, base, colors, keep, run_dir)
+    report["projection"] = failure.get("projection")
+    return report
+
+
+def fit_tile_design(image, spec, run_dir):
+    """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
+    result, colors, _, _ = tile_design_fit(image, spec, run_dir)
     failure = result.get("failure")
     repairable = result.get("repairable") and not failure
     if failure or not (result["ok"] or repairable):
@@ -932,6 +954,17 @@ def fit_report(source, image):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--tile-palette":
+        run_dir = Path(sys.argv[2])
+        try:
+            spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
+            print(json.dumps(preview_tile_palette(pixel.load_rgba(run_dir / "input.png"), spec, run_dir), ensure_ascii=False))
+        except StageFailure:
+            # An empty design has no colors to review. The run reports the design failure.
+            print(json.dumps({"skipped": True}))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
     if sys.argv[1] == "--grid":
         try:
             print(json.dumps(probe_grid(Path(sys.argv[2]), sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)))

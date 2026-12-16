@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 
 from pixel import ALPHA, block_mode, load_rgba, to_palette
 from quality import colour_keys
-from tile_fit import as_check, sample_foreground, wants_check
+from tile_fit import as_check, failure_picture, sample_foreground, wants_check
 from pixel_components import components
 from stage import tile_location_check
 from wall_geometry import RULES, block, faces, low_piece, slots
@@ -78,6 +78,17 @@ def painted_checker(source):
     return False
 
 
+def reversed_wall_foot(foreground, logical_height):
+    """The rear piece's front bottom edges should meet downwards in the center."""
+    height, width = foreground.shape
+    bottoms = np.where(foreground, np.arange(height)[:, None], -1).max(axis=0)
+    bands = [bottoms[width * start // 16:width * end // 16] for start, end in ((3, 5), (7, 9), (11, 13))]
+    if any(not len(band) or np.any(band < 0) for band in bands):
+        return False
+    left, center, right = [np.median(band) for band in bands]
+    return min(left, right) - center >= 2 * height / logical_height
+
+
 def normalize(source, settings, colors):
     """Apply the shared tileset foreground and block sampling to each reference slot."""
     (w, h), boxes = slots(settings)
@@ -114,6 +125,7 @@ def normalize(source, settings, colors):
     xlimits = [0, *[round((boxes[i - 1][0] + size + boxes[i][0]) * sx / 2) for i in range(1, cols)],
                source.shape[1]]
     problems, details, outline_pieces, wide_pieces = [], [], [], []
+    failure = None
     marks = np.zeros((h, w), bool)
     if not flat:
         problems.append("투명하거나 한 가지 색인 배경을 찾지 못했습니다.")
@@ -154,6 +166,15 @@ def normalize(source, settings, colors):
         mismatch = (inner & ~seen) | (seen & ~outer)
         marks[y:y + ph, x:x + size] = mismatch
         bad = int(np.count_nonzero(mismatch))
+        if (role == "back-corner" and not misplaced and not oversized
+                and (inner & ~seen).any() and reversed_wall_foot(crop[..., 3] >= ALPHA, ph)):
+            message = "뒤 모서리의 밑단이 가운데에서 위로 꺾였습니다. 참조 틀의 밑면은 가운데로 내려옵니다."
+            failure = {
+                "message": message, "cause": "design", "code": "frame-mismatch",
+                "projection": {"message": message, "x": x, "y": y, "width": size, "height": ph},
+                "next": "디자인 단계에서 뒤 모서리의 두 앞면을 바닥까지 채우고, 밑단이 가운데 아래쪽에서 만나게 다시 요청해 주세요.",
+                "picture": failure_picture((left + x0, top + y0, left + x1, top + y1), inner & ~seen),
+            }
         if bad and not oversized:
             outline_pieces.append(f"{label} ({bad}칸)")
         details.append({"role": role, "fit": round(fit, 4), "edgePixels": int(np.count_nonzero(seen ^ solid)),
@@ -183,7 +204,7 @@ def normalize(source, settings, colors):
     message = None if ok else guidance + " " + " ".join(check["detail"] for check in checks if not check["ok"])
     return {
         "grid": {"blockSize": [sx, sy], "logicalSize": [w, h], "pieces": details, "ok": ok, "problem": message},
-        "logical": logical, "failure": None, "placed": placed, "design": design, "size": [w, h], "checks": checks,
+        "logical": logical, "failure": failure, "placed": placed, "design": design, "size": [w, h], "checks": checks,
         "ok": ok, "message": message, "cause": None if ok else "design",
         "repairable": repairable, "outline": outline if marks.any() else None,
     }
