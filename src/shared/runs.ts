@@ -1,3 +1,4 @@
+import type { ErrorCode } from './errors'
 import type { TileMotionView } from './tileKinds'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 /**
@@ -173,6 +174,7 @@ export interface RunProgress {
 }
 
 export interface RunFailure {
+  code?: ErrorCode
   /** One plain Korean sentence: why it stopped. */
   reason: string
   /** The CLI's own last error line, if any. */

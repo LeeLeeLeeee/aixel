@@ -1,3 +1,5 @@
+import { errorCodeFor } from '../../core/errorCauses'
+import type { ErrorCode } from '../../shared/errors'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
 // (`src/core/aiDraft.ts`), the CLI gets a one-time key bound to that copy, and when it ends the person takes the
@@ -18,7 +20,6 @@ import type {
   RunCleanupPreviewRequest,
   RunCleanupPreviewResult,
   RunActResult,
-  RunFailure,
   RunLog,
   RunLogLine,
   RunQueueView,
@@ -89,7 +90,7 @@ export interface Runner {
   startValueRequest(target: ValueRequestRunTarget, task: ValueCandidatesTask, choice?: ValueRequestChoice): Promise<RunActResult<RunView<ValueRequestRunTarget>>>
   /** The request's runs, newest first. */
   valueRuns(root: string, requestId: string): Promise<RunView<ValueRequestRunTarget>[]>
-  retry(runId: string): Promise<RunActResult<AnyRunView>>
+  retry(runId: string, root?: string): Promise<RunActResult<AnyRunView>>
   cancel(runId: string, reason?: string): Promise<RunActResult<AnyRunView>>
   result(runId: string): Promise<RunResult | null>
   repairTile(request: RunTileRepairRequest): Promise<RunTileRepairResult>
@@ -474,8 +475,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const closeLost = async (l: Live<P, S>): Promise<void> => {
     await dropAiDraft(l)
-    l.record.view = { ...l.record.view, state: 'failed', stopping: false, ahead: null, endedAt: now(), failure: { reason: LOST, detail: null } }
+    l.record.view = { ...l.record.view, state: 'failed', stopping: false, ahead: null, endedAt: now(), failure: { reason: LOST, detail: null, code: 'run-lost' } }
     await save(l)
+    emit(l)
     l.resolveEnded()
   }
 
@@ -580,7 +582,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       running[worker]++
       l.record.view = { ...l.record.view, state: 'running', ahead: null, startedAt: now() }
       note(l, '실행을 시작합니다.')
-      void launch(l).catch((error: unknown) => finishFailed(l, '실행을 시작하지 못했습니다.', errorText(error)))
+      void launch(l).catch((error: unknown) => finishFailed(l, '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown')))
     }
     renumberQueue()
   }
@@ -858,8 +860,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message: null }
   }
 
-  const retry = async (runId: string): Promise<RunActResult<AnyRunView>> => {
+  const retry = async (runId: string, root?: string): Promise<RunActResult<AnyRunView>> => {
+    if (root) await load(root)
     const previous = runs.get(runId)?.record
+    if (root && previous && resolve(previous.view.target.root) !== resolve(root)) return refuse('이 라이브러리의 실행이 아닙니다.')
     // Any stopped AI run is sent again as it was: after a login, or after its cause was fixed.
     if (!previous || previous.view.state !== 'failed' || previous.view.worker.type !== 'cli') return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
@@ -1052,12 +1056,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const tool = TOOL_SPECS[choice.tool]
     const { process, output, tool: toolState } = l
     const located = await findTool(choice.tool, opts.toolPaths?.[choice.tool] ?? null)
-    if ('problem' in located) return finishFailed(l, located.problem, null)
+    if ('problem' in located) return finishFailed(l, located.problem, null, located.code)
     let env = await toolEnv(located.path)
     try {
       env = withAccount(choice.tool, choice.account, env)
     } catch (error) {
-      return finishFailed(l, errorText(error), null)
+      return finishFailed(l, errorText(error), null, 'account-unavailable')
     }
     const accountVariable = ACCOUNT_ENV[choice.tool]
     const accountOverride = accountVariable && env[accountVariable]
@@ -1225,7 +1229,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await writeJsonAtomic(join(l.workDir, 'result.json'), result)
       // A check (다시 검사) makes no picture: nothing waits to be accepted.
       if (l.record.request.task.kind === 'check') await finishDone(l, '검사를 다시 했습니다.', 'accepted')
-      else if (result.keptDraft) await finishFailed(l, '요청한 변형 수를 채우지 못해 작업본을 그대로 두었습니다.', null)
+      else if (result.keptDraft) await finishFailed(l, '요청한 변형 수를 채우지 못해 작업본을 그대로 두었습니다.', null, 'variants-short')
       else {
         const review = scriptCleanupReview(result)
         const message = review?.ai.status === 'unavailable' ? 'AI 판단을 받지 못했습니다.'
@@ -1235,7 +1239,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
-      await finishFailed(l, '단계 스크립트가 실패했습니다.', errorText(error))
+      await finishFailed(l, '단계 스크립트가 실패했습니다.', errorText(error), errorCodeFor(error, 'unknown'))
     }
   }
 
@@ -1259,12 +1263,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!(l.record.method && l.busy)) publishClosed(l)
   }
 
-  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, kind?: RunFailure['kind']): Promise<void> => {
+  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)): Promise<void> => {
     if (ended(l.record.view.state)) return
     if (l.cancelRequested) return finishCanceled(l)
     await cutKey(l)
     await dropAiDraft(l)
-    await close(l, { state: 'failed', failure: { reason, detail, ...(kind ? { kind } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
+    await close(l, { state: 'failed', failure: { reason, detail, code, ...(code === 'pose-refused' ? { kind: code } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
   const finishCanceled = async (l: Live<P, S>, late = false): Promise<void> => {
@@ -1283,7 +1287,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const finishSketch = async (l: Live<P, S>, answer: string | null): Promise<void> => {
     const { task } = l.record.request
     const made = task.kind === 'bodySketch' ? await sketchOutputCount(join(l.workDir, 'out'), task.count) : 0
-    if (made === 0) return finishFailed(l, 'Codex가 그림을 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 그림이 없습니다.', 350))
+    if (made === 0) return finishFailed(l, 'Codex가 그림을 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 그림이 없습니다.', 350), 'result-missing')
     if (l.cancelRequested) return finishCanceled(l)
     l.record.candidateIds = Array.from({ length: made }, (_, i) => candidateId(l.record.view.runId, i + 1))
     l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
@@ -1294,7 +1298,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const finishValues = async (l: Live<P, S>, answer: string | null): Promise<void> => {
     const { task } = l.record.request
     const made = task.kind === 'valueCandidates' ? await valueOutputCount(join(l.workDir, 'out'), task.count) : 0
-    if (made === 0) return finishFailed(l, 'Codex가 값 후보를 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 후보 파일이 없습니다.', 350))
+    if (made === 0) return finishFailed(l, 'Codex가 값 후보를 만들지 않고 끝났습니다.', oneLine(answer || '실행 폴더의 out에 후보 파일이 없습니다.', 350), 'result-missing')
     if (l.cancelRequested) return finishCanceled(l)
     l.record.candidateIds = Array.from({ length: made }, (_, i) => valueCandidateId(l.record.view.runId, i + 1))
     l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: made } }
@@ -1360,14 +1364,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const { looking } = l.tool
       const code = child?.exitCode ?? null
       const signal = child?.signalCode ?? null
-      if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError)
+      if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError, errorCodeFor(spawnError, 'tool-missing', toolId))
       if (end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(end.message ?? lastError, looking))
       if (code !== 0) {
         // W74 wfix 26: the person reads that the AI program stopped on an error; the code stays for whoever looks further.
         const how = signal ? `신호 ${signal}` : `끝 코드 ${code ?? '없음'}`
         return await finishFailed(l, `AI 프로그램이 오류로 멈췄습니다(${how}).`, withReadErrors(lastError ?? lastStderr, looking))
       }
-      if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking))
+      if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking), errorCodeFor(lastStderr, 'result-missing', toolId))
       const answer = end.message
       const tool = TOOL_SPECS[toolId]
       const blind = looking && (unseenReason(answer) ?? tool.unopened?.(looking))
@@ -1397,7 +1401,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           if (tool.emptyDesignReason) {
             return await finishFailed(l, tool.emptyDesignReason, oneLine(answer || lastError || missing, 350))
           }
-          return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing)
+          return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing, 'result-missing')
         }
         const prepared = l.prepared
         const verifyDesignInputs = opts.bridge.verifyDesignInputs
@@ -1443,7 +1447,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (l.cancelRequested) await finishCanceled(l)
       else if (error instanceof MissingFinishValuesError) await finishFailed(l, error.reason, error.message)
       else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
-      else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
+      else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown', toolId))
     } finally {
       l.busy = false
       if (l.record.method && ended(l.record.view.state)) publishClosed(l)

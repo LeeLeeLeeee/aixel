@@ -44,6 +44,46 @@ describe('M38 E3 레이어 이펙트 굽기', () => {
     expect(effect).not.toHaveProperty('seed')
   })
 
+  it('보내기 검사에서 위상이 바뀐 컷의 시트 위치와 컷 안 문제 칸을 돌려준다', () => {
+    const { put, sources } = pictures()
+    const doc = explosion(put)
+    const bad = solid(48, 48, colors[1])
+    bad.data.set([0, 1, 2, 255], (4 * 48 + 3) * 4)
+    const badImage = put(bad)
+    const layers = doc.layers.map((layer): LoopLayer => {
+      if (layer.id !== 'blast' || layer.body.kind !== 'frames') return layer
+      const cuts = layer.body.cuts.map((cut, i) => i === 0 ? { ...cut, image: badImage } : cut)
+      return { ...layer, phaseMs: 70, play: { ...layer.play!, lasts: 'cast' }, body: { ...layer.body, cuts } }
+    })
+    const baked = bakeLayeredEffect({ ...doc, layers }, sources, colors, META, false, { locate: true })
+    expect(baked.failure).toMatchObject({
+      target: { cutLabel: '1번째 컷' },
+      location: {
+        spot: { layerId: 'blast', cells: [{ x: 3, y: 4 }] },
+        picture: { sheetBounds: { x: 240, y: 0, w: 48, h: 48 }, cellCount: 1 }
+      }
+    })
+  })
+
+  it('정지 레이어의 팔레트 문제에 첫 컷의 시트 영역을 돌려준다', () => {
+    const { put, sources } = pictures()
+    const doc = explosion(put)
+    const bad = solid(48, 48, colors[1])
+    bad.data.set([0, 1, 2, 255], (4 * 48 + 3) * 4)
+    const image = put(bad)
+    const layers = doc.layers.map((layer): LoopLayer => layer.id === 'blast'
+      ? { ...layer, body: { kind: 'still', width: 48, height: 48, image } }
+      : layer)
+    const baked = bakeLayeredEffect({ ...doc, layers }, sources, colors, META, false, { locate: true })
+    expect(baked.failure).toMatchObject({
+      target: { cutLabel: '1번째 컷' },
+      location: {
+        spot: { layerId: 'blast', cells: [{ x: 3, y: 4 }] },
+        picture: { sheetBounds: { x: 0, y: 0, w: 48, h: 48 }, cellCount: 1 }
+      }
+    })
+  })
+
   it('레이어 상자가 기준점을 비켜 가면 sheet.anchor가 칸 밖으로 나가고, 값 층은 기준점까지의 거리만큼 옮겨 보냅니다', () => {
     const { put, sources } = pictures()
     const doc = explosion(put)
