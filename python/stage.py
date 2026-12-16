@@ -572,6 +572,21 @@ def preview_tile_palette(image, spec, run_dir):
     return report
 
 
+def edge_check(image, spec, run_dir):
+    """W83 E2: the 16조각 검사 before 받기: 02's fit of a result with the 경계 모양's island and band (띠 밖은 모양대로
+    되돌림), no run. Writes `placed.png` and `restored.png` (white = put back); the app counts what is left per piece."""
+    result, colors, _, _ = tile_design_fit(image, spec, run_dir)
+    failure = result.get("failure")
+    if failure:
+        return {"ok": False, "message": failure["message"]}
+    Image.fromarray(np.ascontiguousarray(result["placed"])).save(run_dir / "placed.png")
+    restored = result.get("restored")
+    if restored is not None:
+        Image.fromarray(np.where(restored, 255, 0).astype(np.uint8)).save(run_dir / "restored.png")
+    return {"ok": True, "colors": colors,
+            "checks": [{"id": c["id"], "ok": bool(c["ok"]), "detail": c["detail"]} for c in result["checks"]]}
+
+
 def fit_tile_design(image, spec, run_dir):
     """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
     result, colors, _, _ = tile_design_fit(image, spec, run_dir)
@@ -962,6 +977,16 @@ if __name__ == "__main__":
         except StageFailure:
             # An empty design has no colors to review. The run reports the design failure.
             print(json.dumps({"skipped": True}))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
+    if sys.argv[1] == "--edge-check":
+        run_dir = Path(sys.argv[2])
+        try:
+            spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
+            print(json.dumps(edge_check(pixel.load_rgba(run_dir / "input.png"), spec, run_dir), ensure_ascii=False))
+        except StageFailure as error:
+            print(json.dumps({"ok": False, "message": error.report["reason"]}, ensure_ascii=False))
         except (OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(str(error))
         sys.exit(0)

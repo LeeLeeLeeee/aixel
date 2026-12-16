@@ -244,6 +244,11 @@ export interface DesignRedo {
    * joined island and the band as the 칠한 곳만 다시 pictures; 02 puts the materials back outside the band.
    */
   band?: boolean
+  /**
+   * W83 E2: the band is the 허용 띠 of the 경계 모양 the 16조각 request kept (`edgeask.json` `asked.edge`). With
+   * 칠한 곳만 다시 (막힌 조각만 다시 요청) the painted cells of an earlier result are redrawn and the result stays a band one.
+   */
+  edge?: boolean
 }
 
 // ── 01 디자인 시안 ─────────────────────────────────────────

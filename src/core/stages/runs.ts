@@ -25,6 +25,7 @@ import { tileStageSpec } from '../kinds/tileRun'
 import { isTileKind } from '../kinds/tileStages'
 import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, wallReferencePngs } from '../kinds/tileReferences'
 import { composedIsland } from '../kinds/tileCompose'
+import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
@@ -84,7 +85,7 @@ export interface PreparedStageRun {
   spec: CharacterSpec
   prompt: string
   resourceRoot: string
-  design: ({ count: number; fromCandidate: string | null; band?: boolean } & Partial<CandidateDesignStyle>) | null
+  design: ({ count: number; fromCandidate: string | null; band?: boolean; edge?: boolean } & Partial<CandidateDesignStyle>) | null
   worker: RunStartRequest['worker']
   pythonPath?: string
   scope?: RunScope
@@ -449,13 +450,15 @@ async function startDocument(ctx: StageContext, request: RunStartRequest, draft:
     }
     inputs = await designRunInputs(ctx, candidate?.inputs ?? old?.inputs, latestAtStart)
     const band = task.kind === 'redo' && task.design?.band === true
+    const edge = band && task.kind === 'redo' && task.design?.edge === true
     if (band) {
       const tile = await readTileRequest(ctx.asset)
-      if (tile?.settings.kind !== 'tileset' || !tilesetJoinsMaterials(tile.settings.tileset) || redo?.kind !== 'reason') {
+      if (tile?.settings.kind !== 'tileset' || !tilesetJoinsMaterials(tile.settings.tileset) || !(redo?.kind === 'reason' || (edge && redo?.kind === 'painted'))) {
         throw new Error('경계 다듬기는 위와 아래가 모두 재질 에셋인 타일셋에서 할 수 있습니다')
       }
+      if (edge && !(await askedEdge(ctx.asset))) throw new Error('16조각 요청 준비를 먼저 마쳐 주세요.')
     }
-    design = { count, fromCandidate, ...(band && { band: true }) }
+    design = { count, fromCandidate, ...(band && { band: true }), ...(edge && { edge: true }) }
   } else if (task.kind === 'check') {
     if (!task.question.trim()) throw new Error('확인할 내용을 적어 주세요')
     if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
@@ -838,7 +841,7 @@ export async function previewTilePalette(
   try {
     const source = await designPng(ctx, input)
     const { fixedPalette, requiredColors } = await prepareTilePixelInputs({ asset: ctx.asset, inputs: [input] }, tile, true, dir, palette)
-    const kindSpec = tileStageSpec(tile.settings)
+    const kindSpec = tileStageSpec(tile.settings, await acceptedEdge(ctx.asset))
     await writeFile(join(dir, 'input.png'), source)
     await writeJsonAtomic(join(dir, 'input.json'), {
       palette: fixedPalette, requiredColors, maxColors, fit: tile.fit, kindSpec, logicalSize, paletteAdditions: additions
@@ -1090,7 +1093,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     skip,
     cleanupReview: cleanupReview || undefined,
-    ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors }),
+    ...(tile && { kindSpec: tileStageSpec(tile.settings, await acceptedEdge(ctx.asset)), requiredColors }),
     ...(tile?.settings.kind === 'tileset' && { tileContactsPrepared: fromDesign || baseDocument.tileContactsPrepared === true })
   }
   await writeJsonAtomic(join(runDir, 'input.json'), inputSpec)
@@ -1481,8 +1484,10 @@ async function prepareTilePixelInputs(
   await rm(join(runDir, 'island-band.png'), { force: true })
   await rm(join(runDir, 'island-corrections.json'), { force: true })
   await rm(join(runDir, 'materials'), { recursive: true, force: true })
+  // W83 E2: after 받기 by a 경계 모양 the island and band follow the shape the pieces were received with.
+  const edge = tile?.settings.kind === 'tileset' ? await acceptedEdge(prepared.asset) : null
   const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(prepared.asset, prepared.inputs[0])
-    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared)) : null
+    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared), undefined, edge) : null
   if (Object.keys(materials).length) {
     await mkdir(join(runDir, 'materials'))
     for (const [side, picture] of Object.entries(materials)) await writeFile(join(runDir, 'materials', `${side}.png`), picture.bytes)
@@ -1519,6 +1524,9 @@ export async function tileMaterialPictures(prepared: Pick<PreparedStageRun, 'ass
 
 /** M54: the 경계 다듬기 rule under the request (the guide's 경계 다듬기 paragraph says the same). */
 const BAND_RULE = '경계 다듬기: 붙인 시안은 앱이 두 재질을 섬 모양대로 합친 그림입니다. 마스크의 흰 칸(두 재질이 만나는 띠) 안만 두 재질이 한 지형처럼 자연스럽게 이어지게 다시 그립니다. 경계선 위치, 섬과 귀퉁이 모양은 그대로 두고, 검은 칸은 픽셀 하나도 바꾸지 않습니다. 시안과 같은 크기, 같은 블록 격자로 두 재질의 색만 씁니다.'
+
+/** W83 E2: what the 16조각 request adds to 경계 다듬기 (the band is the 허용 띠 of the 경계 모양). */
+const EDGE_RULE = '경계 모양: 시안의 경계선과 어두운 테두리는 사람이 정한 모양입니다. 흰 칸(허용 띠) 안에서만 풀잎이 삐져나오거나 작은 돌이 흩어지는 것 같은 그림 맛을 더하고, 경계선의 큰 굴곡과 테두리 흐름은 지킵니다. 흰 칸 안에 빈 칸(투명)을 남기지 않습니다.'
 
 /** A material's first tile repeated 2×2 and magnified to about 384px, so its pattern reads in the reference. */
 function materialSwatch(bytes: Uint8Array): Buffer {
@@ -1578,6 +1586,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
       else if (material) await addReference(`${label} 첫 타일`, `material-${side}.png`, material.bytes)
     }
     if (design.band) rules.push(BAND_RULE)
+    if (design.edge) rules.push(EDGE_RULE)
   } else if (settings?.kind === 'wall') {
     const { layout } = settings.wall
     rules.push(`쿼터뷰 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
@@ -1617,8 +1626,11 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
       rules.push(standardDesignPoseRule(camera))
     }
   }
-  const island = design.band && settings?.kind === 'tileset' ? await composedIsland(asset.lib.root, settings.tileset, prepared.inputs) : null
-  if (design.band && !island) throw new Error('고른 두 재질 판을 읽지 못해 경계를 다듬을 수 없습니다')
+  // W83 E2: 막힌 조각만 다시 요청 redraws an earlier result's painted cells (the 칠한 곳만 다시 path below), not the island.
+  const paintedResult = design.edge && prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
+  const island = design.band && !paintedResult && settings?.kind === 'tileset'
+    ? await composedIsland(asset.lib.root, settings.tileset, prepared.inputs, undefined, design.edge ? await askedEdge(asset) : null) : null
+  if (design.band && !paintedResult && !island) throw new Error('고른 두 재질 판을 읽지 못해 경계를 다듬을 수 없습니다')
   if (island && settings?.kind === 'tileset') {
     // The joined island and its band, magnified like the guide, as the 칠한 곳만 다시 pair (m54-design 4절 2).
     const scale = tilesetScale(settings.tileset)

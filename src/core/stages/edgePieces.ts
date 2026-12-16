@@ -1,0 +1,320 @@
+/**
+ * W83 E2: the 16조각 request of a tileset joined from two materials by its 경계 모양.
+ *
+ * - `askEdge`: 요청 준비 → the app's island by the shape (a 시안, tool `compose`) that the AI redraws inside the 허용 띠
+ *   (경계 다듬기 with `design.edge`; the renderer starts that run).
+ * - `checkEdgeResult`: the 검사 before 받기: 02's fit of the result without a run (띠 밖은 모양대로 되돌림), then what is
+ *   left per piece (`tileEdgeCheck.ts`).
+ * - `fixEdgeResult`: 「어긋난 N픽셀을 모양대로 채우기」 and 「픽셀로 고치기」: a new 시안 from the checked result.
+ * - `acceptEdgeResult`: 받기 = 디자인 확정 → 픽셀 → 정리, each run and confirmed as 「타일셋 다시 만들기」 does; a step that
+ *   fails is kept (`accepted.stopped`) and 「이어서 하기」 starts there.
+ */
+import { randomUUID } from 'node:crypto'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import type { StageTarget } from '../../shared/stages'
+import {
+  EDGE_MANY_CHANGED, type EdgeAcceptStep, type EdgeCheckReport, type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
+} from '../../shared/tileEdgeAsk'
+import { proposedEdge } from '../../shared/tileEdgeShape'
+import { hasTestMap, testMapUses } from '../../shared/tileTestMap'
+import type { TilesetSettings } from '../../shared/tileKinds'
+import type { AssetHandle } from '../asset'
+import { CodedError } from '../errorCauses'
+import { writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import type { PixelDocument } from '../methods/pixel/document'
+import { decodePng, encodePng, type Rgba } from '../png'
+import { documentHash, StageStore, type InputRef } from '../stage'
+import { withStageLock } from '../stageLock'
+import { composedIsland } from '../kinds/tileCompose'
+import { edgeCheckCounts } from '../kinds/tileEdgeCheck'
+import { changeEdgeAsk, edgeAskTileset, edgeAskView, edgePrepProblem, edgeResult, liveEdge, readEdgeAskFile } from '../kinds/tileEdgeAsk'
+import { readEdgeShape, saveEdgeShape } from '../kinds/tileEdgeShape'
+import { tilesetIslandPieces } from '../kinds/tileReferences'
+import { tileStageSpec } from '../kinds/tileRun'
+import { readTestMapFile } from '../kinds/tileTestMap'
+import { CLEAN, DESIGN, PIXEL, readCharacterSpec, stageAsset, stageContext } from './character'
+import { readTileRequest } from './kinds'
+import { pngUrl } from './pictures'
+import { acceptPixelStage, checkPython, prepareStageRun, previewTilePalette, runPixelStage, tileMaterialPictures, type PrepareStageOptions } from './runs'
+import { appendCandidates, confirmStage, graphLock, newestInputs, openStage, pickCandidate, readCandidates, versionRef } from './state'
+
+const runProcess = promisify(execFile)
+
+async function tilesetFor(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<{ asset: AssetHandle; tileset: TilesetSettings }> {
+  const asset = await stageAsset(target)
+  const tileset = await edgeAskTileset(asset)
+  if (!tileset) throw new Error('경계 모양으로 16조각을 요청하는 타일셋은 두 재질이 모두 재질 에셋인 16조각 타일셋입니다.')
+  return { asset, tileset }
+}
+
+export async function readEdgeAsk(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<TileEdgeAskView | null> {
+  const asset = await stageAsset(target)
+  const tileset = await edgeAskTileset(asset)
+  return tileset ? edgeAskView(asset, tileset, await readCandidates(asset)) : null
+}
+
+/** 허용 띠 and 요청 글 as chosen on 요청 준비 (kept for the next request). */
+export async function saveEdgePrep(target: Pick<StageTarget, 'root' | 'assetId'>, band: number, text: string): Promise<TileEdgeAskView> {
+  const { asset, tileset } = await tilesetFor(target)
+  const problem = edgePrepProblem(tileset, band, text)
+  if (problem && !problem.startsWith('요청 글을')) throw new Error(problem)
+  await changeEdgeAsk(asset, tileset, (file) => ({ ...file, band, text }))
+  return edgeAskView(asset, tileset, await readCandidates(asset))
+}
+
+/**
+ * 「AI에게 맡기기」 before its run: keeps the shape (a 경계 모양 never saved is saved as the 앱 제시 모양, so the map, the
+ * request and the runs after it see the same shape), adds the app's island as a 시안 and picks it. Returns that 시안
+ * (the run's `fromCandidate`) and the 디자인 draft the run starts on.
+ */
+export async function askEdge(target: Pick<StageTarget, 'root' | 'assetId'>, band: number, text: string): Promise<{ base: string; draftHash: string }> {
+  const { asset, tileset } = await tilesetFor(target)
+  const problem = edgePrepProblem(tileset, band, text)
+  if (problem) throw new Error(problem)
+  const shape = await readEdgeShape(target.root, target.assetId)
+  if (shape && !shape.file) await saveEdgeShape(target.root, target.assetId, { schemaVersion: 1, revision: 0, values: proposedEdge(tileset.tileSize), brush: {} })
+  const edge = await liveEdge(asset, tileset, band)
+  const design = { ...target, stageId: DESIGN }
+  const ctx = await stageContext(design)
+  const base = await appShape(ctx, tileset, edge)
+  await changeEdgeAsk(asset, tileset, (file) => ({ ...file, band, text: text.trim(), asked: { edge, base, text: text.trim(), result: null, dropped: [] } }))
+  const view = await pickCandidate(design, base)
+  return { base, draftHash: view.draft?.documentHash ?? '' }
+}
+
+async function appShape(ctx: Awaited<ReturnType<typeof stageContext>>, tileset: TilesetSettings, edge: TileEdgeRun): Promise<string> {
+  return graphLock(ctx.asset, async () => {
+    const inputs = await newestInputs(ctx)
+    const island = await composedIsland(ctx.asset.lib.root, tileset, inputs, undefined, edge)
+    if (!island) throw new Error('두 재질의 확정 그림을 읽지 못했습니다.')
+    const [added] = await appendCandidates(ctx, [{
+      bytes: encodePng(island.image), tool: 'compose', tileJoinCorrections: island.corrections, tileJoinBefore: encodePng(island.original),
+      note: `${island.names.upper}와 ${island.names.lower}를 경계 모양대로 합쳤습니다`, inputs
+    }])
+    return added.id
+  })
+}
+
+/** 「앱이 만든 모양으로 계속」: the app's island of the last request is the result (같은 검사를 거쳐 받기). */
+export async function takeAppShape(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<TileEdgeAskView> {
+  const { asset, tileset } = await tilesetFor(target)
+  await changeEdgeAsk(asset, tileset, (file) => {
+    if (!file.asked) throw new Error('먼저 16조각을 요청해 주세요.')
+    return { ...file, asked: { ...file.asked, result: file.asked.base } }
+  })
+  return edgeAskView(asset, tileset, await readCandidates(asset))
+}
+
+/** 「결과 버리기」: the result is put away; the request stays (다시 요청 · 앱이 만든 모양으로 계속). */
+export async function dropEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string): Promise<TileEdgeAskView> {
+  const { asset, tileset } = await tilesetFor(target)
+  await changeEdgeAsk(asset, tileset, (file) => {
+    if (!file.asked) throw new Error('버릴 결과가 없습니다.')
+    return { ...file, asked: { ...file.asked, result: null, dropped: [...new Set([...file.asked.dropped, candidateId])] } }
+  })
+  return edgeAskView(asset, tileset, await readCandidates(asset))
+}
+
+interface Fitted {
+  file: TileEdgeAskFile
+  shape: Rgba
+  band: Uint8Array
+  placed: Rgba
+  restored: Uint8Array | null
+  allowed: Set<string>
+  uses: number[] | null
+  failed: string[]
+  from: 'ai' | 'app'
+  inputs: InputRef[]
+}
+
+/** 02's fit of a result, as python `--edge-check` does it, with the request's shape. */
+async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId: string, options: PrepareStageOptions): Promise<Fitted> {
+  const file = await readEdgeAskFile(asset, tileset)
+  if (!file?.asked) throw new Error('먼저 16조각을 요청해 주세요.')
+  const candidates = await readCandidates(asset)
+  const candidate = candidates.find(({ id }) => id === candidateId)
+  if (!candidate) throw new Error('검사할 결과를 찾을 수 없습니다.')
+  const result = edgeResult(file, candidates)
+  if (result?.candidateId !== candidateId) throw new Error('검사할 결과가 지금 결과와 다릅니다. 다시 열어 주세요.')
+  const tile = await readTileRequest(asset)
+  if (tile?.settings.kind !== 'tileset') throw new Error('타일셋이 아닙니다.')
+  const inputs = candidate.inputs ?? []
+  const edge = file.asked.edge
+  const island = await composedIsland(asset.lib.root, tileset, inputs, undefined, edge)
+  if (!island) throw new Error('두 재질의 확정 그림을 읽지 못했습니다.')
+  const python = options.pythonPath ?? 'python3'
+  const probe = await checkPython(python)
+  if (!probe.ok) throw new CodedError(probe.error, probe.code)
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-edge-check-'))
+  try {
+    const materials = await tileMaterialPictures({ asset, inputs })
+    await mkdir(join(dir, 'materials'))
+    for (const [side, picture] of Object.entries(materials)) await writeFile(join(dir, 'materials', `${side}.png`), picture.bytes)
+    await writeFile(join(dir, 'island-base.png'), encodePng(island.image))
+    const mask = { width: island.image.width, height: island.image.height, data: new Uint8Array(island.band.length * 4) }
+    island.band.forEach((v, i) => mask.data.set(v ? [255, 255, 255, 255] : [0, 0, 0, 255], i * 4))
+    await writeFile(join(dir, 'island-band.png'), encodePng(mask))
+    const { defaults: { palette, maxColors } } = await readCharacterSpec(asset)
+    const requiredColors = [...new Set(Object.values(materials).flatMap(({ palette: colors }) => colors))]
+    const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
+    await writeFile(join(dir, 'input.png'), await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
+    await writeJsonAtomic(join(dir, 'input.json'), {
+      palette: fixedPalette, requiredColors, maxColors, fit: tile.fit, kindSpec: tileStageSpec(tile.settings, edge), paletteAdditions: []
+    })
+    const { stdout } = await runProcess(python, ['-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--edge-check', dir], { timeout: 60_000 })
+    const report = JSON.parse(stdout) as { ok: true; colors: string[]; checks: { id: string; ok: boolean; detail: string }[] } | { ok: false; message: string }
+    if (!report.ok) throw new Error(report.message)
+    const placed = decodePng(await readFile(join(dir, 'placed.png')))
+    if (placed.width !== island.image.width || placed.height !== island.image.height) throw new Error('결과를 섬 크기로 맞추지 못했습니다.')
+    const restoredPng = await readFile(join(dir, 'restored.png')).catch(() => null)
+    const restoredMask = restoredPng ? decodePng(restoredPng) : null
+    const restored = restoredMask ? Uint8Array.from({ length: placed.width * placed.height }, (_, i) => (restoredMask.data[i * 4] > 127 ? 1 : 0)) : null
+    const allowed = new Set([...(fixedPalette ?? []), ...requiredColors].map((c) => c.toLowerCase()))
+    for (let i = 0; i < island.image.width * island.image.height; i++) {
+      if (island.image.data[i * 4 + 3] === 255) allowed.add(`#${[0, 1, 2].map((c) => island.image.data[i * 4 + c].toString(16).padStart(2, '0')).join('')}`)
+    }
+    const uses = hasTestMap(tileset) ? testMapUses(await readTestMapFile(asset)) : null
+    // 빈 칸 and 팔레트 are counted per piece; a failing fit check of another kind (크기, 칸 맞춤 …) blocks as said.
+    const failed = report.checks.filter(({ ok, id }) => !ok && id !== 'alpha' && id !== 'palette').map(({ detail }) => detail)
+    return { file, shape: island.image, band: island.band, placed, restored, allowed, uses, failed, from: result.from, inputs }
+  } catch (error) {
+    const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
+    throw detail ? new Error(detail, { cause: error }) : error
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, options: PrepareStageOptions): Promise<EdgeCheckReport> {
+  const { asset, tileset } = await tilesetFor(target)
+  const fit = await fitted(asset, tileset, candidateId, options)
+  const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, allowed: fit.allowed, uses: fit.uses })
+  const sum = (key: 'restored' | 'changed' | 'band') => counts.pieces.reduce((total, piece) => total + piece[key], 0)
+  const changed = sum('changed'), band = sum('band')
+  return {
+    candidateId, from: fit.from,
+    result: pngUrl(encodePng(fit.placed)), shape: pngUrl(encodePng(fit.shape)), width: fit.placed.width, height: fit.placed.height,
+    pieces: counts.pieces.map(({ picture, ...piece }) => ({ ...piece, picture: pngUrl(encodePng(picture)) })),
+    pairs: counts.pairs, seamPixels: counts.seamPixels, restored: sum('restored'), changed, band,
+    manyChanged: band > 0 && changed / band > EDGE_MANY_CHANGED, fitProblems: fit.failed
+  }
+}
+
+export type EdgeFix = { kind: 'fill'; piece: number } | { kind: 'paint'; piece: number; pixels: { x: number; y: number; color: string }[] }
+
+/**
+ * 「어긋난 N픽셀을 모양대로 채우기」 (the piece's blocked pixels take the shape's) or 「픽셀로 고치기」 (pixels painted on
+ * the piece, at every place it has on the island): a new 시안 from the checked result, which becomes the result.
+ */
+export async function fixEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, fix: EdgeFix, options: PrepareStageOptions): Promise<TileEdgeAskView> {
+  const { asset, tileset } = await tilesetFor(target)
+  if (!Number.isInteger(fix.piece) || fix.piece < 0 || fix.piece > 15) throw new Error('고칠 조각을 다시 골라 주세요.')
+  const fit = await fitted(asset, tileset, candidateId, options)
+  const picture = { ...fit.placed, data: fit.placed.data.slice() }
+  const width = picture.width
+  let note: string
+  if (fix.kind === 'fill') {
+    const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, allowed: fit.allowed, uses: fit.uses })
+    const pixels = [...new Set(counts.fill.get(fix.piece) ?? [])]
+    if (!pixels.length) throw new Error('이 조각에는 채울 픽셀이 없습니다.')
+    for (const i of pixels) picture.data.set(fit.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
+    note = `어긋난 ${pixels.length}픽셀을 모양대로 채웠습니다`
+  } else {
+    const size = tileset.tileSize
+    const height = tileset.view === 'quarter' ? Math.ceil(size / 2) : size
+    if (!fix.pixels.length || fix.pixels.some(({ x, y, color }) => !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= size || y >= height ||
+      !/^#[\da-f]{6}$/i.test(color) || !fit.allowed.has(color.toLowerCase()))) throw new Error('칠한 픽셀을 다시 확인해 주세요.')
+    for (const { x: tx, y: ty, mask } of tilesetIslandPieces(tileset)) {
+      if (mask !== fix.piece) continue
+      for (const { x, y, color } of fix.pixels) {
+        const rgb = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
+        picture.data.set([...rgb, 255], ((ty + y) * width + tx + x) * 4)
+      }
+    }
+    note = `픽셀 ${fix.pixels.length}개를 고쳤습니다`
+  }
+  const ctx = await stageContext({ ...target, stageId: DESIGN })
+  await graphLock(asset, () => appendCandidates(ctx, [{ bytes: encodePng(picture), tool: 'human', fromCandidate: candidateId, band: true, note, inputs: fit.inputs }]))
+  await changeEdgeAsk(asset, tileset, (file) => file.asked ? { ...file, asked: { ...file.asked, result: null } } : file)
+  return edgeAskView(asset, tileset, await readCandidates(asset))
+}
+
+const ACCEPT_STEPS: readonly EdgeAcceptStep[] = ['design', 'pixel', 'clean']
+
+/**
+ * 받기: 디자인 확정 → 픽셀 → 정리. The shape is kept as `accepted` before the first step so 02 follows it; a step that
+ * fails is written to `accepted.stopped` and thrown, and the same call later goes on from that step (이어서 하기).
+ */
+export async function acceptEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, options: PrepareStageOptions,
+  guard: () => void = () => {}): Promise<TileEdgeAskView> {
+  const { asset, tileset } = await tilesetFor(target)
+  const at = (stageId: string) => ({ ...target, stageId })
+  return withStageLock(join(asset.dir, '.tileset-rebuild-lock'), async () => {
+    guard()
+    const file = await readEdgeAskFile(asset, tileset)
+    const resuming = file?.accepted?.stopped && file.accepted.candidateId === candidateId ? file.accepted : null
+    if (!resuming) {
+      const result = file ? edgeResult(file, await readCandidates(asset)) : null
+      if (!file?.asked || result?.candidateId !== candidateId) throw new Error('받을 결과가 지금 결과와 다릅니다. 다시 열어 주세요.')
+    }
+    const edge = resuming?.edge ?? file!.asked!.edge
+    const first = resuming ? ACCEPT_STEPS.indexOf(resuming.stopped!.step) : 0
+    const mark = (step: EdgeAcceptStep, reason: string) => changeEdgeAsk(asset, tileset, (now) => ({ ...now, accepted: { edge, candidateId, stopped: { step, reason } } }))
+    await mark(ACCEPT_STEPS[first], '')
+    let step: EdgeAcceptStep = ACCEPT_STEPS[first]
+    try {
+      for (step of ACCEPT_STEPS.slice(first)) {
+        guard()
+        await mark(step, '')
+        if (step === 'design') await confirmDesign(at(DESIGN), asset, candidateId)
+        else await scriptStage(at(step === 'pixel' ? PIXEL : CLEAN), step === 'pixel' ? DESIGN : PIXEL, asset, options, guard)
+      }
+    } catch (error) {
+      await mark(step, error instanceof Error ? error.message : String(error))
+      throw error
+    }
+    await changeEdgeAsk(asset, tileset, (now) => ({ ...now, asked: null, accepted: { edge, candidateId, stopped: null } }))
+    return edgeAskView(asset, tileset, await readCandidates(asset))
+  })
+}
+
+async function confirmDesign(target: StageTarget, asset: AssetHandle, candidateId: string): Promise<void> {
+  const design = new StageStore<PixelDocument>(asset, DESIGN)
+  if ((await design.latestVersion())?.candidateId === candidateId) return
+  await pickCandidate(target, candidateId)
+  const draft = await design.readDraft()
+  await confirmStage(target, documentHash(draft.document))
+}
+
+/** 02 or 03 from the newest confirmed version of the stage before, run and accepted and confirmed (skipped when done). */
+async function scriptStage(target: StageTarget, from: string, asset: AssetHandle, options: PrepareStageOptions, guard: () => void): Promise<void> {
+  const input = versionRef(asset, (await new StageStore<PixelDocument>(asset, from).latestVersion())!)
+  const current = await new StageStore<PixelDocument>(asset, target.stageId).latestVersion()
+  if (current?.inputs.some((ref) => hashJson(ref) === hashJson(input))) return
+  let tilePalette: { base: string[]; additions: string[] } | undefined
+  if (target.stageId === PIXEL) {
+    const preview = await previewTilePalette(target, input.version, undefined, [], options)
+    if (!('skipped' in preview)) tilePalette = { base: preview.palette, additions: [] }
+  }
+  const view = await openStage(target)
+  const prepared = await prepareStageRun({
+    target, worker: { type: 'app', job: 'script', name: view.def.label },
+    task: { kind: 'redo', redo: { kind: 'restart', reason: null }, tilePalette },
+    seenDraftHash: view.draft?.documentHash ?? null, inputVersion: input.version
+  }, options)
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-edge-accept-'))
+  try {
+    const result = await runPixelStage(prepared, dir)
+    await acceptPixelStage(prepared, result, randomUUID(), guard)
+    guard()
+    await confirmStage(target, documentHash(result.document))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}

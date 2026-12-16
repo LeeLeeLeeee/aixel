@@ -3,6 +3,7 @@
  * on the island (`tilesetComposed`), not from an AI drawing. The same island and band feed 「경계 다듬기」 (01) and the
  * band check of 02, which puts the materials back outside the band.
  */
+import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
 import { tilesetJoinsMaterials, type TilesetSettings } from '../../shared/tileKinds'
 import { decodePng, type Rgba } from '../png'
 import type { InputRef } from '../stage'
@@ -19,9 +20,12 @@ export interface ComposedIsland {
   names: Record<'upper' | 'lower', string>
 }
 
-/** Joins pinned material pictures, using a previous confirmed tile for the side described in words when rebuilding. */
+/**
+ * Joins pinned material pictures, using a previous confirmed tile for the side described in words when rebuilding.
+ * W83 E2: `edge` paints a 16-piece island by its 경계 모양 and makes the band its 허용 띠.
+ */
 export async function composedIsland(root: string, tileset: TilesetSettings, inputs: readonly InputRef[],
-  previous?: { side: 'upper' | 'lower'; picture: Rgba }): Promise<ComposedIsland | null> {
+  previous?: { side: 'upper' | 'lower'; picture: Rgba }, edge?: TileEdgeRun | null): Promise<ComposedIsland | null> {
   if (!previous && !tilesetJoinsMaterials(tileset)) return null
   const pictures: Partial<Record<'upper' | 'lower', Rgba>> = {}
   const names: Partial<Record<'upper' | 'lower', string>> = {}
@@ -37,6 +41,6 @@ export async function composedIsland(root: string, tileset: TilesetSettings, inp
     names[pin.slot] = `${source.meta.name} ${pin.version}판`
   }
   if (!pictures.upper || !pictures.lower) return null
-  const { image, original, band, corrections } = tilesetComposed(tileset, pictures.upper, pictures.lower)
+  const { image, original, band, corrections } = tilesetComposed(tileset, pictures.upper, pictures.lower, edge)
   return { image, original, band, corrections, names: { upper: names.upper!, lower: names.lower! } }
 }

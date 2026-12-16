@@ -1,0 +1,116 @@
+/**
+ * W83 E2: `edgeask.json`, the 16조각 request of a tileset joined from two materials by its 경계 모양
+ * (`shared/tileEdgeAsk.ts`). Runs after 받기 follow `accepted.edge`; a request and its 검사 follow `asked.edge`.
+ */
+import { join } from 'node:path'
+import {
+  EDGE_ASK_FILE, EDGE_ASK_TEXT_MAX, edgeAskProblem, edgeBandChoices, emptyEdgeAsk, sameEdgeRun,
+  type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
+} from '../../shared/tileEdgeAsk'
+import { EDGE_SHAPE_FILE, edgeFileProblem, proposedEdge, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { tilesetJoinsMaterials, type TilesetSettings } from '../../shared/tileKinds'
+import type { AssetHandle } from '../asset'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { readTileRequest } from '../stages/kinds'
+import { inTurn } from './tileTestMap'
+
+type Candidate = { id: string; fromCandidate: string | null }
+
+const askPath = (asset: AssetHandle): string => join(asset.dir, EDGE_ASK_FILE)
+
+/** The tileset that has a 16조각 request: 16 pieces, flat or quarter, both sides material assets. */
+export async function edgeAskTileset(asset: AssetHandle): Promise<TilesetSettings | null> {
+  const request = await readTileRequest(asset)
+  if (request?.settings.kind !== 'tileset') return null
+  const tileset = request.settings.tileset
+  return tileset.layout === 16 && tilesetJoinsMaterials(tileset) ? tileset : null
+}
+
+const area = (tileset: TilesetSettings): number => tileset.tileSize * (tileset.view === 'quarter' ? Math.ceil(tileset.tileSize / 2) : tileset.tileSize)
+
+export async function readEdgeAskFile(asset: AssetHandle, tileset: TilesetSettings): Promise<TileEdgeAskFile | null> {
+  if (!(await exists(askPath(asset)))) return null
+  const value = await readJson(askPath(asset))
+  const problem = edgeAskProblem(value, tileset.tileSize, area(tileset))
+  if (problem) throw new Error(problem)
+  return value as TileEdgeAskFile
+}
+
+/** Changes the file in turn with other writers (a missing file starts empty). */
+export function changeEdgeAsk(asset: AssetHandle, tileset: TilesetSettings, change: (file: TileEdgeAskFile) => TileEdgeAskFile): Promise<TileEdgeAskFile> {
+  return inTurn(askPath(asset), async () => {
+    const next = change(await readEdgeAskFile(asset, tileset) ?? emptyEdgeAsk(tileset.tileSize))
+    const problem = edgeAskProblem(next, tileset.tileSize, area(tileset))
+    if (problem) throw new Error(problem)
+    await writeJsonAtomic(askPath(asset), next)
+    return next
+  })
+}
+
+async function shapeFile(asset: AssetHandle, tileset: TilesetSettings): Promise<TileEdgeFile | null> {
+  const path = join(asset.dir, EDGE_SHAPE_FILE)
+  if (!(await exists(path))) return null
+  const value = await readJson(path)
+  const grid = { width: tileset.tileSize, height: tileset.view === 'quarter' ? Math.ceil(tileset.tileSize / 2) : tileset.tileSize }
+  const problem = edgeFileProblem(value, grid)
+  if (problem) throw new Error(problem)
+  return value as TileEdgeFile
+}
+
+/** The shape a request would use now: the saved 경계 모양 (or the 앱 제시 모양) with the chosen 허용 띠. */
+export async function liveEdge(asset: AssetHandle, tileset: TilesetSettings, band?: number): Promise<TileEdgeRun> {
+  const [shape, ask] = await Promise.all([shapeFile(asset, tileset), readEdgeAskFile(asset, tileset)])
+  return { values: shape?.values ?? proposedEdge(tileset.tileSize), brush: shape?.brush ?? {}, band: band ?? ask?.band ?? emptyEdgeAsk(tileset.tileSize).band }
+}
+
+/** The shape runs after 받기 follow (픽셀, 정리, 마무리 검사), or null: the tileset never received pieces by one. */
+export async function acceptedEdge(asset: AssetHandle): Promise<TileEdgeRun | null> {
+  const tileset = await edgeAskTileset(asset)
+  if (!tileset) return null
+  return (await readEdgeAskFile(asset, tileset))?.accepted?.edge ?? null
+}
+
+/** The shape of the last request (its 경계 다듬기 run and 검사). */
+export async function askedEdge(asset: AssetHandle): Promise<TileEdgeRun | null> {
+  const tileset = await edgeAskTileset(asset)
+  if (!tileset) return null
+  return (await readEdgeAskFile(asset, tileset))?.asked?.edge ?? null
+}
+
+/**
+ * The result of the last request: the candidate taken with 「앱이 만든 모양으로 계속」, else the newest candidate drawn
+ * from its base (경계 다듬기, or 막힌 조각만 다시 요청 from an earlier result), unless put away.
+ */
+export function edgeResult(file: TileEdgeAskFile, candidates: readonly Candidate[]): TileEdgeAskView['result'] {
+  const asked = file.asked
+  if (!asked) return null
+  if (asked.result) return candidates.some(({ id }) => id === asked.result) ? { candidateId: asked.result, from: asked.result === asked.base ? 'app' : 'ai' } : null
+  const family = new Set([asked.base])
+  let newest: string | null = null
+  for (const { id, fromCandidate } of candidates) {
+    if (!fromCandidate || !family.has(fromCandidate)) continue
+    family.add(id)
+    if (!asked.dropped.includes(id)) newest = id
+  }
+  return newest ? { candidateId: newest, from: 'ai' } : null
+}
+
+export async function edgeAskView(asset: AssetHandle, tileset: TilesetSettings, candidates: readonly Candidate[]): Promise<TileEdgeAskView> {
+  const file = await readEdgeAskFile(asset, tileset) ?? emptyEdgeAsk(tileset.tileSize)
+  const edge = await liveEdge(asset, tileset, file.band)
+  const accepted = file.accepted
+  return {
+    file,
+    result: edgeResult(file, candidates),
+    edgeChanged: !!accepted && !accepted.stopped && !sameEdgeRun({ ...edge, band: accepted.edge.band }, accepted.edge),
+    edge
+  }
+}
+
+/** The 요청 준비 choices (허용 띠, 요청 글), kept until the next request. */
+export function edgePrepProblem(tileset: TilesetSettings, band: number, text: string): string | null {
+  if (!edgeBandChoices(tileset.tileSize).includes(band)) return '허용 띠 폭을 다시 골라 주세요.'
+  if (!text.trim()) return '요청 글을 적어 주세요.'
+  if (text.length > EDGE_ASK_TEXT_MAX) return `요청 글은 ${EDGE_ASK_TEXT_MAX}자까지입니다.`
+  return null
+}
