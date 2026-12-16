@@ -604,6 +604,25 @@ FAKE_PLAN=`))
         await expect(page.locator('.f3-paint')).toBeHidden()
         await expect(currentStage(page)).toContainText('배경 지우기')
         expect((await refine.latestVersion())?.version).toBe(2)
+
+        const backgroundEntries = [
+          button('배경 지우기 단계'),
+          page.locator('.f3-paint .ws-tabs').getByRole('button', { name: /^배경 지우기/ }),
+        ]
+        for (const [index, entry] of backgroundEntries.entries()) {
+          await openF3Stage(page, '다듬기')
+          await button('2D 편집기 열기').click()
+          await button('붓').click()
+          const previousHash = documentHash(await current())
+          await canvas.click({ position: { x: 8 + 32 * index, y: 8 } })
+          await expect.poll(async () => documentHash(await current())).not.toBe(previousHash)
+          await entry.click()
+          await expect(page.locator('.f3-paint')).toBeHidden()
+          await expect(currentStage(page)).toContainText('배경 지우기')
+          expect(await refine.latestVersion()).toMatchObject({
+            version: 3 + index, documentHash: documentHash(paintVersionDocument(await current()))
+          })
+        }
       } finally {
         if (record) await page.screencast.stop()
       }

@@ -32,6 +32,7 @@ const TOOL_ICONS: Record<Tool, IconName> = {
 }
 const INITIAL: TransformValues = { dx: 0, dy: 0, degrees: 0, scale: 1 }
 const CHANGED_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.'
+const BACKGROUND_STAGE = '03-remove-background'
 
 type Gesture =
   | { kind: 'pan'; origin: PaintPoint; initial: PaintPoint }
@@ -172,8 +173,21 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
     }, () => { /* The editor can still show its own stage. */ })
     return () => { live = false }
   }, [target, version, workScreen])
-  const openBackground = onOpenStage ? () => onOpenStage('03-remove-background') : undefined
   const confirmed = !!view && stage?.state === 'confirmed' && stage.draft?.matchesLatest && stage.draft.documentHash === view.hash
+  const backgroundWhy = confirmed && !busy ? null : confirmWhy
+  const goToBackground = onOpenStage ? () => {
+    if (backgroundWhy || busyRef.current || inGesture()) return
+    const open = () => onOpenStage(BACKGROUND_STAGE)
+    if (confirmed) open()
+    else void confirm(open)
+  } : undefined
+  const stageTasks = onOpenStage && stages.length ? stageWorkspaceTasks(stages, target.stageId, (id) => {
+    if (id !== target.stageId) onOpenStage(id)
+  }).map((group) => ({
+    ...group, tasks: group.tasks.map((task) => task.id === BACKGROUND_STAGE
+      ? { ...task, open: goToBackground, disabledWhy: backgroundWhy }
+      : task)
+  })) : [{ tasks: [{ id: target.stageId, label: '다듬기', status: '지금', current: true, open: () => {} }] }]
   const waitingId = run?.state === 'done' && run.decision === 'waiting' ? run.runId : null
   const resultRead = useRedrawResult(waitingId, view?.hash ?? null)
   const result = resultRead?.result ?? null
@@ -737,15 +751,13 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
   if (workScreen) return <div className="f3-paint" onKeyDown={key}>
     <StageWorkspace root={target.root}
       crumbs={[{ label: '라이브러리', onClick: onBack }, { label: view?.name ?? '2D 그림', onClick: onStage ?? undefined }]}
-      task="2D 그림 다듬기" tasks={onOpenStage && stages.length ? stageWorkspaceTasks(stages, target.stageId, (id) => {
-        if (id !== target.stageId) onOpenStage(id)
-      }) : [{ tasks: [{ id: target.stageId, label: '다듬기', status: '지금', current: true, open: () => {} }] }]}
+      task="2D 그림 다듬기" tasks={stageTasks}
       state={runWords || versionWords} checks={(view?.checks ?? []).map(({ text }, index) => ({ id: String(index), label: text, level: 'warn', where: '' }))}
       note={error || (busy ? '작업본 저장 중…' : zoomWhy)} info={doc ? `${doc.canvas.width}×${doc.canvas.height}px · ${Math.round(zoom * 100)}%` : ''}
       next={waitingId ? comparingRun ? null : { id: 'compare', label: '보정 결과 비교', disabledWhy: resultRead?.error ?? (!result ? '결과 읽는 중' : null), run: openResult }
-        : { id: 'confirm', label: openBackground ? '배경 지우기로' : '판 확정',
-          disabledWhy: openBackground && confirmed && !busy ? null : confirmWhy,
-          run: () => { if (openBackground && confirmed) openBackground(); else void confirm(openBackground) } }}
+        : { id: 'confirm', label: goToBackground ? '배경 지우기로' : '판 확정',
+          disabledWhy: goToBackground ? backgroundWhy : confirmWhy,
+          run: goToBackground ?? (() => void confirm()) }}
       bar={<>
         {onStage && <button className="ws-btn" type="button" onClick={onStage}>단계 화면으로</button>}
         {!comparingRun && <>
@@ -764,7 +776,8 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
         </>}
         {!comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
       </>}
-      tools={<>{tools}{openBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right" onClick={openBackground} />}</>}
+      tools={<>{tools}{goToBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right"
+        disabledWhy={backgroundWhy} onClick={goToBackground} />}</>}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: undoWhy, run: () => void history('undo') }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: redoWhy, run: () => void history('redo') }}
       canvas={<div className="f3-paint-picture">{canvas}{footerControls}</div>}
