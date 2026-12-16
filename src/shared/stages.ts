@@ -618,6 +618,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   dropEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ view: TileEdgeAskView }>>
   checkEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ report: EdgeCheckReport }>>
   fixEdgeResult(target: StageTarget, candidateId: string, fix: EdgeFix): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  /** W83 W2: 되돌리기 of fixes: the result goes back to `back`, the fixes' 시안 `made` are put away. */
+  restoreEdgeResult(target: StageTarget, back: string, made: string[]): Promise<EdgeReply<{ view: TileEdgeAskView }>>
   /** 받기: 디자인 확정 → 픽셀 → 정리 (again: goes on from the step that stopped). */
   acceptEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ view: TileEdgeAskView }>>
   /** The received 16 pieces as 정리 confirmed them (PNG data URLs, piece order), or null before 받기 ends. */
@@ -746,6 +748,7 @@ export const STAGE_IPC = {
   dropEdgeResult: 'stages:drop-edge-result',
   checkEdgeResult: 'stages:check-edge-result',
   fixEdgeResult: 'stages:fix-edge-result',
+  restoreEdgeResult: 'stages:restore-edge-result',
   acceptEdgeResult: 'stages:accept-edge-result',
   readEdgeReceived: 'stages:read-edge-received',
   readBaseMap: 'stages:read-base-map',

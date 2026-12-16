@@ -239,10 +239,14 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
     }
   }, [root, assetId, relist])
 
+  // W83 W2: the stage whose openStage came back (the tile workspace says 읽는 중 until then).
+  const [opened, setOpened] = useState<string | null>(null)
+  const openKey = `${root}\n${assetId}\n${stageId}`
   // The effect workspace prepares its own frame draft when it opens.
   useEffect(() => {
     if (deferOpeningFrames) return
     void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
+      setOpened(`${root}\n${assetId}\n${stageId}`)
       if (r.stage) {
         const opened = r.stage
         setStages((list) => list.map((s) => (s.def.id === opened.def.id ? opened : s)))
@@ -306,6 +310,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       busy={busy}
       setBusy={setBusy}
       applyStage={applyStage}
+      opening={!deferOpeningFrames && opened !== openKey}
     />
   )
 }
@@ -324,6 +329,8 @@ interface BodyProps extends StagesScreenProps {
   busy: boolean
   setBusy: (b: boolean) => void
   applyStage: (r: StageResult, stageId: string) => void
+  /** W83 W2: this stage's openStage has not come back yet. */
+  opening?: boolean
 }
 
 /** 2판 2-3: whether the character has a confirmed motion, read only where 「할 일」 asks (its last stage); null meanwhile. */
@@ -1789,7 +1796,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       },
       cancel: () => void cancel()
     } : undefined
-    return <><TileWorkspace edgeRun={edgeRun} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
+    return <><TileWorkspace edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}

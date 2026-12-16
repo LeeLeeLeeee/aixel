@@ -14,6 +14,7 @@ import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './timeli
 import './tileWorkspace.css'
 import { IconButton, type IconName } from '../common/IconButton'
 import { hasTestMap, testMapUpperCount } from '../../shared/tileTestMap'
+import { edgeOpenOf, mapOpenOf } from './tileTabs'
 import { TestMapScreen } from './tiles/TestMapScreen'
 import { EdgeShapeScreen } from './tiles/EdgeShapeScreen'
 import { EdgePiecesScreen, type EdgeRunControl } from './tiles/EdgePiecesScreen'
@@ -49,6 +50,8 @@ type Props = {
   onRecheck?: () => void
   /** W83 E2: the 디자인 단계's runs, for 16조각 요청 (a tileset joined from two materials). */
   edgeRun?: EdgeRunControl
+  /** W83 W2: the stage is being opened (its 작업본 made from the stage before, as after 받기): not read yet. */
+  opening?: boolean
   settings: React.ReactNode
   worker: React.ReactNode
   candidate?: {
@@ -62,10 +65,6 @@ const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세�
 // W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
 const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 
-// W82 T1: whether an asset's 맵 칠하기 tab is the open one, kept while the app is open (stage tabs close it).
-const mapOpenOf = new Map<string, boolean>()
-// W83 E1: the same for 경계 모양 (between 맵 칠하기 and the stages).
-const edgeOpenOf = new Map<string, boolean>()
 // W83 E2fix: in the 「16조각」 tab, whether a stage screen (디자인 · 픽셀 · 정리) is open instead of the 16조각 request.
 const pieceStageOf = new Map<string, boolean>()
 
@@ -118,11 +117,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const scroll = useRef({ left: (carried.current ?? place.current?.view)?.scrollLeft ?? 0, top: (carried.current ?? place.current?.view)?.scrollTop ?? 0 })
   const hash = stage.def.candidates ? undefined : stage.draft?.documentHash
   const checkedAt = p.kind === 'wall' ? stage.checks?.checkedAt : undefined
+  // W83 W2: the 작업본 that could not be read (its hash), so the screen says the error, not 읽는 중.
+  const [readFailed, setReadFailed] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     if (hash) void window.aixelStages.readTileWorkspace({ root, assetId, stageId }).then(
       (data) => { if (live) setView(data) },
-      (error: unknown) => { if (live) setNote(error instanceof Error ? error.message : String(error)) }
+      (error: unknown) => { if (live) { setReadFailed(hash); setNote(error instanceof Error ? error.message : String(error)) } }
     )
     return () => { live = false }
   }, [root, assetId, stageId, hash, checkedAt])
@@ -351,6 +352,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const wallCompare = pieces.length > 0 && !!p.candidate && compare && !!result?.beforePreview && !!result.afterPreview
   const shownPiece = wallCompare ? comparePiece ?? Math.max(0, blockPiece) : blockPiece
   const failedEmpty = !!p.failed && !hasPicture
+  // W83 W2: while the stage opens or its 작업본 is read, the canvas says so in the empty picture's place and the size is
+  // left blank (not 「아직 그림이 없습니다」 and 1×1).
+  const reading = !stage.def.candidates && !result && !p.candidate && !p.failed && (!!p.opening || (!!hash && !work && readFailed !== hash))
   // A wall result with a blocking check is shown as the sheet itself, its cells marked and its piece outlined.
   const sheetCheck = check ?? (resultPicture && wallBlock && blockPiece >= 0 ? wallBlock : undefined)
   // The 시안 the stopped run started from: the one the 시안 단계 confirmed (a failure is said only while no newer one was
@@ -542,6 +546,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           {p.failed.also ? <span className="tw-failed-also">{p.failed.also}</span> : null}
         </div>
       </div>
+      : reading ? <div className="tw-empty" role="status">작업본을 읽는 중</div>
       : <div className="tw-empty">{emptyText}<button className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button></div>}
       {corrections && designPicture?.tileJoinBefore ? <div className="tw-preview tw-compare"><span>경계 보정 전</span><img src={designPicture.tileJoinBefore} alt="경계 보정 전" /></div> : null}
       {compare && result?.beforePreview && !wallCompare ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}
@@ -601,7 +606,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: !canEdit || !work?.undo || !!p.candidate ? '되돌릴 편집 없음' : null, run: () => void edit({ kind: 'undo' }) }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
     note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || p.message || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
-    info={failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
+    info={reading ? '' : failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
       : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">
       <button className="ws-btn tw-close" onClick={() => setShowSettings(false)}>닫기</button>

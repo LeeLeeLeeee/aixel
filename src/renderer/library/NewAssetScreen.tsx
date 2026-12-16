@@ -16,7 +16,7 @@ import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import { boardForHeight, type CharacterSize, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
-import { joinedTilesetWords, tilesetJoinsMaterials } from '../../shared/tileKinds'
+import { joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunAccountFields, RunToolField, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -44,6 +44,8 @@ import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../..
 import { sameEdit } from './styleLibraryModel'
 import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
+import { openTilesetStart } from '../workspace/tileTabs'
+import { hasTestMap } from '../../shared/tileTestMap'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -611,8 +613,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
   // M54: two material sides join into the first 시안 in the app; no AI run, and the request may stay empty.
-  const joined = tile?.settings.kind === 'tileset' && tilesetJoinsMaterials(tile.settings.tileset) && tile.inputs.length === 2
-    && tileForm.upperAsset && tileForm.lowerAsset ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset.name } : null
+  const tileset = tile?.settings.kind === 'tileset' ? tile.settings.tileset : null
+  // W83 W2: a 16-piece tileset by a 경계 모양 (a material over a material or 「빈 곳」) makes no AI run either: it opens on
+  // 맵 칠하기 and asks the AI from its 「16조각」 tab.
+  const shapeStart = !!tileset && tileset.layout === 16 && tilesetJoinsShape(tileset) && !!tileForm.upperAsset
+    && (tileset.lower.source === 'empty' ? tile!.inputs.length === 1 : tile!.inputs.length === 2 && !!tileForm.lowerAsset)
+  const joined = tileset && tileForm.upperAsset && (shapeStart || (tilesetJoinsMaterials(tileset) && tile!.inputs.length === 2 && tileForm.lowerAsset))
+    ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset && tileset.lower.source !== 'empty' ? tileForm.lowerAsset.name : '빈 곳' } : null
   const joinedWords = joined && tile?.settings.kind === 'tileset' ? joinedTilesetWords(joined.upper, joined.lower, tile.settings.tileset.layout) : null
   const madeRequest = request.trim() || joinedWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || ''
@@ -820,6 +827,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setDirectionSet('')
       setSize({ width: '', height: '', characterHeight: '' })
       setOwnHeight(false)
+      if (shapeStart && tileset) openTilesetStart(root, made.assetId, tileset)
       madeOne({ assetId: made.assetId, stageId: '01-design', note: made.note ?? undefined })
     } finally {
       setBusy(false)
@@ -921,7 +929,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const usesAi = normal && !hasStartingPicture && !joined
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
-  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? '두 재질 합치기 · 하나씩' : null
+  // W83 W2: a tileset by a 경계 모양 says where it opens (quarter view has no map).
+  const startWords = !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
+  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? `${startWords} · 하나씩` : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
     setBatch(on)
@@ -940,7 +950,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ...Array.from(batchStyleCounts, ([label, count]) => `${label} ${count}줄`)].join(' · ')
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
-      : hasStartingPicture ? '고른 그림으로 시작' : joined ? '두 재질 합치기'
+      : hasStartingPicture ? '고른 그림으로 시작' : joined ? startWords
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
         ? `시안 3장 · ${selectedStyle.name} ${selectedStyle.version}판 · 대표 그림 ${selectedStyle.representativeImages.length}장`

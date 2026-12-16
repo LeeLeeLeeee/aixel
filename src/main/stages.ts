@@ -3,7 +3,7 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
-import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, readEdgeReceived, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
+import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, readEdgeReceived, restoreEdgeResult, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
 import type { EdgeFix } from '../shared/tileEdgeAsk'
 import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
@@ -742,6 +742,8 @@ export function registerStageIpc(): void {
     edgeReply(async () => ({ report: await checkEdgeResult(target, id, await getStageRunOptions()) })))
   ipcMain.handle(STAGE_IPC.fixEdgeResult, (_event, target: StageTarget, id: string, fix: EdgeFix) =>
     edgeReply(async () => ({ view: await fixEdgeResult(target, id, fix, await getStageRunOptions()) })))
+  ipcMain.handle(STAGE_IPC.restoreEdgeResult, (_event, target: StageTarget, back: string, made: string[]) =>
+    edgeReply(async () => ({ view: await restoreEdgeResult(target, back, made) })))
   // 받기 runs 픽셀 and 정리 through the runner, so each step leaves its 실행 기록 like a run started on its screen.
   const edgeRunStage = async (request: RunStartRequest): Promise<void> => {
     if (!runs) throw new Error('실행기를 아직 준비하지 못했습니다. 잠시 뒤 이어서 해 주세요.')
