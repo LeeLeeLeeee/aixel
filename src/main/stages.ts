@@ -3,6 +3,8 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
+import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, readEdgeReceived, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
+import type { EdgeFix } from '../shared/tileEdgeAsk'
 import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
@@ -41,7 +43,7 @@ import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
-import { modelProblem, RUN_TOOLS, type PixelLogicalSize, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
+import { modelProblem, RUN_TOOLS, type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
@@ -75,6 +77,9 @@ type AssetTarget = Omit<StageTarget, 'stageId'>
 interface StageRuns {
   start(request: RunStartRequest): Promise<RunActResult>
   active(target: StageTarget): RunView | null
+  settled(runId: string): Promise<AnyRunView | null>
+  result(runId: string): Promise<RunResult | null>
+  accept(request: RunAcceptRequest): Promise<RunActResult>
 }
 
 let runs: StageRuns | null = null
@@ -715,6 +720,44 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  handleErrorIpc(STAGE_IPC.readEdgeAsk, '16조각 요청 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeAsk(target))
+  // W83 E2: the 16조각 request; each reply says ok or the reason, as the map saves do.
+  const edgeReply = async <T extends object>(work: () => Promise<T>) => {
+    try {
+      return { ok: true, ...(await work()) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  }
+  const edgeGuard = (target: StageTarget) => () => {
+    if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('타일셋의 다른 실행을 마친 뒤 받아 주세요.')
+  }
+  ipcMain.handle(STAGE_IPC.saveEdgePrep, (_event, target: StageTarget, band: number, text: string) =>
+    edgeReply(async () => ({ view: await saveEdgePrep(target, band, text) })))
+  ipcMain.handle(STAGE_IPC.askEdge, (_event, target: StageTarget, band: number, text: string) => edgeReply(() => askEdge(target, band, text)))
+  ipcMain.handle(STAGE_IPC.takeEdgeAppShape, (_event, target: StageTarget) => edgeReply(async () => ({ view: await takeAppShape(target) })))
+  ipcMain.handle(STAGE_IPC.dropEdgeResult, (_event, target: StageTarget, id: string) => edgeReply(async () => ({ view: await dropEdgeResult(target, id) })))
+  ipcMain.handle(STAGE_IPC.checkEdgeResult, (_event, target: StageTarget, id: string) =>
+    edgeReply(async () => ({ report: await checkEdgeResult(target, id, await getStageRunOptions()) })))
+  ipcMain.handle(STAGE_IPC.fixEdgeResult, (_event, target: StageTarget, id: string, fix: EdgeFix) =>
+    edgeReply(async () => ({ view: await fixEdgeResult(target, id, fix, await getStageRunOptions()) })))
+  // 받기 runs 픽셀 and 정리 through the runner, so each step leaves its 실행 기록 like a run started on its screen.
+  const edgeRunStage = async (request: RunStartRequest): Promise<void> => {
+    if (!runs) throw new Error('실행기를 아직 준비하지 못했습니다. 잠시 뒤 이어서 해 주세요.')
+    const started = await runs.start(request)
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    const ended = await runs.settled(runId)
+    if (ended?.state !== 'done') throw new Error(ended?.failure?.reason ?? ended?.message ?? '실행이 끝나지 않았습니다.')
+    const result = await runs.result(runId)
+    if (!result) throw new Error('실행 결과를 읽지 못했습니다.')
+    const taken = await runs.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+    if (!taken.ok) throw new Error(taken.error)
+  }
+  ipcMain.handle(STAGE_IPC.readEdgeReceived, (_event, target: StageTarget) => edgeReply(async () => ({ pieces: await readEdgeReceived(target) })))
+  ipcMain.handle(STAGE_IPC.acceptEdgeResult, (_event, target: StageTarget, id: string) =>
+    edgeReply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target), edgeRunStage) })))
   handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
   ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile) => {
     try {

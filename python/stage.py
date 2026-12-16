@@ -557,8 +557,42 @@ def tile_design_fit(image, spec, run_dir):
     if len(colors) > 64:
         raise ValueError("팔레트는 64색까지 쓸 수 있습니다.")
     keep = joined_island(run_dir, settings) if kind == "tileset" else None
+    image, cleared = clear_known_empty(image, keep, settings)
     result = tile_fit.fit(kind, image, settings, colors, keep, spec.get("logicalSize") if kind == "material" else None)
+    if cleared is not None:
+        result["cleared"] = cleared
     return result, colors, base, keep
+
+
+def clear_known_empty(image, keep, settings):
+    """W83 E2fix: over 「빈 곳」 the 경계 모양 says where the island is clear: outside the 허용 띠, clear in the app's
+    island. What the design drew there is cleared before the fit, so a stray mark cannot move the grid the fit reads
+    (and with it put the whole island back). Only for a design at a whole multiple of the island (the request's own
+    size); returns the image and the island cells cleared of a drawn mark (None: nothing known, nothing done).
+
+    A design that keeps the empty place as one flat colour (its background) has that colour cleared without counting
+    it as drawn."""
+    from tileset_geometry import has_empty_lower, sample_mask
+    if keep is None or not has_empty_lower(settings):
+        return image, None
+    base, band, _ = keep
+    h, w = base.shape[:2]
+    height, width = image.shape[:2]
+    if width % w or height % h or width // w != height // h:
+        return image, None
+    k = width // w
+    face = sample_mask(settings)
+    empty = (base[..., 3] == 0) & ~band & (face if face.shape == (h, w) else True)
+    big = np.repeat(np.repeat(empty, k, 0), k, 1)
+    opaque = image[..., 3] > 0
+    drawn = big & opaque
+    inside = image[big & opaque]
+    if len(inside) and len(inside) > big.sum() / 2:
+        colours, counts = np.unique(inside[:, :3], axis=0, return_counts=True)
+        drawn &= (image[..., :3] != colours[counts.argmax()]).any(-1)
+    image = image.copy()
+    image[big] = 0
+    return image, drawn.reshape(h, k, w, k).any((1, 3))
 
 
 def preview_tile_palette(image, spec, run_dir):
@@ -570,6 +604,22 @@ def preview_tile_palette(image, spec, run_dir):
     report = preview(source, base, colors, keep, run_dir)
     report["projection"] = failure.get("projection")
     return report
+
+
+def edge_check(image, spec, run_dir):
+    """W83 E2: the 16조각 검사 before 받기: 02's fit of a result with the 경계 모양's island and band (띠 밖은 모양대로
+    되돌림), no run. Writes `placed.png` and `restored.png` (white = put back); the app counts what is left per piece."""
+    result, colors, _, _ = tile_design_fit(image, spec, run_dir)
+    failure = result.get("failure")
+    if failure:
+        return {"ok": False, "message": failure["message"]}
+    Image.fromarray(np.ascontiguousarray(result["placed"])).save(run_dir / "placed.png")
+    restored = result.get("restored")
+    if restored is not None:
+        Image.fromarray(np.where(restored, 255, 0).astype(np.uint8)).save(run_dir / "restored.png")
+    cleared = result.get("cleared")
+    return {"ok": True, "colors": colors, "cleared": int(cleared.sum()) if cleared is not None else 0,
+            "checks": [{"id": c["id"], "ok": bool(c["ok"]), "detail": c["detail"]} for c in result["checks"]]}
 
 
 def fit_tile_design(image, spec, run_dir):
@@ -604,6 +654,11 @@ def tile_pixelize(image, spec, run_dir, skips=None):
             if row["id"] in ("wallWidth", "wallOutline") and not row["ok"]:
                 notes.append(check(row["id"], "조각 윤곽" if row["id"] == "wallOutline" else "조각 폭", False,
                                    row["detail"] + " 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
+    cleared = result.get("cleared")
+    if cleared is not None and cleared.any():
+        count = int(cleared.sum())
+        notes.append(check("emptyCleared", "빈 곳 지움", False, f"경계 모양의 빈 곳에 그린 {count:,}픽셀을 지웠습니다.",
+                           f"{count:,}픽셀", mask=cleared))
     restored = result.get("restored")
     if restored is not None and restored.any():
         count = int(restored.sum())
@@ -962,6 +1017,16 @@ if __name__ == "__main__":
         except StageFailure:
             # An empty design has no colors to review. The run reports the design failure.
             print(json.dumps({"skipped": True}))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
+    if sys.argv[1] == "--edge-check":
+        run_dir = Path(sys.argv[2])
+        try:
+            spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
+            print(json.dumps(edge_check(pixel.load_rgba(run_dir / "input.png"), spec, run_dir), ensure_ascii=False))
+        except StageFailure as error:
+            print(json.dumps({"ok": False, "message": error.report["reason"]}, ensure_ascii=False))
         except (OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(str(error))
         sys.exit(0)

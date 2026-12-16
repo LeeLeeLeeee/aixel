@@ -234,7 +234,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     expect((await readMap(asset.dir)).cells[1 * 16 + 15]).toBe('1')
     // A stroke, the screen left and opened again at once, another stroke: both are saved, in order.
     await drag(page, small, [[0, 0], [2, 0]])
-    await openStage(page, '디자인')
+    await openStage(page, '16조각')
     await openStage(page, '맵 칠하기')
     await drag(page, small, [[0, 9], [2, 9]])
     await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(7)

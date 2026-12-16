@@ -7,6 +7,8 @@
 import rules from '../../../resources/rules/tilesetRules.json'
 import { tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
 import { blankImage, encodePng, type Rgba } from '../png'
+import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
+import { edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels } from '../../shared/tileEdgeShape'
 
 type Rgb = [number, number, number]
 /** game-workbench REF_COLORS: `weapon` blue = upper material, `flesh_near` grey = lower, `bone_near` = guide grid. */
@@ -291,6 +293,23 @@ function islandPlacements(tileset: TilesetSettings): TilePlacement[] {
   return placements
 }
 
+/** W83 E2: where each piece sits on the island (piece number = `mask`), in drawing order. */
+export function tilesetIslandPieces(tileset: TilesetSettings): { x: number; y: number; mask: number | null }[] {
+  return islandPlacements(tileset)
+}
+
+/** W83 E2: where the cell right of (dx 1) or below (dy 1) the first one sits, from the first one's corner. */
+export function tilesetNeighbourOffset(tileset: TilesetSettings, dx: number, dy: number): [number, number] {
+  const [x0, y0] = tilePosition(tileset, 0, 0), [x1, y1] = tilePosition(tileset, dx, dy)
+  return [x1 - x0, y1 - y0]
+}
+
+/** W83 E2: whether a pixel of a piece is on its face (쿼터뷰: inside the diamond). */
+export function tileFacePixel(tileset: TilesetSettings, x: number, y: number): boolean {
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  return tileset.view !== 'quarter' || diamondPixel(x, y, w, h)
+}
+
 export function tileWorkspacePlacements(settings: TilesetSettings, tiles: string[], lower?: string) {
   const masks = rules.layouts[settings.layout === 16 ? '16' : '47']
   return islandPlacements(settings).flatMap(({ x, y, mask }) => {
@@ -382,9 +401,10 @@ export function tilesetBoundaryBand(tileset: TilesetSettings, cutIndex?: number)
 }
 
 /** Sample the materials in tile-face coordinates and resolve contacts before the island is shown. */
-export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba): {
+export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge?: TileEdgeRun | null, taken: readonly string[] = []): {
   image: Rgba; original: Rgba; band: Uint8Array; corrections: number[]
 } {
+  if (edge && tileset.layout === 16) return edgeComposed(tileset, upper, lower, edge, taken)
   const { width, height } = tilesetCanvas(tileset)
   const { width: w, height: h } = tilesetTileSize(tileset)
   const quarter = tileset.view === 'quarter'
@@ -429,6 +449,113 @@ export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rg
     if (image.data.subarray(i * 4, i * 4 + 4).some((c, channel) => c !== original.data[i * 4 + channel])) corrections.push(i)
   }
   return { image, original, band: tilesetBoundaryBand(tileset), corrections }
+}
+
+/**
+ * W83 E2: the island of a 16-piece tileset painted by its 경계 모양: each piece from `edgeShape` with its 테두리
+ * (`edgePiecePixels`), and the band = the 허용 띠 (`edge.band` px each side of the boundary) without the pixels a
+ * neighbour touches (the outer ring), so 02 puts everything else back as the app drew it.
+ */
+/** The most colours the 위·아래·옆 장식 add to an island, so 02's palette (64 at most) has room for them. */
+export const SIDE_COLOURS = 12
+/** 02's palette limit (`writeTileFitInputs`). */
+export const TILE_FIT_COLOURS = 64
+
+/**
+ * W83 E2fix: the 장식 blend the material into many shades (over a hundred), more than 02's palette holds. The island
+ * keeps every colour the plain pieces have and takes the 장식 as `SIDE_COLOURS` shades: the most used one first, then
+ * each time the one farthest from those taken; every 장식 pixel takes the nearest. The same over all 16 pieces.
+ */
+function sideColours(pieces: { plain: Uint8ClampedArray; pixels: Uint8ClampedArray }[], others: readonly string[]): Uint8ClampedArray[] {
+  const key = (data: Uint8ClampedArray, i: number): number => (data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]
+  const plain = new Set<number>(), uses = new Map<number, number>()
+  for (const { plain: base, pixels } of pieces) for (let i = 0; i < pixels.length / 4; i++) {
+    if (base[i * 4 + 3] === 255) plain.add(key(base, i))
+    if (pixels[i * 4 + 3] === 255) { const k = key(pixels, i); uses.set(k, (uses.get(k) ?? 0) + 1) }
+  }
+  const added = [...uses].filter(([k]) => !plain.has(k)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([k]) => k)
+  // W83 E2fix2: the 장식 take only the room the profile, the materials and the plain island leave in 02's palette;
+  // with none they take the plain island's nearest colours.
+  const used = new Set([...plain, ...others.map((c) => parseInt(c.slice(1, 7), 16))])
+  const room = Math.max(0, Math.min(SIDE_COLOURS, TILE_FIT_COLOURS - used.size))
+  if (added.length <= room) return pieces.map(({ pixels }) => pixels)
+  const rgb = (k: number): [number, number, number] => [k >> 16, (k >> 8) & 255, k & 255]
+  const far = (a: number, b: number): number => { const [p, q] = [rgb(a), rgb(b)]; return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 }
+  const taken = room ? [added[0]] : [...plain]
+  while (room && taken.length < room) {
+    let best = added[0], bestFar = -1
+    for (const k of added) {
+      const near = Math.min(...taken.map((t) => far(k, t)))
+      if (near > bestFar) { best = k; bestFar = near }
+    }
+    taken.push(best)
+  }
+  const nearest = new Map(added.map((k) => [k, taken.reduce((a, b) => (far(k, b) < far(k, a) ? b : a))]))
+  return pieces.map(({ pixels }) => {
+    const out = pixels.slice()
+    for (let i = 0; i < out.length / 4; i++) {
+      const to = out[i * 4 + 3] === 255 ? nearest.get(key(out, i)) : undefined
+      if (to !== undefined) out.set(rgb(to), i * 4)
+    }
+    return out
+  })
+}
+
+function edgeComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge: TileEdgeRun, taken: readonly string[]): {
+  image: Rgba; original: Rgba; band: Uint8Array; corrections: number[]
+} {
+  const { width, height } = tilesetCanvas(tileset)
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  const quarter = tileset.view === 'quarter'
+  const grid = { width: w, height: h, quarter }
+  const tiles = new Map<number, Rgba>()
+  const parts = new Map<number, Uint8Array>()
+  const bands = new Map<number, Uint8Array>()
+  // E3: a side-view piece over 「빈 곳」 gets its 위·아래·옆 장식 (nothing without `side`), in a few colours (W83 E2fix).
+  const decorated = sideColours(Array.from({ length: 16 }, (_, mask) => {
+    const shape = edgeShape(mask, grid, edge.values, edge.brush[String(mask)])
+    const plain = edgePiecePixels(shape, grid, upper, lower, edge.values.line, edge.values.dark, { mask, anchor: edge.values.anchor })
+    return { plain, pixels: edgeSidePixels(plain, shape, grid, edge.values.side) }
+  }), taken)
+  for (let mask = 0; mask < 16; mask++) {
+    const shape = edgeShape(mask, grid, edge.values, edge.brush[String(mask)])
+    const pixels = decorated[mask]
+    const part = Uint8Array.from(shape, (v, i) => quarter && !diamondPixel(i % w, Math.floor(i / w), w, h) ? 0 : v ? 1 : 2)
+    const data = new Uint8Array(w * h * 4)
+    for (let i = 0; i < w * h; i++) if (part[i]) data.set(pixels.subarray(i * 4, i * 4 + 4), i * 4)
+    const reach = mask === 0 || mask === 15 ? new Uint8Array(w * h) : edgeAllowedBand(shape, w, h, edge.band)
+    tiles.set(mask, { width: w, height: h, data })
+    parts.set(mask, part)
+    bands.set(mask, Uint8Array.from(reach, (v, i) => v && part[i] && !tileEdge(tileset, i % w, Math.floor(i / w)) ? 1 : 0))
+  }
+  const placements = islandPlacements(tileset)
+  const image = blankImage(width, height)
+  const original = blankImage(width, height)
+  const open = new Uint8Array(width * height)
+  const paint = (target: Rgba, marks: boolean): void => {
+    for (const { x: tx, y: ty, mask } of placements) {
+      const key = mask ?? 0
+      const data = tiles.get(key)!.data
+      const part = parts.get(key)!
+      const band = bands.get(key)!
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const local = y * w + x
+        if (!part[local]) continue
+        const at = (ty + y) * width + tx + x
+        target.data.set(data.subarray(local * 4, local * 4 + 4), at * 4)
+        // A protected owner wins over an editable owner at an overlapping raster pixel.
+        if (marks) open[at] = band[local] && open[at] !== 2 ? 1 : 2
+      }
+    }
+  }
+  paint(original, true)
+  alignTileSamples(tileset, tiles, placements)
+  paint(image, false)
+  const corrections: number[] = []
+  for (let i = 0; i < width * height; i++) {
+    if (image.data.subarray(i * 4, i * 4 + 4).some((c, channel) => c !== original.data[i * 4 + channel])) corrections.push(i)
+  }
+  return { image, original, band: Uint8Array.from(open, (v) => (v === 1 ? 1 : 0)), corrections }
 }
 
 /** M54: how far the 「경계 다듬기」 band reaches on each side of the line, about a fifth of a tile (3px on 16px tiles). */

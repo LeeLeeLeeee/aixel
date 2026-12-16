@@ -401,7 +401,8 @@ def tile_shape(mask, settings):
     elif settings["layout"] == 16 and settings.get("edge"):
         # W83 E1: the tileset's 경계 모양; outside the 허용 띠 the material is sure.
         expected = edge_shape(mask, w, h, settings["view"] == "quarter", settings["edge"])
-        confident = ~edge_allowed_band(expected, band_width(w))
+        # W83 E2: the 허용 띠 the request chose (`band`), else the size's own width; the outer ring left out (E1).
+        confident = ~edge_allowed_band(expected, settings["edge"].get("band") or band_width(w))
     elif settings["layout"] == 16:
         weight = sum(weight for bit, weight in ((1, (1-u)*(1-v)), (2, u*(1-v)), (4, u*v), (8, (1-u)*v)) if mask & bit)
         expected = np.broadcast_to(np.asarray(weight) >= .5, (h, w))
@@ -417,6 +418,17 @@ def tile_shape(mask, settings):
     region_y = np.clip((v * 3).astype(int), 0, 2)
     interior = tile_interior(settings)
     return expected, [interior & confident & (region_x == cx) & (region_y == cy) for cy in range(3) for cx in range(3)]
+
+
+def tile_sure_upper(mask, settings):
+    """W83 E2fix2: where piece `mask`'s upper material must stay, by the tileset's 경계 모양 (붓 고침 included): its
+    upper side outside the 허용 띠, on the face. None without a 경계 모양 (an AI drawing's boundary is not known)."""
+    if settings["layout"] != 16 or not settings.get("edge") or mask is None:
+        return None
+    w, h = tile_size(settings)
+    expected = edge_shape(mask, w, h, settings["view"] == "quarter", settings["edge"])
+    sure = expected & ~edge_allowed_band(expected, settings["edge"].get("band") or band_width(w))
+    return sure & tile_mask(settings)
 
 
 def failed_pixels(classified_upper, expected, regions):

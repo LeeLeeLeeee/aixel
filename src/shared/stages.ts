@@ -28,6 +28,7 @@ import type { DirectionPicture, DirectionSetName } from './rig'
 import type { PixelLogicalSize, RunRigSnapshot, RunTool, TilePaletteChoice } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
+import type { EdgeCheckReport, EdgeFix, EdgeReply, TileEdgeAskView } from './tileEdgeAsk'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -245,6 +246,11 @@ export interface DesignRedo {
    * joined island and the band as the 칠한 곳만 다시 pictures; 02 puts the materials back outside the band.
    */
   band?: boolean
+  /**
+   * W83 E2: the band is the 허용 띠 of the 경계 모양 the 16조각 request kept (`edgeask.json` `asked.edge`). With
+   * 칠한 곳만 다시 (막힌 조각만 다시 요청) the painted cells of an earlier result are redrawn and the result stays a band one.
+   */
+  edge?: boolean
 }
 
 // ── 01 디자인 시안 ─────────────────────────────────────────
@@ -600,6 +606,22 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   readEdgeShape(target: StageTarget): Promise<TileEdgeView | null>
   /** Saves the shape when the file is still at `file.revision` (0 before the first save); the reply holds the saved file. */
   saveEdgeShape(target: StageTarget, file: TileEdgeFile, remove?: boolean): Promise<{ ok: true; map: TileEdgeFile } | { ok: false; error: string }>
+  /**
+   * W83 E2: the 16조각 request of a tileset joined from two materials by its 경계 모양 (core `edgePieces.ts`); null for
+   * any other asset, which keeps the 16조각 stages as they were.
+   */
+  readEdgeAsk(target: StageTarget): Promise<TileEdgeAskView | null>
+  saveEdgePrep(target: StageTarget, band: number, text: string): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  /** Before 「AI에게 맡기기」: the app's island as a 시안, picked; the run redraws it (`design.edge`). */
+  askEdge(target: StageTarget, band: number, text: string): Promise<EdgeReply<{ base: string; draftHash: string }>>
+  takeEdgeAppShape(target: StageTarget): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  dropEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  checkEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ report: EdgeCheckReport }>>
+  fixEdgeResult(target: StageTarget, candidateId: string, fix: EdgeFix): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  /** 받기: 디자인 확정 → 픽셀 → 정리 (again: goes on from the step that stopped). */
+  acceptEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  /** The received 16 pieces as 정리 confirmed them (PNG data URLs, piece order), or null before 받기 ends. */
+  readEdgeReceived(target: StageTarget): Promise<EdgeReply<{ pieces: string[] | null }>>
   /** W82 T3: the material's 바탕과 장식 test map with its variants, or null for anything but a material. */
   readBaseMap(target: StageTarget): Promise<BaseMapView | null>
   saveBaseMap(target: StageTarget, map: BaseMapFile): Promise<{ ok: true; map: BaseMapFile } | { ok: false; error: string }>
@@ -717,6 +739,15 @@ export const STAGE_IPC = {
   saveTestMap: 'stages:save-test-map',
   readEdgeShape: 'stages:read-edge-shape',
   saveEdgeShape: 'stages:save-edge-shape',
+  readEdgeAsk: 'stages:read-edge-ask',
+  saveEdgePrep: 'stages:save-edge-prep',
+  askEdge: 'stages:ask-edge',
+  takeEdgeAppShape: 'stages:take-edge-app-shape',
+  dropEdgeResult: 'stages:drop-edge-result',
+  checkEdgeResult: 'stages:check-edge-result',
+  fixEdgeResult: 'stages:fix-edge-result',
+  acceptEdgeResult: 'stages:accept-edge-result',
+  readEdgeReceived: 'stages:read-edge-received',
   readBaseMap: 'stages:read-base-map',
   saveBaseMap: 'stages:save-base-map',
   importBaseDeco: 'stages:import-base-deco',

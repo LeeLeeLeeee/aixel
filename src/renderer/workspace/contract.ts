@@ -87,9 +87,11 @@ export function stageTabs(groups: WorkspaceTaskGroup[]): {
 }
 
 /** The word under a tab's name. */
-export function tabStatus(task: WorkspaceTask): '끝' | '지금' | '남음' | '건너뜀' {
+export function tabStatus(task: WorkspaceTask): '끝' | '지금' | '남음' | '건너뜀' | '바뀜' {
   if (task.current) return '지금'
   if (task.status.startsWith('끝')) return '끝'
+  // W83 E2: done once, but what it was made from changed since (16조각 after the 경계 모양 moved): to do again.
+  if (task.status.startsWith('바뀜')) return '바뀜'
   if (task.status.startsWith('건너뜀')) return '건너뜀'
   return '남음'
 }

@@ -40,7 +40,10 @@ export function registerRunIpc(): void {
     })
   }
   // The stage screen shows a stage's run, and confirming 02 queues 03 through the same runner.
-  configureStageRuns({ start: (request) => runs.start(request), active: (target) => runs.active(target) })
+  configureStageRuns({
+    start: (request) => runs.start(request), active: (target) => runs.active(target),
+    settled: (runId) => runs.settled(runId), result: (runId) => runs.result(runId), accept: (request) => runs.accept(request)
+  })
   const contextOfRun = (runId: string) => {
     const run = runs.get(runId)
     const target = run?.target

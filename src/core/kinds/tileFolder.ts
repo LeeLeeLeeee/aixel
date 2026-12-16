@@ -39,6 +39,7 @@
  */
 
 import type { RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallLayout } from '../../shared/tileKinds'
+import type { TileEdgeValues } from '../../shared/tileEdgeShape'
 
 /**
  * 02 of a material also writes `out/swatch.png` (only when the restored swatch is at least 2×2 tiles). The core puts it
@@ -65,10 +66,16 @@ export type TilePictureFit = 'tile' | 'island' | 'wall'
 /** Empty or described lower side. A pinned material is supplied as a picture instead. */
 export type TilesetLowerSide = { source: 'words'; description: string; opaque?: true } | { source: 'empty' }
 
+/**
+ * W83 E2: the 경계 모양 a 16-piece tileset's pieces were received with (python `tile_shape`, `tile_edge.edge_shape`):
+ * its values, `brush` (piece number → one character a pixel) and `band` (허용 띠 px).
+ */
+export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; band: number }
+
 /** `input.json.kindSpec` for 02–04 of a tile kind: game-workbench `spec.json` fields as the ported 02 reads them. */
 export type TileStageSpec =
   | { kind: 'material'; material: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView } }
-  | { kind: 'tileset'; tileset: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide } }
+  | { kind: 'tileset'; tileset: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide; edge?: TileEdgeSpec } }
   | { kind: 'wall'; wall: { view: 'quarter'; tileSize: number; height: number; layout: WallLayout } }
 
 /**
@@ -98,7 +105,7 @@ export interface TilePySpec {
   char: 'tiles' | 'walls'
   material?: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView }
   /** `variantPatch`: true for every 47-tile tileset (the core sets it), false for 16 (game-workbench `extra_tiles`). */
-  tileset?: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide }
+  tileset?: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide; edge?: TileEdgeSpec }
   wall?: { view: 'quarter'; tileSize: number; height: number; layout: WallLayout }
   criteria: {
     palette: { colors: string[] }

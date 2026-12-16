@@ -18,7 +18,9 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { documentHash } from '../stage'
 import type { SkippedCheck } from '../stages/state'
 import { framePng, readKindChecks } from './run'
-import type { TilePyMode, TilePyRequest, TilePyResult, TilePySpec, TileStageSpec } from './tileFolder'
+import type { TileEdgeSpec, TilePyMode, TilePyRequest, TilePyResult, TilePySpec, TileStageSpec } from './tileFolder'
+import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
+import { acceptedEdge } from './tileEdgeAsk'
 import { pythonToolsError } from '../pythonTools'
 
 const execute = promisify(execFile)
@@ -53,15 +55,23 @@ export function tileMotionKey({ side, pattern, direction, cuts, loopMs, mask }: 
 
 // ── 설정 → Python 값 ───────────────────────────────────────
 
-/** `input.json.kindSpec` for 02–04 (`python/stage.py`). The core writes it beside `fit`. */
-export function tileStageSpec(settings: TileKindSettings): TileStageSpec {
+/** W83 E2: the shape as python reads it (`settings["edge"]`). */
+export function tileEdgeSpec(edge: TileEdgeRun): TileEdgeSpec {
+  return { ...edge.values, brush: edge.brush, band: edge.band }
+}
+
+/**
+ * `input.json.kindSpec` for 02–04 (`python/stage.py`). The core writes it beside `fit`. `edge` (W83 E2): the 경계 모양 a
+ * 16-piece tileset's pieces follow, so python's shape checks and the put-back follow it too.
+ */
+export function tileStageSpec(settings: TileKindSettings, edge?: TileEdgeRun | null): TileStageSpec {
   if (settings.kind === 'material') {
     const { tileSize, repeat, variants, view } = settings.material
     return { kind: 'material', material: { tileSize, repeat, variants, view } }
   }
   if (settings.kind === 'tileset') {
     const { tileSize, view, layout } = settings.tileset
-    return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...lowerSpec(settings) } }
+    return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...lowerSpec(settings), ...(edge && layout === 16 && { edge: tileEdgeSpec(edge) }) } }
   }
   const { view, tileSize, height, layout } = settings.wall
   return { kind: 'wall', wall: { view, tileSize, height, layout } }
@@ -74,9 +84,9 @@ function lowerSpec(settings: Settings<'tileset'>): { lower?: Exclude<Settings<'t
 }
 
 /** `in.json.spec` for the 05 modes. `palette` is the document's palette. */
-export function tilePySpec(settings: TileKindSettings, palette: string[]): TilePySpec {
+export function tilePySpec(settings: TileKindSettings, palette: string[], edge?: TileEdgeRun | null): TilePySpec {
   const criteria = { palette: { colors: palette } }
-  const stage = tileStageSpec(settings)
+  const stage = tileStageSpec(settings, edge)
   if (stage.kind === 'material') return { kind: 'material', char: 'tiles', material: stage.material, criteria }
   if (stage.kind === 'tileset') return { kind: 'tileset', char: 'tiles', tileset: stage.tileset, criteria }
   return { kind: 'wall', char: 'walls', wall: stage.wall, criteria }
@@ -243,7 +253,8 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       break
     }
   }
-  const request: TilePyRequest = { mode: input.mode, sourceHash: documentHash(document), spec: tilePySpec(input.settings, document.palette), args }
+  const edge = input.settings.kind === 'tileset' ? await acceptedEdge(asset) : null
+  const request: TilePyRequest = { mode: input.mode, sourceHash: documentHash(document), spec: tilePySpec(input.settings, document.palette, edge), args }
   return { request, pictures }
 }
 

@@ -1,0 +1,216 @@
+"""W83 E2fix: a 16-piece tileset with 「빈 곳」 below goes through the 픽셀 fit in every view.
+
+The clear lower side of a mixed piece is the empty place, not a hole; a hole in the upper material still fails (E3
+리뷰 2: the quarter-view face check took the empty place for holes).
+"""
+from pathlib import Path
+import sys
+import unittest
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tile_fit  # noqa: E402
+from test_m44_codex_tileset import COLORS, WATER, island, settings_of  # noqa: E402
+
+COLORS_RGB = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in COLORS]
+from tileset_geometry import island_size, mask_at, position, sample_mask, sky_sample_masks, tile_mask, tile_size  # noqa: E402
+import stage  # noqa: E402
+import tempfile  # noqa: E402
+from PIL import Image  # noqa: E402
+
+
+def empty_island(view, size=16):
+    settings = {**settings_of(16, view), "tileSize": size, "lower": {"source": "empty"}}
+    picture = island(settings)
+    water = np.zeros(picture.shape[:2], bool)
+    for colour in WATER:
+        water |= (picture == colour).all(-1)
+    picture[water] = 0
+    # The m44 helper paints the upper shape past an odd-sized diamond (18px): the face only.
+    picture[~sample_mask(settings)] = 0
+    return settings, picture
+
+
+def magnified(picture, k=4):
+    return np.repeat(np.repeat(picture, k, 0), k, 1)
+
+
+EDGE = {"anchor": 8, "wobble": 40, "round": 50, "jag": 20, "seed": 7, "band": 2, "brush": {}}
+
+
+def edge_island(view, edge=EDGE):
+    """The app's island over 「빈 곳」 by a 경계 모양 (upper material where the shape says, clear below) and its 허용 띠."""
+    from tile_edge import edge_allowed_band, edge_shape
+    settings = {**settings_of(16, view), "lower": {"source": "empty"}, "edge": edge}
+    w, h = tile_size(settings)
+    cols, rows = island_size(settings)
+    face = sample_mask(settings)
+    up = np.zeros(face.shape, bool)
+    band = np.zeros(face.shape, bool)
+    for y in range(rows):
+        for x in range(cols):
+            px, py = position(settings, x, y)
+            mask = mask_at(16, x, y)
+            shape = edge_shape(mask, w, h, view == "quarter", edge)
+            up[py:py + h, px:px + w] |= shape
+            if mask not in (0, 15):
+                band[py:py + h, px:px + w] |= edge_allowed_band(shape, edge["band"]) & tile_mask(settings)
+    picture = np.zeros((*face.shape, 4), np.uint8)
+    yy, xx = np.mgrid[:face.shape[0], :face.shape[1]]
+    picture[up & face] = np.where(((xx * 7 + yy * 3) % 5 == 0)[up & face, None], [*COLORS_RGB[1], 255], [*COLORS_RGB[0], 255])
+    return settings, picture, band & face
+
+
+class EmptyLowerFit(unittest.TestCase):
+    def test_the_empty_place_is_not_a_hole_in_any_view(self):
+        for view, size in (("quarter", 16), ("quarter", 18), ("quarter", 32), ("top-down", 16), ("side", 16)):
+            with self.subTest(view=view, size=size):
+                settings, picture = empty_island(view, size)
+                result = tile_fit.fit("tileset", magnified(picture), settings, COLORS)
+                self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
+                # The empty-only places stay clear and the upper material opaque (the boundary snap may move mixed
+                # pieces' edges: no joined island here).
+                clear, solid = sky_sample_masks(settings)
+                alpha = result["placed"][..., 3]
+                self.assertTrue((alpha[clear] == 0).all())
+                self.assertTrue((alpha[solid] == 255).all())
+
+    def test_a_hole_in_the_upper_material_still_fails(self):
+        for view in ("quarter", "top-down"):
+            with self.subTest(view=view):
+                settings, picture = empty_island(view)
+                w, h = tile_size(settings)
+                cols, rows = island_size(settings)
+                solid = next(position(settings, x, y) for y in range(rows) for x in range(cols) if mask_at(16, x, y) == 15)
+                px, py = solid
+                picture[py + h // 2 - 1:py + h // 2 + 2, px + w // 2 - 2:px + w // 2 + 2] = 0
+                result = tile_fit.fit("tileset", magnified(picture), settings, COLORS)
+                self.assertFalse(result.get("ok"))
+                failure = result.get("failure") or result
+                self.assertEqual(failure["code"], "face-empty")
+
+    def test_outside_the_band_the_clear_place_comes_back(self):
+        # The joined island as 02 keeps it: a colour drawn on the empty place outside the band goes back to clear.
+        settings, picture = empty_island("quarter")
+        band = np.zeros(picture.shape[:2], bool)
+        drawn = picture.copy()
+        # A corner outside the diamond (a colour inside the clear pieces moves the grid the fit reads: noted, not here).
+        drawn[5, 5] = picture[picture[..., 3] == 255][0]
+        result = tile_fit.fit("tileset", magnified(drawn), settings, COLORS, (picture, band, None))
+        self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
+        self.assertEqual(int(result["restored"].sum()), 1)
+        np.testing.assert_array_equal(result["placed"][..., 3], picture[..., 3])
+
+    def design_fit(self, settings, picture, drawn, band):
+        """02's design fit (`stage.tile_design_fit`) with the joined island, its band and the two sides as the app
+        writes them (「빈 곳」 below: a clear tile)."""
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            Image.fromarray(picture).save(run / "island-base.png")
+            Image.fromarray(np.where(band, 255, 0).astype(np.uint8)).save(run / "island-band.png")
+            (run / "materials").mkdir()
+            Image.fromarray(np.full((16, 16, 4), [*COLORS_RGB[0], 255], np.uint8)).save(run / "materials" / "upper.png")
+            Image.fromarray(np.zeros((16, 16, 4), np.uint8)).save(run / "materials" / "lower.png")
+            spec = {"fit": "island", "kindSpec": {"tileset": settings}, "palette": COLORS, "maxColors": 16}
+            return stage.tile_design_fit(magnified(drawn), spec, run)[0]
+
+    def test_a_mark_in_the_middle_of_the_empty_place_is_cleared_not_the_island_put_back(self):
+        # E2 남은 문제: a colour on the empty place in the island's middle moved the grid (4px read as 3.26px) and
+        # the whole island went back to the app's picture. The 경계 모양 knows the place is empty (outside the band):
+        # it is cleared before the fit and said (지운 픽셀), and nothing else is put back.
+        for view, size in (("quarter", 16), ("quarter", 18), ("top-down", 16), ("side", 16)):
+            with self.subTest(view=view, size=size):
+                settings, picture = empty_island(view, size)
+                clear, _ = sky_sample_masks(settings)
+                band = np.zeros(picture.shape[:2], bool)
+                ys, xs = np.nonzero(clear)
+                cy, cx = (np.asarray(picture.shape[:2]) - 1) / 2
+                k = int(np.argmin((ys - cy) ** 2 + (xs - cx) ** 2))
+                drawn = picture.copy()
+                drawn[ys[k], xs[k]] = picture[picture[..., 3] == 255][0]
+                result = self.design_fit(settings, picture, drawn, band)
+                self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
+                restored = result.get("restored")
+                self.assertEqual(int(restored.sum()) if restored is not None else 0, 0)
+                self.assertEqual(int(result["cleared"].sum()), 1)
+                self.assertTrue(result["cleared"][ys[k], xs[k]])
+                np.testing.assert_array_equal(result["placed"][..., 3], picture[..., 3])
+
+    def test_a_flat_background_on_the_empty_place_is_cleared_without_counting(self):
+        settings, picture = empty_island("top-down")
+        clear, _ = sky_sample_masks(settings)
+        drawn = picture.copy()
+        drawn[picture[..., 3] == 0] = [255, 0, 255, 255]
+        drawn[np.nonzero(clear)[0][0], np.nonzero(clear)[1][0]] = picture[picture[..., 3] == 255][0]
+        _, cleared = stage.clear_known_empty(magnified(drawn), (picture, np.zeros(picture.shape[:2], bool), None), settings)
+        self.assertEqual(int(cleared.sum()), 1)
+
+    def test_nothing_is_cleared_without_the_empty_place_or_at_another_size(self):
+        settings, picture = empty_island("top-down")
+        keep = (picture, np.zeros(picture.shape[:2], bool), None)
+        both = {**settings, "lower": {"source": "asset", "assetId": "b"}}
+        self.assertIsNone(stage.clear_known_empty(magnified(picture), keep, both)[1])
+        self.assertIsNone(stage.clear_known_empty(magnified(picture)[:-1], keep, settings)[1])
+
+    def test_the_review_input_a_dot_in_the_empty_place_of_the_app_island_4x(self):
+        # 2차 리뷰 ②: the app's quarter island by a 경계 모양 at 4×, a dot inside the empty place (outside the 2px band):
+        # the grid moved, 4,451 pixels outside the band went back and 1,453 inside it changed. Now the dot is cleared
+        # (1, 알림) and nothing else moves.
+        for view in ("quarter", "top-down", "side"):
+            with self.subTest(view=view):
+                settings, picture, band = edge_island(view)
+                clear = (picture[..., 3] == 0) & ~band & sample_mask(settings)
+                ys, xs = np.nonzero(clear)
+                cy, cx = (np.asarray(picture.shape[:2]) - 1) / 2
+                k = int(np.argmin((ys - cy) ** 2 + (xs - cx) ** 2))
+                drawn = picture.copy()
+                drawn[ys[k], xs[k]] = [*COLORS_RGB[0], 255]
+                result = self.design_fit(settings, picture, drawn, band)
+                self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
+                restored = result.get("restored")
+                self.assertEqual(int(restored.sum()) if restored is not None else 0, 0)
+                self.assertEqual(int((result["placed"] != picture).any(-1)[band].sum()), 0)
+                np.testing.assert_array_equal(result["placed"], picture)
+                self.assertEqual(int(result["cleared"].sum()), 1)
+
+    def test_a_hole_in_the_upper_material_of_a_mixed_piece_fails_by_the_edge_shape(self):
+        # 2차 리뷰: over 「빈 곳」 the upper side of a mixed piece was not asked to be opaque. With a 경계 모양 it is
+        # (outside the 허용 띠): the fit, the 02–04 alpha check and 05's per-piece check all see the hole.
+        from kinds_tileset import tile_sure_upper
+        from tile_edge import edge_shape
+        from tileset_geometry import alpha_check, sky_cell_alpha
+        edge = {"anchor": 8, "wobble": 40, "round": 50, "jag": 20, "seed": 7, "band": 2, "brush": {}}
+        for view in ("quarter", "top-down"):
+            with self.subTest(view=view):
+                settings = {**settings_of(16, view), "lower": {"source": "empty"}, "edge": edge}
+                w, h = tile_size(settings)
+                cols, rows = island_size(settings)
+                face = sample_mask(settings)
+                up = np.zeros(face.shape, bool)
+                for y in range(rows):
+                    for x in range(cols):
+                        px, py = position(settings, x, y)
+                        up[py:py + h, px:px + w] |= edge_shape(mask_at(16, x, y), w, h, view == "quarter", edge)
+                picture = np.zeros((*face.shape, 4), np.uint8)
+                picture[up & face] = [*COLORS_RGB[0], 255]
+                self.assertTrue(alpha_check(picture, settings)["ok"])
+                self.assertTrue(tile_fit.fit("tileset", magnified(picture), settings, COLORS)["ok"])
+                mixed = next((x, y) for y in range(rows) for x in range(cols) if mask_at(16, x, y) == 3)
+                sure = tile_sure_upper(3, settings)
+                self.assertTrue(sure.any())
+                sy, sx = np.argwhere(sure)[len(np.argwhere(sure)) // 2]
+                px, py = position(settings, *mixed)
+                holed = picture.copy()
+                holed[py + sy, px + sx] = 0
+                self.assertFalse(alpha_check(holed, settings)["ok"])
+                self.assertFalse(tile_fit.fit("tileset", magnified(holed), settings, COLORS).get("ok"))
+                tile = holed[py:py + h, px:px + w, 3]
+                self.assertFalse(sky_cell_alpha(tile, 3, settings))
+                self.assertTrue(sky_cell_alpha(picture[py:py + h, px:px + w, 3], 3, settings))
+
+
+if __name__ == "__main__":
+    unittest.main()
