@@ -117,7 +117,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   }, [running])
   const askedRun = asked ? runs.find((r) => r.runId === asked.runId) ?? null : null
   const failed = askedRun && (askedRun.state === 'failed' || askedRun.state === 'canceled') && !running && !candidate ? askedRun : null
-  const editWhy = !data.ready ? LOADING : running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : busy ?? (data.acting ? LOADING : null)
+  const editWhy = !data.ready ? LOADING : running ? RUNNING_WHY : candidate ? CANDIDATE_WHY
+    : data.conflict ? '이전 편집 먼저 확인' : busy ?? (data.acting ? LOADING : null)
   const listWhy = editWhy ?? (d && view && d.direction !== view.base ? '기준 방향에서 목록을 고침' : null)
 
   const commit = (before: BlockSheet, after: BlockSheet): void => {
@@ -374,6 +375,10 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
     state = busy ?? '후보 · 받기 전'
     next = { id: 'accept', label: '받기', run: () => void accept(),
       disabledWhy: busy ?? (candidateProblems ? '덩어리 밖 관절 · 빈 부위 · 문제를 먼저 고침' : null) }
+  } else if (data.conflict) {
+    state = `그림 판이 바뀜 · 이전 편집 ${data.conflict.count}개`
+    next = { id: 'retry-blocks', label: '새 판에 얹기', run: () => { setChecked(false); void data.resolvePicture('apply') },
+      disabledWhy: data.conflict.canApply ? busy : '새 판의 원본 방향이 다름' }
   } else if (data.saveError) {
     state = '덩어리 저장 실패 · ' + data.saveError
     next = { id: 'retry-blocks', label: '다시 시도', run: () => void data.retry(), disabledWhy: busy }
@@ -415,6 +420,12 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
         <IconButton icon="wand" label="관절·부위 다시 요청" tip="below" disabledWhy={busy}
           onClick={() => void (async () => { if (await discard()) await request() })()} />
       </>}
+    </>
+  } else if (data.conflict) {
+    bar = <>
+      <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void data.resolvePicture('discard')}>이전 편집 버리기</button>
+      <span className="ws-bar-note">{DIRECTION_WORDS[data.conflict.direction]} · {data.conflict.canApply
+        ? '칠은 새 판의 같은 위치에 남은 픽셀에만 적용' : '새 판의 원본 방향이 달라 얹을 수 없음'}</span>
     </>
   } else {
     bar = <>
@@ -601,7 +612,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
         { id: 'fit', label: '전체 맞춰 보기', key: '0', run: () => canvas.current?.fit() },
         { id: 'colors', label: '덩어리 색 보기', on: colors, run: () => setColors(!colors) }
       ]}
-      note={data.localError ? '앱을 닫기 전에 저장 필요' : note || (candidate || running ? runWords : toolNote(tool))}
+      note={data.localError ? '앱을 닫기 전에 저장 필요' : data.notice || note || (candidate || running ? runWords : toolNote(tool))}
       info={[`${d.width} × ${d.height} px`, `${zoom}배`, pointer ? `픽셀 ${pointer.x}, ${pointer.y}` : null].filter(Boolean).join(' · ')}
     />
   )

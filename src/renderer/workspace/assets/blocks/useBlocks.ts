@@ -6,17 +6,18 @@ import { applyPatches, diffSheet, emptyPatch, type SheetPatch } from './blockEdi
 import { BlockHistory } from './blockHistory'
 
 type Result = Awaited<ReturnType<typeof window.aixelBlocks.open>>
-type Write = { direction: Direction; picture: string; patch: SheetPatch }
+type Write = { direction: Direction; picture: string; patch: SheetPatch; width?: number; from?: Direction }
+type PictureChoice = 'apply' | 'discard'
 interface Store {
   root: string
   assetId: string
   view: BlockView | null
-  reading: boolean
+  reading: Promise<Result> | null
   readError: string | null
-  stamp: number
   sending: Promise<boolean> | null
   acting: boolean
   saveError: string | null
+  notice: string | null
   line: Write[]
   history: Map<Direction, BlockHistory>
   localError: boolean
@@ -47,8 +48,8 @@ function storeOf(root: string, assetId: string): Store {
     // The save itself still works when browser storage is unavailable.
   }
   const s: Store = {
-    root, assetId, view: null, reading: false, readError: null, stamp: 0, sending: null, acting: false,
-    saveError: line.length ? '저장하지 못한 편집이 남아 있습니다' : null, line, history: new Map(), localError: false
+    root, assetId, view: null, reading: null, readError: null, sending: null, acting: false,
+    saveError: line.length ? '저장하지 못한 편집이 남아 있습니다' : null, notice: null, line, history: new Map(), localError: false
   }
   stores.set(k, s)
   return s
@@ -70,6 +71,19 @@ const target = (s: Store) => ({ root: s.root, assetId: s.assetId })
 const find = (s: Store, dir: Direction) => s.view?.directions.find(d => d.direction === dir)
 // Same book and drawing keys as load() in core/stages/blocks. Direction is stored separately.
 const picture = (view: BlockView | null, d: BlockDirection) => `${view?.touch?.version}:${view?.touch?.hash}:${d.pictureUrl}`
+const pictureError = '그림 판이 바뀜 · 덩어리에서 이전 편집 확인'
+
+function changedPicture(s: Store) {
+  const first = s.line[0]
+  if (!first || !s.view || s.view.runId || s.readError || s.sending) return null
+  const d = find(s, first.direction)
+  if (d && !d.mirrorOf && picture(s.view, d) === first.picture) return null
+  const matches = (w: Write) => w.direction === first.direction && w.picture === first.picture
+  const writes = s.line.filter(matches)
+  const canApply = !!d && !d.mirrorOf && (d.direction === s.view.base || !writes.some(w => w.patch.items))
+  return { direction: first.direction, count: writes.length, canApply, matches }
+}
+
 // Paths and raw IPC errors belong only in the error dialog.
 function reason(error: string): string {
   if (error.includes('다시 열어')) return '그림이나 덩어리가 바뀜'
@@ -82,9 +96,8 @@ function reason(error: string): string {
 }
 
 function setView(s: Store, view: BlockView, saved = false): void {
-  s.stamp++
-  s.reading = false
-  s.readError = null
+  s.reading = null
+  if (!saved) s.readError = null
   for (const d of view.directions) {
     const old = find(s, d.direction)
     const history = s.history.get(d.direction)
@@ -103,18 +116,21 @@ function setView(s: Store, view: BlockView, saved = false): void {
   s.view = view
 }
 
-async function read(s: Store): Promise<boolean> {
-  const stamp = ++s.stamp
-  s.reading = true
-  emit()
-  let result: Result
+async function fetchView(s: Store): Promise<Result> {
   try {
-    result = await window.aixelBlocks.open(target(s))
+    return await window.aixelBlocks.open(target(s))
   } catch {
-    result = { ok: false, error: '연결 끊김' }
+    return { ok: false, error: '연결 끊김' }
   }
-  if (s.stamp !== stamp) return false
-  s.reading = false
+}
+
+async function read(s: Store): Promise<boolean> {
+  const reading = fetchView(s)
+  s.reading = reading
+  emit()
+  const result = await reading
+  if (s.reading !== reading) return false
+  s.reading = null
   if (result.ok) setView(s, result.value)
   else {
     s.readError = result.error === '연결 끊김' ? result.error : reason(result.error)
@@ -128,24 +144,46 @@ export async function openBlocks(root: string, assetId: string): Promise<void> {
   await read(storeOf(root, assetId))
 }
 
+// Earlier writes may have added an item, so check against the list at this point in the queue.
+function withoutDeletedItems(patch: SheetPatch, sheet: BlockSheet): SheetPatch {
+  const ids = new Set((patch.items ?? sheet.items).map(i => i.id))
+  const cells = Object.entries(patch.brush)
+  const kept = cells.filter(([, id]) => id === null || ids.has(id))
+  const put = patch.put.filter(shape => ids.has(shape.blockId))
+  if (cells.length === kept.length && put.length === patch.put.length) return patch
+  return { ...patch, brush: Object.fromEntries(kept), put }
+}
+
 // The whole book has one hash. Send on the original drawing, one write at a time.
 async function drain(s: Store): Promise<boolean> {
   let refreshed = false
   while (s.line.length && s.view && !s.saveError && !s.readError) {
-    const { direction, patch, picture: expected } = s.line[0]
+    const write = s.line[0]
+    const { direction, picture: expected } = write
     const d = find(s, direction)
     if (!d || d.mirrorOf || picture(s.view, d) !== expected) {
-      s.saveError = '그림이 바뀌었습니다. 이전 그림을 열어 주세요.'
+      s.saveError = pictureError
       return false
     }
     if (s.view.runId) {
       s.saveError = s.view.candidate ? '후보를 받거나 「덩어리 고치기」 먼저' : '덩어리 실행 중'
       return false
     }
+    const patch = withoutDeletedItems(write.patch, d.sheet)
+    if (patch !== write.patch) {
+      s.notice = '지운 덩어리에 대한 편집은 건너뛰었습니다'
+      s.history.get(direction)?.replace(write.patch, patch)
+      write.patch = patch
+      const skipped = emptyPatch(patch)
+      if (skipped) s.line.shift()
+      persist(s)
+      if (skipped) continue
+    }
+    const hash = s.view.hash
     let result: Result
     try {
       const sheet = applyPatches(d.sheet, [patch])
-      result = await window.aixelBlocks.save(target(s), { hash: s.view.hash, direction, sheet })
+      result = await window.aixelBlocks.save(target(s), { hash, direction, sheet })
     } catch {
       s.saveError = '연결 끊김'
       return false
@@ -158,9 +196,11 @@ async function drain(s: Store): Promise<boolean> {
       s.saveError = reason(result.error)
       return false
     }
+    // Keep our stroke pending while a tab reads. A candidate can share the saved book's hash.
+    while (s.reading) await s.reading
+    if (!s.view.runId && !s.view.candidate && s.view.hash === hash) setView(s, result.value, true)
     s.line.shift()
     persist(s)
-    setView(s, result.value, true)
     refreshed = false
     emit()
   }
@@ -192,6 +232,53 @@ export async function retryBlocks(root: string, assetId: string): Promise<boolea
   return saving
 }
 
+// Cell indices depend on width. Shapes already use (x, y) coordinates.
+function onPicture(w: Write, d: BlockDirection, ink: Set<number>): SheetPatch {
+  const width = w.width ?? d.width
+  const cell = (c: number) => {
+    const x = c % width
+    const next = Math.floor(c / width) * d.width + x
+    return x < d.width && ink.has(next) ? next : null
+  }
+  const brush: SheetPatch['brush'] = {}
+  for (const [c, id] of Object.entries(w.patch.brush)) {
+    const next = cell(Number(c))
+    if (next !== null) brush[next] = id
+  }
+  const clear = w.patch.clear?.map(cell).filter(c => c !== null)
+  return { ...w.patch, brush, clear }
+}
+
+export function resolveBlockPicture(root: string, assetId: string, choice: PictureChoice): Promise<boolean> {
+  const s = storeOf(root, assetId)
+  const change = changedPicture(s)
+  if (!change || !s.view || s.reading || s.acting) return Promise.resolve(false)
+  if (choice === 'discard') {
+    s.line = s.line.filter(w => !change.matches(w))
+  } else {
+    const d = find(s, change.direction)
+    if (!d || !change.canApply) return Promise.resolve(false)
+    const ink = new Set(d.ink)
+    const next = picture(s.view, d)
+    const moved: { direction: Direction; patch: SheetPatch }[] = []
+    s.line = s.line.flatMap(w => {
+      if (!change.matches(w)) return [w]
+      const patch = onPicture(w, d, ink)
+      if (emptyPatch(patch)) return []
+      moved.push({ direction: w.from ?? d.direction, patch })
+      return [{ ...w, picture: next, width: d.width, patch }]
+    })
+    const history = s.history.get(d.direction) ?? new BlockHistory(d.sheet)
+    history.prepend(moved)
+    s.history.set(d.direction, history)
+  }
+  persist(s)
+  s.saveError = null
+  const saving = send(s)
+  emit()
+  return saving
+}
+
 function original(s: Store, d: BlockDirection): BlockSheet {
   if (!s.line.length) return d.sheet
   const expected = picture(s.view, d)
@@ -212,9 +299,10 @@ export function blockSheet(root: string, assetId: string, direction: Direction):
   return mirrorSheet(original(s, src), d.width, s.view?.sidePairs)
 }
 
-function queue(s: Store, d: BlockDirection, patch: SheetPatch): void {
+function queue(s: Store, d: BlockDirection, from: Direction, patch: SheetPatch): void {
   if (!emptyPatch(patch)) {
-    s.line.push({ direction: d.direction, picture: picture(s.view, d), patch })
+    s.notice = null
+    s.line.push({ direction: d.direction, picture: picture(s.view, d), width: d.width, from, patch })
     persist(s)
     void send(s)
   }
@@ -237,7 +325,7 @@ export function editBlocks(root: string, assetId: string, direction: Direction, 
   const history = s.history.get(src.direction) ?? new BlockHistory(before)
   history.add(direction, patch)
   s.history.set(src.direction, history)
-  queue(s, src, patch)
+  queue(s, src, direction, patch)
   return true
 }
 
@@ -259,7 +347,7 @@ export function stepBlocks(root: string, assetId: string, direction: Direction, 
   if (stroke.patch.items && s.view?.directions.some(d => d !== src && !d.mirrorOf &&
     (d.touched !== false || s.line.some(w => w.direction === d.direction)) && missing(original(s, d)))) return false
   stroke.active = !stroke.active
-  queue(s, src, diffSheet(before, after))
+  queue(s, src, direction, diffSheet(before, after))
   return true
 }
 
@@ -307,6 +395,9 @@ export function useBlocks(root: string, assetId: string, runs: RunView[]) {
   return {
     view: s.view, run, ready: opened === s && !!s.view && !s.reading && !s.readError,
     error: s.readError, saving: !!s.sending || !!s.line.length, saveError: s.saveError, localError: s.localError, acting: s.acting,
+    notice: s.notice,
+    conflict: changedPicture(s),
+    resolvePicture: (choice: PictureChoice) => resolveBlockPicture(root, assetId, choice),
     sheetOf: (direction: Direction) => blockSheet(root, assetId, direction),
     canStep: (direction: Direction, undo: boolean) => !!s.history.get(find(s, direction)?.mirrorOf ?? direction)?.next(direction, undo),
     retry: () => retryBlocks(root, assetId),
@@ -319,10 +410,10 @@ export function useBlocksIssue(root: string | null) {
   useSyncExternalStore(subscribe, snapshot)
   const s = [...stores.values()].find(s => s.root === root && (s.saveError || s.readError))
   if (!s) return null
-  const error = s.saveError ? '덩어리 저장 실패 · ' + s.saveError : '덩어리 읽기 실패 · ' + s.readError
+  const error = s.saveError ? '덩어리 저장 실패 · ' + (changedPicture(s) ? pictureError : s.saveError) : '덩어리 읽기 실패 · ' + s.readError
   return {
     message: s.localError ? error + ' · 앱을 닫기 전에 저장 필요' : error,
-    busy: !!s.sending || s.reading || s.acting,
+    busy: !!s.sending || !!s.reading || s.acting,
     retry: () => retryBlocks(s.root, s.assetId)
   }
 }
@@ -331,7 +422,7 @@ export function useBlocksIssue(root: string | null) {
 // out a candidate. On returning, check again even if the previous visit was clear.
 export function blocksHold(root: string, assetId: string): boolean {
   const s = storeOf(root, assetId)
-  return s.reading || !!s.readError || s.acting || !s.view || !!s.view.runId || !!s.view.candidate
+  return !!s.reading || !!s.readError || s.acting || !s.view || !!s.view.runId || !!s.view.candidate
 }
 
 export function useBlocksHold(root: string, assetId: string, runs: RunView[], active: boolean): boolean {

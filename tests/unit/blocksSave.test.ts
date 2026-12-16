@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { BlockItem, BlockShape, BlockSheet, BlockView } from '../../src/shared/blocks'
 import type { Direction } from '../../src/shared/rig'
 import { addItem, diffSheet, newShapeId, paintCells, putShape, shapeFromDrag } from '../../src/renderer/workspace/assets/blocks/blockEdit'
-import { blockSheet, blocksSaved, editBlocks, openBlocks, stepBlocks, retryBlocks, actBlocks, blocksHold } from '../../src/renderer/workspace/assets/blocks/useBlocks'
+import { blockSheet, blocksSaved, editBlocks, openBlocks, stepBlocks, retryBlocks, actBlocks, blocksHold, resolveBlockPicture } from '../../src/renderer/workspace/assets/blocks/useBlocks'
 
 const W = 4
 const flip = (c: number): number => Math.floor(c / W) * W + (W - 1 - (c % W))
@@ -28,10 +28,13 @@ let candidate: BlockView['candidate']
 let sidePairs: BlockView['sidePairs']
 let touchVersion: number
 let pictureUrl: string
+let width: number
+let ink: number[]
+let saveDelay: number
 
 const view = (): BlockView => {
   const dir = (direction: Direction, sheet: BlockSheet, mirrorOf?: Direction) =>
-    ({ direction, sheet, pictureUrl, width: W, ...(mirrorOf && { mirrorOf }) }) as unknown as BlockView['directions'][number]
+    ({ direction, sheet, pictureUrl, width, ink, ...(mirrorOf && { mirrorOf }) }) as unknown as BlockView['directions'][number]
   return {
     hash: `h${n}`, base: 'se', runId: candidate?.runId ?? null, candidate, accepted: false, sidePairs,
     touch: { assetId: 'actor', stageId: '04-touch', version: touchVersion, hash: 'touch' },
@@ -57,7 +60,10 @@ beforeEach(() => {
   sidePairs = undefined
   touchVersion = 1
   pictureUrl = 'first'
+  width = W
+  ink = Array.from({ length: 16 }, (_, i) => i)
   openDelay = 5
+  saveDelay = 5
   throwNext = false
   const later = <T>(value: () => T, ms = 5): Promise<T> => new Promise((done) => setTimeout(() => done(value()), ms))
   ;(globalThis as unknown as { window: unknown }).window = {
@@ -74,13 +80,17 @@ beforeEach(() => {
         }
         if (req.hash !== `h${n}`) return later(() => ({ ok: false, error: '그림이나 덩어리가 바뀌었습니다. 다시 열어 주세요.' }))
         if (req.direction !== 'se' && !sameItems(req.sheet.items, base.items)) return later(() => ({ ok: false, error: '목록은 기준 방향에서 고칩니다.' }))
+        const ids = new Set(req.sheet.items.map(item => item.id))
+        const { brush, shapes } = req.sheet.paint
+        if (Object.entries(brush).some(([c, id]) => !ink.includes(Number(c)) || (id && !ids.has(id))) ||
+          shapes.some(shape => !ids.has(shape.blockId))) return later(() => ({ ok: false, error: '이름과 연결, 도형과 칠한 위치 확인' }))
         saves.push(req.direction)
         if (req.direction === 'se') base = req.sheet
         else if (req.direction === 'sw') base = { ...base, paint: { brush: flipBrush(req.sheet.paint.brush), shapes: flipShapes(req.sheet.paint.shapes) } }
         else east = req.sheet.paint.brush
         n += 1
         const v = view()
-        return later(() => ({ ok: true, value: v }))
+        return later(() => ({ ok: true, value: v }), saveDelay)
       }
     }
   }
@@ -279,6 +289,77 @@ it.each(['touch', 'picture'])('저장 대기 중 %s가 바뀌면 원래 그림�
   expect(base.paint.brush).toEqual({ 2: 'head' })
 })
 
+it.each(['apply', 'discard'] as const)('판이 바뀌면 이전 편집만 선택해 처리하고 새 판의 칠을 저장한다 · %s · 4차 2', async choice => {
+  const [root, id] = asset()
+  await opened(root, id)
+  throwNext = true
+  paint(root, id, 'se', [1, 5, 7], 'head')
+  paint(root, id, 'sw', [flip(0)], 'torso')
+  expect(await blocksSaved(root, id)).toBe(false)
+  touchVersion++
+  width = 3
+  ink = [0, 2, 4, 7]
+  n++
+  expect(await retryBlocks(root, id)).toBe(false)
+  paint(root, id, 'se', [2], 'torso')
+  expect(await resolveBlockPicture(root, id, choice)).toBe(true)
+  // The same (1, 1) is now cell 4. Cell 1 is transparent and (3, 1) is outside.
+  const earlier = choice === 'apply' ? { 0: 'torso', 4: 'head' } : {}
+  expect(base.paint.brush).toEqual({ ...earlier, 2: 'torso' })
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual(earlier)
+  expect(stepBlocks(root, id, 'sw', true)).toBe(choice === 'apply')
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual(choice === 'apply' ? { 4: 'head' } : {})
+})
+
+it('지운 덩어리의 칠과 도형만 빼고 뒤 칠을 저장하고 되돌린다 · 4차 3', async () => {
+  const [root, id] = asset()
+  const initial = base
+  base = addItem(base, '모자', 'head').sheet
+  await opened(root, id)
+  throwNext = true
+  paint(root, id, 'sw', [flip(0)], 'extra_1')
+  const sheet = blockSheet(root, id, 'se')!
+  const shape = shapeFromDrag('hat', 'extra_1', 'circle', { x: 0, y: 0 }, { x: 1, y: 1 })
+  editBlocks(root, id, 'se', diffSheet(sheet, putShape(sheet, shape)))
+  paint(root, id, 'se', [1], 'head')
+  paint(root, id, 'e', [2], 'torso')
+  expect(await blocksSaved(root, id)).toBe(false)
+  base = initial
+  n++
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(saves).toEqual(['se', 'e'])
+  expect(base.paint).toEqual({ brush: { 1: 'head' }, shapes: [] })
+  expect(east).toEqual({ 2: 'torso' })
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({})
+  expect(stepBlocks(root, id, 'sw', true)).toBe(false)
+  expect(stepBlocks(root, id, 'se', true)).toBe(false)
+})
+
+it('한 편집 안에서도 지운 덩어리만 빼고 유효한 칠과 되돌리기를 보존한다 · 4차 3', async () => {
+  const [root, id] = asset()
+  const initial = base
+  base = addItem(base, '모자', 'head').sheet
+  await opened(root, id)
+  throwNext = true
+  editBlocks(root, id, 'se', { brush: { 0: 'extra_1', 1: 'head', 2: null }, put: [], remove: [], items: null })
+  expect(await blocksSaved(root, id)).toBe(false)
+  base = initial
+  n++
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({ 1: 'head', 2: null })
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({})
+  expect(stepBlocks(root, id, 'se', false)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({ 1: 'head', 2: null })
+})
+
 it('외부 실행으로 거절된 칠은 다시 시도할 수 있고 이전 칠의 되돌리기를 막지 않는다 · 3차 7', async () => {
   const [root, id] = asset()
   await opened(root, id)
@@ -329,6 +410,42 @@ it.each(['sw', 'e'] as const)('%s에서 쓰는 덩어리는 추가를 되돌리�
 
 const waiting = (): BlockView['candidate'] => ({
   runId: 'r', hash: 'c', direction: 'se', joints: [], parts: [], outside: [], emptyParts: [], problems: []
+})
+
+it.each([1, 60])('저장보다 나중에 시작한 읽기의 후보를 지킨다 · 읽기 %dms · 4차 6', async delay => {
+  const [root, id] = asset()
+  await opened(root, id)
+  saveDelay = 25
+  paint(root, id, 'se', [0], 'head')
+  const saving = blocksSaved(root, id)
+  candidate = waiting()
+  // A candidate can share the hash of the acknowledged paint.
+  openDelay = delay
+  const reading = openBlocks(root, id)
+  await saving
+  expect(blocksHold(root, id)).toBe(true)
+  await reading
+  expect(blocksHold(root, id)).toBe(true)
+  candidate = null
+  expect(await actBlocks(root, id, async () => ({ ok: true, value: view() }))).toBeNull()
+  expect(blocksHold(root, id)).toBe(false)
+})
+
+it('저장 중 다시 읽기가 실패하면 저장 성공 뒤에도 보류하고 재확인 뒤에만 푼다 · 4차 6', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  saveDelay = 25
+  paint(root, id, 'se', [0], 'head')
+  offline = true
+  await openBlocks(root, id)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(blocksHold(root, id)).toBe(true)
+  offline = false
+  await openBlocks(root, id)
+  expect(blocksHold(root, id)).toBe(false)
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({})
 })
 
 it.each([true, false])('외부 후보에 대기 중인 칠을 섞지 않고 후보를 처리한 뒤 저장한다 · 받기 %s', async accepted => {

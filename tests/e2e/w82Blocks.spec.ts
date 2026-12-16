@@ -6,7 +6,7 @@
 //    → 기준을 고치면 「기준 바뀜 · 확인 필요」 → 「다시 옮기기」는 덮어쓸지 묻고 옮김. 뒤집은 방향은 원본을 뒤집음.
 // AIXEL_E2E_SHOTS: 장면을 1280×720으로 찍는다.
 import { expect, test, type Page } from '@playwright/test'
-import { chmod, readFile, writeFile } from 'node:fs/promises'
+import { chmod, readdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -477,6 +477,34 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
   }
 })
 
+for (const choice of ['새 판에 얹기', '이전 편집 버리기']) {
+  test(`W82 I5: 판이 바뀐 뒤 다시 연 덩어리에서 ${choice}`, async () => {
+    const copy = await tallCopy('W82 덩어리 이전 판')
+    try {
+      const target = { root: copy.fixture.library.root, assetId: copy.assetId }
+      await copy.open(async page => {
+        const d = (await open(page, target)).directions[0]
+        const cell = d.ink[0]
+        const key = 'blocks:pending:' + JSON.stringify([target.root, target.assetId])
+        const patch = { brush: { [cell]: 'head' }, put: [], remove: [], items: null }
+        const line = [{ direction: d.direction, picture: 'old-touch', width: d.width, patch }]
+        await page.evaluate(({ key, line }) => localStorage.setItem(key, JSON.stringify(line)), { key, line })
+        await page.getByRole('button', { name: '톨', exact: true }).first().click()
+        await expect(page.locator('.ws-tabs')).toBeVisible({ timeout: 60_000 })
+        await openStage(page, '덩어리')
+        await expect(page.locator('.ws-state')).toContainText('그림 판이 바뀜')
+        await expect(page.locator('.ws-state')).toContainText('이전 편집 1개')
+        expect(await frameFaults(page)).toEqual([])
+        await page.getByRole('button', { name: choice, exact: true }).click()
+        await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeNull()
+        expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual(choice === '새 판에 얹기' ? patch.brush : {})
+      })
+    } finally {
+      await copy.fixture.dispose()
+    }
+  })
+}
+
 test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · 읽기 실패 후 다시 시도', async () => {
   test.setTimeout(120_000)
   const copy = await tallCopy('W82 덩어리 저장 실패')
@@ -497,14 +525,19 @@ test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · �
         handlers.set('blocks:save', async () => {
           handlers.set('blocks:save', original)
           await new Promise(resolve => ipcMain.once('test:release-save', resolve))
-          throw Error('w82-invoke-test "/Users/test/private input.png"')
+          throw Error('w82-invoke-test "/Users/test/private input.png" sessionid=hidden-value')
         })
       })
       await row(page, '머리').click()
       await dragPixels(page, point, point, d.width)
       await openStage(page, '관절·부위')
       await expect(page.locator('.bk-picture')).toHaveCount(0)
-      await app.evaluate(({ ipcMain }) => ipcMain.emit('test:release-save'))
+      const sent = await app.evaluate(({ ipcMain }) => new Promise<string>(resolve => {
+        ipcMain.once('blocks:save-failed', (_event, _target, message: string) => resolve(message))
+        ipcMain.emit('test:release-save')
+      }))
+      expect(sent).toContain('w82-invoke-test [경로 가림] sessionid=***')
+      expect(sent).not.toMatch(/\/Users\/test|private input|hidden-value/)
       await expect(page.locator('.ws-note')).toContainText('덩어리 저장 실패 · 연결 끊김')
       await page.getByRole('button', { name: /^오류 [1-9]/ }).click()
       const dialog = page.locator('dialog.err-dialog')
@@ -513,7 +546,14 @@ test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · �
       await expect(dialog).not.toContainText('w82-invoke-test')
       await dialog.getByRole('button', { name: '원문 펼치기' }).click()
       await expect(dialog.locator('pre')).toContainText('w82-invoke-test')
-      await expect(dialog).not.toContainText('/Users/test')
+      await expect(dialog).not.toContainText(/\/Users\/test|private input|hidden-value/)
+      const journal = join(target.root, '.aixel-errors')
+      const entries = await Promise.all((await readdir(journal)).filter(name => name.endsWith('.json'))
+        .map(name => readFile(join(journal, name), 'utf8')))
+      const persisted = entries.find(text => text.includes('w82-invoke-test'))
+      expect(persisted).toContain('[경로 가림]')
+      expect(persisted).toContain('sessionid=***')
+      expect(persisted).not.toMatch(/\/Users\/test|private input|hidden-value/)
       await dialog.getByRole('button', { name: '닫기' }).click()
       expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual({})
       await openStage(page, '덩어리')

@@ -81,9 +81,4 @@ export function errorInput(row: ErrorOccurrenceSummary): string | undefined {
   return [errorStage(inputStageId), `${inputVersion}판`].filter(Boolean).join(' ')
 }
 
-export function errorRaw(raw: string): string {
-  return raw.replace(
-    /"(?:(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^"\r\n]+)"|'(?:(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^'\r\n]+)'|`+(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^`\r\n]+`+|(^|[ \t=(\[,:])(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^\r\n"'`<>|,;\])]*[^\s"'`<>|,;\])]/gm,
-    (_match, prefix?: string) => `${prefix ?? ''}[경로 가림]`
-  )
-}
+export { errorRaw } from '../../shared/errorRedaction'
