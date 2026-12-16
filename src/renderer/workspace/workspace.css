@@ -446,7 +446,7 @@
 .ws-top .crumb-wrap.ws-menu-wrap { position: relative; display: inline-flex; align-items: center; }
 .ws-crumb-menu {
   display: inline-flex; align-items: center; gap: 6px;
-  height: 32px; padding: 0 10px;
+  height: 36px; padding: 0 10px;
   border: 1px solid #404040; border-radius: 6px;
   background: transparent; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
 }

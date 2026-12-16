@@ -18,7 +18,7 @@ describe('W82 단계 탭', () => {
   it('7개 이상이면 묶음 단추, 탭은 지금 단계의 묶음만; 메뉴만 쓰는 묶음은 세지 않음', () => {
     const groups = characterTaskGroups({ touch: { status: '작업본', current: true } }, [{ title: '앞선 판', tasks: [task('v1')] }])
     const shown = stageTabs(groups)
-    expect(shown.steps).toHaveLength(9)
+    expect(shown.steps).toHaveLength(10)
     expect(GROUP_BUTTON_FROM).toBe(7)
     expect(shown.grouped).toBe(true)
     expect(shown.group?.title).toBe('그림 만들기')
@@ -38,7 +38,7 @@ describe('W82 단계 탭', () => {
   it('캐릭터는 어느 화면에서나 같은 두 묶음, 모르는 단계는 남음으로 남고 열리지 않음', () => {
     const groups = characterTaskGroups({ pose: { status: '지금', current: true, open: () => undefined } })
     expect(groups.map(({ title }) => title)).toEqual(['그림 만들기', '몸과 동작'])
-    expect(groups[1].tasks.map(({ label }) => label)).toEqual(['관절·부위', '자세', '동작', '보내기'])
+    expect(groups[1].tasks.map(({ label }) => label)).toEqual(['덩어리', '관절·부위', '자세', '동작', '보내기'])
     const shown = stageTabs(groups)
     expect(shown.group?.title).toBe('몸과 동작')
     const motion = groups[1].tasks.find(({ id }) => id === 'motion')!

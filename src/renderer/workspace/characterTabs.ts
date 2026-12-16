@@ -1,10 +1,10 @@
 import type { WorkspaceTask, WorkspaceTaskGroup } from './contract'
 
-/** 캐릭터 단계 탭: 그림 만들기(시안 → 손질)와 몸과 동작(관절·부위 → 보내기). */
-export type CharacterTab = 'design' | 'features' | 'improve' | 'pixelize' | 'touch' | 'joints' | 'pose' | 'motion' | 'send'
+/** 캐릭터 단계 탭: 그림 만들기(시안 → 손질)와 몸과 동작(덩어리 → 보내기). */
+export type CharacterTab = 'design' | 'features' | 'improve' | 'pixelize' | 'touch' | 'blocks' | 'joints' | 'pose' | 'motion' | 'send'
 
 const DRAW: readonly (readonly [CharacterTab, string])[] = [['design', '시안'], ['features', '남길 특징'], ['improve', '이미지 개선'], ['pixelize', '픽셀화'], ['touch', '손질']]
-const BODY: readonly (readonly [CharacterTab, string])[] = [['joints', '관절·부위'], ['pose', '자세'], ['motion', '동작'], ['send', '보내기']]
+const BODY: readonly (readonly [CharacterTab, string])[] = [['blocks', '덩어리'], ['joints', '관절·부위'], ['pose', '자세'], ['motion', '동작'], ['send', '보내기']]
 
 export type CharacterTabState = Omit<WorkspaceTask, 'id' | 'label'>
 
