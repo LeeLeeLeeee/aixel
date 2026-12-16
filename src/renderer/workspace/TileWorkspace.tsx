@@ -386,6 +386,12 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     {edgeAsk ? <option value="request">16조각 요청</option> : null}
     {pieceStages.map(({ def, state }) => <option key={def.id} value={def.id}>{def.label}{state === 'confirmed' ? ' · 끝' : ''}</option>)}
   </select> : null
+  // W83 E2fix2: the 16조각 tab is its request screen (받기 멈춤 · 이어서 하기 there) unless the person chose a stage in it.
+  // The app opens an asset on its first open stage, and a tab pressed before the request is read lands there too.
+  const toRequest = !!edgeAsk && inPieces && !pieceStage && !stage.def.candidates
+  useEffect(() => {
+    if (toRequest) p.onStage(pieceStages[0].def.id)
+  }, [toRequest])
   // A tileset asked in words keeps the 16조각 way of before: its shape is not sent yet (알림).
   const wordsEdge = inPieces && !edgeAsk && edgeOn
   const stageTabs = p.stages.flatMap((item) => !piecesTab || !pieceStages.includes(item) ? [stageTab(item)] : item === pieceStages[0] ? [piecesTab] : [])

@@ -1,7 +1,7 @@
 // W83 E2fix (review-edgeai.md): 빈 곳 타일셋도 요청 가능, 16조각 탭 안에서 지난 단계로 가기(글 재질 · 두 재질), 검사 실패의 복구 길, 막힌 조각만 다시
 // 요청이 실패해도 앞 결과와 실패 길이 함께, 받는 중에 탭을 옮겨도 받는 중, 받은 화면은 정리 그림.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -10,6 +10,9 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { appendDesignCandidates, confirmStage, openStage as readStage, pickCandidate } from '../../src/core/stages'
+import { askEdge, takeAppShape } from '../../src/core/stages/edgePieces'
+import { EDGE_ASK_FILE } from '../../src/shared/tileEdgeAsk'
+import { exists } from '../../src/core/fsx'
 import { choiceRef } from '../../src/core/stages/assetInputs'
 import { tilesetComposed, tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
@@ -182,6 +185,86 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
     await expect(state(page)).toHaveText('받음', { timeout: 120_000 })
     await expect(page.locator('.ep-right')).toContainText('정리에서 확정한 그림')
     for (const stageId of ['02-pixel', '03-clean']) expect(await new StageStore(asset, stageId).latestVersion()).not.toBeNull()
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+// 2차 리뷰: 받기 by the app's runner leaves 02 · 03 run records with their result.json, and the app closed in each step
+// goes on from it (이어서 하기). Python is slowed by a wrapper so the quit lands in 픽셀 and in 정리; 디자인 확정 has no
+// run to catch, so its stop is the one the app leaves (the step, no reason).
+test('W83 E2fix2: 받기 실행 기록 · result.json, 단계마다 앱을 껐다 켜서 이어서 하기', async () => {
+  test.skip(!python, '검사와 받기에 Python이 필요합니다')
+  test.setTimeout(600_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('16조각 이어서')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root } = fixture.library
+    const upper = await material(root, '모래', 'upper', texture([0xff, 0xce, 0x73], 3))
+    const lower = await material(root, '풀밭', 'lower', texture([0x43, 0x85, 0x75], 7))
+    const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
+      upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
+    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
+      settings: { kind: 'tileset', tileset: settings } })
+    const target = { root, assetId: asset.meta.assetId }
+    await readStage({ ...target, stageId: '01-design' })
+    const { base } = await askEdge(target, 2, '가장자리에 풀')
+    await takeAppShape(target)
+    const askFile = join(asset.dir, EDGE_ASK_FILE)
+    const accepted = async () => (JSON.parse(await readFile(askFile, 'utf8')) as { accepted: { candidateId: string; stopped: { step: string; reason: string } | null } | null }).accepted
+
+    const slow = join(dirname(fixture.userData), 'slow-python.sh')
+    await writeFile(slow, `#!/bin/sh\nsleep 3\nexec "${python}" "$@"\n`)
+    await chmod(slow, 0o755)
+    await mkdir(fixture.userData, { recursive: true })
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: slow }))
+    const launch = async () => {
+      app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.getByRole('button', { name: '모래길', exact: true }).click()
+      await expect(page.locator('.ws-tabs .ws-tab-name').filter({ hasText: '16조각' })).toBeVisible()
+      await openStage(page, '16조각')
+      return page
+    }
+    const state = (p: Page) => p.locator('.ws-state')
+    const next = (p: Page) => p.locator('button.ws-next')
+
+    // ── 디자인 확정: the stop the app leaves when closed in it ──
+    const file = JSON.parse(await readFile(askFile, 'utf8'))
+    await writeFile(askFile, JSON.stringify({ ...file, accepted: { edge: file.asked.edge, candidateId: base, stopped: { step: 'design', reason: '' } } }))
+    let page = await launch()
+    await expect(state(page)).toHaveText('받기 멈춤 · 디자인 확정', { timeout: 60_000 })
+    await expect(page.getByRole('alert').filter({ hasText: '받기 멈춤' })).toContainText('앱이 닫혀 끝나지 않았습니다')
+
+    // ── 픽셀, then 정리: 이어서 하기, and the app closed while the step runs ──
+    for (const step of ['pixel', 'clean'] as const) {
+      await expect(next(page)).toHaveText('이어서 하기')
+      await next(page).click()
+      await expect.poll(async () => (await accepted())?.stopped?.step, { timeout: 120_000, intervals: [100] }).toBe(step)
+      await app!.close()
+      app = undefined
+      expect((await accepted())!.stopped!.step).toBe(step)
+      page = await launch()
+      await expect(state(page)).toHaveText(`받기 멈춤 · ${step === 'pixel' ? '픽셀' : '정리'}`, { timeout: 60_000 })
+    }
+    await next(page).click()
+    // Received: the screen still open goes on to 손질.
+    await expect(currentStage(page)).toHaveText('손질', { timeout: 180_000 })
+    expect(await accepted()).toMatchObject({ candidateId: base, stopped: null })
+
+    // ── The runner's records: the 02 and 03 runs 받기 took, each with its result.json ──
+    const runs = join(asset.dir, 'runs')
+    const records = await Promise.all((await readdir(runs)).map(async (runId) => ({ runId,
+      view: (JSON.parse(await readFile(join(runs, runId, 'run.json'), 'utf8')) as { view: { target: { stageId: string }; state: string; decision: string | null } }).view })))
+    for (const stageId of ['02-pixel', '03-clean']) {
+      const taken = records.filter(({ view }) => view.target.stageId === stageId && view.state === 'done' && view.decision === 'accepted')
+      expect(taken, stageId).toHaveLength(1)
+      expect(await exists(join(runs, taken[0].runId, 'work', 'result.json')), `${stageId} result.json`).toBe(true)
+      expect((await new StageStore<PixelDocument>(asset, stageId).latestVersion())!.runId, `${stageId} 확정 판의 실행`).toBe(taken[0].runId)
+    }
   } finally {
     await app?.close()
     await fixture.dispose()
