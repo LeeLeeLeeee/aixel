@@ -1,7 +1,7 @@
 import { createContext, useLayoutEffect, useState, type RefObject } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 
-interface PixelGeometry {
+export interface PixelGeometry {
   ratio: number
   width: number
   height: number
@@ -14,6 +14,9 @@ interface PixelViewport extends PixelGeometry {
 }
 
 export const PixelGeometryContext = createContext<PixelGeometry | null>(null)
+
+// Keep a small area ready for compositor scrolling between repaints.
+const SCROLL_MARGIN = 64
 
 function screenBounds(rect: DOMRect, ratio: number) {
   const x = Math.round(rect.left * ratio)
@@ -38,11 +41,12 @@ export function usePixelViewport(
       const frame = pane.getBoundingClientRect()
       const left = frame.left + pane.clientLeft
       const top = frame.top + pane.clientTop
-      const visible = screenBounds(new DOMRect(left, top, pane.clientWidth, pane.clientHeight), ratio)
-      const x = Math.max(0, visible.x - full.x)
-      const y = Math.max(0, visible.y - full.y)
-      const w = Math.min(full.width, visible.x + visible.width - full.x) - x
-      const h = Math.min(full.height, visible.y + visible.height - full.y) - y
+      const padded = screenBounds(new DOMRect(left - SCROLL_MARGIN, top - SCROLL_MARGIN,
+        pane.clientWidth + 2 * SCROLL_MARGIN, pane.clientHeight + 2 * SCROLL_MARGIN), ratio)
+      const x = Math.max(0, padded.x - full.x)
+      const y = Math.max(0, padded.y - full.y)
+      const w = Math.min(full.width, padded.x + padded.width - full.x) - x
+      const h = Math.min(full.height, padded.y + padded.height - full.y) - y
       if (w <= 0 || h <= 0) { setArea(null); return }
       const offsetX = full.x / ratio - rect.left
       const offsetY = full.y / ratio - rect.top
@@ -121,7 +125,7 @@ export function beginPixelDraw(canvas: HTMLCanvasElement | null, area: PixelView
 }
 
 // First draw columns at their rounded widths, then rows at their rounded heights.
-// Only the visible columns and rows go through the scratch canvas.
+// Only columns and rows intersecting the clip go through the scratch canvas.
 let scaledColumns: HTMLCanvasElement | undefined
 
 export function drawPixelImage(ctx: CanvasRenderingContext2D, image: HTMLCanvasElement, width: number, height: number, clip: Rect): void {

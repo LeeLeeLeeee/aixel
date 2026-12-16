@@ -6,7 +6,7 @@ import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvas
 import { PAN_KEY } from './editorKeys'
 import { defaultLayerOpacity } from './layerOpacity'
 import {
-  beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, pixelEdge, PixelGeometryContext, pixelPosition, usePixelViewport
+  beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, pixelEdge, PixelGeometryContext, pixelPosition, usePixelViewport, type PixelGeometry
 } from './pixelCanvas'
 import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
@@ -54,7 +54,7 @@ interface Props {
   /** Interaction layers live above the drawing hit area and stay within the picture. */
   overlay?: React.ReactNode
   /** Space held or middle button: drag moves the view instead of drawing. */
-  onCell: (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point) => void
+  onCell: (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, pixels: PixelGeometry | null) => void
   onCellCancel?: () => void
   onWheelZoom: (delta: 1 | -1) => void
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
@@ -370,7 +370,7 @@ export function Canvas(props: Props): React.JSX.Element {
     if (startPan(e)) return
     if (e.button !== 0) return
     const pointer = canvasPoint(e, e.currentTarget)
-    props.onCell('down', cellOf(e), pointer)
+    props.onCell('down', cellOf(e), pointer, area)
   }
   const onMove = (e: React.PointerEvent): void => {
     const pointer = canvasPoint(e, e.currentTarget)
@@ -389,7 +389,7 @@ export function Canvas(props: Props): React.JSX.Element {
         x, y, width: Math.min(width, offsetX + box.clientWidth) - x, height: Math.min(height, offsetY + box.clientHeight) - y
       }, width))
     }
-    if (e.buttons & 1) props.onCell('move', cell, pointer)
+    if (e.buttons & 1) props.onCell('move', cell, pointer, area)
   }
   const onUp = (e: React.PointerEvent): void => {
     if (pan.current) {
@@ -398,7 +398,7 @@ export function Canvas(props: Props): React.JSX.Element {
     }
     if (e.button !== 0) return
     const pointer = canvasPoint(e, e.currentTarget)
-    props.onCell('up', cellOf(e), pointer)
+    props.onCell('up', cellOf(e), pointer, area)
   }
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null

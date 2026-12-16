@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest'
+import type { EditorRigJoint } from '../../src/shared/editor'
 import { beginPixelDraw, drawPixelImage, pixelCell, pixelPosition } from '../../src/renderer/editor/pixelCanvas'
+import { jointIndexAt } from '../../src/renderer/editor/RigHandles'
 
 it('draws the visible corner of a 4096×4096 picture at 1× and addresses every source cell', () => {
   const size = 4096
@@ -32,5 +34,16 @@ it('uses the drawn cell centre and snapped boundary for flipped and unflipped ha
     expect(pixelCell(event, rect, 5, 2, ratio, flip)).toEqual({ x: 1, y: 1 })
     expect(pixelCell({ ...event, clientX: rect.left + edge.x + (flip ? 0.1 : -0.1) }, rect, 5, 2, ratio, flip).x).toBe(1)
     expect(pixelCell({ ...event, clientX: rect.left + edge.x + (flip ? -0.1 : 0.1) }, rect, 5, 2, ratio, flip).x).toBe(2)
+  }
+})
+
+it('picks the drawn joint at fractional device scale, even beside a focused joint', () => {
+  const width = 24, height = 24, zoom = 1
+  const pixels = { ratio: 1.25, width: 30, height: 30, offsetX: 0.3, offsetY: 0.3 }
+  const joints = [14, 15].map((x): EditorRigJoint => ({ kind: 'pivot', name: String(x), label: String(x), x, y: 4, from: null }))
+  for (const flip of [false, true]) {
+    const pointer = pixelPosition(pixels, 14.5, 4.5, width, height, flip)
+    const geometry = { width, height, zoom, flip, pixels }
+    expect(jointIndexAt(joints, pointer, geometry, '15')).toBe(0)
   }
 })

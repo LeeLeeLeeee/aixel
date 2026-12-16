@@ -69,9 +69,15 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
       if (!box || !viewport) throw new Error('Missing paint canvas')
       if (!classic) expect(box.width / columns).toBeCloseTo(38.375, 2)
       if (process.env.AIXEL_GRID_PHASE !== 'before') {
-        const span = Math.min(box.x + box.width, viewport.x + viewport.width) - Math.max(box.x, viewport.x)
-        await expect.poll(async () => Math.abs(Number(await page.locator('.ed-grid').getAttribute('width')) - span * ratio))
-          .toBeLessThanOrEqual(1)
+        const left = Math.round(Math.max(box.x, viewport.x - 64) * ratio)
+        const top = Math.round(Math.max(box.y, viewport.y - 64) * ratio)
+        const right = Math.round(Math.min(box.x + box.width, viewport.x + viewport.width + 64) * ratio)
+        const bottom = Math.round(Math.min(box.y + box.height, viewport.y + viewport.height + 64) * ratio)
+        await expect.poll(() => page.locator('.ed-grid').evaluate((grid) => {
+          const canvas = grid as HTMLCanvasElement
+          const { left, top } = canvas.getBoundingClientRect()
+          return [left, top].map((offset) => Math.round(offset * devicePixelRatio)).concat(canvas.width, canvas.height)
+        })).toEqual([left, top, right - left, bottom - top])
       }
       const screenshot = async () => Buffer.from((await session.send('Page.captureScreenshot', {
         format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }
