@@ -263,7 +263,7 @@ export type EditorAction =
   | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }
   | { type: 'rigResetOrder'; frameId: string }
   | { type: 'rigPaint'; shapeId: string; cells: EditorCell[]; finish?: true; dither?: true }
-  | { type: 'rigFence'; partId: string; shapes: GuideShape[]; includeHidden: boolean }
+  | { type: 'rigFence'; partId: string; shapes: GuideShape[]; includeHidden: boolean; hiddenPartIds?: string[] }
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }
   | { type: 'rigDeleteShape'; shapeId: string }

@@ -120,7 +120,7 @@ const length = (value: number): number => Math.max(.5, half(value))
 const shift = (point: Point, delta: Point): Point => ({ x: point.x + delta.x, y: point.y + delta.y })
 const sameParts = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id) => b.includes(id))
 
-function newGuideShape(kind: GuideShape['kind'], start: Point, end: Point): GuideShape {
+export function newGuideShape(kind: GuideShape['kind'], start: Point, end: Point): GuideShape {
   if (kind === 'capsule') return { kind, from: start, to: end, thickness: 5 }
   if (kind === 'circle') return { kind, center: start, radius: length(Math.hypot(end.x - start.x, end.y - start.y)) }
   const x = Math.round(start.x), y = Math.round(start.y)
@@ -153,7 +153,7 @@ function guideDimensions(shape: GuideShape | undefined, view: Pick<EditorView, '
   })
 }
 
-function dragGuide(shape: GuideShape, handle: GuideHandle, point: Point, delta: Point): GuideShape {
+export function dragGuide(shape: GuideShape, handle: GuideHandle, point: Point, delta: Point): GuideShape {
   if (handle === 'center') return shape.kind === 'capsule'
     ? { ...shape, from: shift(shape.from, delta), to: shift(shape.to, delta) }
     : { ...shape, center: shift(shape.center, delta) }
