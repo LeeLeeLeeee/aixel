@@ -521,14 +521,17 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
         continue
       }
       pieces.push({
-        kind: 'values', layer, inner: shown.map(({ hidden: _hidden, ...value }) => ({
-          drawOrder: value.order,
-          json: {
-            ...scaleValueLayer(value, scale), id: valueLayerId(layer.id, value.id, taken), trigger: 'inherit', follow: play.follow, order: 0,
-            delayMs: value.delayMs + play.delayMs, offsetX: value.offsetX * scale + layer.x - anchor.x, offsetY: value.offsetY * scale + layer.y - anchor.y,
-            ...blend
+        kind: 'values', layer, inner: shown.map(({ hidden: _hidden, ...source }) => {
+          const value = scaleValueLayer(source, scale)
+          return {
+            drawOrder: value.order,
+            json: {
+              ...value, id: valueLayerId(layer.id, value.id, taken), trigger: 'inherit', follow: play.follow, order: 0,
+              delayMs: value.delayMs + play.delayMs, offsetX: value.offsetX + layer.x - anchor.x, offsetY: value.offsetY + layer.y - anchor.y,
+              ...blend
+            }
           }
-        }))
+        })
       })
       valueLayers.push(layer.name)
       continue
@@ -546,10 +549,7 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
     try {
       const { taus, durations } = effectCuts(layer)
       if (durations.some((duration) => duration < 20 || duration > 60000)) throw new Error('굽고 난 컷 시간은 20–60000ms여야 합니다. 레이어 속도를 조절해 주세요.')
-      const scaledLayer = body.kind === 'values' && scale !== 1
-        ? { ...layer, body: { ...body, layers: body.layers.map((value) => scaleValueLayer(value, scale)) } }
-        : layer
-      const valueFrames = body.kind === 'values' ? taus.map((tau) => drawLayerLocal(scaledLayer, tau, sources)) : null
+      const valueFrames = body.kind === 'values' ? taus.map((tau) => drawLayerLocal(layer, tau, sources)) : null
       const box = boxOf(layer, valueFrames ?? [])
       if (!box) {
         emptyLayers.push(layer.name)

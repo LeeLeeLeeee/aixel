@@ -1,12 +1,11 @@
 /** M33b: 이펙트 04 프레임 화면의 시간 막대에서 컷 시간을 고칩니다. 편집기 타임라인의 시간 칸과 같은 편집(되돌리기 가능). */
 import { EFFECT_MAX_CUTS, type EffectCutMarks } from '../shared/effectStage'
 import { prepareKindDraft } from './kinds/draw'
-import { effectCutMark, effectCutMarks, effectCutSettingsChanges, hasPixels } from './kinds/effectBetween'
+import { effectCutHasDrawing, effectCutMark, effectCutMarks, effectCutSettingsChanges } from './kinds/effectBetween'
 import { readKindRequest } from './stages/kinds'
 import { EFFECT_FRAMES_STAGE } from '../shared/kinds'
 import { deleteFrame, setFrameDurations } from './methods/pixel/frameChanges'
 import { applyValueChange, type EditChange } from './edits'
-import { decodePng } from './png'
 import { documentHash } from './stage'
 import { stageContext } from './stages/character'
 import { graphLock, inputDraft, newestInputs, readDraft, store, viewStage } from './stages/state'
@@ -74,11 +73,7 @@ export async function shrinkEffectCuts(target: StageTarget, count: number, draft
       const removed = document.frames.slice(count)
       if (removed.some(({ id }) => effectCutMark(document, id).locked)) throw new Error('잠긴 컷은 지울 수 없습니다.')
       for (const { id } of removed) {
-        for (const layer of document.layers) {
-          if (layer.kind !== 'pixel' && layer.kind !== 'fx') continue
-          const cel = layer.cels[id]
-          if (cel && hasPixels(decodePng(await ctx.asset.blobs.get(cel.image)))) throw new Error('그림이 있는 컷은 지울 수 없습니다.')
-        }
+        if (await effectCutHasDrawing(ctx.asset, document, id)) throw new Error('그림이 있는 컷은 지울 수 없습니다.')
       }
       const edits: EditChange[] = []
       let next = document

@@ -5,6 +5,7 @@ import type { ValueChange } from '../edits'
 import type { JsonValue } from '../json'
 import type { Cel, PixelDocument, PixelLayer, FxLayer } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { decodePng } from '../png'
 import { documentHash } from '../stage'
 
 export function effectCutMark(doc: PixelDocument, id: string): EffectCutMarks {
@@ -20,6 +21,15 @@ export function effectCutMarks(doc: PixelDocument) {
 
 export function hasPixels({ data }: { data: Uint8Array }): boolean {
   return data.some((value, i) => i % 4 === 3 && value !== 0)
+}
+
+export async function effectCutHasDrawing(asset: AssetHandle, doc: PixelDocument, id: string): Promise<boolean> {
+  for (const layer of doc.layers) {
+    if (layer.kind !== 'pixel' && layer.kind !== 'fx') continue
+    const cel = layer.cels[id]
+    if (cel && hasPixels(decodePng(await asset.blobs.get(cel.image)))) return true
+  }
+  return false
 }
 
 type BetweenRedo = Extract<RedoRequest, { kind: 'cuts' }> & { between: EffectBetween }

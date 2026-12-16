@@ -328,6 +328,63 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
   }
 })
 
+test('숨긴 레이어에 그림이 있는 마지막 컷을 표시하고 삭제를 막는다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w82-hidden-cut-'))
+  try {
+    const root = join(temp, 'library')
+    await createLibrary(root, '숨긴 컷 시험')
+    const name = '숨은 불씨'
+    const { asset } = await createKindAsset({
+      root, name, request: '불씨가 번진다', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 2, durationMs: 120, loop: true } }
+    })
+    const image = blankImage(16, 16)
+    setPixel(image, 7, 7, '#7ab8ff')
+    const first = new StageStore<PixelDocument>(asset, '02-pixel')
+    const ref = await asset.blobs.put(encodePng(image), 'png')
+    await first.createDraft(pixelDocument(16, 16, ['#7ab8ff'], ref), 'human')
+    await first.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
+    await prepareEffectWorkspace(target)
+    const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
+    const draft = await frames.readDraft()
+    const doc = draft.document
+    const [left, right] = doc.frames
+    const pixel = doc.layers.find((layer) => layer.kind === 'pixel' && layer.cels[left.id])
+    if (pixel?.kind !== 'pixel') throw new Error('기준 그림 레이어가 없습니다.')
+    const hidden = { ...pixel, id: 'hidden', name: '숨긴 그림', visible: false, cels: { [right.id]: pixel.cels[left.id] } }
+    await frames.replaceDraft({ ...doc, layers: [...doc.layers, hidden] }, 'human', draft.origin!, draft)
+
+    const user = join(temp, 'user')
+    await mkdir(user)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name, exact: true }).click()
+      const legacyFrames = page.locator('.strip-box[title="프레임"]')
+      await expect(page.locator('.ws').or(legacyFrames).first()).toBeVisible()
+      if (await legacyFrames.isVisible()) await legacyFrames.click()
+      const cut = page.locator('.wt-cut').nth(1)
+      await expect(cut).toHaveAttribute('title', '미리보기에 숨겨진 그림')
+      await cut.click()
+      await expect(page.locator('.ws-state')).toContainText('미리보기에 숨겨진 그림')
+      await expect(page.getByRole('img', { name: '빈 컷', exact: true })).toHaveCount(0)
+
+      await page.getByRole('button', { name: '컷 수 바꾸기', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: '컷 수 바꾸기' })
+      await dialog.getByRole('spinbutton', { name: '전체 컷 수' }).fill('1')
+      await expect(dialog.getByRole('status')).toHaveText('미리보기에 숨겨진 그림이 있는 컷은 지울 수 없습니다.')
+      await expect(dialog.getByRole('button', { name: '컷 수 줄이기' })).toBeDisabled()
+      expect((await frames.readDraft()).document.frames).toEqual(doc.frames)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
 test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고친 뒤 새 판으로 마무리한다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w81-effects-stale-'))

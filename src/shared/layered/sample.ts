@@ -48,7 +48,10 @@ function scrollLength(body: ScrollBody): number {
 }
 
 export function scaleValueLayer(value: EffectLayer, scale: number): EffectLayer {
-  return scale === 1 ? value : { ...value, scale: value.scale * scale, offsetX: value.offsetX * scale, offsetY: value.offsetY * scale }
+  // Workbench rasterizes at the origin and then places the finished sprite on the pixel grid.
+  return scale === 1 ? value : {
+    ...value, scale: value.scale * scale, offsetX: Math.round(value.offsetX * scale), offsetY: Math.round(value.offsetY * scale)
+  }
 }
 
 function valuesEffect(body: ValuesBody): EffectFile {
@@ -127,15 +130,11 @@ function add(out: Uint8ClampedArray, i: number, r: number, g: number, b: number,
   out[i + 3] = Math.round(ra * 255)
 }
 
-function drawValues(body: ValuesBody, tau: number, palettes: EffectPalettes): Placed | null {
-  return drawFirings(body, valueFirings(body, tau), palettes)
-}
-
-function drawFirings(body: ValuesBody, firings: { age: number; seed: number }[], palettes: EffectPalettes): Placed | null {
-  const effect = valuesEffect(body)
+function drawFirings(body: ValuesBody, firings: { age: number; seed: number }[], palettes: EffectPalettes, scale = 1): Placed | null {
+  const effect = valuesEffect(scale === 1 ? body : { ...body, layers: body.layers.map((value) => scaleValueLayer(value, scale)) })
   const dots: { x: number; y: number; r: number; g: number; b: number; a: number }[] = []
   for (const firing of firings) {
-    paintEffect(effect, firing.age, { x: 0, y: 0 }, { seed: firing.seed, palettes }, (x, y, width, height, color, alpha) => {
+    paintEffect(effect, firing.age, { x: 0, y: 0 }, { seed: firing.seed, palettes, offsetAfterPaint: scale !== 1 }, (x, y, width, height, color, alpha) => {
       const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
       if (a === 0 || !/^#[0-9a-f]{6}$/i.test(color)) return
       const [r, g, b] = hexRgb(color.toLowerCase())
@@ -174,7 +173,7 @@ function drawScroll(body: ScrollBody, tau: number, sources: SampleSources): Rgba
 export function drawLayerLocal(layer: LoopLayer, tau: number, sources: SampleSources): Placed | null {
   const { body } = layer
   if (body.kind === 'values') {
-    const drawn = drawValues(body, tau, sources.palettes ?? {})
+    const drawn = drawFirings(body, valueFirings(body, tau), sources.palettes ?? {}, layer.play ? layer.scale : undefined)
     return drawn && { x: layer.x + drawn.x, y: layer.y + drawn.y, image: drawn.image }
   }
   let image: Rgba | null = null
@@ -362,11 +361,9 @@ export function drawEffectLayer(layer: LoopLayer, u: number, castMs: number, sou
   if (u < 0 || u >= effectLayerLife(layer, castMs)) return null
   const { body, scale = 1 } = layer
   if (body.kind === 'values') {
-    const scaled = scale === 1 ? body : { ...body, layers: body.layers.map((value) => scaleValueLayer(value, scale)) }
     // A `once` value layer fires once, ignoring speed and phase.
-    const drawn = sentAsValues(layer)
-      ? drawFirings(scaled, [{ age: u, seed: body.seed }], sources.palettes ?? {})
-      : drawValues(scaled, localTime(layer, u), sources.palettes ?? {})
+    const firings = sentAsValues(layer) ? [{ age: u, seed: body.seed }] : valueFirings(body, localTime(layer, u))
+    const drawn = drawFirings(body, firings, sources.palettes ?? {}, scale)
     return drawn && { x: layer.x + drawn.x, y: layer.y + drawn.y, image: drawn.image }
   }
   // A `once` frames layer plays its cuts in drawn order from the first, without the start offset (4-1).

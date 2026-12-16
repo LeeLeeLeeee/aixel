@@ -23,6 +23,7 @@ const EMPTY_CUTS: Cut[] = []
 const COLOR = '#ffffff'
 const active = (run?: RunView) => run?.state === 'queued' || run?.state === 'running'
 const waiting = (run?: RunView) => run?.state === 'done' && run.decision === 'waiting'
+const cutDrawing = (cut: Cut) => cut.blank ? '빈 컷' : cut.visibleDrawing ? '그림' : '미리보기에 숨겨진 그림'
 
 export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLibrary, onStage, onClassic,
   framesStage, finishStage, runs, applyStage }: {
@@ -171,7 +172,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const readOnly = blocked || playing || seam || betweenActive || betweenWaiting
   const columns: TimelineColumn[] = cuts.map((cut, index) => ({
     id: cut.id, label: `컷 ${index + 1}`, durationMs: cut.durationMs, keyCut: cut.key,
-    note: [cut.locked && '잠김', cut.blank && '빈 컷'].filter(Boolean).join(' · '),
+    note: [cut.locked && '잠김', !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
     durationEdit: cut.locked ? undefined : { minMs: 20, maxMs: 60000 }
   }))
   const spans = timelineSpans(columns)
@@ -189,14 +190,14 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     : spans[shownIndex]?.startMs ?? 0
   const keyIndices = cuts.flatMap((cut, index) => cut.key ? [index] : [])
   const intervals = keyIndices.slice(1).map((right, index) => ({ left: keyIndices[index], right }))
-    .filter(({ left, right }) => !cuts[left].blank && !cuts[right].blank && cuts.slice(left + 1, right).some((cut) => !cut.locked))
+    .filter(({ left, right }) => cuts[left].visibleDrawing && cuts[right].visibleDrawing && cuts.slice(left + 1, right).some((cut) => !cut.locked))
   const pair = intervals.find(({ left, right }) => left < selectedIndex && selectedIndex < right)
     ?? intervals.find(({ left }) => left === selectedIndex) ?? intervals.find(({ right }) => right === selectedIndex)
   const interval = pair ? { left: cuts[pair.left], right: cuts[pair.right], targets: cuts.slice(pair.left + 1, pair.right).filter(({ locked }) => !locked) } : null
   const reviewIds = run.result?.effectPreviews
   const redo = run.betweenRun?.task.kind === 'redo' && run.betweenRun.task.redo.kind === 'cuts' ? run.betweenRun.task.redo : null
   const cutRunLabel = redo?.extendFrom ? '추가 컷' : '사이 컷'
-  const lastDrawn = cuts.findLast((cut) => !cut.blank)
+  const lastDrawn = cuts.findLast((cut) => cut.visibleDrawing)
   const leftKey = cuts.find(({ id }) => id === redo?.between?.leftId)
   const rightKey = cuts.find(({ id }) => id === redo?.between?.rightId)
   const keys: [Cut, Cut] | undefined = leftKey && rightKey ? [leftKey, rightKey] : undefined
@@ -245,7 +246,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     run: () => void edit(() => window.aixelEditor.editorUndo(target)) }
   const redoEdit = { id: 'redo', label: '다시 하기', disabledWhy: readOnly || !view?.canRedo ? '다시 할 편집이 없습니다.' : null,
     run: () => void edit(() => window.aixelEditor.editorRedo(target)) }
-  const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', current.blank && '빈 컷'].filter(Boolean).join(' · ') : ''
+  const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', !current.visibleDrawing && cutDrawing(current)].filter(Boolean).join(' · ') : ''
   const status = play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
     : betweenWaiting ? `${cutRunLabel} 후보 확인` : betweenActive ? `${cutRunLabel} 그리는 중` : betweenFailed ? `${cutRunLabel} 요청 실패`
       : loading ? '작업본 읽는 중' : cutStatus || '그림 손질'
@@ -268,7 +269,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     : run.complete && finishVersion ? { id: 'send', label: '게임에 보내기', run: openSend }
       : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: run.startFinish }
   const summaryCells = Object.fromEntries(cuts.map((cut) => [cut.id,
-    <span>{[cut.locked && '잠김', reviewIds?.[cut.id] ? '후보 있음' : cut.blank ? '빈 컷' : '그림'].filter(Boolean).join(' · ')}</span>]))
+    <span>{[cut.locked && '잠김', reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
   return <WorkspaceFrame root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
     tasks={[{ tasks: [
@@ -443,8 +444,9 @@ function CutCountDialog({ cuts, hasReference, busy, message, onClose, onSubmit }
   const removed = count < cuts.length ? cuts.slice(count) : []
   const problem = !Number.isInteger(count) || count < 1 || count > EFFECT_MAX_CUTS ? `1–${EFFECT_MAX_CUTS}장으로 적어 주세요.`
     : removed.some(({ locked }) => locked) ? '잠긴 컷은 지울 수 없습니다.'
-      : removed.some(({ blank }) => !blank) ? '그림이 있는 컷은 지울 수 없습니다.'
-        : growing && !hasReference ? '컷을 더하려면 먼저 참고할 그림을 한 컷 그려 주세요.' : null
+      : removed.some(({ blank, visibleDrawing }) => !blank && !visibleDrawing) ? '미리보기에 숨겨진 그림이 있는 컷은 지울 수 없습니다.'
+        : removed.some(({ blank }) => !blank) ? '그림이 있는 컷은 지울 수 없습니다.'
+          : growing && !hasReference ? '컷을 더하려면 먼저 참고할 그림을 한 컷 그려 주세요.' : null
   useEffect(() => { dialog.current?.showModal() }, [])
   return <dialog className="fx-between" ref={dialog} aria-label="컷 수 바꾸기" onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
     <form onSubmit={(event) => {
