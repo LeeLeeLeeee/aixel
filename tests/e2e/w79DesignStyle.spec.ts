@@ -2,7 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AssetHandle } from '../../src/core/asset'
-import type { Library } from '../../src/core/library'
+import { libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -34,8 +34,8 @@ async function inkStyle(lib: Library) {
 }
 
 /** A character whose request and 시안 run are fixed to `style` (or none), with two 시안 from the fixtures. */
-async function character(lib: Library, name: string, style: { styleId: string; version: number } | null, partRig?: 'biped') {
-  const { asset } = await createCharacter(lib.root, { name, request: `작은 ${name}`, gameId: null, partRig, mannequin: false })
+async function character(lib: Library, name: string, style: { styleId: string; version: number } | null, partRig?: 'biped', gameId: string | null = null) {
+  const { asset } = await createCharacter(lib.root, { name, request: `작은 ${name}`, gameId, partRig, mannequin: false })
   let snapshotId: string | null = null
   if (style) {
     const pinned = await pinAssetStyle(asset, style)
@@ -251,7 +251,7 @@ test('F01 남길 특징, 이미지 개선 받기, 픽셀화 받기와 확정, �
 
       // 픽셀화 from the 개선한 시안 at the asset's 목표: 초안 → Codex 손질, then its comparison.
       await expect(pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /개선한 시안/ })).toHaveAttribute('aria-pressed', 'true')
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*\d+×\d+ · 키 \d+칸\s*바꾸기/)
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*\d+×\d+px · 키 \d+px/)
       await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
       await expect(status(page)).toHaveText(/^픽셀화 · (초안 만드는 중|Codex 손질 중) · \d+초$/)
       await expect(pixelCard(page).getByRole('button', { name: '그만두기' })).toBeEnabled()
@@ -259,7 +259,7 @@ test('F01 남길 특징, 이미지 개선 받기, 픽셀화 받기와 확정, �
       await expect(status(page)).toHaveText(/^픽셀화 · Codex 손질 중 · \d+초$/, { timeout: 60_000 })
       await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 60_000 })
       const pxCompare = page.getByRole('region', { name: '픽셀화 비교' })
-      await expect(pxCompare.locator('.redraw-compare-labels')).toHaveText(/왼쪽 · 픽셀화 원본\s*오른쪽 · 픽셀화 결과 · \d+×\d+ · 받기 전/)
+      await expect(pxCompare.locator('.redraw-compare-labels')).toHaveText(/왼쪽 · 픽셀화 원본\s*오른쪽 · 픽셀화 결과 · \d+×\d+px · 받기 전/)
       // Both on the result's size, 최근접.
       const layers = await pxCompare.locator('.redraw-compare-box img').evaluateAll((imgs) => imgs.map((img) => {
         const r = img.getBoundingClientRect()
@@ -532,8 +532,15 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
   const fixture = await prepareTaskFixture('F04')
   try {
     const lib = fixture.library
+    const profileFile = join(libraryPaths.profiles(lib.root), 'quarter.json')
+    const profile = {
+      schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
+      tileSize: { width: 24, height: 32 }, palette: null, style: null, characters: [], items: []
+    }
+    await writeFile(profileFile, JSON.stringify(profile))
     const style = await inkStyle(lib)
-    const asset = await character(lib, '초롱', style)
+    const asset = await character(lib, '초롱', style, undefined, 'quarter')
+    await writeFile(profileFile, JSON.stringify({ ...profile, version: 2, tileSize: { width: 32, height: 32 } }))
     await character(lib, '횃불', style)
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
@@ -568,7 +575,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await improveCard(page).getByRole('button', { name: '받기' }).click()
       await expect(status(page)).toHaveText('개선한 시안 받음')
 
-      // 목표 바꾸기: 48×48 · 키 40칸, then 픽셀화 answers at that size.
+      // 목표 바꾸기: 48×48px · 키 40px, then 픽셀화 answers at that size.
       await button(page, '설정').click()
       const settings = page.getByRole('dialog', { name: '설정' })
       await settings.getByLabel('기본 AI').selectOption('agy')
@@ -578,29 +585,42 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await button(page, '닫기').click()
 
       const target = pixelCard(page).locator('.px-target')
-      const tool = target.getByLabel('픽셀화 AI')
+      const openSize = target.getByRole('button')
+      const size = page.getByRole('dialog', { name: '크기' })
+      const tool = size.getByLabel('픽셀화 AI')
+      const apply = size.getByRole('button', { name: '크기 적용' })
+      await openSize.click()
       await expect(tool).toHaveValue('codex')
       await expect(tool.locator('option')).toHaveText(['Claude', 'Codex', 'agy'])
+      await expect(size).toContainText('1칸 24×32px')
       await tool.selectOption('claude')
+      await apply.click()
+      await rm(profileFile)
       await reopen()
+      await openSize.click()
       await expect(tool).toHaveValue('claude')
-      await target.getByRole('button', { name: '바꾸기' }).click()
-      await target.getByLabel('캔버스 너비').fill('48')
-      await target.getByLabel('캔버스 높이').fill('48')
-      await target.getByLabel('키 칸 수').fill('47')
-      await expect(target.getByRole('button', { name: '끝' })).toBeDisabled()
-      await expect(pixelCard(page)).toContainText('키는 위아래에 한 칸씩을 비워야 합니다.')
-      await target.getByLabel('키 칸 수').fill('40')
-      await target.getByRole('button', { name: '끝' }).click()
-      await expect(target).toHaveText(/목표\s*48×48 · 키 40칸\s*바꾸기/)
+      await expect(size).toContainText('1칸 24×32px')
+      await expect(size.locator('[data-size-grid="game"]')).toBeVisible()
+      await size.getByLabel('캔버스 가로 (칸)').fill('1.5')
+      await expect(size.getByLabel('캔버스 가로 (px)')).toHaveValue('36')
+      await size.getByLabel('캔버스 가로 (칸)').fill('2')
+      await expect(size.getByLabel('캔버스 가로 (px)')).toHaveValue('48')
+      await size.getByLabel('캔버스 세로 (px)').fill('48')
+      await expect(size.getByLabel('캔버스 세로 (칸)')).toHaveValue('1.5')
+      await size.getByLabel('캐릭터 키 (px)').fill('47')
+      await expect(apply).toBeDisabled()
+      await expect(size).toContainText('키는 캔버스 세로보다 2px 이상 작아야 합니다.')
+      await size.getByLabel('캐릭터 키 (px)').fill('40')
+      await apply.click()
+      await expect(target).toHaveText(/목표\s*48×48px · 키 40px/)
       await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
       await expect(status(page)).toHaveText(/^픽셀화 · Claude 손질 중/)
-      await expect(tool).toBeDisabled()
+      await expect(openSize).toBeDisabled()
       await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 60_000 })
       expect((await ai.styleCalls()).at(-1)).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'opus' })
-      await expect(tool).toBeEnabled()
+      await expect(openSize).toBeEnabled()
       const pxCompare = page.getByRole('region', { name: '픽셀화 비교' })
-      await expect(pxCompare.locator('.redraw-compare-labels')).toContainText('픽셀화 결과 · 48×48 · 받기 전')
+      await expect(pxCompare.locator('.redraw-compare-labels')).toContainText('픽셀화 결과 · 48×48px · 받기 전')
       const pending = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.last
       expect(pending?.targetSize).toEqual({ width: 48, height: 48, characterHeight: 40 })
 
@@ -612,9 +632,9 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await sources.getByRole('button', { name: '개선한 시안', exact: true }).click()
       await expect(take).toBeEnabled()
       const setHeight = async (height: string) => {
-        await target.getByRole('button', { name: '바꾸기' }).click()
-        await target.getByLabel('키 칸 수').fill(height)
-        await target.getByRole('button', { name: '끝' }).click()
+        await openSize.click()
+        await size.getByLabel('캐릭터 키 (px)').fill(height)
+        await apply.click()
       }
       await setHeight('39')
       await expect(take).toBeDisabled()
@@ -685,7 +705,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
 
       // 리뷰 4: 확정 판과 견주기 shows the 픽셀화 결과 2판 handed over.
       await page.locator('.design-card').nth(1).getByRole('button', { name: '이 시안 고르기' }).click()
-      await expect(target).not.toContainText('48×48 · 키 40칸')
+      await expect(target).not.toContainText('48×48px · 키 40px')
       const compare = page.getByRole('region', { name: '확정 판과 견주기' })
       await expect(compare).toContainText('확정 2판 · 시안 1 · 픽셀화 결과')
       await page.locator('.design-card').nth(0).getByRole('button', { name: '이 시안 고르기' }).click()
@@ -699,6 +719,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await button(page, '라이브러리').click()
       await button(page, '횃불').click()
       await pickFirst(page)
+      await openSize.click()
       await expect(tool).toHaveValue('codex')
     } finally {
       await app.close()

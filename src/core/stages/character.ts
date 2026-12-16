@@ -352,8 +352,9 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
   const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
   if (plan) await loadLibraryBodyPlans(lib)
-  // 리뷰 4: the multiple is of the game's person height, not of a height typed for this character alone.
-  const sized = withBodySize(defaults, plan ? bodyPlan(plan.id, plan.version) : null, input.sizeTimes, base.characterHeight)
+  const template = plan ? bodyPlan(plan.id, plan.version) : null
+  const sized = input.size && template?.gameSize?.measure === 'height' ? defaults
+    : withBodySize(defaults, template, input.sizeTimes, base.characterHeight)
   const styleRef = input.styleRef
   const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}

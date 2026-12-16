@@ -1,3 +1,4 @@
+import type { PixelSizeGame } from './pixelSize'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
@@ -809,6 +810,7 @@ export interface DesignRedrawView {
   /** The palette the asset converts to (fixed colors), or null when 02 picks one. */
   palette: { name: string | null; colors: string[] } | null
   pixelizationDefaults: PixelizationTargetSize | null
+  pixelSizeGame: PixelSizeGame | null
   candidates: Record<string, DesignCandidateRedraw>
   /** The accepted image the design version handed to the next stage, keyed by design version number. */
   confirmed: Record<string, { candidateId: string; runId: string; src: string; width: number; height: number }>

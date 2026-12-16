@@ -100,7 +100,7 @@ async function pixelHash(asset: AssetHandle): Promise<string | undefined> {
   return draft?.document.layers[0].kind === 'pixel' ? draft.document.layers[0].cels.f1?.image.hash : undefined
 }
 
-// K01 아이템: the flow line under the 시안, 게임 크기 미리보기 beside the 시안 with 「캔버스 32×32 · 긴 변 N칸」, 이미지 개선
+// K01 아이템: the flow line under the 시안, 게임 크기 미리보기 beside the 시안 with 「캔버스 32×32px · 긴 변 Npx」, 이미지 개선
 // locks 확정 and 시안 고르기, 받기; 픽셀화 at the item's target (no 바꾸기), 받기 · 픽셀 단계로 confirms the 시안 with that
 // result and runs 픽셀, whose result is that very PNG. Back on 디자인 the flow says 확정함.
 test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽셀 단계로', async () => {
@@ -128,8 +128,13 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
       await expect(status(page)).toHaveText('시안 1 고름')
       await expect(flow(page).locator('.px-flow-step')).toHaveText([/시안 고르기\s*시안 1/, /남길 특징\s*제안 없음/, /이미지 개선\s*없음/, /픽셀화\s*없음/, /받기\s*대기/])
       const work = page.getByRole('region', { name: '고른 시안 작업' })
-      await expect(work.locator('.redraw-col-head').nth(1)).toHaveText(/게임 크기 미리보기\s*캔버스 32×32 · 긴 변 \d+칸/, { timeout: 60_000 })
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*캔버스 32×32 · 긴 변 \d+칸/)
+      await expect(work.locator('.redraw-col-head').nth(1)).toHaveText(/게임 크기 미리보기\s*캔버스 32×32px · 긴 변 \d+px/, { timeout: 60_000 })
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*캔버스 32×32px · 긴 변 \d+px/)
+      await pixelCard(page).locator('.px-target button').click()
+      const size = page.getByRole('dialog', { name: '크기' })
+      await expect(size).toContainText(/긴 변 \d+px/)
+      await expect(size.getByLabel('캐릭터 키 (px)')).toHaveCount(0)
+      await size.getByRole('button', { name: '취소' }).click()
       await expect(pixelCard(page).getByRole('button', { name: '바꾸기' })).toHaveCount(0)
       await shot(page, 'k01-item-features')
 
@@ -150,9 +155,9 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
       expect(designLong).toBeDefined()
       expect(improvedLong).toBeDefined()
       expect(improvedLong).not.toBe(designLong)
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(new RegExp(`목표\\s*캔버스 32×32 · 긴 변 ${improvedLong}칸`))
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(new RegExp(`목표\\s*캔버스 32×32px · 긴 변 ${improvedLong}px`))
       await pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /^[✓\s]*시안$/ }).click()
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(new RegExp(`목표\\s*캔버스 32×32 · 긴 변 ${designLong}칸`))
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(new RegExp(`목표\\s*캔버스 32×32px · 긴 변 ${designLong}px`))
       await pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /개선한 시안/ }).click()
 
       // 픽셀화 from the 개선한 시안: 초안 → Codex 손질 → 받기 전.
@@ -162,8 +167,8 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
       await expect(confirmButton(page)).toBeDisabled()
       await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 90_000 })
       await expect(page.getByRole('region', { name: '픽셀화 비교' }).locator('.redraw-compare-labels'))
-        .toHaveText(/왼쪽 · 픽셀화 원본\s*오른쪽 · 픽셀화 결과 · 32×32 · 받기 전/)
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*캔버스 32×32 · 긴 변 \d+칸/)
+        .toHaveText(/왼쪽 · 픽셀화 원본\s*오른쪽 · 픽셀화 결과 · 32×32px · 받기 전/)
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*캔버스 32×32px · 긴 변 \d+px/)
       await shot(page, 'k01-item-pixelize')
 
       // 받기 · 픽셀 단계로: the 시안 is confirmed with the result, and 픽셀 starts from that PNG.
@@ -212,7 +217,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       // 소품: 건너뛰기 → 픽셀화 from the 시안 → 버리기 → plain 확정.
       await open(page, '나무 통')
       await pick(page, 2)
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*\d+×\d+ · 바닥선 맨 아래 줄/)
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*\d+×\d+px · 바닥선 맨 아래 줄/)
       await expect(pixelCard(page).getByRole('button', { name: '바꾸기' })).toHaveCount(0)
       await improveCard(page).getByRole('button', { name: '건너뛰기' }).click()
       await expect(status(page)).toHaveText('이미지 개선 건너뜀')
@@ -230,7 +235,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       // 이펙트: 프레임 · 첫 컷; 받기 · 픽셀 단계로.
       await open(page, '불꽃')
       await pick(page, 1)
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*프레임 32×32 · 첫 컷/)
+      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*프레임 32×32px · 첫 컷/)
       await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
       await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 90_000 })
       await pixelCard(page).getByRole('button', { name: '받기 · 픽셀 단계로' }).click()
