@@ -696,6 +696,17 @@ test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으
         await expect(page.getByRole('region', { name: '렌더 속성' })).toContainText(`${anchor?.x}, ${anchor?.y}`)
         expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
         await expectKindLayout(page, true)
+        await test.step('3D 시간표의 두 컷에 그림 전체가 들어간다', async () => {
+          const cuts = page.getByRole('button', { name: /^서 · 컷 [12]$/ })
+          await expect(cuts.locator('img')).toHaveCount(2)
+          await expect.poll(() => cuts.locator('img').evaluateAll((images) => images.map((image) => {
+            if (!(image instanceof HTMLImageElement) || !image.parentElement || !image.naturalWidth) return false
+            const thumb = image.getBoundingClientRect()
+            const cell = image.parentElement.getBoundingClientRect()
+            return thumb.width > 0 && thumb.height > 0 && thumb.left >= cell.left && thumb.top >= cell.top &&
+              thumb.right <= cell.right && thumb.bottom <= cell.bottom && getComputedStyle(image).objectFit === 'contain'
+          }))).toEqual([true, true])
+        })
         await page.getByRole('button', { name: '서 · 컷 2', exact: true }).click()
         await expect(page.locator('.ws-info')).toContainText('서 · 컷 2/2')
         await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()

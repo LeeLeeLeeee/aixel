@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton, type IconName } from '../common/IconButton'
 import { ToolsFolded } from './WorkspaceFrame'
@@ -35,21 +35,29 @@ export function ToolGroup({ tools, fold = false, label }: { tools: WorkspaceTool
   const folded = useContext(ToolsFolded) && fold && tools.length > 1
   const [open, setOpen] = useState<{ x: number; y: number } | null>(null)
   const anchor = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const hold = useRef<number | null>(null)
   const held = useRef(false)
+  const close = useCallback((): void => {
+    setOpen(null)
+    anchor.current?.focus({ preventScroll: true })
+  }, [])
+  useLayoutEffect(() => {
+    if (folded && open) menu.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [folded, open])
   useEffect(() => {
-    if (!open) return
+    if (!folded || !open) return
     const away = (event: PointerEvent): void => {
-      if (!(event.target as Element | null)?.closest('.ws-tool-fly')) setOpen(null)
+      if (!menu.current?.contains(event.target as Node)) setOpen(null)
     }
-    const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') setOpen(null) }
+    const key = (event: KeyboardEvent): void => { if (event.key === 'Escape') close() }
     window.addEventListener('pointerdown', away)
     window.addEventListener('keydown', key)
     return () => {
       window.removeEventListener('pointerdown', away)
       window.removeEventListener('keydown', key)
     }
-  }, [open])
+  }, [close, folded, open])
   if (!folded) return <>{tools.map((tool) => <ToolButton key={tool.id} tool={tool} />)}</>
   // The picked tool, else the first one that works. An off tool on top still opens the group: the button is only
   // aria-disabled, so holding it, a right click or → spreads the rest (밑바탕 색 while 색 바꾸기 is locked).
@@ -62,6 +70,21 @@ export function ToolGroup({ tools, fold = false, label }: { tools: WorkspaceTool
     if (hold.current !== null) window.clearTimeout(hold.current)
     hold.current = null
   }
+  const moveFocus = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const { key, shiftKey } = event
+    if (key !== 'Escape' && key !== 'Tab' && !key.startsWith('Arrow')) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (key === 'Escape') {
+      close()
+      return
+    }
+    const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+    const backward = key === 'ArrowLeft' || key === 'ArrowUp' || (key === 'Tab' && shiftKey)
+    const current = buttons.findIndex((button) => button === event.target)
+    const next = (current + (backward ? buttons.length - 1 : 1)) % buttons.length
+    buttons[next]?.focus({ preventScroll: true })
+  }
   return (
     <>
       <IconButton ref={anchor} icon={shown.icon} label={shown.label} keyHint={shown.keyHint} tip="right" folded
@@ -72,11 +95,16 @@ export function ToolGroup({ tools, fold = false, label }: { tools: WorkspaceTool
         }}
         onPointerUp={stopHold} onPointerLeave={stopHold}
         onContextMenu={(event) => { event.preventDefault(); spread() }}
-        onKeyDown={(event) => { if (event.key === 'ArrowRight') { event.preventDefault(); spread() } }}
-        onClick={() => { if (!held.current) shown.run() }} />
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowRight') return
+          event.preventDefault()
+          event.stopPropagation()
+          spread()
+        }}
+        onClick={(event) => { if (!held.current || event.detail === 0) shown.run() }} />
       {open ? createPortal(
-        <div className="ws-tool-fly" role="menu" aria-label={label ?? '접힌 도구'} style={{ left: open.x, top: open.y }}>
-          {tools.map((tool) => <ToolButton key={tool.id} tool={{ ...tool, run: () => { tool.run(); setOpen(null) } }} />)}
+        <div ref={menu} className="ws-tool-fly" role="menu" aria-label={label ?? '접힌 도구'} style={{ left: open.x, top: open.y }} onKeyDown={moveFocus}>
+          {tools.map((tool) => <ToolButton key={tool.id} tool={{ ...tool, run: () => { tool.run(); close() } }} />)}
         </div>, document.body) : null}
     </>
   )

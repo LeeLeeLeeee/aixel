@@ -177,6 +177,27 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       for (const name of ['색 바꾸기', '외곽선 그리기', '밑바탕 색']) await expect(fly.getByRole('button', { name, exact: true })).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(fly).toBeHidden()
+      await test.step('접힌 색 도구 안에서 초점을 옮기고 Esc로 접는다', async () => {
+        await folded.press('ArrowRight')
+        const [replace, outline, backdrop] = ['색 바꾸기', '외곽선 그리기', '밑바탕 색']
+          .map((name) => fly.getByRole('button', { name, exact: true }))
+        await expect(replace).toBeFocused()
+        await page.keyboard.press('ArrowDown')
+        await expect(outline).toBeFocused()
+        await page.keyboard.press('ArrowRight')
+        await expect(backdrop).toBeFocused()
+        await page.keyboard.press('Tab')
+        await expect(replace).toBeFocused()
+        await page.keyboard.press('Shift+Tab')
+        await expect(backdrop).toBeFocused()
+        await page.keyboard.press('ArrowLeft')
+        await expect(outline).toBeFocused()
+        await page.keyboard.press('ArrowUp')
+        await expect(replace).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(fly).toBeHidden()
+        await expect(folded).toBeFocused()
+      })
       // 행을 내려도 머리 줄은 그 자리.
       const headY = (await box('.ws-rows-head')).y
       await page.locator('.ws-rows').evaluate((el) => { el.scrollTop = el.scrollHeight })

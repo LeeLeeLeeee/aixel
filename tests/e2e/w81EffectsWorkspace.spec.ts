@@ -17,6 +17,7 @@ import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EditorSession } from '../../src/main/editorService'
+import { EFFECT_EDITOR_IPC } from '../../src/shared/effects/editor'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
@@ -634,8 +635,23 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await button('값으로 만들기').click()
       await page.getByLabel('게임 프로필').selectOption('w81-d4')
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
+      const pendingCheck = await pauseIpc(app, EFFECT_EDITOR_IPC.checks, { before: true })
       await button('빈 편집기').click()
       await expect(button('+ 빛 번짐')).toBeVisible()
+      await test.step('검사 응답을 기다리는 동안 검사 목록에 막힘이 뜨지 않는다', async () => {
+        const list = page.getByRole('dialog', { name: '검사 목록' })
+        await pendingCheck.wait()
+        try {
+          await button('검사 전').click()
+          await expect(list.getByText('검사 중', { exact: true })).toBeVisible()
+          await expect(list.locator('.ws-check')).toHaveCount(0)
+        } finally {
+          await pendingCheck.resume()
+        }
+        await expect(list.getByText('막힘', { exact: true }).first()).toBeVisible()
+        await expect(list.getByText('검사 중', { exact: true })).toBeHidden()
+        await list.getByRole('button', { name: '닫기' }).click()
+      })
       await capture('value-01-empty')
       await button('+ 고리').click()
       await expect(page.locator('.wt-row-name').getByText('충격파 고리')).toBeVisible()
