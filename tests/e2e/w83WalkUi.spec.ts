@@ -164,7 +164,7 @@ async function drawn(dir: string, name: string, island: Rgba, settings: TilesetS
   return file
 }
 
-async function launchOn(name: string, setup: { launch: Parameters<typeof electron.launch>[0] }, env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
+async function launchOn(name: string, setup: { launch: NonNullable<Parameters<typeof electron.launch>[0]> }, env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ ...setup.launch, env: { ...setup.launch.env, ...env, QUIET_WINDOW: '1' } })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 720 })
@@ -262,7 +262,7 @@ test('W83 W2: 받기 직후 손질 첫 화면에 빈 그림 · 1×1이 뜨지 �
       ;(window as unknown as { seen: string[] }).seen = seen
       const note = () => {
         const info = document.querySelector('.ws-info')?.textContent ?? ''
-        const empty = [...document.querySelectorAll('.tw-empty')].map((el) => el.textContent ?? '').join('|')
+        const empty = Array.from(document.querySelectorAll('.tw-empty')).map((el) => el.textContent ?? '').join('|')
         const line = `${info} :: ${empty}`
         if (seen.at(-1) !== line) seen.push(line)
       }

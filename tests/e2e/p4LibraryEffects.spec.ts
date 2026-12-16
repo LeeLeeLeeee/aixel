@@ -115,6 +115,10 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
     await expect(layout).toHaveValue('47')
     await layout.selectOption('16')
     await expect(layout).toHaveValue('16')
+    const lowerMode = side.getByRole('combobox', { name: '아래쪽', exact: true })
+    await expect(lowerMode).toHaveValue('empty')
+    await expect(side.getByRole('combobox', { name: '아래 재질', exact: true })).toHaveCount(0)
+    await lowerMode.selectOption('material')
     for (const [label, material] of [['위 재질', '잔디'], ['아래 재질', '물']]) {
       await expect(side.getByRole('combobox', { name: label, exact: true })).toHaveValue('')
       const description = side.getByRole('textbox', { name: `${label} 설명` })
