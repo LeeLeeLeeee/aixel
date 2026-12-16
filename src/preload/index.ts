@@ -155,6 +155,7 @@ const stagesApi: AixelStagesApi = {
   dropEdgeResult: (target, candidateId) => ipcRenderer.invoke(STAGE_IPC.dropEdgeResult, target, candidateId),
   checkEdgeResult: (target, candidateId) => ipcRenderer.invoke(STAGE_IPC.checkEdgeResult, target, candidateId),
   fixEdgeResult: (target, candidateId, fix) => ipcRenderer.invoke(STAGE_IPC.fixEdgeResult, target, candidateId, fix),
+  restoreEdgeResult: (target, back, made) => ipcRenderer.invoke(STAGE_IPC.restoreEdgeResult, target, back, made),
   acceptEdgeResult: (target, candidateId) => ipcRenderer.invoke(STAGE_IPC.acceptEdgeResult, target, candidateId),
   readEdgeReceived: (target) => ipcRenderer.invoke(STAGE_IPC.readEdgeReceived, target),
   readBaseMap: (target) => ipcRenderer.invoke(STAGE_IPC.readBaseMap, target),

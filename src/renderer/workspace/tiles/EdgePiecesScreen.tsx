@@ -292,6 +292,11 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const [painted, setPainted] = useState<Map<number, string>>(new Map())
   useEffect(() => { setAt(0); setPaintMode(false); setPainted(new Map()) }, [report])
   const current: EdgePieceCheck | undefined = blocked[Math.min(at, blocked.length - 1)]
+  // W83 W2: the blocked pieces 「모두 모양대로 채우기」 fills (those with pixels to fill), its progress, and what 되돌리기
+  // puts back: the result before the fixes and the 시안 they made.
+  const fillable = blocked.filter(({ errors }) => errors.length > 0)
+  const [filling, setFilling] = useState<{ done: number; count: number } | null>(null)
+  const [fixed, setFixed] = useState<{ back: string; made: string[] } | null>(null)
 
   // ── map ──
   const [zoom, setZoom] = useState<Zoom>(kept.get(key)?.zoom ?? 'fit')
@@ -352,6 +357,42 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     const reply = await window.aixelStages.fixEdgeResult(p.target, resultId, kind === 'fill' ? { kind, piece: current.piece } : { kind, piece: current.piece, pixels })
     setPainted(new Map())
     setPaintMode(false)
+    if (reply.ok && reply.view.result) setFixed({ back: resultId, made: [reply.view.result.candidateId] })
+    return viewReply(reply)
+  })
+  // W83 W2: every blocked piece filled by the shape, one after another with the one-piece fix; the screen reads the
+  // result once at the end (or where it stopped, so pressing again goes on from the pieces still blocked).
+  const fillAll = () => act('fillAll', async () => {
+    if (!resultId || !fillable.length) return null
+    pass()
+    const pieces = fillable.map(({ piece }) => piece)
+    let from = resultId
+    const made: string[] = []
+    let problem: string | null = null
+    setFilling({ done: 0, count: pieces.length })
+    try {
+      for (const [i, piece] of pieces.entries()) {
+        const reply = await window.aixelStages.fixEdgeResult(p.target, from, { kind: 'fill', piece })
+        const next = reply.ok ? reply.view.result?.candidateId : undefined
+        if (!reply.ok || !next) {
+          problem = `조각 ${i + 1} / ${pieces.length}에서 멈춤 · ${reply.ok ? '결과를 찾을 수 없습니다.' : reply.error} · 다시 누르면 남은 조각부터`
+          break
+        }
+        made.push(next)
+        from = next
+        setFilling({ done: i + 1, count: pieces.length })
+      }
+    } finally {
+      setFilling(null)
+    }
+    if (made.length) setFixed({ back: resultId, made })
+    await reload()
+    return problem
+  })
+  const undoFix = () => act('undo', async () => {
+    if (!fixed) return null
+    const reply = await window.aixelStages.restoreEdgeResult(p.target, fixed.back, fixed.made)
+    if (reply.ok) setFixed(null)
     return viewReply(reply)
   })
   const askPiece = () => act('ask', async () => {
@@ -403,6 +444,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       onClick={() => { const i = blocked.findIndex(({ piece: b }) => b === m); if (i >= 0) { setAt(i); setFixing(true) } }} />) ?? null}
   </div>
   const locked = phase === 'asking' || phase === 'accepting' || busy !== null
+  const undoWhy = !fixed || resultId !== fixed.made.at(-1) ? '되돌릴 바꿈 없음' : locked ? '처리하는 중' : null
   const sideRows = shapeView ? (['lower', 'upper'] as const).map((side) => {
     const s = shapeView[side]
     return <div key={side} className="ep-side">
@@ -524,6 +566,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     onPrev={() => { setAt((at - 1 + blocked.length) % blocked.length); setPainted(new Map()) }}
     onNext={() => { setAt((at + 1) % blocked.length); setPainted(new Map()) }}
     onClose={() => { setFixing(false); setPaintMode(false); setPainted(new Map()) }}
+    fillAll={fillable.length > 1 ? fillable.length : 0} onFillAll={fillAll}
     onAsk={askPiece} onFill={() => fix('fill')} onPaintMode={() => { setPaintMode(!paintMode); setPainted(new Map()); setInk(report?.palette[0] ?? null) }}
     onPaintDone={() => fix('paint')} /> : null
 
@@ -566,6 +609,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     : phase === 'checking' ? '검사하는 중'
     : phase === 'checkFailed' ? '검사 못 함 · 결과 받기 전'
     : phase === 'result' ? '결과 · 받기 전'
+    : filling ? `채우는 중 · ${filling.done} / ${filling.count}조각`
     : phase === 'blocked' ? `검사 막힘 · ${blocked.length || report?.fitProblems.length}조각`
     : phase === 'accepting' ? '받는 중 · 디자인 → 픽셀 → 정리'
     : phase === 'stopped' ? `받기 멈춤 · ${EDGE_ACCEPT_STEP_LABELS[accepted!.stopped!.step]}`
@@ -627,7 +671,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       const i = blocked.findIndex(({ piece }) => `piece-${piece}` === check.id)
       if (i >= 0) { setAt(i); setFixing(true) }
     }}
-    undo={{ id: 'undo', label: '되돌리기', disabledWhy: '되돌릴 바꿈 없음', run: () => undefined }}
+    undo={{ id: 'undo', label: '되돌리기', disabledWhy: undoWhy, run: undoFix }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: '다시 할 바꿈 없음', run: () => undefined }}
     note={note || checkError || (phase === 'prep' ? (sendWhy ? '그림 없는 재질은 AI에게 보낼 수 없음' : '띠 밖은 경계 모양 그대로 · 바깥 줄은 띠에서 뺌')
       : phase === 'asking' ? '요청 중에는 보낸 값이 잠김' : phase === 'failed' ? p.run.failed?.reason
@@ -654,6 +698,8 @@ function SheetPiece(p: { piece: HTMLCanvasElement; m: number; quarter: boolean; 
 function BlockWindow(p: {
   piece: EdgePieceCheck; index: number; count: number; size: number; height: number; paintMode: boolean; palette: string[]; ink: string | null
   painted: Map<number, string>; busy: boolean; askWhy: string | null
+  /** W83 W2: the blocked pieces 「모두 모양대로 채우기」 fills (0: no button, one piece is this one's 채우기). */
+  fillAll: number; onFillAll(): void
   onInk(color: string): void; onPaint(i: number, color: string): void; onPrev(): void; onNext(): void; onClose(): void
   onAsk(): void; onFill(): void; onPaintMode(): void; onPaintDone(): void
 }): React.JSX.Element {
@@ -712,6 +758,7 @@ function BlockWindow(p: {
     </> : <>
       <button type="button" className="ws-btn ep-wide" disabled={p.busy || !!p.askWhy} title={p.askWhy ?? undefined} onClick={p.onAsk}>막힌 조각만 다시 요청</button>
       <button type="button" className="ws-btn ep-wide" disabled={p.busy || !n} onClick={p.onFill}>어긋난 {n}픽셀을 모양대로 채우기</button>
+      {p.fillAll ? <button type="button" className="ws-btn ep-wide" disabled={p.busy} onClick={p.onFillAll}>막힌 조각 모두 모양대로 채우기 ({p.fillAll})</button> : null}
       <button type="button" className="ws-btn ep-wide" disabled={p.busy} onClick={p.onPaintMode}>픽셀로 고치기</button>
       <span className="tm-dim">픽셀로 고치기 → 이 조각을 여기서 칠함 · 고친 뒤 다시 검사</span>
     </>}

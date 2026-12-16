@@ -152,6 +152,32 @@ export async function dropEdgeResult(target: Pick<StageTarget, 'root' | 'assetId
   return edgeAskView(asset, tileset, await readCandidates(asset))
 }
 
+/**
+ * W83 W2: 되돌리기 after 「막힌 조각 모두 모양대로 채우기」 (or one 채우기 · 픽셀로 고치기): the result goes back to `back`
+ * and the 시안 the fixes made (`made`) are put away, as 결과 버리기 does. The app's own island is taken again as
+ * 「앱이 만든 모양으로 계속」 does; an AI result comes back as a new 시안 of its picture, so a later result still follows it.
+ */
+export async function restoreEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, back: string, made: readonly string[]): Promise<TileEdgeAskView> {
+  const { asset, tileset } = await tilesetFor(target)
+  const file = await readEdgeAskFile(asset, tileset)
+  const asked = file?.asked
+  if (!file || !asked) throw new Error('되돌릴 결과가 없습니다.')
+  const candidates = await readCandidates(asset)
+  if (!made.length || edgeResult(file, candidates)?.candidateId !== made.at(-1)) throw new Error('결과가 그사이 바뀌어 되돌리지 않았습니다.')
+  const before = candidates.find(({ id }) => id === back)
+  if (!before || asked.dropped.includes(back)) throw new Error('되돌아갈 결과를 찾을 수 없습니다.')
+  if (back !== asked.base) {
+    const ctx = await stageContext({ ...target, stageId: DESIGN })
+    const bytes = await asset.blobs.get({ hash: before.blob, ext: 'png' })
+    await graphLock(asset, () => appendCandidates(ctx, [{ bytes, tool: 'human', fromCandidate: back, band: true, note: '고치기 전 결과로 되돌렸습니다', inputs: before.inputs ?? [] }]))
+  }
+  await changeEdgeAsk(asset, tileset, (now) => {
+    if (!now.asked || now.asked.base !== asked.base) throw new Error('결과가 그사이 바뀌어 되돌리지 않았습니다.')
+    return { ...now, asked: { ...now.asked, result: back === asked.base ? back : null, dropped: [...new Set([...now.asked.dropped, ...made])] } }
+  })
+  return edgeAskView(asset, tileset, await readCandidates(asset))
+}
+
 interface Fitted {
   file: TileEdgeAskFile
   shape: Rgba
