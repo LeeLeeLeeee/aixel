@@ -48,7 +48,7 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
       const target = { root, assetId, stageId: '02-pixel' }
       const task = { kind: 'stage' } as const
       const view: RunView = {
-        runId, number, target, task, worker: { type: 'app', name: '픽셀' }, state: 'failed',
+        runId, number, target, task, worker: { type: 'app', job: 'script', name: '픽셀' }, state: 'failed',
         stopping: false, ahead: null, queuedAt: at, startedAt: at, endedAt: at,
         progress: { done: null, total: null, lastLine: '', lastLineAt: at },
         message: null, failure: { code, reason: code === 'grid-mixed' ? gridMixed : frameMismatch,
@@ -128,6 +128,10 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
     await expect(dialog.getByRole('button', { name: new RegExp(frameMismatch) })).toContainText('3건 새 1')
     await dialog.getByRole('button', { name: '보이는 발생 1건 확인' }).click()
     await expect.poll(() => page.evaluate(async (library) => (await window.aixelErrors.list(library)).unread, root)).toBe(1)
+    await dialog.getByRole('button', { name: new RegExp(gridMixed) }).click()
+    await dialog.getByRole('button', { name: '시안 다시 요청' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: '작업 값·실행' })).toBeVisible()
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -139,10 +143,13 @@ test('I2 · 라이브러리를 열기 전 앱 전체 오류, 확인함과 설정
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const store = createErrorStore(fixture.userData)
-    await store.record(null, { operation: 'python:check', operationLabel: '픽셀 도구 검사',
-      code: 'python-runtime', raw: 'ENOENT /Users/test/bin/python3' })
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, AIXEL_LIBRARY: '' } })
     const page = await app.firstWindow()
+    await expect(page.locator('.err-slot')).toHaveCSS('width', '84px')
+    await expect(page.locator('.err-slot').getByRole('button')).toHaveCount(0)
+    await store.record(null, { operation: 'python:check', operationLabel: '픽셀 도구 검사',
+      code: 'python-runtime', raw: 'ENOENT /Users/test/bin/python3' })
+    await app.evaluate(({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0].webContents.send(event), ERROR_IPC.changed)
     await errorButton(page, 1).click()
     const dialog = errorDialog(page)
     await expect(dialog.getByRole('heading', { name: '앱 전체 · 1묶음' })).toBeVisible()

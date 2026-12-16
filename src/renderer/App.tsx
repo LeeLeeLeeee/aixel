@@ -104,9 +104,9 @@ function Screens(): React.JSX.Element {
   const errorNav: ErrorNavigation = {
     canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination, settings?.workspace === true),
     open: ({ assetId, stageId, send }, errorArrival) => {
-      if (pathDirty.current) return false
-      setScreen(stageId && !send && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
-        : { kind: 'stage', assetId, stageId: stageId ?? undefined, note: null, send, errorArrival })
+      if (!stageId || pathDirty.current) return false
+      setScreen(!send && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
+        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival })
       return true
     },
     arrival: screen.kind === 'stage' && 'errorArrival' in screen ? screen.errorArrival : undefined,

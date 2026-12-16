@@ -25,9 +25,10 @@ export interface ErrorNavigation {
 export const ErrorNavigationContext = createContext<ErrorNavigation | null>(null)
 
 export function hasErrorDestination(library: LibraryView, destination: ErrorDestination, workspace: boolean): boolean {
+  if (!destination.stageId) return false
   const asset = library.assets.find(({ assetId }) => assetId === destination.assetId)
   if (!asset) return false
-  return !destination.picture || (workspace && destination.stageId !== null && ['material', 'tileset', 'wall'].includes(asset.kind ?? ''))
+  return !destination.picture || (workspace && ['material', 'tileset', 'wall'].includes(asset.kind ?? ''))
 }
 
 export function occurrenceDestinations(error: ErrorOccurrence) {
