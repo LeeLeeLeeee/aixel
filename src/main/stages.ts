@@ -56,6 +56,7 @@ import { createKindAsset, exportStageOf } from '../core/stages/kinds'
 import { PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
+import { readTilesetQuarterSides, setTilesetQuarterSides } from '../core/stages/tilesetQuarterSides'
 import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
 import { prepareEffectWorkspace, setCutDurations, setEffectCutMark, shrinkEffectCuts } from '../core/effectFrames'
@@ -748,6 +749,17 @@ export function registerStageIpc(): void {
       return { ok: true, ...result }
     } catch (error) {
       captureError(error, { target: { tool: 'codex' } })
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  handleErrorIpc(STAGE_IPC.readTilesetQuarterSides, '작업 불러오기', 'read-failed', (_event, target: AssetTarget) =>
+    readTilesetQuarterSides(target))
+  handleErrorIpc(STAGE_IPC.setTilesetQuarterSides, '설정 저장', 'ipc-rejected', async (_event, target: AssetTarget, value: unknown) => {
+    try {
+      await setTilesetQuarterSides(target, value)
+      return { ok: true }
+    } catch (error) {
+      captureError(error)
       return { ok: false, error: messageOf(error) }
     }
   })

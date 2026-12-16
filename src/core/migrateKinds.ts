@@ -7,6 +7,7 @@ import { wordJosa } from '../shared/korean'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { drawingProfile } from './profile'
 import {
   ITEM_FINISH_STAGE, ITEM_POSES_STAGE, ITEM_SIZES, PROP_FINISH_STAGE, WEAPON_POSES, propCanvas,
   type ItemSize, type KindFinish, type PropSettings, type WeaponPose
@@ -615,7 +616,7 @@ export async function buildGameKind(
     }
   const { fit, ...defaults } = settings.kind === 'prop' || settings.kind === 'item' ? KIND_STAGES[settings.kind].defaults(settings, profile) : TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
   const created = await createAsset(lib, { kind: data.kind, method: 'pixel', name: read.name, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
-    await writeJsonAtomic(join(staged.dir, 'kind-request.json'), { schemaVersion: 1, request: `게임 사본에서 옮긴 ${read.name}`, settings, defaults, fit, profile, references: [] })
+    await writeJsonAtomic(join(staged.dir, 'kind-request.json'), { schemaVersion: 1, request: `게임 사본에서 옮긴 ${read.name}`, settings, defaults, fit, profile: drawingProfile(profile), references: [] })
     const choices = []
     for (const slot of ['upper', 'lower'] as const) {
       const material = links[slot]

@@ -6,7 +6,7 @@
 
 import wallRules from '../../../resources/rules/wallRules.json'
 import {
-  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, tilesetTileSize,
+  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, tilesetQuarterSides, tilesetTileSize,
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
   type TilesetExportFields, type TilesetJson, type TilesetMaterialChoice, type WallJson, type WallSettings
 } from '../../shared/tileKinds'
@@ -88,11 +88,14 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   const output = await runTileMode(asset, { mode: 'tileset-check', settings, document: doc, finish, island: null, materials: {} }, options.workRoot, options)
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
   if (failed || !output.result.tileset) throw new Error(`마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
-  if (finish.motion) return exportMovingTileset(asset, doc, settings, finish, finish.motion, output.result.tileset as unknown as TilesetJson, options) // checked by tileset-check
+  const base = output.result.tileset as unknown as TilesetJson // checked by tileset-check
+  const quarterSides = tilesetQuarterSides(settings.tileset)
+  if (quarterSides) base.quarterSides = quarterSides
+  if (finish.motion) return exportMovingTileset(asset, doc, settings, finish, finish.motion, base, options)
   const names = TILE_KIND_BUNDLE_FILES.tileset
   const sheet = blankImage(8 * w, Math.ceil(layout / 8) * h)
   for (const [i, tile] of tiles.entries()) paste(sheet, tile, (i % 8) * w, Math.floor(i / 8) * h)
-  const value = { ...output.result.tileset, lower: layout === 47 ? names.lower : null } as unknown as TilesetJson // checked by tileset-check
+  const value: TilesetJson = { ...base, lower: layout === 47 ? names.lower : null }
   if (finish.harmonized) value.harmonized = finish.harmonized
   const files: Files = [{ path: names.tiles, bytes: encodePng(sheet) }, { path: names.lower, bytes: encodePng(lower) }]
   const extra = [...finish.variants.upper, ...finish.variants.lower]

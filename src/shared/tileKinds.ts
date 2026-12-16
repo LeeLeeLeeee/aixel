@@ -10,6 +10,7 @@
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import { wordJosa } from './korean'
+import { parseQuarterSides, type QuarterSides } from './quarterSides'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -91,6 +92,7 @@ export interface TilesetSettings {
   lower: TilesetMaterialChoice
   /** M41: 'scroll' adds 06-tile-motion after 05. Left out = a still tileset. */
   motion?: 'scroll'
+  quarterSides?: QuarterSides
 }
 
 export type WallLayout = 6 | 10
@@ -218,6 +220,7 @@ export interface TilesetJson {
   godot: Record<string, unknown>
   variants?: { file: 'variants.png'; upper: number; lower: number; weights: { upper: number[]; lower: number[] } }
   harmonized?: { changedPixels: number }
+  quarterSides?: QuarterSides
 }
 
 // ── M41 움직이는 타일 (docs/contracts/m41-tile-motion.md) ─────────────
@@ -420,6 +423,10 @@ export function joinedTilesetWords(upper: string, lower: string, layout: number)
   return { request: `${pair} 경계`, name: `${pair} ${layout}장` }
 }
 
+export function tilesetQuarterSides(tileset: TilesetSettings): QuarterSides | undefined {
+  if (tileset.view === 'quarter') return parseQuarterSides(tileset.quarterSides)
+}
+
 /**
  * Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core.
  * `kept`: the settings saved before a change that keeps both sides (움직임 끄고 켜기). An older tileset with the same
@@ -428,6 +435,7 @@ export function joinedTilesetWords(upper: string, lower: string, layout: number)
 export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<TilesetSettings, 'upper' | 'lower'>): string | null {
   if (!whole(tileset.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (tileset.view === 'quarter' && tileset.tileSize % 2) return EVEN_TEXT
+  if (tileset.quarterSides !== undefined && !tilesetQuarterSides(tileset)) return '쿼터뷰 타일셋의 옆면 설정을 확인해 주세요.'
   if (tileset.motion !== undefined && tileset.motion !== 'scroll') return '움직임은 없음이나 흐르는 물로 골라 주세요.'
   if (tileset.motion) {
     const motion = tileMotionSettingsProblem(tileset)

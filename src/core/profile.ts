@@ -15,6 +15,8 @@ export interface GameProfile {
   version: number
   view: 'side' | 'top'
   camera?: 'side' | 'top-down' | 'quarter'
+  /** Pixels of quarter-view floor depth for live rendering. */
+  floorThickness?: number
   tileSize: { width: number; height: number } | null
   palette: string[] | null
   paletteRef?: PaletteRef | null
@@ -33,6 +35,9 @@ export function parseGameProfile(value: unknown): GameProfile {
   if (camera !== undefined && camera !== 'side' && camera !== 'top-down' && camera !== 'quarter') {
     throw new Error('게임 프로필: camera는 side, top-down 또는 quarter입니다')
   }
+  const floorThickness = camera === 'quarter' && raw.floorThickness !== undefined
+    ? asInt(raw.floorThickness, '게임 프로필 floorThickness', 0) : 0
+  if (floorThickness > 64) throw new Error('게임 프로필 floorThickness는 0~64입니다')
   const tile = raw.tileSize === null ? null : asRecord(raw.tileSize, '게임 프로필 tileSize')
   return {
     schemaVersion: 1,
@@ -42,6 +47,7 @@ export function parseGameProfile(value: unknown): GameProfile {
     version: asInt(raw.version, '게임 프로필 version', 1),
     view: raw.view,
     ...(camera === undefined ? {} : { camera }),
+    ...(floorThickness > 0 && { floorThickness }),
     tileSize: tile === null ? null : { width: asInt(tile.width, 'tileSize.width', 1), height: asInt(tile.height, 'tileSize.height', 1) },
     palette: raw.palette === null ? null : asArray(raw.palette, '게임 프로필 palette').map((c, i) => asString(c, `palette[${i}]`)),
     ...(raw.paletteRef === undefined ? {} : { paletteRef: raw.paletteRef === null ? null : parsePaletteRef(raw.paletteRef) }),
@@ -62,4 +68,11 @@ export function parseGameProfile(value: unknown): GameProfile {
       }
     })
   }
+}
+
+/** Drawing snapshots keep the pinned profile without live floor depth. */
+export function drawingProfile(profile: GameProfile | null): GameProfile | null {
+  if (!profile) return null
+  const { floorThickness: _live, ...snapshot } = profile
+  return snapshot
 }
