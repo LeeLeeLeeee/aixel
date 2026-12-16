@@ -55,7 +55,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const layout = p.candidate ? repairLayout : draftLayout
   const setLayout = p.candidate ? setRepairLayout : setDraftLayout
   useEffect(() => {
-    if (!p.candidate) setRepairLayout('cut')
+    if (!p.candidate) {
+      setRepairLayout('cut')
+      setMode((current) => current === 'protected-repair' ? 'paint' : current)
+    }
   }, [!!p.candidate])
   const [showSettings, setShowSettings] = useState(false)
   const [compare, setCompare] = useState(false)
@@ -64,7 +67,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [region, setRegion] = useState<CellPoint[]>([])
   const [reason, setReason] = useState('')
   const [pickedCheck, setPickedCheck] = useState<number | null>(null)
-  useEffect(() => { setPickedCheck(null) }, [result?.runId])
+  useEffect(() => {
+    setPickedCheck(null)
+    setMode((current) => current === 'protected-repair' ? 'paint' : current)
+  }, [result?.runId])
   const [pairNo, setPairNo] = useState(0)
   const [focus, setFocus] = useState<(CellPoint & { serial: number }) | null>(null)
   const [note, setNote] = useState('')
@@ -74,6 +80,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [loop, setLoop] = useState(true)
   const scroll = useRef({ left: place.current?.view?.scrollLeft ?? 0, top: place.current?.view?.scrollTop ?? 0 })
   const hash = stage.def.candidates ? undefined : stage.draft?.documentHash
+  const checkedAt = p.kind === 'wall' ? stage.checks?.checkedAt : undefined
   useEffect(() => {
     let live = true
     if (hash) void window.aixelStages.readTileWorkspace({ root, assetId, stageId }).then(
@@ -81,7 +88,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       (error: unknown) => { if (live) setNote(error instanceof Error ? error.message : String(error)) }
     )
     return () => { live = false }
-  }, [root, assetId, stageId, hash])
+  }, [root, assetId, stageId, hash, checkedAt])
 
   const work = p.candidate?.view ?? (view?.hash === hash ? view : null)
   const cuts = work?.cuts ?? []
@@ -139,7 +146,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   let parts: TileCanvasPart[] = cut ? [{ cut: cut.id, x: 0, y: 0, picture: cut }] : []
   let background: string | undefined
   let canvasLabel = '픽셀 작업 캔버스'
-  let canvasMode: TileCanvasMode = canEdit ? p.candidate ? 'paint' : mode : 'view'
+  const repairMode = mode === 'protected-repair' && !!cut?.protectedRepair
+  const activeTool = repairMode ? mode : p.candidate || mode === 'protected-repair' ? 'paint' : mode
+  let canvasMode: TileCanvasMode = canEdit ? activeTool : 'view'
   const crop = canEdit && mode === 'crop' ? work?.crop : null
   const compose = stage.def.candidates && designPicture?.tileJoinCorrections !== undefined
   const resultPicture = !!result && !p.candidate
@@ -191,6 +200,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     ...(work?.crop && !p.candidate ? [{ id: 'crop', label: '사각형 옮기기' }] : []),
     ...(placements.length && !p.candidate ? [{ id: 'arrange', label: '칸 배치' }] : []),
     { id: 'paint', label: '픽셀 칠하기' },
+    ...(cut?.protectedRepair ? [{ id: 'protected-repair', label: '보호 칸 고치기' }] : []),
     ...(p.kind === 'material' && !p.candidate ? [{ id: 'horizontal', label: '가로 쌍 고치기' }, { id: 'vertical', label: '세로 쌍 고치기' }] : []),
     ...(canRegion ? [{ id: 'region', label: 'AI 영역' }] : [])
   ] as { id: TileCanvasMode; label: string }[]
@@ -241,15 +251,21 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         }}>선택한 {region.length}칸 다시 요청</button></span> : null}
     </div>}
     tools={<div className="tw-tools">
-      {tools.map(({ id, label }) => <button key={id} className="ws-btn" disabled={!canEdit} aria-pressed={mode === id} onClick={() => {
+      {tools.map(({ id, label }) => <button key={id} className="ws-btn" disabled={!canEdit} aria-pressed={activeTool === id} onClick={() => {
         setMode(id)
         setNote('')
         if ((id === 'region' || id === 'paint') && p.kind === 'wall') setLayout('sheet')
         if (id === 'arrange' && placements.length) setLayout('room')
+        if (id === 'protected-repair' && cut?.protectedRepair) {
+          setPickedCheck(null)
+          setLayout('sheet')
+          const first = atob(cut.protectedRepair).search(/[\x01\x02]/)
+          setFocus((current) => ({ x: first % cut.width, y: Math.floor(first / cut.width), serial: (current?.serial ?? 0) + 1 }))
+        }
       }}>{label}</button>)}
       {savedMotion && !p.waiting && !p.going ? <button className="ws-btn" onClick={() => setShowSettings(true)}>움직임 편집</button> : null}
     </div>}
-    palette={canEdit && (canvasMode === 'paint' || canvasMode === 'horizontal' || canvasMode === 'vertical') ? <div className="tw-palette" aria-label="팔레트">
+    palette={canEdit && (canvasMode === 'paint' || canvasMode === 'protected-repair' || canvasMode === 'horizontal' || canvasMode === 'vertical') ? <div className="tw-palette" aria-label="팔레트">
       {palette.map((value) => <button key={value} title={value} aria-label={value} aria-pressed={ink === value}
         style={{ background: value }} onClick={() => setColor(value)} />)}
     </div> : null}
@@ -271,8 +287,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           if (cuts.some(({ id }) => id === selected)) setPlaced((all) => ({ ...all, [index]: selected }))
           else pick(placed[index] ?? at.cut)
         }}
-        onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam })}
-        onProtected={() => setNote('보호 칸이나 투명 칸에는 칠할 수 없습니다.')} />
+        onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam, ...(repairMode && { repairProtected: true }) })}
+        onProtected={() => setNote(repairMode ? '검사에 나온 보호 칸을 골라 주세요.' : '보호 칸이나 투명 칸에는 칠할 수 없습니다.')} />
       : <div className="tw-empty">{emptyText}<button className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button></div>}
       {corrections && designPicture?.tileJoinBefore ? <div className="tw-preview tw-compare"><span>경계 보정 전</span><img src={designPicture.tileJoinBefore} alt="경계 보정 전" /></div> : null}
       {compare && result?.beforePreview ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}
@@ -305,7 +321,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     checkActions={p.onRecheck ? [{ id: 'recheck', label: '다시 검사', run: p.onRecheck, disabledWhy: locked ? '처리하는 중입니다' : null }] : undefined}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: !canEdit || !work?.undo || !!p.candidate ? '되돌릴 편집 없음' : null, run: () => void edit({ kind: 'undo' }) }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
-    note={note || check?.text || p.message || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
+    note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || p.message || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
     info={`${width}×${height} · ${Number(canvasScale.toFixed(2))}배`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">
       <button className="ws-btn tw-close" onClick={() => setShowSettings(false)}>닫기</button>

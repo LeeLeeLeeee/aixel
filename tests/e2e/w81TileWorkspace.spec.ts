@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
 import { tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
@@ -115,8 +115,12 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     }
     const hole = { x: boxes[0][0] + 3, y: boxes[0][1] + 12 }
     const otherHole = { x: boxes[0][0] + 4, y: boxes[0][1] + 12 }
+    const joinHole = { x: boxes[0][0] + 7, y: boxes[0][1] + 12 }
+    const outside = { x: 1, y: 1 }
     setPixel(image, hole.x, hole.y, null)
     setPixel(image, otherHole.x, otherHole.y, null)
+    image.data[(joinHole.y * width + joinHole.x) * 4 + 3] = 128
+    setPixel(image, outside.x, outside.y, colors[1])
     const doc = pixelDocument(width, height, colors, await asset.blobs.put(encodePng(image), 'png'))
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     await touch.createDraft(doc, 'human')
@@ -154,11 +158,15 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     if (!reply.ok || !reply.result?.tileRepair) throw new Error('후보 손질본을 읽지 못했습니다.')
     const { aiHash, tileRepair } = reply.result
     const cut = tileRepair.work.cuts[0].id
-    const protectedCell = { x: 0, y: 0, color: colors[1] }
+    const protectedCell = { ...joinHole, y: joinHole.y + 1, color: colors[1] }
     const refused = await page.evaluate((request) => window.aixelRuns.repairTile(request), {
-      runId, hash: aiHash, action: { kind: 'paint' as const, cut, cells: [protectedCell] }
+      runId, hash: aiHash, action: { kind: 'paint' as const, cut, cells: [{ ...joinHole, color: colors[1] }] }
     })
     expect(refused).toEqual(expect.objectContaining({ ok: false, error: expect.stringContaining('보호 칸') }))
+    const outsideCheck = await page.evaluate((request) => window.aixelRuns.repairTile(request), {
+      runId, hash: aiHash, action: { kind: 'paint' as const, cut, repairProtected: true as const, cells: [protectedCell] }
+    })
+    expect(outsideCheck).toEqual(expect.objectContaining({ ok: false, error: expect.stringContaining('검사에 나온 보호 칸') }))
     await page.locator('.ws-checks-btn').click()
     const checks = page.getByRole('dialog', { name: '검사 목록' })
     await expect(checks).toContainText(/투명|구멍|조각/)
@@ -175,6 +183,21 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await button(page, '구멍 메우기').click()
     await expect(page.getByAltText('손질 전')).toBeVisible()
     await button(page, '견본 방').click()
+    await expect.poll(marks).toBe(true)
+    await button(page, '다시 검사').click()
+    await expect(button(page, '보호 칸 고치기')).toBeEnabled()
+    await expect(button(page, '받기')).toHaveCount(0)
+    await button(page, '보호 칸 고치기').click()
+    await expect(sheet).toHaveAttribute('data-mode', 'protected-repair')
+    const repair = join(runFolder, runId, 'tile-repair.json')
+    const edits = async () => JSON.parse(await readFile(repair, 'utf8')).wallProtectedEdits ?? []
+    for (const [index, point] of [joinHole, outside].entries()) {
+      await expect(sheet).toHaveAttribute('data-mode', 'protected-repair')
+      await sheet.click({ position: { x: point.x * 5 + 2, y: point.y * 5 + 2 } })
+      await expect.poll(async () => (await edits()).length).toBe(index + 1)
+    }
+    await expect(button(page, '보호 칸 고치기')).toHaveCount(0)
+    await button(page, '견본 방').click()
     await expect.poll(marks).toBe(false)
     await button(page, '다시 검사').click()
     await expect(button(page, '받기')).toBeEnabled()
@@ -183,6 +206,12 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     const final = (await finish.readDraft()).document
     const finished = decodePng(await framePng(asset, final, final.frames[0].id))
     expect(pixelAt(finished, otherHole.x, otherHole.y)).toBe(colors[1])
+    expect(pixelAt(finished, joinHole.x, joinHole.y)).toBe(colors[1])
+    expect(pixelAt(finished, outside.x, outside.y)).toBeNull()
+    expect(await edits()).toMatchObject([
+      { frameId: cut, cells: [{ ...joinHole, before: '#80808080', after: colors[1] }] },
+      { frameId: cut, cells: [{ ...outside, before: colors[1], after: null }] }
+    ])
     expect(pixelAt(finished, 0, 0)).toBeNull()
     await button(page, '견본 방').click()
     await expect(room).toBeVisible()

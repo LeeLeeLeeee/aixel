@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 import type { TileInk, TileWorkspaceCrop, TileWorkspaceCut, TileWorkspacePlacement } from '../../shared/tileWorkspace'
 
-export type TileCanvasMode = 'paint' | 'arrange' | 'region' | 'crop' | 'horizontal' | 'vertical' | 'view'
+export type TileCanvasMode = 'paint' | 'protected-repair' | 'arrange' | 'region' | 'crop' | 'horizontal' | 'vertical' | 'view'
 export interface TileCanvasPart extends TileWorkspacePlacement {
   picture: TileWorkspaceCut
 }
@@ -82,7 +82,16 @@ export function TileCanvas(p: {
     for (const part of p.parts) {
       const image = pictures.current.get(part.picture.preview)
       if (image && !p.crop) ctx.drawImage(image, part.x, part.y)
+      const repair = p.mode === 'protected-repair' && part.picture.protectedRepair ? atob(part.picture.protectedRepair) : ''
+      ctx.fillStyle = '#fd4baf9c'
+      for (let i = 0; i < repair.length; i++) {
+        if (repair.charCodeAt(i)) ctx.fillRect(part.x + i % part.picture.width, part.y + Math.floor(i / part.picture.width), 1, 1)
+      }
       if (stroke.current?.cut === part.cut) for (const cell of staged) {
+        if (repair.charCodeAt(cell.y * part.picture.width + cell.x) === 2) {
+          ctx.clearRect(part.x + cell.x, part.y + cell.y, 1, 1)
+          continue
+        }
         ctx.fillStyle = p.mode === 'region' ? '#ffb64bb8' : cell.color
         ctx.fillRect(part.x + cell.x, part.y + cell.y, 1, 1)
       }
@@ -142,7 +151,7 @@ export function TileCanvas(p: {
       return
     }
     const local = { x: at.x - part.x, y: at.y - part.y }
-    const flags = atob(part.picture.editable)
+    const flags = atob(p.mode === 'protected-repair' ? part.picture.protectedRepair ?? '' : part.picture.editable)
     const { width, height } = part.picture
     const color = p.color ?? '#ffae55'
     let skipped = false
@@ -158,7 +167,7 @@ export function TileCanvas(p: {
       } else if (p.mode === 'vertical' && x > 0 && x < width - 1 && (y === 0 || y === height - 1)) {
         current.cells.set(i, { x, y, color })
         current.cells.set((height - 1 - y) * width + x, { x, y: height - 1 - y, color })
-      } else if ((p.mode === 'paint' || p.mode === 'region') && flags.charCodeAt(i) === 1) {
+      } else if ((p.mode === 'paint' || p.mode === 'region' || p.mode === 'protected-repair') && flags.charCodeAt(i) > 0) {
         current.cells.set(i, { x, y, color })
       } else skipped = true
     }

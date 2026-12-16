@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTileRepairRequest, type RunTarget, type RunView } from '../../shared/runs'
+import type { StageCheck } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -13,7 +14,7 @@ import { withMethodRunLock } from '../../core/ai/methodAccess'
 import type { AssetHandle } from '../../core/asset'
 import type { EditChange } from '../../core/edits'
 import { parsePixelDocument, type PixelDocument } from '../../core/methods/pixel/document'
-import { applyCellsChange, type CellEdit } from '../../core/methods/pixel/cells'
+import { applyCellsChange, type CellEdit, type CellsChange } from '../../core/methods/pixel/cells'
 import { stageContext } from '../../core/stages/character'
 import { tileMotionPictures } from '../../core/stages/tileMotion'
 import { tileWorkspaceFillHoles, tileWorkspacePaint, tileWorkspaceView } from '../../core/stages/tileWorkspace'
@@ -210,7 +211,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return { view, request, prepared, asset, guard }
   }
 
-  type Repair = { sourceHash: string; document: PixelDocument; checked: boolean; result?: S }
+  type Repair = { sourceHash: string; document: PixelDocument; checked: boolean; result?: S; wallProtectedEdits?: CellsChange[] }
 
   const repairPath = (l: L) => join(l.folder, 'tile-repair.json')
   const isBlock = ({ id, level, ok }: NonNullable<RunResult['tileChecks']>[number]) =>
@@ -231,11 +232,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ? result.document : base
   }
 
-  async function repairView(view: RunView, repair: Repair | null, base: PixelDocument) {
+  async function repairView(view: RunView, repair: Repair | null, base: PixelDocument, checks?: readonly StageCheck[]) {
     if (!repair) return {}
     const ctx = await stageContext(view.target)
     const options = ctx.asset.meta.kind === 'wall' ? await bridge.tileWorkspaceOptions?.() : undefined
-    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, repairBase(base, repair), options), checked: repair.checked } }
+    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, repairBase(base, repair), options, checks), checked: repair.checked } }
   }
 
   async function recoverTileAi(l: L, asset: AssetHandle, base: PixelDocument, source: PixelDocument) {
@@ -282,15 +283,17 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       if (action.kind === 'paint' || action.kind === 'fill-holes') {
         if (action.kind === 'fill-holes' && !fromScript) throw new Error('앱이 검사한 벽 후보의 구멍을 골라 주세요.')
         const protectedBase = repairBase(base, current)
+        const judgment = current.result ?? script
         const change = action.kind === 'fill-holes'
           ? await tileWorkspaceFillHoles(ctx, current.document, action.cut, protectedBase)
-          : (await tileWorkspacePaint(ctx, current.document, action, false, protectedBase)).change
+          : (await tileWorkspacePaint(ctx, current.document, action, false, protectedBase, judgment && !judgment.methodScript ? judgment.checks : undefined)).change
         if (!fromScript && (await rejectedTileCells(asset, base, change.frameId, change.layerId, change.cells, tileRunSelection(l.record))).length) {
           throw new Error('실행에서 칠한 범위 안의 보호되지 않은 칸을 골라 주세요.')
         }
         if (!change.cells.length) return handlers.read(l, input)
         const { doc } = await applyCellsChange(current.document, change, { blobs: asset.blobs }, 'forward')
-        next = { sourceHash: current.sourceHash, document: doc, checked: false, ...(current.result && { result: current.result }) }
+        next = { ...current, document: doc, checked: false }
+        if (action.kind === 'paint' && action.repairProtected) next.wallProtectedEdits = [...current.wallProtectedEdits ?? [], change]
       } else if (action.kind === 'check') {
         if (fromScript) {
           if (!bridge.runPixelStage || !bridge.parseScriptResult) throw new Error('후보의 타일 검사를 실행할 수 없습니다.')
@@ -355,7 +358,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
-      ...(!original.methodScript ? await repairView(input.view, repair, original.document) : {}),
+      ...(!original.methodScript ? await repairView(input.view, repair, original.document, script.checks) : {}),
       ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],

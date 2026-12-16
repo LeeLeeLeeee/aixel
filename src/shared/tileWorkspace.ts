@@ -5,6 +5,8 @@ export interface TileWorkspaceCut {
   id: string
   preview: string
   editable: string
+  /** Base64 mask for manual wall repair: 1 paints, 2 erases. */
+  protectedRepair?: string
   width: number
   height: number
 }
@@ -37,6 +39,6 @@ export interface TileInk extends CellPoint {
 }
 
 export type TileWorkspaceEdit =
-  | { kind: 'paint'; cut: string; cells: TileInk[]; seam?: 'horizontal' | 'vertical' }
+  | { kind: 'paint'; cut: string; cells: TileInk[]; seam?: 'horizontal' | 'vertical'; repairProtected?: true }
   | { kind: 'crop'; cut: string; x: number; y: number }
   | { kind: 'undo' | 'redo' }
