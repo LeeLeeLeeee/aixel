@@ -70,8 +70,10 @@ async function exportMaterial(asset: AssetHandle, version: VersionFile<PixelDocu
   return bundle(doc, 'material', [{ path: names.tiles, bytes: encodePng(row(tiles, size, size)) }, json(names.json, material)])
 }
 
-async function materialChoice(asset: AssetHandle, choice: TilesetSettings['lower']): Promise<TilesetExportFields['materials']['upper']> {
-  if (choice.source === 'empty') return { source: 'words', description: '빈 곳' }
+function materialChoice(asset: AssetHandle, choice: TilesetSettings['upper']): Promise<TilesetExportFields['materials']['upper']>
+function materialChoice(asset: AssetHandle, choice: TilesetSettings['lower']): Promise<TilesetExportFields['materials']['lower']>
+async function materialChoice(asset: AssetHandle, choice: TilesetSettings['lower']): Promise<TilesetExportFields['materials']['lower']> {
+  if (choice.source === 'empty') return { source: 'empty' }
   if (choice.source === 'words') return { source: 'words', description: choice.description }
   const material = await openAsset(asset.lib, choice.assetId)
   return { source: 'asset', assetId: material.meta.assetId, name: material.meta.name }

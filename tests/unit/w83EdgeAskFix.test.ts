@@ -119,6 +119,7 @@ describe('W83 E2fix', () => {
       const version = (await new StageStore(asset, '05-tileset').latestVersion())!.version
       await sendToGame(await openLibrary(lib.root), asset.meta.assetId, version, { resourceRoot: process.cwd(), pythonPath })
       const bundle = libraryPaths.export(lib.root, asset.meta.assetId)
+      expect(JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')).materials.lower).toEqual({ source: 'empty' })
       // The 16 tiles go out as drawn (tiles.png, in 05's order): their clear pixels stay clear.
       const sheet = decodePng(await readFile(join(bundle, 'tiles.png')))
       expect(clearCount(sheet)).toBe(tiles.reduce((sum, tile) => sum + clearCount(tile), 0))
