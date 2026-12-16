@@ -229,6 +229,19 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await expect(page.locator('.ws-tab').filter({ hasText: '길 칠하기' })).toContainText('남음')
     await openStage(page, '길 칠하기')
     const small = { cols: 16, rows: 10 }
+    // Out past the right edge and back: only the cell at the edge is painted, nothing on the next row.
+    await drag(page, small, [[15, 1], [16, 1], [15, 1]])
+    await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(1)
+    expect((await readMap(asset.dir)).cells[1 * 16 + 15]).toBe('1')
+    // A stroke, the screen left and opened again at once, another stroke: both are saved, in order.
+    await drag(page, small, [[0, 0], [2, 0]])
+    await openStage(page, '디자인')
+    await openStage(page, '길 칠하기')
+    await drag(page, small, [[0, 9], [2, 9]])
+    await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(7)
+    expect((await readMap(asset.dir)).undo).toHaveLength(3)
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Meta+z')
+    await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(0)
     await drag(page, small, [[0, 5], [10, 5], [10, 2]])
     await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(14)
     const road = await readMap(asset.dir)
@@ -262,13 +275,17 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await expect(page.getByRole('img', { name: '조각 픽셀' })).toBeVisible()
     await page.getByRole('group', { name: '팔레트' }).getByRole('button', { name: DOT }).click()
     const pixels = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
+    // Two quick strokes: the second does not wait for the first to come back, and both are saved.
     await page.mouse.click(pixels.x + 8.5 * pixels.width / 16, pixels.y + 10.5 * pixels.height / 16)
-    await expect.poll(async () => {
+    await page.mouse.click(pixels.x + 9.5 * pixels.width / 16, pixels.y + 10.5 * pixels.height / 16)
+    const savedPixels = async () => {
       const draft = await finish.readDraft()
       const body = draft.document.layers[0]
       if (body.kind !== 'pixel') return null
-      return pixelAt(decodePng(await asset.blobs.get(body.cels[`p${piece}`].image)), 8, 10)
-    }).toBe(DOT)
+      const image = decodePng(await asset.blobs.get(body.cels[`p${piece}`].image))
+      return [pixelAt(image, 8, 10), pixelAt(image, 9, 10)]
+    }
+    await expect.poll(savedPixels).toEqual([DOT, DOT])
     await expect(page.locator('.ws-bar')).toContainText(`조각 ${piece} · 저장됨`)
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 't2-pixel')
@@ -281,6 +298,18 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 't2-recheck')
+    // 되돌리기 in 픽셀 counts too: both strokes undone → nothing changed, redone → the piece is changed again.
+    await page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '픽셀' }).click()
+    await page.getByRole('button', { name: '되돌리기' }).click()
+    await expect.poll(savedPixels).toEqual([DOT, UP])
+    await page.getByRole('button', { name: '되돌리기' }).click()
+    await expect.poll(savedPixels).toEqual([UP, UP])
+    await expect(page.getByRole('button', { name: '같은 길로 다시 검사' })).toBeDisabled()
+    await page.getByRole('button', { name: '다시 하기' }).click()
+    await expect.poll(savedPixels).toEqual([DOT, UP])
+    await expect(page.getByRole('button', { name: '같은 길로 다시 검사' })).toBeEnabled()
+    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
     await page.getByRole('button', { name: '마무리로' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
   } finally {
@@ -423,7 +452,12 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     await expect(page.locator('.ws-bar')).toContainText('확정함')
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 't3-send')
-    await openStage(page, '마무리')
+    // 고른 무늬 원본 고치기 opens 마무리 on the picked variant.
+    await page.getByRole('group', { name: '바탕과 장식' }).getByRole('button', { name: '바탕 네 장' }).click()
+    await page.getByRole('button', { name: '찍을 무늬 · 변형 4' }).click()
+    await page.getByRole('button', { name: '고른 무늬 원본 고치기' }).click()
+    await expect(currentStage(page)).toHaveText('마무리')
+    await expect(page.getByRole('group', { name: '변형' }).getByRole('button', { name: '변형 4' })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.ws-tab').filter({ hasText: '바탕과 장식' })).toContainText('끝')
   } finally {
     await app?.close()

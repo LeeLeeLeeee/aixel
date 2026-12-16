@@ -302,7 +302,15 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   if (mapOn && mapOpen && p.kind === 'material') {
     return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
-      onMaterialStage={() => { openMap(false); p.onStage(MATERIAL_FINISH_STAGE) }} />
+      onMaterialStage={(frameId) => {
+        // The picked variant opens in 마무리, whether that stage is open now or opens next.
+        if (frameId) {
+          rememberPlace(root, { ...(placeOf(root, assetId, MATERIAL_FINISH_STAGE) ?? {}), assetId, stageId: MATERIAL_FINISH_STAGE, frameId })
+          if (stageId === MATERIAL_FINISH_STAGE) setSelected(frameId)
+        }
+        openMap(false)
+        p.onStage(MATERIAL_FINISH_STAGE)
+      }} />
   }
   if (mapOn && mapOpen) {
     const first = p.stages[0]

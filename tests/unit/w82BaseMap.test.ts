@@ -58,6 +58,14 @@ describe('W82 T3 바탕 · 비율과 다시 섞기', () => {
     expect(right.deco).toEqual({ [9 * 20 + 15]: 'g' })
     const left = baseResize(map, 18, 10, 'left-down')
     expect(left.pins).toEqual({ 2: 1, 17: 2 })
+    // Cells that were there keep their drawn variant, whichever side the map grows on.
+    for (const grow of ['left-down', 'right-up', 'left-up'] as const) {
+      const grown = { ...map, ...baseResize(map, 19, 12, grow) }
+      const ox = grow.startsWith('left') ? 3 : 0, oy = grow.endsWith('up') ? 2 : 0
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 16; x++) expect(baseVariant(grown, x + ox, y + oy)).toBe(baseVariant(map, x, y))
+      const back = { ...grown, ...baseResize(grown, 16, 10, grow === 'left-down' ? 'left-down' : grow) }
+      expect(drawn(back)).toBe(drawn(map))
+    }
     const smaller = baseResize(map, 8, 10, 'right-down')
     expect(smaller.pins).toEqual({ 0: 1 })
     expect(smaller.deco).toEqual({})
@@ -133,6 +141,11 @@ describe('W82 T3 저장 · 재질 폴더', () => {
       expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8'))).toMatchObject({ pins: { 4: 2 }, deco: { 7: 'gravel' } })
       expect(Object.keys((await readBaseMap(lib.root, asset.meta.assetId))!.decoPictures)).toEqual(['gravel'])
       await expect(saveBaseMap(lib.root, asset.meta.assetId, next)).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      // Two saves from the same revision at once: one is kept, the other is turned down (never both written).
+      const twice = await Promise.allSettled([1, 2].map((n) => saveBaseMap(lib.root, asset.meta.assetId, baseChanged(saved, { seed: saved.seed + n }))))
+      expect(twice.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+      const kept = twice.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<{ seed: number }>
+      expect(JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8')).seed).toBe(kept.value.seed)
       await expect(saveBaseMap(lib.root, asset.meta.assetId, { ...saved, decos: [deco('gravel')] })).rejects.toThrow('장식 그림이 없습니다')
     } finally {
       await rm(dir, { recursive: true, force: true })

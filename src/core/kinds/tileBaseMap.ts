@@ -18,6 +18,7 @@ import { StageStore } from '../stage'
 import { readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { framePng } from './run'
+import { inTurn } from './tileTestMap'
 
 export const BASE_MAP_FILE = 'basemap.json'
 /** A decoration picture: at most one tile of 64 px on a side times four (a 2×2 stone at 32 px). */
@@ -32,7 +33,7 @@ async function materialOf(asset: AssetHandle) {
 }
 
 /** The material's variants: the 마무리 draft when there is one, else its newest version, else none yet. */
-async function variantsOf(asset: AssetHandle): Promise<{ variants: string[]; from: string | null }> {
+async function variantsOf(asset: AssetHandle): Promise<{ variants: string[]; ids: string[]; from: string | null }> {
   const store = new StageStore<PixelDocument>(asset, MATERIAL_FINISH_STAGE)
   let doc: PixelDocument | null = null
   let from: string | null = null
@@ -46,10 +47,10 @@ async function variantsOf(asset: AssetHandle): Promise<{ variants: string[]; fro
       from = `마무리 ${latest.version}판`
     }
   }
-  if (!doc || !doc.frames.length) return { variants: [], from: null }
+  if (!doc || !doc.frames.length) return { variants: [], ids: [], from: null }
   const frames = doc.frames.slice(0, 4)
   const variants = await Promise.all(frames.map(async ({ id }) => pngUrl(encodePng(decodePng(await framePng(asset, doc, id))))))
-  return { variants, from }
+  return { variants, ids: frames.map(({ id }) => id), from }
 }
 
 /**
@@ -90,9 +91,9 @@ export async function readBaseMap(root: string, assetId: string): Promise<BaseMa
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'material') return null
-  const { variants, from } = await variantsOf(asset)
+  const { variants, ids, from } = await variantsOf(asset)
   const map = await readBaseMapFile(asset, variants.length || 1)
-  return { map, tileSize: request.settings.material.tileSize, variants, variantsFrom: from, decoPictures: await decoPicturesOf(asset, map) }
+  return { map, tileSize: request.settings.material.tileSize, variants, variantIds: ids, variantsFrom: from, decoPictures: await decoPicturesOf(asset, map) }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */
@@ -103,11 +104,13 @@ export async function saveBaseMap(root: string, assetId: string, next: BaseMapFi
   const problem = baseMapFileProblem(next, variants.length || 1)
   if (problem) throw new Error(problem)
   for (const deco of next.decos) if (!(await asset.blobs.has(deco.picture))) throw new Error(`장식 그림이 없습니다. ${deco.name}`)
-  const current = await readBaseMapFile(asset, variants.length || 1)
-  if (current.revision !== next.revision) throw new Error('바탕 시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
-  const saved: BaseMapFile = { ...next, revision: next.revision + 1 }
-  await writeJsonAtomic(mapPath(asset), saved)
-  return saved
+  return inTurn(mapPath(asset), async () => {
+    const current = await readBaseMapFile(asset, variants.length || 1)
+    if (current.revision !== next.revision) throw new Error('바탕 시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    const saved: BaseMapFile = { ...next, revision: next.revision + 1 }
+    await writeJsonAtomic(mapPath(asset), saved)
+    return saved
+  })
 }
 
 /** Keeps a PNG as a decoration picture of the material; the map refers to it once it is saved with a decoration. */

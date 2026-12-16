@@ -25,6 +25,20 @@ const WORDS_COLOURS = { upper: '#ffce73', lower: '#438575' } as const
 
 const mapPath = (asset: AssetHandle): string => join(asset.dir, TEST_MAP_FILE)
 
+const turns = new Map<string, Promise<unknown>>()
+/**
+ * Runs `work` after every earlier call for the same file has finished: reading the revision, checking it and writing
+ * the file happen as one step, so two saves can never both pass the check and the later one overwrite the first.
+ */
+export function inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
+  const before = turns.get(file) ?? Promise.resolve()
+  const mine = before.then(work, work)
+  const settled = mine.then(() => undefined, () => undefined)
+  turns.set(file, settled)
+  void settled.then(() => { if (turns.get(file) === settled) turns.delete(file) })
+  return mine
+}
+
 async function tilesetOf(asset: AssetHandle) {
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'tileset') throw new Error('타일셋에만 시험 맵이 있습니다.')
@@ -106,9 +120,11 @@ export async function saveTestMap(root: string, assetId: string, next: TestMapFi
   await tilesetOf(asset)
   const problem = testMapFileProblem(next)
   if (problem) throw new Error(problem)
-  const current = await readTestMapFile(asset)
-  if (current.revision !== next.revision) throw new Error('시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
-  const saved: TestMapFile = { ...next, revision: next.revision + 1 }
-  await writeJsonAtomic(mapPath(asset), saved)
-  return saved
+  return inTurn(mapPath(asset), async () => {
+    const current = await readTestMapFile(asset)
+    if (current.revision !== next.revision) throw new Error('시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    const saved: TestMapFile = { ...next, revision: next.revision + 1 }
+    await writeJsonAtomic(mapPath(asset), saved)
+    return saved
+  })
 }

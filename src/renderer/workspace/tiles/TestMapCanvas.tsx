@@ -89,7 +89,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const picture = useRef<HTMLCanvasElement | null>(null)
   const overlay = useRef<HTMLCanvasElement | null>(null)
   const working = useRef<TestMapCells>(p.map)
-  const stroke = useRef<{ changed: Set<number>; last: number | null } | null>(null)
+  const stroke = useRef<{ changed: Set<number>; last: { x: number; y: number } | null } | null>(null)
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const [lastMs, setLastMs] = useState<number | null>(null)
@@ -238,7 +238,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           stroke.current = { changed: new Set(), last: null }
           paintAt(at.x, at.y)
           if (p.tool === 'fill') finish()
-          else stroke.current && (stroke.current.last = at.y * p.map.cols + at.x)
+          else stroke.current && (stroke.current.last = { x: at.x, y: at.y })
         }}
         onPointerMove={(event) => {
           if (pan.current && area.current) {
@@ -253,12 +253,12 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
           }
           if (!stroke.current) return
           const at = cellAt(event)
-          const key = at.y * p.map.cols + at.x
           const last = stroke.current.last
-          if (key === last) return
-          stroke.current.last = key
+          if (last && last.x === at.x && last.y === at.y) return
+          // Kept as x and y, not a cell index: a point outside the map must not read as a cell of another row.
+          stroke.current.last = { x: at.x, y: at.y }
           // A fast drag skips cells between two pointer events: the line between them is painted too.
-          const from = last === null ? at : { x: last % p.map.cols, y: Math.floor(last / p.map.cols) }
+          const from = last ?? at
           for (const cell of lineCells(from.x, from.y, at.x, at.y).slice(last === null ? 0 : 1)) paintAt(cell.x, cell.y)
         }}
         onPointerUp={() => {

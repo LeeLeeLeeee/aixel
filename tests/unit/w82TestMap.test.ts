@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +15,7 @@ import { createLibrary } from '../../src/core/library'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { readTestMap, saveTestMap, TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
 
-const pythonPath = process.env.AIXEL_TEST_PYTHON
+const pythonPath = process.env.AIXEL_TEST_PYTHON as string
 const GW_ROOM_GROUND = join(process.cwd(), '..', 'game-workbench', 'app', 'src', 'shared', 'maker', 'roomGround.ts')
 
 function randomMap(cols: number, rows: number, seed: number): TestMapCells {
@@ -25,15 +25,25 @@ function randomMap(cols: number, rows: number, seed: number): TestMapCells {
 }
 
 /**
- * game-workbench `renderRoomGround` for 16-piece sets, copied as it is (roomGround.ts: `corners`, `coords` clamping to
- * the map and the `bitmask` sum over the four corner cells). The test below checks the copy still matches the source.
+ * The piece number game-workbench draws at every corner of `map`: its own `renderRoomGround` runs on the map with a
+ * 16-piece set, and its `tileAtPixel` output says which piece covers each pixel. Piece (x, y) covers the pixel at
+ * (x·w, y·w), clamped into the room for the right and bottom edge pieces.
  */
-function gwBitmask(map: TestMapCells, x: number, y: number): number {
-  const corners = [{ dx: -1, dy: -1, bit: 1 }, { dx: 0, dy: -1, bit: 2 }, { dx: 0, dy: 0, bit: 4 }, { dx: -1, dy: 0, bit: 8 }]
-  const { cols, rows } = map
-  const coords = (x: number, y: number): number => Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))
-  const ids = corners.map(({ dx, dy }) => map.cells[coords(x + dx, y + dy)])
-  return corners.reduce((sum, { bit }, i) => sum + (ids[i] === '1' ? bit : 0), 0)
+async function gwPieces(map: TestMapCells): Promise<number[][]> {
+  type GwImage = { width: number; height: number; data: Uint8Array }
+  type GwModule = { renderRoomGround(settings: unknown, map: unknown, sets: unknown[], tileAtPixel?: Int16Array): unknown }
+  const gw = await import(/* @vite-ignore */ GW_ROOM_GROUND) as GwModule
+  const w = 16
+  const solid = (): GwImage => ({ width: w, height: w, data: new Uint8Array(w * w * 4).fill(255) })
+  const tiles = Object.fromEntries(Array.from({ length: 16 }, (_, n) => [n, solid()]))
+  const settings = { size: [map.cols, map.rows], tileSize: w, view: 'top-down', tilesets: [], props: [], description: '' }
+  const terrain = Array.from({ length: map.rows }, (_, y) => Array.from({ length: map.cols }, (_, x) => map.cells[y * map.cols + x] === '1' ? 'up' : 'low'))
+  const terrains = [{ id: 'up', name: '위', color: '#ffce73' }, { id: 'low', name: '아래', color: '#438575' }]
+  const width = map.cols * w, height = map.rows * w
+  const picked = new Int16Array(width * height)
+  gw.renderRoomGround(settings, { terrain, terrains }, [{ upper: 'up', lower: 'low', layout: 16, tiles, lowerImage: solid() }], picked)
+  return Array.from({ length: map.rows + 1 }, (_, y) => Array.from({ length: map.cols + 1 }, (_, x) =>
+    picked[Math.min(height - 1, y * w) * width + Math.min(width - 1, x * w)]))
 }
 
 describe('W82 T1 시험 맵 · 16 조합 번호', () => {
@@ -43,18 +53,16 @@ describe('W82 T1 시험 맵 · 16 조합 번호', () => {
     expect(TEST_MAP_CORNERS.map((corner) => [...corner])).toEqual(fromRules)
   })
 
-  it('game-workbench roomGround.ts의 번호와 맵 끝 처리가 같다(16 × 10, 40 × 40, 1 × 1)', () => {
+  // game-workbench is the sibling repository (../game-workbench); without it this comparison cannot run.
+  it.skipIf(!existsSync(GW_ROOM_GROUND))('game-workbench renderRoomGround가 그리는 번호와 맵 끝 처리가 같다(16 × 10, 40 × 40, 1 × 1, 3 × 7)', async () => {
     for (const [cols, rows, seed] of [[16, 10, 1], [40, 40, 2], [1, 1, 3], [3, 7, 4]] as const) {
       const map = randomMap(cols, rows, seed)
-      for (let y = 0; y <= rows; y++) for (let x = 0; x <= cols; x++) expect(testMapPiece(map, x, y)).toBe(gwBitmask(map, x, y))
+      const drawn = await gwPieces(map)
+      const ours = Array.from({ length: rows + 1 }, (_, y) => Array.from({ length: cols + 1 }, (_, x) => testMapPiece(map, x, y)))
+      expect(ours).toEqual(drawn)
     }
-  })
-
-  it.skipIf(!existsSync(GW_ROOM_GROUND))('복사한 game-workbench 규칙이 원본 파일과 같다', () => {
-    const source = readFileSync(GW_ROOM_GROUND, 'utf8')
-    expect(source).toContain('const corners = [{ dx: -1, dy: -1, bit: 1 }, { dx: 0, dy: -1, bit: 2 }, { dx: 0, dy: 0, bit: 4 }, { dx: -1, dy: 0, bit: 8 }]')
-    expect(source).toContain('const coords = (x: number, y: number): number => Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))')
-    expect(source).toContain('const bitmask = corners.reduce((sum, { bit }, i) => sum + (ids[i] === set.upper ? bit : 0), 0)')
+    // All 16 numbers come up in the 16 × 10 map, so every corner bit is compared.
+    expect(new Set((await gwPieces(randomMap(16, 10, 1))).flat()).size).toBe(16)
   })
 
   it('맵 끝은 가장 가까운 가장자리 칸을 이어 쓴다', () => {
@@ -71,12 +79,13 @@ describe('W82 T1 시험 맵 · 16 조합 번호', () => {
     for (let n = 0; n < 16; n++) expect(testMapPlaces(map, n)).toHaveLength(uses[n])
   })
 
-  it.skipIf(!pythonPath)('python tileset_geometry.mask_at과 tile_shape와 같다', () => {
+  // vitest.config.ts finds a Python with Pillow and NumPy (or stops), so this always runs.
+  it('python tileset_geometry.mask_at과 tile_shape와 같다', () => {
     const map = randomMap(40, 40, 11)
     // Pad by one repeated edge cell: python reads cells (x..x+1, y..y+1) of the island, outside empty.
     const padded = Array.from({ length: map.rows + 2 }, (_, y) => Array.from({ length: map.cols + 2 }, (_, x) =>
       map.cells[Math.min(map.rows - 1, Math.max(0, y - 1)) * map.cols + Math.min(map.cols - 1, Math.max(0, x - 1))]).join(''))
-    const out = execFileSync(pythonPath!, ['-c', `
+    const out = execFileSync(pythonPath, ['-c', `
 import json, sys
 import numpy as np
 from tileset_geometry import mask_at
@@ -161,6 +170,9 @@ describe('W82 T1 시험 맵 · 저장', () => {
       expect(saved.revision).toBe(1)
       expect(JSON.parse(await readFile(join(asset.dir, TEST_MAP_FILE), 'utf8')).cells.slice(0, 4)).toBe('1110')
       await expect(saveTestMap(lib.root, asset.meta.assetId, painted)).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      const twice = await Promise.allSettled([[3], [4]].map((cells) => saveTestMap(lib.root, asset.meta.assetId, testMapChanged(saved, testMapWith(saved, cells, 1)))))
+      expect(twice.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+      expect(JSON.parse(await readFile(join(asset.dir, TEST_MAP_FILE), 'utf8')).revision).toBe(2)
       await expect(saveTestMap(lib.root, asset.meta.assetId, { ...saved, cells: 'x' })).rejects.toThrow()
     } finally {
       await rm(dir, { recursive: true, force: true })

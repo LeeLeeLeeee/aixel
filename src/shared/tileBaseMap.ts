@@ -36,6 +36,11 @@ export interface BaseMapState {
   /** How often each variant is drawn, in %, one per variant of the material (index 0 = 메인). */
   weights: number[]
   seed: number
+  /**
+   * Where cell (0, 0) sits in the draw: growing the map left or up moves the old cells, and this moves with them, so a
+   * cell keeps its variant. Missing in files saved before it (= 0, 0).
+   */
+  origin?: { x: number; y: number }
   /** Cell index → variant: a stamped cell keeps its variant through 다시 섞기. */
   pins: Record<string, number>
   decos: BaseDeco[]
@@ -57,6 +62,8 @@ export interface BaseMapView {
   tileSize: number
   /** The material's variants (its 마무리 draft, else its newest version), or empty before 마무리 has any. */
   variants: string[]
+  /** The 마무리 frame of each variant, so 「고른 무늬 원본 고치기」 opens that one. */
+  variantIds: string[]
   variantsFrom: string | null
   /** Decoration pictures by id (data URLs). */
   decoPictures: Record<string, string>
@@ -86,7 +93,7 @@ export function baseVariant(map: BaseMapState, x: number, y: number): number {
   if (pin !== undefined) return pin
   const total = map.weights.reduce((a, b) => a + b, 0)
   if (total <= 0) return 0
-  let r = cellRandom(map.seed, x, y) * total
+  let r = cellRandom(map.seed, x - (map.origin?.x ?? 0), y - (map.origin?.y ?? 0)) * total
   for (let i = 0; i < map.weights.length; i++) {
     r -= map.weights[i]
     if (r < 0) return i
@@ -107,7 +114,7 @@ export function baseWeightsProblem(weights: readonly number[], variants: number)
 }
 
 export function baseStateOf(file: BaseMapState): BaseMapState {
-  return { cols: file.cols, rows: file.rows, weights: [...file.weights], seed: file.seed, pins: { ...file.pins }, decos: file.decos.map((d) => ({ ...d })), deco: { ...file.deco } }
+  return { cols: file.cols, rows: file.rows, weights: [...file.weights], seed: file.seed, ...(file.origin ? { origin: { ...file.origin } } : {}), pins: { ...file.pins }, decos: file.decos.map((d) => ({ ...d })), deco: { ...file.deco } }
 }
 
 /** The file after one change: the old state goes on 되돌리기, 다시 하기 and 확정 are cleared. */
@@ -126,7 +133,7 @@ export function baseRedo(file: BaseMapFile): BaseMapFile | null {
 }
 
 /** Cell indices moved to a new size; cells that fall outside are dropped (pins and decorations alike). */
-export function baseResize(map: BaseMapState, cols: number, rows: number, grow: TestMapGrow): Pick<BaseMapState, 'cols' | 'rows' | 'pins' | 'deco'> {
+export function baseResize(map: BaseMapState, cols: number, rows: number, grow: TestMapGrow): Pick<BaseMapState, 'cols' | 'rows' | 'origin' | 'pins' | 'deco'> {
   const ox = grow.startsWith('left') ? cols - map.cols : 0
   const oy = grow.endsWith('up') ? rows - map.rows : 0
   const move = <T>(record: Record<string, T>): Record<string, T> => {
@@ -137,7 +144,7 @@ export function baseResize(map: BaseMapState, cols: number, rows: number, grow: 
     }
     return out
   }
-  return { cols, rows, pins: move(map.pins), deco: move(map.deco) }
+  return { cols, rows, origin: { x: (map.origin?.x ?? 0) + ox, y: (map.origin?.y ?? 0) + oy }, pins: move(map.pins), deco: move(map.deco) }
 }
 
 /** The rules a decoration must keep (처음 도입 규칙): 막힘 turns on 한 칸 충돌, and a blocked cell cannot be 밟기. */
@@ -157,6 +164,7 @@ export function baseMapFileProblem(value: unknown, variants: number): string | n
     if (size) return size
     if (!Array.isArray(state.weights) || state.weights.length !== variants || state.weights.some((w) => !Number.isInteger(w) || w < 0 || w > 100)) return '바탕 비율이 변형 수와 맞지 않습니다.'
     if (!Number.isSafeInteger(state.seed)) return '시드를 읽을 수 없습니다.'
+    if (state.origin !== undefined && (!Number.isSafeInteger(state.origin?.x) || !Number.isSafeInteger(state.origin?.y))) return '바탕 기준 칸을 읽을 수 없습니다.'
     const cells = state.cols * state.rows
     const index = (key: string) => /^\d+$/.test(key) && Number(key) < cells
     if (!state.pins || Object.entries(state.pins).some(([key, v]) => !index(key) || !Number.isInteger(v) || v < 0 || v >= variants)) return '고정 칸이 맞지 않습니다.'

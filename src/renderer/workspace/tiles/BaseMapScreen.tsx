@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { StageTarget } from '../../../shared/stages'
 import {
   DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, baseRedo, baseResize, baseUndo, baseWeightsProblem,
@@ -10,6 +10,7 @@ import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { BaseMapCanvas, type BaseLayer, type BaseMapTool, type BaseStroke, type DecoClip } from './BaseMapCanvas'
 import { SizeWindow } from './TestMapScreen'
+import { mapSavesOf } from './mapSaves'
 import './testMap.css'
 
 type Props = {
@@ -18,8 +19,8 @@ type Props = {
   tasks: WorkspaceTaskGroup[]
   onLibrary(): void
   lockedWhy: string | null
-  /** 「고른 무늬 원본 고치기」 and 「변형 늘리기」: the material's 마무리, where its variants are made and fixed. */
-  onMaterialStage(): void
+  /** 「고른 무늬 원본 고치기」 (with the picked variant's frame) and 「변형 늘리기」: the material's 마무리. */
+  onMaterialStage(frameId: string | null): void
 }
 
 type Mode = 'base' | 'deco' | 'send'
@@ -75,17 +76,16 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const [ratio, setRatio] = useState<string[] | null>(null)
   const [variants, setVariants] = useState<HTMLImageElement[]>([])
   const [decoPictures, setDecoPictures] = useState<ReadonlyMap<string, HTMLImageElement>>(new Map())
-  const latest = useRef<BaseMapFile | null>(null)
-  const savedRevision = useRef(0)
-  const queue = useRef<Promise<void>>(Promise.resolve())
+  const line = mapSavesOf<BaseMapFile>('base', root, assetId)
 
   useEffect(() => {
     let live = true
-    window.aixelStages.readBaseMap(p.target).then((data) => {
+    // Saves still on their way (from this screen opened before) land first, then the map is read.
+    line.queue.then(() => window.aixelStages.readBaseMap(p.target)).then((data) => {
       if (!live) return
       if (!data) return setError('이 에셋에는 바탕 시험 맵이 없습니다.')
-      savedRevision.current = data.map.revision
-      latest.current = data.map
+      line.saved = data.map.revision
+      line.latest = data.map
       setView(data)
     }, (cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { live = false }
@@ -107,19 +107,19 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const map = view?.map
   const T = view?.tileSize ?? 32
   const save = (next: (file: BaseMapFile) => BaseMapFile | null): void => {
-    const current = latest.current
+    const current = line.latest
     if (!current) return
     const changed = next(current)
     if (!changed) return
-    latest.current = changed
+    line.latest = changed
     setView((shown) => shown && { ...shown, map: changed })
-    queue.current = queue.current.then(async () => {
+    line.queue = line.queue.then(async () => {
       setSaving(true)
-      const reply = await window.aixelStages.saveBaseMap(p.target, { ...changed, revision: savedRevision.current })
+      const reply = await window.aixelStages.saveBaseMap(p.target, { ...changed, revision: line.saved })
       setSaving(false)
       if (!reply.ok) return setError(reply.error)
       setError('')
-      savedRevision.current = reply.map.revision
+      line.saved = reply.map.revision
     })
   }
   const noVariants = view && !view.variants.length ? '재질 마무리에 변형이 아직 없음' : null
@@ -218,8 +218,8 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     {map && map.weights.length > 1 ? <><h2>변형 {map.weights.length - 1}</h2>{map.weights.slice(1).map((_, k) => variantRow(k + 1))}</> : null}
     <div className="tm-row"><span>합</span><b className={ratioSum === 100 ? '' : 'tm-size-warn'}>{ratioSum}%</b></div>
     {ratioSum !== 100 ? <p className="tm-size-warn" role="alert">합이 100%가 되면 저장</p> : null}
-    <button type="button" className="ws-btn" title={`${variantName(variant)} 원본 고치기 · 재질 마무리로`} onClick={p.onMaterialStage}>고른 무늬 원본 고치기</button>
-    {map && map.weights.length < 4 ? <button type="button" className="ws-btn" title="변형 늘리기 · 재질 마무리에서 최대 4장" onClick={p.onMaterialStage}>
+    <button type="button" className="ws-btn" title={`${variantName(variant)} 원본 고치기 · 재질 마무리로`} onClick={() => p.onMaterialStage(view?.variantIds[variant] ?? null)}>고른 무늬 원본 고치기</button>
+    {map && map.weights.length < 4 ? <button type="button" className="ws-btn" title="변형 늘리기 · 재질 마무리에서 최대 4장" onClick={() => p.onMaterialStage(null)}>
       <Icon name="wand" size={16} />변형 늘리기</button> : null}
   </div>
   const layerRow = (id: BaseLayer, name: string, count: string, on: boolean, setOn: ((on: boolean) => void) | null) => <div className="tm-layer">
@@ -284,7 +284,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const next: WorkspaceCommand = mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
     : mode === 'deco' ? { id: 'to-send', label: '보내기로', run: () => goMode('send') }
     : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
-      run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: savedRevision.current + 1 } })) }
+      run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: line.saved } })) }
   const tools = mode === 'send' ? null : <>
     <ToolGroup tools={mode === 'base'
       ? [pickTool('stamp', 'brush', '무늬 찍기', 'B', true), pickTool('pin', 'anchor', '고정 칸', 'P', true), pickTool('erase', 'eraser', '지우개 · 메인 무늬로', 'E', true)]
