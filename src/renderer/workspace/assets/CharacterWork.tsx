@@ -24,7 +24,7 @@ const JOINTS = '05-joints'
 const FIRST = ['걷기', '대기', '뛰기', '공격']
 
 /** Where the character's work screen is: the pose, a motion's cuts, or making a new motion over the pose. */
-export type CharacterPlace = { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string } | { kind: 'new'; name: string }
+export type CharacterPlace = { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string } | { kind: 'new'; name: string }
 
 /** What the screen was asked to open (App): the pose task, a motion (null: the first with cuts), or the send box. */
 export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null } | { kind: 'send' }
@@ -67,6 +67,7 @@ function motionPlace(list: MotionList, stageId: string): CharacterPlace {
   const name = motion?.direction?.of ?? motion?.name
   const job = list.pick?.jobs.find((j) => j.name === name)
   const step = job?.steps?.find((s) => s.stageId === stageId)
+  if (step?.redo) return { kind: 'motion', stageId, frameId: step.redo.frameId }
   if (name && motion?.version === null && !job?.running && step && waitingToBuild(step)) return { kind: 'new', name }
   return { kind: 'motion', stageId }
 }
@@ -157,6 +158,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
   const runChoice = useRunChoice()
   const runs = useAssetRuns(root, assetId)
+  const redoRunIds = runs.filter(({ task, state, decision }) => task.kind === 'redo'
+    && (state === 'queued' || state === 'running' || (state === 'done' && decision === 'waiting')))
+    .map(({ runId }) => runId).join(',')
   /** The open motion's review and confirm state, read again for each draft and when its runs end. */
   const [motion, setMotion] = useState<MotionView | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
@@ -313,7 +317,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       return null
     }
   }, [root, assetId])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, redoRunIds])
 
   // The first place, once read: the asked motion, the first motion, or the pose (no motion yet: making the first).
   useEffect(() => {
@@ -354,7 +358,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
         const made = done.steps?.find((step) => step.dir === building.dir) ?? done.steps?.find((step) => step.dir === null)
         if (made?.state === 'queued' || made?.state === 'running') return
         setBuilding(null)
-        setNoteAt(null)
+        setNoteAt(made?.state === 'built' && done.stop
+          ? { text: stopWords(done, next?.list.pick?.directions ?? []), at: made.stageId } : null)
         if (made?.state === 'built') setPlace({ kind: 'motion', stageId: made.stageId })
         else setPlace({ kind: 'new', name: building.name })
       })
@@ -763,6 +768,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       onBack={onLibrary}
       onStage={null}
       workspace
+      start={place.kind === 'motion' && place.frameId ? { frameId: place.frameId } : undefined}
       character={{ ...slots, onRecutGuides: onRecut, onLost }}
       onOpenStage={onOld}
     />
