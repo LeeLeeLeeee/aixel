@@ -6,7 +6,8 @@ stands the chosen actor (`actor.png`) instead of a character registered in the g
 import numpy as np
 from PIL import Image, ImageDraw
 
-from pixel import ALPHA, block_mode, load_rgba, off_palette, to_palette
+from pixel import ALPHA, block_mode, load_rgba, to_palette
+from quality import colour_keys
 from tile_fit import as_check, sample_foreground, wants_check
 from pixel_components import components
 from stage import tile_location_check
@@ -387,11 +388,18 @@ def run(folder, spec, args, review, *, skips=None):
         high, lows = room_pieces(source, settings)
         review("room.png", "인물을 세운 견본 방", render_room(high, lows, room_layout(settings["layout"]), size, room_actor(folder)))
         return [], {}
-    bad = off_palette(source, colors)
+    off = (source[..., 3] > 0) & ~np.isin(colour_keys(source), [int(color[1:], 16) for color in colors])
+    bad = int(off.sum())
     rows = [*picture_checks(source, settings, skips), {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 색 {bad}개"}]
     marks = alpha_marks(source, settings)
-    checks = [tile_location_check("alpha", "조각 윤곽", row["detail"], marks, level="block")
-              if row["id"] == "alpha" and marks is not None else as_check(row) for row in rows]
+    checks = []
+    for row in rows:
+        if row["id"] == "alpha" and marks is not None:
+            checks.append(tile_location_check("alpha", "조각 윤곽", row["detail"], marks, level="block"))
+        elif row["id"] == "palette" and bad:
+            checks.append(tile_location_check("palette", "팔레트", row["detail"], off, level="block"))
+        else:
+            checks.append(as_check(row))
     if not all(row["ok"] for row in checks):
         for row in checks:
             if not row["ok"]:

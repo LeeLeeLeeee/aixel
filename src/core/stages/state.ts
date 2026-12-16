@@ -562,7 +562,7 @@ export async function stageArtifactsOf(asset: AssetHandle, stageId: string, docu
   return readStageArtifacts(new StageStore<PixelDocument>(asset, stageId), documentHash(document))
 }
 
-async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
+export async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string): Promise<StageArtifacts | null> {
   const path = artifactPath(stage, hash)
   const file = await exists(path) ? path : artifactPath(stage, hash, true)
   if (!await exists(file)) return null

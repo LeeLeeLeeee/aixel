@@ -29,7 +29,7 @@ export function parseCellsChange(value: unknown): CellsChange {
   if (raw.type !== 'cells') throw new Error(`픽셀 방식이 모르는 바꾸기 종류: ${String(raw.type)}`)
   const cells = asArray(raw.cells, '칸 바꾸기 cells').map((c, i) => {
     const cell = asRecord(c, `cells[${i}]`)
-    return { x: asInt(cell.x, `cells[${i}].x`), y: asInt(cell.y, `cells[${i}].y`), before: color(cell.before, `cells[${i}].before`), after: color(cell.after, `cells[${i}].after`) }
+    return { x: asInt(cell.x, `cells[${i}].x`), y: asInt(cell.y, `cells[${i}].y`), before: beforeColor(cell.before, `cells[${i}].before`), after: color(cell.after, `cells[${i}].after`) }
   })
   if (cells.length === 0) throw new Error('칸 바꾸기: 칸이 없습니다')
   const change: CellsChange = { type: 'cells', layerId: asString(raw.layerId, 'layerId'), frameId: asString(raw.frameId, 'frameId'), cells }
@@ -37,6 +37,12 @@ export function parseCellsChange(value: unknown): CellsChange {
   if (raw.celBefore !== undefined) change.celBefore = raw.celBefore as Cel | null
   if (raw.celAfter !== undefined) change.celAfter = raw.celAfter as Cel | null
   return change
+}
+
+// A damaged source may have alpha. Keep it in the precondition while requiring opaque palette colors for new pixels.
+function beforeColor(value: unknown, what: string): string | null {
+  if (typeof value === 'string' && /^#[0-9a-f]{8}$/.test(value)) return value
+  return color(value, what)
 }
 
 function color(value: unknown, what: string): string | null {
@@ -107,7 +113,7 @@ function widen(image: Rgba, cel: Cel, cells: CellEdit[]): { image: Rgba; x: numb
   const x = Math.min(...xs)
   const y = Math.min(...ys)
   const out = blankImage(Math.max(...xs) - x + 1, Math.max(...ys) - y + 1)
-  paste(out, image, cel.x - x, cel.y - y)
+  paste(out, image, cel.x - x, cel.y - y, undefined, true)
   return { image: out, x, y }
 }
 
