@@ -5,6 +5,7 @@ import type { EditorLayer, EditorView } from '../../shared/editor'
 import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
 import { PAN_KEY } from './editorKeys'
 import { defaultLayerOpacity } from './layerOpacity'
+import { drawPixelGrid, drawPixelImage, pixelBitmap, pixelCell, pixelEdge, usePixelRatio } from './pixelCanvas'
 import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
 export type Look = 'plain' | 'shape' | 'grey'
@@ -162,6 +163,7 @@ export function Canvas(props: Props): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<HTMLCanvasElement>(null)
   const beforeRef = useRef<HTMLCanvasElement>(null)
+  const gridRef = useRef<HTMLCanvasElement>(null)
   const poseChangeRef = useRef<HTMLCanvasElement>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
   const [badge, setBadge] = useState<ReturnType<typeof hoverBadgePlacement>>(null)
@@ -171,21 +173,33 @@ export function Canvas(props: Props): React.JSX.Element {
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const width = view.width * zoom
   const height = view.height * zoom
+  const ratio = usePixelRatio()
+  const { width: bitmapWidth, height: bitmapHeight } = pixelBitmap(width, height, ratio)
+  const bitmap = { width: bitmapWidth, height: bitmapHeight }
+  const showGrid = props.grid && zoom >= 4 && !props.playCells
   const beforeCells = props.poseWipeCells ?? (props.compare ? view.compare?.cells : undefined)
   const poseChangeCells = props.poseChange?.cells
 
   useLayoutEffect(() => {
     const ctx = poseChangeRef.current?.getContext('2d')
     if (!ctx || !poseChangeCells) return
-    ctx.clearRect(0, 0, view.width, view.height)
-    ctx.drawImage(tintedCanvas(view.width, view.height, poseChangeCells, POSE_CHANGE_TINT), 0, 0)
-  }, [view.width, view.height, poseChangeCells])
+    ctx.clearRect(0, 0, bitmapWidth, bitmapHeight)
+    drawPixelImage(ctx, tintedCanvas(view.width, view.height, poseChangeCells, POSE_CHANGE_TINT), bitmapWidth, bitmapHeight)
+  }, [view.width, view.height, poseChangeCells, bitmapWidth, bitmapHeight])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const ctx = gridRef.current?.getContext('2d')
+    if (!ctx || !showGrid) return
+    ctx.clearRect(0, 0, bitmapWidth, bitmapHeight)
+    drawPixelGrid(ctx, view.width, view.height, Math.max(1, Math.round(bitmapWidth / width)),
+      Math.max(1, Math.round(bitmapHeight / height)), gridColors(background), flip)
+  }, [showGrid, view.width, view.height, bitmapWidth, bitmapHeight, width, height, background, flip])
+
+  useLayoutEffect(() => {
     const canvas = artRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
-    ctx.imageSmoothingEnabled = false
+    ctx.setTransform(bitmapWidth / width, 0, 0, bitmapHeight / height, 0, 0)
     ctx.clearRect(0, 0, width, height)
     if (props.playCells) {
       if (props.playFrameId && !props.compare && props.look === 'plain') {
@@ -195,11 +209,11 @@ export function Canvas(props: Props): React.JSX.Element {
           if (layer.referenceFrameId !== undefined && layer.referenceFrameId !== props.playFrameId) continue
           const cells = layer.referenceCells ?? layer.cells
           ctx.globalAlpha = props.underlayView ? 1 : (props.layerOpacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
-          ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0, width, height)
+          drawPixelImage(ctx, cellsCanvas(view.width, view.height, cells), bitmapWidth, bitmapHeight)
         }
         ctx.globalAlpha = props.underlayView ? (props.underlayOpacity ?? 50) / 100 : 1
       }
-      ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
+      drawPixelImage(ctx, cellsCanvas(view.width, view.height, props.playCells), bitmapWidth, bitmapHeight)
       ctx.globalAlpha = 1
       return
     }
@@ -212,45 +226,57 @@ export function Canvas(props: Props): React.JSX.Element {
       references: !props.compare && props.look === 'plain', fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity,
       opacity: props.layerOpacity
     })
-    for (const { cells, tint } of props.onion ?? []) ctx.drawImage(tintedCanvas(view.width, view.height, cells, tint), 0, 0, width, height)
+    for (const { cells, tint } of props.onion ?? []) drawPixelImage(ctx, tintedCanvas(view.width, view.height, cells, tint), bitmapWidth, bitmapHeight)
     const opacity = props.onion?.length ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
       ctx.globalAlpha = opacity * (props.focus.faint ?? 0.3)
-      ctx.drawImage(one, 0, 0, width, height)
+      drawPixelImage(ctx, one, bitmapWidth, bitmapHeight)
       ctx.globalAlpha = opacity * (props.focusOpacity ?? 1)
-      ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
+      drawPixelImage(ctx, cellsCanvas(view.width, view.height, props.focus.cells), bitmapWidth, bitmapHeight)
       if (props.pulled) {
         ctx.globalAlpha = opacity * (props.focusOpacity ?? 1) * props.pulled.alpha
-        ctx.drawImage(cellsCanvas(view.width, view.height, props.pulled.cells), 0, 0, width, height)
+        drawPixelImage(ctx, cellsCanvas(view.width, view.height, props.pulled.cells), bitmapWidth, bitmapHeight)
       }
     } else {
       ctx.globalAlpha = opacity
-      ctx.drawImage(one, 0, 0, width, height)
+      drawPixelImage(ctx, one, bitmapWidth, bitmapHeight)
     }
+    const cellRect = (x: number, y: number) => {
+      const left = pixelEdge(x, bitmapWidth, view.width)
+      const top = pixelEdge(y, bitmapHeight, view.height)
+      return [left, top, pixelEdge(x + 1, bitmapWidth, view.width) - left,
+        pixelEdge(y + 1, bitmapHeight, view.height) - top] as const
+    }
+    ctx.save()
+    ctx.resetTransform()
     for (const { index, color, alpha } of props.wash ?? []) {
       ctx.globalAlpha = alpha
       ctx.fillStyle = color
-      ctx.fillRect(index % view.width * zoom, Math.floor(index / view.width) * zoom, zoom, zoom)
+      ctx.fillRect(...cellRect(index % view.width, Math.floor(index / view.width)))
     }
+    ctx.restore()
     ctx.globalAlpha = 1
     for (const rim of props.outlines ?? []) drawOutline(ctx, rim, view.width, zoom)
+    ctx.save()
+    ctx.resetTransform()
     for (const c of props.strokeOnTop ?? []) {
       if (c.after === null) continue
       ctx.fillStyle = c.after
-      ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
+      ctx.fillRect(...cellRect(c.x, c.y))
     }
     if (props.preview) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
-      ctx.fillRect(0, 0, width, height)
+      ctx.fillRect(0, 0, bitmapWidth, bitmapHeight)
       for (const c of props.preview.cells) {
         if (c.color === null) {
-          ctx.clearRect(c.x * zoom, c.y * zoom, zoom, zoom)
+          ctx.clearRect(...cellRect(c.x, c.y))
           continue
         }
         ctx.fillStyle = c.color
-        ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
+        ctx.fillRect(...cellRect(c.x, c.y))
       }
     }
+    ctx.restore()
     for (const i of props.underlayDiff ?? []) {
       const x = i % view.width * zoom
       const y = Math.floor(i / view.width) * zoom
@@ -264,7 +290,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeStyle = '#73f1ff'
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
-  }, [view, layers, zoom, width, height, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
+  }, [view, layers, zoom, width, height, bitmapWidth, bitmapHeight, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
     props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells, props.playFrameId,
     props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines, props.focusOpacity])
 
@@ -281,19 +307,18 @@ export function Canvas(props: Props): React.JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spot?.key])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = beforeRef.current
     const ctx = canvas?.getContext('2d')
     if (!ctx || !beforeCells) return
-    ctx.imageSmoothingEnabled = false
-    ctx.clearRect(0, 0, width, height)
+    ctx.clearRect(0, 0, bitmapWidth, bitmapHeight)
     if (props.poseWipeModel) {
       ctx.globalAlpha = props.underlayView ? 1 : (props.layerOpacity?.(props.poseWipeModel) ?? 100) / 100
-      ctx.drawImage(cellsCanvas(view.width, view.height, props.poseWipeModel.cells), 0, 0, width, height)
+      drawPixelImage(ctx, cellsCanvas(view.width, view.height, props.poseWipeModel.cells), bitmapWidth, bitmapHeight)
       ctx.globalAlpha = 1
     }
-    ctx.drawImage(cellsCanvas(view.width, view.height, beforeCells), 0, 0, width, height)
-  }, [beforeCells, view.width, view.height, width, height, props.poseWipeModel, props.layerOpacity, props.underlayView])
+    drawPixelImage(ctx, cellsCanvas(view.width, view.height, beforeCells), bitmapWidth, bitmapHeight)
+  }, [beforeCells, view.width, view.height, bitmapWidth, bitmapHeight, props.poseWipeModel, props.layerOpacity, props.underlayView])
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
@@ -322,11 +347,8 @@ export function Canvas(props: Props): React.JSX.Element {
     return now.reduce((n, hex, i) => n + (hex !== view.compare?.cells[i] ? 1 : 0), 0)
   }, [view, layers])
 
-  const cellOf = (pointer: Point): Point => {
-    const x = Math.floor(pointer.x / zoom)
-    const y = Math.floor(pointer.y / zoom)
-    return { x: flip ? view.width - 1 - x : x, y }
-  }
+  const cellOf = (event: React.PointerEvent): Point => pixelCell(event, event.currentTarget.getBoundingClientRect(),
+    view.width, view.height, bitmapWidth, bitmapHeight, ratio, flip)
 
   const startPan = (e: React.PointerEvent): boolean => {
     const box = scrollRef.current
@@ -348,11 +370,11 @@ export function Canvas(props: Props): React.JSX.Element {
     if (startPan(e)) return
     if (e.button !== 0) return
     const pointer = canvasPoint(e, e.currentTarget)
-    props.onCell('down', cellOf(pointer), pointer)
+    props.onCell('down', cellOf(e), pointer)
   }
   const onMove = (e: React.PointerEvent): void => {
     const pointer = canvasPoint(e, e.currentTarget)
-    const cell = cellOf(pointer)
+    const cell = cellOf(e)
     setCursor(cell)
     props.onHover?.(cell)
     if (movePan(e)) return
@@ -376,7 +398,7 @@ export function Canvas(props: Props): React.JSX.Element {
     }
     if (e.button !== 0) return
     const pointer = canvasPoint(e, e.currentTarget)
-    props.onCell('up', cellOf(pointer), pointer)
+    props.onCell('up', cellOf(e), pointer)
   }
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null
@@ -396,8 +418,7 @@ export function Canvas(props: Props): React.JSX.Element {
     clipPath: beforeCells && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
     opacity: overlaid ? props.compareOpacity! / 100 : undefined
   }
-  const [primary, secondary] = gridColors(background)
-  const gridStops = `${primary} 1px, ${secondary} 1px 2px, transparent 2px`
+  const viewStyle = { width, height, transform }
 
   return (
     <div className="ed-stage" style={props.inset ? { bottom: props.inset } : undefined}>
@@ -414,18 +435,16 @@ export function Canvas(props: Props): React.JSX.Element {
           style={{ width, height, cursor: space ? 'grab' : 'crosshair', '--ed-picture-filter': filter } as React.CSSProperties}>
           {props.behind}
           {beforeCells ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
-            <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform }} />
+            <canvas ref={beforeRef} {...bitmap} className="ed-layer" style={viewStyle} />
           </div> : null}
           <div className="ed-layer" style={pictureMask}>
-            <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform }} />
+            <canvas ref={artRef} {...bitmap} className="ed-layer" style={viewStyle} />
           </div>
-          {props.poseChange ? <canvas ref={poseChangeRef} aria-hidden="true" width={view.width} height={view.height}
-            className="ed-layer ed-pose-change" style={{ width, height, transform, opacity: props.poseChange.opacity }} /> : null}
-          {props.grid && zoom >= 4 && !props.playCells ? <div aria-hidden="true" className="ed-grid" style={{
-            ...pictureMask,
-            backgroundImage: `linear-gradient(to right, ${gridStops}), linear-gradient(to bottom, ${gridStops})`,
-            backgroundSize: `${zoom}px ${zoom}px`
-          }} /> : null}
+          {props.poseChange ? <canvas ref={poseChangeRef} aria-hidden="true" {...bitmap}
+            className="ed-layer ed-pose-change" style={{ ...viewStyle, opacity: props.poseChange.opacity }} /> : null}
+          {showGrid ? <div className="ed-layer" style={pictureMask}>
+            <canvas ref={gridRef} aria-hidden="true" {...bitmap} className="ed-grid" style={viewStyle} />
+          </div> : null}
           {sel ? (
             <div
               aria-hidden="true"

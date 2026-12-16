@@ -49,6 +49,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [selected, setSelected] = useState(place.current?.frameId ?? '')
   const [zoom, setZoom] = useState(place.current?.view?.zoom ?? 5)
   const [repeat, setRepeat] = useState(2)
+  const [grid, setGrid] = useState(true)
   const [mode, setMode] = useState<TileCanvasMode>('paint')
   const [draftLayout, setDraftLayout] = useState<'room' | 'sheet' | 'cut'>('room')
   const [repairLayout, setRepairLayout] = useState<'room' | 'sheet' | 'cut'>('cut')
@@ -146,6 +147,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   let parts: TileCanvasPart[] = cut ? [{ cut: cut.id, x: 0, y: 0, picture: cut }] : []
   let background: string | undefined
   let canvasLabel = '픽셀 작업 캔버스'
+  let repeatCanvas = false
   const repairMode = mode === 'protected-repair' && !!cut?.protectedRepair
   const activeTool = repairMode ? mode : p.candidate || mode === 'protected-repair' ? 'paint' : mode
   let canvasMode: TileCanvasMode = canEdit ? activeTool : 'view'
@@ -166,6 +168,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     height *= repeat
     parts = Array.from({ length: repeat ** 2 }, (_, i) => ({ cut: cut.id, x: i % repeat * cut.width, y: Math.floor(i / repeat) * cut.height, picture: cut }))
     canvasLabel = `재질 ${repeat}×${repeat} 반복`
+    repeatCanvas = true
   } else if (!resultPicture && settings?.kind === 'tileset' && placements.length && layout !== 'cut') {
     ;({ width, height } = tilesetCanvas(settings.tileset))
     parts = placements.flatMap((position, index) => {
@@ -228,7 +231,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     state={p.going ? '실행 중' : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind]}
     next={p.next}
     editMenu={[{ id: 'setup', label: '작업 값·실행', run: () => setShowSettings(true) }]}
-    viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) }]}
+    viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) },
+      ...(repeatCanvas ? [{ id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) }] : [])]}
     bar={<div className="tw-bar">
       {p.kind === 'material' && cut && !crop && !resultPicture ? [2, 3].map((n) => <button key={n} className="ws-btn" aria-pressed={n === repeat} onClick={() => setRepeat(n)}>{n}×{n} 반복</button>) : null}
       {p.kind !== 'material' && !stage.def.candidates ? <>
@@ -276,7 +280,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       : resultPicture && !check ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림" /> : null}</div>
       : !parts.length && !background && (result?.afterPreview ?? draftPicture) && !check ? <div className="tw-preview"><img src={(result?.afterPreview ?? draftPicture)!} alt="작업 그림" /></div>
       : parts.length || background || check ? <TileCanvas label={canvasLabel} width={width} height={height}
-        scale={canvasScale} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? check?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}
+        scale={canvasScale} grid={repeatCanvas ? grid : undefined} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? check?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}
         selected={cut?.id ?? null} editable={canEdit} color={ink} crop={crop} check={check} focus={focus} region={region}
         corrections={corrections ? designPicture?.tileJoinCorrections : undefined} scroll={scroll.current}
         onScroll={(left, top) => { scroll.current = { left, top }; hold(cut?.id ?? '', zoom) }}
