@@ -142,11 +142,20 @@ export interface EdgeCheckReport {
   band: number
   /** The 70% notice: changed pixels over the band. */
   manyChanged: boolean
-  /** Checks the 픽셀 fit itself gave (크기, 투명 칸 …) that failed, as text. */
+  /** Checks the 픽셀 fit itself gave (크기, 칸 맞춤 …) that failed, as text. */
   fitProblems: string[]
+  /** Where each piece sits on the island (px), for 「막힌 조각만 다시 요청」. */
+  places: { x: number; y: number; piece: number }[]
+  /** Colours 「픽셀로 고치기」 may use (the shape's own, the palette and the two materials'). */
+  palette: string[]
 }
 
 export const EDGE_MANY_CHANGED = 0.7
+
+/** 「어긋난 N픽셀을 모양대로 채우기」 or 「픽셀로 고치기」 on one piece (its pixels, piece-local). */
+export type EdgeFix = { kind: 'fill'; piece: number } | { kind: 'paint'; piece: number; pixels: { x: number; y: number; color: string }[] }
+
+export type EdgeReply<T> = ({ ok: true } & T) | { ok: false; error: string }
 
 /** Pieces still blocked (막힘) in a report. */
 export function edgeBlockedPieces(report: EdgeCheckReport): EdgePieceCheck[] {

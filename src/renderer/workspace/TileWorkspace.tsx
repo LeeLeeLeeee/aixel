@@ -16,6 +16,7 @@ import { IconButton, type IconName } from '../common/IconButton'
 import { hasTestMap, testMapUpperCount } from '../../shared/tileTestMap'
 import { TestMapScreen } from './tiles/TestMapScreen'
 import { EdgeShapeScreen } from './tiles/EdgeShapeScreen'
+import { EdgePiecesScreen, type EdgeRunControl } from './tiles/EdgePiecesScreen'
 import { BaseMapScreen } from './tiles/BaseMapScreen'
 import { PieceGrid } from './tiles/PieceGrid'
 import { PieceCompare } from './tiles/PieceCompare'
@@ -45,6 +46,8 @@ type Props = {
   onEdit(view: StageView): void
   onRegion?: (cut: string, layer: string, cells: CellPoint[], reason: string) => void
   onRecheck?: () => void
+  /** W83 E2: the 디자인 단계's runs, for 16조각 요청 (a tileset joined from two materials). */
+  edgeRun?: EdgeRunControl
   settings: React.ReactNode
   worker: React.ReactNode
   candidate?: {
@@ -55,6 +58,8 @@ type Props = {
 }
 
 const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트' }
+// W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
+const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 
 // W82 T1: whether an asset's 맵 칠하기 tab is the open one, kept while the app is open (stage tabs close it).
 const mapOpenOf = new Map<string, boolean>()
@@ -144,16 +149,20 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // W83 E1: a 16-piece tileset has 경계 모양; 끝 once a shape is saved.
   const [edgeOn, setEdgeOn] = useState(settings?.kind === 'tileset' && settings.tileset.layout === 16)
   const [edgeSaved, setEdgeSaved] = useState(false)
+  // W83 E2: a 16-piece tileset joined from two materials asks its 16 pieces with the shape; `changed`: the shape moved
+  // after 받기 (다시 요청 필요). null: asked the 16조각 way of before (a tileset asked in words).
+  const [edgeAsk, setEdgeAsk] = useState<{ changed: boolean } | null>(null)
   useEffect(() => {
     if (p.kind !== 'tileset' || edgeOpen) return
     let live = true
-    void window.aixelStages.readEdgeShape(target).then((data) => {
+    void Promise.all([window.aixelStages.readEdgeShape(target), window.aixelStages.readEdgeAsk(target)]).then(([data, ask]) => {
       if (!live) return
       setEdgeOn(!!data)
       setEdgeSaved(!!data?.file)
+      setEdgeAsk(ask ? { changed: ask.edgeChanged } : null)
     }, () => undefined)
     return () => { live = false }
-  }, [p.kind, edgeOpen, root, assetId])
+  }, [p.kind, edgeOpen, root, assetId, p.going])
   const [painted, setPainted] = useState(false)
   // Read when the map closes (its 끝 may have changed), and when it opens before anyone said there is one: a material
   // opened again with its map left open has no map tab until the read says so.
@@ -345,8 +354,24 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const goal = settings ? targetOf(settings) : null
   const edgeShown = edgeOn && edgeOpen && p.kind === 'tileset'
   const inStage = !mapOpen && !edgeShown
-  const stageTabs = p.stages.map((item) => ({ id: item.def.id, label: item.def.label, current: inStage && item.def.id === stageId,
-    status: item.state === 'confirmed' ? '끝' : inStage && item.def.id === stageId ? '지금' : '남음', open: () => { openMap(false); openEdge(false); p.onStage(item.def.id) } }))
+  const stageTab = (item: StageView) => ({ id: item.def.id, label: item.def.label, current: inStage && item.def.id === stageId,
+    status: item.state === 'confirmed' ? '끝' : inStage && item.def.id === stageId ? '지금' : '남음', open: () => { openMap(false); openEdge(false); p.onStage(item.def.id) } })
+  // W83 E2: a 16-piece tileset's 디자인 · 픽셀 · 정리 are one 「16조각」 tab (the stages, their saves and runs as they were).
+  const pieceStages = edgeOn && p.kind === 'tileset' ? p.stages.filter(({ def }) => (PIECE_STAGES as readonly string[]).includes(def.id)) : []
+  const inPieces = inStage && pieceStages.some(({ def }) => def.id === stageId)
+  const piecesTab = pieceStages.length ? {
+    id: 'edge-pieces', label: '16조각', current: inPieces,
+    status: inPieces ? '지금' : edgeAsk?.changed ? '바뀜' : pieceStages.every(({ state }) => state === 'confirmed') ? '끝' : '남음',
+    open: () => {
+      openMap(false)
+      openEdge(false)
+      const to = edgeAsk ? pieceStages[0] : pieceStages.find(({ state }) => state !== 'confirmed') ?? pieceStages.at(-1)!
+      p.onStage(to.def.id)
+    }
+  } : null
+  // A tileset asked in words keeps the 16조각 way of before: its shape is not sent yet (알림).
+  const wordsEdge = inPieces && !edgeAsk && edgeOn
+  const stageTabs = p.stages.flatMap((item) => !piecesTab || !pieceStages.includes(item) ? [stageTab(item)] : item === pieceStages[0] ? [piecesTab] : [])
   const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '맵 칠하기', current: mapOpen,
     status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []
   const edgeTab = edgeOn && p.kind === 'tileset' ? [{ id: 'edge-shape', label: '경계 모양', current: edgeShown,
@@ -362,6 +387,11 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     return <EdgeShapeScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
       next={firstStage ? { id: 'to-pieces', label: '16조각 요청으로', run: () => { openEdge(false); p.onStage(firstStage.def.id) } } : null} />
+  }
+  if (!edgeShown && !mapOpen && edgeAsk && p.edgeRun && stage.def.candidates && p.kind === 'tileset') {
+    return <EdgePiecesScreen key={assetId} target={target} name={p.name} tasks={tasks} run={p.edgeRun} candidates={design}
+      onLibrary={p.onLibrary} onEdge={() => openEdge(true)}
+      onReceived={() => { const touch = p.stages[p.stages.indexOf(pieceStages.at(-1)!) + 1]; if (touch) p.onStage(touch.def.id) }} />
   }
   if (mapOn && mapOpen && p.kind === 'material') {
     return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
@@ -537,9 +567,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           }
         }
       }} /> : null}
-    checks={blocked.map((item, index) => ({ id: String(index), label: item.label, level: item.level === 'block' ? 'block' : 'warn', where: item.amount,
+    checks={[...blocked.map((item, index) => ({ id: String(index), label: item.label, level: item.level === 'block' ? 'block' as const : 'warn' as const, where: item.amount,
       ...(item.cells.length || item.areas?.length || item.pictureUrl || item.tilePairs?.length
-        ? { spot: { frameId: item.frameId ?? undefined, cells: item.cells } } : {}) }))}
+        ? { spot: { frameId: item.frameId ?? undefined, cells: item.cells } } : {}) })),
+      ...(wordsEdge ? [{ id: 'edge-words', label: '경계 모양은 글 재질에선 아직 안 씀', level: 'warn' as const, where: '16조각' }] : [])]}
     checked={!!result || !!stage.checks}
     onCheck={({ id }) => { const index = Number(id); if (blocked[index]) focusCheck(index, blocked[index]) }}
     checkActions={p.onRecheck ? [{ id: 'recheck', label: '다시 검사', run: p.onRecheck, disabledWhy: locked ? '처리하는 중입니다' : null }] : undefined}

@@ -55,6 +55,7 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
+import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
 import { openErrorOccurrence } from '../errors/errorNavigation'
 import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
@@ -1772,7 +1773,23 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
-    return <><TileWorkspace key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
+    // W83 E2: 16조각 요청 (경계 모양으로 맡기는 경계 다듬기) runs here, in the 디자인 단계.
+    const edgeWorker = { type: 'cli' as const, choice: pickedWorker.choice }
+    const edgeRun: EdgeRunControl | undefined = kind === 'tileset' && stage.def.candidates ? {
+      going, stopping: !!run?.stopping, startedAt: run?.startedAt ?? run?.queuedAt ?? null,
+      failed: failedRun && failure ? { reason: failure.reason, openError: () => openErrorOccurrence(root, failedRun.runId) } : null,
+      why: p.busy ? '처리하는 중' : going || waiting ? '실행 중' : pickedWorker.why,
+      worker: workerLabel(edgeWorker),
+      start: async (task, seen) => {
+        saveTool(pickedWorker.choice.tool)
+        const started = await window.aixelRuns.startRun({ target, task, worker: edgeWorker, seenDraftHash: seen ?? stage.draft?.documentHash ?? null })
+        if (!started.ok) return started.error
+        p.setMessage(started.message)
+        return null
+      },
+      cancel: () => void cancel()
+    } : undefined
+    return <><TileWorkspace edgeRun={edgeRun} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}

@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { StageTarget } from '../../shared/stages'
 import {
-  EDGE_MANY_CHANGED, type EdgeAcceptStep, type EdgeCheckReport, type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
+  EDGE_MANY_CHANGED, type EdgeAcceptStep, type EdgeFix, type EdgeCheckReport, type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
 } from '../../shared/tileEdgeAsk'
 import { proposedEdge } from '../../shared/tileEdgeShape'
 import { hasTestMap, testMapUses } from '../../shared/tileTestMap'
@@ -202,11 +202,11 @@ export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetI
     result: pngUrl(encodePng(fit.placed)), shape: pngUrl(encodePng(fit.shape)), width: fit.placed.width, height: fit.placed.height,
     pieces: counts.pieces.map(({ picture, ...piece }) => ({ ...piece, picture: pngUrl(encodePng(picture)) })),
     pairs: counts.pairs, seamPixels: counts.seamPixels, restored: sum('restored'), changed, band,
-    manyChanged: band > 0 && changed / band > EDGE_MANY_CHANGED, fitProblems: fit.failed
+    manyChanged: band > 0 && changed / band > EDGE_MANY_CHANGED, fitProblems: fit.failed, palette: [...fit.allowed].sort(),
+    places: tilesetIslandPieces(tileset).map(({ x, y, mask }) => ({ x, y, piece: mask ?? 0 }))
   }
 }
 
-export type EdgeFix = { kind: 'fill'; piece: number } | { kind: 'paint'; piece: number; pixels: { x: number; y: number; color: string }[] }
 
 /**
  * 「어긋난 N픽셀을 모양대로 채우기」 (the piece's blocked pixels take the shape's) or 「픽셀로 고치기」 (pixels painted on

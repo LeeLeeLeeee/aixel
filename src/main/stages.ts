@@ -3,6 +3,8 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
 import { readEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
+import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
+import type { EdgeFix } from '../shared/tileEdgeAsk'
 import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
@@ -710,6 +712,30 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  handleErrorIpc(STAGE_IPC.readEdgeAsk, '16조각 요청 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeAsk(target))
+  // W83 E2: the 16조각 request; each reply says ok or the reason, as the map saves do.
+  const edgeReply = async <T extends object>(work: () => Promise<T>) => {
+    try {
+      return { ok: true, ...(await work()) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  }
+  const edgeGuard = (target: StageTarget) => () => {
+    if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('타일셋의 다른 실행을 마친 뒤 받아 주세요.')
+  }
+  ipcMain.handle(STAGE_IPC.saveEdgePrep, (_event, target: StageTarget, band: number, text: string) =>
+    edgeReply(async () => ({ view: await saveEdgePrep(target, band, text) })))
+  ipcMain.handle(STAGE_IPC.askEdge, (_event, target: StageTarget, band: number, text: string) => edgeReply(() => askEdge(target, band, text)))
+  ipcMain.handle(STAGE_IPC.takeEdgeAppShape, (_event, target: StageTarget) => edgeReply(async () => ({ view: await takeAppShape(target) })))
+  ipcMain.handle(STAGE_IPC.dropEdgeResult, (_event, target: StageTarget, id: string) => edgeReply(async () => ({ view: await dropEdgeResult(target, id) })))
+  ipcMain.handle(STAGE_IPC.checkEdgeResult, (_event, target: StageTarget, id: string) =>
+    edgeReply(async () => ({ report: await checkEdgeResult(target, id, await getStageRunOptions()) })))
+  ipcMain.handle(STAGE_IPC.fixEdgeResult, (_event, target: StageTarget, id: string, fix: EdgeFix) =>
+    edgeReply(async () => ({ view: await fixEdgeResult(target, id, fix, await getStageRunOptions()) })))
+  ipcMain.handle(STAGE_IPC.acceptEdgeResult, (_event, target: StageTarget, id: string) =>
+    edgeReply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target)) })))
   handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
   ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile) => {
     try {

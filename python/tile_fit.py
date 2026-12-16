@@ -808,8 +808,11 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         placed, shape_check = fig, tileset_fits(fig, settings)
         if keep is not None and placed.shape == keep[0].shape:
             island, band, _ = keep
-            outside = ~band & (island[..., 3] == 255)
-            result["restored"] = outside & (placed != island).any(-1)
+            # W83 E2: every pixel outside the band is the island's again, a clear one too (a colour drawn where the
+            # island is empty goes); two clear pixels are the same whatever their colour.
+            outside = ~band
+            clear = (placed[..., 3] == 0) & (island[..., 3] == 0)
+            result["restored"] = outside & (placed != island).any(-1) & ~clear
             placed = placed.copy()
             placed[outside] = island[outside]
             design = design.copy()

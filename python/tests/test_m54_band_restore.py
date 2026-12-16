@@ -86,6 +86,25 @@ class BandRestore(unittest.TestCase):
             loose = tile_fit.fit("tileset", on_canvas(drawn, 4, 40), settings, COLORS)
             self.assertFalse(all((got == want).all() for got, want in zip(plain_tiles(loose["placed"], settings), plain_tiles(joined, settings))))
 
+    def test_a_colour_drawn_where_the_island_is_clear_goes_back_too(self):
+        # W83 E2: outside the band every pixel is the island's again, a clear one too (here a corner of the quarter
+        # island, outside the diamond), and counted as put back.
+        settings = settings_of(16, "quarter")
+        joined = island(settings)
+        band = band_of(joined)
+        clear = joined[..., 3] == 0
+        self.assertTrue(clear[10:12, 10:12].all())
+        drawn = joined.copy()
+        drawn[10:12, 10:12] = GRASS[0]
+        kept = tile_fit.fit("tileset", on_canvas(drawn, 4, 40), settings, COLORS, (joined, band, None))
+        self.assertTrue(kept["ok"], kept.get("message"))
+        self.assertEqual(int((kept["placed"][..., 3][clear] > 0).sum()), 0)
+        self.assertEqual(int(kept["restored"].sum()), 4)
+        self.assertTrue(kept["restored"][10:12, 10:12].all())
+        # The island itself puts nothing back, clear pixels of any colour included.
+        same = tile_fit.fit("tileset", on_canvas(joined, 4, 40), settings, COLORS, (joined, band, None))
+        self.assertEqual(int(same["restored"].sum()), 0)
+
     def test_02_says_how_many_pixels_went_back(self):
         settings = settings_of(16)
         joined = island(settings)
