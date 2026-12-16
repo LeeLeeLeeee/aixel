@@ -751,7 +751,10 @@ export function registerStageIpc(): void {
     if (!started.ok) throw new Error(started.error)
     const { runId } = started.run
     const ended = await runs.settled(runId)
-    if (ended?.state !== 'done') throw new Error(ended?.failure?.reason ?? ended?.message ?? '실행이 끝나지 않았습니다.')
+    if (ended?.state !== 'done') {
+      const detail = request.target.stageId === PIXEL ? ended?.failure?.detail : null
+      throw new Error(detail || (ended?.failure?.reason ?? ended?.message ?? '실행이 끝나지 않았습니다.'))
+    }
     const result = await runs.result(runId)
     if (!result) throw new Error('실행 결과를 읽지 못했습니다.')
     const taken = await runs.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })

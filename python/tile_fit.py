@@ -452,18 +452,24 @@ def frame_patch_fit(source, settings):
     return block_mode(piece, sx, 0, sy, 0)[1]
 
 
-def tileset_source_holes(alpha, mask, inner):
+def exterior_transparency(alpha):
+    outside = ImageOps.expand(alpha, border=1)
+    ImageDraw.floodfill(outside, (0, 0), 128)
+    return np.asarray(outside)[1:-1, 1:-1] == 128
+
+
+def tileset_source_holes(alpha, mask, inner, repairable=None):
     """Find cutouts at source resolution, then map them to logical cells for the tile diagnostics."""
     expected = np.asarray(mask.resize(alpha.size, Image.Resampling.NEAREST)) > 0
     missing = expected & (np.asarray(alpha) == 0)
+    if repairable is not None:
+        missing &= ~repairable
     if not missing.any():
         return None
     # A cut into the interior is a defect even if the channel reaches the transparent margin.
     interior = np.asarray(inner.resize(alpha.size, Image.Resampling.NEAREST)) > 0
     # Enclosed holes also count in the edge band where an open contour may be adjusted.
-    outside = ImageOps.expand(alpha, border=1)
-    ImageDraw.floodfill(outside, (0, 0), 128)
-    defects = missing & (interior | (np.asarray(outside)[1:-1, 1:-1] == 0))
+    defects = missing & (interior | ~exterior_transparency(alpha))
     if not defects.any():
         return None
     w, h = mask.size
@@ -509,7 +515,8 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
 
     w, h = sample_canvas(settings)
     height, width = source.shape[:2]
-    if needs_alignment and width % w == height % h == 0 and width // w == height // h:
+    exact = width % w == height % h == 0 and width // w == height // h
+    if needs_alignment and exact and restore_outside is None:
         return None, None
     foreground, flat = sample_foreground(source)
     if not flat:
@@ -520,8 +527,8 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
     bounds = tuple(recovered_bounds)
     full = (0, 0, width, height)
     # A matching canvas aspect already describes the original frame. Square outputs need the recovered crop.
-    frames = [bounds]
-    if needs_alignment and bounds != full and abs(width / w - height / h) <= min(width / w, height / h) * SQUARE_TOL:
+    frames = [full] if exact and restore_outside is not None else [bounds]
+    if needs_alignment and not exact and bounds != full and abs(width / w - height / h) <= min(width / w, height / h) * SQUARE_TOL:
         frames.insert(0, full)
     face = sample_mask(settings)
     # W83 E2: with 「빈 곳」 below, only the upper material must be opaque (the solid pieces and the patch); the rest of
@@ -534,22 +541,27 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
     edges = [(ys, xs) for ys in (slice(None, h // 2), slice(h // 2, None))
              for xs in (slice(None, w // 2), slice(w // 2, None))]
     # A displaced diagonal on a fractional grid can move by two logical pixels including stair steps.
-    required_image, inner_image = mask_image, mask_image.filter(ImageFilter.MinFilter(5))
-    required, inner = mask, np.asarray(inner_image) > 0
-    if restore_outside is not None:
-        # Allow an extra staircase step at the outer diamond where the app will restore the pixels.
-        deep = np.asarray(mask_image.filter(ImageFilter.MinFilter(7))) > 0
-        required = mask & (~restore_outside | deep)
-        inner &= required
-        required_image = Image.fromarray(required.astype(np.uint8) * 255)
-        inner_image = Image.fromarray(inner.astype(np.uint8) * 255)
+    inner_image = mask_image.filter(ImageFilter.MinFilter(5))
+    inner = np.asarray(inner_image) > 0
+    editable = Image.fromarray((mask & ~restore_outside).astype(np.uint8) * 255) if restore_outside is not None else None
     outer = np.asarray(Image.fromarray(face.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))) > 0
+    failed_frame = None
     for bounds in frames:
         frame = picture.crop(bounds)
         scale = min(frame.width // w, frame.height // h)
-        if needs_alignment and (not scale or frame.size == (w * scale, h * scale)):
+        align = needs_alignment and scale > 0 and frame.size != (w * scale, h * scale)
+        if needs_alignment and not align and editable is None:
             continue
-        if needs_alignment:
+        alpha = frame.getchannel("A")
+        repairable, required = None, mask
+        inner_missing = False
+        if editable is not None:
+            protected = np.asarray(editable.resize(frame.size, Image.Resampling.NEAREST)) > 0
+            # The app restores the locked face. Follow the opening from the margin without crossing the editable face.
+            locked_alpha = Image.fromarray(np.where(protected, 255, np.asarray(alpha)).astype(np.uint8))
+            repairable = exterior_transparency(locked_alpha)
+            required = mask & ~np.asarray(Image.fromarray(repairable).resize((w, h), Image.Resampling.NEAREST))
+        if align:
             pixels = np.array(frame.resize((w, h), Image.Resampling.NEAREST))
             painted = pixels[..., 3] == 255
             if np.any(painted & ~outer):
@@ -567,23 +579,30 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
                 detail = (f"원본 견본의 {', '.join(sides)} 가장자리가 한 칸 넘게 비었습니다(빈 칸 {int(excessive.sum())}개). "
                           "참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.")
                 return None, tileset_alpha_failure(excessive, settings, detail, bounds)
-            if np.any(inner & ~painted):
+            inner_missing = np.any(inner & required & ~painted)
+            if inner_missing and editable is None:
                 continue
-        defects = tileset_source_holes(frame.getchannel("A"), required_image, inner_image)
+        defects = tileset_source_holes(alpha, mask_image, inner_image, repairable)
         if defects is not None:
             # The holes are counted at the source's resolution: a few pixels in a cell vanish on the logical grid.
-            detail = quarter_misfit_detail(logical_alpha, settings) or (
+            misfit = quarter_misfit_detail(logical_alpha, settings)
+            detail = misfit or (
                 f"원본 견본의 면 안에 빈 곳이 있습니다(빈 곳이 있는 칸 {int(defects.sum())}개). "
                 "참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.")
-            return None, tileset_alpha_failure(defects, settings, detail, bounds, quarter_misfit_detail(logical_alpha, settings) is not None)
-        if not needs_alignment:
+            failed_frame = tileset_alpha_failure(defects, settings, detail, bounds, misfit is not None)
+            if not inner_missing:
+                return None, failed_frame
+        if inner_missing:
+            # Try the recovered frame too, but keep the source defect if no alignment works.
+            continue
+        if not align:
             return None, None
         holes = fill_tileset_edge(pixels, frame, required, painted)
         pixels[~face] = 0
         pixels[..., 3] = np.where(face & (painted | required), 255, 0) if empty or restore_outside is not None else np.asarray(mask_image)
         normalized = Image.fromarray(pixels).resize((w * scale, h * scale), Image.Resampling.NEAREST)
         return (normalized, holes, int((painted & ~mask).sum())), None
-    return None, None
+    return None, failed_frame
 
 
 def quarter_misfit(alpha, settings):

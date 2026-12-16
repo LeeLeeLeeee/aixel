@@ -1,7 +1,7 @@
 // W83 E2fix (review-edgeai.md): 빈 곳 타일셋도 요청 가능, 16조각 탭 안에서 지난 단계로 가기(글 재질 · 두 재질), 검사 실패의 복구 길, 막힌 조각만 다시
 // 요청이 실패해도 앞 결과와 실패 길이 함께, 받는 중에 탭을 옮겨도 받는 중, 받은 화면은 정리 그림.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -11,9 +11,10 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { appendDesignCandidates, confirmStage, openStage as readStage, pickCandidate } from '../../src/core/stages'
 import { askEdge, takeAppShape } from '../../src/core/stages/edgePieces'
-import { EDGE_ASK_FILE } from '../../src/shared/tileEdgeAsk'
+import { EDGE_ASK_FILE, type TileEdgeAskFile } from '../../src/shared/tileEdgeAsk'
 import { exists } from '../../src/core/fsx'
 import { choiceRef } from '../../src/core/stages/assetInputs'
+import { composedIsland } from '../../src/core/kinds/tileCompose'
 import { tilesetComposed, tilesetIslandPieces } from '../../src/core/kinds/tileReferences'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
@@ -47,6 +48,80 @@ async function material(root: string, name: string, slot: 'upper' | 'lower', png
   const version = await stage.commitVersion('human')
   return { slot, assetId, version: { assetId, stageId: '05-material', version: version.version, hash: version.documentHash } }
 }
+
+test('W83 aifit2: 받기 중 픽셀 맞춤이 실패하면 다시 요청하거나 앱이 만든 모양을 받는다', async () => {
+  test.skip(!python, '검사와 받기에 Python이 필요합니다')
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('픽셀 맞춤 복구')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root } = fixture.library
+    const upper = await material(root, '모래', 'upper', texture([0xff, 0xce, 0x73], 3))
+    const lower = await material(root, '풀밭', 'lower', texture([0x43, 0x85, 0x75], 7))
+    const settings: TilesetSettings = { tileSize: 16, view: 'quarter', layout: 16,
+      upper: { source: 'asset', assetId: upper.assetId }, lower: { source: 'asset', assetId: lower.assetId } }
+    const { asset } = await createKindAsset({ root, name: '모래길', request: '모래길', gameId: null, assetInputs: [upper, lower],
+      settings: { kind: 'tileset', tileset: settings } })
+    const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+    await readStage(design)
+    const { base } = await askEdge(design, 2, '가장자리에 풀')
+    const readAsk = async () => JSON.parse(await readFile(join(asset.dir, EDGE_ASK_FILE), 'utf8')) as TileEdgeAskFile
+    const inputs = [choiceRef(upper), choiceRef(lower)]
+    const island = (await composedIsland(root, settings, inputs, undefined, (await readAsk()).asked!.edge))!
+    const clean = encodePng(island.image)
+    const [drawn] = await appendDesignCandidates(design, [{ bytes: clean, inputs, tool: 'codex', fromCandidate: base, band: true }])
+
+    // Keep the preview valid. Only the real 02 run sees a transparent hole in the editable band.
+    const files = dirname(fixture.userData)
+    const retryPng = join(files, 'retry.png')
+    await writeFile(retryPng, clean)
+    const hole = island.band.findIndex((allowed, i) => allowed !== 0 && island.image.data[i * 4 + 3] === 255)
+    expect(hole).toBeGreaterThanOrEqual(0)
+    island.image.data[hole * 4 + 3] = 0
+    const badPng = join(files, 'bad.png')
+    await writeFile(badPng, encodePng(island.image))
+    const wrapper = join(files, 'fit-python.sh')
+    await writeFile(wrapper, `#!/bin/sh\nif [ "$#" -eq 3 ] && [ -f "${badPng}" ] && grep -q '"stageId": "02-pixel"' "$3/input.json"; then\n  cp "${badPng}" "$3/input.png" || exit 1\nfi\nexec "${python}" "$@"\n`)
+    await chmod(wrapper, 0o755)
+    const fake = await prepareFakeAi(files)
+    await fake.setPlan({ style: { design: { png: retryPng } } })
+    await mkdir(fixture.userData, { recursive: true })
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, defaultTool: 'codex', pythonPath: wrapper }))
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env, QUIET_WINDOW: '1' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.getByRole('button', { name: '모래길', exact: true }).click()
+    await expect(page.locator('.ws-tabs .ws-tab-name').filter({ hasText: '16조각' })).toBeVisible()
+    await openStage(page, '16조각')
+    const next = page.locator('button.ws-next')
+    const state = page.locator('.ws-state')
+    const stopped = page.getByRole('alert').filter({ hasText: '받기 멈춤' })
+    const acceptUntilStopped = async () => {
+      await expect(state).toHaveText('결과 · 받기 전', { timeout: 30_000 })
+      await next.click()
+      await expect(state).toHaveText('받기 멈춤 · 픽셀', { timeout: 30_000 })
+      await expect(stopped.getByRole('button', { name: '다시 요청', exact: true })).toBeVisible()
+      await expect(stopped).toContainText('「앱이 만든 모양으로 계속」을 선택하세요.')
+    }
+    await acceptUntilStopped()
+    expect((await readAsk()).accepted?.candidateId).toBe(drawn.id)
+    await stopped.getByRole('button', { name: '다시 요청', exact: true }).click({ timeout: 5_000 })
+    await acceptUntilStopped()
+    const retried = await readAsk()
+    expect(retried.asked?.base).not.toBe(base)
+    expect(retried.accepted?.candidateId).not.toBe(drawn.id)
+
+    await rm(badPng)
+    await stopped.getByRole('button', { name: '앱이 만든 모양으로 계속', exact: true }).click()
+    await expect(state).toHaveText('결과 · 받기 전', { timeout: 30_000 })
+    await next.click()
+    await expect(currentStage(page)).toHaveText('손질', { timeout: 30_000 })
+    expect((await readAsk()).accepted).toMatchObject({ candidateId: retried.asked!.base, stopped: null })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
 
 test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 실패는 앞 결과와 함께 · 받는 중 유지 · 받은 정리 그림', async () => {
   test.skip(!python, '검사와 받기에 Python이 필요합니다')

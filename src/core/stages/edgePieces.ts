@@ -83,7 +83,9 @@ export async function askEdge(target: Pick<StageTarget, 'root' | 'assetId'>, ban
   const design = { ...target, stageId: DESIGN }
   const ctx = await stageContext(design)
   const base = await appShape(ctx, tileset, edge)
-  await changeEdgeAsk(asset, tileset, (file) => ({ ...file, band, text: text.trim(), asked: { edge, base, text: text.trim(), result: null, dropped: [] } }))
+  await changeEdgeAsk(asset, tileset, (file) => ({
+    ...replacePixelFailure(file), band, text: text.trim(), asked: { edge, base, text: text.trim(), result: null, dropped: [] }
+  }))
   const view = await pickCandidate(design, base)
   return { base, draftHash: view.draft?.documentHash ?? '' }
 }
@@ -137,9 +139,16 @@ export async function takeAppShape(target: Pick<StageTarget, 'root' | 'assetId'>
   const { asset, tileset } = await tilesetFor(target)
   await changeEdgeAsk(asset, tileset, (file) => {
     if (!file.asked) throw new Error('먼저 16조각을 요청해 주세요.')
-    return { ...file, asked: { ...file.asked, result: file.asked.base } }
+    return { ...replacePixelFailure(file), asked: { ...file.asked, result: file.asked.base } }
   })
   return edgeAskView(asset, tileset, await readCandidates(asset))
+}
+
+function replacePixelFailure(file: TileEdgeAskFile): TileEdgeAskFile {
+  const accepted = file.accepted
+  if (accepted?.stopped?.step !== 'pixel' || !accepted.stopped.reason) return file
+  // The failed candidate's confirmed design still uses its own shape until its replacement is confirmed.
+  return { ...file, accepted: null, received: { ...file.received, [accepted.candidateId]: accepted.edge } }
 }
 
 /** 「결과 버리기」: the result is put away; the request stays (다시 요청 · 앱이 만든 모양으로 계속). */
