@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { StageTarget, TilesetRebuild } from '../../shared/stages'
+import type { TilePaletteChoice } from '../../shared/runs'
+import type { StageTarget, TilesetRebuild, TilesetRebuildPaletteChoice } from '../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { hashJson } from '../hash'
 import { finishEdit } from '../kinds/finishChanges'
@@ -15,13 +16,14 @@ import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs, readAssetInputs, tilesetMaterialUpdates } from './assetInputs'
 import { CLEAN, DESIGN, PIXEL, TOUCH, stageAsset, stageContext } from './character'
 import { body, changedCells } from './pictures'
-import { acceptPixelStage, prepareStageRun, runPixelStage, type PrepareStageOptions } from './runs'
+import { acceptPixelStage, prepareStageRun, previewTilePalette, runPixelStage, type PrepareStageOptions } from './runs'
 import { chooseUpstream, confirmStage, newestInputs, openStage, readPinned, restartTilesetDesign, versionRef } from './state'
 
 export const TILESET_REBUILD_STAGES = [DESIGN, PIXEL, CLEAN, TOUCH, TILESET_FINISH_STAGE] as const
 
 export async function rebuildTileset(
-  target: Omit<StageTarget, 'stageId'>, options: PrepareStageOptions, allowed: string[] = [], guard: () => void = () => {}
+  target: Omit<StageTarget, 'stageId'>, options: PrepareStageOptions, allowed: string[] = [], guard: () => void = () => {},
+  reviewed?: TilesetRebuildPaletteChoice
 ): Promise<TilesetRebuild> {
   const asset = await stageAsset(target)
   if (asset.meta.kind !== 'tileset') throw new Error('재질을 바꿔 타일셋을 만들 때 쓰는 기능입니다.')
@@ -34,12 +36,12 @@ export async function rebuildTileset(
   }
   const hasInput = (record: { inputs: InputRef[] } | null | undefined, input: InputRef) =>
     record?.inputs.some((ref) => hashJson(ref) === hashJson(input)) === true
-  const script = async (stageId: string, input?: InputRef) => {
+  const script = async (stageId: string, input?: InputRef, tilePalette?: TilePaletteChoice) => {
     guard()
     const view = await openStage(at(stageId))
     const prepared = await prepareStageRun({
       target: at(stageId), worker: { type: 'app', job: 'script', name: view.def.label },
-      task: input ? { kind: 'redo', redo: { kind: 'restart', reason: null } } : { kind: 'check', question: '손질 그림을 검사해 주세요.' },
+      task: input ? { kind: 'redo', redo: { kind: 'restart', reason: null }, tilePalette } : { kind: 'check', question: '손질 그림을 검사해 주세요.' },
       seenDraftHash: view.draft?.documentHash ?? null, inputVersion: input?.version
     }, options)
     const dir = await mkdtemp(join(tmpdir(), 'aixel-tileset-'))
@@ -88,8 +90,23 @@ export async function rebuildTileset(
     let input = versionRef(asset, design!)
     for (const id of [PIXEL, CLEAN]) {
       const current = await stage(id).latestVersion()
-      const version = current && hasInput(current, input) ? current : await confirm(id, await script(id, input))
-      input = versionRef(asset, version)
+      if (current && hasInput(current, input)) {
+        input = versionRef(asset, current)
+        continue
+      }
+      let palette: TilePaletteChoice | undefined
+      if (id === PIXEL) {
+        if (reviewed?.version === input.version) {
+          palette = reviewed.palette
+        } else {
+          const preview = await previewTilePalette(at(PIXEL), input.version, undefined, [], options)
+          if (!('skipped' in preview)) {
+            if (preview.changes.length) return { kind: 'palette', version: input.version, preview }
+            palette = { base: preview.palette, additions: [] }
+          }
+        }
+      }
+      input = versionRef(asset, await confirm(id, await script(id, input, palette)))
     }
 
     const touches = stage(TOUCH)

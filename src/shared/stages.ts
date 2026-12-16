@@ -19,7 +19,7 @@ import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { DirectionPicture, DirectionSetName } from './rig'
-import type { PixelLogicalSize, RunRigSnapshot, RunTool } from './runs'
+import type { PixelLogicalSize, RunRigSnapshot, RunTool, TilePaletteChoice } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
@@ -433,9 +433,12 @@ export interface TilesetMaterialUpdate {
  * `touch`: the 손질본 has cells changed by hand. `finish` (W60n 리뷰 2): the 마무리 작업본 has work not confirmed yet.
  * Both are asked once: the next call passes their tokens in `allowed`. `weights` says whether the 변형 비율 saved in
  * that 작업본 went over to the new one ('lost': the new tiles have another number of variants).
+ * `palette`: review the color changes before running 픽셀화. The next call passes the choice for that 시안 version.
  */
 export type TilesetRebuild = { kind: 'ready'; weights?: 'kept' | 'lost' } | { kind: 'touch'; touch: string; cells: number }
-  | { kind: 'finish'; finish: string }
+  | { kind: 'finish'; finish: string } | { kind: 'palette'; version: number; preview: TilePaletteReview }
+
+export interface TilesetRebuildPaletteChoice { version: number; palette: TilePaletteChoice }
 
 export interface PartEditCounts {
   moved: number
@@ -549,7 +552,7 @@ export type StageResult = { ok: true; stage: StageView; message: string | null }
 export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
-  rebuildTileset(target: Omit<StageTarget, 'stageId'>, allowed?: string[]): Promise<
+  rebuildTileset(target: Omit<StageTarget, 'stageId'>, allowed?: string[], palette?: TilesetRebuildPaletteChoice): Promise<
     { ok: true; result: TilesetRebuild } | { ok: false; error: string }>
   /** W61c: the prop's 손질 on a new canvas, as its next version; 마무리 starts again from it. `documentHash`: the 손질 seen. */
   resizePropCanvas(target: Omit<StageTarget, 'stageId'>, size: PropCanvasSize, side: PropCanvasSide, documentHash: string, allowCut: boolean): Promise<
@@ -578,6 +581,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
   /** With `onlyFromScene`, a design that is not a 3D render answers `skipped` without checking. */
   probePixelGrid(target: StageTarget, inputVersion: number | { candidateId: string }, onlyFromScene?: boolean): Promise<PixelGridResult>
+  previewTilePalette(target: StageTarget, inputVersion: number, logicalSize?: PixelLogicalSize, additions?: string[]): Promise<TilePalettePreview>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   readTileWorkspace(target: StageTarget): Promise<TileWorkspaceView | null>
@@ -647,6 +651,14 @@ export type PixelGridResult =
 
 export type TilePreviewResult = { ok: true; image: string; runs: [number, number, number][]; checked: boolean } | { ok: false; error: string }
 
+export type TilePaletteReview = {
+  ok: true; before: string; after: string; width: number; height: number; tileSize: number
+  palette: string[]; changes: { source: string; target: string; cells: number }[]; suggestions: string[]
+  projection: { message: string; x: number; y: number; width: number; height: number } | null
+}
+
+export type TilePalettePreview = TilePaletteReview | { ok: true; skipped: true } | { ok: false; error: string }
+
 export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
   rebuildTileset: 'stages:rebuild-tileset',
@@ -671,6 +683,7 @@ export const STAGE_IPC = {
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
   probePixelGrid: 'stages:probe-pixel-grid',
+  previewTilePalette: 'stages:preview-tile-palette',
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
   readTileWorkspace: 'stages:tile-workspace',

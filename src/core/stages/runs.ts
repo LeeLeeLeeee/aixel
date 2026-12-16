@@ -30,7 +30,7 @@ import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
-import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget } from '../../shared/stages'
+import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import type { PixelBox } from '../../shared/characterTasks'
 import { MEASURE_WORDS, timesText } from '../../shared/bodySize'
 import { drawPose } from '../../shared/drawPose'
@@ -195,6 +195,16 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
     const rigScope = await rigJobScope(ctx, request, draft)
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
+    const tilePalette = task.kind === 'stage' || task.kind === 'redo' ? task.tilePalette : undefined
+    if (tilePalette !== undefined) {
+      if (!tile || ctx.id !== PIXEL || start.aiDraft?.from !== 'document') {
+        throw new Error('타일의 픽셀 단계를 시안에서 시작할 때 팔레트를 고를 수 있습니다.')
+      }
+      if (!tilePalette || !validTileColors(tilePalette.base) || !tilePalette.base.length ||
+          !validTileColors(tilePalette.additions) || new Set([...tilePalette.base, ...tilePalette.additions]).size > 64) {
+        throw new Error('팔레트는 #으로 시작하는 여섯 자리 색으로, 64색까지 고를 수 있습니다.')
+      }
+    }
     const between = betweenRedo(redo)
     if (between) {
       if (!start.baseDocument || request.seenDraftHash === null) throw new Error('프레임 작업본을 다시 읽어 주세요.')
@@ -802,6 +812,56 @@ export async function probePixelGrid(target: StageTarget, selection: number | { 
   }
 }
 
+function validTileColors(colors: unknown): colors is string[] {
+  return Array.isArray(colors) && colors.length <= 64 &&
+    colors.every((color) => typeof color === 'string' && /^#[\da-fA-F]{6}$/.test(color))
+}
+
+export async function previewTilePalette(
+  target: StageTarget, version: number, logicalSize: PixelLogicalSize | undefined, additions: string[], options: PrepareStageOptions
+): Promise<Extract<TilePalettePreview, { ok: true }>> {
+  const ctx = await stageContext(target)
+  const tile = await readTileRequest(ctx.asset)
+  if (!tile || ctx.id !== PIXEL) throw new Error('타일의 픽셀 단계에서 팔레트를 미리 볼 수 있습니다.')
+  if (!validTileColors(additions)) throw new Error('팔레트에 넣을 색을 다시 골라 주세요.')
+  refuseLogicalSize(ctx, { kind: 'stage', logicalSize })
+  const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
+  if (!Number.isSafeInteger(version) || !(await design.listVersions()).includes(version)) {
+    throw new Error('미리 볼 디자인 확정 판을 골라 주세요.')
+  }
+  const input = versionRef(ctx.asset, await design.readVersion(version))
+  const { defaults: { palette, maxColors } } = await readCharacterSpec(ctx.asset)
+  const python = options.pythonPath ?? 'python3'
+  const probe = await checkPython(python)
+  if (!probe.ok) throw new CodedError(probe.error, probe.code)
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-tile-palette-'))
+  try {
+    const source = await designPng(ctx, input)
+    const { fixedPalette, requiredColors } = await prepareTilePixelInputs({ asset: ctx.asset, inputs: [input] }, tile, true, dir, palette)
+    const kindSpec = tileStageSpec(tile.settings)
+    await writeFile(join(dir, 'input.png'), source)
+    await writeJsonAtomic(join(dir, 'input.json'), {
+      palette: fixedPalette, requiredColors, maxColors, fit: tile.fit, kindSpec, logicalSize, paletteAdditions: additions
+    })
+    const { stdout } = await runProcess(python, [
+      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--tile-palette', dir
+    ], { timeout: 45_000 })
+    const report = JSON.parse(stdout) as Omit<TilePaletteReview, 'ok' | 'before' | 'after' | 'tileSize'> | { skipped: true }
+    if ('skipped' in report) return { ok: true, skipped: true }
+    const [before, after] = await Promise.all(['before', 'after'].map(async (name) =>
+      `data:image/png;base64,${(await readFile(join(dir, `${name}.png`))).toString('base64')}`))
+    const settings = tile.settings
+    const tileSize = settings.kind === 'material' ? settings.material.tileSize
+      : settings.kind === 'tileset' ? settings.tileset.tileSize : settings.wall.tileSize
+    return { ok: true, ...report, before, after, tileSize }
+  } catch (error) {
+    const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
+    throw detail ? new Error(detail, { cause: error }) : error
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 /**
  * W75 size: a character measured by its 몸길이 (bodySize.ts) tells the pixel script the length; the script works out the
  * height from the picture's own proportions. Others send nothing more and are fitted by `characterHeight`, as before.
@@ -1012,28 +1072,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await writeFile(join(runDir, 'input.png'), source)
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const tile = await readTileRequest(ctx.asset)
-  const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
-  // M54: a design the app joined from two materials (or 경계 다듬기 redrew) gets its island and band, so 02 puts the
-  // materials back outside the band. Any other confirmed design, an older hand-drawn one included, stays as drawn.
-  await rm(join(runDir, 'island-base.png'), { force: true })
-  await rm(join(runDir, 'island-band.png'), { force: true })
-  await rm(join(runDir, 'island-corrections.json'), { force: true })
-  await rm(join(runDir, 'materials'), { recursive: true, force: true })
-  const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(ctx.asset, prepared.inputs[0])
-    ? await composedIsland(ctx.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(ctx.asset, prepared)) : null
-  if (Object.keys(materials).length) {
-    await mkdir(join(runDir, 'materials'))
-    for (const [side, picture] of Object.entries(materials)) await writeFile(join(runDir, 'materials', `${side}.png`), picture.bytes)
-  }
-  if (island) {
-    await writeFile(join(runDir, 'island-base.png'), encodePng(island.image))
-    await writeJsonAtomic(join(runDir, 'island-corrections.json'), island.corrections)
-    await writeFile(join(runDir, 'island-band.png'), encodePng(bandMaskImage(island.band, island.image.width, island.image.height)))
-  }
-  const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
-  const requiredColors = [...new Set(colorsFromMaterials)]
-  const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
-  if ((fixedPalette?.length ?? requiredColors.length) > 64 && tile) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
+  const { requiredColors, fixedPalette } = await prepareTilePixelInputs(prepared, tile, fromDesign, runDir, palette)
+  const choice = fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.tilePalette : undefined
   const inputPalette = fromDesign ? fixedPalette : baseDocument.palette
   const widen = fromDesign && !tile && canWiden(prepared.spec)
   // A design taken from a 3D render is shrunk to the profile height, not searched for a pixel grid.
@@ -1043,7 +1083,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const skip = skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial())
   const inputSpec = {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, ...bodyLength(prepared.spec.defaults), maxColors, widen, check,
-    palette: inputPalette, outline: outlineRule(ctx.asset.meta),
+    palette: inputPalette, reviewedPalette: choice?.base, paletteAdditions: choice?.additions, outline: outlineRule(ctx.asset.meta),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
@@ -1085,7 +1125,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
   })
   const image = decodePng(bytes)
-  validatePixelOutput(image, report.palette, inputPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length')
+  const expectedPalette = choice ? [...new Set([...choice.base, ...choice.additions])] : inputPalette
+  validatePixelOutput(image, report.palette, expectedPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length')
   if (redo?.kind === 'painted') {
     const marked = new Set(redo.cells.map(({ x, y }) => `${x},${y}`))
     const original = decodePng(source)
@@ -1427,6 +1468,35 @@ export async function recordCanvas(ctx: StageContext, document: PixelDocument): 
   const { widenedFrom: _old, ...rest } = spec.defaults
   const defaults: CharacterSpec['defaults'] = wide ? { ...rest, canvas: { width: document.width, height: document.height }, widenedFrom: base } : { ...rest, canvas: base }
   await writeCharacterSpec(ctx.asset, { ...spec, defaults })
+}
+
+async function prepareTilePixelInputs(
+  prepared: Pick<PreparedStageRun, 'asset' | 'inputs'>, tile: TileKindRequestFile | null,
+  fromDesign: boolean, runDir: string, palette: StageDefaults['palette']
+) {
+  const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
+  // M54: a design the app joined from two materials (or 경계 다듬기 redrew) gets its island and band, so 02 puts the
+  // materials back outside the band. Any other confirmed design, an older hand-drawn one included, stays as drawn.
+  await rm(join(runDir, 'island-base.png'), { force: true })
+  await rm(join(runDir, 'island-band.png'), { force: true })
+  await rm(join(runDir, 'island-corrections.json'), { force: true })
+  await rm(join(runDir, 'materials'), { recursive: true, force: true })
+  const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(prepared.asset, prepared.inputs[0])
+    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared)) : null
+  if (Object.keys(materials).length) {
+    await mkdir(join(runDir, 'materials'))
+    for (const [side, picture] of Object.entries(materials)) await writeFile(join(runDir, 'materials', `${side}.png`), picture.bytes)
+  }
+  if (island) {
+    await writeFile(join(runDir, 'island-base.png'), encodePng(island.image))
+    await writeJsonAtomic(join(runDir, 'island-corrections.json'), island.corrections)
+    await writeFile(join(runDir, 'island-band.png'), encodePng(bandMaskImage(island.band, island.image.width, island.image.height)))
+  }
+  const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
+  const requiredColors = [...new Set(colorsFromMaterials)]
+  const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
+  if ((fixedPalette?.length ?? requiredColors.length) > 64 && tile) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
+  return { requiredColors, fixedPalette }
 }
 
 /** M54: whether the confirmed design is the joined island or its 경계 다듬기 redraw. */
