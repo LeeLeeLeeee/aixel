@@ -4,6 +4,7 @@ import type { GuideSpan } from './partGuides'
 import type { InputVersionRef } from './stages'
 import type { RunChoice } from './runs'
 import type { PoseRecutDecision } from './characterTasks'
+import type { MannequinTemplate } from './mannequin'
 
 export type BlockTarget = { root: string; assetId: string }
 export type BlockItem = { id: string; name: string; parent: string | null }
@@ -31,6 +32,7 @@ export type BlockCandidate = {
 }
 export type BlockView = {
   hash: string; touch: InputVersionRef; base: Direction; directions: BlockDirection[]
+  sidePairs?: MannequinTemplate['sidePairs']
   runId: string | null; candidate: BlockCandidate | null; accepted: boolean
 }
 
@@ -50,6 +52,19 @@ export interface BlockRequests {
 }
 export type BlockApi = { [K in keyof BlockRequests]: (target: BlockTarget, ...args: K extends 'open' ? [] : [BlockRequests[K]]) =>
   Promise<{ ok: true; value: BlockView } | { ok: false; error: string }> }
+
+export function mirrorSheet(sheet: BlockSheet, width: number, pairs: BlockView['sidePairs'] = []): BlockSheet {
+  const swap = (id: string) => {
+    const pair = pairs.find(p => p.left === id || p.right === id)
+    const other = pair ? (pair.left === id ? pair.right : pair.left) : id.replace(/_([lr])(?=_|$)/, (_, side) => side === 'l' ? '_r' : '_l')
+    return sheet.items.some(i => i.id === other) ? other : id
+  }
+  const flip = (c: number) => c + width - 1 - 2 * (c % width)
+  return { items: sheet.items, paint: {
+    brush: Object.fromEntries(Object.entries(sheet.paint.brush).map(([c,id]) => [flip(Number(c)), id && swap(id)])),
+    shapes: sheet.paint.shapes.map(s => ({ ...s, blockId: swap(s.blockId), angle: -s.angle, center: { ...s.center, x: width - 1 - s.center.x } }))
+  } }
+}
 
 function covers(shape: BlockShape, x: number, y: number) {
   const a = shape.angle * Math.PI / 180

@@ -2,11 +2,11 @@
 // sheet, so no order of edits, directions or leaving the screen loses paint or shapes. The server here is a small
 // stand-in for window.aixelBlocks: it refuses an old hash and a list from another direction, and 'sw' is 'se' flipped
 // (saved back into 'se').
-import { beforeEach, expect, it } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import type { BlockItem, BlockShape, BlockSheet, BlockView } from '../../src/shared/blocks'
 import type { Direction } from '../../src/shared/rig'
 import { addItem, diffSheet, newShapeId, paintCells, putShape, shapeFromDrag } from '../../src/renderer/workspace/assets/blocks/blockEdit'
-import { blockSheet, blocksSaved, editBlocks, openBlocks, undoBlocks } from '../../src/renderer/workspace/assets/blocks/useBlocks'
+import { blockSheet, blocksSaved, editBlocks, openBlocks, stepBlocks, retryBlocks, actBlocks, blocksHold } from '../../src/renderer/workspace/assets/blocks/useBlocks'
 
 const W = 4
 const flip = (c: number): number => Math.floor(c / W) * W + (W - 1 - (c % W))
@@ -21,12 +21,20 @@ let saves: Direction[]
 /** Per call: how long it answers (ms), or 'throw' for a failed call. */
 let openDelay: number
 let throwNext: boolean
+let offline: boolean
+let reject: boolean
+let attempts: number
+let candidate: BlockView['candidate']
+let sidePairs: BlockView['sidePairs']
+let touchVersion: number
+let pictureUrl: string
 
 const view = (): BlockView => {
   const dir = (direction: Direction, sheet: BlockSheet, mirrorOf?: Direction) =>
-    ({ direction, sheet, width: W, ...(mirrorOf && { mirrorOf }) }) as unknown as BlockView['directions'][number]
+    ({ direction, sheet, pictureUrl, width: W, ...(mirrorOf && { mirrorOf }) }) as unknown as BlockView['directions'][number]
   return {
-    hash: `h${n}`, base: 'se', runId: null, candidate: null, accepted: false, touch: null as unknown as BlockView['touch'],
+    hash: `h${n}`, base: 'se', runId: candidate?.runId ?? null, candidate, accepted: false, sidePairs,
+    touch: { assetId: 'actor', stageId: '04-touch', version: touchVersion, hash: 'touch' },
     directions: [
       dir('se', base),
       dir('sw', { items: base.items, paint: { brush: flipBrush(base.paint.brush), shapes: flipShapes(base.paint.shapes) } }, 'se'),
@@ -42,6 +50,13 @@ beforeEach(() => {
   east = {}
   n += 1
   saves = []
+  offline = false
+  reject = false
+  attempts = 0
+  candidate = null
+  sidePairs = undefined
+  touchVersion = 1
+  pictureUrl = 'first'
   openDelay = 5
   throwNext = false
   const later = <T>(value: () => T, ms = 5): Promise<T> => new Promise((done) => setTimeout(() => done(value()), ms))
@@ -49,8 +64,10 @@ beforeEach(() => {
     setTimeout, clearTimeout,
     aixelBlocks: {
       // The view is made when the call is answered... as the main process reads it when asked: made now, sent later.
-      open: () => { const v = view(); return later(() => ({ ok: true, value: v }), openDelay) },
+      open: () => { const v = view(); return later(() => offline ? { ok: false, error: '읽기 실패' } : { ok: true, value: v }, openDelay) },
       save: (_t: unknown, req: { hash: string; direction: Direction; sheet: BlockSheet }) => {
+        attempts++
+        if (reject) return later(() => ({ ok: false, error: '덩어리 실행을 마치거나 중단한 뒤 고쳐 주세요.' }))
         if (throwNext) {
           throwNext = false
           return Promise.reject(new Error('연결 끊김'))
@@ -72,9 +89,9 @@ beforeEach(() => {
 const asset = (): [string, string] => ['/tmp/library', `a${n}`]
 // Waiting with nothing to save reads the view (as the screen does on opening).
 const opened = async (root: string, id: string): Promise<void> => { await blocksSaved(root, id) }
-const paint = (root: string, id: string, dir: Direction, cells: number[], block: string): number => {
+const paint = (root: string, id: string, dir: Direction, cells: number[], block: string): boolean => {
   const before = blockSheet(root, id, dir)!
-  return editBlocks(root, id, dir, diffSheet(before, paintCells(before, cells, block)))!
+  return editBlocks(root, id, dir, diffSheet(before, paintCells(before, cells, block)))
 }
 
 it('저장 중 더 칠하고 화면을 떠나도(훅 없이) 뒤 칠까지 차례로 저장된다 · 리뷰 1', async () => {
@@ -92,11 +109,11 @@ it('원본 저장 중 뒤집은 방향을 칠해도 원본 칠이 남는다 · �
   const [root, id] = asset()
   await opened(root, id)
   paint(root, id, 'se', [0], 'head')
-  expect(blockSheet(root, id, 'sw')!.paint.brush).toEqual({})
+  expect(blockSheet(root, id, 'sw')!.paint.brush).toEqual({ [flip(0)]: 'head' })
   paint(root, id, 'sw', [1], 'torso')
   expect(await blocksSaved(root, id)).toBe(true)
   expect(base.paint.brush).toEqual({ 0: 'head', [flip(1)]: 'torso' })
-  expect(saves).toEqual(['se', 'sw'])
+  expect(saves).toEqual(['se', 'se'])
 })
 
 it('원본 도형 저장 중 뒤집은 방향에 도형을 그려도 둘 다 남는다 · 2차 리뷰 2', async () => {
@@ -104,9 +121,8 @@ it('원본 도형 저장 중 뒤집은 방향에 도형을 그려도 둘 다 남
   await opened(root, id)
   const s0 = blockSheet(root, id, 'se')!
   editBlocks(root, id, 'se', diffSheet(s0, putShape(s0, shapeFromDrag(newShapeId(s0), 'head', 'rect', { x: 0, y: 0 }, { x: 1, y: 1 }))))
-  // 'sw' does not hold A yet; B's id is still its own.
   const m0 = blockSheet(root, id, 'sw')!
-  expect(m0.paint.shapes).toEqual([])
+  expect(m0.paint.shapes).toHaveLength(1)
   editBlocks(root, id, 'sw', diffSheet(m0, putShape(m0, shapeFromDrag(newShapeId(m0), 'torso', 'rect', { x: 0, y: 2 }, { x: 1, y: 3 }))))
   expect(await blocksSaved(root, id)).toBe(true)
   expect(base.paint.shapes.map((x) => x.blockId).sort()).toEqual(['head', 'torso'])
@@ -129,7 +145,7 @@ it('기준 목록 저장 중 다른 방향을 칠해도 거절되지 않고 칠�
   await opened(root, id)
   const s0 = blockSheet(root, id, 'se')!
   editBlocks(root, id, 'se', diffSheet(s0, addItem(s0, '무기', 'torso').sheet))
-  expect(blockSheet(root, id, 'e')!.items).toHaveLength(2)
+  expect(blockSheet(root, id, 'e')!.items).toHaveLength(3)
   paint(root, id, 'e', [5], 'head')
   expect(await blocksSaved(root, id)).toBe(true)
   expect(base.items.map((i) => i.id)).toEqual(['head', 'torso', 'extra_1'])
@@ -137,15 +153,15 @@ it('기준 목록 저장 중 다른 방향을 칠해도 거절되지 않고 칠�
   expect(blockSheet(root, id, 'e')!.items).toHaveLength(3)
 })
 
-it('거절된 변경 하나만 빠지고 그 뒤 변경은 다시 읽은 판에 얹혀 저장된다 · 2차 리뷰 3', async () => {
+it('다른 방향의 목록 변경만 거절하고 뒤 변경은 다시 읽은 판에 얹혀 저장한다 · 2차 리뷰 3', async () => {
   const [root, id] = asset()
   await opened(root, id)
   paint(root, id, 'e', [3], 'head')
   const e0 = blockSheet(root, id, 'e')!
   // A list change only 'se' may make, sent for 'e': refused alone.
-  editBlocks(root, id, 'e', { brush: {}, put: [], remove: [], items: [...e0.items, { id: 'x', name: 'x', parent: 'head' }] })
+  expect(editBlocks(root, id, 'e', { brush: {}, put: [], remove: [], items: [...e0.items, { id: 'x', name: 'x', parent: 'head' }] })).toBe(false)
   paint(root, id, 'e', [4], 'torso')
-  expect(await blocksSaved(root, id)).toBe(false)
+  expect(await blocksSaved(root, id)).toBe(true)
   expect(east).toEqual({ 3: 'head', 4: 'torso' })
   expect(blockSheet(root, id, 'e')!.items).toHaveLength(2)
   // Changed elsewhere: read again and the same edit goes on the new sheet.
@@ -160,26 +176,236 @@ it('되돌리기는 그 칠이 바꾼 칸 중 뒤에 다른 칠이 덮지 않은
   await opened(root, id)
   const s0 = blockSheet(root, id, 'se')!
   const a = paintCells(s0, [0, 4], 'head')
-  const seqA = editBlocks(root, id, 'se', diffSheet(s0, a))!
+  editBlocks(root, id, 'se', diffSheet(s0, a))
   await blocksSaved(root, id)
   // 'sw' paints over the flipped cell 0 (and a cell of its own).
   paint(root, id, 'sw', [flip(0), 1], 'torso')
   await blocksSaved(root, id)
   expect(base.paint.brush).toEqual({ 0: 'torso', 4: 'head', [flip(1)]: 'torso' })
   // Undo A: cell 4 goes back, cell 0 (covered by the later stroke) and 'sw''s own cell stay.
-  undoBlocks(root, id, 'se', diffSheet(a, s0), seqA)
+  stepBlocks(root, id, 'se', true)
   expect(await blocksSaved(root, id)).toBe(true)
   expect(base.paint.brush).toEqual({ 0: 'torso', [flip(1)]: 'torso' })
 })
 
-it('저장 호출이 예외로 끝나도 변경은 남고 줄이 다시 돈다 · 2차 리뷰 7', async () => {
+it('저장 호출이 끊기면 편집을 남기고 다시 시도를 기다린다 · 2차 리뷰 7', async () => {
   const [root, id] = asset()
   await opened(root, id)
   throwNext = true
   paint(root, id, 'se', [0], 'head')
   expect(await blocksSaved(root, id)).toBe(false)
   expect(blockSheet(root, id, 'se')!.paint.brush).toEqual({ 0: 'head' })
-  // No new edit: the line goes again by itself.
-  await wait(2300)
+  await wait(2100)
+  expect(attempts).toBe(1)
+  expect(await retryBlocks(root, id)).toBe(true)
   expect(base.paint.brush).toEqual({ 0: 'head' })
+})
+
+it('직접 만든 몸 틀의 좌우 이름도 저장 전에 양쪽 화면에 맞게 바꾼다', async () => {
+  const [root, id] = asset()
+  sidePairs = [{ left: 'wingLeft', right: 'wingRight', word: '날개' }]
+  base.items.push(...['wingLeft', 'wingRight'].map(id => ({ id, name: id, parent: null })))
+  await opened(root, id)
+  paint(root, id, 'se', [0], 'wingLeft')
+  expect(blockSheet(root, id, 'sw')!.paint.brush[flip(0)]).toBe('wingRight')
+  paint(root, id, 'sw', [flip(1)], 'wingLeft')
+  expect(blockSheet(root, id, 'se')!.paint.brush[1]).toBe('wingRight')
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({ 0: 'wingLeft', 1: 'wingRight' })
+})
+
+it('저장 전 뒤집은 칸의 마지막 선택을 살리고, 되돌리면 직전 칠이 보인다 · 3차 1', async () => {
+  const [root, id] = asset()
+  base.paint.brush[0] = 'head'
+  await opened(root, id)
+  paint(root, id, 'se', [0], 'torso')
+  expect(paint(root, id, 'sw', [flip(0)], 'head')).toBe(true)
+  await blocksSaved(root, id)
+  expect(base.paint.brush[0]).toBe('head')
+  stepBlocks(root, id, 'sw', true)
+  await blocksSaved(root, id)
+  expect(base.paint.brush[0]).toBe('torso')
+})
+
+it('겹친 두 칠은 다시 해도 순서를 지키고 양쪽을 되돌리면 빈다 · 3차 2, 3', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  paint(root, id, 'se', [0], 'head')
+  paint(root, id, 'sw', [flip(0)], 'torso')
+  stepBlocks(root, id, 'se', true)
+  stepBlocks(root, id, 'se', false)
+  expect(blockSheet(root, id, 'se')!.paint.brush[0]).toBe('torso')
+  stepBlocks(root, id, 'se', true)
+  stepBlocks(root, id, 'sw', true)
+  await blocksSaved(root, id)
+  expect(base.paint.brush).toEqual({})
+})
+
+it('해시 충돌 후 읽기 실패가 계속되면 줄을 그대로 멈춘다 · 3차 4', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  n++
+  offline = true
+  paint(root, id, 'se', [0], 'head')
+  paint(root, id, 'sw', [1], 'torso')
+  expect(await blocksSaved(root, id)).toBe(false)
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(attempts).toBe(1)
+  offline = false
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({ 0: 'head', 2: 'torso' })
+})
+
+it.each(['touch', 'picture'])('저장 대기 중 %s가 바뀌면 원래 그림을 열 때까지 칠과 목록을 따로 둔다', async changed => {
+  const [root, id] = asset()
+  await opened(root, id)
+  throwNext = true
+  const first = blockSheet(root, id, 'se')!
+  editBlocks(root, id, 'se', diffSheet(first, addItem(first, '모자', 'head').sheet))
+  paint(root, id, 'sw', [flip(2)], 'head')
+  expect(await blocksSaved(root, id)).toBe(false)
+  if (changed === 'touch') touchVersion++
+  else pictureUrl = 'second'
+  n++
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(attempts).toBe(1)
+  expect(blockSheet(root, id, 'se')).toEqual(first)
+  expect(blockSheet(root, id, 'e')!.items).toEqual(first.items)
+  touchVersion = 1
+  pictureUrl = 'first'
+  n++
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(base.items).toHaveLength(3)
+  expect(base.paint.brush).toEqual({ 2: 'head' })
+})
+
+it('외부 실행으로 거절된 칠은 다시 시도할 수 있고 이전 칠의 되돌리기를 막지 않는다 · 3차 7', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  paint(root, id, 'se', [0], 'head')
+  await blocksSaved(root, id)
+  reject = true
+  paint(root, id, 'sw', [flip(0)], 'torso')
+  expect(await blocksSaved(root, id)).toBe(false)
+  reject = false
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(base.paint.brush).toEqual({ 0: 'torso' })
+  stepBlocks(root, id, 'sw', true)
+  await blocksSaved(root, id)
+  expect(base.paint.brush).toEqual({})
+})
+
+it('해시 충돌로 다시 읽은 다른 사람의 칠은 내 편집을 되돌려도 남는다', async () => {
+  const [root, id] = asset()
+  await opened(root, id)
+  paint(root, id, 'se', [0], 'head')
+  await blocksSaved(root, id)
+  base = paintCells(base, [3], 'torso')
+  n++
+  paint(root, id, 'se', [1], 'head')
+  expect(await blocksSaved(root, id)).toBe(true)
+  stepBlocks(root, id, 'se', true)
+  stepBlocks(root, id, 'se', true)
+  await blocksSaved(root, id)
+  expect(base.paint.brush).toEqual({ 3: 'torso' })
+})
+
+it.each(['sw', 'e'] as const)('%s에서 쓰는 덩어리는 추가를 되돌리기 전에 칠을 먼저 되돌린다', async dir => {
+  const [root, id] = asset()
+  await opened(root, id)
+  const first = blockSheet(root, id, 'se')!
+  editBlocks(root, id, 'se', diffSheet(first, addItem(first, '모자', 'head').sheet))
+  paint(root, id, dir, [2], 'extra_1')
+  expect(stepBlocks(root, id, 'se', true)).toBe(false)
+  expect(stepBlocks(root, id, dir, true)).toBe(true)
+  expect(stepBlocks(root, id, 'se', true)).toBe(true)
+  expect(stepBlocks(root, id, dir, false)).toBe(false)
+  expect(stepBlocks(root, id, 'se', false)).toBe(true)
+  expect(stepBlocks(root, id, dir, false)).toBe(true)
+  expect(await blocksSaved(root, id)).toBe(true)
+  expect(blockSheet(root, id, dir)!.paint.brush).toEqual({ 2: 'extra_1' })
+})
+
+const waiting = (): BlockView['candidate'] => ({
+  runId: 'r', hash: 'c', direction: 'se', joints: [], parts: [], outside: [], emptyParts: [], problems: []
+})
+
+it.each([true, false])('외부 후보에 대기 중인 칠을 섞지 않고 후보를 처리한 뒤 저장한다 · 받기 %s', async accepted => {
+  const [root, id] = asset()
+  await opened(root, id)
+  reject = true
+  paint(root, id, 'sw', [flip(2)], 'head')
+  expect(await blocksSaved(root, id)).toBe(false)
+  candidate = waiting()
+  expect(await retryBlocks(root, id)).toBe(false)
+  expect(blockSheet(root, id, 'se')!.paint.brush).toEqual({})
+  expect(await actBlocks(root, id, async hash => {
+    expect(hash).toBe(view().hash)
+    candidate = null
+    n++
+    return { ok: true, value: { ...view(), accepted } }
+  })).toBeNull()
+  reject = false
+  expect(blockSheet(root, id, 'se')!.paint.brush).toEqual({ 2: 'head' })
+  expect(await retryBlocks(root, id)).toBe(true)
+  expect(saves).toEqual(['se'])
+  expect(base.paint.brush).toEqual({ 2: 'head' })
+})
+
+it.each([true, false])('첫 읽기 실패와 후보는 계산을 막고 해결하면 풀린다 · 받기 %s · 3차 6, 9', async accepted => {
+  const [root, id] = asset()
+  offline = true
+  candidate = waiting()
+  expect(blocksHold(root, id)).toBe(true)
+  await openBlocks(root, id)
+  expect(blocksHold(root, id)).toBe(true)
+  offline = false
+  await retryBlocks(root, id)
+  expect(blocksHold(root, id)).toBe(true)
+  await actBlocks(root, id, async () => {
+    candidate = null
+    return { ok: true, value: { ...view(), accepted } }
+  })
+  expect(blocksHold(root, id)).toBe(false)
+  const returning = openBlocks(root, id)
+  expect(blocksHold(root, id)).toBe(true)
+  await returning
+  expect(blocksHold(root, id)).toBe(false)
+})
+
+it('다시 읽는 동안과 읽기 실패 후에는 이전 후보로 작업하지 못한다 · 3차 8, 10', async () => {
+  const [root, id] = asset()
+  candidate = waiting()
+  await opened(root, id)
+  const act = vi.fn(async () => ({ ok: true as const, value: view() }))
+  offline = true
+  const reading = openBlocks(root, id)
+  expect(await actBlocks(root, id, act)).toBeTruthy()
+  await reading
+  expect(await actBlocks(root, id, act)).toBeTruthy()
+  expect(act).not.toHaveBeenCalled()
+  offline = false
+  await retryBlocks(root, id)
+  expect(await actBlocks(root, id, act)).toBeNull()
+})
+
+it('앱을 닫았다 다시 열면 남은 도형을 한 번만 저장한다 · 3차 5, 11', async () => {
+  const [root, id] = asset()
+  const data = new Map<string, string>()
+  const storage = { getItem: (k: string) => data.get(k), setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) }
+  Object.assign(window, { localStorage: storage })
+  await opened(root, id)
+  throwNext = true
+  const sheet = blockSheet(root, id, 'se')!
+  const shape = shapeFromDrag(newShapeId(sheet), 'head', 'circle', { x: 0, y: 0 }, { x: 1, y: 1 })
+  editBlocks(root, id, 'se', diffSheet(sheet, putShape(sheet, shape)))
+  expect(await blocksSaved(root, id)).toBe(false)
+  vi.resetModules()
+  const fresh = await import('../../src/renderer/workspace/assets/blocks/useBlocks')
+  await fresh.openBlocks(root, id)
+  expect(fresh.blockSheet(root, id, 'sw')!.paint.shapes).toHaveLength(1)
+  expect(await fresh.retryBlocks(root, id)).toBe(true)
+  expect(base.paint.shapes).toEqual([shape])
+  expect(data.size).toBe(0)
 })

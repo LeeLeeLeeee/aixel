@@ -1,6 +1,6 @@
 /**
  * W82 I5 덩어리 칠하기: pure changes to a direction's BlockSheet (contract-blocks.md). Each function returns a new sheet;
- * the screen puts the sheet before it on the undo list once per drag, fill or shape change.
+ * the screen records one change per drag, fill or shape change.
  */
 import type { BlockItem, BlockShape, BlockSheet } from '../../../../shared/blocks'
 
@@ -82,15 +82,13 @@ export function addItem(sheet: BlockSheet, name: string, parent: string): { shee
   return { sheet: { ...sheet, items: [...sheet.items, item] }, id: item.id }
 }
 
-/**
- * A new shape's id: unique beyond this sheet too (2차 리뷰 1, 2). A shape drawn on a sheet not yet holding a shape saved
- * from another direction or an older view must not take that shape's id, or laying it on the saved sheet replaces it.
- */
+// A deleted or undone shape can return. Never reuse its id during this editing session.
+const shapePrefix = 'shape_' + crypto.randomUUID() + '_'
+let nextShape = 0
 export function newShapeId(sheet: BlockSheet): string {
-  for (;;) {
-    const id = `shape_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-    if (!sheet.paint.shapes.some((s) => s.id === id)) return id
-  }
+  let id = shapePrefix + ++nextShape
+  while (sheet.paint.shapes.some(s => s.id === id)) id = shapePrefix + ++nextShape
+  return id
 }
 
 /** A shape drawn by dragging from one pixel to another (both inside it). A circle keeps its width and height equal. */
@@ -165,10 +163,12 @@ export function shapeAt(sheet: BlockSheet, x: number, y: number): BlockShape | n
 
 /**
  * What one edit changed, so it can be laid on a newer sheet of the same direction (리뷰 1–3, 5): the brush cells it set
- * (undefined: the cell left the brush), the shapes it put or took away, and the whole list when the list changed.
+ * (clear removes a brush override, null is an eraser), shapes, and the list if it changed.
  */
 export interface SheetPatch {
-  brush: Record<number, string | null | undefined>
+  brush: Record<number, string | null>
+  clear?: number[]
+  order?: string[]
   put: BlockShape[]
   remove: string[]
   items: BlockItem[] | null
@@ -178,33 +178,46 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 
 export function diffSheet(before: BlockSheet, after: BlockSheet): SheetPatch {
   const brush: SheetPatch['brush'] = {}
+  const clear: number[] = []
   const a = before.paint.brush, b = after.paint.brush
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
     const c = Number(key)
     const had = Object.hasOwn(a, key), has = Object.hasOwn(b, key)
     if (had === has && a[c] === b[c]) continue
-    brush[c] = has ? b[c] : undefined
+    if (has) brush[c] = b[c]
+    else clear.push(c)
   }
   const old = new Map(before.paint.shapes.map((s) => [s.id, s]))
   const put = after.paint.shapes.filter((s) => !old.has(s.id) || !same(old.get(s.id), s))
   const kept = new Set(after.paint.shapes.map((s) => s.id))
   const remove = before.paint.shapes.filter((s) => !kept.has(s.id)).map((s) => s.id)
-  return { brush, put, remove, items: same(before.items, after.items) ? null : after.items }
+  // Restoring a deleted or undone shape can insert it below a newer one.
+  const natural = [...old.keys()].filter(id => kept.has(id)).concat(put.filter(s => !old.has(s.id)).map(s => s.id))
+  const order = after.paint.shapes.some((s, i) => natural[i] !== s.id) ? [...kept] : undefined
+  return { brush, clear, put, remove, order, items: same(before.items, after.items) ? null : after.items }
 }
 
 export function emptyPatch(p: SheetPatch): boolean {
-  return !Object.keys(p.brush).length && !p.put.length && !p.remove.length && !p.items
+  return !Object.keys(p.brush).length && !p.clear?.length && !p.put.length && !p.remove.length && !p.order && !p.items
 }
 
-export function applyPatch(sheet: BlockSheet, p: SheetPatch): BlockSheet {
+export function applyPatches(sheet: BlockSheet, patches: SheetPatch[]): BlockSheet {
+  if (!patches.length) return sheet
   const brush = { ...sheet.paint.brush }
-  for (const [key, id] of Object.entries(p.brush)) {
-    if (id === undefined) delete brush[Number(key)]
-    else brush[Number(key)] = id
+  let { items, paint: { shapes } } = sheet
+  for (const p of patches) {
+    items = p.items ?? items
+    Object.assign(brush, p.brush)
+    for (const c of p.clear ?? []) delete brush[c]
+    if (!p.put.length && !p.remove.length && !p.order) continue
+    const byId = new Map(shapes.map(s => [s.id, s]))
+    for (const id of p.remove) byId.delete(id)
+    for (const s of p.put) byId.set(s.id, s)
+    shapes = [...byId.values()]
+    if (p.order) {
+      const index = new Map(p.order.map((id, i) => [id, i]))
+      shapes.sort((a, b) => (index.get(a.id) ?? -1) - (index.get(b.id) ?? -1))
+    }
   }
-  const gone = new Set(p.remove)
-  const put = new Map(p.put.map((s) => [s.id, s]))
-  const shapes = sheet.paint.shapes.filter((s) => !gone.has(s.id)).map((s) => put.get(s.id) ?? s)
-  for (const s of p.put) if (!shapes.some((x) => x.id === s.id)) shapes.push(s)
-  return { items: p.items ?? sheet.items, paint: { brush, shapes } }
+  return { items, paint: { brush, shapes } }
 }

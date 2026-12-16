@@ -54,6 +54,7 @@ describe('W82 단계 탭', () => {
     expect(tabStatus(task('a', '작업본'))).toBe('남음')
     expect(tabStatus(task('a', '앞이 바뀜'))).toBe('남음')
     // 써 보기2 3: the 묶음 메뉴 says 지금 on the current step as the tab does, keeping its detail.
+    expect(menuStatus(task('a', '지금'))).toBe('남음')
     expect(menuStatus(task('a', '남음', true))).toBe('지금')
     expect(menuStatus(task('a', '작업본', true))).toBe('지금 · 작업본')
     expect(menuStatus(task('a', '끝 · 2판'))).toBe('끝 · 2판')

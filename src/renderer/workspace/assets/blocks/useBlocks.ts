@@ -1,330 +1,346 @@
-/**
- * W82 I5: the 덩어리 work of one character through `window.aixelBlocks` (contract-blocks.md).
- *
- * 2차 리뷰: one save line per asset. Every edit of any direction (paint, shape, list) is kept as the patch it made and
- * waits in that one line; the line sends one edit at a time, laid on its direction's newest saved sheet with the newest
- * hash. A refused edit alone leaves the line (its reason said once), the view is read again and the edits after it go
- * on. A failed call (IPC 예외) keeps the edit and the line tries again. The line lives outside the screen, so leaving
- * the screen does not drop edits. What the screen shows is the saved sheet with its direction's waiting edits on it.
- *
- * The line also keeps which cells, shapes and list each live edit touched (as the sheet they are saved to: a flipped
- * direction's cells are its source's flipped cells), so an undo takes back only what no later edit has covered.
- */
-import { useCallback, useEffect, useState } from 'react'
-import type { BlockSheet, BlockView } from '../../../../shared/blocks'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { mirrorSheet, type BlockDirection, type BlockSheet, type BlockView } from '../../../../shared/blocks'
 import type { Direction } from '../../../../shared/rig'
 import type { RunView } from '../../../../shared/runs'
-import { applyPatch, emptyPatch, type SheetPatch } from './blockEdit'
+import { applyPatches, diffSheet, emptyPatch, type SheetPatch } from './blockEdit'
+import { BlockHistory } from './blockHistory'
 
-type Result = { ok: true; value: BlockView } | { ok: false; error: string }
-const STALE = '다시 열어'
-const RETRY_MS = 2000
-
+type Result = Awaited<ReturnType<typeof window.aixelBlocks.open>>
+type Write = { direction: Direction; picture: string; patch: SheetPatch }
 interface Store {
   root: string
   assetId: string
   view: BlockView | null
-  error: string | null
-  /** An open has answered (the view or why not). */
-  loaded: boolean
-  /** Bumped whenever the view is replaced or must be read again: an open answered after that is dropped. */
+  reading: boolean
+  readError: string | null
   stamp: number
-  line: { direction: Direction; patch: SheetPatch }[]
   sending: Promise<boolean> | null
-  retry: number | null
-  note: string | null
-  /** Live edits: what each touched. An undone edit leaves; a redo comes back as a new one. */
-  touched: Map<number, Set<string>>
-  clock: number
-  /** 2차 리뷰 (다): the 덩어리 tab was opened; the pose screen's automatic calculation waits. */
-  entered: boolean
-  listeners: Set<() => void>
+  acting: boolean
+  saveError: string | null
+  line: Write[]
+  history: Map<Direction, BlockHistory>
+  localError: boolean
 }
 
 const stores = new Map<string, Store>()
+let revision = 0
+const listeners = new Set<() => void>()
+const subscribe = (f: () => void) => {
+  listeners.add(f)
+  return () => { listeners.delete(f) }
+}
+function emit(): void {
+  revision++
+  for (const f of listeners) f()
+}
+
+const key = (root: string, id: string) => 'blocks:pending:' + JSON.stringify([root, id])
 
 function storeOf(root: string, assetId: string): Store {
-  const key = `${root}|${assetId}`
-  let s = stores.get(key)
-  if (!s) {
-    s = { root, assetId, view: null, error: null, loaded: false, stamp: 0, line: [], sending: null, retry: null, note: null,
-      touched: new Map(), clock: 0, entered: false, listeners: new Set() }
-    stores.set(key, s)
+  const k = key(root, assetId)
+  const found = stores.get(k)
+  if (found) return found
+  let line: Write[] = []
+  try {
+    line = JSON.parse(window.localStorage?.getItem(k) ?? '[]')
+  } catch {
+    // The save itself still works when browser storage is unavailable.
   }
+  const s: Store = {
+    root, assetId, view: null, reading: false, readError: null, stamp: 0, sending: null, acting: false,
+    saveError: line.length ? '저장하지 못한 편집이 남아 있습니다' : null, line, history: new Map(), localError: false
+  }
+  stores.set(k, s)
   return s
 }
 
-const emit = (s: Store): void => { for (const f of s.listeners) f() }
-
-const setView = (s: Store, view: BlockView): void => {
-  s.view = view
-  s.error = null
-  s.stamp += 1
+// Keep only unacknowledged changes, including an eraser (null) and clearing an override (clear).
+function persist(s: Store): void {
+  const k = key(s.root, s.assetId)
+  try {
+    if (s.line.length) window.localStorage?.setItem(k, JSON.stringify(s.line))
+    else window.localStorage?.removeItem(k)
+    s.localError = false
+  } catch {
+    s.localError = true
+  }
 }
 
-const failed = (e: unknown): string => e instanceof Error ? e.message : String(e)
+const target = (s: Store) => ({ root: s.root, assetId: s.assetId })
+const find = (s: Store, dir: Direction) => s.view?.directions.find(d => d.direction === dir)
+// Same book and drawing keys as load() in core/stages/blocks. Direction is stored separately.
+const picture = (view: BlockView | null, d: BlockDirection) => `${view?.touch?.version}:${view?.touch?.hash}:${d.pictureUrl}`
+// Paths and raw IPC errors belong only in the error dialog.
+function reason(error: string): string {
+  if (error.includes('다시 열어')) return '그림이나 덩어리가 바뀜'
+  if (error.includes('덩어리 실행')) return '덩어리 실행 중'
+  if (error.includes('다른 방향에서')) return '다른 방향에서 이 덩어리를 사용 중'
+  if (error.includes('이름과 연결')) return '이름과 연결, 도형과 칠한 위치 확인'
+  if (error.includes('ENOSPC')) return '저장 공간 부족'
+  if (/EACCES|EPERM/.test(error)) return '접근 권한 없음'
+  return '작업 거절 · 위쪽 오류에서 원인 확인'
+}
 
-async function reopen(s: Store): Promise<void> {
-  const stamp = s.stamp
+function setView(s: Store, view: BlockView, saved = false): void {
+  s.stamp++
+  s.reading = false
+  s.readError = null
+  for (const d of view.directions) {
+    const old = find(s, d.direction)
+    const history = s.history.get(d.direction)
+    if (!history) continue
+    if (!old || d.mirrorOf || picture(view, d) !== picture(s.view, old)) {
+      s.history.delete(d.direction)
+      continue
+    }
+    if (saved || view.hash === s.view?.hash) continue
+    // Project pending edits on both sides. A lost save reply is not a new stroke.
+    const change = diffSheet(original(s, old), original(s, d))
+    if (emptyPatch(change)) continue
+    if (d.touched === false && !s.line.some(w => w.direction === d.direction)) s.history.delete(d.direction)
+    else history.add(null, change)
+  }
+  s.view = view
+}
+
+async function read(s: Store): Promise<boolean> {
+  const stamp = ++s.stamp
+  s.reading = true
+  emit()
   let result: Result
   try {
-    result = await window.aixelBlocks.open({ root: s.root, assetId: s.assetId })
-  } catch (e) {
-    result = { ok: false, error: failed(e) }
+    result = await window.aixelBlocks.open(target(s))
+  } catch {
+    result = { ok: false, error: '연결 끊김' }
   }
-  s.loaded = true
-  // 2차 리뷰 1: a save (or a request) answered meanwhile; its view is newer than this one.
-  if (s.stamp === stamp) {
-    if (result.ok) setView(s, result.value)
-    else s.error = result.error
+  if (s.stamp !== stamp) return false
+  s.reading = false
+  if (result.ok) setView(s, result.value)
+  else {
+    s.readError = result.error === '연결 끊김' ? result.error : reason(result.error)
+    if (s.line.length && !s.sending) s.saveError ??= '덩어리 읽기 실패'
   }
-  emit(s)
+  emit()
+  return result.ok
 }
 
-/** Reads the view again whatever was read before (after a refusal, a stale hash, a run's end). */
-function readAgain(s: Store): Promise<void> {
-  s.stamp += 1
-  return reopen(s)
+export async function openBlocks(root: string, assetId: string): Promise<void> {
+  await read(storeOf(root, assetId))
 }
 
-const savedSheet = (s: Store, direction: Direction): BlockSheet | null =>
-  s.view?.directions.find((d) => d.direction === direction)?.sheet ?? null
-
-/** What a patch of a direction touches, named on the sheet it is saved to. */
-function touchedBy(s: Store, direction: Direction, patch: SheetPatch): Set<string> {
-  const d = s.view?.directions.find((x) => x.direction === direction)
-  const src = d?.mirrorOf ?? direction
-  const w = d?.width ?? 0
-  const cell = (c: number): number => d?.mirrorOf ? c + w - 1 - 2 * (c % w) : c
-  return new Set([
-    ...Object.keys(patch.brush).map((c) => `${src}:${cell(Number(c))}`),
-    ...[...patch.put.map((x) => x.id), ...patch.remove].map((id) => `${src}:shape:${id}`),
-    ...(patch.items ? ['items'] : [])
-  ])
-}
-
-/** The patch without what a live edit after `since` touched. */
-function uncovered(s: Store, direction: Direction, patch: SheetPatch, since: number): SheetPatch {
-  const later = new Set<string>()
-  for (const [seq, keys] of s.touched) if (seq > since) for (const k of keys) later.add(k)
-  const hit = (p: Partial<SheetPatch>): boolean =>
-    [...touchedBy(s, direction, { brush: {}, put: [], remove: [], items: null, ...p })].some((k) => later.has(k))
-  const brush: SheetPatch['brush'] = {}
-  for (const [c, id] of Object.entries(patch.brush)) if (!hit({ brush: { [Number(c)]: id } })) brush[Number(c)] = id
-  return {
-    brush,
-    put: patch.put.filter((x) => !hit({ remove: [x.id] })),
-    remove: patch.remove.filter((id) => !hit({ remove: [id] })),
-    items: later.has('items') ? null : patch.items
+// The whole book has one hash. Send on the original drawing, one write at a time.
+async function drain(s: Store): Promise<boolean> {
+  let refreshed = false
+  while (s.line.length && s.view && !s.saveError && !s.readError) {
+    const { direction, patch, picture: expected } = s.line[0]
+    const d = find(s, direction)
+    if (!d || d.mirrorOf || picture(s.view, d) !== expected) {
+      s.saveError = '그림이 바뀌었습니다. 이전 그림을 열어 주세요.'
+      return false
+    }
+    if (s.view.runId) {
+      s.saveError = s.view.candidate ? '후보를 받거나 「덩어리 고치기」 먼저' : '덩어리 실행 중'
+      return false
+    }
+    let result: Result
+    try {
+      const sheet = applyPatches(d.sheet, [patch])
+      result = await window.aixelBlocks.save(target(s), { hash: s.view.hash, direction, sheet })
+    } catch {
+      s.saveError = '연결 끊김'
+      return false
+    }
+    if (!result.ok) {
+      if (!refreshed && result.error.includes('다시 열어')) {
+        refreshed = true
+        if (await read(s) && !s.view.runId) continue
+      }
+      s.saveError = reason(result.error)
+      return false
+    }
+    s.line.shift()
+    persist(s)
+    setView(s, result.value, true)
+    refreshed = false
+    emit()
   }
+  return !s.line.length
 }
 
-function queue(s: Store, direction: Direction, patch: SheetPatch): void {
-  s.line.push({ direction, patch })
-  emit(s)
-  void send(s)
-}
-
-/** Sends the line in order; true when every edit was taken. */
 function send(s: Store): Promise<boolean> {
   if (s.sending) return s.sending
-  if (s.retry !== null) {
-    window.clearTimeout(s.retry)
-    s.retry = null
-  }
-  s.sending = (async () => {
-    let all = true
-    let retried = false
-    if (!s.view) await reopen(s)
-    while (s.line.length) {
-      if (!s.view) {
-        later(s)
-        return false
-      }
-      const { direction, patch } = s.line[0]
-      const base = savedSheet(s, direction)
-      let result: Result
-      try {
-        result = base
-          ? await window.aixelBlocks.save({ root: s.root, assetId: s.assetId }, { hash: s.view.hash, direction, sheet: applyPatch(base, patch) })
-          : { ok: false, error: '방향을 찾지 못함' }
-      } catch (e) {
-        // 2차 리뷰 7 (바): the call failed, not the edit; it stays and the line goes again.
-        s.note = `저장 잠시 못 함 · ${failed(e)} · 다시 저장함`
-        later(s)
-        return false
-      }
-      if (result.ok) {
-        setView(s, result.value)
-        s.line.shift()
-        retried = false
-        emit(s)
-        continue
-      }
-      // Changed elsewhere: read again and lay the same edit on the new sheet once more.
-      if (result.error.includes(STALE) && !retried) {
-        retried = true
-        await readAgain(s)
-        continue
-      }
-      // 2차 리뷰 3 (라): this edit alone is refused; read again and lay the ones after it on that.
-      all = false
-      retried = false
-      s.line.shift()
-      s.note = `저장 못 함 · ${result.error}`
-      await readAgain(s)
-    }
-    return all
-  })().finally(() => {
+  if (!s.line.length || s.saveError || s.readError) return Promise.resolve(!s.line.length)
+  s.sending = drain(s).finally(() => {
     s.sending = null
-    emit(s)
+    emit()
   })
-  emit(s)
   return s.sending
 }
 
-function later(s: Store): void {
-  if (s.retry !== null) return
-  s.retry = window.setTimeout(() => {
-    s.retry = null
-    void send(s)
-  }, RETRY_MS)
+export async function blocksSaved(root: string, assetId: string): Promise<boolean> {
+  const s = storeOf(root, assetId)
+  if (!s.view && !await read(s)) return false
+  return send(s)
 }
 
-/** The sheet shown for a direction: the saved one with its waiting edits. */
+export async function retryBlocks(root: string, assetId: string): Promise<boolean> {
+  const s = storeOf(root, assetId)
+  if (s.reading || s.sending || s.acting || !await read(s)) return false
+  s.saveError = null
+  const saving = send(s)
+  emit()
+  return saving
+}
+
+function original(s: Store, d: BlockDirection): BlockSheet {
+  if (!s.line.length) return d.sheet
+  const expected = picture(s.view, d)
+  const patches = s.line.filter(w => w.direction === d.direction && w.picture === expected).map(w => w.patch)
+  const sheet = applyPatches(d.sheet, patches)
+  const base = s.view?.directions[0]
+  const items = base && s.line.findLast(w => w.patch.items && w.picture === picture(s.view, base))?.patch.items
+  return items ? { ...sheet, items } : sheet
+}
+
 export function blockSheet(root: string, assetId: string, direction: Direction): BlockSheet | null {
   const s = storeOf(root, assetId)
-  const saved = savedSheet(s, direction)
-  return saved && s.line.filter((p) => p.direction === direction).reduce((sheet, p) => applyPatch(sheet, p.patch), saved)
+  const d = find(s, direction)
+  if (!d) return null
+  if (s.view?.candidate) return d.sheet
+  if (!d.mirrorOf) return original(s, d)
+  const src = find(s, d.mirrorOf)!
+  return mirrorSheet(original(s, src), d.width, s.view?.sidePairs)
 }
 
-/** An edit: shown now, saved after every edit before it. Its number (for undo), or null when it changes nothing. */
-export function editBlocks(root: string, assetId: string, direction: Direction, patch: SheetPatch): number | null {
-  if (emptyPatch(patch)) return null
+function queue(s: Store, d: BlockDirection, patch: SheetPatch): void {
+  if (!emptyPatch(patch)) {
+    s.line.push({ direction: d.direction, picture: picture(s.view, d), patch })
+    persist(s)
+    void send(s)
+  }
+  emit()
+}
+
+export function editBlocks(root: string, assetId: string, direction: Direction, change: SheetPatch): boolean {
   const s = storeOf(root, assetId)
-  s.clock += 1
-  s.touched.set(s.clock, touchedBy(s, direction, patch))
-  queue(s, direction, patch)
-  return s.clock
+  const d = find(s, direction)
+  if (!d || emptyPatch(change) || s.acting || s.view?.runId) return false
+  if (change.items && direction !== s.view?.base) return false
+  const src = d.mirrorOf ? find(s, d.mirrorOf)! : d
+  const before = original(s, src)
+  let patch = change
+  if (d.mirrorOf) {
+    const shown = mirrorSheet(before, d.width, s.view?.sidePairs)
+    const after = applyPatches(shown, [change])
+    patch = diffSheet(before, mirrorSheet(after, d.width, s.view?.sidePairs))
+  }
+  const history = s.history.get(src.direction) ?? new BlockHistory(before)
+  history.add(direction, patch)
+  s.history.set(src.direction, history)
+  queue(s, src, patch)
+  return true
 }
 
-/**
- * 2차 리뷰 4 (마): takes edit `seq` back with `back`, only where no later live edit (any direction) has covered it.
- * The edit stops being live; the time is returned for a redo.
- */
-export function undoBlocks(root: string, assetId: string, direction: Direction, back: SheetPatch, seq: number): number {
+export function stepBlocks(root: string, assetId: string, direction: Direction, undo: boolean): boolean {
   const s = storeOf(root, assetId)
-  const patch = uncovered(s, direction, back, seq)
-  s.touched.delete(seq)
-  if (!emptyPatch(patch)) queue(s, direction, patch)
-  return s.clock
+  const src = find(s, find(s, direction)?.mirrorOf ?? direction)
+  if (!src || s.acting || s.view?.runId) return false
+  const history = s.history.get(src.direction)
+  const stroke = history?.next(direction, undo)
+  if (!stroke || !history) return false
+  const before = original(s, src)
+  const replay = history.toggled(stroke)
+  const after = src.direction === s.view?.base ? replay : { ...replay, items: before.items }
+  // The item list belongs to the base, while its users can be in other directions.
+  const ids = new Set(after.items.map(i => i.id))
+  const missing = ({ paint }: BlockSheet) => paint.shapes.some(x => !ids.has(x.blockId)) ||
+    Object.values(paint.brush).some(id => id && !ids.has(id))
+  if (missing(after)) return false
+  if (stroke.patch.items && s.view?.directions.some(d => d !== src && !d.mirrorOf &&
+    (d.touched !== false || s.line.some(w => w.direction === d.direction)) && missing(original(s, d)))) return false
+  stroke.active = !stroke.active
+  queue(s, src, diffSheet(before, after))
+  return true
 }
 
-/** A redo: the edit again where nothing after its undo (`since`) has covered it. Its new number. */
-export function redoBlocks(root: string, assetId: string, direction: Direction, forward: SheetPatch, since: number): number | null {
-  return editBlocks(root, assetId, direction, uncovered(storeOf(root, assetId), direction, forward, since))
-}
-
-/** Reads the view as a screen does on opening (an answer after a newer view is dropped). */
-export function openBlocks(root: string, assetId: string): Promise<void> {
-  return reopen(storeOf(root, assetId))
-}
-
-/** Waits for the line: true when every edit was taken. */
-export function blocksSaved(root: string, assetId: string): Promise<boolean> {
-  return send(storeOf(root, assetId))
-}
-
-export interface BlocksData {
-  view: BlockView | null
-  error: string | null
-  /** 2차 리뷰 (나): this screen's open has answered; until then the picture takes no edit. */
-  ready: boolean
-  sheetOf: (direction: Direction) => BlockSheet | null
-  saving: boolean
-  /** Waits for every save; the hash they left, or null when one was refused or could not be sent. */
-  afterSaves: () => Promise<string | null>
-  /** Replaces the view with a call's result; the refusal's words otherwise. */
-  apply: (result: Result) => string | null
-  reopen: () => Promise<void>
-  /** A save refused or failed (maybe after the screen was left), said once. */
-  takeNote: () => string | null
-  /** The candidate was taken: the pose screen's automatic calculation may go on again. */
-  release: () => void
-  run: RunView | null
-}
-
-export function useBlocks(root: string, assetId: string, runs: RunView[]): BlocksData {
+// Requests must use the acknowledged hash. An external candidate can be resolved
+// before retrying local edits that were refused while that run was active.
+export async function actBlocks(root: string, assetId: string, call: (hash: string) => Promise<Result>): Promise<string | null> {
   const s = storeOf(root, assetId)
-  const [, setTick] = useState(0)
-  const [ready, setReady] = useState(false)
-  useEffect(() => {
-    const store = storeOf(root, assetId)
-    let live = true
-    const changed = (): void => setTick((n) => n + 1)
-    store.listeners.add(changed)
-    store.entered = true
-    setReady(false)
-    void openBlocks(root, assetId).then(() => {
-      if (live) setReady(true)
-      // Edits left waiting (a failed call) go again.
-      if (store.line.length) void send(store)
-    })
-    return () => {
-      live = false
-      store.listeners.delete(changed)
+  if (!s.view || s.reading || s.readError || s.acting) return '불러오는 중'
+  s.acting = true
+  emit()
+  try {
+    if (!s.view.candidate && !await send(s)) return '덩어리 저장 실패'
+    if (s.reading || s.readError) return '덩어리 다시 읽기 필요'
+    const result = await call(s.view.hash)
+    if (!result.ok) {
+      if (result.error.includes('다시 열어')) await read(s)
+      return result.error
     }
-  }, [root, assetId])
-
-  const again = useCallback(() => readAgain(storeOf(root, assetId)), [root, assetId])
-  const afterSaves = async (): Promise<string | null> => (await send(s)) ? s.view?.hash ?? null : null
-  const apply = (result: Result): string | null => {
-    if (!result.ok) return result.error
     setView(s, result.value)
-    emit(s)
     return null
-  }
-  const takeNote = (): string | null => {
-    const note = s.note
-    s.note = null
-    return note
-  }
-  const release = (): void => {
-    s.entered = false
-    emit(s)
-  }
-
-  // The run of the view: its end opens the view again (the candidate, or the kept sheets after a failure).
-  const run = s.view?.runId ? runs.find((r) => r.runId === s.view?.runId) ?? null : null
-  const ended = !!run && run.state !== 'queued' && run.state !== 'running'
-  useEffect(() => { if (ended) void again() }, [ended, again])
-
-  return {
-    view: s.view, error: s.error, ready, sheetOf: (direction) => blockSheet(root, assetId, direction),
-    saving: !!s.sending || s.line.length > 0, afterSaves, apply, reopen: again, takeNote, release, run
+  } catch {
+    await read(s)
+    return '연결 끊김'
+  } finally {
+    s.acting = false
+    emit()
   }
 }
 
 const going = (run: RunView): boolean => run.state === 'queued' || run.state === 'running'
+const snapshot = () => revision
 
-/**
- * True while the pose screen's automatic calculation must wait: from the moment the 덩어리 tab was opened until its
- * candidate is taken, while a 덩어리 run goes, while a candidate waits, and until the first reading has answered
- * (2차 리뷰 5). A calculation would change the work the candidate was made from, and it could not be taken.
- */
+export function useBlocks(root: string, assetId: string, runs: RunView[]) {
+  const s = storeOf(root, assetId)
+  useSyncExternalStore(subscribe, snapshot)
+  const [opened, setOpened] = useState<Store | null>(null)
+  const run = runs.find(r => r.runId === s.view?.runId) ?? null
+  const ended = run && !going(run) && !s.view?.candidate ? run.runId : null
+  useEffect(() => {
+    if (opened === s && !ended) return
+    setOpened(s)
+    void read(s)
+  }, [s, ended])
+
+  return {
+    view: s.view, run, ready: opened === s && !!s.view && !s.reading && !s.readError,
+    error: s.readError, saving: !!s.sending || !!s.line.length, saveError: s.saveError, localError: s.localError, acting: s.acting,
+    sheetOf: (direction: Direction) => blockSheet(root, assetId, direction),
+    canStep: (direction: Direction, undo: boolean) => !!s.history.get(find(s, direction)?.mirrorOf ?? direction)?.next(direction, undo),
+    retry: () => retryBlocks(root, assetId),
+    act: (call: (hash: string) => Promise<Result>) => actBlocks(root, assetId, call)
+  }
+}
+
+// The status bar outlives the tab that made the edit.
+export function useBlocksIssue(root: string | null) {
+  useSyncExternalStore(subscribe, snapshot)
+  const s = [...stores.values()].find(s => s.root === root && (s.saveError || s.readError))
+  if (!s) return null
+  const error = s.saveError ? '덩어리 저장 실패 · ' + s.saveError : '덩어리 읽기 실패 · ' + s.readError
+  return {
+    message: s.localError ? error + ' · 앱을 닫기 전에 저장 필요' : error,
+    busy: !!s.sending || s.reading || s.acting,
+    retry: () => retryBlocks(s.root, s.assetId)
+  }
+}
+
+// Only the joints/pose screen runs the calculation. A failed read cannot rule
+// out a candidate. On returning, check again even if the previous visit was clear.
+export function blocksHold(root: string, assetId: string): boolean {
+  const s = storeOf(root, assetId)
+  return s.reading || !!s.readError || s.acting || !s.view || !!s.view.runId || !!s.view.candidate
+}
+
 export function useBlocksHold(root: string, assetId: string, runs: RunView[], active: boolean): boolean {
   const s = storeOf(root, assetId)
-  const [, setTick] = useState(0)
-  const blockRuns = runs.filter((run) => run.task.kind === 'blocks')
-  const runningNow = blockRuns.some(going)
-  const ended = blockRuns.filter((run) => !going(run)).map((run) => run.runId).join()
+  useSyncExternalStore(subscribe, snapshot)
+  const blocks = runs.filter(r => r.task.kind === 'blocks')
+  const ended = blocks.filter(r => !going(r)).map(r => r.runId).join()
   useEffect(() => {
-    if (!active) return
-    const store = storeOf(root, assetId)
-    const changed = (): void => setTick((n) => n + 1)
-    store.listeners.add(changed)
-    if (!store.line.length && !store.sending) void readAgain(store)
-    return () => { store.listeners.delete(changed) }
-  }, [active, root, assetId, ended])
-  return s.entered || runningNow || !!s.view?.candidate || !s.loaded
+    if (active) void read(s)
+  }, [active, s, ended])
+  return !active || blocks.some(going) || blocksHold(root, assetId)
 }

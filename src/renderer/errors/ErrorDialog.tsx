@@ -285,6 +285,7 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
                 <button type="button" className="btn" ref={enlarge} onClick={() => { setMessage(''); setZoom(true) }}>확대해 보기</button></div>
             </div> : <p className="err-muted">{location?.picture && crop?.id !== selectedId
               ? '문제 자리 읽는 중…' : located ? '그림 없음 · 위치 기록 있음' : '그림 없음 · 위치 기록 없음'}</p>}
+            {group?.operation === 'blocks:save' && <p>덩어리로 가서 다시 시도</p>}
             {action?.kind === 'login' && <p>쓰던 실행기에 로그인한 뒤 다시 실행해 주세요.</p>}
             {!actionButton && !jump && !designActions && action && <p>{action.label}</p>}
             <button type="button" className="err-raw-toggle" aria-expanded={raw} onClick={() => setRawId(raw ? null : occurrence.id)}>원문 {raw ? '접기' : '펼치기'}</button>

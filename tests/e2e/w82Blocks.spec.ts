@@ -149,7 +149,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
     const { root } = copy.fixture.library
     const target = { root, assetId: copy.assetId }
     const ai = await blocksAi(root)
-    await copy.open(async (page) => {
+    await copy.open(async (page, app) => {
       const next = page.locator('.ws-next')
       const state = page.locator('.ws-state')
       const status = page.locator('.ws-checks-btn')
@@ -249,7 +249,10 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(next).toHaveText('관절·부위 요청')
 
       // 요청 중: 탭은 관절·부위, 경과 시간, 「그만두기」, 고칠 수 없음. 그만두면 칠은 그대로.
-      const painted = JSON.stringify((await open(page, target)).directions[0].sheet)
+      await expect(next).toBeEnabled()
+      const saved = (await open(page, target)).directions[0].sheet
+      expect(saved.paint.brush[torso]).toBe('head')
+      const painted = JSON.stringify(saved)
       await ai.mode('slow')
       await next.click()
       await expect(next).toHaveText('그만두기', { timeout: 20_000 })
@@ -286,6 +289,26 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       expect(await frameFaults(page)).toEqual([])
       const calls = await ai.calls()
       expect(calls).toContain('model_reasoning_effort="medium"')
+
+      // 다시 읽기를 끝내기 전에는 이전 후보를 받거나 버릴 수 없다.
+      await openStage(page, '자세')
+      await expect(currentStage(page)).toHaveText('자세')
+      await expect(page.locator('.bk-picture')).toHaveCount(0)
+      await app.evaluate(({ ipcMain }) => {
+        const { _invokeHandlers: handlers } = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> }
+        const original = handlers.get('blocks:open')!
+        const released = new Promise(resolve => ipcMain.once('test:release-open', resolve))
+        handlers.set('blocks:open', async (...args) => {
+          await released
+          handlers.set('blocks:open', original)
+          return original(...args)
+        })
+      })
+      await openStage(page, '덩어리')
+      await expect(page.getByText('덩어리 읽는 중')).toBeVisible()
+      await expect(page.getByRole('button', { name: /^(받기|덩어리 고치기|버리기)$/ })).toHaveCount(0)
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('test:release-open'))
+      await expect(next).toHaveText('받기')
 
       // 받기 → 관절 탭, 자세 작업본이 이 실행에서.
       await next.click()
@@ -448,6 +471,71 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       await sendBox.getByRole('button', { name: '닫기' }).first().click()
       await expect(sendBox).toBeHidden()
       await expect(currentStage(page)).toHaveText('덩어리')
+    })
+  } finally {
+    await copy.fixture.dispose()
+  }
+})
+
+test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · 읽기 실패 후 다시 시도', async () => {
+  test.setTimeout(120_000)
+  const copy = await tallCopy('W82 덩어리 저장 실패')
+  try {
+    const target = { root: copy.fixture.library.root, assetId: copy.assetId }
+    await copy.open(async (page, app) => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await expect(page.locator('.ws-tabs')).toBeVisible({ timeout: 60_000 })
+      await openStage(page, '덩어리')
+      await expect(row(page, '머리')).toBeVisible()
+      const d = (await open(page, target)).directions[0]
+      const cell = d.ink[Math.floor(d.ink.length / 2)]
+      const point = { x: cell % d.width, y: Math.floor(cell / d.width) }
+      // Hold the invoke until the tab is gone. Only this call fails.
+      await app.evaluate(({ ipcMain }) => {
+        const { _invokeHandlers: handlers } = ipcMain as unknown as { _invokeHandlers: Map<string, () => Promise<unknown>> }
+        const original = handlers.get('blocks:save')!
+        handlers.set('blocks:save', async () => {
+          handlers.set('blocks:save', original)
+          await new Promise(resolve => ipcMain.once('test:release-save', resolve))
+          throw Error('w82-invoke-test "/Users/test/private input.png"')
+        })
+      })
+      await row(page, '머리').click()
+      await dragPixels(page, point, point, d.width)
+      await openStage(page, '관절·부위')
+      await expect(page.locator('.bk-picture')).toHaveCount(0)
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('test:release-save'))
+      await expect(page.locator('.ws-note')).toContainText('덩어리 저장 실패 · 연결 끊김')
+      await page.getByRole('button', { name: /^오류 [1-9]/ }).click()
+      const dialog = page.locator('dialog.err-dialog')
+      await expect(dialog).toContainText('덩어리 저장 실패')
+      await expect(dialog).toContainText('덩어리로 가서 다시 시도')
+      await expect(dialog).not.toContainText('w82-invoke-test')
+      await dialog.getByRole('button', { name: '원문 펼치기' }).click()
+      await expect(dialog.locator('pre')).toContainText('w82-invoke-test')
+      await expect(dialog).not.toContainText('/Users/test')
+      await dialog.getByRole('button', { name: '닫기' }).click()
+      expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual({})
+      await openStage(page, '덩어리')
+      await expect(page.locator('.ws-state')).toHaveText('덩어리 저장 실패 · 연결 끊김')
+      await expect(page.locator('.ws-next')).toHaveText('다시 시도')
+      await app.evaluate(({ ipcMain }) => {
+        const { _invokeHandlers: handlers } = ipcMain as unknown as { _invokeHandlers: Map<string, () => Promise<unknown>> }
+        const original = handlers.get('blocks:open')!
+        handlers.set('blocks:open', async () => {
+          handlers.set('blocks:open', original)
+          throw Error('w82-read-test')
+        })
+      })
+      await page.locator('.ws-next').click()
+      await expect(page.getByText(/덩어리 읽기 실패/)).toBeVisible()
+      await expect(page.locator('.bk-picture')).toHaveCount(0)
+      await page.getByRole('button', { name: '다시 시도', exact: true }).click()
+      await expect(row(page, '머리')).toBeVisible()
+      await expect.poll(async () => (await open(page, target)).directions[0].sheet.paint.brush[cell]).toBe('head')
+      await expect(page.locator('.ws-note')).not.toContainText('저장 실패')
+      await page.getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(async () => (await open(page, target)).directions[0].sheet.paint.brush).toEqual({})
     })
   } finally {
     await copy.fixture.dispose()

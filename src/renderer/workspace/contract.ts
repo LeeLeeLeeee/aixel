@@ -99,7 +99,8 @@ export function tabStatus(task: WorkspaceTask): '끝' | '지금' | '남음' | '�
  * says 지금 first, as its tab does: never 「남음」 on the step being worked.
  */
 export function menuStatus(task: WorkspaceTask): string {
-  if (!task.current || task.status.startsWith('지금')) return task.status
+  if (!task.current) return task.status.startsWith('지금') ? tabStatus(task) : task.status
+  if (task.status.startsWith('지금')) return task.status
   return task.status && task.status !== '남음' ? `지금 · ${task.status}` : '지금'
 }
 
