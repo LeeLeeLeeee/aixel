@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { QuarterSides } from '../../../shared/quarterSides'
-import { testMapPiece, type TestMapCells } from '../../../shared/tileTestMap'
-import { clipQuarterMapTop, quarterMapWithSides, quarterPiecePosition } from './quarterTestMap'
+import { testMapPixels, type TestMapCells } from '../../../shared/tileTestMap'
+import { clipQuarterMapTop, quarterMapPainter, quarterMapWithSides } from './quarterTestMap'
 
 type Props = {
   map: TestMapCells
@@ -18,16 +18,13 @@ export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style
   const picture = useRef<HTMLCanvasElement>(null)
   const before = useRef<HTMLCanvasElement>(null)
   const [wipe, setWipe] = useState(35)
-  const width = (map.cols + map.rows) * tileSize / 2
-  const height = Math.ceil(width / 2)
+  const { width, height } = testMapPixels(map, tileSize, true)
   const top = useMemo(() => {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext('2d')!
-    for (let y = 0; y <= map.rows; y++) for (let x = 0; x <= map.cols; x++) {
-      ctx.drawImage(pieces[testMapPiece(map, x, y)], ...quarterPiecePosition(x, y, map.rows, tileSize))
-    }
+    quarterMapPainter(tileSize, pieces)(ctx, map)
     const rgba = ctx.getImageData(0, 0, width, height)
     clipQuarterMapTop(rgba, map, tileSize)
     return rgba

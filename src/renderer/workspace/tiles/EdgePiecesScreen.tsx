@@ -7,13 +7,14 @@ import {
 } from '../../../shared/tileEdgeAsk'
 import { AIR_EDGE_PAINT, edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
-import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, type TestMapSide } from '../../../shared/tileTestMap'
+import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
 import { IconButton } from '../../common/IconButton'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup } from '../WorkspaceTools'
 import { TestMapCanvas, type TestMapArea } from './TestMapCanvas'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
+import { mapSavesOf } from './mapSaves'
 import './testMap.css'
 import './edgeShape.css'
 import './edgePieces.css'
@@ -130,6 +131,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const [dismissed, setDismissed] = useState<string | null>(null)
 
   const reload = async (): Promise<TileEdgeAskView | null> => {
+    await mapSavesOf('test', root, assetId).queue
     const [read, view] = await Promise.all([window.aixelStages.readEdgeShape(p.target), window.aixelStages.readEdgeAsk(p.target)])
     setShapeView(read)
     setAsk(view)
@@ -180,6 +182,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const grid: EdgeGrid = { width: T, height: quarter ? Math.ceil(T / 2) : T, quarter }
   // W83 qmap: a quarter-view map shows once painted (before that, the 16 pieces as before).
   const map = shapeView?.map && testMapInUse(shapeView.map, quarter) ? shapeView.map : null
+  const uses = useMemo(() => map ? testMapUses(map) : null, [map])
   const file = ask?.file
   const asked = file?.asked ?? null
   const accepted = file?.accepted ?? null
@@ -434,7 +437,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const words = (m: number): string => {
     if (report && (phase === 'result' || phase === 'blocked')) {
       if (blocked.some(({ piece }) => piece === m)) return '막힘'
-      if (report.pieces[m].uses === 0) return '안 쓰임'
+      if (uses?.[m] === 0) return '안 쓰임'
     }
     return ''
   }
