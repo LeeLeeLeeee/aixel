@@ -1,6 +1,6 @@
 import { rm, rmdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { FinishChange } from '../shared/kinds'
+import type { FinishChange, KindFinish } from '../shared/kinds'
 import type { CellPoint } from '../shared/stages'
 import type { OverlapCell, OverlapPick, RunCell } from '../shared/runs'
 import type { AssetHandle } from './asset'
@@ -34,6 +34,12 @@ export function aiDraftStageId(stageId: string, runId: string): string {
 
 export function openAiDraft(asset: AssetHandle, stageId: string, runId: string): StageStore<PixelDocument> {
   return new StageStore<PixelDocument>(asset, aiDraftStageId(stageId, runId))
+}
+
+/** Each submitted pair has its own receipt, including when it matched the draft and made no edit. */
+export function itemPointsSubmissionPath(dir: string, finish: KindFinish | null | undefined): string | null {
+  if (finish?.kind !== 'item' || !finish.grip || !finish.anchor) return null
+  return join(dir, `item-points-${documentHash({ grip: finish.grip, anchor: finish.anchor })}.json`)
 }
 
 function basePath(store: StageStore<PixelDocument>): string {

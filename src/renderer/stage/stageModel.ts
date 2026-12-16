@@ -232,7 +232,8 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
   }
   if (stopped?.state === 'failed') {
     // 3D renders fail with a fixed headline; what to do next (e.g. 「전체 렌더를 다시 실행해 주세요」) is in the detail.
-    const detail = s.traits.scene && stopped.failure?.detail ? ` · ${stopped.failure.detail}` : ''
+    const showDetail = s.traits.scene || (stage.def.id === '05-item' && stopped.failure?.reason === '값 없음')
+    const detail = showDetail && stopped.failure?.detail ? ` · ${stopped.failure.detail}` : ''
     return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}${detail}`
   }
   const lastRun = runs.find((r) => r.runId === s.latest?.runId)
