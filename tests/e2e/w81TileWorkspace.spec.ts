@@ -256,7 +256,7 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     expect(await draftHash()).toBe(before)
     expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
     await button(page, '구멍 메우기').click()
-    await expect(page.getByRole('img', { name: '손질 전' })).toBeVisible()
+    await expect(page.getByRole('img', { name: '메우기 전' })).toBeVisible()
     await button(page, '견본 방').click()
     await expect.poll(marks).toBe(true)
     await button(page, '다시 검사').click()

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './testMap.css'
 
-/** A part of a picture, in its own pixels. */
-export interface PieceBox { x: number; y: number; width: number; height: number }
+import { filledCells, type PieceBox } from './tileKindViews'
 
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -43,9 +42,7 @@ export function PieceCompare(p: { before: string; after: string; box: PieceBox; 
       }
       const a = read(beforeRef.current, before), b = read(afterRef.current, after)
       if (!a || !b) return
-      let count = 0
-      for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) count++
-      setChanged(count)
+      setChanged(filledCells(a, b))
     }, () => setChanged(null))
     return () => { live = false }
   }, [p.before, p.after, x, y, width, height])

@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -250,13 +250,28 @@ test('KindTileEmpty · 결과가 없을 때 목표 틀과 마지막 실행이 �
     await expect(side.locator('.tw-failed-reason')).toContainText('변형 견본이 4×4칸 밖으로')
     const stage = (await currentStage(page).innerText()).split('\n')[0].trim()
     await expect(side).toContainText(`· 시안 1 · ${stage}`)
-    await expect(side.getByRole('img', { name: '그 실행의 시안' })).toBeVisible()
+    const runDesign = side.getByRole('img', { name: '그 실행의 시안' })
+    await expect(runDesign).toBeVisible()
+    const runDesignSrc = await runDesign.getAttribute('src')
     const other = side.getByRole('button', { name: '다른 시안 고르기' })
     await heights([other, side.getByRole('button', { name: '시안 다시 요청' })])
     await fits(page, '.tw-goal, .tw-goal *, .tw-failed-side, .tw-failed-side *')
     await shot(page, 'w82Tkind-empty')
     await other.click()
     await expect(currentStage(page)).not.toContainText('픽셀')
+
+    // W82 Tfix3: another 시안 asked for and picked but not confirmed: back on 픽셀, the failure still shows 시안 1.
+    await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+    await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+    const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
+    await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('변형 견본을 칸에 맞춰 주세요')
+    await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
+    await dialog.getByRole('button', { name: '닫기' }).click()
+    await button(page, '시안 2').click({ timeout: 30_000 })
+    await expect(button(page, '시안 2')).toHaveAttribute('aria-pressed', 'true')
+    await openStage(page, /^픽셀/)
+    await expect(side).toContainText(`· 시안 1 · ${stage}`)
+    await expect(runDesign).toHaveAttribute('src', runDesignSrc!)
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -322,11 +337,24 @@ test('KindWall · KindWallEdit · 벽 조각 윤곽 막힘 안내와 구멍 메�
     // KindWallEdit: 구멍 메우기 on the candidate, then one piece before and after, by sliding or laid over.
     await button(page, '문제 칸 손질').click({ timeout: 30_000 })
     await expect(page.locator('.ws-state')).toHaveText('후보 손질 중')
+    // W82 Tfix3: one hole mended by hand and one drawn cell recoloured first; 구멍 메우기 then fills the other hole, and
+    // the comparison starts from just before it and counts that one hole only.
+    const [runId] = (await readdir(join(asset.dir, 'runs'))).filter((value) => /^\d{14}-/.test(value))
+    const aiHash = async () => {
+      const read = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
+      return read.ok ? read.result?.aiHash : null
+    }
+    for (const [x, y] of [[hx + 3, hy + 12], [hx + 10, hy + 12]]) {
+      const hash = await aiHash()
+      await button(page, colors[1]).click()
+      await sheet.click({ position: { x: x * 5 + 2, y: y * 5 + 2 } })
+      await expect.poll(aiHash).not.toBe(hash)
+    }
     await button(page, '구멍 메우기').click()
     const compare = page.getByRole('complementary', { name: '조각 비교' })
     await expect(compare.locator('strong')).toHaveText('조각 3 · 구멍 메우기 비교')
     await expect(page.getByLabel('비교할 조각')).toHaveValue('2')
-    await expect(compare).toContainText(/손질 전 ↔ 지금 · 메운 칸 [1-9]\d*/)
+    await expect(compare).toContainText('메우기 전 ↔ 메운 뒤 · 메운 칸 1')
     const frame = compare.locator('.tw-compare-frame')
     const at = await boxOf(frame)
     const slide = compare.getByRole('button', { name: '밀어 보기', exact: true })

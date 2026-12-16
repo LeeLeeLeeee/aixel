@@ -328,6 +328,25 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     }
     await expect.poll(savedRow).toEqual(Array(8).fill(DOT))
     await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    // W82 Tfix3 (2차 리뷰 11): the run's state cannot be read → the wait ends 「검사 결과를 읽지 못함 · 다시 검사」, and
+    // 마무리로 stays open; 다시 검사 once it can be read answers again.
+    const swapBatch = (broken: boolean) => app!.evaluate(({ ipcMain }, broken) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers
+      const kept = globalThis as unknown as { batchHandler?: unknown }
+      if (broken) {
+        kept.batchHandler = handlers.get('runs:batch')
+        handlers.set('runs:batch', () => { throw new Error('상태를 읽을 수 없음') })
+      } else handlers.set('runs:batch', kept.batchHandler)
+    }, broken)
+    await swapBatch(true)
+    await page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '픽셀' }).click()
+    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    await expect(page.locator('.ws-state')).toHaveText('검사 실패', { timeout: 20_000 })
+    await expect(page.locator('.ws-palette')).toContainText('검사 결과를 읽지 못함 · 다시 검사')
+    await expect(page.getByRole('button', { name: '마무리로' })).toBeEnabled()
+    await swapBatch(false)
+    await page.locator('.ws-palette').getByRole('button', { name: '다시 검사' }).click()
+    await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
     await page.getByRole('button', { name: '마무리로' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
   } finally {

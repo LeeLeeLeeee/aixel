@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { PieceBox } from './PieceCompare'
+import type { PieceBox } from './tileKindViews'
 
 /** W82 Tkind (KindWall): one wall piece cut out of the sheet picture, enlarged, with the check's cells in red. */
 export function PieceCrop(p: { src: string; box: PieceBox; scale: number; marks?: PieceBox[]; label: string }): React.JSX.Element {

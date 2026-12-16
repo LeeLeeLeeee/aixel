@@ -42,6 +42,10 @@ function loadImages(urls: string[]): Promise<HTMLImageElement[]> {
   })))
 }
 
+/** Reads of a recheck's state that may fail in a row before it is said unread. */
+const RECHECK_UNREAD_LIMIT = 6
+const CHECK_UNREAD = '검사 결과를 읽지 못함 · 다시 검사'
+
 type Zoom = 'fit' | 1 | 2 | 4 | 'area'
 const ZOOM_LABELS: Record<Exclude<Zoom, 'area'>, string> = { fit: '맞춰 보기', 1: '1배', 2: '2배', 4: '4배' }
 /** Under this many screen px a 게임 칸 line is too dense to help. */
@@ -351,14 +355,21 @@ export function TestMapScreen(p: Props): React.JSX.Element {
       worker: { type: 'app', job: 'script', name: '마무리 검사' }, seenDraftHash: hash })
     if (!started.ok) return setCheck({ state: 'failed', rows: [], note: started.error })
     // The result counts only once this run has ended: the checks already on the stage can carry the same hash.
+    // A state that cannot be read a few times in a row ends the wait: the check is said unread, not left 「검사 중」.
     let run = started.run
+    let unread = 0
     while (run.state === 'queued' || run.state === 'running') {
       await new Promise((resolve) => window.setTimeout(resolve, 500))
-      run = (await window.aixelRuns.batchRuns(root, [run.runId]).catch(() => []))[0] ?? run
+      const seen = (await window.aixelRuns.batchRuns(root, [run.runId]).catch(() => [])).find(({ runId }) => runId === run.runId)
+      if (seen) {
+        run = seen
+        unread = 0
+      } else if (++unread >= RECHECK_UNREAD_LIMIT) return setCheck({ state: 'failed', rows: [], note: CHECK_UNREAD })
     }
     if (run.state !== 'done') return setCheck({ state: 'failed', rows: [], note: run.failure?.reason ?? (run.state === 'canceled' ? '검사를 멈췄습니다' : '검사가 끝나지 않았습니다') })
     const read = await window.aixelStages.readStage(finishTarget).catch(() => null)
     const report = read?.ok ? read.stage.checks : null
+    if (!read?.ok) return setCheck({ state: 'failed', rows: [], note: CHECK_UNREAD })
     if (report?.documentHash !== hash || (run.startedAt && report.checkedAt < run.startedAt)) return setCheck({ state: 'failed', rows: [], note: '이 작업본의 검사 결과가 없습니다' })
     setCheck({ state: 'done', rows: report.checks })
   }
@@ -442,7 +453,8 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     <div className="tm-row"><span>고친 조각</span><b>{edited.size}</b></div>
     <div className="tm-row"><span>바뀐 자리</span><b>{editedPlaces.length}</b></div>
     <h2>마무리 검사</h2>
-    {check?.state === 'running' ? <p className="tm-dim">검사 중</p> : check?.state === 'failed' ? <p className="tm-size-warn" role="alert">검사 실패 · {check.note}</p>
+    {check?.state === 'running' ? <p className="tm-dim">검사 중</p> : check?.state === 'failed' ? <><p className="tm-size-warn" role="alert">검사 실패 · {check.note}</p>
+      <button type="button" className="ws-btn" onClick={() => void recheck()}>다시 검사</button></>
       : check ? <>{check.rows.filter(({ ok }) => !ok).map((row) => <div key={row.id} className="tm-row" title={row.text}><span>{row.label}</span>
         <b>{`${row.level === 'block' ? '막힘' : '알림'} ${row.amount}`}</b></div>)}
         <div className="tm-row"><span>통과</span><b>{check.rows.filter(({ ok }) => ok).length} / {check.rows.length}</b></div></> : null}

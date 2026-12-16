@@ -48,7 +48,7 @@
 .tw-piece-line { min-height:20px; line-height:20px; color:#ffb488; font-weight:700; white-space:nowrap; }
 /* W82 Tkind: the dashed frame of the result's target size and, beside it, why the last run stopped. */
 .tw-empty.tw-failed { flex-direction:row; gap:40px; text-align:left; }
-.tw-goal { flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; box-sizing:border-box; border:2px dashed #525252; border-radius:4px; }
+.tw-goal { flex:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; box-sizing:border-box; padding:8px; text-align:center; border:2px dashed #525252; border-radius:4px; }
 .tw-goal span { color:#a3a3a3; }
 .tw-failed-side { display:flex; flex-direction:column; align-items:flex-start; gap:10px; width:340px; min-width:0; }
 .tw-failed-reason { color:#ff8a80; font-weight:600; }
