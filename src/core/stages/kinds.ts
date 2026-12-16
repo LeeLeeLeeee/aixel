@@ -7,7 +7,7 @@
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
-import { effectCutMark, hasPixels } from '../kinds/effectBetween'
+import { effectCutHasDrawing, effectCutMark, hasPixels } from '../kinds/effectBetween'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import type { EffectFramesView } from '../../shared/effectStage'
@@ -218,9 +218,10 @@ export function finishRunCheck(def: StageDef, judged: boolean, judgedBefore: boo
   }]
 }
 
-/** The cut count an effect's 04 프레임 must reach before it can be confirmed (the request's `frameCount`), or null. */
-export async function effectFrameCount(asset: AssetHandle, def: StageDef): Promise<number | null> {
+/** The edited cut count for 04 프레임, falling back to the original request for older drafts. */
+export async function effectFrameCount(asset: AssetHandle, def: StageDef, editedCount?: number): Promise<number | null> {
   if (def.id !== EFFECT_FRAMES_STAGE) return null
+  if (editedCount !== undefined) return editedCount
   const request = await readKindRequest(asset)
   return request?.settings.kind === 'effect' ? request.settings.effect.frameCount : null
 }
@@ -308,7 +309,9 @@ async function effectFramesView(asset: AssetHandle, document: PixelDocument, loo
   const cuts = (doc: PixelDocument) =>
     Promise.all(doc.frames.map(async ({ id, durationMs }) => {
       const image = await renderFrame(doc, asset, id, PREVIEW_KINDS, true)
-      return { id, durationMs, preview: pngUrl(encodePng(image)), blank: !hasPixels(image), ...effectCutMark(doc, id) }
+      const visibleDrawing = hasPixels(image)
+      const blank = !visibleDrawing && !await effectCutHasDrawing(asset, doc, id)
+      return { id, durationMs, preview: pngUrl(encodePng(image)), blank, visibleDrawing, ...effectCutMark(doc, id) }
     }))
   // 무대의 판 비교: 가장 최근 확정 판(지금 보이는 문서와 같으면 뺌).
   const latest = await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()

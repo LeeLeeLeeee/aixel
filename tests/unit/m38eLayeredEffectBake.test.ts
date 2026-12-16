@@ -1,15 +1,23 @@
-import { readFile } from 'node:fs/promises'
+import { copyFile, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { effectMethodFor, readEffectData } from '../../src/core/effectAssets'
+import { previewPath, readPreview } from '../../src/core/effectPreview'
 import { createEffectSet, effectSetView, setPhaseEffect } from '../../src/core/effectSets'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { kindExporter } from '../../src/core/kinds/export'
 import { bakeLayeredEffect, layeredEffectProblems, valueLayerId } from '../../src/core/layeredBake'
 import { libraryPaths, type Library } from '../../src/core/library'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng } from '../../src/core/png'
 import { inspectEffects, sendEffectSet } from '../../src/core/sendEffects'
 import { sendToGame } from '../../src/core/sendToGame'
+import { StageStore } from '../../src/core/stage'
+import { exportStageOf } from '../../src/core/stages/kinds'
+import { newEffectLayer } from '../../src/shared/effects/params'
+import { drawEffectLayer, type Rgba } from '../../src/shared/layered/sample'
+import { parseLayered } from '../../src/shared/layered/validate'
 import { effectLayeredFromTemplate } from '../../src/shared/layered/templates'
 import type { EffectSheetLayerJson, LayeredEffectJson, LoopLayer } from '../../src/shared/layered/types'
 import { colors, explosion, layeredEffect, magicCircle, pictures, solid } from '../fixtures/layeredEffects'
@@ -117,6 +125,68 @@ describe('M38 E3 레이어 이펙트 굽기', () => {
     }
   })
 
+  it('배율이 없는 문서를 100%로 읽고, 그림 배율은 원본 시트 크기와 컷 시간을 유지한 채 게임에 보냅니다', () => {
+    const { put, sources } = pictures()
+    const legacy = parseLayered(explosion(put))
+    const picture = { ...legacy.layers.find(({ id }) => id === 'blast')!, x: 40, y: -20 }
+    expect(picture.scale).toBeUndefined()
+    expect(drawEffectLayer(picture, 0, 480, sources)?.image).toMatchObject({ width: 48, height: 48 })
+    const layers = legacy.layers.map((layer) => layer.id === 'blast' ? { ...picture, scale: 1.5 }
+      : layer.id === 'lines' ? { ...layer, scale: 1.5 } : layer)
+    expect(drawEffectLayer(layers.find(({ id }) => id === 'blast')!, 0, 480, sources)).toMatchObject({
+      x: 40, y: -20, image: { width: 72, height: 72 }
+    })
+    const original = bakeLayeredEffect(legacy, sources, colors, META)
+    const baked = bakeLayeredEffect(parseLayered({ ...legacy, layers }), sources, colors, META)
+    expect(baked.issues).toEqual([])
+    expect(sheetOf(baked.effect, 'blast')).toMatchObject({
+      scale: 1.5, offsetX: 8, offsetY: -60,
+      sheet: { frameWidth: 48, frameHeight: 48, durations: [70, 70, 70, 70, 70, 70], anchor: { x: 0, y: 0 } }
+    })
+    const line = original.effect.layers.find(({ id }) => id === 'lines-burst')!
+    expect(baked.effect.layers.find(({ id }) => id === line.id)?.scale).toBe(line.scale * 1.5)
+    expect(baked.files).toEqual(original.files)
+  })
+
+  it('150%로 키운 고리의 소수 오프셋이 미리보기와 반복 시트에서 같은 픽셀을 그립니다', () => {
+    const ring = newEffectLayer('ring', {
+      style: 'ring', params: { color: '#ffffff', lifeMs: 160, startRadius: 1, endRadius: 2, thickness: 1, squash: 100 }
+    })
+    const once: LoopLayer = {
+      id: 'pulse', name: '고리', x: 11, y: 6, scale: 1.5, blend: 'normal', phaseMs: 0, speed: 1, prompt: '',
+      play: { lasts: 'once', delayMs: 0, follow: 'world', behind: false },
+      body: { kind: 'values', everyMs: 160, variants: 1, seed: 1, layers: [
+        { ...ring, offsetX: 1, offsetY: -1, curves: { opacity: [{ t: 0, value: 1 }, { t: 0.5, value: 1 }, { t: 1, value: 1 }] } }
+      ] }
+    }
+    const repeat = { ...once, play: { ...once.play!, lasts: 'cast' as const } }
+    const anchor = { x: 8, y: 10 }
+    const doc = { ...effectLayeredFromTemplate('empty', { width: 24, height: 24 }), anchor }
+    const { sources } = pictures()
+    const value = bakeLayeredEffect({ ...doc, layers: [once] }, sources, [], META)
+    expect(value.issues).toEqual([])
+    expect(value.effect.layers[0]).toMatchObject({ style: 'ring', scale: 1.5, offsetX: 5, offsetY: -5 })
+    const baked = bakeLayeredEffect({ ...doc, layers: [repeat] }, sources, [], META)
+    expect(baked.issues).toEqual([])
+    const layer = sheetOf(baked.effect, repeat.id)!
+    const png = decodePng(baked.files[0].bytes)
+    const pixels = (image: Pick<Rgba, 'width' | 'height'> & { data: ArrayLike<number> }, x: number, y: number, width = image.width) =>
+      Array.from({ length: image.height * width }, (_, i) => {
+        const column = i % width
+        const row = Math.floor(i / width)
+        const at = (row * image.width + column) * 4
+        const rgba = Array.from({ length: 4 }, (_, channel) => image.data[at + channel])
+        return rgba[3] ? [`${x + column},${y + row}`, rgba] : null
+      }).filter((pixel) => pixel !== null).sort()
+    // Coordinates relative to the game anchor, also asserted after Workbench bakes the native value layer.
+    const expected = ['4,-4', '4,-5', '4,-6', '5,-3', '5,-6', '6,-4', '6,-6', '7,-5'].map((xy) => [xy, [255, 255, 255, 255]])
+    for (const playback of [once, repeat]) {
+      const preview = drawEffectLayer(playback, 0, 160, sources)!
+      expect(pixels(preview.image, preview.x - anchor.x, preview.y - anchor.y)).toEqual(expected)
+    }
+    expect(pixels(png, layer.offsetX - layer.sheet.anchor.x, layer.offsetY - layer.sheet.anchor.y, layer.sheet.frameWidth)).toEqual(expected)
+  })
+
   it('값 층 이름표: 규칙 밖 글자는 -로, 32자를 넘으면 자르고 겹치면 -2, -3', () => {
     const taken = new Set(['a'])
     expect(valueLayerId('a', 'Burst_1', taken)).toBe('a--urst-1')
@@ -166,6 +236,30 @@ async function gameProfile(lib: Library, palette: string[] | null): Promise<stri
 const exported = async (lib: Library, assetId: string, path: string) => readFile(join(libraryPaths.export(lib.root, assetId), path))
 
 describe('M38 E3 레이어 이펙트 보내기', () => {
+  it.each([['explosion', explosion], ['magic-circle', magicCircle]] as const)(
+    '배율을 생략한 %s의 효과 정의와 모든 시트가 main의 묶음과 바이트까지 같습니다', async (name, make) => {
+      // Captured through kindExporter and savePreview on main at b618dfe0, with a fixed export asset ID.
+      const baseline = new URL('../fixtures/w82-legacy-effect/', import.meta.url)
+      const lib = await tempLibrary()
+      const id = await layeredEffect(lib, name, make)
+      const asset = await openAsset(lib, id)
+      const version = await new StageStore<PixelDocument>(asset, await exportStageOf(asset)).readVersion(1)
+      expect(version.document.layered?.layers.every((layer) => !('scale' in layer))).toBe(true)
+      expect((await readPreview(lib.root, id)).characterOpacity).toBe(1)
+      await copyFile(new URL('preview.json', baseline), previewPath(asset))
+      expect(await readPreview(lib.root, id)).toMatchObject({ speed: 0.5, characterOpacity: 1 })
+
+      const stable = { ...asset, meta: { ...asset.meta, assetId: name } }
+      const { files } = await kindExporter(stable)!(stable, version)
+      const outputs = files.filter(({ path }) => path === 'effect.json' || path.endsWith('.png'))
+      const sheetNames = await readdir(new URL(`${name}/layers/`, baseline))
+      expect(outputs.map(({ path }) => path).sort()).toEqual(['effect.json', ...sheetNames.sort().map((file) => `layers/${file}`)])
+      for (const { path, bytes } of outputs) {
+        expect((await readFile(new URL(`${name}/${path}`, baseline))).equals(bytes), path).toBe(true)
+      }
+    }
+  )
+
   it('보낼 게임의 팔레트로 굽고, 묶음에 asset.json, effect.json, layers/*.png만 적습니다', async () => {
     const lib = await tempLibrary()
     const assetId = await layeredEffect(lib, '불기둥 마법진', magicCircle)

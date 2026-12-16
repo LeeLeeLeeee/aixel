@@ -66,12 +66,14 @@ export interface StageTileset {
   quarter?: boolean
 }
 
+export const EFFECT_MAX_CUTS = 64
+
 export interface EffectCutMarks { key: boolean; locked: boolean }
 export interface EffectBetween { leftId: string; rightId: string }
 
 /** 프레임 이펙트 단계(04 프레임) 화면의 컷들: 시간 막대, 이음새 보기, 무대가 씁니다. */
 export interface EffectFramesView {
-  frames: { id: string; durationMs: number; preview: string; blank: boolean; key: boolean; locked: boolean }[]
+  frames: { id: string; durationMs: number; preview: string; blank: boolean; visibleDrawing: boolean; key: boolean; locked: boolean }[]
   width: number
   height: number
   loop: boolean
@@ -113,6 +115,8 @@ export interface EffectPreview {
   target: string | null
   floor: StageFloor
   scale: StageScale
+  /** Alpha of the reference characters and mannequins, from 0 to 1. */
+  characterOpacity: number
   facing: 'right' | 'left'
   speed: StageSpeed
   /** 타일 격자와 붙는 곳 십자를 그립니다(끄면 이펙트만 봄). */
@@ -122,7 +126,7 @@ export interface EffectPreview {
 
 export const DEFAULT_PREVIEW: EffectPreview = {
   version: 1, backdrop: 'character', attacker: null, startCut: 1, attach: 'contact', target: null,
-  floor: { kind: 'dark' }, scale: 2, facing: 'right', speed: 1, grid: true, cross: true
+  floor: { kind: 'dark' }, scale: 2, characterOpacity: 1, facing: 'right', speed: 1, grid: true, cross: true
 }
 
 // ── 판 비교 ─────────────────────────────────────────────────

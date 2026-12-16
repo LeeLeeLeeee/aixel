@@ -17,7 +17,8 @@ import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
 import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPython } from './run'
 import { pythonToolsError } from '../pythonTools'
-import { betweenRedo, hasPixels } from './effectBetween'
+import { EFFECT_MAX_CUTS } from '../../shared/effectStage'
+import { betweenRedo, effectCutRedo, extendEffectCuts, hasPixels } from './effectBetween'
 import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
 const exec = promisify(execFile)
@@ -38,6 +39,10 @@ export function prepareKindDraft(stage: string, settings: KindSettings, base: Pi
   if (stage !== '06-poses' && stage !== '04-frames') return null
   const redo = task.kind === 'redo' ? task.redo : null
   const cuts = redo?.kind === 'cuts' ? redo.frameIds : null
+  if (redo?.kind === 'cuts' && redo.extendFrom !== undefined) {
+    if (!old || stage !== '04-frames' || settings.kind !== 'effect' || redo.between) throw new Error('그림 이펙트에 추가할 컷을 다시 확인해 주세요.')
+    return extendEffectCuts(old, redo.frameIds)
+  }
   if (cuts && (!old || !cuts.length || new Set(cuts).size !== cuts.length || cuts.some((id) => !old.frames.some((f) => f.id === id)))) {
     throw new Error('작업본에 있는 서로 다른 컷을 한 장 이상 골라 주세요.')
   }
@@ -100,7 +105,7 @@ function redrawsPoses(prepared: PreparedStageRun): boolean {
 
 function effectInput(prepared: PreparedStageRun, document: PixelDocument, settings: Extract<KindSettings, { kind: 'effect' }>): DrawFramesInput {
   return {
-    source: prepared.inputs[0], firstCut: 'source', maxCuts: 64,
+    source: prepared.inputs[0], firstCut: 'source', maxCuts: EFFECT_MAX_CUTS,
     rows: document.frames.map(({ durationMs }, i) => ({ pose: i === 0 ? '기준 그림' : `이펙트가 이어지는 ${i + 1}번째 순간`, durationMs })),
     request: { name: prepared.asset.meta.name, description: prepared.spec.request, loop: settings.effect.loop }
   }
@@ -208,9 +213,12 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   if (!document) return null
   const kindRequest = await readKindRequest(prepared.asset)
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
-  const between = betweenRedo(task.kind === 'redo' ? task.redo : null)
-  const reference = between
-    ? await framePng(prepared.asset, document, between.between.leftId, true)
+  const redo = task.kind === 'redo' ? task.redo : null
+  const between = betweenRedo(redo)
+  const extension = effectCutRedo(redo)?.extendFrom
+  const referenceId = between?.between.leftId ?? extension
+  const reference = referenceId
+    ? await framePng(prepared.asset, document, referenceId, true)
     : await framePng(prepared.asset, source)
   let rows: DrawFramesInput['rows']
   let detail: string
@@ -251,7 +259,8 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
         detail += ' reference-05-current.png는 요청한 컷의 현재 그림입니다. 빈칸은 그리고, 이미 그려진 칸은 요청대로 손질합니다.'
       }
     }
-    await writeDrawSheet(folder, reference, between ? document.palette : source.palette, input, rows)
+    if (extension) detail = '첫 참조는 기존 컷 중 마지막으로 그린 컷입니다. 색과 기준 위치를 유지하며 뒤에 이어질 새 컷만 그려 주세요.'
+    await writeDrawSheet(folder, reference, referenceId ? document.palette : source.palette, input, rows)
     await motionScript(prepared, folder, 'guide', false)
     // M33e 밑그림: 시간 있는 경로면 컷마다 그 컷 시각까지 지난 길을 세 번째 참조로.
     const guide = await frameGuideSheet(prepared.asset, document.frames.map(({ durationMs }) => durationMs), rowIndexes,
@@ -346,7 +355,7 @@ export async function completeKindStageCli(
     }
     if (!image.data.some((value, j) => j % 4 === 3 && value)) {
       const text = `${number}번 컷이 비었습니다.`
-      if (prepared.ctx.id === '06-poses' || betweenRedo(prepared.task.kind === 'redo' ? prepared.task.redo : null)) throw new Error(text)
+      if (prepared.ctx.id === '06-poses' || effectCutRedo(prepared.task.kind === 'redo' ? prepared.task.redo : null)) throw new Error(text)
       note?.(text)
     }
     for (const entry of document.layers) if (entry.visible && (entry.kind === 'pixel' || entry.kind === 'fx')) delete entry.cels[frame.id]

@@ -39,7 +39,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
-import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame } from '../methods/pixel/render'
+import { BODY_KINDS, currentCutCleanup, cutCleanupSource, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import type { PixelizationSize } from '../../shared/styles'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
@@ -50,7 +50,7 @@ import { runTileMotion } from './tileMotion'
 import { readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
-import { assertEffectBetween, betweenRedo } from '../kinds/effectBetween'
+import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels } from '../kinds/effectBetween'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
 import { body, changedCells, pixelDocument, reference } from './pictures'
@@ -205,6 +205,13 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
         throw new Error('팔레트는 #으로 시작하는 여섯 자리 색으로, 64색까지 고를 수 있습니다.')
       }
     }
+    const extension = effectCutRedo(redo)?.extendFrom
+    if (extension !== undefined) {
+      const doc = start.baseDocument
+      if (!doc?.frames.some(({ id }) => id === extension) || !hasPixels(await renderFrame(doc, ctx.asset, extension, PREVIEW_KINDS, true))) {
+        throw new Error('컷을 더하려면 먼저 참고할 그림을 한 컷 그려 주세요.')
+      }
+    }
     const between = betweenRedo(redo)
     if (between) {
       if (!start.baseDocument || request.seenDraftHash === null) throw new Error('프레임 작업본을 다시 읽어 주세요.')
@@ -300,9 +307,9 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   if (task.kind === 'redo' && task.redo.kind === 'cuts' && !drawsCuts(family)) {
     throw new Error('정한 컷만 다시 요청하기는 동작 단계, 자세 단계, 프레임 단계에서 할 수 있습니다')
   }
-  if (task.kind === 'redo' && betweenRedo(task.redo) &&
+  if (task.kind === 'redo' && effectCutRedo(task.redo) &&
       (family !== 'frames' || kindRequest?.settings.kind !== 'effect' || request.worker.type !== 'cli')) {
-    throw new Error('사이 컷은 그림 이펙트의 프레임 단계에서 AI에 요청합니다.')
+    throw new Error('추가 컷과 사이 컷은 그림 이펙트의 프레임 단계에서 AI에 요청합니다.')
   }
   const judged = KIND_JUDGED_STAGES.includes(ctx.id)
   const singleEffect = family === 'frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
@@ -502,6 +509,8 @@ function runScopeFor(ctx: StageContext, task: RunTask, start: RunStart, run: Run
   }
   if (run.family === 'frames') {
     const scope = { cells: true, finish: null }
+    const cutRedo = effectCutRedo(redo)
+    if (cutRedo) return { scope, editableCuts: cutRedo.frameIds }
     if (aiDraft?.from !== 'draft' || !baseDocument) return { scope }
     const editableCuts = baseDocument.frames.slice(1).map(({ id }) => id)
     if (!editableCuts.length) throw new Error('첫 컷은 픽셀 단계에서 확정한 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')

@@ -276,6 +276,7 @@ export interface EffectDrawOptions {
   palettes?: EffectPalettes
   pass?: 'behind' | 'front'
   layerOrigin?: (layer: EffectLayer, time: number) => EffectPoint | null
+  offsetAfterPaint?: boolean
 }
 
 export function paintEffect(effect: EffectFile, age: number, origin: EffectPoint, options: EffectDrawOptions, paint: PaintPixel): void {
@@ -291,6 +292,10 @@ export function paintEffect(effect: EffectFile, age: number, origin: EffectPoint
     const layerScale = scale * style.scale
     if (!Number.isFinite(layerScale) || layerScale <= 0 || style.alpha === 0) continue
     const at = { x: point.x + layer.offsetX * (flip ? -1 : 1), y: point.y + layer.offsetY }
-    paintMaterial(layer, since, at, Math.min(layerScale, maxLayerScale), seed, flip, [], style.color, style.alpha, paint)
+    const rasterOrigin = options.offsetAfterPaint ? { x: 0, y: 0 } : at
+    const pixel: PaintPixel = options.offsetAfterPaint
+      ? (x, y, width, height, color, alpha) => paint(x + at.x, y + at.y, width, height, color, alpha)
+      : paint
+    paintMaterial(layer, since, rasterOrigin, Math.min(layerScale, maxLayerScale), seed, flip, [], style.color, style.alpha, pixel)
   }
 }

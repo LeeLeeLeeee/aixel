@@ -6,7 +6,7 @@ import { effectPaletteProblems, resolveEffectColor } from '../shared/effects/val
 import { hexRgb, isHex, nearestIndex, nearestPaletteColor, rgbHex } from '../shared/layered/color'
 import { snapLayeredColors } from '../shared/layered/templates'
 import {
-  baseLoopMs, bakeCuts, blankRgba, composeAt, composePlaced, drawLayerAt, drawLayerLocal, isEmptyLayer, lastsLife, sentAsValues, type Placed, type Rgba,
+  baseLoopMs, bakeCuts, blankRgba, composeAt, composePlaced, drawLayerAt, drawLayerLocal, isEmptyLayer, lastsLife, scaleValueLayer, sentAsValues, type Placed, type Rgba,
   type SampleSources
 } from '../shared/layered/sample'
 import type {
@@ -502,7 +502,7 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
   const taken = new Set(doc.layers.map((layer) => layer.id))
 
   for (const layer of doc.layers) {
-    const { body, play } = layer
+    const { body, play, scale = 1 } = layer
     if (!play) continue
     if (isEmptyLayer(layer)) {
       emptyLayers.push(layer.name)
@@ -521,14 +521,17 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
         continue
       }
       pieces.push({
-        kind: 'values', layer, inner: shown.map(({ hidden: _hidden, ...value }) => ({
-          drawOrder: value.order,
-          json: {
-            ...value, id: valueLayerId(layer.id, value.id, taken), trigger: 'inherit', follow: play.follow, order: 0,
-            delayMs: value.delayMs + play.delayMs, offsetX: value.offsetX + layer.x - anchor.x, offsetY: value.offsetY + layer.y - anchor.y,
-            ...blend
+        kind: 'values', layer, inner: shown.map(({ hidden: _hidden, ...source }) => {
+          const value = scaleValueLayer(source, scale)
+          return {
+            drawOrder: value.order,
+            json: {
+              ...value, id: valueLayerId(layer.id, value.id, taken), trigger: 'inherit', follow: play.follow, order: 0,
+              delayMs: value.delayMs + play.delayMs, offsetX: value.offsetX + layer.x - anchor.x, offsetY: value.offsetY + layer.y - anchor.y,
+              ...blend
+            }
           }
-        }))
+        })
       })
       valueLayers.push(layer.name)
       continue
@@ -554,7 +557,10 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
       }
       const { x, y, width: frameWidth, height: frameHeight } = box
       const frameCount = taus.length
+      const sheetScale = body.kind === 'values' ? 1 : scale
       const limit = effectSheetLimitProblem(layer.name, { frameWidth, frameHeight, frameCount })
+      const scaledGrid = gameGrid({ frameWidth: Math.round(frameWidth * sheetScale), frameHeight: Math.round(frameHeight * sheetScale), frameCount })
+      if (sheetScale !== 1 && scaledGrid.height > GAME_GRID_LIMIT) throw new Error('배율을 적용한 시트가 4096×4096px보다 큽니다.')
       if (limit) {
         issues.push(limit)
         continue
@@ -568,11 +574,14 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
       const file = `layers/${layer.id}.png` as const
       files.push({ path: file, bytes: toPng(sheet) })
       sizes.set(file, { width: sheet.width, height: sheet.height })
+      // Legacy 100% sheets keep their existing game-anchor layout.
+      const pivot = sheetScale === 1 ? anchor : layer
       pieces.push({
         kind: 'sheet', layer, json: {
           style: 'sheet', id: layer.id,
-          sheet: { file, frameWidth, frameHeight, frameCount, durations, loop: play.lasts !== 'once', anchor: { x: anchor.x - x, y: anchor.y - y } },
-          trigger: 'inherit', delayMs: play.delayMs, follow: play.follow, order: 0, offsetX: 0, offsetY: 0, scale: 1, lasts: play.lasts, ...blend
+          sheet: { file, frameWidth, frameHeight, frameCount, durations, loop: play.lasts !== 'once', anchor: { x: pivot.x - x, y: pivot.y - y } },
+          trigger: 'inherit', delayMs: play.delayMs, follow: play.follow, order: 0,
+          offsetX: pivot.x - anchor.x, offsetY: pivot.y - anchor.y, scale: sheetScale, lasts: play.lasts, ...blend
         }
       })
       sheets.push({ id: layer.id, name: layer.name, frameCount, frameWidth, frameHeight, lasts: play.lasts, loopMs: durations.reduce((sum, ms) => sum + ms, 0) })

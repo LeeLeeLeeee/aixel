@@ -1,0 +1,171 @@
+{
+  "version": 2,
+  "id": "effect-magic-circle",
+  "name": "magic-circle",
+  "description": "",
+  "layers": [
+    {
+      "style": "sheet",
+      "id": "rise",
+      "sheet": {
+        "file": "layers/rise.png",
+        "frameWidth": 45,
+        "frameHeight": 18,
+        "frameCount": 60,
+        "durations": [
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20,
+          20
+        ],
+        "loop": true,
+        "anchor": {
+          "x": 26,
+          "y": 16
+        }
+      },
+      "trigger": "inherit",
+      "delayMs": 0,
+      "follow": "world",
+      "order": 1,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1,
+      "lasts": {
+        "ms": 3000
+      },
+      "blend": "add"
+    },
+    {
+      "style": "sheet",
+      "id": "band",
+      "sheet": {
+        "file": "layers/band.png",
+        "frameWidth": 80,
+        "frameHeight": 40,
+        "frameCount": 16,
+        "durations": [
+          63,
+          62,
+          63,
+          62,
+          63,
+          62,
+          63,
+          62,
+          63,
+          62,
+          63,
+          62,
+          63,
+          62,
+          63,
+          62
+        ],
+        "loop": true,
+        "anchor": {
+          "x": 40,
+          "y": 20
+        }
+      },
+      "trigger": "inherit",
+      "delayMs": 0,
+      "follow": "world",
+      "order": -1,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1,
+      "lasts": {
+        "ms": 3000
+      },
+      "blend": "add"
+    },
+    {
+      "style": "sheet",
+      "id": "rune",
+      "sheet": {
+        "file": "layers/rune.png",
+        "frameWidth": 80,
+        "frameHeight": 40,
+        "frameCount": 4,
+        "durations": [
+          120,
+          120,
+          120,
+          120
+        ],
+        "loop": true,
+        "anchor": {
+          "x": 40,
+          "y": 20
+        }
+      },
+      "trigger": "inherit",
+      "delayMs": 0,
+      "follow": "world",
+      "order": -2,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1,
+      "lasts": {
+        "ms": 3000
+      }
+    }
+  ]
+}

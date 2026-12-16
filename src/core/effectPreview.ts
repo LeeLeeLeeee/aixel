@@ -42,6 +42,8 @@ export function parsePreview(value: unknown): EffectPreview {
     target: text(raw.target),
     floor,
     scale: pick(STAGE_SCALES, raw.scale, d.scale),
+    characterOpacity: typeof raw.characterOpacity === 'number' && raw.characterOpacity >= 0 && raw.characterOpacity <= 1
+      ? raw.characterOpacity : d.characterOpacity,
     facing: raw.facing === 'left' ? 'left' : 'right',
     speed: pick(STAGE_SPEEDS, raw.speed, d.speed),
     grid: typeof raw.grid === 'boolean' ? raw.grid : d.grid,

@@ -1,0 +1,105 @@
+{
+  "version": 2,
+  "id": "effect-explosion",
+  "name": "explosion",
+  "description": "",
+  "layers": [
+    {
+      "style": "lines",
+      "params": {
+        "color": "#ffe2a8",
+        "lifeMs": 260,
+        "count": 8,
+        "inner": 6,
+        "length": 10,
+        "speed": 120,
+        "spreadDeg": 360
+      },
+      "id": "lines-burst",
+      "trigger": "inherit",
+      "delayMs": 0,
+      "follow": "world",
+      "order": 3,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1,
+      "blend": "add"
+    },
+    {
+      "style": "sparks",
+      "params": {
+        "colorSource": "fixed",
+        "colors": [
+          "#ffd27a",
+          "#ff8a3d"
+        ],
+        "lifeMs": 500,
+        "count": 10,
+        "speed": 90,
+        "gravity": 160,
+        "spreadDeg": 360,
+        "size": 1,
+        "shape": "square"
+      },
+      "id": "sparks-burst",
+      "trigger": "inherit",
+      "delayMs": 0,
+      "follow": "world",
+      "order": 2,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1,
+      "blend": "add"
+    },
+    {
+      "style": "sheet",
+      "id": "blast",
+      "sheet": {
+        "file": "layers/blast.png",
+        "frameWidth": 48,
+        "frameHeight": 48,
+        "frameCount": 6,
+        "durations": [
+          70,
+          70,
+          70,
+          70,
+          70,
+          70
+        ],
+        "loop": false,
+        "anchor": {
+          "x": 24,
+          "y": 32
+        }
+      },
+      "trigger": "inherit",
+      "delayMs": 0,
+      "follow": "world",
+      "order": 1,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1,
+      "lasts": "once"
+    },
+    {
+      "style": "dust",
+      "params": {
+        "color": "#6e6a66",
+        "lifeMs": 800,
+        "count": 6,
+        "spread": 20,
+        "rise": 10,
+        "size": 2
+      },
+      "id": "smoke-puff",
+      "trigger": "inherit",
+      "delayMs": 120,
+      "follow": "world",
+      "order": -1,
+      "offsetX": 0,
+      "offsetY": 0,
+      "scale": 1
+    }
+  ]
+}
