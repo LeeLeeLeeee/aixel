@@ -546,6 +546,12 @@ def tile_design_fit(image, spec, run_dir):
     kind = TILE_FITS[spec["fit"]]
     settings = spec["kindSpec"][kind]
     if not (image[..., 3] >= pixel.ALPHA).any():
+        if kind == "tileset" and settings["view"] == "quarter" and settings.get("edge") and joined_island(run_dir, settings) is not None:
+            raise StageFailure(
+                "design", "픽셀 단계에서 시안을 칸 그림으로 맞추지 못했습니다.",
+                tile_fit.edge_fit_message("원본에 불투명한 칸이 없습니다."),
+                "현재 시안에서 불투명한 칸을 읽을 수 없습니다.", tile_fit.EDGE_FIT_ACTION,
+            )
         raise empty_design("원본에 불투명한 칸이 없습니다.")
     colors = spec["palette"] or suggested_palette(tile_fit.palette_picture(kind, image, settings), spec["maxColors"])
     if not spec["palette"] and spec.get("requiredColors"):
@@ -560,7 +566,7 @@ def tile_design_fit(image, spec, run_dir):
     image, cleared = clear_known_empty(image, keep, settings)
     result = tile_fit.fit(kind, image, settings, colors, keep, spec.get("logicalSize") if kind == "material" else None)
     if cleared is not None:
-        result["cleared"] = cleared
+        result["cleared"] = cleared | result["cleared"] if "cleared" in result else cleared
     return result, colors, base, keep
 
 
@@ -607,8 +613,8 @@ def preview_tile_palette(image, spec, run_dir):
 
 
 def edge_check(image, spec, run_dir):
-    """W83 E2: the 16조각 검사 before 받기: 02's fit of a result with the 경계 모양's island and band (띠 밖은 모양대로
-    되돌림), no run. Writes `placed.png` and `restored.png` (white = put back); the app counts what is left per piece."""
+    """Fit the result for 16조각 검사 before 받기. Write the placed image and masks of restored pixels and band holes
+    for the app to count per piece."""
     result, colors, _, _ = tile_design_fit(image, spec, run_dir)
     failure = result.get("failure")
     if failure:
@@ -617,6 +623,9 @@ def edge_check(image, spec, run_dir):
     restored = result.get("restored")
     if restored is not None:
         Image.fromarray(np.where(restored, 255, 0).astype(np.uint8)).save(run_dir / "restored.png")
+    holes = result.get("bandHoles")
+    if holes is not None:
+        Image.fromarray(np.where(holes, 255, 0).astype(np.uint8)).save(run_dir / "band-holes.png")
     cleared = result.get("cleared")
     return {"ok": True, "colors": colors, "cleared": int(cleared.sum()) if cleared is not None else 0,
             "checks": [{"id": c["id"], "ok": bool(c["ok"]), "detail": c["detail"]} for c in result["checks"]]}
@@ -632,7 +641,7 @@ def fit_tile_design(image, spec, run_dir):
         error = StageFailure(
             (failure or result).get("cause") or "design", "픽셀 단계에서 시안을 칸 그림으로 맞추지 못했습니다.", message,
             "이 시안으로는 기준 틀에 맞는 그림을 만들 수 없습니다.",
-            (failure or {}).get("next") or "디자인 단계에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
+            (failure or result).get("next") or "디자인 단계에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
         )
         diagnostic = failure or result
         for key in ("code", "picture"):

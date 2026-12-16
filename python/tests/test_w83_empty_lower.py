@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tile_fit  # noqa: E402
+from image_ops import dilate  # noqa: E402
 from test_m44_codex_tileset import COLORS, WATER, island, settings_of  # noqa: E402
 
 COLORS_RGB = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in COLORS]
@@ -210,6 +211,38 @@ class EmptyLowerFit(unittest.TestCase):
                 tile = holed[py:py + h, px:px + w, 3]
                 self.assertFalse(sky_cell_alpha(tile, 3, settings))
                 self.assertTrue(sky_cell_alpha(picture[py:py + h, px:px + w, 3], 3, settings))
+
+    def test_side_band_thresholds_keep_an_open_contour_and_clear_a_speck(self):
+        settings, picture, band = edge_island("side")
+        solid = picture[..., 3] == 255
+        opens = tuple(np.argwhere(band & solid & dilate(~solid, connectivity=4))[0])
+        keeps = tuple(np.argwhere(band & solid & ~dilate(~solid))[0])
+        speck = tuple(np.argwhere(band & ~dilate(solid))[0])
+        drawn = picture.copy()
+        drawn[opens][3] = 127
+        drawn[keeps][3] = 128
+        drawn[speck] = [*COLORS_RGB[0], 255]
+        result = self.design_fit(settings, picture, drawn, band)
+        self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
+        placed = result["placed"]
+        self.assertEqual(placed[opens][3], 0)
+        self.assertEqual(placed[keeps][3], 255)
+        self.assertEqual(placed[speck][3], 0)
+        self.assertTrue(result["cleared"][speck])
+        self.assertEqual(int(result["cleared"].sum()), 1)
+        np.testing.assert_array_equal(placed[~band], picture[~band])
+
+    def test_side_band_keeps_an_enclosed_gap_as_a_blocking_hole(self):
+        settings, picture, band = edge_island("side")
+        solid = picture[..., 3] == 255
+        hole = tuple(np.argwhere(band & solid & ~dilate(~solid))[0])
+        drawn = picture.copy()
+        drawn[hole] = 0
+        result = self.design_fit(settings, picture, drawn, band)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "face-empty")
+        self.assertTrue(result["bandHoles"][hole])
+        self.assertEqual(int(result["bandHoles"].sum()), 1)
 
 
 if __name__ == "__main__":

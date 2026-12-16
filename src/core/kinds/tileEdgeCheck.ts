@@ -16,6 +16,8 @@ export interface EdgeCheckInput {
   /** The result as 02 fitted it, and the pixels it put back (null: none). */
   placed: Rgba
   restored: Uint8Array | null
+  /** Enclosed gaps on a side-view island over empty space, as 02 detects them. */
+  holes?: Uint8Array | null
   /** Colours that may be used: the shape's own, the palette and the two materials'. */
   allowed: ReadonlySet<string>
   /** How many test-map cells use each piece; null without a map. */
@@ -50,7 +52,7 @@ const hex = (data: Uint8Array, i: number): string => `#${[0, 1, 2].map((c) => da
 const corners = (mask: number): number[] => [mask & 1, mask & 2, mask & 4, mask & 8].map((v) => (v ? 1 : 0))
 
 export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
-  const { tileset, shape, band, placed, restored, allowed, uses } = input
+  const { tileset, shape, band, placed, restored, holes, allowed, uses } = input
   const { width: w, height: h } = tilesetTileSize(tileset)
   const width = shape.width
   const places = tilesetIslandPieces(tileset)
@@ -71,8 +73,8 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
       if (restored?.[i]) { count.restored++; putBack.add(local) }
       if (!tileFacePixel(tileset, x, y)) continue
       if (band[i]) { count.band++; if (differs(i)) count.changed++ }
-      // 「빈 곳」 below: the shape's clear pixels stay clear, so only a gap where the shape is drawn is 빈 픽셀.
-      const empty = placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255
+      // Over empty space a side-view contour can move within the band. Only enclosed gaps there are holes.
+      const empty = holes && band[i] ? holes[i] !== 0 : placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255
       const off = placed.data[i * 4 + 3] === 255 && !allowed.has(hex(placed.data, i))
       if (empty) count.empty++
       if (off) count.offPalette++
