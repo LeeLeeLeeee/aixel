@@ -28,12 +28,17 @@ export function modelProblem(model: string | null): string | null {
   return null
 }
 
-/** A CLI with its account and model. null = the program's own default; no argument is passed. */
+/** A CLI choice. A missing account or model uses the CLI default. */
 export interface RunChoice {
   tool: RunTool
   account: string | null
   model: string | null
   effort: string | null
+}
+
+/** Codex and Claude get an app default. Leave agy's choice as supplied. */
+export function runEffort({ tool, effort }: Pick<RunChoice, 'tool' | 'effort'>): string | null {
+  return effort ?? (tool === 'agy' ? null : 'medium')
 }
 
 /**

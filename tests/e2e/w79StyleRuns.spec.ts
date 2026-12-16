@@ -138,9 +138,11 @@ exec "$AIXEL_TEST_PYTHON" "$@"
         target, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null,
         worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
       }
-      await ai.setPlan({ style: { design: { png: raw } } })
+      await ai.setPlan({ waitBeforeOutputMs: 4000, style: { design: { png: raw } } })
       const started = await page.evaluate((args) => window.aixelRuns.startRun(args), ask)
       if (!started.ok) throw new Error(started.error)
+      await page.locator('.top-runs').getByRole('button').click()
+      await expect(page.getByRole('list', { name: '도는 실행' })).toContainText('Codex · 깊이 medium')
       await expect.poll(async () => (await readCandidates(asset)).length, { timeout: 15_000 }).toBe(1)
       const [candidate] = await readCandidates(asset)
       expect(await readCandidateDesignStyle(asset, candidate)).toEqual({ mannequinReference: false, styleSnapshotId: first.styleSnapshotId })
@@ -351,7 +353,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const legacyRun = await page.evaluate((args) => window.aixelRuns.startRun(args), { ...ask, target: legacyTarget })
       if (!legacyRun.ok) throw new Error(legacyRun.error)
       await expect.poll(async () => (await readCandidates(legacy.asset)).length).toBe(1)
-      expect((await ai.styleCalls()).at(-1)?.effort).toBeUndefined()
+      expect((await ai.styleCalls()).at(-1)?.effort).toBe('medium')
       const [legacyCandidate] = await readCandidates(legacy.asset)
       const legacyRedraw = { ...legacyTarget, candidateId: legacyCandidate.id, features: [], runId: 'test-legacy' }
       expect(unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), legacyRedraw)))
@@ -398,6 +400,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
         tool: 'agy', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
       const agyCall = (await ai.styleCalls()).at(-1)!
       expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high' })
+      expect(agyCall.effort).toBeUndefined()
       const noOutlinePrompt = agyCall.prompt
       expect(noOutlinePrompt).toContain('시작 전에 읽고 지킬 규칙')
       expect(noOutlinePrompt).toContain('캔버스 64×64칸, 키 48칸')

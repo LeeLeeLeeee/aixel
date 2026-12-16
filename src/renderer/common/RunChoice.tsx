@@ -19,13 +19,15 @@ export function saveTool(tool: RunTool, both?: boolean): void {
  */
 export type AgyOffer = 'none' | 'pick' | 'pair'
 
-function fromChoice(from: RunChoice | null): Partial<Record<RunTool, { account?: string; model?: string }>> {
+type ChoiceOverrides = Partial<Record<RunTool, Partial<Omit<RunChoice, 'tool'>>>>
+
+function fromChoice(from: RunChoice | null): ChoiceOverrides {
   // An empty account or model is the CLI default the run used, not a gap to fill from the settings.
-  return from ? { [from.tool]: { account: from.account ?? '', model: from.model ?? '' } } : {}
+  return from ? { [from.tool]: { account: from.account ?? '', model: from.model ?? '', effort: from.effort } } : {}
 }
 
 /**
- * `from`: the choice of the run this one follows (다시 요청 keeps the account and model picked first). It is taken when
+ * `from`: the choice of the run this one follows (다시 요청 keeps the account, model and effort picked first). It is taken when
  * it changes; picking by hand afterwards wins until the next run.
  */
 export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = null) {
@@ -36,8 +38,8 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
     return RUN_TOOLS.find((t) => t === last) ?? null
   })
   const [bothPicked, setBoth] = useState(() => localStorage.getItem(BOTH_KEY) !== '0')
-  const [overrides, setOverrides] = useState<Partial<Record<RunTool, { account?: string; model?: string }>>>(() => fromChoice(from))
-  const fromKey = from ? `${from.tool}/${from.account ?? ''}/${from.model ?? ''}` : ''
+  const [overrides, setOverrides] = useState<ChoiceOverrides>(() => fromChoice(from))
+  const fromKey = from ? `${from.tool}/${from.account ?? ''}/${from.model ?? ''}/${from.effort ?? ''}` : ''
   useEffect(() => {
     if (!from) return
     setTool(from.tool)
@@ -52,7 +54,7 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
   const accounts = shownTool === 'agy' ? [] : settings?.accounts[shownTool] ?? []
   const account = overrides[shownTool]?.account ?? defaults?.account ?? ''
   const model = overrides[shownTool]?.model ?? defaults?.model ?? ''
-  const choice: RunChoice = { tool: shownTool, account: account || null, model: model.trim() || null, effort: null }
+  const choice: RunChoice = { tool: shownTool, account: account || null, model: model.trim() || null, effort: overrides[shownTool]?.effort ?? null }
   const why = !settings ? error ?? '실행 설정 읽는 중'
     : account && !accounts.some((item) => item.name === account) ? '계정 폴더 없음'
       : modelProblem(choice.model)

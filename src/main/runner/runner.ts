@@ -36,7 +36,7 @@ import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketc
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
@@ -630,12 +630,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const queuedView = <T extends AnyRunTarget>(request: RunStartRequest<T>, runId: string, number: number, baseHash: string | null, inputs: NonNullable<RunView['inputs']>, warning?: string): RunView<T> => {
+    const { worker } = request
     return {
       runId,
       number,
       target: request.target,
       task: request.task,
-      worker: request.worker,
+      worker: worker.type === 'cli' ? { ...worker, choice: { ...worker.choice, effort: runEffort(worker.choice) } } : worker,
       state: 'queued',
       stopping: false,
       ahead: null,
@@ -1126,7 +1127,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
       const read = createLineReader(choice.tool)
-      const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
+      const effort = runEffort(choice)
+      const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
       emit(l)
       splitLines(child.stdout!, (line) => {

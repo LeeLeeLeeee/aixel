@@ -202,15 +202,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
     const design = start.design && { ...start.design, ...await designStyle(ctx.asset, task) }
-    const { worker } = run
-    const styledWorker = design?.styleSnapshotId && worker.type === 'cli' && worker.choice.tool !== 'agy' && worker.choice.effort === null
-      ? { ...worker, choice: { ...worker.choice, effort: 'medium' } }
-      : undefined
     const prompt = stagePrompt(ctx, { guide, spec, tile, design, task, reason, rigScope })
     return {
-      asset: ctx.asset, ctx, target: request.target, task, worker: styledWorker ?? worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
+      asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
       inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope, editableCuts,
-      workerOverride: styledWorker ?? run.workerOverride
+      workerOverride: run.workerOverride
     }
   })
 }

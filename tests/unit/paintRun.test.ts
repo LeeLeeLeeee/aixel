@@ -105,10 +105,12 @@ describe('2D 그림 AI 실행', () => {
     expect(await s.runner.settled(runId)).toMatchObject({ state: 'done', decision: 'accepted', failure: null })
     const args = JSON.parse(await readFile(join(s.work(runId), 'arguments.json'), 'utf8')) as string[]
     if (tool === 'claude') {
+      expect(args[args.indexOf('--effort') + 1]).toBe('medium')
       const permission = args.find((arg) => arg.startsWith('Bash('))
       expect(permission).toContain('resources/stages/gen.sh')
       expect(args[1]).toContain('Bash로 다음 명령을')
     } else {
+      expect(args).toContain('model_reasoning_effort="medium"')
       expect(args).toContain('image_generation')
       expect(args.at(-1)).toContain('out/candidate-1.png')
     }

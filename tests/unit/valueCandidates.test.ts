@@ -41,7 +41,7 @@ describe('M33c 값 후보 실행', () => {
     const base = await readValueDraft(asset)
     const { runner, changes } = await makeRunner()
     const values = valueCandidatesService(runner)
-    process.env.FAKE_PLAN = JSON.stringify({ values: [ring(20, '고리를 크게'), ring(999, '너무 큼'), '{ 깨짐'] })
+    process.env.FAKE_PLAN = JSON.stringify({ expectedEffort: 'medium', values: [ring(20, '고리를 크게'), ring(999, '너무 큼'), '{ 깨짐'] })
 
     const started = await values.start({ root: lib.root, assetId: asset.meta.assetId, request: '푸른 불꽃이 튀는 맞은 자리', base })
     if (!started.ok) throw new Error(started.error)
