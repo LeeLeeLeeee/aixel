@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TileInk } from '../../../shared/tileWorkspace'
+import { lineCells } from './TestMapCanvas'
 
 /**
  * W82 T2 픽셀 모드: one piece large, painted pixel by pixel. Locked pixels (the edge rows the neighbours share) are not
@@ -21,6 +22,7 @@ export function PiecePixels(p: {
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const pixels = useRef<ImageData | null>(null)
   const stroke = useRef<Map<string, TileInk> | null>(null)
+  const last = useRef<{ x: number; y: number } | null>(null)
   const [, redraw] = useState(0)
   const mask = useRef<Uint8Array>(new Uint8Array())
   useEffect(() => { mask.current = Uint8Array.from(atob(p.editable), (c) => c.charCodeAt(0)) }, [p.editable])
@@ -40,9 +42,9 @@ export function PiecePixels(p: {
     const rect = canvas.current!.getBoundingClientRect()
     return { x: Math.floor((event.clientX - rect.left) / rect.width * p.size), y: Math.floor((event.clientY - rect.top) / rect.height * p.size) }
   }
-  const paint = (x: number, y: number): void => {
+  const paint = (x: number, y: number, quiet = false): void => {
     if (x < 0 || y < 0 || x >= p.size || y >= p.size || !p.color || !stroke.current) return
-    if (!mask.current[y * p.size + x]) return p.onLocked()
+    if (!mask.current[y * p.size + x]) return quiet ? undefined : p.onLocked()
     stroke.current.set(`${x},${y}`, { x, y, color: p.color })
     const ctx = canvas.current!.getContext('2d')!
     ctx.fillStyle = p.color
@@ -63,10 +65,22 @@ export function PiecePixels(p: {
         }
         event.currentTarget.setPointerCapture(event.pointerId)
         stroke.current = new Map()
+        last.current = { x, y }
         paint(x, y)
       }}
-      onPointerMove={(event) => { if (stroke.current) { const { x, y } = at(event); paint(x, y) } }}
+      onPointerMove={(event) => {
+        if (!stroke.current) return
+        const { x, y } = at(event)
+        const from = last.current ?? { x, y }
+        if (from.x === x && from.y === y) return
+        last.current = { x, y }
+        // A fast drag skips pixels between two pointer events: the line between them is painted too (locked ones
+        // on the way are left quietly; only the pixel under the pointer says it is locked).
+        for (const cell of lineCells(from.x, from.y, x, y).slice(1, -1)) paint(cell.x, cell.y, true)
+        paint(x, y)
+      }}
       onPointerUp={() => {
+        last.current = null
         const cells = stroke.current ? [...stroke.current.values()] : []
         stroke.current = null
         if (cells.length) p.onPaint(cells)

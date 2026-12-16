@@ -97,7 +97,8 @@ export function BaseMapCanvas(p: Props): React.JSX.Element {
       ctx.lineWidth = width
       ctx.strokeRect(x * T * s + width / 2 + 1, y * T * s + width / 2 + 1, T * s - width - 2, T * s - width - 2)
     }
-    if (p.showPins && p.layer === 'base') for (const key of Object.keys(map.pins)) {
+    if (p.showPins && p.layer === 'base') for (const [key, v] of Object.entries(map.pins)) {
+      if (v >= map.weights.length) continue
       const i = Number(key)
       cellBox(i, BLUE, 2)
       ctx.fillStyle = BLUE

@@ -1,7 +1,7 @@
 // W82 T1 · 시험 맵(길 칠하기): 16장 타일셋에서 두 색으로 칠하기, 붓 · 연결 채우기 · 지우개 · 되돌리기, 크기 16 × 10 → 40 × 40,
 // 맞춰 보기와 확대, 칠한 칸이 한 프레임 안에 그려지는지, 1280×760에서 잘림 · 넘침 0.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
@@ -310,6 +310,24 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await expect(page.getByRole('button', { name: '같은 길로 다시 검사' })).toBeEnabled()
     await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
     await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    // W82 Tfix2: a fast drag (one pointer move from x 4 to 11) saves every pixel on the line between, and 다시 검사
+    // pressed at once checks the draft with that stroke saved.
+    await page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '픽셀' }).click()
+    const grid = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
+    const pixelAt_ = (x: number) => ({ x: grid.x + (x + 0.5) * grid.width / 16, y: grid.y + 7.5 * grid.height / 16 })
+    await page.mouse.move(pixelAt_(4).x, pixelAt_(4).y)
+    await page.mouse.down()
+    await page.mouse.move(pixelAt_(11).x, pixelAt_(11).y, { steps: 1 })
+    await page.mouse.up()
+    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    const savedRow = async () => {
+      const body = (await finish.readDraft()).document.layers[0]
+      if (body.kind !== 'pixel') return null
+      const image = decodePng(await asset.blobs.get(body.cels[`p${piece}`].image))
+      return Array.from({ length: 8 }, (_, i) => pixelAt(image, 4 + i, 7))
+    }
+    await expect.poll(savedRow).toEqual(Array(8).fill(DOT))
+    await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
     await page.getByRole('button', { name: '마무리로' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
   } finally {
@@ -460,6 +478,84 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     await expect(page.getByLabel('변형', { exact: true }).locator('option:checked')).toHaveText('변형 4')
     await expect(page.locator('.ws-tab').filter({ hasText: '바탕과 장식' })).toContainText('끝')
   } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W82 Tfix2: 저장 못 하면 편집을 남기고 다시 시도, 재질을 다시 열면 바탕과 장식이 그대로, 창을 닫아도 남은 저장', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('바탕 저장 실패')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  const COLORS = ['#438575', '#5fa35a']
+  let assetDir: string | null = null
+  try {
+    const { asset } = await createKindAsset({ root: fixture.library.root, name: '자갈밭', request: '자갈밭', gameId: null,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 2 } } })
+    assetDir = asset.dir
+    const sheet = pixelDocument(16, 16, COLORS)
+    const layer = sheet.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다.')
+    for (const [n, color] of COLORS.entries()) {
+      const image = blankImage(16, 16)
+      for (let i = 0; i < 256; i++) setPixel(image, i % 16, Math.floor(i / 16), color)
+      sheet.frames[n] = { id: `v${n}`, durationMs: 100 }
+      layer.cels[`v${n}`] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+    }
+    sheet.finish = { kind: 'material', route: 'drafts', swatch: null }
+    await new StageStore<PixelDocument>(asset, '05-material').createDraft(sheet, 'human')
+    const read = async (): Promise<BaseMapFile | null> => JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8').catch(() => 'null')) as BaseMapFile | null
+
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.getByRole('button', { name: '자갈밭', exact: true }).click()
+    await expect(page.locator('.ws-tab').filter({ hasText: '바탕과 장식' })).toContainText('남음')
+    await openStage(page, '바탕과 장식')
+    const map = { cols: 16, rows: 10 }
+    const name = '바탕 시험 맵'
+    await page.getByRole('button', { name: '찍을 무늬 · 변형 2' }).click()
+    const stamp = async (x: number, y: number) => {
+      const at = await cellPoint(page, map, x, y, name)
+      await page.mouse.click(at.x, at.y)
+    }
+    await stamp(1, 1)
+    await expect.poll(async () => (await read())?.pins).toEqual({ 17: 1 })
+
+    // The material folder cannot be written: the stamp stays on the map, and the state says so.
+    await chmod(asset.dir, 0o555)
+    await stamp(2, 1)
+    await expect(page.locator('.ws-state')).toHaveText('저장 못 함 · 다시 시도')
+    await expect(page.locator('button.ws-next')).toHaveText('다시 시도')
+    expect((await read())?.pins).toEqual({ 17: 1 })
+    // Leave and open the material again (the folder can be written again, nothing saved since): the map tab and the
+    // painted map are there, not the older one on disk.
+    await chmod(asset.dir, 0o755)
+    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+    await page.getByRole('button', { name: '자갈밭', exact: true }).click()
+    await expect(page.locator('.ws-tab').filter({ hasText: '바탕과 장식' })).toContainText('지금')
+    await expect(page.getByRole('img', { name, exact: true })).toBeVisible()
+    await expect(page.locator('.ws-state')).toHaveText('저장 못 함 · 다시 시도')
+    await expect(page.locator('.ws-palette, .ws-canvas').first()).toBeVisible()
+    // 다시 시도: both stamps are saved.
+    await page.locator('button.ws-next').click()
+    await expect.poll(async () => (await read())?.pins).toEqual({ 17: 1, 18: 1 })
+    await expect(page.locator('.ws-state')).toHaveText('고정 칸 2')
+    expect(await frameFaults(page)).toEqual([])
+
+    // Two stamps and the window closed at once: the saves still on their way are sent before it closes.
+    await page.getByRole('button', { name: '찍을 무늬 · 변형 2' }).click()
+    await stamp(3, 1)
+    await stamp(4, 1)
+    await app.evaluate(({ BrowserWindow }) => new Promise<void>((done) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      win.once('closed', () => done())
+      win.close()
+    }))
+    expect((await read())?.pins).toEqual({ 17: 1, 18: 1, 19: 1, 20: 1 })
+  } finally {
+    if (assetDir) await chmod(assetDir, 0o755).catch(() => undefined)
     await app?.close()
     await fixture.dispose()
   }

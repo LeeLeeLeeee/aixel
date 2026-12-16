@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  BASE_DEFAULT_WEIGHTS, baseMapFileProblem, emptyBaseMap, type BaseMapFile, type BaseMapView
+  BASE_VARIANT_LIMIT, baseFitted, baseMapFileProblem, emptyBaseMap, type BaseMapFile, type BaseMapView
 } from '../../shared/tileBaseMap'
 import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { openAsset, type AssetHandle } from '../asset'
@@ -54,17 +54,14 @@ async function variantsOf(asset: AssetHandle): Promise<{ variants: string[]; ids
 }
 
 /**
- * The saved file fitted to the material's variant count now: a material that gained or lost variants since gets the
- * default ratio for the new count, and pins to a variant that is gone are dropped. Nothing else moves.
+ * The saved file fitted to the material's variant count now: the ratio kept for that count (else the default). Pins to a
+ * variant that is gone stay, drawn by the ratio until it is back; decorations and history stay. A confirmed map whose
+ * variants changed is not confirmed any more.
  */
 export function fitBaseMap(file: BaseMapFile, variants: number): BaseMapFile {
-  const count = Math.max(1, variants)
+  const count = Math.max(1, Math.min(BASE_VARIANT_LIMIT, variants))
   if (file.weights.length === count) return file
-  const fit = (state: Pick<BaseMapFile, 'weights' | 'pins'>) => ({
-    weights: [...(BASE_DEFAULT_WEIGHTS[count] ?? [100])],
-    pins: Object.fromEntries(Object.entries(state.pins).filter(([, v]) => v < count))
-  })
-  return { ...file, ...fit(file), undo: [], redo: [], confirmed: null }
+  return { ...baseFitted(file, count), confirmed: null }
 }
 
 async function readBaseMapFile(asset: AssetHandle, variants: number): Promise<BaseMapFile> {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { StageTarget } from '../../../shared/stages'
 import {
-  DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, baseRedo, baseResize, baseUndo, baseWeightsProblem,
+  DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
   decoFixed, type BaseDeco, type BaseMapFile, type BaseMapView, type DecoCollision, type DecoPassage, type DecoReaction
 } from '../../../shared/tileBaseMap'
 import { Icon, IconButton } from '../../common/IconButton'
@@ -10,7 +10,7 @@ import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { BaseMapCanvas, type BaseLayer, type BaseMapTool, type BaseStroke, type DecoClip } from './BaseMapCanvas'
 import { SizeWindow } from './TestMapScreen'
-import { mapSavesOf } from './mapSaves'
+import { mapSavesOf, retryInLine, saveInLine } from './mapSaves'
 import './testMap.css'
 
 type Props = {
@@ -60,6 +60,8 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const [view, setView] = useState<BaseMapView | null>(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  // W82 Tfix2: why the map's last save failed; the painted map stays and 다시 시도 saves it again.
+  const [saveFailed, setSaveFailed] = useState<string | null>(null)
   const [mode, setMode] = useState<Mode>('base')
   const [tool, setTool] = useState<BaseMapTool>('stamp')
   const [layer, setLayer] = useState<BaseLayer>('base')
@@ -84,6 +86,11 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     line.queue.then(() => window.aixelStages.readBaseMap(p.target)).then((data) => {
       if (!live) return
       if (!data) return setError('이 에셋에는 바탕 시험 맵이 없습니다.')
+      // A save that failed after the screen was left keeps the painted map: it is shown, not the one on disk.
+      if (line.failed && line.latest) {
+        setSaveFailed(line.failed)
+        return setView({ ...data, map: line.latest })
+      }
       line.saved = data.map.revision
       line.latest = data.map
       setView(data)
@@ -113,15 +120,17 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     if (!changed) return
     line.latest = changed
     setView((shown) => shown && { ...shown, map: changed })
-    line.queue = line.queue.then(async () => {
-      setSaving(true)
-      const reply = await window.aixelStages.saveBaseMap(p.target, { ...changed, revision: line.saved })
-      setSaving(false)
-      if (!reply.ok) return setError(reply.error)
-      setError('')
-      line.saved = reply.map.revision
-    })
+    saveInLine(line, changed, (file) => window.aixelStages.saveBaseMap(p.target, file), saveState)
   }
+  const saveState = (busy: boolean, failed: string | null): void => {
+    setSaving(busy)
+    setSaveFailed(failed)
+  }
+  const retrySave = (): void => retryInLine(line, async () => {
+    const data = await window.aixelStages.readBaseMap(p.target)
+    if (!data) throw new Error('이 에셋에는 바탕 시험 맵이 없습니다.')
+    return data.map.revision
+  }, (file) => window.aixelStages.saveBaseMap(p.target, file), saveState)
   const noVariants = view && !view.variants.length ? '재질 마무리에 변형이 아직 없음' : null
   const lockedWhy = p.lockedWhy ?? noVariants ?? (!map ? '바탕 시험 맵을 읽는 중' : null)
   const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
@@ -130,7 +139,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const decos = map?.decos ?? []
   const deco = decos.find(({ id }) => id === decoId) ?? decos[0] ?? null
   const counts = map ? baseCounts(map) : []
-  const pins = map ? Object.keys(map.pins).length : 0
+  const pins = map ? basePinCount(map) : 0
   const decoCells = map ? Object.keys(map.deco).length : 0
   const blockedIds = decos.filter(({ passage }) => passage === 'blocked').map(({ id }) => id)
   const blockedCells = map ? Object.values(map.deco).filter((id) => blockedIds.includes(id)).length : 0
@@ -279,9 +288,10 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     : <div className="tw-empty" role={error ? 'alert' : undefined}>{error || noVariants || '바탕 시험 맵을 읽는 중'}</div>
 
   const confirmed = map?.confirmed
-  const state = error ? '저장 실패' : saving ? '저장하는 중' : mode === 'base' ? `고정 칸 ${pins}` : mode === 'deco' ? `장식 ${decoCells}칸 · 막힘 ${blockedCells}`
+  const state = saveFailed ? '저장 못 함 · 다시 시도' : error ? '저장 실패' : saving ? '저장하는 중' : mode === 'base' ? `고정 칸 ${pins}` : mode === 'deco' ? `장식 ${decoCells}칸 · 막힘 ${blockedCells}`
     : confirmed ? '확정함 · 보낼 수 없음' : '보낼 수 없음 · 규격 없음'
-  const next: WorkspaceCommand = mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
+  const next: WorkspaceCommand = saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null }
+    : mode === 'base' ? { id: 'to-deco', label: '장식으로', run: () => goMode('deco') }
     : mode === 'deco' ? { id: 'to-send', label: '보내기로', run: () => goMode('send') }
     : { id: 'confirm', label: '바탕 · 장식 확정', disabledWhy: lockedWhy ?? (confirmed ? '이미 확정함 · 바꾸면 다시 확정' : null),
       run: () => save((file) => ({ ...file, confirmed: { at: new Date().toISOString(), revision: line.saved } })) }
@@ -308,7 +318,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
           {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} unit="재질" grown="비율대로 섞임" onCancel={() => setSizing(false)}
             lost={(cols, rows, grow) => {
               const kept = baseResize(map, cols, rows, grow)
-              const gonePins = pins - Object.keys(kept.pins).length, goneDeco = decoCells - Object.keys(kept.deco).length
+              const gonePins = pins - basePinCount({ ...map, ...kept }), goneDeco = decoCells - Object.keys(kept.deco).length
               return gonePins + goneDeco ? `밖으로 나가는 고정 칸 ${gonePins} · 장식 ${goneDeco}칸` : null
             }}
             onApply={(cols, rows, grow) => { setSizing(false); save((file) => baseChanged(file, baseResize(file, cols, rows, grow))); setZoom('fit') }} /> : null}
@@ -332,7 +342,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
     checks={null}
     undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: mode === 'send' ? '보내기에서는 되돌리지 않음' : lockedWhy ?? (map?.undo.length ? null : '되돌릴 것 없음'), run: () => save(baseUndo) }}
     redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: mode === 'send' ? '보내기에서는 다시 하지 않음' : lockedWhy ?? (map?.redo.length ? null : '다시 할 것 없음'), run: () => save(baseRedo) }}
-    note={error || (mode === 'base' ? (tool === 'pin' ? '누른 칸의 지금 무늬를 고정 · 다시 누르면 풂' : `${variantName(variant)} 찍기 · 찍은 칸은 고정`)
+    note={saveFailed || error || (mode === 'base' ? (tool === 'pin' ? '누른 칸의 지금 무늬를 고정 · 다시 누르면 풂' : `${variantName(variant)} 찍기 · 찍은 칸은 고정`)
       : mode === 'deco' ? (clip ? `복사한 장식 ${clip.cells.length}칸을 찍음` : '지우개는 고른 층에만') : confirmed ? `확정 ${shortTime(confirmed.at)}` : '')}
     info={map ? `${map.cols} × ${map.rows}칸 · ${map.cols * T} × ${map.rows * T} px · ${Number(scale.toFixed(2))}배` : ''} />
 }

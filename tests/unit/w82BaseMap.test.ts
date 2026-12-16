@@ -12,11 +12,12 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import {
   baseChanged, baseCounts, baseMapFileProblem, baseRedo, baseResize, baseUndo, baseVariant, baseWeightsProblem, decoFixed, emptyBaseMap,
-  type BaseDeco, type BaseMapState
+  type BaseDeco, type BaseMapFile, type BaseMapState
 } from '../../src/shared/tileBaseMap'
 
 const HASH = 'a'.repeat(64)
 const deco = (id: string, patch: Partial<BaseDeco> = {}): BaseDeco => ({ id, name: id, picture: { hash: HASH, ext: 'png' }, passage: 'open', collision: 'none', reaction: 'none', actionKey: '', ...patch })
+const baseStateOfFour = (): BaseMapState => ({ cols: 16, rows: 10, weights: [70, 15, 10, 5], seed: 11, pins: { 4: 3 }, decos: [], deco: {} })
 const drawn = (map: BaseMapState) => Array.from({ length: map.cols * map.rows }, (_, i) => baseVariant(map, i % map.cols, Math.floor(i / map.cols))).join('')
 
 describe('W82 T3 바탕 · 비율과 다시 섞기', () => {
@@ -66,6 +67,13 @@ describe('W82 T3 바탕 · 비율과 다시 섞기', () => {
       const back = { ...grown, ...baseResize(grown, 16, 10, grow === 'left-down' ? 'left-down' : grow) }
       expect(drawn(back)).toBe(drawn(map))
     }
+    // W82 Tfix2: undoing a grow to the left or up puts the pattern back where it was (a state from before had no origin).
+    const fresh = emptyBaseMap(4)
+    const grownUp = baseChanged(fresh, baseResize(fresh, 17, 11, 'left-up'))
+    const undone = baseUndo(grownUp)!
+    expect(undone.origin).toBeUndefined()
+    expect(drawn(undone)).toBe(drawn(fresh))
+    expect(drawn(baseRedo(undone)!)).toBe(drawn(grownUp))
     const smaller = baseResize(map, 8, 10, 'right-down')
     expect(smaller.pins).toEqual({ 0: 1 })
     expect(smaller.deco).toEqual({})
@@ -85,17 +93,35 @@ describe('W82 T3 장식 · 처음 도입 규칙과 파일 확인', () => {
     expect(baseMapFileProblem(ok, 3)).toMatch('변형 수')
     expect(baseMapFileProblem({ ...ok, pins: { 160: 0 } }, 4)).toMatch('고정 칸')
     expect(baseMapFileProblem({ ...ok, pins: { 1: 4 } }, 4)).toMatch('고정 칸')
+    // A pin to a variant the material lost since, and history from another variant count, are kept.
+    expect(baseMapFileProblem({ ...emptyBaseMap(2), pins: { 1: 3 }, undo: [baseStateOfFour()] }, 2)).toBeNull()
     expect(baseMapFileProblem({ ...ok, deco: { 1: 'nope' } }, 4)).toMatch('장식 칸')
     expect(baseMapFileProblem({ ...ok, decos: [deco('g'), deco('g')] }, 4)).toMatch('겹칩니다')
     expect(baseMapFileProblem({ ...ok, decos: [deco('g', { reaction: 'dance' as never })] }, 4)).toMatch('장식 정의')
   })
 
-  it('재질의 변형 수가 바뀌면 비율은 새 기본값, 사라진 변형의 고정 칸만 빠짐', () => {
-    const file = { ...emptyBaseMap(4), pins: { 0: 3, 1: 1 }, decos: [deco('g')], deco: { 2: 'g' } }
-    const fit = fitBaseMap(file, 2)
-    expect(fit.weights).toEqual([80, 20])
-    expect(fit.pins).toEqual({ 1: 1 })
-    expect(fit.deco).toEqual({ 2: 'g' })
+  it('W82 Tfix2: 재질의 변형 수가 바뀌어도 고정 칸 · 장식 · 이력이 남고, 변형이 돌아오면 고정 칸과 비율도 돌아옴', () => {
+    let file: BaseMapFile = { ...emptyBaseMap(4), pins: { 0: 3, 1: 1 }, decos: [deco('g')], deco: { 2: 'g' } }
+    file = baseChanged(file, { weights: [55, 25, 15, 5] })
+    const confirmed = { ...file, confirmed: { at: 'x', revision: 3 } }
+    const two = fitBaseMap(confirmed, 2)
+    expect(two.weights).toEqual([80, 20])
+    expect(two.pins).toEqual({ 0: 3, 1: 1 })
+    expect(two.deco).toEqual({ 2: 'g' })
+    expect(two.undo).toHaveLength(1)
+    expect(two.confirmed).toBeNull()
+    // The pin to 변형 4 is drawn by the ratio while there are two variants, and not counted.
+    expect(baseVariant(two, 0, 0)).toBeLessThan(2)
+    expect(baseVariant(two, 1, 0)).toBe(1)
+    expect(baseMapFileProblem(two, 2)).toBeNull()
+    // Undo to a state saved with four variants keeps the two-variant ratio.
+    const back = baseUndo(two)!
+    expect(back.weights).toEqual([80, 20])
+    expect(baseMapFileProblem(back, 2)).toBeNull()
+    // Four variants again: the pin and the ratio it had are back.
+    const four = fitBaseMap(two, 4)
+    expect(four.weights).toEqual([55, 25, 15, 5])
+    expect(baseVariant(four, 0, 0)).toBe(3)
     expect(fitBaseMap(file, 4)).toBe(file)
   })
 })

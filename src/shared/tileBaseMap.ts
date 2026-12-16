@@ -41,7 +41,10 @@ export interface BaseMapState {
    * cell keeps its variant. Missing in files saved before it (= 0, 0).
    */
   origin?: { x: number; y: number }
-  /** Cell index → variant: a stamped cell keeps its variant through 다시 섞기. */
+  /**
+   * Cell index → variant: a stamped cell keeps its variant through 다시 섞기. A pin to a variant the material does not
+   * have now (it has fewer since) stays in the file and is drawn by the ratio until that variant is back.
+   */
   pins: Record<string, number>
   decos: BaseDeco[]
   /** Cell index → decoration id. */
@@ -53,6 +56,11 @@ export interface BaseMapFile extends BaseMapState {
   revision: number
   /** 「바탕 · 장식 확정」: when and at which revision; a later change clears it. */
   confirmed: { at: string; revision: number } | null
+  /**
+   * The ratio last used with another variant count, by count: a material that loses a variant and gets it back has its
+   * old ratio again. Missing in files saved before it.
+   */
+  ratios?: Record<string, number[]>
   undo: BaseMapState[]
   redo: BaseMapState[]
 }
@@ -70,6 +78,8 @@ export interface BaseMapView {
 }
 
 export const BASE_MAP_START = { cols: 16, rows: 10 } as const
+/** A material has at most four variants (material.json \`variants\` 1–4). */
+export const BASE_VARIANT_LIMIT = 4
 /** Ratios for 1–4 variants when the map is first made: the board's 70 · 15 · 10 · 5. */
 export const BASE_DEFAULT_WEIGHTS: Readonly<Record<number, number[]>> = { 1: [100], 2: [80, 20], 3: [70, 20, 10], 4: [70, 15, 10, 5] }
 
@@ -90,7 +100,7 @@ export function cellRandom(seed: number, x: number, y: number): number {
 /** The variant of cell (x, y): its pin, else drawn by the ratio. */
 export function baseVariant(map: BaseMapState, x: number, y: number): number {
   const pin = map.pins[String(y * map.cols + x)]
-  if (pin !== undefined) return pin
+  if (pin !== undefined && pin < map.weights.length) return pin
   const total = map.weights.reduce((a, b) => a + b, 0)
   if (total <= 0) return 0
   let r = cellRandom(map.seed, x - (map.origin?.x ?? 0), y - (map.origin?.y ?? 0)) * total
@@ -113,6 +123,22 @@ export function baseWeightsProblem(weights: readonly number[], variants: number)
   return weights.reduce((a, b) => a + b, 0) === 100 ? null : '비율의 합이 100%가 되게 해 주세요.'
 }
 
+/** Pins to a variant the material has now (the ones drawn and counted). */
+export function basePinCount(map: BaseMapState): number {
+  return Object.values(map.pins).filter((v) => v < map.weights.length).length
+}
+
+/**
+ * The file with a ratio for `count` variants: the one kept for that count, else the default. The ratio it had goes to
+ * \`ratios\`; pins, decorations and history stay as they are.
+ */
+export function baseFitted(file: BaseMapFile, count: number): BaseMapFile {
+  if (file.weights.length === count) return file
+  const ratios: Record<string, number[]> = { ...file.ratios, [file.weights.length]: [...file.weights] }
+  const kept = ratios[count]
+  return { ...file, weights: kept?.length === count ? [...kept] : [...(BASE_DEFAULT_WEIGHTS[count] ?? [100])], ratios }
+}
+
 export function baseStateOf(file: BaseMapState): BaseMapState {
   return { cols: file.cols, rows: file.rows, weights: [...file.weights], seed: file.seed, ...(file.origin ? { origin: { ...file.origin } } : {}), pins: { ...file.pins }, decos: file.decos.map((d) => ({ ...d })), deco: { ...file.deco } }
 }
@@ -122,14 +148,20 @@ export function baseChanged(file: BaseMapFile, next: Partial<BaseMapState>): Bas
   return { ...file, ...next, confirmed: null, undo: [...file.undo, baseStateOf(file)].slice(-TEST_MAP_HISTORY), redo: [] }
 }
 
+/** A state saved before the map had \`origin\` has none: going back to it goes back to (0, 0). */
+function withoutOrigin(file: BaseMapFile): Omit<BaseMapFile, 'origin'> {
+  const { origin: _origin, ...rest } = file
+  return rest
+}
+
 export function baseUndo(file: BaseMapFile): BaseMapFile | null {
   const back = file.undo.at(-1)
-  return back ? { ...file, ...back, confirmed: null, undo: file.undo.slice(0, -1), redo: [...file.redo, baseStateOf(file)].slice(-TEST_MAP_HISTORY) } : null
+  return back ? baseFitted({ ...withoutOrigin(file), ...back, confirmed: null, undo: file.undo.slice(0, -1), redo: [...file.redo, baseStateOf(file)].slice(-TEST_MAP_HISTORY) }, file.weights.length) : null
 }
 
 export function baseRedo(file: BaseMapFile): BaseMapFile | null {
   const forward = file.redo.at(-1)
-  return forward ? { ...file, ...forward, confirmed: null, redo: file.redo.slice(0, -1), undo: [...file.undo, baseStateOf(file)].slice(-TEST_MAP_HISTORY) } : null
+  return forward ? baseFitted({ ...withoutOrigin(file), ...forward, confirmed: null, redo: file.redo.slice(0, -1), undo: [...file.undo, baseStateOf(file)].slice(-TEST_MAP_HISTORY) }, file.weights.length) : null
 }
 
 /** Cell indices moved to a new size; cells that fall outside are dropped (pins and decorations alike). */
@@ -153,21 +185,26 @@ export function decoFixed(deco: BaseDeco): BaseDeco {
   return { ...deco, collision: 'cell', reaction: deco.reaction === 'step' ? 'none' : deco.reaction }
 }
 
+/** \`variants\`: the count the file's own ratio is for; its history may be from another count (1–4). */
 export function baseMapFileProblem(value: unknown, variants: number): string | null {
   if (!value || typeof value !== 'object') return '바탕 시험 맵 파일을 읽을 수 없습니다.'
   const file = value as Partial<BaseMapFile>
   if (file.schemaVersion !== 1 || !Number.isSafeInteger(file.revision)) return '바탕 시험 맵 파일의 판이 맞지 않습니다.'
   const states = [file as BaseMapState, ...(Array.isArray(file.undo) ? file.undo : []), ...(Array.isArray(file.redo) ? file.redo : [])]
   if (!Array.isArray(file.undo) || !Array.isArray(file.redo) || file.undo.length > TEST_MAP_HISTORY || file.redo.length > TEST_MAP_HISTORY) return '바탕 시험 맵 기록을 읽을 수 없습니다.'
+  const ratio = (weights: unknown, count?: number) => Array.isArray(weights) && weights.length >= 1 && weights.length <= BASE_VARIANT_LIMIT
+    && (count === undefined || weights.length === count) && weights.every((w) => Number.isInteger(w) && w >= 0 && w <= 100)
+  if (file.ratios !== undefined && (!file.ratios || typeof file.ratios !== 'object'
+    || Object.entries(file.ratios).some(([count, weights]) => !ratio(weights, Number(count))))) return '변형 수별 비율을 읽을 수 없습니다.'
   for (const state of states) {
     const size = testMapSizeProblem(state.cols, state.rows)
     if (size) return size
-    if (!Array.isArray(state.weights) || state.weights.length !== variants || state.weights.some((w) => !Number.isInteger(w) || w < 0 || w > 100)) return '바탕 비율이 변형 수와 맞지 않습니다.'
+    if (!ratio(state.weights, state === file ? variants : undefined)) return '바탕 비율이 변형 수와 맞지 않습니다.'
     if (!Number.isSafeInteger(state.seed)) return '시드를 읽을 수 없습니다.'
     if (state.origin !== undefined && (!Number.isSafeInteger(state.origin?.x) || !Number.isSafeInteger(state.origin?.y))) return '바탕 기준 칸을 읽을 수 없습니다.'
     const cells = state.cols * state.rows
     const index = (key: string) => /^\d+$/.test(key) && Number(key) < cells
-    if (!state.pins || Object.entries(state.pins).some(([key, v]) => !index(key) || !Number.isInteger(v) || v < 0 || v >= variants)) return '고정 칸이 맞지 않습니다.'
+    if (!state.pins || Object.entries(state.pins).some(([key, v]) => !index(key) || !Number.isInteger(v) || v < 0 || v >= BASE_VARIANT_LIMIT)) return '고정 칸이 맞지 않습니다.'
     if (!Array.isArray(state.decos) || state.decos.some((d) => !d || typeof d.id !== 'string' || !/^[\w-]{1,40}$/.test(d.id) || typeof d.name !== 'string'
       || !d.name.trim() || d.name.length > 40 || !/^[a-f0-9]{64}$/.test(d.picture?.hash ?? '') || d.picture.ext !== 'png'
       || !(d.passage in DECO_PASSAGE_LABELS) || !(d.collision in DECO_COLLISION_LABELS) || !(d.reaction in DECO_REACTION_LABELS)

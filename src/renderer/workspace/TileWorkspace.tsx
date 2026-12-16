@@ -167,8 +167,11 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? false)
   const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open) }
   const [painted, setPainted] = useState(false)
+  // Read when the map closes (its 끝 may have changed), and when it opens before anyone said there is one: a material
+  // opened again with its map left open has no map tab until the read says so.
+  const readMap = !mapOpen || !mapOn
   useEffect(() => {
-    if (p.kind === 'material' && !mapOpen) {
+    if (p.kind === 'material' && readMap) {
       let live = true
       // W82 T3: every material has a 바탕과 장식 map (its variants mixed by ratio); 끝 once it is confirmed.
       void window.aixelStages.readBaseMap(target).then((data) => {
@@ -178,7 +181,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       }, () => undefined)
       return () => { live = false }
     }
-    if (p.kind !== 'tileset' || mapOpen) return
+    if (p.kind !== 'tileset' || !readMap) return
     let live = true
     void window.aixelStages.readTestMap(target).then((data) => {
       if (!live) return
@@ -186,7 +189,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       setPainted(!!data && testMapUpperCount(data.map) > 0)
     }, () => undefined)
     return () => { live = false }
-  }, [p.kind, mapOpen, root, assetId])
+  }, [p.kind, readMap, root, assetId])
   const room = work?.room ?? (!p.candidate ? stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))?.image : null)
   const placements = work?.placements ?? []
   const locked = p.busy || p.going || editing || (!!stage.heldWhy && !p.candidate)
