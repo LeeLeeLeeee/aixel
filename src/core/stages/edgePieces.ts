@@ -21,7 +21,7 @@ import {
   EDGE_MANY_CHANGED, type EdgeAcceptStep, type EdgeFix, type EdgeCheckReport, type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
 } from '../../shared/tileEdgeAsk'
 import { proposedEdge } from '../../shared/tileEdgeShape'
-import { hasTestMap, testMapUses } from '../../shared/tileTestMap'
+import { hasTestMap, testMapInUse, testMapUses } from '../../shared/tileTestMap'
 import type { TilesetSettings } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import { CodedError } from '../errorCauses'
@@ -246,7 +246,8 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
     const [restored, holes] = await Promise.all([readMask('restored.png'), readMask('band-holes.png')])
     // 02's own palette: a colour it would refuse is 팔레트 밖 here too.
     const allowed = new Set(report.colors.map((c) => c.toLowerCase()))
-    const uses = hasTestMap(tileset) ? testMapUses(await readTestMapFile(asset)) : null
+    const testMap = hasTestMap(tileset) ? await readTestMapFile(asset) : null
+    const uses = testMap && testMapInUse(testMap, tileset.view === 'quarter') ? testMapUses(testMap) : null
     // 빈 칸 and 팔레트 are counted per piece; a failing fit check of another kind (크기, 칸 맞춤 …) blocks as said.
     const failed = report.checks.filter(({ ok, id }) => !ok && id !== 'alpha' && id !== 'palette').map(({ detail }) => detail)
     return { file, shape: island.image, band: island.band, placed, restored, holes, allowed, uses, failed, cleared: report.cleared, from: result.from, inputs }

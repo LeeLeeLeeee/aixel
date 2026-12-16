@@ -10,9 +10,11 @@ type Props = {
   floorThickness: number
   style: QuarterSides
   sky?: string
+  /** W83 qmap: what map this is (예시 맵), said on the picture. */
+  label?: string
 }
 
-export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style, sky }: Props): React.JSX.Element {
+export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style, sky, label }: Props): React.JSX.Element {
   const picture = useRef<HTMLCanvasElement>(null)
   const before = useRef<HTMLCanvasElement>(null)
   const [wipe, setWipe] = useState(35)
@@ -45,6 +47,7 @@ export function QuarterMapPreview({ map, tileSize, pieces, floorThickness, style
       width: `min(calc(100cqw - 32px), calc((100cqh - 32px) * ${withSides.width / withSides.height}))` }}>
       <canvas ref={picture} role="img" aria-label="쿼터뷰 시험 맵" width={withSides.width} height={withSides.height}
         style={floorThickness ? { clipPath: `inset(0 0 0 ${wipe}%)` } : undefined} />
+      {label ? <span className="tm-tag tm-tag-bottom">{label}</span> : null}
       {floorThickness > 0 ? <>
         <canvas ref={before} role="img" aria-label="두께 0 px" width={width} height={height}
           className="es-quarter-before" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }} />

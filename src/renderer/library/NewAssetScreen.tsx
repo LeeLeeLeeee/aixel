@@ -929,7 +929,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const usesAi = normal && !hasStartingPicture && !joined
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
-  // W83 W2: a tileset by a 경계 모양 says where it opens (quarter view has no map).
+  // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
   const startWords = !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
   const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? `${startWords} · 하나씩` : null
   const pickBatch = (on: boolean): void => {

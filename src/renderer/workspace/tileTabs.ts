@@ -9,8 +9,8 @@ export const mapOpenOf = new Map<string, boolean>()
 export const edgeOpenOf = new Map<string, boolean>()
 
 /**
- * W83 W2: a new 16-piece tileset by a 경계 모양 opens on 맵 칠하기 (경계 모양 in quarter view, which has no map), not on
- * its 16조각 request.
+ * W83 W2: a new 16-piece tileset by a 경계 모양 opens on 맵 칠하기, not on its 16조각 request (W83 qmap: quarter view
+ * too).
  */
 export function openTilesetStart(root: string, assetId: string, tileset: Pick<TilesetSettings, 'layout' | 'view'>): void {
   const map = hasTestMap(tileset)

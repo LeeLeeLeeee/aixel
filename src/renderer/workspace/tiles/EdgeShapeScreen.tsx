@@ -6,7 +6,7 @@ import {
   proposedEdge, type EdgeGrid, type EdgePaint, type TileEdgeFile, type TileEdgeKey, type TileEdgeSideValues, type TileEdgeValues
 } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
-import { testMapPiece, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
+import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
 import { createPortal } from 'react-dom'
 import { IconButton } from '../../common/IconButton'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
@@ -185,7 +185,11 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const map = data?.map ?? null
   const quarterSides = useQuarterSides(p.target, quarter)
   const floorThickness = quarterSides.floorThickness
-  const quarterMap = quarter ? map ?? (floorThickness ? quarterTestMap : null) : null
+  // W83 qmap: a quarter-view map painted in 맵 칠하기 is shown like a flat one; before any paint, the app's 예시 맵.
+  const paintedQuarter = quarter && !!map && testMapInUse(map, true)
+  const mapShown = !!map && (!quarter || paintedQuarter)
+  const exampleMap = quarter && !paintedQuarter && floorThickness ? quarterTestMap : null
+  const thickCompare = paintedQuarter && !!floorThickness
   const [sidesPreview, setSidesPreview] = useState<Partial<QuarterSides> | null>(null)
   const quarterStyle = useMemo(() => ({ ...quarterSides.value, ...sidesPreview }), [quarterSides.value, sidesPreview])
   const proposed = useMemo(() => initialValues(T, data), [T, data])
@@ -229,10 +233,10 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     return pieceCanvas(edgeSidePixels(rgba, s, grid, data?.side ? values.side : undefined), grid, sky)
   }) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor, JSON.stringify(values.side), data?.side, sky])
   const samplePieces = useMemo(() => {
-    if (quarterMap !== quarterTestMap || !paintsShown || data?.lower.empty) return pieces
+    if (!exampleMap || !paintsShown || data?.lower.empty) return pieces
     return shapes.map((s, m) => pieceCanvas(edgePiecePixels(s, grid, paintsShown.upper, AIR_EDGE_PAINT,
       pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor }), grid))
-  }, [quarterMap, paintsShown, data?.lower.empty, pieces, shapes, T, pictures, values.line, values.dark, values.anchor])
+  }, [exampleMap, paintsShown, data?.lower.empty, pieces, shapes, T, pictures, values.line, values.dark, values.anchor])
   const straight = useMemo(() => paintsShown && wipe ? Array.from({ length: 16 }, (_, m) => pieceCanvas(edgePiecePixels(edgeShape(m, grid, null), grid,
     paintsShown.upper, paintsShown.lower, 0, 0), grid, sky)) : null, [paintsShown, wipe, T, quarter, sky])
   const urls = useMemo(() => pieces?.map((canvas) => canvas.toDataURL()) ?? null, [pieces])
@@ -319,7 +323,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   }
 
   // ── map ──
-  const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
+  const mapSize = map ? testMapPixels(map, T, quarter, quarter ? floorThickness ?? 0 : 0) : null
+  const fitScale = mapSize ? Math.max(0.1, Math.min((space.width - 32) / mapSize.width, (space.height - 32) / mapSize.height)) : 1
   const scaleFor = (area: TestMapArea) => Math.max(0.1, Math.min((space.width - 32) / area.width, (space.height - 32) / area.height))
   const scale = zoom === 'fit' ? fitScale : zoom === 'area' && zoomArea ? scaleFor(zoomArea) : typeof zoom === 'number' ? zoom : fitScale
   const setZoomTo = (value: Zoom, area: TestMapArea | null = null) => {
@@ -360,7 +365,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     setView(next)
     setDraft(null)
     if (next === 'map') return setTool('pick')
-    setTool('upper')
+    // Quarter view has no piece brush: places are still picked on the map.
+    setTool(quarter ? 'pick' : 'upper')
     // Without a piece picked, the first one the map uses that has a boundary.
     const used = uses.findIndex((n, m) => n > 0 && m !== 0 && m !== 15)
     setPicked(piece ?? (used >= 0 ? used : 6))
@@ -495,7 +501,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   // ── right column: the 16 pieces and the values ──
   const sheetCell = 36
   const sheet = urls ? <div className="es-sheet" role="group" aria-label="16조각" style={{ width: sheetCell * 4, height: sheetCell * (quarter ? 2 : 4) }}>
-    {urls.map((url, m) => quarter ? <img key={m} className="es-sheet-piece" src={url} alt={`조각 ${m}`}
+    {urls.map((url, m) => quarter ? <img key={m} className="es-sheet-piece" src={url} alt={`조각 ${m}`} aria-current={picked === m && view === 'piece' ? 'true' : undefined}
       style={{ left: (m % 4) * sheetCell, top: Math.floor(m / 4) * sheetCell / 2, width: sheetCell, height: sheetCell / 2 }} /> : (() => {
       const words = view === 'piece' && (m === 0 || m === 15) ? '잠김' : brushCount(brushOf(m)) ? '붓' : ''
       return <button key={m} type="button" className="es-sheet-piece" aria-pressed={picked === m && view === 'piece'} aria-label={`조각 ${m}`}
@@ -642,13 +648,14 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   // ── canvas ──
   const after = shape?.stored ? '저장한 모양' : '앱 제시 모양'
+  // W83 qmap: the painted quarter map's 밀어 보기 is 두께 0 ↔ 게임 두께, the same pieces without and with sides.
+  const thicknessCompare = useMemo(() => pieces && floorThickness ? { pieces, before: '두께 0 px', after: `게임 두께 ${floorThickness} px` } : null, [pieces, floorThickness])
   let canvas: React.ReactNode
   if (!data || !shape || !pieces) canvas = <div className="tw-empty" role={error ? 'alert' : undefined}>{error || '경계 모양을 만드는 중'}</div>
-  else if (quarterMap && view === 'map') {
-    const mapSky = data.lower.empty ? data.lower.color : quarterMap === quarterTestMap ? '#82d9e6' : undefined
-    canvas = <QuarterMapPreview map={quarterMap} tileSize={T} pieces={samplePieces ?? pieces}
-      floorThickness={floorThickness ?? 0} style={quarterStyle} sky={mapSky} />
-  } else if (!map || quarter) {
+  else if (exampleMap && view === 'map') {
+    canvas = <QuarterMapPreview map={exampleMap} tileSize={T} pieces={samplePieces ?? pieces} label="예시 맵 · 맵 칠하기에서 칠하면 그 맵으로"
+      floorThickness={floorThickness ?? 0} style={quarterStyle} sky={data.lower.empty ? data.lower.color : '#82d9e6'} />
+  } else if (!map || !mapShown) {
     const s = Math.max(1, Math.floor(Math.min((space.width - 64) / (4 * T), 6)))
     canvas = <div className="es-quarter" aria-label="16조각 크게">
       {urls!.map((url, m) => <img key={m} src={url} alt={`조각 ${m}`} style={{ width: T * s, height: grid.height * s }} />)}
@@ -656,16 +663,17 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   } else {
     canvas = <div className="es-stage">
       <TestMapCanvas map={map} tileSize={T} upperColor={data.upper.color} lowerColor={data.lower.color} pieces={pieces} pictures border
+        quarter={quarter} lowerEmpty={quarter && data.lower.empty} sides={thickCompare ? { thickness: floorThickness!, style: quarterStyle } : null}
         grid={false} half={false} scale={scale} tool={view === 'map' ? (tool === 'hand' || tool === 'zoom' ? tool : 'pick') : tool === 'hand' || tool === 'zoom' ? tool : 'pick'}
         brush={1} ink={1} editable={false} scroll={scroll.current} dots={mapDots} marks={view === 'piece' ? places : undefined}
-        compare={wipe && straight && view === 'map' ? { pieces: straight, before: '직선 경계', after } : null}
+        compare={thickCompare ? (view === 'map' ? thicknessCompare : null) : wipe && straight && view === 'map' ? { pieces: straight, before: '직선 경계', after } : null}
         onPickPlace={(place) => pickPiece(testMapPiece(map, place.x, place.y))}
         onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
         onStroke={() => undefined}
         onZoomArea={(area) => { if (area) setZoomTo('area', area); else setZoomTo(typeof zoom === 'number' ? (zoom === 4 ? 4 : zoom * 2 as 2 | 4) : 1) }}
         onArea={(width, height) => setSpace((now) => now.width === width && now.height === height ? now : { width, height })} />
-      {view === 'map' && !wipe ? <span className="tm-tag tm-tag-right">{after}</span> : null}
-      {view === 'piece' && picked !== null ? <span className="tm-tag tm-tag-left">쓰인 자리 {places.length}곳 · 칠하는 대로 보임</span> : null}
+      {view === 'map' && !wipe && !thickCompare ? <span className="tm-tag tm-tag-right">{after}</span> : null}
+      {view === 'piece' && picked !== null ? <span className="tm-tag tm-tag-left">쓰인 자리 {places.length}곳 · {quarter ? '쿼터뷰는 안쪽 모양만 · 붓 없음' : '칠하는 대로 보임'}</span> : null}
       {workWindow}
       {confirmWindow}
     </div>
@@ -677,7 +685,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     { id: 'erase', icon: 'eraser' as const, label: '붓질 지우개 · 앱이 만든 모양으로', pressed: tool === 'erase', disabledWhy: brushWhy, run: () => setTool('erase') }
   ]
   const viewTools = [
-    ...(view === 'map' ? [{ id: 'pick', icon: 'cursor' as const, label: '조각 고르기 · 자리를 누름', pressed: tool === 'pick', run: () => setTool('pick') }] : []),
+    ...(view === 'map' || quarter ? [{ id: 'pick', icon: 'cursor' as const, label: '조각 고르기 · 자리를 누름', pressed: tool === 'pick', run: () => setTool('pick') }] : []),
     { id: 'hand', icon: 'hand' as const, label: '손 · 끌어 옮기기', pressed: tool === 'hand', run: () => setTool('hand') },
     { id: 'zoom', icon: 'zoom_in' as const, label: '확대 · 끌면 그 영역 맞춰 보기', pressed: tool === 'zoom', run: () => setTool('zoom') },
     { id: 'fit', icon: 'fit' as const, label: '맞춰 보기', pressed: zoom === 'fit', run: () => setZoomTo('fit') }
@@ -693,11 +701,11 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     next={retry ?? p.next}
     editMenu={[{ id: 'reset', label: '앱 제시값으로', run: () => change(proposed), disabledWhy: lockedWhy ?? (changed ? null : '앱 제시값 그대로') },
       { id: 'reseed', label: '무늬 다시 섞기', run: () => change({ seed: values.seed % EDGE_SEED_MAX + 1 }), disabledWhy: lockedWhy }]}
-    viewMenu={map && !quarter ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}
+    viewMenu={mapShown ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}
     bar={<div className="tm-bar">
-      {map || quarterMap ? <span className="tm-mode" role="group" aria-label="경계 모양 보기">
+      {mapShown || exampleMap ? <span className="tm-mode" role="group" aria-label="경계 모양 보기">
         {(['map', 'piece'] as const).map((value) => <button key={value} type="button" aria-pressed={view === value}
-          onClick={() => quarter ? setView(value) : goView(value)}>{value === 'map' ? '맵' : '조각'}</button>)}
+          onClick={() => quarter && !paintedQuarter ? setView(value) : goView(value)}>{value === 'map' ? '맵' : '조각'}</button>)}
       </span> : null}
       {view === 'piece' && !quarter ? <select className="ws-btn" aria-label="붓 크기" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))}>
         {[1, 2, 3].map((n) => <option key={n} value={n}>붓 {n} px</option>)}
@@ -706,14 +714,14 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
       {view === 'map' && map && !quarter ? <IconButton icon="slide" label="밀어 보기 · 직선 경계와" toggle={wipe} onClick={() => setWipe(!wipe)} /> : null}
       {view === 'map' || quarter ? <IconButton icon="image" label="그림 입혀 보기" toggle={pictures} disabledWhy={paints ? null : '재질 그림을 읽는 중'} onClick={() => setPictures(!pictures)} /> : null}
       {!quarter ? <IconButton icon="anchor" label="고정점 보기" toggle={dots} onClick={() => setDots(!dots)} /> : null}
-      {map && !quarter ? <><span className="tm-sep" />
+      {mapShown ? <><span className="tm-sep" />
         <select className="ws-btn" aria-label="배율" value={zoom === 'area' ? 'area' : String(zoom)}
           onChange={(event) => { const v = event.target.value; if (v !== 'area') setZoomTo(v === 'fit' ? 'fit' : Number(v) as 1 | 2 | 4) }}>
           {(['fit', 1, 2, 4] as const).map((value) => <option key={value} value={String(value)}>{ZOOM_LABELS[value]}</option>)}
           {zoom === 'area' ? <option value="area">고른 영역</option> : null}
         </select></> : null}
     </div>}
-    tools={map && !quarter ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep /></> : null}<ToolGroup tools={viewTools} /></> : null}
+    tools={mapShown ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep /></> : null}<ToolGroup tools={viewTools} /></> : null}
     right="wide"
     palette={right}
     canvas={canvas}
@@ -721,7 +729,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: lockedWhy ?? (history.undo.length ? null : '되돌릴 바꿈 없음'), run: () => step('undo') }}
     redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: lockedWhy ?? (history.redo.length ? null : '다시 할 바꿈 없음'), run: () => step('redo') }}
     note={saveFailed || error || (view === 'piece' && !quarter ? '끌어 칠한 한 번 = 되돌리기 한 번' : changed || brushed.length ? '값 하나 바꿈 = 되돌리기 한 번' : '앱이 만든 모양 · AI 실행 없음')}
-    info={quarterMap && view === 'map' ? `${quarterMap === quarterTestMap ? '빈 곳 예시 맵 · ' : ''}${quarterMap.cols} × ${quarterMap.rows}칸`
-      : map && !quarter ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배${view === 'piece' && picked !== null ? ` · 작업 창 ${winScale}배` : ''}` : `조각 ${T} × ${grid.height} px`} />
+    info={exampleMap && view === 'map' ? `예시 맵 · ${exampleMap.cols} × ${exampleMap.rows}칸`
+      : map && mapShown ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배${quarter ? ' · 쿼터뷰' : view === 'piece' && picked !== null ? ` · 작업 창 ${winScale}배` : ''}` : `조각 ${T} × ${grid.height} px`} />
 }
 

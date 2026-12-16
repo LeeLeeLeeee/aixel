@@ -4,7 +4,7 @@ import type { StageCheck, StageTarget } from '../../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
 import type { TileInk, TileWorkspaceView } from '../../../shared/tileWorkspace'
 import {
-  TEST_MAP_GROW_LABELS, TEST_MAP_MAX, TEST_MAP_MIN, testMapChanged, testMapLost, testMapRedo, testMapResize, testMapSizeProblem,
+  quarterMapPoint, TEST_MAP_GROW_LABELS, TEST_MAP_MAX, TEST_MAP_MIN, testMapChanged, testMapPixels, testMapLost, testMapRedo, testMapResize, testMapSizeProblem,
   testMapPiece, testMapPlaces, testMapUndo, testMapUpperCount, testMapUses, type TestMapCells, type TestMapEdge, type TestMapFile, type TestMapGrow, type TestMapView
 } from '../../../shared/tileTestMap'
 import { Icon, IconButton } from '../../common/IconButton'
@@ -219,6 +219,8 @@ export function TestMapScreen(p: Props): React.JSX.Element {
 
   const map = view?.map
   const T = view?.tileSize ?? 32
+  const quarter = view?.quarter ?? false
+  const size = map ? testMapPixels(map, T, quarter) : null
   // Saves run one after another on the asset's save line, each from the revision the last one gave back.
   const save = (next: (file: TestMapFile) => TestMapFile | null): void => {
     const current = line.latest
@@ -240,7 +242,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   }, (file) => window.aixelStages.saveTestMap(p.target, file), saveState)
   const lockedWhy = p.lockedWhy ?? (!map ? '시험 맵을 읽는 중' : null)
 
-  const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
+  const fitScale = size ? Math.max(0.1, Math.min((space.width - 32) / size.width, (space.height - 32) / size.height)) : 1
   const scale = zoom === 'fit' ? fitScale : zoom === 'area' && zoomArea
     ? Math.max(0.1, Math.min((space.width - 32) / zoomArea.width, (space.height - 32) / zoomArea.height)) : typeof zoom === 'number' ? zoom : fitScale
   const gridShown = grid && T * scale >= GRID_MIN_PX
@@ -403,9 +405,10 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const blocks = check?.rows.filter(({ ok, level }) => !ok && level === 'block').length ?? 0
   const notes = check?.rows.filter(({ ok, level }) => !ok && level !== 'block').length ?? 0
 
-  const popScale = scale * T
-  const pop = mode === 'place' && pressed && picked !== null && images ? <div className="tm-pop" role="dialog" aria-label={`조각 ${picked}`}
-    style={{ left: Math.min((pressed.x + 0.6) * popScale, Math.max(0, (map?.cols ?? 0) * popScale - 250)), top: Math.max(4, (pressed.y - 1.9) * popScale) }}
+  // The pressed place in map pixels (its piece's centre): a corner of square cells, or of diamonds in quarter view.
+  const pressedAt = pressed && map ? quarter ? quarterMapPoint(pressed.x, pressed.y, map.rows, T) : { x: pressed.x * T, y: pressed.y * T } : null
+  const pop = mode === 'place' && pressedAt && picked !== null && images ? <div className="tm-pop" role="dialog" aria-label={`조각 ${picked}`}
+    style={{ left: Math.min(pressedAt.x * scale + 0.6 * T * scale, Math.max(0, (size?.width ?? 0) * scale - 250)), top: Math.max(4, pressedAt.y * scale - 1.9 * T * scale) }}
     onPointerDown={(event) => event.stopPropagation()}>
     <div className="tm-pop-head"><img src={pieceUrls?.[picked]} alt="" /><div><b>조각 {picked}</b></div></div>
     <div><span className="tm-pop-uses">맵에서 {places.length}곳</span><span className="tm-dim"> 에 쓰임 · 고치면 모두 바뀜</span></div>
@@ -423,7 +426,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         title={why ? `${MODE_LABELS[value]} · ${why}` : MODE_LABELS[value]} onClick={() => { if (!why) goMode(value) }}>{MODE_LABELS[value]}</button>
     })}
   </span>
-  const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T}
+  const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T} quarter={quarter}
     upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
     grid={gridShown} half={half} scale={scale} tool={tool} brush={brush} ink={ink} editable={!lockedWhy} scroll={scroll.current}
     onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
@@ -438,14 +441,14 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   else if (mode === 'recheck') canvas = mapCanvas({ tool: 'hand', editable: false, blue: editedPlaces,
     compare: before ? { pieces: before, before: '고치기 전', after: '고친 뒤' } : null })
   else if (mode === 'pixel' && pickedCut) {
-    const miniScale = Math.min(480 / ((map?.cols ?? 16) * T), 320 / ((map?.rows ?? 10) * T))
+    const miniScale = Math.min(480 / (size?.width ?? 16 * T), 320 / (size?.height ?? 10 * T))
     canvas = <div className="tm-pxview">
       <div className="tm-pxside"><b>조각 {picked} · 고친 픽셀은 바로 저장</b>
-        <PiecePixels picture={pickedCut.preview} size={pickedCut.width} editable={pickedCut.editable} scale={Math.floor(416 / pickedCut.width)}
+        <PiecePixels picture={pickedCut.preview} size={pickedCut.width} height={pickedCut.height} editable={pickedCut.editable} scale={Math.floor(416 / pickedCut.width)}
           color={pxColor ?? finish?.palette[0] ?? null} tool={pxTool} disabledWhy={lockedWhy} onPaint={paintPiece}
           onPickColor={(color) => { setPxColor(color); setPxTool('pencil') }} onLocked={() => setPxNote('잠근 픽셀(맞닿는 변 한 줄)은 칠하지 않음')} /></div>
       <div className="tm-pxside"><b>바뀔 자리 {places.length}곳 · 고치는 대로 보임</b>
-        <div className="tm-mini" style={{ width: Math.round((map?.cols ?? 0) * T * miniScale), height: Math.round((map?.rows ?? 0) * T * miniScale) }}>
+        <div className="tm-mini" style={{ width: Math.round((size?.width ?? 0) * miniScale), height: Math.round((size?.height ?? 0) * miniScale) }}>
           {mapCanvas({ scale: miniScale, tool: 'hand', editable: false, grid: false, half: false, marks: places, onArea: () => undefined, pictures: true })}
         </div>
         <span className="tm-dim">잠근 픽셀(맞닿는 변 한 줄)은 칠해지지 않음</span></div>
@@ -567,5 +570,5 @@ export function TestMapScreen(p: Props): React.JSX.Element {
       : mode === 'recheck' ? `고친 조각 ${edited.size} · 바뀐 자리 ${editedPlaces.length}곳 · 파란 테두리`
       : swapAt ? '오른쪽 16장에서 이 자리에 놓아 볼 조각을 고름 · 시험 전용'
       : '어색한 자리를 누르거나 16장에서 고름'}
-    info={map ? `${map.cols} × ${map.rows}칸 · ${map.cols * T} × ${map.rows * T} px · ${Number(scale.toFixed(2))}배` : ''} />
+    info={map && size ? `${map.cols} × ${map.rows}칸 · ${size.width} × ${size.height} px · ${Number(scale.toFixed(2))}배${quarter ? ' · 쿼터뷰' : ''}` : ''} />
 }
