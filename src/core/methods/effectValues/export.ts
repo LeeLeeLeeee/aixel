@@ -11,7 +11,7 @@ import { readAssetPalette, readPalette } from '../../palette'
 import { effectPaletteProblems, parseEffect, resolveEffectColor } from '../../../shared/effects/validate'
 import { isHex, nearestPaletteColor } from '../../../shared/layered/color'
 import { prepareValueTouchSheets } from './touchBake'
-import { outsideValueTouch, valueTouchColors } from './touches'
+import { outsideValueTouch } from './touches'
 
 export async function effectCheckProfile(asset: AssetHandle, gameId: string | null | undefined) {
   const id = gameId === undefined ? asset.meta.profile?.gameId : gameId
@@ -77,7 +77,8 @@ export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle,
   const { doc: own, resolved } = noGamePalette ? resolveGameSlots(made, palette?.colors) : { doc: made, resolved: [] }
   const { doc, recolored } = profile?.colors ? snapEffectColors(own, profile.colors) : { doc: own, recolored: [] }
   const samples = profile?.colors ? { document: doc, palettes: { game: profile.colors } } : undefined
-  const { sheets, problems: touchProblems, touchedIds } = prepareValueTouchSheets(made, { game: palette?.colors }, buildFiles, samples)
+  const { sheets, sheetColors, problems: touchProblems, touchedIds } =
+    prepareValueTouchSheets(made, { game: palette?.colors }, buildFiles, samples, !checkPalette?.length)
   const parsed = parseEffect(doc, { allowEmpty: touchedIds.size > 0 })
   const sentValues = parsed.ok ? parsed.value : doc
   let colors = palette?.colors ?? profile?.colors ?? []
@@ -104,14 +105,15 @@ export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle,
           touch: { layerId, cutId, kind: 'palette' } })
       }
     }
+    const valueLayers = sentValues.layers.filter(({ id, hidden }) => !hidden && !touchedIds.has(id))
     colors = [...new Set(checkPalette?.length ? checkPalette : [
-      ...effectColors(sentValues), ...touches.flatMap(({ pixels }) => [...valueTouchColors(pixels).keys()])
+      ...effectColors({ ...sentValues, layers: valueLayers }), ...sheetColors
     ])]
     for (const color of ['#000000', '#ffffff']) if (colors.length < 2 && !colors.includes(color)) colors.push(color)
     if (colors.length > 256) issues.push({ level: 'block', text: '그림을 포함한 이펙트는 제작 팔레트에 256색까지 담을 수 있습니다.' })
     layered = {
       sheets: [...sheets].map(([id, { layer: { sheet } }]) => ({ name: labels.get(id) ?? '손질 레이어', frameCount: sheet.frameCount })),
-      values: sentValues.layers.filter(({ id, hidden }) => !hidden && !touchedIds.has(id)).map(({ style }) => STYLE_LABEL[style]),
+      values: valueLayers.map(({ style }) => STYLE_LABEL[style]),
       checks: issues.length || !sheets.size ? [] : [{ level: 'pass', text: '손질한 컷의 기준 그림·크기·팔레트 확인' }]
     }
   }

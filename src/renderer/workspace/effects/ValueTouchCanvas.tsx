@@ -29,8 +29,9 @@ function TouchReference({ src, touch }: { src: string; touch: ValueTouch }): Rea
   return <canvas ref={canvas} width={touch.basis.width} height={touch.basis.height} aria-label="보관한 손질" />
 }
 
-export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached, occupied, colorCheck, color, busy, act, onCancel }: {
+export function ValueTouchCanvas({ target, hash, gameId, profileRevision, cut, attached, detached, occupied, colorCheck, color, busy, act, onCancel }: {
   target: EditorTarget; hash: string; gameId: string | null; cut: ValueTouchKey | null; attached?: ValueTouch; detached?: ValueTouch
+  profileRevision: number | null
   occupied: boolean; colorCheck: number; color: string | null; busy: boolean; act: (action: ValueTouchAction, hash: string) => Promise<boolean>; onCancel: () => void
 }): React.JSX.Element {
   const [failedPaint, setFailedPaint] = useState(0)
@@ -39,7 +40,7 @@ export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached
   const [dismissed, setDismissed] = useState<{ key: string; colors: string[] } | null>(null)
   const layerId = cut?.layerId
   const cutId = cut?.cutId
-  const sampleKey = JSON.stringify([hash, gameId, layerId, cutId])
+  const sampleKey = JSON.stringify([hash, gameId, profileRevision, layerId, cutId])
   const sample = sampleRead?.key === sampleKey ? sampleRead.sample : undefined
   const detachedLayer = detached?.layerId
   const detachedCut = detached?.cutId

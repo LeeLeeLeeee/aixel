@@ -3,15 +3,16 @@ import type { EffectFile, EffectPalettes } from '../../../shared/effects/types'
 import type { EffectSheetLayerJson } from '../../../shared/layered/types'
 import { EFFECT_LAYER_ID } from '../../../shared/layered/validate'
 import { hashJson } from '../../hash'
-import { blankImage, encodePng, paste } from '../../png'
+import { blankImage, encodePng, paste, pixelAt } from '../../png'
 import { attachedTouch, compositeValueTouch, valueLayerSampler } from './touches'
 
 // game-workbench packs the exported strip into a texture with this edge limit.
 const GAME_SHEET_EDGE = 4096
 
 export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalettes, buildFiles: boolean,
-  sent?: { document: EffectFile; palettes: EffectPalettes }) {
+  sent?: { document: EffectFile; palettes: EffectPalettes }, collectColors = false) {
   const sheets = new Map<string, { layer: EffectSheetLayerJson; bytes: Buffer | null }>()
+  const sheetColors = new Set<string>()
   const problems: ValueEffectCheck[] = []
   const touchedIds = new Set((doc.touches ?? []).map(({ layerId }) => layerId))
   const usedIds = new Set(doc.layers.map(({ id }) => id))
@@ -53,10 +54,19 @@ export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalette
       // Palette conversion changes the generated colors. The saved touch uses the original canvas and coordinates.
       const output = sent && sentLayer ? valueLayerSampler(sent.document, sent.palettes, sentLayer, sampler.canvas) : sampler
       for (const [index, cut] of cuts.entries()) {
+        if (!image && (!collectColors || sheetColors.size > 256)) break
         const { image: base } = output.sample(cut)
-        if (!image) continue
         const touch = byCut.get(cut.id)
-        paste(image, touch ? compositeValueTouch(base, touch.pixels) : base, index * width, 0, undefined, true)
+        const frame = touch ? compositeValueTouch(base, touch.pixels) : base
+        if (image) paste(image, frame, index * width, 0, undefined, true)
+        if (collectColors) {
+          for (let y = 0; y < height && sheetColors.size <= 256; y++) {
+            for (let x = 0; x < width && sheetColors.size <= 256; x++) {
+              const color = pixelAt(frame, x, y)
+              if (color) sheetColors.add(color.slice(0, 7))
+            }
+          }
+        }
       }
       // The value editor's UUID-based layer IDs can exceed the sheet format's 32-character limit.
       let id = layerId
@@ -78,5 +88,5 @@ export function prepareValueTouchSheets(doc: EffectFile, palettes: EffectPalette
       problems.push({ level: 'block', text: `${layerId} 층의 손질을 붙일 수 없습니다. ${error instanceof Error ? error.message : String(error)}` })
     }
   }
-  return { sheets, touchedIds, problems }
+  return { sheets, sheetColors, touchedIds, problems }
 }

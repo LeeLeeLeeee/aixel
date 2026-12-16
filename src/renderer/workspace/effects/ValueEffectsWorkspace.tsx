@@ -28,6 +28,7 @@ const touchName = (id: string): string => `touch/${id}`
 
 export function ValueEffectsWorkspace(p: {
   target: EditorTarget; view: EffectEditorView; gameId: string | null; layers: EffectLayer[]; selected?: EffectLayer; busy: boolean; note: string | null
+  profileRevision: number | null
   compare: StageCompare | null; onCompare: (compare: StageCompare | null) => void
   onBack: () => void; onClassic: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
   onLayer: (layer: EffectLayer, reason: string) => void; onLayers: (layers: EffectLayer[], reason: string) => void
@@ -60,17 +61,18 @@ export function ValueEffectsWorkspace(p: {
   const touchView = mode !== 'handles' || !!comparingTouch
   const selection = (selected?.delayMs ?? 0) + (cut?.timeMs ?? 0)
   const { root, assetId, stageId } = p.target
-  const { gameId } = p
-  const checkKey = JSON.stringify([root, assetId, stageId, hash, gameId])
+  const { gameId, profileRevision } = p
+  const checkKey = JSON.stringify([root, assetId, stageId, hash, gameId, profileRevision])
   const [checked, setChecked] = useState<{ key: string; issues: ValueEffectCheck[]; error?: string } | null>(null)
   const sendChecks = checked?.key === checkKey ? checked : null
   useEffect(() => {
+    if (profileRevision === null) return
     let live = true
     void window.aixelEffectEditor.checks({ root, assetId, stageId }, { hash, gameId }).then((result) => {
       if (live) setChecked(result.ok ? { key: checkKey, issues: result.value } : { key: checkKey, issues: [], error: result.error })
     })
     return () => { live = false }
-  }, [root, assetId, stageId, hash, gameId, checkKey])
+  }, [root, assetId, stageId, hash, gameId, profileRevision, checkKey])
   const [gamePreview, savePreview] = usePreview(root, assetId)
   const castMs = useCastMs(root, gamePreview)
   const hasTouches = touchStatuses.some(({ state }) => state === 'attached')
@@ -216,7 +218,7 @@ export function ValueEffectsWorkspace(p: {
       }}>지우개</button>
     </>}
     canvas={<>
-      {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={p.gameId} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
+      {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={gameId} profileRevision={profileRevision} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
         detached={comparingTouch} occupied={comparingTouch ? !!touch && !sameCut(comparingTouch, key) : touchStatus?.state === 'detached'}
         colorCheck={colorCheck && sameCut(colorCheck.key, key) ? colorCheck.count : 0}
         color={mode === 'erase' ? null : color} busy={busy} act={p.onTouch} onCancel={() => setFrom(null)} />
