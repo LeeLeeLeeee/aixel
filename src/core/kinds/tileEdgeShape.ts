@@ -4,7 +4,7 @@
  * the same as before: only the 16 pieces' pictures follow the shape.
  */
 import { join } from 'node:path'
-import { edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../shared/tileEdgeView'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { openAsset, type AssetHandle } from '../asset'
@@ -13,7 +13,7 @@ import { openLibrary } from '../library'
 import { readTileRequest } from '../stages/kinds'
 import { inTurn, readTestMapFile, sideOf } from './tileTestMap'
 
-export const EDGE_SHAPE_FILE = 'edgeshape.json'
+export { EDGE_SHAPE_FILE }
 
 const filePath = (asset: AssetHandle): string => join(asset.dir, EDGE_SHAPE_FILE)
 

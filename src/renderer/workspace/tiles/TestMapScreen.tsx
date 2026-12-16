@@ -420,7 +420,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     })}
   </span>
   const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T}
-    upperColor={view.upper.color} lowerColor={view.lower.color} pieces={images} pictures={pictures && !!images} border={border}
+    upperColor={view.upper.color} lowerColor={view.lower.color} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
     grid={gridShown} half={half} scale={scale} tool={tool} brush={brush} ink={ink} editable={!lockedWhy} scroll={scroll.current}
     onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
     onStroke={(next) => { setSwaps(new Map()); save((file) => testMapChanged(file, next)) }}

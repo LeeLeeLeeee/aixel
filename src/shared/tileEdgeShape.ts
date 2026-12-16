@@ -310,10 +310,35 @@ function rim(shape: Uint8Array, w: number, h: number): Uint8Array {
 }
 
 /**
- * A piece painted from its shape: the lower material, the upper where the shape says, and the 테두리 (`line` px of
- * the upper side's rim, never on the outer ring) mixed toward `EDGE_DARK` by 진하기. RGBA, row-major.
+ * The 테두리 on a flat piece's outer ring, from each side's two corners and the anchor only (like the ring itself): on a
+ * side whose corners differ, the `line` upper pixels next to where the boundary crosses it. Two pieces that meet see the
+ * same side, so they darken the same pixels. Corner pixels are never darkened (they belong to two sides).
  */
-export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePaint, lower: EdgePaint, line: number, dark: number): Uint8ClampedArray {
+export function edgeRingRim(mask: number, size: number, anchor: number, line: number): Uint8Array {
+  const T = size
+  const out = new Uint8Array(T * T)
+  if (!line || mask === 0 || mask === 15) return out
+  const [tl, tr, br, bl] = corners(mask)
+  const at = (side: 'top' | 'bottom' | 'left' | 'right', i: number): number =>
+    side === 'top' ? i : side === 'bottom' ? (T - 1) * T + i : side === 'left' ? i * T : i * T + T - 1
+  for (const [c0, c1, side] of [[tl, tr, 'top'], [bl, br, 'bottom'], [tl, bl, 'left'], [tr, br, 'right']] as const) {
+    if (c0 === c1) continue
+    for (let i = 1; i < T - 1; i++) {
+      const centre = i + 0.5
+      const near = c0 ? centre < anchor && centre > anchor - line : centre > T - anchor && centre < T - anchor + line
+      if (near) out[at(side, i)] = 1
+    }
+  }
+  return out
+}
+
+/**
+ * A piece painted from its shape: the lower material, the upper where the shape says, and the 테두리 (`line` px of
+ * the upper side's rim) mixed toward `EDGE_DARK` by 진하기. RGBA, row-major. Inside, the rim follows the shape; on a
+ * flat piece's outer ring it follows `edgeRingRim` (needs `ring`: the piece number and anchor), so neighbours match.
+ */
+export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePaint, lower: EdgePaint, line: number, dark: number,
+  ring?: { mask: number; anchor: number }): Uint8ClampedArray {
   const { width: w, height: h } = grid
   const out = new Uint8ClampedArray(w * h * 4)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.set(paintAt(shape[y * w + x] ? upper : lower, grid, x, y), (y * w + x) * 4)
@@ -324,9 +349,11 @@ export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePa
     marks = Uint8Array.from(marks, (v, i) => v | inner[i])
   }
   const k = dark / 100
+  const ringRim = !grid.quarter && ring ? edgeRingRim(ring.mask, w, ring.anchor, line) : null
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x
-    if (!marks[i] || (!grid.quarter && (x === 0 || y === 0 || x === w - 1 || y === h - 1))) continue
+    const onRing = !grid.quarter && (x === 0 || y === 0 || x === w - 1 || y === h - 1)
+    if (onRing ? !(ringRim?.[i] && shape[i]) : !marks[i]) continue
     for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.floor(out[i * 4 + c] * (1 - k) + EDGE_DARK[c] * k)
   }
   return out
@@ -335,6 +362,9 @@ export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePa
 // ── the saved file ──
 
 export const EDGE_SHAPE_SCHEMA = 1
+
+/** The file in the tileset's folder. */
+export const EDGE_SHAPE_FILE = 'edgeshape.json'
 
 /** `edgeshape.json` in the tileset's folder: the values and each piece's 붓 고침 (piece number → one character a pixel). */
 export interface TileEdgeFile {

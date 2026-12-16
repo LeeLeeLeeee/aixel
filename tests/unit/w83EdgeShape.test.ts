@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -6,6 +8,11 @@ import {
   legacyShape, proposedEdge, type EdgeGrid, type TileEdgeValues
 } from '../../src/shared/tileEdgeShape'
 import { testMapShape } from '../../src/shared/tileTestMap'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import { createLibrary } from '../../src/core/library'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { readTestMap } from '../../src/core/kinds/tileTestMap'
+import { EDGE_SHAPE_FILE, readEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON as string
 
@@ -63,10 +70,25 @@ print(json.dumps(rows))
       const shapes = Array.from({ length: 16 }, (_, m) => edgeShape(m, grid, c.values, c.brush?.[String(m)]))
       const upper = { color: [0xff, 0xce, 0x73] as [number, number, number] }
       const lower = { width: 3, height: 3, data: Uint8ClampedArray.from({ length: 36 }, (_, i) => (i % 4 === 3 ? 255 : (i * 37) % 256)) }
-      const pictures = shapes.map((shape) => edgePiecePixels(shape, grid, upper, lower, c.values.line, c.values.dark))
+      const pictures = shapes.map((shape, m) => edgePiecePixels(shape, grid, upper, lower, c.values.line, c.values.dark, { mask: m, anchor: c.values.anchor }))
       const bases = shapes.map((shape) => edgePiecePixels(shape, grid, upper, lower, 0, 0))
       expect(edgeSeams(shapes, c.size, pictures, bases)).toEqual({ pairs: 128, material: 0, alpha: 0, deco: 0 })
     }
+  })
+
+  it('바깥 줄의 테두리는 변의 두 귀퉁이와 고정점만으로: 경계가 변을 지나는 점 옆 굵기만큼, 귀퉁이 픽셀은 빼고', () => {
+    const grid = flat(32)
+    const values = { ...proposedEdge(32), anchor: 11, line: 2 as const, dark: 100 }
+    const shape = edgeShape(1 | 8, grid, values) // 왼쪽 위 재질: 위 · 아래 변을 왼쪽에서 11 px에 지남
+    const upper = { color: [255, 206, 115] as [number, number, number] }, lower = { color: [67, 133, 117] as [number, number, number] }
+    const pic = edgePiecePixels(shape, grid, upper, lower, 2, 100, { mask: 1 | 8, anchor: 11 })
+    const darkAt = (x: number, y: number) => pic[(y * 32 + x) * 4] === 0x64
+    expect([8, 9, 10, 11].map((x) => darkAt(x, 0))).toEqual([false, true, true, false])
+    expect([8, 9, 10, 11].map((x) => darkAt(x, 31))).toEqual([false, true, true, false])
+    expect(darkAt(0, 0)).toBe(false)
+    // Without the ring the outer row stays plain, as before.
+    const old = edgePiecePixels(shape, grid, upper, lower, 2, 100)
+    expect(old[(0 * 32 + 10) * 4]).toBe(255)
   })
 
   it('고정점은 위 재질 귀퉁이에서 잰다: 바깥 줄의 위 재질 픽셀 수가 고정점과 같다', () => {
@@ -116,5 +138,31 @@ print(json.dumps(rows))
     expect(edgeFileProblem({ ...file, brush: { 0: pushBrush(32) } }, flat(32))).toMatch('조각')
     expect(edgeFileProblem({ ...file, brush: { 6: 'x' } }, flat(32))).toMatch('크기')
     expect(brushCount(pushBrush(32))).toBeGreaterThan(0)
+  })
+})
+
+describe('W83 E1 경계 모양 · 저장과 맵 칠하기', () => {
+  it('저장하면 다시 읽어도 그대로이고, 맵 칠하기의 맵도 그 모양을 받는다 · 옛 판에서 온 저장은 거절', async () => {
+    registerBuiltinMethods()
+    const dir = await mkdtemp(join(tmpdir(), 'aixel-edge-'))
+    try {
+      const lib = await createLibrary(join(dir, 'lib'), '시험')
+      const { asset } = await createKindAsset({ root: lib.root, name: '모래길', request: '모래길', gameId: null,
+        settings: { kind: 'tileset', tileset: { tileSize: 32, view: 'top-down', layout: 16,
+          upper: { source: 'words', description: '마른 모래' }, lower: { source: 'words', description: '짧은 풀' } } } })
+      const id = asset.meta.assetId
+      expect((await readEdgeShape(lib.root, id))?.file).toBeNull()
+      expect((await readTestMap(lib.root, id))?.edge).toBeNull()
+      const values = { ...proposedEdge(32), anchor: 11, wobble: 80 }
+      const brush = { 6: pushBrush(32) }
+      const saved = await saveEdgeShape(lib.root, id, { schemaVersion: 1, revision: 0, values, brush })
+      expect(saved.revision).toBe(1)
+      expect((await readEdgeShape(lib.root, id))?.file).toEqual(saved)
+      expect((await readTestMap(lib.root, id))?.edge).toEqual({ values, brush })
+      await expect(saveEdgeShape(lib.root, id, { schemaVersion: 1, revision: 0, values, brush })).rejects.toThrow('다른 곳에서 바뀌었습니다')
+      expect(JSON.parse(await readFile(join(asset.dir, EDGE_SHAPE_FILE), 'utf8')).values.anchor).toBe(11)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

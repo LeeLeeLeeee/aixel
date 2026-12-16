@@ -5,8 +5,9 @@
 import { join } from 'node:path'
 import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import {
-  emptyTestMap, hasTestMap, testMapFileProblem, type TestMapFile, type TestMapSide, type TestMapView
+  emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapView
 } from '../../shared/tileTestMap'
+import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { openLibrary } from '../library'
@@ -99,19 +100,30 @@ async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: s
   return { pieces, from }
 }
 
+/** W83 E1fix: the saved 경계 모양, so 맵 칠하기 draws the same map as 경계 모양; a file that cannot be read = none. */
+async function edgeOf(asset: AssetHandle, tileSize: number): Promise<TestMapEdge | null> {
+  const path = join(asset.dir, EDGE_SHAPE_FILE)
+  if (!(await exists(path))) return null
+  const value = await readJson(path).catch(() => null)
+  if (edgeFileProblem(value, { width: tileSize, height: tileSize })) return null
+  const { values, brush } = value as TileEdgeFile
+  return { values, brush }
+}
+
 /** Null for an asset with no 시험 맵 (not a 16-piece tileset seen from above or the side). */
 export async function readTestMap(root: string, assetId: string): Promise<TestMapView | null> {
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'tileset' || !hasTestMap(request.settings.tileset)) return null
   const tileset = request.settings.tileset
-  const [map, upper, lower, pieces] = await Promise.all([
+  const [map, upper, lower, pieces, edge] = await Promise.all([
     readTestMapFile(asset),
     sideOf(asset, 'upper', tileset.upper.source === 'words'),
     sideOf(asset, 'lower', tileset.lower.source === 'words'),
-    piecesOf(asset)
+    piecesOf(asset),
+    edgeOf(asset, tileset.tileSize)
   ])
-  return { map, tileSize: tileset.tileSize, upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null }
+  return { map, tileSize: tileset.tileSize, upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null, edge }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */

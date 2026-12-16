@@ -50,7 +50,11 @@ export interface TestMapView {
   pieces: string[] | null
   /** Where `pieces` come from, said in words (「마무리 작업본」, 「마무리 3판」). */
   piecesFrom: string | null
+  /** W83 E1fix: the saved 경계 모양 (values and 붓 고침) the two-colour map is drawn with; null = the straight shape. */
+  edge: TestMapEdge | null
 }
+
+export type TestMapEdge = { values: TileEdgeValues; brush: Record<string, string> }
 
 export type TestMapGrow = 'right-down' | 'left-down' | 'right-up' | 'left-up'
 export const TEST_MAP_GROW_LABELS: Readonly<Record<TestMapGrow, string>> = {
@@ -118,7 +122,7 @@ export function testMapUpperCount(map: TestMapCells): number {
  * top-down 16-piece tileset: without `edge`, each corner's weight is bilinear from its corner and a pixel is upper at
  * weight ≥ 0.5; with it, the tileset's 경계 모양 (W83 E1, `tileEdgeShape.ts`) and the piece's 붓 고침.
  */
-export function testMapShape(mask: number, size: number, edge?: { values: TileEdgeValues; brush: Record<string, string> } | null): Uint8Array {
+export function testMapShape(mask: number, size: number, edge?: TestMapEdge | null): Uint8Array {
   return edgeShape(mask, { width: size, height: size, quarter: false }, edge?.values ?? null, edge?.brush[String(mask)])
 }
 

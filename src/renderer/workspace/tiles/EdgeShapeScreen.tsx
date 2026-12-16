@@ -188,8 +188,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   // The 16 pieces as the app makes them: shapes, then pictures (the two materials, 테두리 with pictures on).
   const shapes = useMemo(() => Array.from({ length: 16 }, (_, m) => edgeShape(m, grid, values, brushOf(m))),
     [T, quarter, JSON.stringify(values), brush, draft, picked])
-  const pieces = useMemo(() => paintsShown ? shapes.map((s) => pieceCanvas(edgePiecePixels(s, grid, paintsShown.upper, paintsShown.lower,
-    pictures ? values.line : 0, values.dark), grid)) : null, [shapes, paintsShown, pictures, values.line, values.dark])
+  const pieces = useMemo(() => paintsShown ? shapes.map((s, m) => pieceCanvas(edgePiecePixels(s, grid, paintsShown.upper, paintsShown.lower,
+    pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor }), grid)) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor])
   const straight = useMemo(() => paintsShown && wipe ? Array.from({ length: 16 }, (_, m) => pieceCanvas(edgePiecePixels(edgeShape(m, grid, null), grid,
     paintsShown.upper, paintsShown.lower, 0, 0), grid)) : null, [paintsShown, wipe, T, quarter])
   const urls = useMemo(() => pieces?.map((canvas) => canvas.toDataURL()) ?? null, [pieces])
