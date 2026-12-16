@@ -417,6 +417,11 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
 
   return <div className="app style-editor">
     <TopBar root={root} localWork={inference === 'running' ? '초안 채우는 중' : activity === 'test' ? '시험 그림 그리는 중' : undefined}
+      leaveForError={(open) => {
+        if (busy) return false
+        void leave(open)
+        return true
+      }}
       crumbs={[
         { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: busy ? '처리 중' : null },
         { label: '화풍', onClick: () => void leave(onBack), disabledWhy: busy ? '처리 중' : null },

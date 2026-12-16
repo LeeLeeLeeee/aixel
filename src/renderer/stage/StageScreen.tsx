@@ -11,13 +11,14 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import type { EditorStart } from '../editor/editorEntry'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
+import { TilePaletteDialog } from './kinds/TilePaletteDialog'
 import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
-import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
+import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { bodyPartNames } from '../../shared/bodyWords'
@@ -54,6 +55,7 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
+import { openErrorOccurrence } from '../errors/errorNavigation'
 import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
 import type { WorkspaceCommand } from '../workspace/contract'
@@ -396,6 +398,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [cleanupModel, setCleanupModel] = useState('')
   const [confirmReason, setConfirmReason] = useState('')
   const [tileCut, setTileCut] = useState<string | null>(null)
+  const [paletteReview, setPaletteReview] = useState<{
+    preview: TilePaletteReview
+    refresh: (colors: string[]) => Promise<TilePalettePreview>
+    start: (choice: TilePaletteChoice) => Promise<void>
+  } | null>(null)
   const edgeRequest = useRef(0)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
@@ -652,20 +659,47 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const band = requested.kind === 'redo' && requested.design?.band === true
     if (recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
     const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
-    await once(async () => {
+    const start = async (task: RunTask, pinned: number | null) => {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
-        target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
+        target, task,
         worker, seenDraftHash: stage.draft?.documentHash ?? null,
         ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' && !band ? { withAgy: true } : {}),
-        ...(version !== null ? { inputVersion: version } : {})
+        ...(pinned !== null ? { inputVersion: pinned } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(directionStage ? null : started.message)
       setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
+    }
+    await once(async () => {
+      const task = logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested
+      const fromDesign = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
+      const designVersion = version ?? input?.versions.at(-1)
+      if (stage.def.id === '02-pixel' && (kind === 'material' || kind === 'tileset' || kind === 'wall') && fromDesign && designVersion !== undefined) {
+        const refresh = (colors: string[]) => window.aixelStages.previewTilePalette(target, designVersion, logicalSize, colors)
+        const preview = await refresh([])
+        if (!preview.ok) return p.setMessage(preview.error)
+        if ('skipped' in preview) return start(task, designVersion)
+        if (preview.changes.length || preview.projection) {
+          setPaletteReview({ preview, refresh, start: (choice) => start({ ...task, tilePalette: choice }, designVersion) })
+          return
+        }
+        await start({ ...task, tilePalette: { base: preview.palette, additions: [] } }, designVersion)
+        return
+      }
+      await start(task, version)
     })
   }
+  const paletteDialog = paletteReview && <TilePaletteDialog preview={paletteReview.preview} refresh={paletteReview.refresh}
+    onClose={() => setPaletteReview(null)} onRun={(additions) => {
+      setPaletteReview(null)
+      void once(() => paletteReview.start({ base: paletteReview.preview.palette, additions }))
+    }} onDesign={() => {
+      setPaletteReview(null)
+      openSettingsOnArrival(root, assetId, '01-design')
+      p.onStage('01-design')
+    }} />
 
   const recalculateCleanup = (): void => {
     if (cleanupTask.kind !== 'redo') return
@@ -1700,6 +1734,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const wordsSides = tileWords?.kind === 'tileset' && (tileWords.tileset.upper.source === 'words' || tileWords.tileset.lower.source === 'words')
     const failed = failedRun && failure ? {
       title: `실행 ${failedRun.number} 실패`, reason: failure.reason,
+      openError: () => openErrorOccurrence(root, failedRun.runId),
       actions: designFailed && designStage ? [
         { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
         { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
@@ -1737,7 +1772,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
-    return <TileWorkspace key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
+    return <><TileWorkspace key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
@@ -1791,7 +1826,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           onVariant={(side, cut) => void editTile((hash) => cut ? window.aixelStages.removeTileVariant(target, side, cut, hash) : window.aixelStages.addTileVariant(target, side, hash))}
           onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
           onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, draftHash ?? '')} /> : null}
-      </>} />
+      </>} />{paletteDialog}</>
   }
 
   const kindPanel = stage.kindPanel
@@ -1881,6 +1916,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
+      {paletteDialog}
       {layeredSend !== null ? <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
         defaultGameId={game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message) => {
           p.setMessage(message)

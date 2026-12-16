@@ -763,7 +763,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         postprocess, alpha_failure = inspect_tileset_diamond(source, settings, grid["sourceBounds"], needs_alignment, logical[..., 3])
         if postprocess:
             logical, grid = tileset_grid(np.asarray(postprocess[0]), settings)
-    result = {"grid": grid, "logical": logical, "failure": None}
+    result = {"grid": grid, "logical": logical, "paletteSource": logical, "failure": None}
 
     def failed(message, cause, checks=(), next_step=None, code=None, picture=None):
         return {**result, "failure": {"message": message, "cause": cause, "checks": list(checks), "code": code, "picture": picture,

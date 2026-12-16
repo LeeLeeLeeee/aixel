@@ -98,6 +98,7 @@ export function runAssetId(target: AnyRunTarget): string | null {
  * - `method`: the asset's drawing method validates the payload and prepares the run.
  */
 export interface PixelLogicalSize { width: number; height: number }
+export interface TilePaletteChoice { base: string[]; additions: string[] }
 export const PIXEL_LOGICAL_SIZE_MAX = 2048
 
 /** agy's pictures carry no direction, so 07 asks it for one direction a run. */
@@ -105,8 +106,8 @@ export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립�
 
 export type RunTask =
   | { kind: 'blocks'; job: string }
-  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; effectWorkspaceFinish?: true }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
+  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; effectWorkspaceFinish?: true }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
   | { kind: 'body' }

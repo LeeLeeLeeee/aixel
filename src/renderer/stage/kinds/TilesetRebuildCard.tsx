@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { StageTarget, TilesetMaterialUpdate, TilesetRebuild } from '../../../shared/stages'
+import type { StageTarget, TilesetMaterialUpdate, TilesetRebuild, TilesetRebuildPaletteChoice } from '../../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
 import { TILESET_WEIGHTS_ID } from '../TileCard'
+import { TilePaletteDialog } from './TilePaletteDialog'
 
 export function TilesetRebuildCard({ target, updates, why, onOpen }: {
   target: StageTarget
@@ -20,15 +21,15 @@ export function TilesetRebuildCard({ target, updates, why, onOpen }: {
     return () => { live.current = false }
   }, [])
 
-  if (!updates?.length && !busy && !weightsLost && !error) return null
-  const run = async (seen: string[] = allowed) => {
+  if (!updates?.length && !busy && !asked && !weightsLost && !error) return null
+  const run = async (seen: string[] = allowed, reviewed?: TilesetRebuildPaletteChoice) => {
     setBusy(true)
     setError(null)
     setWeightsLost(false)
     setAsked(null)
     setAllowed(seen)
     try {
-      const answer = await window.aixelStages.rebuildTileset(target, seen)
+      const answer = await window.aixelStages.rebuildTileset(target, seen, reviewed)
       if (!live.current) return
       if (!answer.ok) return setError(answer.error)
       if (answer.result.kind !== 'ready') return setAsked(answer.result)
@@ -68,6 +69,10 @@ export function TilesetRebuildCard({ target, updates, why, onOpen }: {
         </div>
       </> : updates?.length || busy ? <button type="button" className="btn-primary" disabled={busy || !!why}
         onClick={() => void run()}>{busy ? '타일셋 다시 만드는 중' : '타일셋까지 다시 만들기'}</button> : null}
+      {asked?.kind === 'palette' && <TilePaletteDialog preview={asked.preview}
+        refresh={(colors) => window.aixelStages.previewTilePalette({ ...target, stageId: '02-pixel' }, asked.version, undefined, colors)}
+        onClose={() => setAsked(null)} onDesign={() => onOpen('01-design')}
+        onRun={(additions) => void run(allowed, { version: asked.version, palette: { base: asked.preview.palette, additions } })} />}
       <p className="hint why-slot">{busy ? '' : why ?? ''}</p>
       {weightsLost && <div className="run-actions">
         <span role="status">변형 장수 변경 · 이전 비율을 옮기지 못함</span>
