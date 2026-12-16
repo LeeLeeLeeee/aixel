@@ -27,18 +27,19 @@ const shot = async (page: Page, name: string): Promise<void> => {
 }
 
 /**
- * The stand-in AI for 덩어리 runs (a run folder with proposal.json): the mode file says ok, slow (6 s, then ok) or fail.
+ * The stand-in AI for 덩어리 runs (a run folder with proposal.json).
  * The answer is the app's own proposal; a 방향 옮기기 gives each pixel of the other picture the block of the nearest base
  * pixel. Other runs go to the usual stand-in.
  */
-async function blocksAi(root: string): Promise<{ mode: (m: 'ok' | 'slow' | 'fail') => Promise<void>; calls: () => Promise<string> }> {
+async function blocksAi(root: string): Promise<{ mode: (m: 'ok' | 'slow' | 'fail' | 'outside') => Promise<void>; calls: () => Promise<string> }> {
   const dir = dirname(root)
   const control = join(dir, 'blocks-mode')
   const calls = join(dir, 'blocks-calls')
   await writeFile(control, 'ok')
   await writeFile(calls, '')
-  const answer = `import json
+  const answer = `import json, sys
 inp=json.load(open('input.json')); prop=json.load(open('proposal.json'))
+if sys.argv[1]=='outside': prop['answer']['joints'][0]['point']={'x':0,'y':0}
 pics={p['direction']:p for p in inp['pictures']}
 def cells(spans): return [(y,x) for y,x0,x1 in spans for x in range(x0,x1+1)]
 owned=[(y,x,b['id']) for b in pics[inp['base']]['blocks'] for (y,x) in cells(b['spans'])]
@@ -68,7 +69,7 @@ if [ -f proposal.json ]; then
   mode=$(cat "${control}")
   if [ "$mode" = slow ]; then sleep 6; fi
   if [ "$mode" = fail ]; then echo '덩어리 시험 실패' >&2; exit 3; fi
-  "${pythonPath}" "${join(dir, 'blocks-answer.py')}" || exit 4
+  "${pythonPath}" "${join(dir, 'blocks-answer.py')}" "$mode" || exit 4
   echo '{"type":"turn.completed"}'
   exit 0
 fi
@@ -332,6 +333,54 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       const pose = await snapshot(await openAsset(copy.fixture.library, copy.assetId))
       expect([pose.joints, pose.parts].map((x) => x?.origin?.runId)).toEqual([runId, runId])
       await shot(page, '7-accepted')
+    })
+  } finally {
+    await copy.fixture.dispose()
+  }
+})
+
+test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 후보에서 사라진다', async () => {
+  test.setTimeout(300_000)
+  const copy = await tallCopy('W82 후보 검사')
+  try {
+    const { root } = copy.fixture.library
+    const ai = await blocksAi(root)
+    await copy.open(async (page) => {
+      const next = page.locator('.ws-next')
+      const status = page.locator('.ws-checks-btn')
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      const outside = checks.getByRole('button', { name: '막힘 덩어리 밖 관절 1' })
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await openStage(page, '덩어리')
+      await expect(next).toHaveText('덩어리 확인')
+      await paintSix(page, await open(page, { root, assetId: copy.assetId }))
+      await next.click()
+      await expect(next).toHaveText('관절·부위 요청')
+      await ai.mode('outside')
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 120_000 })
+      await expect(next).toBeDisabled()
+      await expect(page.getByRole('region', { name: '덩어리' })).toContainText('덩어리 밖 관절1')
+      await expect(status).toContainText('막힘 1')
+      await page.locator('.ws-bar').getByRole('button', { name: '부위', exact: true }).click()
+      const picture = page.locator('.bk-picture')
+      const width = (await picture.boundingBox())!.width
+      await status.click()
+      await outside.click()
+      await expect(page.locator('.ws-bar').getByRole('button', { name: '관절', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(width)
+
+      await page.getByRole('button', { name: '덩어리 고치기' }).click()
+      await expect(next).toHaveText('관절·부위 요청')
+      await expect(status).toContainText('막힘 0')
+      await ai.mode('ok')
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 120_000 })
+      await expect(next).toBeEnabled()
+      await expect(status).toContainText('막힘 0')
+      await status.click()
+      await expect(checks).toBeVisible()
+      await expect(outside).toHaveCount(0)
     })
   } finally {
     await copy.fixture.dispose()

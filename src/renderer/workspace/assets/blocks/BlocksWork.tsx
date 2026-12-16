@@ -33,6 +33,8 @@ const STATE_WORDS: Record<BlockDirection['state'], string> = {
 }
 const RUNNING_WHY = '요청 중에는 고칠 수 없음'
 const CANDIDATE_WHY = '후보를 받거나 「덩어리 고치기」 먼저'
+const OUTSIDE_JOINTS = '덩어리 밖 관절'
+const EMPTY_PARTS = '빈 부위'
 const LOADING = '불러오는 중'
 
 const elapsed = (from: string | null, now: number): string => {
@@ -357,7 +359,15 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   }
   const overlapCount = check.overlaps.length
   const detachedCount = check.detached.reduce((n, x) => n + x.cells.length, 0)
-  const candidateProblems = candidate ? candidate.outside.length + candidate.emptyParts.length + candidate.problems.length : 0
+  const outsideCount = candidate?.outside.length ?? 0
+  const emptyPartCount = candidate?.emptyParts.length ?? 0
+  const outsideJoint = candidate?.joints.find((j) => j.id === candidate.outside[0])
+  const candidateChecks: WorkspaceCheck[] = candidate ? [
+    ...(outsideCount ? [{ id: 'candidate-outside', level: 'block' as const, label: `${OUTSIDE_JOINTS} ${outsideCount}`,
+      where: '', spot: outsideJoint ? { cells: [outsideJoint.point] } : undefined }] : []),
+    ...(emptyPartCount ? [{ id: 'candidate-empty-parts', level: 'block' as const, label: `${EMPTY_PARTS} ${emptyPartCount}`, where: '' }] : []),
+    ...candidate.problems.map((label, i) => ({ id: `candidate-problem-${i}`, level: 'block' as const, label, where: '' }))
+  ] : []
   const recutText = recut ? recutWords(recut) : null
 
   let state: string
@@ -374,7 +384,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   } else if (candidate) {
     state = busy ?? '후보 · 받기 전'
     next = { id: 'accept', label: '받기', run: () => void accept(),
-      disabledWhy: busy ?? (candidateProblems ? '덩어리 밖 관절 · 빈 부위 · 문제를 먼저 고침' : null) }
+      disabledWhy: busy ?? (candidateChecks.map((c) => c.label).join(' · ') || null) }
   } else if (data.conflict) {
     state = `그림 판이 바뀜 · 이전 편집 ${data.conflict.count}개`
     next = { id: 'retry-blocks', label: '새 판에 얹기', run: () => { setChecked(false); void data.resolvePicture('apply') },
@@ -468,8 +478,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
       </div>
       {candidate ? (
         <div className="bk-sec bk-sec-grow">
-          <div className="bk-line"><span>덩어리 밖 관절</span><b className={candidate.outside.length ? 'bk-bad' : 'bk-ok'}>{candidate.outside.length}</b></div>
-          <div className="bk-line"><span>빈 부위</span><b className={candidate.emptyParts.length ? 'bk-bad' : 'bk-ok'}>{candidate.emptyParts.length}</b></div>
+          <div className="bk-line"><span>{OUTSIDE_JOINTS}</span><b className={outsideCount ? 'bk-bad' : 'bk-ok'}>{outsideCount}</b></div>
+          <div className="bk-line"><span>{EMPTY_PARTS}</span><b className={emptyPartCount ? 'bk-bad' : 'bk-ok'}>{emptyPartCount}</b></div>
           {candidate.problems.map((text, i) => <div key={i} className="bk-small bk-bad">{text}</div>)}
           <div className="bk-fill" />
           <button type="button" className="ws-btn bk-wide" disabled={!!busy} onClick={() => void discard()}>덩어리 고치기</button>
@@ -591,11 +601,13 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
       </>}
       palette={list}
       right={candidate ? 'wide' : 'list'}
-      checks={checks}
-      checked={checked}
+      checks={[...candidateChecks, ...checks]}
+      checked={checked || !!candidate}
       onCheck={(c) => {
         const cell = c.spot?.cells?.[0]
-        if (cell) canvas.current?.show(cell, true)
+        if (!cell) return
+        if (c.id === 'candidate-outside') setCandidateView('joints')
+        canvas.current?.show(cell, true)
       }}
       checkActions={checked && empty.length ? [{ id: 'fill', label: '가까운 덩어리로 채우기', run: () => void fillNearest(), disabledWhy: fillWhy }] : undefined}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: () => step(true), disabledWhy: editWhy ?? (data.canStep(d.direction, true) ? null : '되돌릴 것 없음') }}
