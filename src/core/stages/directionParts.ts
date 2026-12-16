@@ -8,7 +8,7 @@ import { writeFile } from 'node:fs/promises'
 import { Vector3 } from 'three'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
-import { cameraFor, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
+import { cameraFor, fitToBox, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
@@ -26,7 +26,7 @@ import { encodePng, type Rgba } from '../png'
 import { documentHash, type InputRef } from '../stage'
 import { isPartsStage } from './character'
 import { characterModel } from './modelOffer'
-import { changedCells, pixelDocument, reference } from './pictures'
+import { body, changedCells, pixelDocument, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigCheckReport, rigCheck, rigLayer, shownSlots } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
@@ -48,20 +48,35 @@ export interface DirectionTarget {
  * shorter than its `e`; its front feet come lower.
  */
 export function directionTargets(fit: MannequinFit, base: Direction, directions: Direction[], picture: Rgba): Partial<Record<Direction, DirectionTarget>> {
+  return Object.fromEntries(Object.entries(directionPlacements(fit, base, directions, picture)).map(([direction, placement]) => [direction, placement.target]))
+}
+
+export function directionPlacements(fit: MannequinFit, base: Direction, directions: Direction[], picture: Rgba) {
   const box = opaqueBox(picture)
   if (!box) throw new Error('기준 그림에 칠한 칸이 없습니다')
-  const at = (direction: Direction) => {
-    const turned = fitFacing(fit, base, direction)
-    return screenBounds(turned, posedModel(turned))
-  }
-  const from = at(base)
-  const out: Partial<Record<Direction, DirectionTarget>> = {}
+  const from = screenBounds(fit, posedModel(fit))
+  const out: Partial<Record<Direction, { target: DirectionTarget; fit: MannequinFit }>> = {}
   for (const direction of directions) {
-    const to = at(direction)
-    const height = Math.max(1, Math.round((box.bottom - box.top + 1) * (to.bottom - to.top) / (from.bottom - from.top)))
-    const bottom = Math.min(picture.height, Math.max(height, box.bottom + 1 + Math.round(to.bottom - from.bottom)))
-    const cx = (box.left + box.right) / 2 + ((to.left + to.right) / 2 - (from.left + from.right) / 2)
-    out[direction] = { height, bottom, cx: Math.round(cx * 2) / 2 }
+    const turned = fitFacing(fit, base, direction)
+    const to = screenBounds(turned, posedModel(turned))
+    const projectedHeight = Math.max(1, Math.round((box.bottom - box.top + 1) * (to.bottom - to.top) / (from.bottom - from.top)))
+    const projectedBottom = box.bottom + 1 + Math.round(to.bottom - from.bottom)
+    const projectedCx = (box.left + box.right + to.left + to.right - from.left - from.right) / 2
+    const bottom = Math.min(picture.height - 1, Math.max(2, projectedBottom))
+    const height = Math.min(projectedHeight, bottom - 1)
+    const cx = Math.round(projectedCx * 2) / 2
+    if (height === projectedHeight && bottom === projectedBottom) {
+      out[direction] = { target: { height, bottom, cx }, fit: turned }
+      continue
+    }
+    // Fit the guide and the rig to the same smaller box while keeping the projected foot row when possible.
+    const ratio = (to.right - to.left) / (to.bottom - to.top)
+    const fittedHeight = Math.min(height, Math.floor((picture.width - 2) / ratio))
+    if (fittedHeight < 1) throw new Error(`${DIRECTION_WORDS[direction]} 모형을 둘레 여백이 있는 캔버스에 맞출 수 없습니다`)
+    const halfWidth = fittedHeight * ratio / 2
+    const fittedCx = Math.max(1 + halfWidth, Math.min(picture.width - 1 - halfWidth, cx))
+    const fitted = fitToBox(turned, { left: fittedCx - halfWidth, right: fittedCx + halfWidth - 1, top: bottom - fittedHeight, bottom: bottom - 1 })
+    out[direction] = { target: { height: fittedHeight, bottom, cx: fittedCx }, fit: { ...turned, ...fitted } }
   }
   return out
 }
@@ -91,13 +106,14 @@ export async function modelBehind(asset: AssetHandle, partsRef: InputRef | undef
 }
 
 /** The 07 guide of each selected direction (part colours, joints, 4×) and what the projection says about it. */
-export async function writeDirectionGuides(dir: string, fit: MannequinFit, base: Direction, selected: Direction[], size: { width: number; height: number }, first: number) {
+export async function writeDirectionGuides(dir: string, fit: MannequinFit, base: Direction, selected: Direction[], picture: Rgba, first: number) {
+  const placements = directionPlacements(fit, base, selected, picture)
   const images: string[] = []
   const lines: string[] = []
   for (const [index, direction] of selected.entries()) {
-    const turned = fitFacing(fit, base, direction)
+    const turned = placements[direction]!.fit
     const filename = `reference-${String(first + index).padStart(2, '0')}-guide-${direction}.png`
-    await writeFile(join(dir, filename), guidePng(turned, fit.rest, size.width, size.height, { joints: true, zoom: 4 }))
+    await writeFile(join(dir, filename), guidePng(turned, turned.rest, picture.width, picture.height, { joints: true, zoom: 4 }))
     images.push(join(dir, filename))
     const sides = nearSides(turned)
     lines.push(`${filename} — ${DIRECTION_WORDS[direction]}(${direction}) 방향의 모형 가이드(부위 색, 관절 검은 점, 4배). 위치, 크기, 앞뒤 순서를 이 가이드에 맞추세요.${sides.length ? ` 이 방향에서 카메라에 가까운 쪽: ${sides.join(', ')}.` : ''}`)
@@ -130,13 +146,19 @@ export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[
   const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
   const modelRef = inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
   if (!pictureRef || !modelRef) throw new Error('방향과 모형 단계를 먼저 확정해 주세요')
-  const directions = (await readPinned(asset, pictureRef)).document
+  const { document: directions, inputs: directionInputs } = await readPinned(asset, pictureRef)
   const model = mannequinLayer((await readPinned(asset, modelRef)).document)
   if (!model) throw new Error('모형 판에 모형이 없습니다')
   if (!directions.directions) throw new Error('방향 판에 방향 목록이 없습니다')
   const dither = new Set<number>()
   const picture = await drawnPicture(asset, directions, direction, dither)
-  return { picture, dither, palette: directions.palette, fit: fitFacing(model.layer.mannequin, directions.directions.base, direction) }
+  const partsRef = directionInputs.find(({ stageId }) => isPartsStage(stageId))
+  const base = directions.directions.base
+  const modelFit = model.layer.mannequin
+  const fit = partsRef
+    ? directionPlacements(modelFit, base, [direction], await body(asset, (await readPinned(asset, partsRef)).document))[direction]!.fit
+    : fitFacing(modelFit, base, direction)
+  return { picture, dither, palette: directions.palette, fit }
 }
 
 /**

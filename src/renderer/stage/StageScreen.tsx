@@ -577,7 +577,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // W74 fix9 리뷰 2: not while 처음부터 다시 runs or waits (paintWaitsFor).
   const editWhy = ownDraft ? paintWaitsFor(run) : stage.def.runner === 'human' ? '앞 판 확정 필요' : '작업본 없음'
   const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
-  const directions = (chosenDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
+  const failedTask = directionStage && stopped?.state === 'failed' ? stopped.task : null
+  const failedDirections = failedTask?.kind === 'stage' || failedTask?.kind === 'redo' ? failedTask.directions : undefined
+  const directions = (chosenDirections ?? failedDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
     .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
     .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
@@ -658,7 +660,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         ...(version !== null ? { inputVersion: version } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
-      p.setMessage(started.message)
+      p.setMessage(directionStage ? null : started.message)
       setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
     })
@@ -1641,7 +1643,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       {bandWhy ? <p className="hint hint-warn">{bandWhy}</p> : null}
     </section> : null
     // 리뷰 7: the line names 「다시 요청」's button only when that card is the one below.
-    const retry = firstRun ? null : { card: '다시 요청', button: redoButtonText(worker, !!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates), stage.def.label) }
+    const retry = firstRun
+      ? directionStage ? { card: step?.kind === 'first-run' ? '할 일' : `${stage.def.label} 실행`, button: '실행' } : null
+      : { card: '다시 요청', button: redoButtonText(worker, !!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates), stage.def.label) }
     return (
       <>
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={retry} /> : null}
