@@ -27,6 +27,12 @@ export interface ValueTouchPreview {
   picture: string
 }
 
+export interface ValueEffectCheck {
+  level: 'block' | 'warn'
+  text: string
+  touch?: ValueTouchKey & { kind: 'palette' | 'detached' }
+}
+
 export type ValueTouchAction =
   | { type: 'write-touch'; key: ValueTouchKey; fingerprint: string; pixels: ValueTouchPixel[] }
   | { type: 'reattach-touch'; from: ValueTouchKey; key: ValueTouchKey; fingerprint: string; pixels: ValueTouchPixel[] }
@@ -46,6 +52,7 @@ export const EFFECT_EDITOR_IPC = {
   act: 'effect-editor:act',
   version: 'effect-editor:version',
   sample: 'effect-editor:sample',
+  checks: 'effect-editor:checks',
   touchReference: 'effect-editor:touch-reference',
   touchPreview: 'effect-editor:touch-preview'
 } as const
@@ -55,6 +62,7 @@ export interface AixelEffectEditorApi {
   act(target: EditorTarget, action: EffectEditorAction): Promise<StageReply<EffectEditorView>>
   version(target: EditorTarget, version: number): Promise<StageReply<EffectFile>>
   sample(target: EditorTarget, input: ValueTouchKey & { hash: string; gameId?: string | null }): Promise<StageReply<ValueTouchSample>>
+  checks(target: EditorTarget, input: { hash: string; gameId: string | null }): Promise<StageReply<ValueEffectCheck[]>>
   touchPreview(target: EditorTarget, hash: string): Promise<StageReply<ValueTouchPreview[]>>
   touchReference(target: EditorTarget, input: ValueTouchKey & { hash: string }): Promise<StageReply<string>>
 }

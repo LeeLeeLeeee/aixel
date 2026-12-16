@@ -1,6 +1,7 @@
 import { effectColors } from '../../../shared/effectTemplates'
 import type { LayeredEffectSendInfo } from '../../../shared/api'
 import { STYLE_LABEL } from '../../../shared/effects/params'
+import type { ValueEffectCheck } from '../../../shared/effects/editor'
 import type { EffectFile } from '../../../shared/effects/types'
 import { KIND_BUNDLE_FILES, type KindAssetJson } from '../../../shared/kinds'
 import type { AssetHandle } from '../../asset'
@@ -10,6 +11,7 @@ import { readAssetPalette, readPalette } from '../../palette'
 import { effectPaletteProblems, parseEffect, resolveEffectColor } from '../../../shared/effects/validate'
 import { isHex, nearestPaletteColor } from '../../../shared/layered/color'
 import { prepareValueTouchSheets } from './touchBake'
+import { outsideValueTouch } from './touches'
 
 export async function effectCheckProfile(asset: AssetHandle, gameId: string | null | undefined) {
   const id = gameId === undefined ? asset.meta.profile?.gameId : gameId
@@ -71,52 +73,56 @@ export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle,
     ? await Promise.all([effectCheckProfile(asset, gameId), readAssetPalette(asset)])
     : [null, null]
   const noGamePalette = profile !== null && !profile.colors
-  const { sheets, problems: touchProblems, touchedIds } = prepareValueTouchSheets(made, { game: palette?.colors }, buildFiles)
-  const remaining = { ...made, layers: made.layers.filter(({ id }) => !touchedIds.has(id)) }
-  const { doc: own, resolved } = noGamePalette ? resolveGameSlots(remaining, palette?.colors) : { doc: remaining, resolved: [] }
+  const checkPalette = profile?.colors ?? palette?.colors
+  const { doc: own, resolved } = noGamePalette ? resolveGameSlots(made, palette?.colors) : { doc: made, resolved: [] }
   const { doc, recolored } = profile?.colors ? snapEffectColors(own, profile.colors) : { doc: own, recolored: [] }
+  const samples = profile?.colors ? { document: doc, palettes: { game: profile.colors } } : undefined
+  const { sheets, sheetColors, problems: touchProblems, touchedIds } =
+    prepareValueTouchSheets(made, { game: palette?.colors }, buildFiles, samples, !checkPalette?.length)
   const parsed = parseEffect(doc, { allowEmpty: touchedIds.size > 0 })
   const sentValues = parsed.ok ? parsed.value : doc
   let colors = palette?.colors ?? profile?.colors ?? []
-  const problems = [...touchProblems, ...(parsed.ok
-    ? (profile || palette?.colors ? effectPaletteProblems(sentValues, { game: profile?.colors ?? palette?.colors }) : [])
-    : parsed.problems)]
+  const problems = parsed.ok
+    ? (profile || palette?.colors ? effectPaletteProblems(sentValues, { game: checkPalette }) : [])
+    : parsed.problems
   if (profile?.colors) {
     const allowed = new Set(profile.colors.map((color) => color.toLowerCase()))
     const outside = effectColors({ ...sentValues, layers: sentValues.layers.filter((layer) => !layer.hidden) })
       .filter((color) => !allowed.has(color))
     if (outside.length) problems.push('팔레트 밖 색 ' + outside.length + '개가 있습니다. 이펙트 층의 색을 고쳐 주세요.')
   }
+  const issues: ValueEffectCheck[] = [...touchProblems, ...problems.map((text) => ({ level: 'block' as const, text }))]
   let layered: LayeredEffectSendInfo | null = null
   if (touchedIds.size) {
     const labels = new Map(made.layers.map(({ id, style }) => [id, STYLE_LABEL[style]]))
-    const checkPalette = profile?.colors ?? palette?.colors
-    if (checkPalette?.length) {
-      const allowed = new Set(checkPalette.map((color) => color.toLowerCase()))
-      for (const [id, { colors }] of sheets) {
-        const outside = [...colors].filter(([color]) => !allowed.has(color))
-        if (outside.length) problems.push(`${labels.get(id) ?? '손질 레이어'} · 팔레트 밖 색 ${outside.length}개, ${outside.reduce((sum, [, count]) => sum + count, 0)}칸이 있습니다.`)
+    const touches = (made.touches ?? []).filter(({ layerId }) => sheets.has(layerId))
+    for (const { layerId, cutId, timeMs, pixels } of touches) {
+      const outside = outsideValueTouch(pixels, checkPalette ?? [])
+      if (outside.length) {
+        const count = outside.reduce((sum, color) => sum + color.count, 0)
+        issues.push({ level: 'block',
+          text: `${labels.get(layerId) ?? '손질 레이어'} · ${timeMs}ms · 팔레트 밖 색 ${outside.length}개, ${count}칸이 있습니다.`,
+          touch: { layerId, cutId, kind: 'palette' } })
       }
     }
+    const valueLayers = sentValues.layers.filter(({ id, hidden }) => !hidden && !touchedIds.has(id))
     colors = [...new Set(checkPalette?.length ? checkPalette : [
-      ...effectColors(sentValues), ...[...sheets.values()].flatMap((sheet) => [...sheet.colors.keys()])
+      ...effectColors({ ...sentValues, layers: valueLayers }), ...sheetColors
     ])]
     for (const color of ['#000000', '#ffffff']) if (colors.length < 2 && !colors.includes(color)) colors.push(color)
-    if (colors.length > 256) problems.push('그림을 포함한 이펙트는 제작 팔레트에 256색까지 담을 수 있습니다.')
+    if (colors.length > 256) issues.push({ level: 'block', text: '그림을 포함한 이펙트는 제작 팔레트에 256색까지 담을 수 있습니다.' })
     layered = {
       sheets: [...sheets].map(([id, { layer: { sheet } }]) => ({ name: labels.get(id) ?? '손질 레이어', frameCount: sheet.frameCount })),
-      values: sentValues.layers.filter(({ hidden }) => !hidden).map(({ style }) => STYLE_LABEL[style]),
-      checks: problems.length || !sheets.size ? [] : [{ level: 'pass', text: '손질한 컷의 기준 그림·크기·팔레트 확인' }]
+      values: valueLayers.map(({ style }) => STYLE_LABEL[style]),
+      checks: issues.length || !sheets.size ? [] : [{ level: 'pass', text: '손질한 컷의 기준 그림·크기·팔레트 확인' }]
     }
   }
-  const issues: { level: 'block' | 'warn'; text: string }[] = problems.map((text) => ({ level: 'block', text }))
   if (resolved.length) issues.push({ level: 'warn', text: `검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (${resolved.join(', ')})` })
   if (recolored.length) issues.push({ level: 'warn', text: `보낼 때 색을 게임 팔레트의 가장 가까운 색으로 바꿈 (${recolored.join(', ')})` })
   const { touches: _touches, sampling: _sampling, ...base } = sentValues
-  const byId = new Map(base.layers.map((layer) => [layer.id, layer]))
-  const layers = made.layers.flatMap((layer) => {
-    const sent = sheets.get(layer.id)?.layer ?? byId.get(layer.id)
-    return sent ? [sent] : []
+  const layers = base.layers.flatMap((layer) => {
+    const output = sheets.get(layer.id)?.layer ?? (touchedIds.has(layer.id) ? undefined : layer)
+    return output ? [output] : []
   })
   return { issues, colors, doc: { ...base, layers }, layered, sheets }
 }
