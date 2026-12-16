@@ -155,7 +155,7 @@ test('W83 qmap: 쿼터뷰 맵 칠하기 → 경계 모양에 같은 맵 · 옆�
     await expect.poll(async () => Math.round((await thick.boundingBox())!.width)).toBe(1664)
     expect(await thick.evaluate((canvas) => canvas.style.clipPath)).toMatch(/^inset\(0(px)? 0(px)? 0(px)? 50%\)$/)
     await shot(page, '03-quarter-edge-zoom')
-    await app.close()
+    await app?.close()
     app = undefined
 
     // 다시 열어도 칠한 맵이 남는다.
