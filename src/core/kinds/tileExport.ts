@@ -8,7 +8,7 @@ import wallRules from '../../../resources/rules/wallRules.json'
 import {
   TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, tilesetQuarterSides, tilesetTileSize,
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
-  type TilesetExportFields, type TilesetJson, type TilesetMaterialChoice, type WallJson, type WallSettings
+  type TilesetExportFields, type TilesetJson, type TilesetSettings, type WallJson, type WallSettings
 } from '../../shared/tileKinds'
 import { openAsset, type AssetHandle } from '../asset'
 import type { MethodExport } from '../method'
@@ -70,7 +70,8 @@ async function exportMaterial(asset: AssetHandle, version: VersionFile<PixelDocu
   return bundle(doc, 'material', [{ path: names.tiles, bytes: encodePng(row(tiles, size, size)) }, json(names.json, material)])
 }
 
-async function materialChoice(asset: AssetHandle, choice: TilesetMaterialChoice): Promise<TilesetExportFields['materials']['upper']> {
+async function materialChoice(asset: AssetHandle, choice: TilesetSettings['lower']): Promise<TilesetExportFields['materials']['upper']> {
+  if (choice.source === 'empty') return { source: 'words', description: '빈 곳' }
   if (choice.source === 'words') return { source: 'words', description: choice.description }
   const material = await openAsset(asset.lib, choice.assetId)
   return { source: 'asset', assetId: material.meta.assetId, name: material.meta.name }

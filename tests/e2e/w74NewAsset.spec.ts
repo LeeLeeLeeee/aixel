@@ -199,6 +199,7 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await expect(page.getByLabel('반복 방향')).toBeHidden()
       await page.getByLabel('타일 구성').selectOption('16')
       await page.getByLabel('위 재질 설명').fill('회색 돌')
+      await page.getByLabel('아래쪽', { exact: true }).selectOption('material')
       await page.getByLabel('아래 재질 설명').fill('물')
       const motion = page.getByRole('group', { name: '움직임' })
       const still = motion.getByRole('button', { name: '없음' })

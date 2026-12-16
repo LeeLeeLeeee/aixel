@@ -1,4 +1,4 @@
-/* W82 T1 · 시험 맵 (길 칠하기). */
+/* W82 T1 · 시험 맵 (맵 칠하기). */
 .tm-bar { display:flex; align-items:center; gap:6px; min-width:0; }
 .tm-bar .ws-btn { display:inline-flex; align-items:center; gap:6px; }
 .tm-sep { width:1px; height:24px; background:#3a3a3a; margin:0 2px; }
@@ -57,7 +57,7 @@
 .tm-pop-head img { width:40px; height:40px; image-rendering:pixelated; box-shadow:0 0 0 1px #525252; }
 .tm-pop .ws-btn { width:100%; }
 .tm-pop-uses { color:#ff7a3d; font-weight:700; }
-.tm-mode { display:inline-flex; border:1px solid #3a3a3a; border-radius:8px; overflow:hidden; }
+.tm-mode { display:inline-flex; flex:none; border:1px solid #3a3a3a; border-radius:8px; overflow:hidden; }
 .tm-mode button { height:36px; padding:0 12px; border:0; background:transparent; color:#a3a3a3; font-size:13px; }
 .tm-mode button[aria-pressed="true"] { background:#2e2e2e; color:#fff; font-weight:700; }
 .tm-mode button[aria-disabled="true"] { color:#5c5c5c; }

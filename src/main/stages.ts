@@ -2,6 +2,8 @@ import { CodedError } from '../core/errorCauses'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
+import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
+import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
 import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
 import type { BaseMapFile } from '../shared/tileBaseMap'
@@ -695,6 +697,19 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile) => {
     try {
       return { ok: true, map: await saveTestMap(target.root, target.assetId, map) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  handleErrorIpc(STAGE_IPC.readEdgeShape, '경계 모양 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
+  ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove?: boolean) => {
+    try {
+      if (remove === true) {
+        await removeEdgeShape(target.root, target.assetId, file.revision)
+        return { ok: true, map: { ...file, revision: 0 } }
+      }
+      return { ok: true, map: await saveEdgeShape(target.root, target.assetId, file) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

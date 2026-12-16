@@ -1,6 +1,7 @@
+import { AIR_EDGE_PAINT, edgePiecePixels, edgeSidePixels } from '../../../shared/tileEdgeShape'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  testMapBrush, testMapFill, testMapPiece, testMapShape, testMapWith, type TestMapCells
+  testMapBrush, testMapFill, testMapPiece, testMapShape, testMapWith, type TestMapCells, type TestMapEdge
 } from '../../../shared/tileTestMap'
 
 export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom' | 'pick'
@@ -13,8 +14,11 @@ type Props = {
   tileSize: number
   upperColor: string
   lowerColor: string
+  lowerEmpty?: boolean
+  /** W83 E1fix: the saved 경계 모양 the two colours follow (none = the straight shape). */
+  edge?: TestMapEdge | null
   /** The 16 pieces by number, drawn instead of the two colours when `pictures` is on. */
-  pieces: HTMLImageElement[] | null
+  pieces: CanvasImageSource[] | null
   pictures: boolean
   /** 경계 층: off draws the cells themselves as colour blocks. */
   border: boolean
@@ -32,6 +36,8 @@ type Props = {
   blue?: { x: number; y: number }[]
   /** The one place outlined in white (the place that was pressed). */
   pressed?: { x: number; y: number } | null
+  /** W83 E1 고정점 보기: white dots at map pixels (unscaled). */
+  dots?: { x: number; y: number }[]
   /** 시험 전용 swaps: piece number shown at a place instead of its own ("x,y" → number). */
   swaps?: ReadonlyMap<string, number>
   /** 밀어 보기: the same map with other pieces, left of the line. */
@@ -55,7 +61,7 @@ function hexRgb(hex: string): [number, number, number] {
 }
 
 /** The 16 pieces drawn in two colours from their shape (python `tile_shape`), one small canvas each. */
-function colourPieces(size: number, upper: string, lower: string): HTMLCanvasElement[] {
+function colourPieces(size: number, upper: string, lower: string, edge?: TestMapEdge | null): HTMLCanvasElement[] {
   const up = hexRgb(upper), low = hexRgb(lower)
   return Array.from({ length: 16 }, (_, mask) => {
     const canvas = document.createElement('canvas')
@@ -63,8 +69,14 @@ function colourPieces(size: number, upper: string, lower: string): HTMLCanvasEle
     canvas.height = size
     const ctx = canvas.getContext('2d')!
     const image = ctx.createImageData(size, size)
-    const shape = testMapShape(mask, size)
-    for (let i = 0; i < shape.length; i++) image.data.set([...(shape[i] ? up : low), 255], i * 4)
+    const shape = testMapShape(mask, size, edge)
+    if (edge?.values.side) {
+      const grid = { width: size, height: size, quarter: false }
+      const base = edgePiecePixels(shape, grid, { color: up }, AIR_EDGE_PAINT, 0, 0)
+      image.data.set(edgeSidePixels(base, shape, grid, edge.values.side))
+    } else {
+      for (let i = 0; i < shape.length; i++) image.data.set([...(shape[i] ? up : low), 255], i * 4)
+    }
     ctx.putImageData(image, 0, 0)
     return canvas
   })
@@ -104,7 +116,13 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const drawPieces = (ctx: CanvasRenderingContext2D, map: TestMapCells, xs: [number, number], ys: [number, number]): void => {
     for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) {
       if (x < 0 || y < 0 || x > map.cols || y > map.rows) continue
-      if (p.border) ctx.drawImage(sources.current[p.swaps?.get(`${x},${y}`) ?? testMapPiece(map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
+      if (!p.border) continue
+      const px = (x - 0.5) * T, py = (y - 0.5) * T
+      if (p.lowerEmpty) {
+        ctx.fillStyle = p.lowerColor
+        ctx.fillRect(px, py, T, T)
+      }
+      ctx.drawImage(sources.current[p.swaps?.get(`${x},${y}`) ?? testMapPiece(map, x, y)], px, py, T, T)
     }
     if (!p.border) {
       for (let y = Math.max(0, ys[0] - 1); y <= Math.min(map.rows - 1, ys[1]); y++) for (let x = Math.max(0, xs[0] - 1); x <= Math.min(map.cols - 1, xs[1]); x++) {
@@ -125,17 +143,21 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   }
 
   useLayoutEffect(() => {
-    sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor)
+    sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor, p.edge)
     drawAll()
     const old = before.current
     if (old && p.compare) {
       const ctx = old.getContext('2d')!
       ctx.imageSmoothingEnabled = false
+      if (p.lowerEmpty) {
+        ctx.fillStyle = p.lowerColor
+        ctx.fillRect(0, 0, W, H)
+      }
       for (let y = 0; y <= p.map.rows; y++) for (let x = 0; x <= p.map.cols; x++) {
         ctx.drawImage(p.compare.pieces[testMapPiece(p.map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
       }
     }
-  }, [p.map, T, p.upperColor, p.lowerColor, p.pieces, p.pictures, p.border, p.swaps, p.compare])
+  }, [p.map, T, W, H, p.upperColor, p.lowerColor, p.lowerEmpty, p.edge, p.pieces, p.pictures, p.border, p.swaps, p.compare])
 
   // Lines and marks at screen resolution, so a line stays one pixel at any scale.
   const shownW = Math.round(W * p.scale), shownH = Math.round(H * p.scale)
@@ -168,7 +190,16 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     outline(p.marks, '#ff7a3d')
     outline(p.blue, '#60a5fa')
     outline(p.pressed ? [p.pressed] : undefined, '#ffffff')
-  }, [p.grid, p.half, p.marks, p.blue, p.pressed, shownW, shownH, cellPx, p.map.cols, p.map.rows])
+    for (const { x, y } of p.dots ?? []) {
+      ctx.beginPath()
+      ctx.arc(x * p.scale, y * p.scale, 4.5, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#e5484d'
+      ctx.stroke()
+    }
+  }, [p.grid, p.half, p.marks, p.blue, p.pressed, p.dots, shownW, shownH, cellPx, p.map.cols, p.map.rows])
 
   useEffect(() => {
     const el = area.current

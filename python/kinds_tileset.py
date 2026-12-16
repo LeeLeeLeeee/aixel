@@ -16,8 +16,9 @@ from PIL import Image
 from material_geometry import variant_difference, variant_minimum
 from pixel import load_rgba, off_palette
 from tile_fit import as_check, wants_check
+from tile_edge import band_width, edge_allowed_band, edge_shape
 from tileset_geometry import (ISLAND, RULES, alpha_check, canvas, entries, fits_check, island_size, mask_at, neighbour_pairs,
-                              patch_positions, permits_transparent_sky, position, sample_has_transparent_sky, sky_cell_alpha,
+                              has_empty_lower, patch_positions, permits_transparent_sky, position, sample_has_transparent_sky, sky_cell_alpha,
                               tile_mask, tile_size, valid_variant_weights)
 
 
@@ -90,6 +91,11 @@ def extract(sample, settings):
         tile[~mask] = 0
         return tile
     tiles = [crop(*entry["source"]) for entry in entries(settings)]
+    if has_empty_lower(settings):
+        lower = np.zeros_like(tiles[0])
+        if settings["layout"] == 16:
+            tiles[0] = lower.copy()
+        return tiles, lower
     cols, rows = island_size(settings)
     lower = next((crop(x, y) for y in range(rows) for x in range(cols) if mask_at(settings["layout"], x, y) is None), tiles[0].copy())
     return tiles, lower
@@ -392,6 +398,10 @@ def tile_shape(mask, settings):
     v = (yy + .5) / h - (xx + .5) / w + .5 if settings["view"] == "quarter" else (yy + .5) / h
     if mask is None:
         expected, confident = np.zeros((h, w), bool), np.ones((h, w), bool)
+    elif settings["layout"] == 16 and settings.get("edge"):
+        # W83 E1: the tileset's 경계 모양; outside the 허용 띠 the material is sure.
+        expected = edge_shape(mask, w, h, settings["view"] == "quarter", settings["edge"])
+        confident = ~edge_allowed_band(expected, band_width(w))
     elif settings["layout"] == 16:
         weight = sum(weight for bit, weight in ((1, (1-u)*(1-v)), (2, u*(1-v)), (4, u*v), (8, (1-u)*v)) if mask & bit)
         expected = np.broadcast_to(np.asarray(weight) >= .5, (h, w))
@@ -591,11 +601,12 @@ def atlas_checks(atlas, lower, settings, colors, skips=None, extra=()):
         if fits:
             expected = sheet([np.repeat((tile_mask(settings).astype(np.uint8) * 255)[..., None], 4, axis=2)] * settings["layout"])[..., 3]
             alpha = np.array_equal(atlas[..., 3], expected) and np.array_equal(lower[..., 3], tile_mask(settings).astype(np.uint8) * 255)
-            if not alpha and permits_transparent_sky(settings) and (lower[..., 3] == 0).all():
-                alpha = (atlas[..., 3][expected == 0] == 0).all() and all(
+            if has_empty_lower(settings) or (not alpha and permits_transparent_sky(settings) and (lower[..., 3] == 0).all()):
+                alpha = (lower[..., 3] == 0).all() and (atlas[..., 3][expected == 0] == 0).all() and all(
                     sky_cell_alpha(tile[..., 3], entry["bitmask"], settings)
                     for entry, tile in zip(entries(settings), split(atlas, settings)))
-        rows.append({"id": "alpha", "ok": bool(alpha), "detail": "면은 불투명, 타일 밖은 투명"})
+        detail = "빈 곳은 투명, 위 재질은 불투명" if has_empty_lower(settings) else "면은 불투명, 타일 밖은 투명"
+        rows.append({"id": "alpha", "ok": bool(alpha), "detail": detail})
     return [*rows, palette_check(colors, atlas, lower, *extra)]
 
 
