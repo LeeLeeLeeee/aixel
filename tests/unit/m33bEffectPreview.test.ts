@@ -20,9 +20,13 @@ describe('M33b preview.json', () => {
     const { asset } = await createKindAsset({ root: lib.root, name: '불꽃', request: '불꽃', gameId: null, settings: effect })
     const id = asset.meta.assetId
     expect(await readPreview(lib.root, id)).toEqual(DEFAULT_PREVIEW)
-    const next = { ...DEFAULT_PREVIEW, startCut: 4, facing: 'left' as const, speed: 0.25 as const, scale: 3 as const, floor: { kind: 'light' as const }, grid: false }
+    const next = { ...DEFAULT_PREVIEW, characterOpacity: 0, startCut: 4, facing: 'left' as const, speed: 0.25 as const, scale: 3 as const, floor: { kind: 'light' as const }, grid: false }
     await savePreview(lib.root, id, next)
     expect(await readPreview(lib.root, id)).toEqual(next)
+  })
+
+  it('캐릭터 투명도 저장 칸이 없던 에셋은 캐릭터를 불투명하게 표시합니다', () => {
+    expect(parsePreview({ speed: 0.5 })).toEqual({ ...DEFAULT_PREVIEW, speed: 0.5, characterOpacity: 1 })
   })
 
   it('틀린 칸은 기본값으로 읽음', () => {

@@ -13,7 +13,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { createStyleDraft, publishStyleDraft, putStyleImages, readStyle } from '../../src/core/styles'
 import { ERROR_IPC } from '../../src/shared/errors'
 import type { RunView } from '../../src/shared/runs'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage } from './w82Tabs'
 
 const frameMismatch = '견본이 참조 틀과 어긋났습니다'
@@ -73,6 +73,7 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
     await fail(16, 'frame-mismatch', 'coordinates')
     await fail(17, 'frame-mismatch', 'picture')
 
+    await writeTestSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -199,6 +200,7 @@ test('I2 · 저장 전 화풍을 지키고 오류가 기록된 소품 판을 연
     await publishStyleDraft(lib, draftId, { name: '물빛', description: '맑은 물',
       representativeImages, paletteRef: null, pixelization: { dithering: 'off', edgeMidtones: true, outline: { mode: 'keep' } } })
 
+    await writeTestSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.getByRole('tab', { name: '화풍' }).click()
@@ -234,6 +236,7 @@ test('I2 · 라이브러리를 열기 전 앱 전체 오류, 확인함과 설정
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const store = createErrorStore(fixture.userData)
+    await writeTestSettings(fixture.userData)
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, AIXEL_LIBRARY: '' } })
     const page = await app.firstWindow()
     await expect(page.locator('.err-slot')).toHaveCSS('width', '84px')

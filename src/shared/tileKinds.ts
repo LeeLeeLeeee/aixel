@@ -10,6 +10,7 @@
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import { wordJosa } from './korean'
+import { parseQuarterSides, type QuarterSides } from './quarterSides'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -77,7 +78,7 @@ export type TilesetLayout = 16 | 47
  * (assetInputs.ts); the version is pinned in the 01 version's inputs and 앞이 바뀜 shows when the material moves.
  */
 export type TilesetMaterialChoice =
-  | { source: 'words'; description: string }
+  | { source: 'words'; description: string; opaque?: true }
   | { source: 'asset'; assetId: string }
 
 export interface TilesetSettings {
@@ -88,9 +89,10 @@ export interface TilesetSettings {
   layout: TilesetLayout
   /** 위 재질(땅) and 아래 재질(빈 곳). Slots are independent. Descriptions must differ. Words are 1–200 characters. */
   upper: TilesetMaterialChoice
-  lower: TilesetMaterialChoice
+  lower: TilesetMaterialChoice | { source: 'empty' }
   /** M41: 'scroll' adds 06-tile-motion after 05. Left out = a still tileset. */
   motion?: 'scroll'
+  quarterSides?: QuarterSides
 }
 
 export type WallLayout = 6 | 10
@@ -218,6 +220,7 @@ export interface TilesetJson {
   godot: Record<string, unknown>
   variants?: { file: 'variants.png'; upper: number; lower: number; weights: { upper: number[]; lower: number[] } }
   harmonized?: { changedPixels: number }
+  quarterSides?: QuarterSides
 }
 
 // ── M41 움직이는 타일 (docs/contracts/m41-tile-motion.md) ─────────────
@@ -393,15 +396,15 @@ export function materialSettingsProblem(material: MaterialSettings): string | nu
   return null
 }
 
-function wordsProblem(choice: TilesetMaterialChoice): string | null {
-  if (choice.source === 'asset') return null
+function wordsProblem(choice: TilesetSettings['lower']): string | null {
+  if (choice.source !== 'words') return null
   const length = [...choice.description.trim()].length
   if (length === 0) return '재질을 고르거나 말로 설명해 주세요.'
   if (length > TILESET_WORDS_LIMIT) return `재질 설명은 ${TILESET_WORDS_LIMIT}자까지 적을 수 있습니다.`
   return null
 }
 
-function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boolean {
+function sameMaterial(a: TilesetMaterialChoice, b: TilesetSettings['lower']): boolean {
   if (a.source === 'words' && b.source === 'words') return a.description.trim() === b.description.trim()
   return a.source === 'asset' && b.source === 'asset' && a.assetId === b.assetId
 }
@@ -420,6 +423,10 @@ export function joinedTilesetWords(upper: string, lower: string, layout: number)
   return { request: `${pair} 경계`, name: `${pair} ${layout}장` }
 }
 
+export function tilesetQuarterSides(tileset: TilesetSettings): QuarterSides | undefined {
+  if (tileset.view === 'quarter') return parseQuarterSides(tileset.quarterSides)
+}
+
 /**
  * Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core.
  * `kept`: the settings saved before a change that keeps both sides (움직임 끄고 켜기). An older tileset with the same
@@ -428,11 +435,13 @@ export function joinedTilesetWords(upper: string, lower: string, layout: number)
 export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<TilesetSettings, 'upper' | 'lower'>): string | null {
   if (!whole(tileset.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (tileset.view === 'quarter' && tileset.tileSize % 2) return EVEN_TEXT
+  if (tileset.quarterSides !== undefined && !tilesetQuarterSides(tileset)) return '쿼터뷰 타일셋의 옆면 설정을 확인해 주세요.'
   if (tileset.motion !== undefined && tileset.motion !== 'scroll') return '움직임은 없음이나 흐르는 물로 골라 주세요.'
   if (tileset.motion) {
     const motion = tileMotionSettingsProblem(tileset)
     if (motion) return motion
   }
+  if (tileset.upper.source !== 'asset' && tileset.upper.source !== 'words') return '위 재질을 골라 주세요.'
   const words = wordsProblem(tileset.upper) ?? wordsProblem(tileset.lower)
   if (words) return words
   const sidesKept = kept !== undefined && JSON.stringify([kept.upper, kept.lower]) === JSON.stringify([tileset.upper, tileset.lower])

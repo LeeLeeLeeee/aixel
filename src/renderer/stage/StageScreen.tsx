@@ -1912,7 +1912,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame}
-        finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
+        target={target} finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
         legacyAnchor={itemAnchor.point}
         propSize={propSize} onSize={propSize ? () => p.onStage('04-touch') : undefined} />
       : scenePlayer ? renderScene(frame)

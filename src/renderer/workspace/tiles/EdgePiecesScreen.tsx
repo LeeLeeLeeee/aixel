@@ -5,7 +5,7 @@ import {
   EDGE_ACCEPT_STEP_LABELS, EDGE_ASK_TEXT_MAX, edgeBandChoices, edgeBlockedPieces,
   type EdgeCheckReport, type EdgePieceCheck, type TileEdgeAskView, type TileEdgeRun
 } from '../../../shared/tileEdgeAsk'
-import { edgeBand, edgePiecePixels, edgeShape, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
+import { edgeAllowedBand, edgePiecePixels, edgeShape, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
 import { testMapPiece, testMapPlaces, type TestMapSide } from '../../../shared/tileTestMap'
 import { IconButton } from '../../common/IconButton'
@@ -97,11 +97,7 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 /** The 허용 띠 of a piece (outer ring left out, as the app sends it). */
 function pieceBand(mask: number, grid: EdgeGrid, edge: TileEdgeRun): Uint8Array {
   if (mask === 0 || mask === 15) return new Uint8Array(grid.width * grid.height)
-  const band = edgeBand(edgeShape(mask, grid, edge.values, edge.brush[String(mask)]), grid.width, grid.height, edge.band)
-  return Uint8Array.from(band, (v, i) => {
-    const x = i % grid.width, y = Math.floor(i / grid.width)
-    return v && (grid.quarter || (x > 0 && y > 0 && x < grid.width - 1 && y < grid.height - 1)) ? 1 : 0
-  })
+  return edgeAllowedBand(edgeShape(mask, grid, edge.values, edge.brush[String(mask)]), grid.width, grid.height, edge.band)
 }
 
 const elapsed = (from: string | null, now: number): string => {

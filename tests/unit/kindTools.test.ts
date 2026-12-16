@@ -105,7 +105,9 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     await touch.createDraft(base, 'human')
     const pin = versionRef(asset, await touch.commitVersion('human'))
-    const finish: Extract<KindFinish, { kind: 'item' }> = { kind: 'item', grip: { x: 3, y: 8 }, anchor: { x: 8, y: 16 } }
+    const finish: Extract<KindFinish, { kind: 'item' }> = {
+      kind: 'item', grip: { x: 3, y: 8 }, anchor: { x: 8, y: 16 }, hold: { hand: 'left', layer: 'back' }
+    }
     const target = { root, assetId: asset.meta.assetId, stageId: '05-item' }
     const stage = new StageStore<PixelDocument>(asset, target.stageId)
     const { document } = await stage.createDraft({ ...base, finish }, 'human', { inputs: [pin], startedFrom: pin })
@@ -127,8 +129,10 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     const submit = (after: typeof finish) => callTool(ctx, 'finish_set', { before: finish, after, baseHash, reason: '점 확인' })
     await expect(submit({ ...finish, anchor: { x: 8, y: 17 } })).rejects.toThrow('기준점')
     await expect(complete(runId)).rejects.toMatchObject(missing)
-    await expect(submit(finish)).resolves.toMatchObject({ text: expect.stringContaining('이미 같습니다') })
-    expect((await openAiDraft(asset, stageId, runId).readDraft()).history.done).toEqual([])
+    await expect(submit({ ...finish, hold: { hand: 'right' } })).rejects.toThrow()
+    const { kind, grip, anchor } = finish
+    await expect(submit({ kind, grip, anchor })).resolves.toMatchObject({ text: expect.stringContaining('이미 같습니다') })
+    expect(await openAiDraft(asset, stageId, runId).readDraft()).toMatchObject({ document: { finish }, history: { done: [] } })
     await expect(complete(runId)).resolves.toBeNull()
 
     const nextRun = 'grip-again'

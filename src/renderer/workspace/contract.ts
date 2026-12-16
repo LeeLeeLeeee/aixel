@@ -138,6 +138,8 @@ export interface WorkspacePlace {
   direction?: string
   frameId?: string
   layerId?: string
+  /** Which direction to show in the item workspace reference. */
+  itemFacing?: 'front' | 'back'
   /** Alignment mark on the item canvas. The item's grip is part of its document. */
   itemAnchor?: { x: number; y: number }
   /** Previous alignment marks and the finishing edit that was newest when each mark moved. */

@@ -21,7 +21,7 @@ export const LAYERED_LIMITS = {
   canvas: 512, layers: 12, box: 512, cuts: 64, durationMin: 20, durationMax: 60000, pattern: { min: 2, max: 256 },
   pxPerSec: { min: 1, max: 256 }, everyMs: { min: 20, max: 10000 }, variants: { min: 1, max: 16 }, valueLayers: 8,
   position: { min: -1024, max: 2048 }, speed: { min: 0.5, max: 2 }, name: 40, prompt: 2000,
-  lastsMs: { min: 100, max: 60000 }, delayMs: { min: 0, max: 10000 }
+  scale: { min: 0.5, max: 2 }, lastsMs: { min: 100, max: 60000 }, delayMs: { min: 0, max: 10000 }
 } as const
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -131,6 +131,7 @@ function readLayer(r: Reader, value: unknown, index: number): LoopLayer {
   }
   if (raw.base !== undefined) raw.base === true ? (layer.base = true) : r.problems.push(`${path}.base: true이거나 없어야 합니다`)
   if (raw.hidden !== undefined) raw.hidden === true ? (layer.hidden = true) : r.problems.push(`${path}.hidden: true이거나 없어야 합니다`)
+  if (raw.scale !== undefined) layer.scale = r.num(raw.scale, `${path}.scale`, L.scale.min, L.scale.max)
   if (raw.play !== undefined) layer.play = readPlay(r, raw.play, `${path}.play`)
   return layer
 }

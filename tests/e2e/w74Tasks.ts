@@ -13,7 +13,7 @@ import { versionRef } from '../../src/core/stages/state'
 // W74 화면 시험 다시 짜기 (디자인 고르기 D, 픽셀 손질 P): the app launch, the fake AI and the drawn characters the
 // new task-screen checks share.
 export const pythonPath = process.env.AIXEL_TEST_PYTHON
-export const ONBOARDING = resolve('../_lead/w69/kit/온보딩')
+export { onboarding as ONBOARDING } from './taskFixture'
 export const DESIGN_PICTURES = resolve('tests/fixtures/m2-design')
 export const RED = '#c0602e'
 export const BLUE = '#0044cc'

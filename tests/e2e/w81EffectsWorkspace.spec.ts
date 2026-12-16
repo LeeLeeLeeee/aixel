@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
+import { readPreview } from '../../src/core/effectPreview'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openAsset } from '../../src/core/asset'
 import { colors, layeredEffect, magicCircle } from '../fixtures/layeredEffects'
@@ -86,16 +87,30 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     await writeFile(join(user, 'stage-settings.json'), JSON.stringify({
       defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
+    const rowLog = join(temp, 'rows.json')
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh',
       'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="medium"\' || exit 1',
       'mkdir -p out',
-      'cp reference-01.png out/candidate-1.png',
+      '"$AIXEL_TEST_PYTHON" - <<\'PYTHON\'',
+      'import json, os',
+      'from pathlib import Path',
+      'from PIL import Image',
+      'motion = json.loads(Path("motion.json").read_text())',
+      'rows, columns = motion["rows"], motion["columns"]',
+      'Path(os.environ["W82_CUT_ROWS"]).write_text(json.dumps(rows))',
+      'ref = Image.open("reference-01.png").convert("RGBA")',
+      'w, h = ref.size',
+      'sheet = Image.new("RGBA", (w * columns, h * ((len(rows) + columns - 1) // columns)))',
+      'for i in range(len(rows)):',
+      '    sheet.paste(ref, (w * (i % columns), h * (i // columns)))',
+      'sheet.save("out/candidate-1.png")',
+      'PYTHON',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
     ].join('\n') + '\n', { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${user}`],
-      env: { ...process.env, AIXEL_LIBRARY: root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+      env: { ...process.env, AIXEL_LIBRARY: root, W82_CUT_ROWS: rowLog, PATH: `${bin}:${process.env.PATH ?? ''}` }
     })
     try {
       const page = await app.firstWindow()
@@ -111,10 +126,25 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       const heads = page.locator('.wt-cut')
       await expect(heads).toHaveCount(4)
       await expectFits(page, '.ws-bar-tools')
-      const limit = page.getByText('요청한 4장까지 · 늘리려면 다시 요청', { exact: true })
-      await limit.scrollIntoViewIfNeeded()
-      await expect(limit).toBeInViewport({ ratio: 1 })
-      await expect(button('+ 컷')).toBeDisabled()
+      const changeCount = async (count: number) => {
+        await button('컷 수 바꾸기').click()
+        const dialog = page.getByRole('dialog', { name: '컷 수 바꾸기' })
+        await dialog.getByRole('spinbutton', { name: '전체 컷 수' }).fill(String(count))
+        return dialog
+      }
+      await heads.nth(3).click()
+      await button('잠금').click()
+      const locked = await changeCount(3)
+      await expect(locked.getByRole('status')).toHaveText('잠긴 컷은 지울 수 없습니다.')
+      await expect(locked.getByRole('button', { name: '컷 수 줄이기' })).toBeDisabled()
+      await locked.getByRole('button', { name: '닫기' }).click()
+      await button('잠금 해제').click()
+      const shrink = await changeCount(3)
+      await shrink.getByRole('button', { name: '컷 수 줄이기' }).click()
+      await expect(heads).toHaveCount(3)
+      expect((await frames.readDraft()).document.effectCutCount).toBe(3)
+      await button('되돌리기').click()
+      await expect(heads).toHaveCount(4)
       const initial = await frames.readDraft()
       const [left, second, third, right] = initial.document.frames
       expect(initial.document.effectCuts).toMatchObject({
@@ -125,11 +155,8 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
 
       const paint = async (n: number) => {
         await heads.nth(n).click()
-        const hit = page.locator('.ed-hit')
-        await expect(hit).toBeVisible()
-        const box = await hit.boundingBox()
-        if (!box) throw new Error('그림 칸이 없습니다.')
-        await hit.click({ position: { x: box.width / 2, y: box.height / 2 } })
+        await expect(heads.nth(n)).toHaveAttribute('aria-pressed', 'true')
+        await page.locator('.ed-hit').click()
       }
       await paint(3)
       await expect(button('사이 컷 요청')).toBeEnabled()
@@ -198,10 +225,40 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
 
       await heads.nth(2).click()
       await button('잠금 해제').click()
+      await expect(button('잠금')).toBeEnabled()
       await button('지우개').click()
       await paint(2)
       await expect(heads.nth(2)).toHaveAttribute('title', /빈 컷/)
       await expect(button('마무리')).toBeEnabled()
+
+      const beforeExtension = (await frames.readDraft()).document
+      const extend = async () => {
+        const dialog = await changeCount(6)
+        await expect(dialog.getByText('뒤에 추가할 2컷의 그림을 요청합니다.')).toBeVisible()
+        await dialog.getByRole('button', { name: '그리기 요청' }).click()
+        await expect(button('후보 받기')).toBeEnabled({ timeout: 20_000 })
+        expect(JSON.parse(await readFile(rowLog, 'utf8'))).toEqual([
+          { pose: '이펙트가 이어지는 5번째 순간', durationMs: 120 },
+          { pose: '이펙트가 이어지는 6번째 순간', durationMs: 120 }
+        ])
+        expect((await frames.readDraft()).document).toEqual(beforeExtension)
+      }
+      await extend()
+      await button('후보 버리기').click()
+      await expect(button('후보 받기')).toBeHidden()
+      expect((await frames.readDraft()).document).toEqual(beforeExtension)
+      await extend()
+      await button('후보 받기').click()
+      await expect(heads).toHaveCount(6)
+      const extended = (await frames.readDraft()).document
+      expect(extended.effectCutCount).toBe(6)
+      expect(extended.frames.slice(0, 4)).toEqual(beforeExtension.frames)
+      expect(extended.effectCuts).toEqual(beforeExtension.effectCuts)
+      for (const { id } of beforeExtension.frames) expect(cel(extended, id)).toEqual(cel(beforeExtension, id))
+      for (const { id } of extended.frames.slice(4)) expect(cel(extended, id)?.image).toBeDefined()
+      const painted = await changeCount(5)
+      await expect(painted.getByRole('status')).toHaveText('그림이 있는 컷은 지울 수 없습니다.')
+      await painted.getByRole('button', { name: '닫기' }).click()
 
       const failure = '시험용 마무리 확정 실패'
       await app.evaluate(({ ipcMain }, { channel, stageId, failure }) => {
@@ -255,12 +312,69 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
         acceptChannel)
       expect(calls).toBe(1)
       const finished = (await finish.readVersion(1)).document
-      expect(finished.frames).toEqual(accepted.frames)
+      expect(finished.frames).toEqual(extended.frames)
       const transparent = await renderFrame(finished, asset, third.id, PREVIEW_KINDS, true)
       expect(transparent.data.some((value, index) => index % 4 === 3 && value !== 0)).toBe(false)
       await button('게임에 보내기').click()
-      await expect(page.getByText('4컷 · 한 바퀴 480ms', { exact: true })).toBeVisible()
+      await expect(page.getByText('6컷 · 한 바퀴 720ms', { exact: true })).toBeVisible()
       await expect(page.getByLabel('검사 기준 게임')).toHaveValue('z-linked')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('숨긴 레이어에 그림이 있는 마지막 컷을 표시하고 삭제를 막는다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w82-hidden-cut-'))
+  try {
+    const root = join(temp, 'library')
+    await createLibrary(root, '숨긴 컷 시험')
+    const name = '숨은 불씨'
+    const { asset } = await createKindAsset({
+      root, name, request: '불씨가 번진다', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 2, durationMs: 120, loop: true } }
+    })
+    const image = blankImage(16, 16)
+    setPixel(image, 7, 7, '#7ab8ff')
+    const first = new StageStore<PixelDocument>(asset, '02-pixel')
+    const ref = await asset.blobs.put(encodePng(image), 'png')
+    await first.createDraft(pixelDocument(16, 16, ['#7ab8ff'], ref), 'human')
+    await first.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
+    await prepareEffectWorkspace(target)
+    const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
+    const draft = await frames.readDraft()
+    const doc = draft.document
+    const [left, right] = doc.frames
+    const pixel = doc.layers.find((layer) => layer.kind === 'pixel' && layer.cels[left.id])
+    if (pixel?.kind !== 'pixel') throw new Error('기준 그림 레이어가 없습니다.')
+    const hidden = { ...pixel, id: 'hidden', name: '숨긴 그림', visible: false, cels: { [right.id]: pixel.cels[left.id] } }
+    await frames.replaceDraft({ ...doc, layers: [...doc.layers, hidden] }, 'human', draft.origin!, draft)
+
+    const user = join(temp, 'user')
+    await mkdir(user)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name, exact: true }).click()
+      const legacyFrames = page.locator('.strip-box[title="프레임"]')
+      await expect(page.locator('.ws').or(legacyFrames).first()).toBeVisible()
+      if (await legacyFrames.isVisible()) await legacyFrames.click()
+      const cut = page.locator('.wt-cut').nth(1)
+      await expect(cut).toHaveAttribute('title', '미리보기에 숨겨진 그림')
+      await cut.click()
+      await expect(page.locator('.ws-state')).toContainText('미리보기에 숨겨진 그림')
+      await expect(page.getByRole('img', { name: '빈 컷', exact: true })).toHaveCount(0)
+
+      await page.getByRole('button', { name: '컷 수 바꾸기', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: '컷 수 바꾸기' })
+      await dialog.getByRole('spinbutton', { name: '전체 컷 수' }).fill('1')
+      await expect(dialog.getByRole('status')).toHaveText('미리보기에 숨겨진 그림이 있는 컷은 지울 수 없습니다.')
+      await expect(dialog.getByRole('button', { name: '컷 수 줄이기' })).toBeDisabled()
+      expect((await frames.readDraft()).document.frames).toEqual(doc.frames)
     } finally {
       await app.close()
     }
@@ -516,6 +630,25 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       await button(name).click()
       const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '원 문양' }) })
       await row.locator('.wt-row-name').click()
+      const scale = page.getByRole('spinbutton', { name: '레이어 배율 %' })
+      await expect(scale).toHaveValue('100')
+      await scale.fill('150')
+      await scale.press('Enter')
+      await expect.poll(async () => (await layer()).scale).toBe(1.5)
+      await button('장면 설정').click()
+      const transparency = page.getByRole('spinbutton', { name: '캐릭터 투명도 %' })
+      await expect(transparency).toHaveValue('0')
+      await transparency.fill('35')
+      await transparency.press('Enter')
+      await expect.poll(async () => (await readPreview(lib.root, assetId)).characterOpacity).toBe(0.65)
+      await page.reload()
+      await button(name).click()
+      await row.locator('.wt-row-name').click()
+      await expect(scale).toHaveValue('150')
+      await button('장면 설정').click()
+      await expect(transparency).toHaveValue('35')
+      await button('장면 설정').click()
+
       const move = row.locator('.wt-interval-move')
       const before = (await layer()).play!.delayMs
       const rev = (await store.readDraft()).history.done.length

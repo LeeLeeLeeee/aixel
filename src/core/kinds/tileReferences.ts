@@ -8,7 +8,7 @@ import rules from '../../../resources/rules/tilesetRules.json'
 import { tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
 import { blankImage, encodePng, type Rgba } from '../png'
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
-import { edgeBand, edgePiecePixels, edgeShape } from '../../shared/tileEdgeShape'
+import { edgeAllowedBand, edgePiecePixels, edgeShape } from '../../shared/tileEdgeShape'
 
 type Rgb = [number, number, number]
 /** game-workbench REF_COLORS: `weapon` blue = upper material, `flesh_near` grey = lower, `bone_near` = guide grid. */
@@ -466,7 +466,7 @@ function edgeComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge: 
     const part = Uint8Array.from(shape, (v, i) => quarter && !diamondPixel(i % w, Math.floor(i / w), w, h) ? 0 : v ? 1 : 2)
     const data = new Uint8Array(w * h * 4)
     for (let i = 0; i < w * h; i++) if (part[i]) data.set(pixels.subarray(i * 4, i * 4 + 4), i * 4)
-    const reach = mask === 0 || mask === 15 ? new Uint8Array(w * h) : edgeBand(shape, w, h, edge.band)
+    const reach = mask === 0 || mask === 15 ? new Uint8Array(w * h) : edgeAllowedBand(shape, w, h, edge.band)
     tiles.set(mask, { width: w, height: h, data })
     parts.set(mask, part)
     bands.set(mask, Uint8Array.from(reach, (v, i) => v && part[i] && !tileEdge(tileset, i % w, Math.floor(i / w)) ? 1 : 0))

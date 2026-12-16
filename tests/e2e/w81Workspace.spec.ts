@@ -16,7 +16,7 @@ import { addLayer } from '../../src/core/methods/pixel/docChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EDITOR_IPC } from '../../src/shared/api'
-import { pauseIpc } from './taskFixture'
+import { pauseIpc, writeTestSettings } from './taskFixture'
 
 // The cut heads and row names: the A stand-in (.ws-*) or B's timeline (.wt-*).
 const CUT = '.ws-cut-head, .wt-cut'
@@ -69,7 +69,7 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
     ] }))
 
     const userData = join(temp, 'user')
-    await mkdir(userData)
+    await writeTestSettings(userData)
     const launch = { args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } }
     const app = await electron.launch(launch)
     try {

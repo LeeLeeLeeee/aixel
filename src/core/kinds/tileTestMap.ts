@@ -22,6 +22,8 @@ import { framePng } from './run'
 export const TEST_MAP_FILE = 'testmap.json'
 
 /** Colours for a side described in words: the board's 모래 and 풀밭. */
+export const EMPTY_TEST_MAP_SIDE: TestMapSide = { name: '빈 곳', color: '#82d9e6', picture: null, empty: true }
+
 const WORDS_COLOURS = { upper: '#ffce73', lower: '#438575' } as const
 
 const mapPath = (asset: AssetHandle): string => join(asset.dir, TEST_MAP_FILE)
@@ -119,7 +121,7 @@ export async function readTestMap(root: string, assetId: string): Promise<TestMa
   const [map, upper, lower, pieces, edge] = await Promise.all([
     readTestMapFile(asset),
     sideOf(asset, 'upper', tileset.upper.source === 'words'),
-    sideOf(asset, 'lower', tileset.lower.source === 'words'),
+    tileset.lower.source === 'empty' ? EMPTY_TEST_MAP_SIDE : sideOf(asset, 'lower', tileset.lower.source === 'words'),
     piecesOf(asset),
     edgeOf(asset, tileset.tileSize)
   ])

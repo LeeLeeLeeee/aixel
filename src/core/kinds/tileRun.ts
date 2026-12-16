@@ -71,16 +71,16 @@ export function tileStageSpec(settings: TileKindSettings, edge?: TileEdgeRun | n
   }
   if (settings.kind === 'tileset') {
     const { tileSize, view, layout } = settings.tileset
-    return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...words(settings), ...(edge && layout === 16 && { edge: tileEdgeSpec(edge) }) } }
+    return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...lowerSpec(settings), ...(edge && layout === 16 && { edge: tileEdgeSpec(edge) }) } }
   }
   const { view, tileSize, height, layout } = settings.wall
   return { kind: 'wall', wall: { view, tileSize, height, layout } }
 }
 
-/** The lower side described in words: game-workbench lets a side-view tileset leave a described sky transparent. */
-function words(settings: Settings<'tileset'>): { lower?: { source: 'words'; description: string } } {
+/** The explicit empty side or the text needed to recognize legacy side-view sky. */
+function lowerSpec(settings: Settings<'tileset'>): { lower?: Exclude<Settings<'tileset'>['tileset']['lower'], { source: 'asset' }> } {
   const { lower } = settings.tileset
-  return lower.source === 'words' ? { lower: { source: 'words', description: lower.description } } : {}
+  return lower.source === 'asset' ? {} : { lower }
 }
 
 /** `in.json.spec` for the 05 modes. `palette` is the document's palette. */

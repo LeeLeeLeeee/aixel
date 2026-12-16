@@ -1,10 +1,11 @@
 /** M33b: 이펙트 04 프레임 화면의 시간 막대에서 컷 시간을 고칩니다. 편집기 타임라인의 시간 칸과 같은 편집(되돌리기 가능). */
-import type { EffectCutMarks } from '../shared/effectStage'
+import { EFFECT_MAX_CUTS, type EffectCutMarks } from '../shared/effectStage'
 import { prepareKindDraft } from './kinds/draw'
-import { effectCutMark, effectCutMarks } from './kinds/effectBetween'
+import { effectCutHasDrawing, effectCutMark, effectCutMarks, effectCutSettingsChanges } from './kinds/effectBetween'
 import { readKindRequest } from './stages/kinds'
 import { EFFECT_FRAMES_STAGE } from '../shared/kinds'
-import { setFrameDurations } from './methods/pixel/frameChanges'
+import { deleteFrame, setFrameDurations } from './methods/pixel/frameChanges'
+import { applyValueChange, type EditChange } from './edits'
 import { documentHash } from './stage'
 import { stageContext } from './stages/character'
 import { graphLock, inputDraft, newestInputs, readDraft, store, viewStage } from './stages/state'
@@ -58,5 +59,34 @@ export async function setCutDurations(target: StageTarget, durations: Record<str
   }
   const changes = setFrameDurations(draft.document, durations)
   if (changes.length) await store(ctx).saveEdit({ author: 'human', reason: '컷 시간 고침', baseHash: draftHash, changes })
+  return viewStage(ctx)
+}
+
+export async function shrinkEffectCuts(target: StageTarget, count: number, draftHash: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== EFFECT_FRAMES_STAGE || ctx.asset.meta.kind !== 'effect') throw new Error('그림 이펙트에서 컷 수를 바꿉니다.')
+  if (!Number.isInteger(count) || count < 1 || count > EFFECT_MAX_CUTS) throw new Error(`컷 수는 1–${EFFECT_MAX_CUTS}장이어야 합니다.`)
+  await store(ctx).saveEdit({
+    author: 'human', reason: '끝의 빈 컷 줄이기', baseHash: draftHash,
+    async prepare({ document }) {
+      if (count >= document.frames.length) throw new Error('현재보다 적은 컷 수를 골라 주세요.')
+      const removed = document.frames.slice(count)
+      if (removed.some(({ id }) => effectCutMark(document, id).locked)) throw new Error('잠긴 컷은 지울 수 없습니다.')
+      for (const { id } of removed) {
+        if (await effectCutHasDrawing(ctx.asset, document, id)) throw new Error('그림이 있는 컷은 지울 수 없습니다.')
+      }
+      const edits: EditChange[] = []
+      let next = document
+      for (const { id } of removed) {
+        for (const change of deleteFrame(next, id)) {
+          next = applyValueChange(next, change, 'forward')
+          edits.push(change)
+        }
+      }
+      const marks = { ...(document.effectCuts ?? effectCutMarks(document)) }
+      for (const { id } of removed) delete marks[id]
+      return [...edits, ...effectCutSettingsChanges(document, { ...next, effectCuts: marks, effectCutCount: count })]
+    }
+  })
   return viewStage(ctx)
 }

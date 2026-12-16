@@ -63,7 +63,7 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
     (held ? !iconFinish.grip || !opaque(icon, iconFinish.grip) : iconFinish.grip !== null)) {
     throw new Error('마무리의 아이콘 크기와 잡는 점을 확인해 주세요.')
   }
-  const item: ItemJson = { size, grip: iconFinish.grip ? xy(iconFinish.grip) : null }
+  const item: ItemJson = { size, grip: iconFinish.grip ? xy(iconFinish.grip) : null, ...(held && iconFinish.hold && { hold: iconFinish.hold }) }
   const files: Files = [{ path: names.picture, bytes: encodePng(icon) }]
   const exportFields: KindExportFields = {}
   if (madeFor) {

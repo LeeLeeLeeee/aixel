@@ -18,6 +18,7 @@ import type { CharacterTodosView } from './characterTodos'
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { QuarterSides, TilesetQuarterSidesView } from './quarterSides'
 import type { TileMotion, TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
@@ -222,7 +223,7 @@ export type RegionReferenceKind = 'improved' | 'design'
 export type RedoRequest =
   | { kind: 'reason'; reason: string }
   | { kind: 'painted'; reason: string; cells: CellPoint[]; omitReference?: boolean }
-  | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean; between?: EffectBetween }
+  | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean; between?: EffectBetween; extendFrom?: string }
   | { kind: 'restart'; reason: string | null }
 
 export const REDO_LABELS: Record<RedoRequest['kind'], string> = {
@@ -604,7 +605,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** W83 E1: the 16-piece tileset's 경계 모양 with its two materials and map; null for anything else. */
   readEdgeShape(target: StageTarget): Promise<TileEdgeView | null>
   /** Saves the shape when the file is still at `file.revision` (0 before the first save); the reply holds the saved file. */
-  saveEdgeShape(target: StageTarget, file: TileEdgeFile): Promise<{ ok: true; map: TileEdgeFile } | { ok: false; error: string }>
+  saveEdgeShape(target: StageTarget, file: TileEdgeFile, remove?: boolean): Promise<{ ok: true; map: TileEdgeFile } | { ok: false; error: string }>
   /**
    * W83 E2: the 16조각 request of a tileset joined from two materials by its 경계 모양 (core `edgePieces.ts`); null for
    * any other asset, which keeps the 16조각 stages as they were.
@@ -637,6 +638,9 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   putTileMotionPattern(target: StageTarget, draftHash: string, png: string): Promise<StageResult>
   /** M41: Codex pattern candidates (M37 흐르는 그림 무늬 요청). */
   requestTileMotionPattern(target: StageTarget, draftHash: string, prompt: string): Promise<LayerPictureResult>
+  readTilesetQuarterSides(target: { root: string; assetId: string }): Promise<TilesetQuarterSidesView>
+  /** null clears the style; the thickness always comes from the linked game. */
+  setTilesetQuarterSides(target: { root: string; assetId: string }, value: QuarterSides | null): Promise<{ ok: true } | { ok: false; error: string }>
   /** M41: turns 「움직임: 흐르는 물」 on or off in a tileset's request (adds or takes away 06). */
   setTilesetMotion(target: { root: string; assetId: string }, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
@@ -647,6 +651,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** M33b. 이펙트 04 프레임의 컷 시간을 한 편집으로 바꿉니다(시간 막대의 「시간 저장」). */
   prepareEffectWorkspace(target: StageTarget): Promise<StageResult>
   setEffectCutMark(target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, draftHash: string): Promise<StageResult>
+  shrinkEffectCuts(target: StageTarget, count: number, draftHash: string): Promise<StageResult>
   setCutDurations(target: StageTarget, durations: Record<string, number>, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
@@ -718,6 +723,8 @@ export const STAGE_IPC = {
   putTileMotionPattern: 'stages:put-tile-motion-pattern',
   requestTileMotionPattern: 'stages:request-tile-motion-pattern',
   setTilesetMotion: 'stages:set-tileset-motion',
+  readTilesetQuarterSides: 'stages:read-tileset-quarter-sides',
+  setTilesetQuarterSides: 'stages:set-tileset-quarter-sides',
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
   probePixelGrid: 'stages:probe-pixel-grid',
@@ -750,6 +757,7 @@ export const STAGE_IPC = {
   editLayerHistory: 'stages:edit-layer-history',
   prepareEffectWorkspace: 'stages:prepare-effect-workspace',
   setEffectCutMark: 'stages:set-effect-cut-mark',
+  shrinkEffectCuts: 'stages:shrink-effect-cuts',
   setCutDurations: 'stages:set-cut-durations',
   checkSettings: 'stages:check-settings',
   setCheckSettings: 'stages:set-check-settings',

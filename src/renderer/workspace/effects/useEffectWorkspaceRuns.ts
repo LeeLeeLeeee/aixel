@@ -3,8 +3,8 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../../shared/kinds'
 import type { RunChoice, RunResult, RunView } from '../../../shared/runs'
 import type { RedoRequest, StageResult, StageTarget, StageView } from '../../../shared/stages'
 
-const isBetween = (run: RunView): boolean =>
-  run.target.stageId === EFFECT_FRAMES_STAGE && run.task.kind === 'redo' && run.task.redo.kind === 'cuts' && !!run.task.redo.between
+const isCutRun = (run: RunView): boolean =>
+  run.target.stageId === EFFECT_FRAMES_STAGE && run.task.kind === 'redo' && run.task.redo.kind === 'cuts' && (!!run.task.redo.between || run.task.redo.extendFrom !== undefined)
 const isFinish = (run: RunView): boolean =>
   run.target.stageId === EFFECT_FINISH_STAGE && run.task.kind === 'stage' && !!run.task.effectWorkspaceFinish
 const waiting = (run?: RunView) => run?.state === 'done' && run.decision === 'waiting'
@@ -27,7 +27,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   const all = [...runs, ...latest.filter((local) => !runs.some(({ runId }) => runId === local.runId))]
     .sort((a, b) => b.number - a.number)
   const update = (run: RunView) => setLatest((list) => [run, ...list.filter((item) => item.target.stageId !== run.target.stageId)])
-  const betweenRun = all.find(isBetween)
+  const betweenRun = all.find(isCutRun)
   const finishRun = all.find(isFinish)
   const finishTarget = { ...target, stageId: EFFECT_FINISH_STAGE }
   const frameVersion = frames.versions.at(-1)

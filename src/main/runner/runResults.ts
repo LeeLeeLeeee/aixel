@@ -5,7 +5,7 @@ import type { StageCheck } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { betweenRedo, effectBetweenChanges } from '../../core/kinds/effectBetween'
+import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, extendEffectCuts } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
 import { rejectedTileCells, tileProtectionChecks } from '../../core/kinds/tileProtection'
@@ -415,9 +415,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const repair = isTileKind(asset.meta.kind) ? await readRepair(l, original.document) : null
     const aiDraft = repair ? { ...original, document: repair.document } : original
     const base = await readAiBase(asset, view.target.stageId, runId)
-    const between = betweenRedo(view.task.kind === 'redo' ? view.task.redo : null)
-    if (between) {
-      const effectPreviews = Object.fromEntries(await Promise.all(between.frameIds.map(async (id) =>
+    const cutRedo = effectCutRedo(view.task.kind === 'redo' ? view.task.redo : null)
+    if (cutRedo) {
+      const effectPreviews = Object.fromEntries(await Promise.all(cutRedo.frameIds.map(async (id) =>
         [id, pngUrl(await framePng(asset, aiDraft.document, id, true))])))
       const changed = empty.draftHash !== l.record.request.seenDraftHash
       return {
@@ -557,22 +557,29 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     if (repair && !repair.checked) return refuse('손질한 후보의 검사를 통과해 주세요.', view)
     const aiDraft = repair ? { ...original, document: repair.document } : original
     if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
-    const between = betweenRedo(view.task.kind === 'redo' ? view.task.redo : null)
-    if (between) {
+    const redo = view.task.kind === 'redo' ? view.task.redo : null
+    const cutRedo = effectCutRedo(redo)
+    if (cutRedo) {
       const { asset, prepared, guard } = acceptance
       if (view.target.stageId !== '04-frames' || asset.meta.kind !== 'effect' || request.destination === 'underlay' || request.picks.length) {
-        return refuse('사이 컷 후보는 고른 컷의 작업본에 받습니다.', view)
+        return refuse('컷 후보는 요청한 작업본에 받습니다.', view)
       }
-      const base = await readAiBase(asset, view.target.stageId, view.runId)
-      if (documentHash(base) !== request.draftHash || request.draftHash !== l.record.request.seenDraftHash) {
+      if (request.draftHash !== l.record.request.seenDraftHash) {
         return refuse('요청한 뒤 작업본이 바뀌었습니다. 다시 요청해 주세요.', view)
       }
-      const changes = await effectBetweenChanges(asset, base, aiDraft.document, between)
+      const between = betweenRedo(redo)
+      const label = between ? '사이 컷' : '추가 컷'
       const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
       await bridge.withStageAcceptance(prepared, view.runId, () => stage.saveEdit({
-        baseHash: request.draftHash, author: `run:${view.runId}`, reason: '사이 컷 후보 받기', changes, guard
+        baseHash: request.draftHash, author: `run:${view.runId}`, reason: `${label} 후보 받기`, guard,
+        async prepare({ document }) {
+          if (between) return effectBetweenChanges(asset, document, aiDraft.document, between)
+          const extended = extendEffectCuts(document, cutRedo.frameIds)
+          const drawings = await effectCutChanges(asset, extended, aiDraft.document, cutRedo.frameIds)
+          return [...effectCutCountChanges(document, extended), ...drawings]
+        }
       }), guard)
-      return decide(l, 'accepted', '사이 컷 후보를 작업본에 넣었습니다.')
+      return decide(l, 'accepted', `${label} 후보를 작업본에 넣었습니다.`)
     }
     if (isTileKind(acceptance.asset.meta.kind)) {
       const base = await readAiBase(acceptance.asset, view.target.stageId, view.runId)

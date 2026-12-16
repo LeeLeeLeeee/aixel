@@ -164,6 +164,33 @@ export interface PoseCell {
   tip: CellPoint | null
 }
 
+export type HoldSide = 'left' | 'right'
+
+export interface ItemHold {
+  hand?: HoldSide
+  layer?: 'front' | 'back'
+}
+
+export function isItemHold(value: unknown): value is ItemHold {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const { hand, layer } = value as Partial<ItemHold>
+  return (hand !== undefined || layer !== undefined) &&
+    Object.keys(value).every(key => key === 'hand' || key === 'layer') &&
+    (hand === undefined || hand === 'left' || hand === 'right') &&
+    (layer === undefined || layer === 'front' || layer === 'back')
+}
+
+export type HolderFacing = 'front' | 'back'
+
+export interface HolderPicture {
+  preview: string
+  width: number
+  height: number
+  hand?: { at: CellPoint; layer: NonNullable<ItemHold['layer']> }
+  hands?: Partial<Record<HoldSide, NonNullable<HolderPicture['hand']>>>
+  sideUnknown?: boolean
+}
+
 /**
  * The finishing values a stage's version locks with its picture. Lives in the pixel document as the optional field
  * `finish` (proposal: docs/contracts/m6a-kinds.md 1절), so confirm, the document hash and undo (value edits on
@@ -178,7 +205,7 @@ export interface PoseCell {
  */
 export type KindFinish =
   | TileKindFinish
-  | { kind: 'item'; grip: CellPoint | null; anchor?: CellPoint | null }
+  | { kind: 'item'; grip: CellPoint | null; anchor?: CellPoint | null; hold?: ItemHold }
   | { kind: 'poses'; poses: Record<WeaponPose, PoseCell> }
   | {
       kind: 'prop'
@@ -212,7 +239,7 @@ export interface KindPanelView {
   review: { label: string; image: string }[]
   /** 05 아이템: the item is held, so its grip can be set even while it is empty. */
   held?: boolean
-  holder?: { name: string; preview: string | null; width: number; height: number; hand: CellPoint | null }
+  holder?: { name: string; base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>> }
   /** Why the newest draft edit is the finishing values one 「되돌리기」 takes back (its reason), or null when the newest
    * edit is something else or there is none. */
   lastFinishEdit?: string | null
@@ -251,6 +278,7 @@ export interface KindAssetJson {
 export interface ItemJson {
   size: ItemSize
   grip: [number, number] | null
+  hold?: ItemHold
   poseSet?: PoseSetJson
 }
 

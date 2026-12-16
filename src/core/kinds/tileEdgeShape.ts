@@ -4,6 +4,7 @@
  * the same as before: only the 16 pieces' pictures follow the shape.
  */
 import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
 import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../shared/tileEdgeView'
 import { hasTestMap } from '../../shared/tileTestMap'
@@ -11,16 +12,16 @@ import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { openLibrary } from '../library'
 import { readTileRequest } from '../stages/kinds'
-import { inTurn, readTestMapFile, sideOf } from './tileTestMap'
+import { EMPTY_TEST_MAP_SIDE, inTurn, readTestMapFile, sideOf } from './tileTestMap'
 
 export { EDGE_SHAPE_FILE }
 
 const filePath = (asset: AssetHandle): string => join(asset.dir, EDGE_SHAPE_FILE)
 
-async function tilesetOf(asset: AssetHandle) {
+async function edgeRequest(asset: AssetHandle) {
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'tileset' || request.settings.tileset.layout !== 16) return null
-  return request.settings.tileset
+  return { tileset: request.settings.tileset, palette: request.defaults.palette ?? [] }
 }
 
 const gridOf = (tileset: { tileSize: number; view: string }) =>
@@ -37,29 +38,46 @@ async function readFile(asset: AssetHandle, grid: { width: number; height: numbe
 /** Null for an asset with no 경계 모양 (not a 16-piece tileset). */
 export async function readEdgeShape(root: string, assetId: string): Promise<TileEdgeView | null> {
   const asset = await openAsset(await openLibrary(root), assetId)
-  const tileset = await tilesetOf(asset)
-  if (!tileset) return null
+  const request = await edgeRequest(asset)
+  if (!request) return null
+  const { tileset, palette } = request
   const [file, upper, lower, map] = await Promise.all([
     readFile(asset, gridOf(tileset)),
     sideOf(asset, 'upper', tileset.upper.source === 'words'),
-    sideOf(asset, 'lower', tileset.lower.source === 'words'),
+    tileset.lower.source === 'empty' ? EMPTY_TEST_MAP_SIDE : sideOf(asset, 'lower', tileset.lower.source === 'words'),
     hasTestMap(tileset) ? readTestMapFile(asset) : Promise.resolve(null)
   ])
-  return { file, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', upper, lower, map }
+  return { file, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', side: tileset.view === 'side' && lower.empty === true, palette, upper, lower, map }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision` (no file = 0); the saved file is one revision on. */
 export async function saveEdgeShape(root: string, assetId: string, next: TileEdgeFile): Promise<TileEdgeFile> {
   const asset = await openAsset(await openLibrary(root), assetId)
-  const tileset = await tilesetOf(asset)
-  if (!tileset) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')
+  const request = await edgeRequest(asset)
+  if (!request) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')
+  const { tileset } = request
   const problem = edgeFileProblem(next, gridOf(tileset))
   if (problem) throw new Error(problem)
+  if (next.values.side && (tileset.view !== 'side' || tileset.lower.source !== 'empty')) {
+    throw new Error('위 · 아래 · 옆은 아래쪽이 빈 곳인 옆모습 타일셋에서 조절합니다.')
+  }
   return inTurn(filePath(asset), async () => {
     const current = await readFile(asset, gridOf(tileset))
     if ((current?.revision ?? 0) !== next.revision) throw new Error('경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
     const saved: TileEdgeFile = { schemaVersion: 1, revision: next.revision + 1, values: next.values, brush: next.brush }
     await writeJsonAtomic(filePath(asset), saved)
     return saved
+  })
+}
+
+/** Undo the first save only while that revision is still current. */
+export async function removeEdgeShape(root: string, assetId: string, revision: number): Promise<void> {
+  const asset = await openAsset(await openLibrary(root), assetId)
+  const request = await edgeRequest(asset)
+  if (!request) throw new Error('경계 모양은 16조각 타일셋에만 있습니다.')
+  await inTurn(filePath(asset), async () => {
+    const current = await readFile(asset, gridOf(request.tileset))
+    if ((current?.revision ?? 0) !== revision) throw new Error('경계 모양이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+    await rm(filePath(asset), { force: true })
   })
 }

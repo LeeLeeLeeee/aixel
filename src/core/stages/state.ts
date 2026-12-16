@@ -662,7 +662,7 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
     ...cutChecks(doc, await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff }), saved.checks),
     ...await rule.after?.(ctx, doc, saved) ?? [],
     ...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id),
-    ...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def), doc.frames.length, doc.frames[0].id),
+    ...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def, doc.effectCutCount), doc.frames.length, doc.frames[0].id),
     ...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id),
     ...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id)
   ]
@@ -794,7 +794,7 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
   if (ctx.id === TILESET_MOTION_STAGE) return !(draft?.finish?.kind === 'tileset' && draft.finish.motion)
   if (isTileKindStage(ctx.id)) return draft?.finish?.kind !== ctx.def.kindPanel
   if (KIND_JUDGED_STAGES.includes(ctx.id)) return !(await judgedOnce(ctx))
-  const wanted = await effectFrameCount(ctx.asset, ctx.def)
+  const wanted = await effectFrameCount(ctx.asset, ctx.def, draft?.effectCutCount)
   return wanted !== null && wanted > 1 && (draft?.frames.length ?? 1) === 1
 }
 

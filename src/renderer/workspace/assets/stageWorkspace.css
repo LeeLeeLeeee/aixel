@@ -45,6 +45,8 @@
 .f3-picture-tabs .ws-btn[aria-pressed="true"], .f3-compass .ws-btn[aria-pressed="true"] { background: #3d3d3d; }
 .f3-kind-properties { display: grid; gap: 8px; padding: 12px; }
 .ws-palette > .f3-kind-properties { padding: 12px; }
+.f3-kind-properties label:has(select) { display: grid; gap: 4px; font-size: 12px; }
+.f3-hold-note { color: #aaa; font-size: 12px; margin: 0; }
 .f3-kind-properties h2 { margin: 0; font-size: 14px; }
 .f3-properties-values { display: grid; gap: 8px; margin: 0; font-size: 12px; }
 .f3-properties-values > div { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }

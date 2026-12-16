@@ -21,6 +21,7 @@ import { BaseMapScreen } from './tiles/BaseMapScreen'
 import { PieceGrid } from './tiles/PieceGrid'
 import { PieceCompare } from './tiles/PieceCompare'
 import { confirmedDesign, goalBoxOf, markedPiece, marksOf, roomCutAt, targetOf, wallPieces, wallSheetPicture } from './tiles/tileKindViews'
+import { mapSavesOf } from './tiles/mapSaves'
 import { PieceCrop } from './tiles/PieceCrop'
 
 type Props = {
@@ -155,7 +156,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   useEffect(() => {
     if (p.kind !== 'tileset' || edgeOpen) return
     let live = true
-    void Promise.all([window.aixelStages.readEdgeShape(target), window.aixelStages.readEdgeAsk(target)]).then(([data, ask]) => {
+    void mapSavesOf('edge', root, assetId).queue.then(() => Promise.all([window.aixelStages.readEdgeShape(target), window.aixelStages.readEdgeAsk(target)])).then(([data, ask]) => {
       if (!live) return
       setEdgeOn(!!data)
       setEdgeSaved(!!data?.file)

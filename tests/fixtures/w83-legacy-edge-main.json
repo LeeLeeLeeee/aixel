@@ -1,0 +1,86 @@
+{
+  "commit": "4462f1ddbb660bb853427f90372f212de8ffb803",
+  "cases": [
+    {
+      "settings": {
+        "tileSize": 16,
+        "view": "top-down",
+        "layout": 16
+      },
+      "shapesSha256": "6666a02bf2386df7eb4a465105c1757fc094c06fb07021854b8c94f5d1cedf9a",
+      "regionsSha256": "6afe3bfc3e1501fa33ccc35d1c6533a7a220e082947d253f2dfb4c1b7e897f66",
+      "good": {
+        "id": "masks",
+        "ok": true,
+        "detail": "타일의 모서리·변 재질이 연결값과 맞음"
+      },
+      "bad": {
+        "id": "masks",
+        "ok": false,
+        "detail": "모서리·변의 재질이 연결값과 다른 타일 10",
+        "issues": [
+          {
+            "tile": 9,
+            "color": "#ffce73",
+            "material": "upper"
+          }
+        ]
+      },
+      "failureSpansSha256": "30854ebbdf194a14ce7ae7ec7262a9135ffbb923c693a55511392fae661a55c1"
+    },
+    {
+      "settings": {
+        "tileSize": 32,
+        "view": "side",
+        "layout": 16
+      },
+      "shapesSha256": "dd98f36de9c6daa4c90f37d068f55923ae0d4e0e88eda4e364fdce564ab12831",
+      "regionsSha256": "6731fa78d21f0b8ae7f4280c50133f41e8c5491ff4802aafdb619c560b64d16b",
+      "good": {
+        "id": "masks",
+        "ok": true,
+        "detail": "타일의 모서리·변 재질이 연결값과 맞음"
+      },
+      "bad": {
+        "id": "masks",
+        "ok": false,
+        "detail": "모서리·변의 재질이 연결값과 다른 타일 10",
+        "issues": [
+          {
+            "tile": 9,
+            "color": "#ffce73",
+            "material": "upper"
+          }
+        ]
+      },
+      "failureSpansSha256": "743301dcbff75d6f460f12c3ee1e19e58a0ab56bd6caaf9620440d02ff7af3e7"
+    },
+    {
+      "settings": {
+        "tileSize": 31,
+        "view": "quarter",
+        "layout": 16
+      },
+      "shapesSha256": "3c9e383fb16a75734933e415b71ca5f23a99a4a88c870fc36f54f175e98a533d",
+      "regionsSha256": "ce4c765917f3f65ce2a9c43770d07848885b8fb02b11e0966f56ee0b2f4c5ffb",
+      "good": {
+        "id": "masks",
+        "ok": true,
+        "detail": "타일의 모서리·변 재질이 연결값과 맞음"
+      },
+      "bad": {
+        "id": "masks",
+        "ok": false,
+        "detail": "모서리·변의 재질이 연결값과 다른 타일 10",
+        "issues": [
+          {
+            "tile": 9,
+            "color": "#ffce73",
+            "material": "upper"
+          }
+        ]
+      },
+      "failureSpansSha256": "3213d652fb1698d24451f3bbee74354dfb149abe66586e439fbb59f2f0b9b37f"
+    }
+  ]
+}

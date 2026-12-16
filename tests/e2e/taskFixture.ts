@@ -1,9 +1,11 @@
-import { expect, type ElectronApplication } from '@playwright/test'
-import { constants } from 'node:fs'
+import { expect, test, type ElectronApplication } from '@playwright/test'
+import { constants, existsSync } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
+
+export const onboarding = process.env.AIXEL_W74_ONBOARDING ?? join(homedir(), 'agent-lab/_lead/w69/kit/온보딩')
 
 /** Hold one IPC reply, or all overlapping replies, while the test checks the UI. */
 export async function pauseIpc(app: ElectronApplication, channel: string, { before = false, error, all = false }: {
@@ -39,13 +41,19 @@ export async function pauseIpc(app: ElectronApplication, channel: string, { befo
   }
 }
 
-export async function writeClassicSettings(userData: string): Promise<void> {
+export async function writeTestSettings(userData: string, settings: object = {}): Promise<void> {
   await mkdir(userData, { recursive: true })
-  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true }))
+  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON, ...settings }))
+}
+
+export function writeClassicSettings(userData: string): Promise<void> {
+  return writeTestSettings(userData, { workspaceOptOut: true })
 }
 
 /** Pass the onboarding library as `source` to exercise a private copy. */
 export async function prepareTaskFixture(name: string, source?: string) {
+  test.skip(source === onboarding && !existsSync(libraryPaths.info(onboarding)),
+    `W69 온보딩 견본이 없습니다: ${onboarding}. AIXEL_W74_ONBOARDING으로 견본 경로를 지정할 수 있습니다.`)
   const dir = await mkdtemp(join(tmpdir(), 'aixel-e2e-task-'))
   const dispose = () => rm(dir, { recursive: true, force: true })
   try {

@@ -6,6 +6,8 @@ export interface TileEdgeView {
   file: TileEdgeFile | null
   tileSize: number
   quarter: boolean
+  side: boolean
+  palette: string[]
   upper: TestMapSide
   lower: TestMapSide
   /** The 맵 칠하기 map (null for quarter view, which has none). */

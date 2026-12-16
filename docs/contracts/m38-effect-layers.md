@@ -34,6 +34,7 @@ interface LayeredDoc {
 interface LoopLayer {
   // ...M37 칸 그대로
   play?: EffectLayerPlay                       // M38: 이펙트의 모든 레이어에 꼭. 소품에는 없음
+  scale?: number                               // 이펙트 레이어 배율, 생략하면 1
 }
 
 type EffectLasts = 'once' | 'cast' | { ms: number }
@@ -49,6 +50,7 @@ interface EffectLayerPlay {
 |---|---|---|---|
 | `anchor` | 캐릭터의 붙는 곳에 놓이는 점(캔버스 좌표). 화면 이름은 「기준점(이펙트 전체)」 | 정수, −1024–2048 | 캔버스 가운데 `(floor(w ÷ 2), floor(h ÷ 2))` |
 | `play.lasts` | 얼마나 트나 | `'once'` / `'cast'` / `{ ms: 100–60000 }`(정수) | `'cast'` |
+| `scale` | 레이어 위치를 기준으로 확대하거나 축소 | 0.5–2 | 1 |
 | `play.delayMs` | 이벤트 뒤 몇 ms에 시작하나 | 0–10000 | 0 |
 | `play.follow` | `anchor` = 프레임마다 붙는 곳을 따라감, `world` = 시작한 자리에 남음 | | `'world'` |
 | `play.behind` | 캐릭터 뒤에 그림 | | `false` |
@@ -158,7 +160,7 @@ type LayeredStageView = PropLayeredStageView | EffectLayeredStageView
 ```
 
 - E0에서 M37의 `LayeredStageView`를 `PropLayeredStageView`(`kind: 'prop'`)로 이름을 바꿨습니다. `KindPanelView.layered`는 아직 `PropLayeredStageView`이고, E2가 `LayeredStageView`로 넓히면서 `kind`로 화면을 가릅니다.
-- 이펙트 화면의 가운데는 `EffectStageHost`입니다. 공격자, 동작, 대상, 붙는 곳, 바닥, 방 어둡게는 무대가 `preview.json`과 `scene` IPC로 스스로 읽으므로 이 자료에 없습니다.
+- 이펙트 화면의 가운데는 `EffectStageHost`입니다. 공격자, 동작, 대상, 붙는 곳, 바닥, 방 어둡게는 무대가 `preview.json`과 `scene` IPC로 읽습니다. 캐릭터 투명도도 `preview.json`에 불투명도 `characterOpacity`(0–1)로 저장합니다. 옛 보기 설정은 1로 읽습니다.
 - 레이어 문서는 `StageEffect`의 `kind: 'draw'`로 넘깁니다: `anchor` = 문서 `anchor`, `durationMs` = 이펙트 길이(2절), `draw(ctx, t, pass)`는 `pass === 'behind'`면 `play.behind` 레이어만, 아니면 나머지만 그립니다. 더하기 레이어는 `'lighter'`로 그립니다.
 - 고치기는 M37 그대로 `setLayered(target, seenHash, next, reason)` 하나입니다. 기준점 옮기기도 편집 하나이고 [되돌리기]로 돌아옵니다.
 
@@ -181,9 +183,10 @@ type LayeredStageView = PropLayeredStageView | EffectLayeredStageView
 
 - **배치:** 칸을 **가로 한 줄**로 놓습니다(`width = frameWidth × frameCount`, `height = frameHeight`). game-workbench `SheetSpec`에 열 수 칸이 없기 때문입니다.
 - **칸 크기:** 레이어 상자 크기 그대로입니다(값 레이어는 M37처럼 그린 칸이 드는 사각형). 기준점까지 넓히지 않습니다.
-- `sheet.anchor = 문서 anchor − 칸 왼쪽 위(캔버스 좌표)`. 칸 밖이면 음수나 칸보다 큰 값입니다(−1024–2048).
-- 칸: `id` = 레이어 id, `file` = `layers/<id>.png`, `loop` = 4-1 표, `trigger: 'inherit'`, `delayMs` = `play.delayMs`, `follow` = `play.follow`, `offsetX: 0`, `offsetY: 0`, `scale: 1`, `lasts` = `play.lasts`, `blend` = 더하기면 `'add'`(보통이면 칸 없음), `order`는 4-4.
-- **크기 한도:** game-workbench가 시트를 다시 격자로 구우며 4096×4096을 넘으면 실패하므로, aixel 보내기 창이 같은 계산으로 미리 막습니다: `열 = 내림(4096 ÷ frameWidth)`, `줄 = 올림(frameCount ÷ 열)`, `줄 × frameHeight ≤ 4096`. 가로 한 줄 원본은 16384px까지입니다. 넘으면 「<레이어 이름> 레이어의 컷 수나 크기를 줄여 주세요」. 칸 한 변은 1024px 이하, 컷 수는 1–64(game-workbench `readSheet` 규칙)입니다.
+- 그림 레이어는 `scale`에 배율을 기록하고 시트에는 원본 픽셀을 담습니다. 배율이 1이면 `sheet.anchor = 문서 anchor − 칸 왼쪽 위`, `offsetX = offsetY = 0`입니다. 배율이 1 이외의 값이면 `sheet.anchor = 레이어 위치 − 칸 왼쪽 위`, `offsetX/Y = 레이어 위치 − 문서 anchor`입니다. 모든 좌표는 캔버스 기준입니다.
+- 반복하는 값 레이어는 배율을 시트 픽셀에 적용합니다. `scale`은 1이고 시트 기준점은 문서 기준점입니다. `sheet.anchor`는 칸 밖 좌표(−1024–2048)도 허용합니다.
+- 공통 칸은 `id`(레이어 id), `file`(`layers/<id>.png`), `loop`(4-1 표), `trigger: 'inherit'`, `delayMs`(`play.delayMs`), `follow`(`play.follow`), `lasts`(`play.lasts`), `blend`(더하기는 `'add'`, 보통은 생략), `order`(4-4)입니다.
+- **크기 한도**는 원본 한 줄 16384px, 원본 칸 한 변 1024px, 컷 수 1–64입니다. Workbench는 배율을 적용한 칸 너비와 높이를 반올림하고 시트를 4096×4096px 안에 굽습니다. Aixel은 원본 칸과 배율을 적용한 칸 모두 `floor(4096 ÷ 칸 너비)`열로 배치했을 때 `ceil(컷 수 ÷ 열 수) × 칸 높이`가 4096px 이하인지 확인합니다.
 
 ### 4-3. 값 층 (`once` 값 레이어)
 
@@ -192,14 +195,15 @@ type LayeredStageView = PropLayeredStageView | EffectLayeredStageView
 | 칸 | 값 |
 |---|---|
 | `id` | `<레이어 id>-<안 층 id>`를 다듬은 것: `[a-z0-9-]` 밖 글자는 `-`로, 32자를 넘으면 잘라 끝에 `-2`, `-3`을 붙여 겹치지 않게. 레이어 id가 영문 소문자로 시작하므로 다듬은 id도 그렇습니다 |
-| `offsetX`, `offsetY` | 안 층 값 + `(레이어 x − anchor.x)`, `(레이어 y − anchor.y)` |
+| `offsetX`, `offsetY` | 안 층 오프셋 × 레이어 배율 + `(레이어 x − anchor.x)`, `(레이어 y − anchor.y)` |
+| `scale` | 안 층 배율 × 레이어 배율 |
 | `delayMs` | 안 층 값 + `play.delayMs` |
 | `follow` | `play.follow`로 덮음 |
 | `trigger` | `'inherit'`로 덮음 |
 | `order` | 4-4 |
 | `blend` | 레이어가 더하기면 `'add'`, 아니면 칸 없음 |
 | `hidden` | 쓰지 않음 |
-| 나머지 | 안 층 그대로(`params`, `scale`, `curves`, `colorRamp`) |
+| 나머지 | 안 층 그대로(`params`, `curves`, `colorRamp`) |
 
 ### 4-4. 앞뒤 순서와 검사
 
@@ -275,7 +279,7 @@ layers/<id>.png      시트 층마다 하나
 | `lasts` | `'once'` / `'cast'` / `{ "ms": 100–60000 }`. **시트 층에만.** aixel은 레이어 이펙트의 모든 시트 층에 적음. 값 층에 있으면 거절 | 새 칸, 선택 |
 | `blend` | `'add'`만. 없으면 보통. **시트 층과 값 층 모두** | 새 칸, 선택 |
 | `order` | 0 미만은 공격자 뒤, 0 이상은 앞. 픽셀 방식은 0을 쓰지 않고, 손질한 값 층은 원래 순서를 유지 | 없음 |
-| `offsetX`, `offsetY`, `scale` | 픽셀 방식의 시트 층은 0, 0, 1. 손질한 값 층은 원래 오프셋을 기록하고 배율을 시트 픽셀에 굽기 때문에 `scale`은 1 | 게임이 오프셋에 방향을 적용 |
+| `offsetX`, `offsetY`, `scale` | 픽셀 방식의 시트 층은 4-2, 값 층은 4-3 참조. 손질한 값 층은 원래 오프셋을 기록하고 배율을 시트 픽셀에 굽기 때문에 `scale`은 1 | 게임이 오프셋에 방향을 적용 |
 
 - 픽셀 방식의 레이어 이펙트는 `effect.json`에 대표 재료 칸(최상위 `style` 등)과 `seed`를 적지 않습니다. 값 층의 시드는 안 층 `params` 그대로입니다.
 - 손질한 값 층을 시트로 구울 때 `orb`는 `lifeMs`와 `pulseMs` 중 짧은 시간, `streak`는 `lifeMs`가 한 바퀴입니다. 두 층은 `sheet.loop: true`와 `lasts: 'cast'`를 씁니다. 투사체 몸통에 붙은 층은 비행이 끝날 때까지 반복합니다.

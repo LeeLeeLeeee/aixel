@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "backdrop": "character",
+  "attacker": null,
+  "startCut": 1,
+  "attach": "contact",
+  "target": null,
+  "floor": {
+    "kind": "dark"
+  },
+  "scale": 2,
+  "facing": "right",
+  "speed": 0.5,
+  "grid": true,
+  "cross": true
+}

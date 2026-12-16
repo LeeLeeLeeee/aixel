@@ -6,7 +6,7 @@
  * (anchor) is where the boundary crosses a piece side, in px measured from that side's upper-material corner, one value
  * for all 16 pieces. A piece's outer 1px ring is set from its side's two corners and the anchor only, so two pieces that
  * can touch (same two corners on the shared side) always have the same ring. 구불거림 · 둥글기 · 삐져나옴 · 무늬 번호 only
- * bend the inside, and the 테두리 is painted inside the ring.
+ * bend the inside. 테두리 follows the inside shape and uses the same two corners and anchor on the outer ring.
  *
  * Without values a piece is the straight bilinear shape every tileset had before (`legacyWeight` ≥ 0.5).
  */
@@ -23,9 +23,26 @@ export interface TileEdgeValues {
   dark: number
   /** 무늬 번호 1–999: the noise seed (경계 굴곡만 바뀜). */
   seed: number
+  /** Directional paint for a side-view piece bordering air. Absent keeps the original paint. */
+  side?: TileEdgeSideValues
 }
 
-export type TileEdgeKey = keyof TileEdgeValues
+export interface TileEdgeSideValues {
+  /** 0 turns the cap off. A null colour uses a lighter shade of the upper material. */
+  cap: number
+  capColor: string | null
+  /** 0 turns off both the underside shadow and the hanging roots. */
+  drape: number
+  brightness: number
+  /** The last enabled values, kept when the effect is off. */
+  capBeforeOff?: number
+  drapeBeforeOff?: number
+}
+
+export const EDGE_SIDE_DEFAULTS = { cap: 4, capColor: '#86bf81', drape: 35, brightness: 65 } as const satisfies TileEdgeSideValues
+export const EDGE_SIDE_DEPTH = 8
+
+export type TileEdgeKey = Exclude<keyof TileEdgeValues, 'side'>
 
 /** The 앱 제시 모양 values for a piece width: anchor in the middle. */
 export function proposedEdge(tileSize: number): TileEdgeValues {
@@ -52,13 +69,20 @@ export function edgeValuesProblem(value: unknown, tileSize: number): string | nu
   if (!whole(v.anchor, low, high)) return `고정점은 ${low}~${high} px입니다.`
   for (const key of ['wobble', 'round', 'jag', 'dark'] as const) if (!whole(v[key], 0, 100)) return '경계 모양 값은 0~100%입니다.'
   if (!whole(v.line, 0, 2)) return '테두리 굵기는 0~2 px입니다.'
+  const side = v.side
+  if (side !== undefined && (!side || !whole(side.cap, 0, EDGE_SIDE_DEPTH) || !whole(side.drape, 0, 100) ||
+    (side.capBeforeOff !== undefined && !whole(side.capBeforeOff, 1, EDGE_SIDE_DEPTH)) ||
+    (side.drapeBeforeOff !== undefined && !whole(side.drapeBeforeOff, 1, 100)) ||
+    !whole(side.brightness, 0, 100) || (side.capColor !== null && (typeof side.capColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(side.capColor))))) {
+    return '위 · 아래 · 옆의 값을 확인해 주세요.'
+  }
   if (!whole(v.seed, 1, EDGE_SEED_MAX)) return `무늬 번호는 1~${EDGE_SEED_MAX}입니다.`
   return null
 }
 
 /** Allowed band (허용 띠) on each side of the boundary: 3 px at 32, in proportion, 2 px at 16 px and under. */
 export function edgeBandWidth(tileSize: number): number {
-  return tileSize <= 16 ? 2 : Math.max(2, Math.round(tileSize * 3 / 32))
+  return tileSize <= 16 ? 2 : Math.max(2, Math.floor(tileSize * 3 / 32 + 0.5))
 }
 
 /** Locked circle around an anchor for the piece brush: min(4 px, piece / 8). */
@@ -259,7 +283,7 @@ export function edgeShape(mask: number, grid: EdgeGrid, values: TileEdgeValues |
   return out
 }
 
-/** The 허용 띠 of a shape: `k` px each side of the boundary (4-neighbour growth, past the piece the same value). */
+/** Raw band of a shape: `k` px each side of the boundary (4-neighbour growth, past the piece the same value). */
 export function edgeBand(shape: Uint8Array, width: number, height: number, k: number): Uint8Array {
   const grow = (from: Uint8Array, value: number): Uint8Array => {
     let now = Uint8Array.from(from, (v) => (v === value ? 1 : 0))
@@ -278,10 +302,24 @@ export function edgeBand(shape: Uint8Array, width: number, height: number, k: nu
   return Uint8Array.from(shape, (v, i) => (v ? down[i] : up[i]))
 }
 
+/** The final 허용 띠 excludes the piece's shared outer rows and columns. */
+export function edgeAllowedBand(shape: Uint8Array, width: number, height: number, k: number): Uint8Array {
+  const band = edgeBand(shape, width, height, k)
+  band.fill(0, 0, width)
+  band.fill(0, (height - 1) * width)
+  for (let y = 1; y < height - 1; y++) {
+    band[y * width] = 0
+    band[y * width + width - 1] = 0
+  }
+  return band
+}
+
 // ── painting the pieces from two materials ──
 
 /** One side's picture (a material's first tile) or, for a side described in words, its colour. */
 export type EdgePaint = { width: number; height: number; data: Uint8ClampedArray | Uint8Array } | { color: [number, number, number] }
+
+export const AIR_EDGE_PAINT: EdgePaint = { width: 1, height: 1, data: new Uint8Array(4) }
 
 export const EDGE_DARK: readonly [number, number, number] = [0x64, 0x31, 0x49]
 
@@ -341,7 +379,12 @@ export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePa
   ring?: { mask: number; anchor: number }): Uint8ClampedArray {
   const { width: w, height: h } = grid
   const out = new Uint8ClampedArray(w * h * 4)
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out.set(paintAt(shape[y * w + x] ? upper : lower, grid, x, y), (y * w + x) * 4)
+  // Match python tileset_geometry.tile_mask at pixel centres.
+  const onFace = (x: number, y: number): boolean =>
+    !grid.quarter || Math.abs(2 * x + 1 - w) * h + Math.abs(2 * y + 1 - h) * w <= w * h
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (onFace(x, y)) out.set(paintAt(shape[y * w + x] ? upper : lower, grid, x, y), (y * w + x) * 4)
+  }
   if (!line) return out
   let marks = rim(shape, w, h)
   if (line > 1) {
@@ -353,8 +396,85 @@ export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePa
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x
     const onRing = !grid.quarter && (x === 0 || y === 0 || x === w - 1 || y === h - 1)
-    if (onRing ? !(ringRim?.[i] && shape[i]) : !marks[i]) continue
+    if (!onFace(x, y) || (onRing ? !(ringRim?.[i] && shape[i]) : !marks[i])) continue
     for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.floor(out[i * 4 + c] * (1 - k) + EDGE_DARK[c] * k)
+  }
+  return out
+}
+
+/**
+ * Paint the up, down and side faces over a side-view piece's existing RGBA. Blend by the gradient of
+ * the final shape (including brush edits), measured at the nearest exposed solid pixel.
+ */
+export function edgeSidePixels(pixels: Uint8ClampedArray, shape: Uint8Array, grid: EdgeGrid,
+  side: TileEdgeSideValues | undefined): Uint8ClampedArray {
+  if (!side || grid.quarter) return pixels
+  const { width: w, height: h } = grid
+  const out = pixels.slice()
+  const hex = side.capColor === null ? null : parseInt(side.capColor.slice(1), 16)
+  const cap = hex === null ? null : [hex >> 16, (hex >> 8) & 255, hex & 255]
+  const shadeDepth = Math.ceil(side.drape / 25)
+  const rootDepth = Math.min(shadeDepth, edgeBandWidth(w))
+  const far = EDGE_SIDE_DEPTH + 3
+  const at = (x: number, y: number) => shape[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]
+  const distance = (x: number, y: number, dx: number, dy: number): number => {
+    for (let d = 1; d <= EDGE_SIDE_DEPTH; d++) {
+      x += dx
+      y += dy
+      if (x < 0 || x >= w || y < 0 || y >= h) break
+      if (!shape[y * w + x]) return d
+    }
+    return far
+  }
+  for (let y = 1; y < h - 1; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x
+    const inner = x > 0 && x < w - 1
+    if (!shape[i]) {
+      // Roots stay inside the ring and can only grow down from a covered pixel.
+      const root = (x * 37 + 11) % 100
+      if (!inner || root >= side.drape) continue
+      for (let d = 1; d <= Math.min(y - 1, rootDepth); d++) {
+        if (!shape[i - d * w]) continue
+        if (d <= 1 + root % 3) out.set([...EDGE_DARK, 255], i * 4)
+        break
+      }
+      continue
+    }
+    const up = distance(x, y, 0, -1), down = distance(x, y, 0, 1)
+    const left = inner ? distance(x, y, -1, 0) : far
+    const right = inner ? distance(x, y, 1, 0) : far
+    const across = Math.min(left, right)
+    const near = Math.min(up, down, across)
+    if (near === far) continue
+    const step = near - 1
+    const bx = up === near || down === near ? x : x + (left === near ? -step : step)
+    const by = up === near ? y - step : down === near ? y + step : y
+    let u = 0, d = 0, a = 0
+    if (inner) {
+      // Finite differences across a 5px window smooth out stair steps. Corner samples have half weight.
+      for (let offset = -2; offset <= 2; offset++) {
+        const weight = Math.abs(offset) === 2 ? 1 : 2
+        const vertical = at(bx + offset, by + 2) - at(bx + offset, by - 2)
+        u += weight * Math.max(0, vertical)
+        d += weight * Math.max(0, -vertical)
+        a += weight * Math.abs(at(bx + 2, by + offset) - at(bx - 2, by + offset))
+      }
+    }
+    // On shared columns use only that column. Isolated thin features can also have a zero gradient.
+    if (u + d + a === 0) {
+      u = Number(up === near)
+      d = Number(down === near)
+      a = Number(across === near)
+    }
+    const top = up <= side.cap ? 100 * u : 0
+    const bottom = down <= shadeDepth ? side.drape * d : 0
+    const flank = across <= 2 ? (100 - side.brightness) * a : 0
+    const denominator = 100 * (u + d + a)
+    for (let c = 0; c < 3; c++) {
+      const base = pixels[i * 4 + c]
+      const cover = cap?.[c] ?? base + Math.floor((255 - base) / 4)
+      out[i * 4 + c] = Math.floor((base * (denominator - top - bottom - flank) + cover * top + EDGE_DARK[c] * bottom) / denominator)
+    }
   }
   return out
 }

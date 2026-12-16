@@ -5,6 +5,7 @@ import {
   type StageCharacter, type StagePass, type StageTileset
 } from '../../shared/effectStage'
 import { cutAt, effectTimeAt, sceneLength, sceneTimeAt, sceneTiming, sizeText, stepScene, type SceneTiming } from './previewScene'
+import { ValueNumber } from './ValueFields'
 import './effectStage.css'
 
 /** 무대 그림의 크기(px). 배율을 바꿔도 무대 칸 크기는 그대로입니다. */
@@ -312,8 +313,11 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
     }
     effects('behind')
     if (onCharacters) {
+      ctx.save()
+      ctx.globalAlpha = preview.characterOpacity
       if (placed.target) drawCharacter(ctx, targetMotion, 0, placed.target.x, s, images)
       drawCharacter(ctx, motion, motionCut ?? 0, placed.attacker.x, s, images)
+      ctx.restore()
     }
     effects('front')
     if (preview.cross) drawCross(ctx, placed.anchor)
@@ -481,6 +485,8 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
       {compare && !comparison ? <div className="fxs-compare-row" aria-label="판 비교">{comparePick}</div> : null}
       {settingsOpen ? <div className="card d4-stage-settings">
         <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
+        <ValueNumber label="캐릭터 투명도" unit="%" value={100 - Math.round(preview.characterOpacity * 100)}
+          min={0} max={100} step={1} onValue={(value) => set({ characterOpacity: (100 - Math.round(value)) / 100 })} />
         <div className="fxs-scene">{sceneFields}</div>
       </div> : null}
     </div>
