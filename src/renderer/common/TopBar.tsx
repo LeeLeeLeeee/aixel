@@ -6,6 +6,7 @@ import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
 import { RunsMenu } from './RunsMenu'
+import { ErrorMenu } from '../errors/ErrorMenu'
 
 /** The library's run queue, read again whenever a run changes. */
 export function useRunQueue(root: string | null): RunQueueView | null {
@@ -77,6 +78,7 @@ export function TopBar({ crumbs, root, children, localWork, after }: { crumbs: C
         <PythonNotice />
         {children}
         <RunsMenu root={root} queue={queue} localWork={localWork} />
+        <ErrorMenu root={root} openSettings={() => setSettingsOpen(true)} />
         <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
           설정
         </button>

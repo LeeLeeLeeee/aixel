@@ -5,6 +5,7 @@ import type { CellPoint, StageCheck, StageTarget, StageView } from '../../shared
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { Band } from '../stage/TileMotionCard'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
+import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
 import type { WorkspaceCommand } from './contract'
 import { placeOf, rememberPlace, takeSettingsOnArrival } from './place'
@@ -27,7 +28,7 @@ type Props = {
    * W82: the stage's newest run failed: its reason and what can be done next, said in place of the picture (or on the
    * second line over a picture kept from before); `also`: a way that is not a button here.
    */
-  failed?: { title: string; reason: string; actions: WorkspaceCommand[]; also?: string } | null
+  failed?: { title: string; reason: string; actions: WorkspaceCommand[]; also?: string; openError?: () => void } | null
   message: string | null
   onLibrary(): void
   onStage(id: string): void
@@ -244,7 +245,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) },
       ...(repeatCanvas ? [{ id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) }] : [])]}
     bar={<div className="tw-bar">
-      {p.failed && hasPicture ? <span className="tw-failed-line" role="alert">{p.failed.title} · {p.failed.reason}</span> : null}
+      {p.failed && hasPicture ? <><span className="tw-failed-line" role="alert">{p.failed.title} · {p.failed.reason}</span>
+        {p.failed.openError && <button type="button" className="ws-btn" onClick={p.failed.openError}>오류 자세히</button>}</> : null}
       {p.kind === 'material' && cut && !crop && !resultPicture ? [2, 3].map((n) => <button key={n} className="ws-btn" aria-pressed={n === repeat} onClick={() => setRepeat(n)}>{n}×{n} 반복</button>) : null}
       {p.kind !== 'material' && !stage.def.candidates ? <>
         <button className="ws-btn" aria-pressed={layout === 'room'} onClick={() => { setPickedCheck(null); setLayout('room') }}>견본 방</button>
@@ -285,6 +287,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         style={{ background: value }} onClick={() => setColor(value)} />)}
     </div> : null}
     canvas={<div className="tw-layout">
+      <ErrorCanvasArrival root={root} assetId={assetId} stageId={stageId} />
       {showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
         label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
       : showRoom ? <div className="tw-preview"><img src={room} alt="인물을 세운 견본 방" /></div>
@@ -307,7 +310,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       : p.failed && !hasPicture ? <div className="tw-empty tw-failed" role="alert">
         <strong>{p.failed.title}</strong>
         <span>{p.failed.reason}</span>
-        <span className="tw-failed-actions">{p.failed.actions.map((action) => <button key={action.id} className="ws-btn"
+        <span className="tw-failed-actions">{p.failed.openError && <button type="button" className="ws-btn" onClick={p.failed.openError}>오류 자세히</button>}{p.failed.actions.map((action) => <button key={action.id} className="ws-btn"
           disabled={!!action.disabledWhy} title={action.disabledWhy ?? undefined} onClick={action.run}>{action.label}</button>)}</span>
         {p.failed.also ? <span className="tw-failed-also">{p.failed.also}</span> : null}
       </div>

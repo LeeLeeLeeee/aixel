@@ -54,6 +54,7 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
+import { openErrorOccurrence } from '../errors/errorNavigation'
 import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
 import type { WorkspaceCommand } from '../workspace/contract'
@@ -1700,6 +1701,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const wordsSides = tileWords?.kind === 'tileset' && (tileWords.tileset.upper.source === 'words' || tileWords.tileset.lower.source === 'words')
     const failed = failedRun && failure ? {
       title: `실행 ${failedRun.number} 실패`, reason: failure.reason,
+      openError: () => openErrorOccurrence(root, failedRun.runId),
       actions: designFailed && designStage ? [
         { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
         { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
