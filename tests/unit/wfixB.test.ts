@@ -122,9 +122,9 @@ describe('리뷰 1. 디자인 비교의 확정 판은 확정 당시 크기로 �
   it('확정 당시 그림을 아직 계산 중이면 그렇게 말한다', () => {
     expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ before: { src: null }, missing: expect.any(String) })
   })
-  it('두 그림의 게임 크기가 다르면 다른 칸을 세지 않는다고 말한다', () => {
+  it('두 그림의 게임 크기가 다르면 다른 픽셀을 세지 않는다고 말한다', () => {
     expect(designComparePair(design, { c2: done('two.png', 20, 24) }, 'c2', done('kept.png'))?.sizeNote)
-      .toBe('확정 판은 16×16칸, 고른 시안은 20×24칸이라 다른 칸은 세지 않습니다.')
+      .toBe('확정 판은 16×16px, 고른 시안은 20×24px라 다른 픽셀은 세지 않습니다.')
   })
 })
 

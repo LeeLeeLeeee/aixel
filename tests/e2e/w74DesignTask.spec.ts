@@ -544,7 +544,7 @@ async function gridCase(name: string, input: GridInput) {
       const hint = summary.locator('.pixel-grid-options .hint')
       const gamePicture = () => card.locator('img.design-card-fit').getAttribute('src')
       const shownSize = async () => {
-        const [, w, h] = /실제크기(\d+)×(\d+)칸/.exec((await card.innerText()).replace(/\s+/g, '')) ?? []
+        const [, w, h] = /실제크기(\d+)×(\d+)px/.exec((await card.innerText()).replace(/\s+/g, '')) ?? []
         return [Number(w), Number(h)]
       }
       await button(page, '격자 기사').click()
