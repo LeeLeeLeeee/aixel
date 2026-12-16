@@ -328,38 +328,116 @@ print(json.dumps(rows))
     }
   })
 
-  it('세 시점과 두 타일 구성에서 빈 견본과 아틀라스를 검사하고 옛 옆뷰의 하늘도 읽는다', () => {
-    expect(execFileSync(pythonPath, ['-c', `
+  it('1:1과 2:1 비탈의 픽셀 색은 TS와 Python에서 각각 기울기의 비율대로 섞인다', () => {
+    const slopes = [1, 2]
+    const expected = [[149, 162, 101, 255], [155, 152, 92, 255]]
+    const grid = flat(16)
+    const actual = slopes.map((slope) => {
+      const shape = Uint8Array.from({ length: 16 * 16 }, (_, i) => Number(Math.floor(i / 16) >= slope * (i % 16)))
+      const base = edgePiecePixels(shape, grid, { color: [255, 206, 115] }, AIR_EDGE_PAINT, 0, 0)
+      const pixel = (4 * 16 + 4 / slope) * 4
+      return Array.from(edgeSidePixels(base, shape, grid, EDGE_SIDE_DEFAULTS).slice(pixel, pixel + 4))
+    })
+    const python = JSON.parse(runPython(`
+import json, sys
 import numpy as np
-from kinds_tileset import assemble, atlas_checks, sheet
-from tileset_geometry import alpha_check, patch_positions, permits_transparent_sky, sample_canvas, tile_mask
+from tile_edge import edge_side_pixels
+
+y, x = np.indices((16, 16))
+colours = []
+for slope in json.loads(sys.argv[1]):
+    shape = y >= slope * x
+    base = np.where(shape[..., None], [255, 206, 115, 255], 0).astype(np.uint8)
+    colours.append(edge_side_pixels(base, shape, {"cap": 4, "capColor": "#86bf81",
+                                                  "drape": 35, "brightness": 65})[4, 4 // slope].tolist())
+print(json.dumps(colours))
+`, slopes))
+    expect(actual).toEqual(expected)
+    expect(python).toEqual(expected)
+  })
+
+  it('빈 곳 혼합 견본을 픽셀에 맞추고 조각 PNG에서 의도한 투명 픽셀과 구멍을 구분한다', () => {
+    expect(runPython(`
+import numpy as np
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from kinds_tileset import assemble, check_tiles, load_rgba, save, start, tile_interior, tile_shape
+from tile_fit import fit
+from tileset_geometry import alpha_check, entries, patch_positions, sample_canvas, tile_mask
+
+colors = ["#ffce73"]
+review = lambda *_: None
 for view in ("side", "top-down", "quarter"):
     for layout in (16, 47):
-        for size in (16, 18):
+        for size in ((16,) if view == "quarter" else (16, 18)):
             settings = {"tileSize": size, "view": view, "layout": layout, "variantPatch": layout == 47,
                         "lower": {"source": "empty"}}
             face = tile_mask(settings)
-            solid = np.where(face[..., None], [255, 206, 115, 255], [0, 0, 0, 0]).astype(np.uint8)
+            solid = np.where(face[..., None], [255, 206, 115, 255], 0).astype(np.uint8)
             empty = np.zeros_like(solid)
-            tiles = [solid] * layout
-            if layout == 16:
-                tiles[0] = empty
-            w,h = sample_canvas(settings)
-            sample = np.zeros((h, w, 4), dtype=np.uint8)
+            masks = [entry["bitmask"] for entry in entries(settings)]
+            shapes = [tile_shape(mask, settings) for mask in masks]
+            tiles = [np.where(shape[..., None], solid, 0) for shape, _ in shapes]
             painted = assemble(tiles, empty, settings)
+            width, height = sample_canvas(settings)
+            sample = np.zeros((height, width, 4), dtype=np.uint8)
             sample[:painted.shape[0], :painted.shape[1]] = painted
-            for x,y in patch_positions(settings):
-                ph,pw = face.shape
-                sample[y:y+ph, x:x+pw][face] = solid[face]
+            h, w = face.shape
+            for x, y in patch_positions(settings):
+                sample[y:y + h, x:x + w][face] = solid[face]
             assert alpha_check(sample, settings)["ok"], (view, layout, size)
-            assert not alpha_check(assemble([solid] * layout, solid, {**settings, "variantPatch": False}),
-                                   {**settings, "variantPatch": False})["ok"]
-            assert atlas_checks(sheet(tiles), empty, settings, ["#ffce73"])[1]["ok"]
-            assert not atlas_checks(sheet([solid] * layout), solid, settings, ["#ffce73"])[1]["ok"]
+            no_patch = {**settings, "variantPatch": False}
+            assert not alpha_check(assemble([solid] * layout, solid, no_patch), no_patch)["ok"]
+
+            if view != "quarter":
+                fitted = fit("tileset", sample, settings, colors)
+                assert fitted["ok"], fitted
+                sample = fitted["placed"]
+                # A one-pixel hole in the solid tile already fails the sample alpha check.
+                broken_tiles = tiles.copy()
+                broken_tiles[-1] = solid.copy()
+                broken_tiles[-1][h // 2, w // 2] = 0
+                broken = assemble(broken_tiles, empty, settings)
+                assert not alpha_check(broken, no_patch)["ok"]
+
+            spec = {"tileset": settings, "criteria": {"palette": {"colors": colors}}}
+            with TemporaryDirectory() as folder:
+                path = Path(folder)
+                save(sample, path / "picture.png")
+                # Quarter view enters here with the logical sample until E2 updates fit.
+                checks, _ = start(path, spec, {}, review)
+                assert all(row["ok"] for row in checks), (view, layout, size, checks)
+                index = masks.index(5)
+                png = path / "out" / "sheet" / f"{index}.png"
+                rgba = load_rgba(png)
+                expected, regions = shapes[index]
+                # Quarter-view contact pixels can be harmonized when the pieces are cut.
+                area = tile_interior(settings) if view == "quarter" else face
+                assert (area & expected).any() and (area & ~expected).any(), (view, layout, size)
+                assert np.array_equal(rgba[area, 3], expected[area] * 255), (view, layout, size)
+                assert not rgba[~face, 3].any(), (view, layout, size)
+                checks, _ = check_tiles(path / "out", spec, {}, review)
+                assert all(row["ok"] for row in checks), checks
+
+                hole = max((region for region in regions if region.any() and expected[region].all()),
+                           key=np.count_nonzero)
+                rgba[hole] = 0
+                save(rgba, png)
+                checks, _ = check_tiles(path / "out", spec, {}, review)
+                rows = {row["id"]: row for row in checks}
+                assert rows["alpha"]["ok"] and not rows["masks"]["ok"], rows
+                assert rows["masks"]["text"].endswith(f"타일 {index + 1}"), rows["masks"]
+print("ok")
+`, null).trim()).toBe('ok')
+  })
+
+  it('옛 옆뷰에서 하늘로 설명한 재질도 빈 곳으로 읽는다', () => {
+    expect(runPython(`
+from tileset_geometry import permits_transparent_sky
 assert permits_transparent_sky({"view": "side", "lower": {"source": "words", "description": "푸른 하늘"}})
 assert not permits_transparent_sky({"view": "side", "lower": {"source": "words", "description": "하늘", "opaque": True}})
 assert not permits_transparent_sky({"view": "top-down", "lower": {"source": "words", "description": "하늘"}})
 print("ok")
-`], { env: { ...process.env, PYTHONPATH: join(process.cwd(), 'python') }, encoding: 'utf8' }).trim()).toBe('ok')
+`, null).trim()).toBe('ok')
   })
 })

@@ -5,7 +5,7 @@ import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
 import type { TileInk, TileWorkspaceView } from '../../../shared/tileWorkspace'
 import {
   TEST_MAP_GROW_LABELS, TEST_MAP_MAX, TEST_MAP_MIN, testMapChanged, testMapLost, testMapRedo, testMapResize, testMapSizeProblem,
-  testMapPiece, testMapPlaces, testMapUndo, testMapUpperCount, testMapUses, type TestMapCells, type TestMapFile, type TestMapGrow, type TestMapView
+  testMapPiece, testMapPlaces, testMapUndo, testMapUpperCount, testMapUses, type TestMapCells, type TestMapEdge, type TestMapFile, type TestMapGrow, type TestMapView
 } from '../../../shared/tileTestMap'
 import { Icon, IconButton } from '../../common/IconButton'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
@@ -122,6 +122,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const [saving, setSaving] = useState(false)
   // W82 Tfix2: why the map's last save failed; the painted map stays and 다시 시도 saves it again.
   const [saveFailed, setSaveFailed] = useState<string | null>(null)
+  const [edgeSaveFailed, setEdgeSaveFailed] = useState<string | null>(null)
   const [tool, setTool] = useState<TestMapTool>('brush')
   const [brush, setBrush] = useState(1)
   const [ink, setInk] = useState<0 | 1>(1)
@@ -138,21 +139,24 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const scroll = useRef({ left: kept.get(key)?.left ?? 0, top: kept.get(key)?.top ?? 0 })
   const [images, setImages] = useState<HTMLImageElement[] | null>(null)
   const line = mapSavesOf<TestMapFile>('test', root, assetId)
+  const edgeLine = mapSavesOf<TestMapEdge & { stored: boolean }>('edge', root, assetId)
 
   useEffect(() => {
     let live = true
     // Saves still on their way (from this screen opened before) land first, then the map is read.
-    Promise.all([line.queue, mapSavesOf('edge', root, assetId).queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
+    Promise.all([line.queue, edgeLine.queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
       if (!live) return
       if (!data) return setError('이 타일셋에는 시험 맵이 없습니다.')
+      const edge = edgeLine.failed && edgeLine.latest ? (edgeLine.latest.stored ? edgeLine.latest : null) : data.edge
+      setEdgeSaveFailed(edgeLine.failed)
       // A save that failed after the screen was left keeps the painted map: it is shown, not the one on disk.
       if (line.failed && line.latest) {
         setSaveFailed(line.failed)
-        return setView({ ...data, map: line.latest })
+        return setView({ ...data, map: line.latest, edge })
       }
       line.saved = data.map.revision
       line.latest = data.map
-      setView(data)
+      setView({ ...data, edge })
     },
       (cause: unknown) => { if (live) setError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { live = false }
@@ -450,6 +454,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
 
   const sheet = pieceUrls && images ? <PieceSheet pieces={pieceUrls} uses={uses} picked={picked} size={172} label="16장에서 고르기" onPick={pickPiece} /> : null
   const paintRight = <div className="tm-right">
+    {edgeSaveFailed ? <p className="tm-size-warn" role="alert">경계 저장 못 함 · 저장 안 된 모양을 표시 중. {edgeSaveFailed}</p> : null}
     <h2>칠할 재질</h2>
     {sideButton(1)}
     {sideButton(0)}

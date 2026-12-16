@@ -220,7 +220,7 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     // Fire the edit and the tab click in the same browser task, while the file write is queued.
     await wobble.evaluate((slider) => {
       slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
-      const tabs = [...document.querySelectorAll<HTMLButtonElement>('.ws-tab')]
+      const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.ws-tab'))
       tabs.find((tab) => tab.textContent?.includes('맵 칠하기'))!.click()
     })
     await expect(currentStage(page)).toHaveText('맵 칠하기')
@@ -241,7 +241,35 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     await page.getByRole('button', { name: '앱 제시값으로' }).click()
     await expect(page.locator('.ws-state')).toHaveText('저장한 모양')
     await openStage(page, '맵 칠하기')
+    const diskShape = (await readShape(asset.dir))!
+    await expect.poll(() => mapPicture(page)).not.toBeNull()
+    const diskMap = await mapPicture(page)
     await openEdge(page)
+    const changedElsewhere = { ...diskShape, revision: diskShape.revision + 1 }
+    await writeFile(join(asset.dir, EDGE_SHAPE_FILE), JSON.stringify(changedElsewhere))
+    await wobble.evaluate((slider) => {
+      slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+      const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.ws-tab'))
+      tabs.find((tab) => tab.textContent?.includes('맵 칠하기'))!.click()
+    })
+    const edgeFailure = page.getByRole('alert').filter({ hasText: '경계 저장 못 함 · 저장 안 된 모양을 표시 중' })
+    await expect(edgeFailure).toContainText('다른 곳에서 바뀌었습니다')
+    await expect.poll(async () => (await mapPicture(page)) === diskMap ? null : await mapPicture(page)).not.toBeNull()
+    const unsavedMap = await mapPicture(page)
+    expect(await readShape(asset.dir)).toEqual(changedElsewhere)
+    await openEdge(page)
+    await expect(wobble).toHaveAttribute('aria-valuenow', '56')
+    await expect(page.locator('.ws-state')).toHaveText('저장 못 함 · 다시 시도')
+    await page.getByRole('button', { name: '다시 시도' }).click()
+    await expect.poll(() => readShape(asset.dir)).toMatchObject({
+      revision: changedElsewhere.revision + 1, values: { wobble: 56 }
+    })
+    await openStage(page, '맵 칠하기')
+    await expect(edgeFailure).toHaveCount(0)
+    await expect.poll(() => mapPicture(page)).toBe(unsavedMap)
+    await openEdge(page)
+    await expect(page.locator('.ws-state')).toHaveText('고친 값 1')
+    await page.getByRole('button', { name: '앱 제시값으로' }).click()
     await expect(page.locator('.ws-state')).toHaveText('저장한 모양')
 
     const sheet = page.getByRole('group', { name: '16조각' })
@@ -504,6 +532,15 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
       await page.getByRole('slider', { name: '옆면 밝기' }).press('ArrowRight')
       await expect.poll(async () => (await readShape(asset.dir))?.values.side).toEqual(edgeValues)
       await expect.poll(() => mapPicture(page)).not.toEqual(before)
+      await directions.getByRole('button', { name: '위', exact: true }).click()
+      await page.getByRole('checkbox', { name: '윗면 덮개' }).uncheck()
+      await expect(page.getByRole('slider', { name: '덮개 두께' })).toHaveCount(0)
+      await directions.getByRole('button', { name: '아래', exact: true }).click()
+      await page.getByRole('checkbox', { name: '밑면 드리움' }).uncheck()
+      await expect(page.getByRole('slider', { name: '드리움 양' })).toHaveCount(0)
+      await expect.poll(async () => (await readShape(asset.dir))?.values.side).toEqual({
+        ...edgeValues, cap: 0, drape: 0, capBeforeOff: 5, drapeBeforeOff: 36
+      })
       expect(await frameFaults(page)).toEqual([])
     })
 
@@ -514,13 +551,22 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
       await expect.poll(() => mapPixel(page, 4.5, 4.5)).not.toEqual(sky)
       await expect.poll(() => mapPixel(page, 5.5, 4.5)).toEqual(sky)
       await openEdge(page)
+      const cap = page.getByRole('checkbox', { name: '윗면 덮개' })
+      await expect(cap).not.toBeChecked()
+      await cap.check()
       await expect(page.getByRole('slider', { name: '덮개 두께' })).toHaveAttribute('aria-valuenow', '5')
       await expect(page.getByLabel('덮개 출처')).toHaveValue('material')
       const directions = page.getByRole('group', { name: '경계 방향' })
       await directions.getByRole('button', { name: '아래', exact: true }).click()
+      const drape = page.getByRole('checkbox', { name: '밑면 드리움' })
+      await expect(drape).not.toBeChecked()
+      await drape.check()
       await expect(page.getByRole('slider', { name: '드리움 양' })).toHaveAttribute('aria-valuenow', '36')
       await directions.getByRole('button', { name: '옆', exact: true }).click()
       await expect(page.getByRole('slider', { name: '옆면 밝기' })).toHaveAttribute('aria-valuenow', '66')
+      const [id] = await listAssetIds(library)
+      const asset = await openAsset(library, id)
+      await expect.poll(async () => (await readShape(asset.dir))?.values.side).toEqual(edgeValues)
 
       await backToLibrary(page)
       const form = await startForm(page)

@@ -34,6 +34,9 @@ export interface TileEdgeSideValues {
   /** 0 turns off both the underside shadow and the hanging roots. */
   drape: number
   brightness: number
+  /** The last enabled values, kept when the effect is off. */
+  capBeforeOff?: number
+  drapeBeforeOff?: number
 }
 
 export const EDGE_SIDE_DEFAULTS = { cap: 4, capColor: '#86bf81', drape: 35, brightness: 65 } as const satisfies TileEdgeSideValues
@@ -68,6 +71,8 @@ export function edgeValuesProblem(value: unknown, tileSize: number): string | nu
   if (!whole(v.line, 0, 2)) return '테두리 굵기는 0~2 px입니다.'
   const side = v.side
   if (side !== undefined && (!side || !whole(side.cap, 0, EDGE_SIDE_DEPTH) || !whole(side.drape, 0, 100) ||
+    (side.capBeforeOff !== undefined && !whole(side.capBeforeOff, 1, EDGE_SIDE_DEPTH)) ||
+    (side.drapeBeforeOff !== undefined && !whole(side.drapeBeforeOff, 1, 100)) ||
     !whole(side.brightness, 0, 100) || (side.capColor !== null && (typeof side.capColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(side.capColor))))) {
     return '위 · 아래 · 옆의 값을 확인해 주세요.'
   }
@@ -398,8 +403,8 @@ export function edgePiecePixels(shape: Uint8Array, grid: EdgeGrid, upper: EdgePa
 }
 
 /**
- * Paint the up, down and side faces over a side-view piece's existing RGBA. Use the nearest openings
- * in the final shape (including brush edits). Similar distances share the paint on slopes.
+ * Paint the up, down and side faces over a side-view piece's existing RGBA. Blend by the gradient of
+ * the final shape (including brush edits), measured at the nearest exposed solid pixel.
  */
 export function edgeSidePixels(pixels: Uint8ClampedArray, shape: Uint8Array, grid: EdgeGrid,
   side: TileEdgeSideValues | undefined): Uint8ClampedArray {
@@ -411,6 +416,7 @@ export function edgeSidePixels(pixels: Uint8ClampedArray, shape: Uint8Array, gri
   const shadeDepth = Math.ceil(side.drape / 25)
   const rootDepth = Math.min(shadeDepth, edgeBandWidth(w))
   const far = EDGE_SIDE_DEPTH + 3
+  const at = (x: number, y: number) => shape[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))]
   const distance = (x: number, y: number, dx: number, dy: number): number => {
     for (let d = 1; d <= EDGE_SIDE_DEPTH; d++) {
       x += dx
@@ -435,15 +441,35 @@ export function edgeSidePixels(pixels: Uint8ClampedArray, shape: Uint8Array, gri
       continue
     }
     const up = distance(x, y, 0, -1), down = distance(x, y, 0, 1)
-    const across = inner ? Math.min(distance(x, y, -1, 0), distance(x, y, 1, 0)) : far
+    const left = inner ? distance(x, y, -1, 0) : far
+    const right = inner ? distance(x, y, 1, 0) : far
+    const across = Math.min(left, right)
     const near = Math.min(up, down, across)
     if (near === far) continue
-    const weight = (d: number) => Math.max(0, near + 2 - d)
-    const total = weight(up) + weight(down) + weight(across)
-    const top = up <= side.cap ? 100 * weight(up) : 0
-    const bottom = down <= shadeDepth ? side.drape * weight(down) : 0
-    const flank = across <= 2 ? (100 - side.brightness) * weight(across) : 0
-    const denominator = total * 100
+    const step = near - 1
+    const bx = up === near || down === near ? x : x + (left === near ? -step : step)
+    const by = up === near ? y - step : down === near ? y + step : y
+    let u = 0, d = 0, a = 0
+    if (inner) {
+      // Finite differences across a 5px window smooth out stair steps. Corner samples have half weight.
+      for (let offset = -2; offset <= 2; offset++) {
+        const weight = Math.abs(offset) === 2 ? 1 : 2
+        const vertical = at(bx + offset, by + 2) - at(bx + offset, by - 2)
+        u += weight * Math.max(0, vertical)
+        d += weight * Math.max(0, -vertical)
+        a += weight * Math.abs(at(bx + 2, by + offset) - at(bx - 2, by + offset))
+      }
+    }
+    // On shared columns use only that column. Isolated thin features can also have a zero gradient.
+    if (u + d + a === 0) {
+      u = Number(up === near)
+      d = Number(down === near)
+      a = Number(across === near)
+    }
+    const top = up <= side.cap ? 100 * u : 0
+    const bottom = down <= shadeDepth ? side.drape * d : 0
+    const flank = across <= 2 ? (100 - side.brightness) * a : 0
+    const denominator = 100 * (u + d + a)
     for (let c = 0; c < 3; c++) {
       const base = pixels[i * 4 + c]
       const cover = cap?.[c] ?? base + Math.floor((255 - base) / 4)

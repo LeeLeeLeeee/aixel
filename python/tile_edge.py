@@ -188,6 +188,9 @@ def edge_side_pixels(pixels, shape, side=None):
     root_depth = min(shade_depth, band_width(w))
     far = 11
 
+    def at(x, y):
+        return int(shape[min(h - 1, max(0, y)), min(w - 1, max(0, x))])
+
     def distance(x, y, dx, dy):
         for d in range(1, 9):
             x += dx
@@ -213,11 +216,26 @@ def edge_side_pixels(pixels, shape, side=None):
                     break
                 continue
             up, down = distance(x, y, 0, -1), distance(x, y, 0, 1)
-            across = min(distance(x, y, -1, 0), distance(x, y, 1, 0)) if inner else far
+            left = distance(x, y, -1, 0) if inner else far
+            right = distance(x, y, 1, 0) if inner else far
+            across = min(left, right)
             near = min(up, down, across)
             if near == far:
                 continue
-            u, d, a = (max(0, near + 2 - value) for value in (up, down, across))
+            step = near - 1
+            bx = x if near in (up, down) else x + (-step if left == near else step)
+            by = y - step if up == near else y + step if down == near else y
+            u = d = a = 0
+            if inner:
+                # Keep the same 5px finite differences and half-weight corners as TypeScript.
+                for offset in range(-2, 3):
+                    weight = 1 if abs(offset) == 2 else 2
+                    vertical = at(bx + offset, by + 2) - at(bx + offset, by - 2)
+                    u += weight * max(0, vertical)
+                    d += weight * max(0, -vertical)
+                    a += weight * abs(at(bx + 2, by + offset) - at(bx - 2, by + offset))
+            if u + d + a == 0:
+                u, d, a = int(up == near), int(down == near), int(across == near)
             top = 100 * u if up <= side["cap"] else 0
             bottom = side["drape"] * d if down <= shade_depth else 0
             flank = (100 - side["brightness"]) * a if across <= 2 else 0

@@ -503,15 +503,20 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   </div>
   const capColor = proposed.side?.capColor ?? EDGE_SIDE_DEFAULTS.capColor
   const side = values.side ?? { cap: 0, capColor, drape: 0, brightness: 100 }
-  const sideChanged = (Object.keys(side) as (keyof TileEdgeSideValues)[]).filter((key) => data?.side && side[key] !== proposed.side?.[key]).length
+  const sideChanged = (Object.keys(EDGE_SIDE_DEFAULTS) as (keyof typeof EDGE_SIDE_DEFAULTS)[])
+    .filter((key) => data?.side && side[key] !== proposed.side?.[key]).length
   const changed = shape ? edgeChangedCount(values, T) + sideChanged : 0
   const changeSide = (patch: Partial<TileEdgeSideValues>) => change({ side: { ...side, ...patch } })
+  const changeEffect = (key: 'cap' | 'drape', value: number): void => {
+    const previous = key === 'cap' ? 'capBeforeOff' : 'drapeBeforeOff'
+    changeSide({ [key]: value, [previous]: value === 0 ? side[key] : undefined })
+  }
   const sideNumber = (key: 'cap' | 'drape' | 'brightness', label: string, max: number, unit: string) =>
     <div className="es-row">
       <span className="es-row-name">{label}</span>
       <DragNumber label={label} description={SIDE_TIPS[key]} value={side[key]} min={0} max={max} unit={unit} bar={unit === '%'} disabledWhy={lockedWhy}
         onPreview={(v) => setPreview(v === null ? null : { side: { ...side, [key]: v } })}
-        onCommit={(v) => changeSide({ [key]: v })} />
+        onCommit={(v) => key === 'brightness' ? changeSide({ brightness: v }) : changeEffect(key, v)} />
     </div>
   const basic = <>
     <div className="es-row">
@@ -553,7 +558,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         </div>
         {direction === '위' ? <>
           <label className="es-row"><input type="checkbox" checked={side.cap > 0} disabled={!!lockedWhy}
-            onChange={(e) => changeSide({ cap: e.target.checked ? EDGE_SIDE_DEFAULTS.cap : 0 })} />윗면 덮개</label>
+            onChange={(e) => changeEffect('cap', e.target.checked ? side.capBeforeOff ?? EDGE_SIDE_DEFAULTS.cap : 0)} />윗면 덮개</label>
           {side.cap > 0 ? <>
             {sideNumber('cap', '덮개 두께', EDGE_SIDE_DEPTH, ' px')}
             <label className="es-row es-side-color">덮개 출처
@@ -573,7 +578,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
           </> : null}
         </> : direction === '아래' ? <>
           <label className="es-row"><input type="checkbox" checked={side.drape > 0} disabled={!!lockedWhy}
-            onChange={(e) => changeSide({ drape: e.target.checked ? EDGE_SIDE_DEFAULTS.drape : 0 })} />밑면 드리움</label>
+            onChange={(e) => changeEffect('drape', e.target.checked ? side.drapeBeforeOff ?? EDGE_SIDE_DEFAULTS.drape : 0)} />밑면 드리움</label>
           {side.drape > 0 ? sideNumber('drape', '드리움 양', 100, '%') : null}
         </> : sideNumber('brightness', '옆면 밝기', 100, '%')}
       </details>
