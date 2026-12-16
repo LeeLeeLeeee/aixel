@@ -1,12 +1,14 @@
-.fx-timeline { display: grid; grid-template-rows: minmax(0, 1fr) 40px; height: 100%; }
-.fx-cut-controls { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-top: 1px solid #303030; }
 .fx-opacity, .fx-compare { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
-.fx-opacity input { width: 82px; }
+.fx-opacity input { width: 70px; }
+.fx-prior-select { max-width: 120px; }
+.fx-prior-status { font-size: 12px; white-space: nowrap; }
+.fx-cut-add { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; color: #c5c5c5; }
 .fx-empty { margin: auto; color: #a3a3a3; }
 .fx-palette { display: flex; flex-wrap: wrap; align-content: start; gap: 5px; padding: 8px; }
 .fx-palette button { width: 24px; height: 24px; border: 1px solid #8a8a8a; border-radius: 3px; }
 .fx-palette button[aria-pressed='true'] { outline: 2px solid var(--ws-orange); outline-offset: 1px; }
 .fx-preview { width: 100%; height: 100%; display: flex; align-items: center; justify-content: safe center; gap: 12px; overflow: auto; }
+.fx-prior-compare { position: absolute; inset: auto 0 8px; }
 .fx-preview figure { margin: 0; flex: none; text-align: center; }
 .fx-preview figcaption { padding-top: 5px; }
 .fx-preview-art {

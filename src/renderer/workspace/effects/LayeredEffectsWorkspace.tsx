@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { effectLayerLife, effectLength, effectLoopMs, frameIndexAt, isEmptyLayer, localTime } from '../../../shared/layered/sample'
 import type { LayerPicturePart, LayerPictureRun } from '../../../shared/layered/pictureRequests'
 import type { EffectLayeredStageView, LoopLayer, LoopLayerKind } from '../../../shared/layered/types'
 import { LAYERED_LIMITS as LIMITS } from '../../../shared/layered/validate'
 import type { StageResult, StageView } from '../../../shared/stages'
+import { IconButton } from '../../common/IconButton'
 import { EffectSendDialog } from '../../effects/EffectSendDialog'
 import { EffectStageHost } from '../../effects/EffectStage'
 import { ValueFields, ValueNumber } from '../../effects/ValueFields'
@@ -18,10 +19,11 @@ import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import { EffectPixelCanvas } from './EffectPixelCanvas'
 import { EffectSwatches } from './EffectSwatches'
 import './d4.css'
-import { IconButton } from '../../common/IconButton'
 
 type Run = LayerPictureRun & { current: boolean }
 const kinds = Object.keys(KIND_LABELS) as LoopLayerKind[]
+const TIME_SCALE = 0.25
+const CAST_ROW = 'character-cast'
 
 export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view, onLibrary, onClassic, applyStage }: {
   root: string; assetId: string; assetName: string; stage: StageView; view: EffectLayeredStageView
@@ -40,6 +42,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   const cutId = body?.kind === 'frames' && body.cuts.length ? `cut-${cut + 1}` : undefined
   const [addOpen, setAddOpen] = useState(false)
   const [menu, setMenu] = useState(false)
+  const [requestOpen, setRequestOpen] = useState(false)
   const [inPaint, setInPaint] = useState(false)
   const [mask, setMask] = useState(false)
   const [erase, setErase] = useState(false)
@@ -134,6 +137,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     setCutAt(0)
     setMask(false)
     setPrompt(null)
+    setRequestOpen(false)
     setCandidate(null)
     setPlaying(false)
     setSelectedMs(doc.layers.find((item) => item.id === id)?.play?.delayMs ?? 0)
@@ -174,8 +178,12 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       intervals: [interval] }
   })
 
+  rows.unshift({ id: CAST_ROW, name: '캐릭터 시전',
+    note: gamePreview?.backdrop === 'character' && gamePreview.attacker ? '참고' : '기본 시전',
+    intervals: [{ id: CAST_ROW, label: '시전', startMs: 0, durationMs: castMs }] })
+
   function timelineCommand(command: TimelineCommand): void {
-    if (command.type === 'selectRow') return pick(command.rowId)
+    if (command.type === 'selectRow') return command.rowId === CAST_ROW ? seek(0) : pick(command.rowId)
     if (command.type === 'setRowVisible') return edit(toggleHidden(doc, command.rowId))
     if (command.type !== 'setInterval') return
     const { startMs, requestedDurationMs } = command
@@ -190,6 +198,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     setInPaint(false)
     setCandidate(null)
     setAsking(true)
+    setRequestOpen(false)
     setNote(null)
     try {
       const result = await window.aixelStages.requestLayerPictures(target, hash, {
@@ -235,17 +244,16 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       : version !== undefined && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', disabledWhy: stage.sendWhy ?? null, run: () => void send() }
       : { id: 'save', label: '판으로 확정', disabledWhy: writable ?? stage.confirmWhy, run: () => hash && void change(() => window.aixelStages.confirmStage(target, hash)) }}
     bar={<>
-      <button type="button" className="ws-btn" aria-expanded={menu} disabled={!layer} onClick={() => { setAddOpen(false); setMenu(!menu) }}>레이어 메뉴</button>
-      {layer?.play ? <button type="button" className="ws-btn" disabled={!!writable}
-        onClick={() => edit(setBehind(doc, layer.id, !layer.play?.behind))}>{layer.play.behind ? '캐릭터 뒤' : '캐릭터 앞'}</button> : null}
+      <IconButton icon="wand" label="고른 레이어 그림 요청" aria-expanded={requestOpen}
+        disabledWhy={!canPaint ? '그림 크기 없음' : asking ? '그림 요청 중' : writable}
+        onClick={() => { setAddOpen(false); setMenu(false); setRequestOpen(!requestOpen) }} />
+      <IconButton icon="gear" label="레이어 설정" aria-expanded={menu} disabledWhy={layer ? null : '고른 레이어 없음'}
+        onClick={() => { setAddOpen(false); setRequestOpen(false); setMenu(!menu) }} />
       {body?.kind === 'frames' ? <select className="input input-sm" aria-label="레이어 컷" value={cut}
         onChange={(event) => pickCut(Number(event.target.value))}>
         {body.cuts.length ? body.cuts.map((_, i) => <option value={i} key={i}>컷 {i + 1}</option>) : <option value={0}>첫 컷</option>}
       </select> : null}
       {body?.kind === 'scroll' ? <button type="button" className="ws-btn" aria-pressed={mask} onClick={() => { setMask(!mask); setCandidate(null) }}>모양</button> : null}
-      {canPaint ? <><input className="input input-sm d4-prompt" aria-label="레이어 그림 요청 글" placeholder="그릴 내용"
-        maxLength={2000} value={prompt ?? layer?.prompt ?? ''} onChange={(event) => setPrompt(event.target.value)} />
-        <button type="button" className="ws-btn" disabled={!!writable || asking || !(prompt ?? layer?.prompt)?.trim()} onClick={() => void ask()}>그림 요청</button></> : null}
       {historyHere.length ? <select className="input input-sm" aria-label="그림 요청 기록" value={review?.id ?? ''}
         onChange={(event) => { setPlaying(false); setInPaint(false); setCandidate(event.target.value ? { id: event.target.value, index: 0 } : null) }}>
         <option value="">후보 기록</option>
@@ -282,16 +290,31 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
           setAddOpen(false)
         }}>{KIND_LABELS[kind]}</button>)}
       </div> : null}
-      {menu && layer ? <LayerMenu key={layer.id} layer={layer} view={view} castMs={castMs} disabled={!!writable}
+      {requestOpen && canPaint ? <form className="d4-menu d4-picture-request" aria-label="레이어 그림 요청"
+        onSubmit={(event) => { event.preventDefault(); void ask() }}>
+        <input className="input input-sm" aria-label="레이어 그림 요청 글" placeholder="그릴 내용"
+          maxLength={2000} value={prompt ?? layer?.prompt ?? ''} onChange={(event) => setPrompt(event.target.value)} />
+        <button type="submit" className="ws-btn" disabled={!!writable || asking || !(prompt ?? layer?.prompt)?.trim()}>그림 요청</button>
+      </form> : null}
+      {menu && layer ? <LayerMenu key={layer.id} layer={layer} view={view} disabled={!!writable}
         edit={edit} onClose={() => setMenu(false)} onResize={(width, height) => {
           if (hash) void change(() => window.aixelStages.resizeLayerPicture(target, hash, layer.id, { mode: 'scale', width, height }))
         }}/>: null}
     </>}
-    palette={canPaint && part !== 'mask' ? <EffectSwatches colors={palette} color={color} onColor={(next) => { setInk(next); setErase(false) }} /> : null}
-    timeline={<WorkspaceTimeline axis={{ kind: 'time', durationMs: Math.max(500, length), pxPerMs: 0.25 }}
-      rows={rows} selection={{ rowId: layer?.id ?? null, cutId: cutId ?? null }} draftHash={writable ? undefined : hash}
-      headAction={<button type="button" className="ws-btn" aria-expanded={addOpen} onClick={() => { setMenu(false); setAddOpen(!addOpen) }}>+ 레이어</button>}
-      playback={playback} onSeek={seek} onCommand={timelineCommand} />}
+    right="wide"
+    palette={<div className="d4-details">
+      {layer ? <LayerDetails key={layer.id} layer={layer} view={view} castMs={castMs} disabled={!!writable} edit={edit} /> : null}
+      {inPaint && canPaint && part !== 'mask' ? <EffectSwatches colors={palette} color={color}
+        onColor={(next) => { setInk(next); setErase(false) }} /> : null}
+    </div>}
+    timeline={<div className="d4-layer-timeline" style={{ '--d4-cast-x': `${castMs * TIME_SCALE}px` } as CSSProperties}>
+      <span className="sr-only">시전 끝 {castMs}ms</span>
+      <WorkspaceTimeline axis={{ kind: 'time', durationMs: Math.max(500, length, castMs), pxPerMs: TIME_SCALE }}
+        rows={rows} selection={{ rowId: layer?.id ?? null, cutId: cutId ?? null }} draftHash={writable ? undefined : hash}
+        headAction={<IconButton icon="layer_add" label="+ 레이어" tip="above" aria-expanded={addOpen}
+          onClick={() => { setMenu(false); setRequestOpen(false); setAddOpen(!addOpen) }} />}
+        playback={playback} onSeek={seek} onCommand={timelineCommand} />
+    </div>}
     checks={doc.layers.filter(isEmptyLayer).map((item) => ({ id: item.id, label: '빈 레이어', level: 'warn', where: item.name }))}
     history={stage.versions.length ? <ul>{stage.versions.map((entry) => <li key={entry.version}>{entry.version}판</li>)}</ul> : undefined}
     undo={historyCommand('undo', view.undoId, '되돌리기')} redo={historyCommand('redo', view.redoId, '다시 하기')} note={note ?? previewProblem} info={layer ? `${label}${cutId ? ` · 컷 ${cut + 1}` : ''} · ${Math.floor(playback.sceneMs)}ms` : ''}>
@@ -300,15 +323,51 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   </WorkspaceFrame>
 }
 
-function LayerMenu({ layer, view, castMs, disabled, edit, onClose, onResize }: {
-  layer: LoopLayer; view: EffectLayeredStageView; castMs: number; disabled: boolean
+function LayerDetails({ layer, view, castMs, disabled, edit }: {
+  layer: LoopLayer; view: EffectLayeredStageView; castMs: number; disabled: boolean; edit: (edit: Edit) => void
+}): React.JSX.Element {
+  const { doc } = view
+  const { body, id, play } = layer
+  const duration = Math.ceil(effectLayerLife(layer, castMs))
+  const updatePlay = (patch: Partial<NonNullable<LoopLayer['play']>>, reason: string) => edit(setPlay(doc, id, patch, reason))
+  const fixed = typeof play?.lasts === 'object' ? play.lasts.ms : undefined
+  return <section className="d4-details-group" aria-label="고른 레이어 설정">
+    <h3>{layer.name}</h3>
+    <fieldset disabled={disabled} className="d4-detail-fields">
+      {play ? <label>놓는 곳 <select className="input input-sm" value={play.behind ? 'behind' : 'front'}
+        onChange={(event) => edit(setBehind(doc, id, event.target.value === 'behind'))}>
+        <option value="front">캐릭터 앞</option><option value="behind">캐릭터 뒤</option>
+      </select></label> : null}
+      {(['x', 'y'] as const).map((axis) => <ValueNumber key={axis} label={`위치 ${axis.toUpperCase()}`} value={layer[axis]}
+        {...LIMITS.position} step={1} slider={false}
+        onValue={(value) => edit(setLayerFields(doc, id, { [axis]: Math.round(value) }, '레이어 위치 바꾸기'))} />)}
+      {body.kind !== 'still' ? <ValueNumber label="재생 배속" unit="배" value={layer.speed} min={0.5} max={2} step={0.1} slider={false}
+        onValue={(speed) => edit(setLayerFields(doc, id, { speed }, '재생 속도 바꾸기'))} /> : null}
+      {play ? <>
+        <ValueNumber label="시작 지연" unit="ms" value={play.delayMs} {...LIMITS.delayMs} step={1} slider={false}
+          onValue={(delayMs) => updatePlay({ delayMs: Math.round(delayMs) }, '시작 지연 바꾸기')} />
+        <ValueNumber label="길이" unit="ms" value={fixed ?? duration} {...LIMITS.lastsMs} step={1} slider={false}
+          onValue={(ms) => updatePlay({ lasts: { ms: Math.round(ms) } }, '재생 시간 바꾸기')} />
+        <label>반복 <select className="input input-sm" value={fixed === undefined ? String(play.lasts) : 'fixed'}
+          onChange={(event) => {
+            const value = event.target.value
+            const ms = Math.max(LIMITS.lastsMs.min, Math.min(LIMITS.lastsMs.max, duration))
+            updatePlay({ lasts: value === 'once' || value === 'cast' ? value : { ms } }, '재생 시간 바꾸기')
+          }}>
+          <option value="once">한 번</option><option value="cast">시전 동안</option><option value="fixed">정한 시간</option>
+        </select></label>
+      </> : null}
+    </fieldset>
+  </section>
+}
+
+function LayerMenu({ layer, view, disabled, edit, onClose, onResize }: {
+  layer: LoopLayer; view: EffectLayeredStageView; disabled: boolean
   edit: (edit: Edit) => void; onClose: () => void; onResize: (width: number, height: number) => void
 }): React.JSX.Element {
   const { doc, palette } = view
   const { body, id, play } = layer
   const [name, setName] = useState(layer.name)
-  const fields = (patch: Partial<Pick<LoopLayer, 'speed' | 'blend' | 'x' | 'y'>>, reason: string) => edit(setLayerFields(doc, id, patch, reason))
-  const playFor = (lasts: NonNullable<LoopLayer['play']>['lasts']) => edit(setPlay(doc, id, { lasts }, '재생 시간 바꾸기'))
   return <div className="d4-menu" role="group" aria-label="레이어 메뉴">
     <fieldset disabled={disabled}>
       <label>이름 <input className="input input-sm" value={name} maxLength={40} onChange={(event) => setName(event.target.value)}
@@ -321,23 +380,11 @@ function LayerMenu({ layer, view, castMs, disabled, edit, onClose, onResize }: {
         edit(setLayerBody({ ...doc, layers: doc.layers.map((item) => item.id === id ? { ...item, phaseMs: 0 } : item) }, id, next, '레이어 종류 바꾸기'))
       }}>{kinds.map((kind) => <option key={kind} value={kind}>{KIND_LABELS[kind]}</option>)}</select></label>
       <label>혼합 <select className="input input-sm" value={layer.blend}
-        onChange={(event) => fields({ blend: event.target.value === 'add' ? 'add' : 'normal' }, '혼합 바꾸기')}>
+        onChange={(event) => edit(setLayerFields(doc, id, { blend: event.target.value === 'add' ? 'add' : 'normal' }, '혼합 바꾸기'))}>
         <option value="normal">보통</option><option value="add">더하기</option>
       </select></label>
-      {body.kind !== 'still' ? <ValueNumber label="레이어 속도" unit="배" value={layer.speed} min={0.5} max={2} step={0.1} slider={false}
-        onValue={(speed) => fields({ speed }, '재생 속도 바꾸기')} /> : null}
-      {play ? <>
-        <label>재생 시간 <select className="input input-sm" value={typeof play.lasts === 'object' ? 'fixed' : play.lasts}
-          onChange={(event) => playFor(event.target.value === 'once' ? 'once' : event.target.value === 'cast' ? 'cast' : { ms: Math.max(100, Math.ceil(effectLayerLife(layer, castMs))) })}>
-          <option value="once">한 번</option><option value="cast">시전 동안</option><option value="fixed">정한 시간</option>
-        </select></label>
-        {typeof play.lasts === 'object' ? <ValueNumber label="정한 시간" unit="ms" value={play.lasts.ms} min={100} max={60000} step={1} slider={false}
-          onValue={(ms) => playFor({ ms: Math.round(ms) })} /> : null}
-        <ValueNumber label="시작 지연" unit="ms" value={play.delayMs} min={0} max={10000} step={1} slider={false}
-          onValue={(delayMs) => edit(setPlay(doc, id, { delayMs: Math.round(delayMs) }, '시작 지연 바꾸기'))} />
-        <label><input type="checkbox" checked={play.follow === 'anchor'}
-          onChange={(event) => edit(setPlay(doc, id, { follow: event.target.checked ? 'anchor' : 'world' }, '붙는 곳 따라가기'))} /> 붙는 곳 따라가기</label>
-      </> : null}
+      {play ? <label><input type="checkbox" checked={play.follow === 'anchor'}
+          onChange={(event) => edit(setPlay(doc, id, { follow: event.target.checked ? 'anchor' : 'world' }, '붙는 곳 따라가기'))} /> 붙는 곳 따라가기</label> : null}
       {body.kind === 'scroll' ? <>
         <label>흐름 방향 <select className="input input-sm" value={body.direction} onChange={(event) => edit(setLayerBody(doc, id,
           { ...body, direction: event.target.value as typeof body.direction }, '흐름 방향 바꾸기'))}>
@@ -352,8 +399,6 @@ function LayerMenu({ layer, view, castMs, disabled, edit, onClose, onResize }: {
         <ValueNumber label="높이" value={body.height} min={1} max={LIMITS.box} step={1} slider={false}
           onValue={(height) => onResize(body.width, Math.round(height))} />
       </> : null}
-      {(['x', 'y'] as const).map((axis) => <ValueNumber key={axis} label={`위치 ${axis}`} value={layer[axis]} min={LIMITS.position.min} max={LIMITS.position.max}
-        step={1} slider={false} onValue={(value) => fields({ [axis]: Math.round(value) }, '레이어 위치 바꾸기')} />)}
       {body.kind === 'values' ? body.layers.map((value) => <details key={value.id}><summary>값 편집</summary>
         <ValueFields layer={value} palettes={{ game: palette }} onChange={(next, reason) => edit(setLayerBody(doc, id,
           { ...body, layers: body.layers.map((item) => item.id === next.id ? next : item) }, reason))} />

@@ -15,7 +15,7 @@ export function ValueNumber({ label, unit, value, min, max, step, onValue, slide
   function commit(text: string): void {
     setTyped(null)
     const next = Number(text)
-    if (!text.trim() || !Number.isFinite(next)) return
+    if (!text.trim() || !Number.isFinite(next) || next === value) return
     const clamped = Math.max(min, Math.min(max, next))
     if (clamped !== value) onValue(clamped)
   }
@@ -27,7 +27,7 @@ export function ValueNumber({ label, unit, value, min, max, step, onValue, slide
       onKeyUp={(event) => commit(event.currentTarget.value)}
       onBlur={(event) => { if (typed !== null) commit(event.currentTarget.value) }} /> : null}
     <input id={inputId} className="input input-sm" type="number" value={shown} min={min} max={max} step={step}
-      onChange={(event) => setTyped(event.currentTarget.value)} onBlur={(event) => commit(event.currentTarget.value)}
+      onChange={(event) => setTyped(event.currentTarget.value)} onBlur={(event) => { if (typed !== null) commit(event.currentTarget.value) }}
       onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
   </div>
 }

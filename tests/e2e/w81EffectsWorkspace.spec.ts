@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type Page } from '@playwright/test
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PNG } from 'pngjs'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openAsset } from '../../src/core/asset'
@@ -20,6 +21,16 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
 import { pauseIpc, writeClassicSettings } from './taskFixture'
+
+async function captureWorkspace(page: Page, name: string): Promise<void> {
+  const shots = process.env.W82_I7B_SHOTS
+  if (shots) await page.screenshot({ path: join(shots, `i7b-${name}.png`) })
+}
+
+async function expectFits(page: Page, selector: string): Promise<void> {
+  expect(await page.locator(selector).evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  expect(await page.locator('.ws').evaluate((node) => node.getBoundingClientRect().bottom <= innerHeight)).toBe(true)
+}
 
 async function sendEffect(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
@@ -87,7 +98,7 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     })
     try {
       const page = await app.firstWindow()
-      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.setViewportSize({ width: 1280, height: 760 })
       const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
       const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
       const finish = new StageStore<PixelDocument>(asset, EFFECT_FINISH_STAGE)
@@ -98,6 +109,11 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       if (await legacyFrames.isVisible()) await legacyFrames.click()
       const heads = page.locator('.wt-cut')
       await expect(heads).toHaveCount(4)
+      await expectFits(page, '.ws-bar-tools')
+      const limit = page.getByText('요청한 4장까지 · 늘리려면 다시 요청', { exact: true })
+      await limit.scrollIntoViewIfNeeded()
+      await expect(limit).toBeInViewport({ ratio: 1 })
+      await expect(button('+ 컷')).toBeDisabled()
       const initial = await frames.readDraft()
       const [left, second, third, right] = initial.document.frames
       expect(initial.document.effectCuts).toMatchObject({
@@ -116,6 +132,25 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       }
       await paint(3)
       await expect(button('사이 컷 요청')).toBeEnabled()
+      const onion = button('앞 컷 겹치기')
+      await onion.click()
+      await expect(onion).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.fx-ghost')).toHaveCount(1)
+      const playbackHead = page.locator('.ws-rows-head')
+      const editHeader = await playbackHead.boundingBox()
+      const editCanvas = await page.locator('.ws-canvas').boundingBox()
+      await captureWorkspace(page, 'picture-edit')
+      await button('재생').click()
+      await expect(page.locator('.ws-state')).toHaveText(/재생 중 · 컷 \d+/)
+      await expect(onion).toBeDisabled()
+      await expect(page.locator('.fx-ghost')).toHaveCount(0)
+      expect(await playbackHead.boundingBox()).toEqual(editHeader)
+      expect(await page.locator('.ws-canvas').boundingBox()).toEqual(editCanvas)
+      await captureWorkspace(page, 'picture-play')
+      await button('멈춤').click()
+      await expect(heads.nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await expect(onion).toHaveAttribute('aria-pressed', 'true')
+      await onion.click()
       await paint(2)
       await expect(button('잠금')).toBeEnabled()
       await button('잠금').click()
@@ -271,7 +306,7 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     try {
       const page = await app.firstWindow()
-      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.setViewportSize({ width: 1280, height: 760 })
       const button = (label: string) => page.getByRole('button', { name: label, exact: true })
       const started = await page.evaluate(async (target) => {
         const opened = await window.aixelStages.openStage(target)
@@ -288,6 +323,7 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       await expect.poll(findRun).toMatchObject({ state: 'done', decision: 'waiting' })
       await editor.act({ type: 'setDuration', frameId: cut.id, ms: 160 })
       await frames.commitVersion('human')
+      await editor.act({ type: 'deleteFrame', frameId: doc.frames[2].id })
 
       await button(name).click()
       const legacyFrames = page.locator('.strip-box[title="프레임"]')
@@ -299,11 +335,20 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       await discard.click()
       await expect.poll(findRun).toMatchObject({ decision: 'discarded' })
 
+      const cuts = page.locator('.wt-cut')
+      await expect(cuts).toHaveCount(2)
+      await button('+ 컷').click()
+      await expect(cuts).toHaveCount(3)
+      await expect(cuts.nth(2)).toHaveAttribute('aria-pressed', 'true')
+      await expect(button('+ 컷')).toBeDisabled()
+      expect((await frames.readDraft()).document.frames[2].id).not.toBe(doc.frames[2].id)
+
       await page.locator('.wt-cut').nth(1).click()
       const hit = page.locator('.ed-hit')
       await expect(hit).toBeVisible()
       await expect(button('fx.잔광')).toHaveAttribute('aria-pressed', 'true')
-      await hit.click()
+      const hitBox = (await hit.boundingBox())!
+      await hit.click({ position: { x: hitBox.width * 4.5 / 16, y: hitBox.height * 5.5 / 16 } })
       const layerCel = async (id: string) => {
         const layer = (await frames.readDraft()).document.layers.find((layer) => layer.id === id)
         return layer?.kind === 'pixel' || layer?.kind === 'fx' ? layer.cels[cut.id]?.image : undefined
@@ -311,6 +356,40 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       await expect.poll(() => layerCel(fxId)).toBeDefined()
       const paintedFx = await layerCel(fxId)
       expect(await layerCel(pixelId)).toBeUndefined()
+
+      const prior = page.getByLabel('이전 판 비교')
+      await prior.selectOption('2')
+      const divider = page.getByRole('slider', { name: '이전 판과 작업본 비교' })
+      await test.step('이전 판의 투명 칸에 현재 판의 픽셀이 비치지 않는다', async () => {
+        await expect(divider).toBeVisible()
+        const art = page.locator('.fx-preview-art')
+        const sample = async () => {
+          const { width, height, data } = PNG.sync.read(await art.screenshot({ scale: 'css' }))
+          const x = Math.floor(width * 4.5 / 16)
+          const y = Math.floor(height * 5.5 / 16)
+          const colorAt = (column: number) => Array.from(data.subarray((y * width + column) * 4, (y * width + column) * 4 + 3))
+          // The checkerboard repeats every 16 CSS pixels. Sample the same square clear of the painted cell.
+          return { cell: colorAt(x), checker: colorAt(x - 16) }
+        }
+        await divider.fill('0')
+        const working = await sample()
+        expect(working.cell).not.toEqual(working.checker)
+        await divider.fill('50')
+        const previous = await sample()
+        expect.soft(previous.cell).toEqual(previous.checker)
+      })
+      await test.step('이전 판에 없는 새 컷은 비교 없음 상태를 표시한다', async () => {
+        await cuts.nth(2).click()
+        await expect(divider).toBeHidden()
+        await expect.soft(page.getByText('비교할 이전 컷 없음', { exact: true })).toBeVisible({ timeout: 1500 })
+        await expect.soft(prior).toBeHidden({ timeout: 1500 })
+        await cuts.nth(1).click()
+        await expect(divider).toBeVisible()
+      })
+      await prior.selectOption('')
+      await button('+ 레이어').click()
+      await expect(button('fx.이펙트')).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(async () => (await frames.readDraft()).document.layers.some(({ name }) => name === 'fx.이펙트')).toBe(true)
 
       await editor.act({ type: 'setLayerVisible', layerId: pixelId, visible: true })
       const layerName = doc.layers.find(({ id }) => id === pixelId)?.name
@@ -329,6 +408,64 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       expect((await finish.readVersion(1)).inputs).toEqual(expect.arrayContaining([
         expect.objectContaining({ stageId: EFFECT_FRAMES_STAGE, version: 3 })
       ]))
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('99ms 길이를 그대로 두면 저장하지 않고 실제 편집만 저장한다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w82-layer-length-'))
+  try {
+    const lib = await createLibrary(join(temp, 'library'), '레이어 길이 시험')
+    const name = '짧은 문양'
+    const assetId = await layeredEffect(lib, name, (put) => {
+      const doc = magicCircle(put)
+      return { ...doc, layers: doc.layers.map((layer) => {
+        if (layer.id !== 'rune' || layer.body.kind !== 'frames' || !layer.play) return layer
+        return { ...layer, speed: 1.5, play: { ...layer.play, lasts: 'once' },
+          body: { ...layer.body, cuts: layer.body.cuts.slice(0, 3).map((cut) => ({ ...cut, durationMs: 50 })) } }
+      }) }
+    })
+    const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-layers')
+    const lasts = async () => (await store.readDraft()).document.layered!.layers.find(({ id }) => id === 'rune')!.play!.lasts
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name, exact: true }).click()
+      const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '원 문양' }) })
+      await row.locator('.wt-row-name').click()
+      const length = page.getByRole('spinbutton', { name: '길이 ms' })
+      const repeat = page.getByRole('region', { name: '고른 레이어 설정' }).getByRole('combobox', { name: /^반복/ })
+      const move = row.locator('.wt-interval-move')
+      const before = await store.readDraft()
+      await expect(length).toHaveValue('99')
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 99ms')
+      await length.click()
+      await expect(length).toBeFocused()
+      await page.getByRole('spinbutton', { name: '시작 지연 ms' }).click()
+      await expect(length).not.toBeFocused()
+      await expect(repeat).toHaveValue('once')
+      expect(await lasts()).toBe('once')
+      await length.fill('100')
+      await length.fill('99')
+      await length.press('Enter')
+      await expect(repeat).toHaveValue('once')
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 99ms')
+      const unchanged = await store.readDraft()
+      expect(unchanged.document).toEqual(before.document)
+      expect(unchanged.history.done).toEqual(before.history.done)
+
+      await length.fill('100')
+      await length.press('Enter')
+      await expect(repeat).toHaveValue('fixed')
+      await expect.poll(lasts).toEqual({ ms: 100 })
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 198ms')
     } finally {
       await app.close()
     }
@@ -373,16 +510,28 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
     })
     try {
       const page = await app.firstWindow()
-      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.setViewportSize({ width: 1280, height: 760 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button(name).click()
       const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '원 문양' }) })
       await row.locator('.wt-row-name').click()
       const move = row.locator('.wt-interval-move')
-      const drag = await move.boundingBox()
-      if (!drag) throw new Error('시간 막대가 없습니다.')
       const before = (await layer()).play!.delayMs
       const rev = (await store.readDraft()).history.done.length
+      await expect(button('캐릭터 시전')).toBeVisible()
+      await expect(page.getByLabel('놓는 곳')).toHaveValue((await layer()).play!.behind ? 'behind' : 'front')
+      await expect(page.getByRole('spinbutton', { name: '시작 지연 ms' })).toHaveValue(String(before))
+      await expectFits(page, '.ws-bar-tools')
+      const timeline = page.locator('.ws-rows')
+      const timeHead = page.locator('.ws-rows-head')
+      const editHead = await timeHead.boundingBox()
+      await expect.poll(() => timeline.evaluate((node) => node.scrollTop)).toBeGreaterThan(0)
+      await timeline.evaluate((node) => { node.scrollTop = 0 })
+      expect(await timeHead.boundingBox()).toEqual(editHead)
+      await captureWorkspace(page, 'layered')
+      await move.scrollIntoViewIfNeeded()
+      const drag = await move.boundingBox()
+      if (!drag) throw new Error('시간 막대가 없습니다.')
       await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 1440ms')
       await page.mouse.move(drag.x + 20, drag.y + drag.height / 2)
       await page.mouse.down()
@@ -427,11 +576,12 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       ])
 
       const held = await pauseIpc(app, STAGE_IPC.requestLayerPictures)
+      await button('고른 레이어 그림 요청').click()
       await page.getByLabel('레이어 그림 요청 글').fill('같은 룬으로 다시')
       await button('그림 요청').click()
       await held.wait(20_000)
       const beforeSide = (await layer()).play!.behind
-      await button(beforeSide ? '캐릭터 뒤' : '캐릭터 앞').click()
+      await page.getByLabel('놓는 곳').selectOption(beforeSide ? 'front' : 'behind')
       await expect.poll(async () => (await layer()).play!.behind).toBe(!beforeSide)
       await held.resume()
       await expect(button('후보 받기')).toBeDisabled()
@@ -476,7 +626,7 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
     let sentAssetId = ''
     try {
       const page = await app.firstWindow()
-      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.setViewportSize({ width: 1280, height: 760 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const capture = async (name: string) => { if (shots) await page.screenshot({ path: join(shots, name + '.png') }) }
       await openNewAsset(page)
@@ -491,6 +641,36 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await expect(page.locator('.wt-row-name').getByText('충격파 고리')).toBeVisible()
       await button('+ 레이어').click()
       await button('+ 불티').click()
+      await test.step('같은 값의 입자 수와 속도 손잡이를 각각 끌 수 있다', async () => {
+        const count = page.getByRole('spinbutton', { name: '입자 수 개' })
+        const speed = page.getByRole('spinbutton', { name: '속도 px/s' })
+        const originalCount = await count.inputValue()
+        const originalSpeed = await speed.inputValue()
+        const setNumber = async (input: typeof count, value: string) => {
+          await input.fill(value)
+          await input.press('Enter')
+          await expect(input).toHaveValue(value)
+        }
+        await setNumber(count, '10')
+        await setNumber(speed, '10')
+        const drag = async (label: string) => {
+          const handle = button(label)
+          await handle.hover({ timeout: 3000 })
+          const box = (await handle.boundingBox())!
+          await page.mouse.down()
+          await page.mouse.move(box.x + box.width / 2 + 16, box.y + box.height / 2, { steps: 4 })
+          await page.mouse.up()
+        }
+        await drag('입자 수 손잡이')
+        await expect(count).not.toHaveValue('10')
+        await expect(speed).toHaveValue('10')
+        const draggedCount = await count.inputValue()
+        await drag('속도 손잡이')
+        await expect(speed).not.toHaveValue('10')
+        await expect(count).toHaveValue(draggedCount)
+        await setNumber(count, originalCount)
+        await setNumber(speed, originalSpeed)
+      })
       await page.locator('.wt-row-name').getByText('충격파 고리').click()
       const radius = page.getByRole('spinbutton', { name: '끝 크기 px' })
       await expect(radius).toHaveValue('14')
@@ -521,9 +701,9 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       const checks = page.locator('.ws-checks-btn')
       await expect(checks.getByText('막힘 1')).toBeVisible()
       await button('값 손잡이').click()
-      await checks.click()
       const checkList = page.getByRole('dialog', { name: '검사 목록' })
-      await checkList.getByRole('button', { name: /팔레트 밖 색 1개, 1칸/ }).click()
+      await expect(page.locator('.d4-palette-warning')).toContainText(/팔레트 밖 색 1개, 1칸/)
+      await button('색 제안 보기').click()
       await expect(page.getByRole('button', { name: '손질 · 컷 2', exact: true })).toHaveText('칠함')
       await expect(button('제안 색 받기')).toBeVisible()
       await capture('value-03-suggest-color')
@@ -553,6 +733,39 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await expect(broken).toBeVisible()
       await button('판으로 저장').click()
       await expect(button('게임에 보내기')).toBeDisabled()
+      await expectFits(page, '.ws-bar-tools')
+      const compare = page.getByLabel('견줄 판')
+      await compare.selectOption('1')
+      const divider = page.getByRole('slider', { name: '비교 경계' })
+      const opacity = page.getByRole('slider', { name: '투명도' })
+      await expect(divider).toHaveValue('50')
+      await expect(opacity).toBeHidden()
+      await divider.press('ArrowRight')
+      await expect(divider).toHaveValue('51')
+      const slider = await divider.boundingBox()
+      if (!slider) throw new Error('비교 경계가 없습니다.')
+      const x = slider.x + slider.width * 0.51
+      const y = slider.y + slider.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + slider.width / 6, y, { steps: 3 })
+      await page.mouse.up()
+      expect(Number(await divider.inputValue())).toBeGreaterThan(60)
+      const compareHead = await page.locator('.ws-rows-head').boundingBox()
+      const compareCanvas = await stage.boundingBox()
+      await captureWorkspace(page, 'value-slide')
+      await button('겹쳐 보기').click()
+      await expect(divider).toBeHidden()
+      await expect(opacity).toBeVisible()
+      await opacity.fill('31')
+      await expect(opacity).toHaveValue('31')
+      expect(await page.locator('.ws-rows-head').boundingBox()).toEqual(compareHead)
+      expect(await stage.boundingBox()).toEqual(compareCanvas)
+      await captureWorkspace(page, 'value-overlay')
+      await button('비교 끄기').click()
+      await expect(opacity).toBeHidden()
+      await expect(divider).toBeHidden()
+      expect(await stage.boundingBox()).toEqual(compareCanvas)
       await page.getByRole('button', { name: '손질 · 컷 2', exact: true }).click()
       await expect(page.getByLabel('보관한 손질')).toBeVisible()
       await expect(page.getByAltText('고른 컷의 값 그림')).toBeVisible()
