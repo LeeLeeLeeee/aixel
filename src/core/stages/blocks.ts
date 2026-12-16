@@ -1,10 +1,10 @@
 import { join } from 'node:path'
 import { replaceBlocks } from '../blockRecovery'
 import { parsePartGuides } from '../../shared/partGuides'
-import { checkBlocks, type BlockAnswer, type BlockDirection, type BlockItem, type BlockPaint, type BlockRequests,
+import { checkBlocks, mirrorSheet, type BlockAnswer, type BlockDirection, type BlockItem, type BlockPaint, type BlockRequests,
   type BlockSheet, type BlockTarget, type BlockView } from '../../shared/blocks'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
-import { MANNEQUIN_STAGE, type MannequinTemplate } from '../../shared/mannequin'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { DIRECTIONS, DIRECTIONS_STAGE, DIRECTION_SETS, directionPartsStage, type Direction } from '../../shared/rig'
 import type { RunActResult, RunStartRequest, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -94,18 +94,7 @@ export function validateSheet(sheet: BlockSheet, d: BlockDirection, required: Bl
   }
 }
 
-export function mirrorSheet(sheet: BlockSheet, width: number, pairs: MannequinTemplate['sidePairs'] = []): BlockSheet {
-  const swap = (id: string) => {
-    const pair = pairs.find(p => p.left === id || p.right === id)
-    const other = pair ? (pair.left === id ? pair.right : pair.left) : id.replace(/_([lr])(?=_|$)/, (_, side) => side === 'l' ? '_r' : '_l')
-    return sheet.items.some(i => i.id === other) ? other : id
-  }
-  const flip = (c: number) => c + width - 1 - 2 * (c % width)
-  return { items: sheet.items, paint: {
-    brush: Object.fromEntries(Object.entries(sheet.paint.brush).map(([c,id]) => [flip(Number(c)), id && swap(id)])),
-    shapes: sheet.paint.shapes.map(s => ({ ...s, blockId: swap(s.blockId), angle: -s.angle, center: { ...s.center, x: width - 1 - s.center.x } }))
-  } }
-}
+export { mirrorSheet }
 
 function trimPaint(paint: BlockPaint, ids: Set<string>) {
   paint.shapes = paint.shapes.filter(shape => ids.has(shape.blockId))
@@ -167,7 +156,7 @@ async function load(asset: AssetHandle) {
     add(direction, src.source, src.frameId, pic, src)
   }
   const hash = hashJson([s.sourceHash, touch, { ...s.choices, recut: undefined, guideAttempt: undefined }, other, dirs && versionRef(asset, dirs), book.items, book.sheets])
-  const view: BlockView = { hash, base, touch, directions, runId: book.pending?.runId ?? null, candidate: null,
+  const view: BlockView = { hash, base, touch, directions, sidePairs: sidePairs(asset), runId: book.pending?.runId ?? null, candidate: null,
     accepted: !!book.sheets[key(directions[0])]?.previous }
   return { s, doc, file, book, view }
 }

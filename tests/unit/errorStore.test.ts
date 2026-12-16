@@ -98,6 +98,17 @@ describe('오류 기록', () => {
     expect(await store.detail(null, 'headers')).toMatchObject({ raw: masked })
   })
 
+  it('쿠키 헤더 없이 들어온 sessionid도 파일과 상세에서 가린다 · 덩어리 4차 7', async () => {
+    const app = await tempDir()
+    const store = createErrorStore(app)
+    const raw = '저장 실패 sessionid=single-value; "SessionID": "two words"\n--session-id third'
+    await store.record(null, { id: 'session', operation: 'blocks:save', operationLabel: '덩어리 저장 실패', code: 'ipc-rejected', raw })
+    const masked = '저장 실패 sessionid=***; "SessionID": ***\n--session-id ***'
+    const file = join(app, 'errors', 'occurrences', 'app', 'session.json')
+    expect(JSON.parse(await readFile(file, 'utf8')).raw).toBe(masked)
+    expect((await store.detail(null, 'session'))?.raw).toBe(masked)
+  })
+
   it('실행의 구조화된 좌표를 읽고 PNG를 자르며 원본 밖의 참조는 읽지 않는다', async () => {
     const { root } = await tempLibrary()
     const work = join(root, 'assets', pixelAsset, 'runs', 'located', 'work')

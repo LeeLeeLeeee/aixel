@@ -1,7 +1,8 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
-import { stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
+import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
+import { useBlocksIssue } from './assets/blocks/useBlocks'
 import './workspace.css'
 
 /** W82: true while the timeline takes its 180 under the tools, so a kind folds its last tool group into one button. */
@@ -85,6 +86,7 @@ export function WorkspaceFrame(p: {
       window.removeEventListener('keydown', key)
     }
   }, [open])
+  const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
@@ -181,7 +183,8 @@ export function WorkspaceFrame(p: {
         <WsCommand command={p.redo} icon="redo" />
         {p.history ? <span data-ws-menu className="ws-icon-slot"><IconButton icon="history" label="편집 기록" tip="above" toggle={open === 'history'}
           aria-expanded={open === 'history'} onClick={() => toggle('history')} /></span> : null}
-        <span className="ws-note">{p.note}</span>
+        <span className="ws-note" role="status">{issue?.message ?? p.note}</span>
+        {issue && <button type="button" className="ws-btn" disabled={issue.busy} onClick={() => void issue.retry()}>다시 시도</button>}
         <span className="ws-info">{p.info}</span>
       </footer>
       {p.children}
@@ -269,7 +272,7 @@ function TaskMenu({ groups, head, done }: { groups: WorkspaceTaskGroup[]; head: 
               onClick={() => { task.open?.(); done() }}>
               <span className="ws-menu-check" aria-hidden="true">{task.current ? '✓' : ''}</span>
               <span>{task.label}</span>
-              <span className="ws-key">{task.status}</span>
+              <span className="ws-key">{menuStatus(task)}</span>
             </button>
           ))}
         </div>

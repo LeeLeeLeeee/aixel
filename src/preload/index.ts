@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type AixelApi, type LibraryResult } from '../shared/api'
+import { errorRaw, redactError } from '../shared/errorRedaction'
 
 const api: AixelApi = {
   currentLibrary: () => ipcRenderer.invoke(IPC.currentLibrary) as Promise<LibraryResult>,
@@ -58,7 +59,15 @@ const runsApi: AixelRunsApi = {
 
 const blocksApi: import('../shared/blocks').BlockApi = {
   open: target => ipcRenderer.invoke('blocks:open', target),
-  save: (target, req) => ipcRenderer.invoke('blocks:save', target, req),
+  save: async (target, req) => {
+    try {
+      return await ipcRenderer.invoke('blocks:save', target, req)
+    } catch (error) {
+      const message = errorRaw(redactError(error instanceof Error ? error.message : String(error)))
+      ipcRenderer.send('blocks:save-failed', target, message)
+      throw new Error(message)
+    }
+  },
   request: (target, req) => ipcRenderer.invoke('blocks:request', target, req),
   transfer: (target, req) => ipcRenderer.invoke('blocks:transfer', target, req),
   accept: (target, req) => ipcRenderer.invoke('blocks:accept', target, req),

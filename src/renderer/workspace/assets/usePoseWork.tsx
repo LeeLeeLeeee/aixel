@@ -17,6 +17,7 @@ import { calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../s
 import { recutWords } from '../../stage/tasks/PoseTask'
 import { useRunReview } from '../../stage/useRunReview'
 import type { WorkspaceCheck, WorkspaceCommand } from '../contract'
+import { useBlocksHold } from './blocks/useBlocks'
 import type { CanvasAt } from './types'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -104,7 +105,9 @@ export function usePoseWork(p: {
   // ── AI 모형 맞추기 ──
   const [fitAsk, setFitAsk] = useState<{ words: string } | null>(null)
   const [opacity, setOpacity] = useState(70)
-  const modelRuns = p.runs.filter((run) => run.target.stageId === MANNEQUIN_STAGE)
+  const modelRuns = p.runs.filter((run) => run.target.stageId === MANNEQUIN_STAGE && run.task.kind !== 'blocks')
+  // W82 I5: a 덩어리 request or its waiting candidate holds the automatic calculation (it would change the candidate's work).
+  const blocksHold = useBlocksHold(root, assetId, p.runs, active)
   const modelRun = modelRuns.find((run) => run.state === 'queued' || run.state === 'running') ?? null
   const waiting = modelRuns.find((run) => run.state === 'done' && run.decision === 'waiting') ?? null
   // The newest 모형 run stopped without a result: said until the person asks again or closes it.
@@ -124,7 +127,7 @@ export function usePoseWork(p: {
     if (calc && calc.state !== 'running' && calc.key === null) setCalc({ ...calc, key: draftKey })
   }, [calc, draftKey])
   const guideStuck = pose?.guidesChanged || pose?.guideStatus === '멈춤' || pose?.guideStatus === '자르지 못함'
-  const needCalc = pose?.status === 'calculate' && !pose.recut && !pose.upstream?.asking && !guideStuck && !modelRun && !waiting
+  const needCalc = pose?.status === 'calculate' && !pose.recut && !pose.upstream?.asking && !guideStuck && !modelRun && !waiting && !blocksHold
   const calculate = async (decision?: PoseRecutDecision): Promise<void> => {
     setCalc({ key: null, state: 'running' })
     // Changed under it (an edit meanwhile): worked out again on the new drafts, not a failure.

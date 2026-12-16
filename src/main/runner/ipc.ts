@@ -1,4 +1,4 @@
-import { errorsChanged, captureError, handleErrorIpc } from '../errorJournal'
+import { errorsChanged, captureError, handleErrorIpc, recordError } from '../errorJournal'
 import { BrowserWindow, ipcMain } from 'electron'
 import { blocks } from '../../core/stages/blocks'
 import type { BlockTarget, BlockRequests } from '../../shared/blocks'
@@ -18,8 +18,18 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 export function registerRunIpc(): void {
   configureRunBridge(stagesBridge(getStageRunOptions, notifyStageChanged))
   const runs = runService()
+  const saveFailure = '덩어리 저장 실패'
+  // A rejected invoke never reached the normal { ok: false } reply handler.
+  ipcMain.on('blocks:save-failed', (_event, target: BlockTarget, raw: string) => {
+    if (typeof target?.root !== 'string' || typeof target.assetId !== 'string' || typeof raw !== 'string') return
+    const { root, assetId } = target
+    void recordError(root, {
+      operation: 'blocks:save', operationLabel: saveFailure, code: 'ipc-rejected', target: { assetId },
+      location: { place: { assetId, stageId: null } }, raw
+    })
+  })
   for (const method of ['open', 'save', 'request', 'transfer', 'accept', 'discard'] as const) {
-    handleErrorIpc('blocks:' + method, '덩어리 나누기', 'ipc-rejected', async (_e, target: BlockTarget, req?: BlockRequests[keyof BlockRequests]) => {
+    handleErrorIpc('blocks:' + method, method === 'save' ? saveFailure : '덩어리 나누기', 'ipc-rejected', async (_e, target: BlockTarget, req?: BlockRequests[keyof BlockRequests]) => {
       try {
         const value = await blocks(runs, await getStageRunOptions(), target, method, req)
         if (method === 'accept' && !value.candidate) notifyStageChanged(target)
