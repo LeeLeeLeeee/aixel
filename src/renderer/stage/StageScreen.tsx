@@ -1684,10 +1684,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
     // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
     // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.
-    // A failure on an earlier 시안 (a newer one confirmed since) is not said.
+    // A failure is not said once a newer 시안 was confirmed after the run; a run the person started on an older
+    // version keeps its failure.
     const onOld = (run: RunView) => (run.inputs ?? []).some(({ stageId, version }) => {
-      const input = stages.find(({ def }) => def.id === stageId)
-      return !!input && (input.versions.at(-1)?.version ?? version) !== version
+      const latest = stages.find(({ def }) => def.id === stageId)?.versions.at(-1)
+      return !!latest && latest.version !== version && latest.committedAt > run.queuedAt
     })
     const failedRun = !going && !waiting && stopped?.state === 'failed' && !onOld(stopped) ? stopped : null
     const failure = failedRun ? runFailureWords(failedRun) : null

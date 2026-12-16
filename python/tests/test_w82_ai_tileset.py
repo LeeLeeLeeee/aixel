@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tile_fit  # noqa: E402
 from test_m44_codex_tileset import COLORS, GRASS, PINK, WATER, island, settings_of  # noqa: E402
-from tileset_geometry import canvas, patch_positions, sample_canvas, tile_size  # noqa: E402
+from tileset_geometry import canvas, island_size, mask_at, patch_positions, position, sample_canvas, sample_mask, tile_size  # noqa: E402
 
 SCALE = 2.35
 MARGIN = 20
@@ -34,7 +34,7 @@ def textured(big, swap):
     return out
 
 
-def ai_canvas(picture, settings, *, swap=.25, blur=0, patch_shift=(0, 0), patch_grow=0, gap_lines=False, patch_island=False,
+def ai_canvas(picture, settings, *, swap=.15, blur=0, patch_shift=(0, 0), patch_grow=0, gap_lines=False, patch_island=False,
               water_all_over=False):
     """`picture` drawn as image_gen does: the island at a fractional scale with texture finer than its cells (`swap`),
     the patch a separate piece `patch_shift` logical px off its slot and `patch_grow` px wider and taller, on a flat
@@ -82,7 +82,7 @@ class AiDrawnTileset(unittest.TestCase):
         drawn = island(settings)
         result = tile_fit.fit("tileset", ai_canvas(drawn, settings), settings, COLORS)
         self.assertIsNone(result["failure"], result["failure"])
-        self.assertLess(result["grid"]["fitScore"], .85)
+        self.assertLess(result["grid"]["fitScore"], .9)  # as soft as the real designs (0.86-0.94)
         self.assertTrue(result["ok"], result.get("message"))
         # Each cell keeps its material (grass or water); the texture inside it is image_gen's.
         grass = lambda picture: np.isin(picture[..., 1], [c[1] for c in GRASS]) & (picture[..., 3] > 0)
@@ -91,7 +91,8 @@ class AiDrawnTileset(unittest.TestCase):
     def test_a_patch_drawn_lower_and_wider_with_lines_is_read_into_its_slot(self):
         settings = settings_of(47)
         drawn = island(settings)
-        source = ai_canvas(drawn, settings, patch_shift=(-1, 3), patch_grow=3, gap_lines=True)
+        # The wider patch widens the found frame a little too; lighter texture keeps the island readable.
+        source = ai_canvas(drawn, settings, swap=.1, patch_shift=(-1, 3), patch_grow=3, gap_lines=True)
         result = tile_fit.fit("tileset", source, settings, COLORS)
         self.assertTrue(result["ok"], result.get("message"))
         self.assertIn("patchFit", result["grid"])
@@ -132,6 +133,101 @@ class AiDrawnTileset(unittest.TestCase):
         result = tile_fit.fit("tileset", np.clip(source, 0, 255).astype(np.uint8), settings, COLORS)
         self.assertIsNotNone(result["failure"])
         self.assertIn("격자를 읽지 못했습니다", result["failure"]["message"])
+
+
+class ReviewCases(unittest.TestCase):
+    """W82 review: readings the first fix got wrong."""
+
+    def slot(self, settings):
+        tw, th = tile_size(settings)
+        slots = list(patch_positions(settings))
+        x0, y0 = min(x for x, _ in slots), min(y for _, y in slots)
+        return x0, y0, x0 + 4 * tw, y0 + 4 * th
+
+    def test_texture_that_flips_cells_fails_its_grid(self):
+        # Texture so heavy the cells' colour flips (fit about 0.76) misread thousands of pixels as the other material.
+        settings = settings_of(47)
+        result = tile_fit.fit("tileset", ai_canvas(island(settings), settings, swap=.45), settings, COLORS)
+        self.assertIsNotNone(result["failure"])
+        self.assertIn("격자를 읽지 못했습니다", result["failure"]["message"])
+
+    def test_an_empty_tile_in_a_patch_read_on_its_own_area_stays_empty(self):
+        settings = settings_of(47)
+        drawn = island(settings)
+        x0, y0, _, _ = self.slot(settings)
+        tw, th = tile_size(settings)
+        drawn[y0 + th:y0 + 2 * th, x0 + tw:x0 + 2 * tw] = 0
+        source = ai_canvas(drawn, settings, swap=.1, patch_shift=(-1, 3), patch_grow=3, gap_lines=True)
+        result = tile_fit.fit("tileset", source, settings, COLORS)
+        self.assertFalse(result["ok"])
+        self.assertIn("견본 면에 빈 칸이", result["message"])
+
+    def test_only_gap_lines_between_patch_tiles_are_filled(self):
+        patch = np.zeros((64, 64, 4), np.uint8)
+        patch[:] = GRASS[0]
+        patch[:, 31:33] = 0  # a gap line between the tiles
+        patch[:16, 32:48] = 0  # a whole tile left empty
+        tile_fit.fill_patch_gaps(patch, 16, 16)
+        self.assertTrue((patch[16:, 31:33, 3] == 255).all())
+        inner = patch[:14, 35:45, 3]  # the empty tile away from the lines round it
+        self.assertTrue((inner == 0).all())
+
+    def test_a_patch_on_its_grid_is_read_as_the_frame_reads_it(self):
+        settings = settings_of(47)
+        drawn = island(settings)
+        width, height = sample_canvas(settings)
+        big = np.asarray(Image.fromarray(drawn).resize((round(width * SCALE), round(height * SCALE)), Image.Resampling.NEAREST))
+        source = np.zeros((big.shape[0] + 2 * MARGIN, big.shape[1] + 2 * MARGIN, 4), np.uint8)
+        source[:] = PINK
+        painted = big[..., 3] > 0
+        source[MARGIN:-MARGIN, MARGIN:-MARGIN][painted] = big[painted]
+        result = tile_fit.fit("tileset", source, settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertNotIn("patchFit", result["grid"])
+        x0, y0, x1, y1 = self.slot(settings)
+        self.assertTrue((result["placed"][y0:y1, x0:x1] == drawn[y0:y1, x0:x1]).all())
+
+    def test_upper_sharing_the_background_colour_keeps_the_patch_edge(self):
+        # The upper material uses the water's colour too (in the island and round the patch's edge): no cut.
+        settings = settings_of(47)
+        drawn = island(settings)
+        upper = (drawn[..., :3] == GRASS[0][:3]).all(-1)
+        yy, xx = np.mgrid[:drawn.shape[0], :drawn.shape[1]]
+        drawn[upper & ((xx + yy) % 5 == 0)] = WATER[0]
+        x0, y0, x1, y1 = self.slot(settings)
+        edge = np.zeros(drawn.shape[:2], bool)
+        edge[y0:y1, x0:x1] = True
+        edge[y0 + 3:y1 - 3, x0 + 3:x1 - 3] = False
+        drawn[edge] = WATER[0]
+        result = tile_fit.fit("tileset", ai_canvas(drawn, settings, swap=0, water_all_over=True), settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertNotIn("patchFit", result["grid"])
+        self.assertTrue((result["placed"][edge][:, 3] == 255).all())
+
+    def test_upper_paint_in_the_painted_corner_is_said(self):
+        settings = settings_of(47)
+        drawn = island(settings)
+        source = ai_canvas(drawn, settings, water_all_over=True, patch_shift=(4, 4), patch_grow=-8)
+        source[-60:-20, -60:-20] = GRASS[0]
+        result = tile_fit.fit("tileset", source, settings, COLORS)
+        self.assertFalse(result["ok"])
+        self.assertIn("변형 견본이 4×4칸 밖으로", result["message"])
+
+    def test_a_side_sky_left_empty_is_not_said_to_be_holes(self):
+        settings = {**settings_of(47, "side"), "lower": {"source": "words", "description": "하늘"}}
+        alpha = sample_mask(settings).astype(np.uint8) * 255
+        tw, th = tile_size(settings)
+        cols, rows = island_size(settings)
+        for y in range(rows):
+            for x in range(cols):
+                if mask_at(47, x, y) is None:
+                    px, py = position(settings, x, y)
+                    alpha[py:py + th, px:px + tw] = 0
+        _, _, x1, y1 = self.slot(settings)
+        alpha[y1 + 2, x1 - 2] = 255
+        detail = tile_fit.flat_alpha_detail(alpha, settings)
+        self.assertNotIn("빈 칸", detail)
+        self.assertIn("1칸 넘칩니다", detail)
 
 
 if __name__ == "__main__":

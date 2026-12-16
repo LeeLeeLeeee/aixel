@@ -20,4 +20,4 @@ if __name__ == "__main__":
     settings = settings_of(47)
     drawn = island(settings)
     Image.fromarray(ai_canvas(drawn, settings, patch_island=True)).save(folder / "bad.png")
-    Image.fromarray(ai_canvas(drawn, settings, patch_shift=(-1, 3), patch_grow=3, gap_lines=True)).save(folder / "good.png")
+    Image.fromarray(ai_canvas(drawn, settings, swap=.1, patch_shift=(-1, 3), patch_grow=3, gap_lines=True)).save(folder / "good.png")
