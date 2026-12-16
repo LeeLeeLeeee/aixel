@@ -35,7 +35,7 @@ import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketc
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, PoseRefusedError, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
@@ -1441,6 +1441,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await finishDone(l, notes.length ? [summary, ...notes].filter(Boolean).join('\n') : summary, l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
+      else if (error instanceof MissingFinishValuesError) await finishFailed(l, error.reason, error.message)
       else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
     } finally {

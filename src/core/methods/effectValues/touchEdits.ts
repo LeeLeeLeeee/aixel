@@ -2,18 +2,19 @@ import type { ValueTouchAction } from '../../../shared/effects/editor'
 import type { ValueTouchKey, ValueTouchPixel, ValueTouchSample } from '../../../shared/effects/touches'
 import type { EffectFile, EffectPalettes } from '../../../shared/effects/types'
 import type { BlobStore } from '../../blobs'
-import { encodePng, pixelAt } from '../../png'
+import { encodePng } from '../../png'
 import { pngUrl } from '../../stages/pictures'
 import { parseValueEffectDocument, parseValueSampling } from './touchDocument'
-import { attachedTouch, compositeValueTouch, outsideValueSample, sameTouch, sampleForTouch } from './touches'
+import { attachedTouch, compositeValueTouch, outsideValueTouch, paintedRgb, sameTouch, sampleForTouch } from './touches'
 
 export function readValueTouchSample(doc: EffectFile, palettes: EffectPalettes, key: ValueTouchKey, checkColors: readonly string[]): ValueTouchSample {
   const sample = sampleForTouch(doc, palettes, key)
   const touch = doc.touches?.find((touch) => sameTouch(touch, key))
-  const composite = touch && attachedTouch(touch, sample) ? compositeValueTouch(sample.image, touch.pixels) : sample.image
+  const pixels = touch && attachedTouch(touch, sample) ? touch.pixels : []
+  const composite = pixels.length ? compositeValueTouch(sample.image, pixels) : sample.image
   return {
     basis: sample.basis, cut: sample.cut,
-    baseline: pngUrl(encodePng(sample.image)), composite: pngUrl(encodePng(composite)), outside: outsideValueSample(composite, checkColors)
+    baseline: pngUrl(encodePng(sample.image)), composite: pngUrl(encodePng(composite)), outside: outsideValueTouch(pixels, checkColors)
   }
 }
 
@@ -21,19 +22,6 @@ export async function readValueTouchReference(doc: EffectFile, blobs: BlobStore,
   const touch = doc.touches?.find((touch) => sameTouch(touch, key))
   if (!touch) throw new Error('이 컷에 보관한 손질이 없습니다.')
   return pngUrl(await blobs.get(touch.reference))
-}
-
-function mapPixels(sample: ReturnType<typeof sampleForTouch>, existing: ValueTouchPixel[], source: string, color: string): ValueTouchPixel[] {
-  const composite = compositeValueTouch(sample.image, existing)
-  const { width, height } = composite
-  const pixels = new Map(existing.map((pixel) => [pixel.y * width + pixel.x, pixel]))
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const value = pixelAt(composite, x, y)
-      if (value?.slice(0, 7) === source) pixels.set(y * width + x, { x, y, color: color + value.slice(7) })
-    }
-  }
-  return [...pixels.values()]
 }
 
 export async function editValueTouch(doc: EffectFile, palettes: EffectPalettes, blobs: BlobStore, action: ValueTouchAction,
@@ -64,7 +52,8 @@ export async function editValueTouch(doc: EffectFile, palettes: EffectPalettes, 
     if (palette.includes(action.from) || !palette.includes(action.to) || !/^#[0-9a-f]{6}$/.test(action.from)) {
       throw new Error('팔레트 밖 색과 바꿀 팔레트 색을 골라 주세요.')
     }
-    pixels = mapPixels(sample, existing?.pixels ?? [], action.from, action.to)
+    pixels = (existing?.pixels ?? []).map((pixel) =>
+      pixel.color && paintedRgb(pixel.color) === action.from ? { ...pixel, color: action.to + pixel.color.slice(7) } : pixel)
   } else {
     if (!Array.isArray(action.pixels) || (action.type === 'reattach-touch' && !action.pixels.length)) {
       throw new Error('붙일 픽셀을 기준 그림 안에서 골라 주세요.')

@@ -261,6 +261,7 @@ const effectEditorApi: AixelEffectEditorApi = {
   act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
   version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n),
   sample: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.sample, target, input),
+  checks: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.checks, target, input),
   touchPreview: (target, hash) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchPreview, target, hash),
   touchReference: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchReference, target, input)
 }

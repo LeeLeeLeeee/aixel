@@ -3,9 +3,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindSettings, type PoseCell } from '../../shared/kinds'
-import { RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
-import { openAiDraft } from '../aiDraft'
-import { writeJsonAtomic } from '../fsx'
+import { MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
+import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
+import { exists, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { newCutId } from '../methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, paste, setPixel } from '../png'
@@ -195,10 +195,7 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
       return path
     }))
     const facts = await itemFacts(prepared, folder, false)
-    if (images.length > 0 || facts.lines.length > 0) {
-      const review = images.length > 0 ? [`검토할 그림: ${images.join(', ')}`] : []
-      return { withMcp: true, images: [...images, ...facts.images], prompt: [prepared.prompt, ...review, ...facts.lines].join('\n') }
-    }
+    return { withMcp: true, images: [...images, ...facts.images], prompt: [prepared.prompt, ...facts.lines].join('\n') }
   }
   // 06 점 찍기: the points are judged against the 05 icon and the holder, so the run gets them (흠 5).
   if (ctx.id === '06-poses' && task.kind !== 'check' && aiDraft?.from === 'draft' && !redrawsPoses(prepared)) {
@@ -284,8 +281,16 @@ export async function completeKindStageCli(
 ): Promise<PixelDocument | null> {
   const pointRun = prepared.ctx.id === '05-item' || (prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft' && !redrawsPoses(prepared))
   if (runId && pointRun && prepared.task.kind !== 'check') {
-    const { document } = await openAiDraft(prepared.asset, prepared.ctx.id, runId).readDraft()
+    const draft = openAiDraft(prepared.asset, prepared.ctx.id, runId)
+    const { document } = await draft.readDraft()
     guard()
+    if (prepared.ctx.id === '05-item') {
+      const settings = (await readKindRequest(prepared.asset))?.settings
+      const submission = itemPointsSubmissionPath(draft.dir, document.finish)
+      if (settings?.kind === 'item' && settings.item.held && (!submission || !await exists(submission))) {
+        throw new MissingFinishValuesError('AI 작업본에 저장되지 않은 값 · 잡는 점, 기준점. 캔버스에서 점을 찍거나 다시 요청해 주세요.')
+      }
+    }
     await runKindFinishing({ ...prepared, baseDocument: document, task: { kind: 'check', question: '실행 결과 검사' } }, folder, {}, true, guard)
     return null
   }

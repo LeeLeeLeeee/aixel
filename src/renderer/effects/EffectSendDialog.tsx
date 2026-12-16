@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
 import { setSentText, type SetSent } from '../../shared/effectSets'
 import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../../shared/api'
+import { useProfileRefresh } from '../useFocus'
 import './effectSend.css'
 
 interface EffectSendDialogProps {
@@ -11,7 +12,7 @@ interface EffectSendDialogProps {
   summary?: string
   entries: EffectSendEntry[]
   defaultGameId?: string | null
-  onGameChange?: (gameId: string | null) => void
+  gameCheck?: ReturnType<typeof useEffectSendGame>
   /** W65: a set's last sent bundle (`setId` only): the dialog says it, and a set send fills every row with 「보냄」. */
   setSent?: SetSent | null
   onClose: () => void
@@ -44,13 +45,37 @@ function layeredCheckItems(row: EffectSendRow): React.JSX.Element[] {
   </li>)
 }
 
-async function checkGames(root: string, defaultGameId?: string | null) {
+async function readGames(root: string) {
   const result = await window.aixelStageSetup.listProfiles(root)
   if (!result.ok) throw new Error(result.error)
   const ids = result.profiles.flatMap(({ gameId }) => gameId ? [gameId] : [])
   const labels = Object.fromEntries(result.profiles.flatMap((profile) => profile.gameId ? [[profile.gameId, gameLabel(profile)]] : []))
-  const selected = defaultGameId && ids.includes(defaultGameId) ? defaultGameId : defaultGameId === null ? null : ids[0] ?? null
-  return { ids, labels, selected }
+  return { ids, labels }
+}
+
+function selectGame(ids: string[], preferred?: string | null): string | null {
+  if (preferred === null) return null
+  return preferred && ids.includes(preferred) ? preferred : ids[0] ?? null
+}
+
+export function useEffectSendGame(root: string | null, defaultGameId?: string | null) {
+  const refresh = useProfileRefresh(root)
+  const [choice, select] = useState<string | null>()
+  const [read, setRead] = useState<{ root: string; revision: number; games: Awaited<ReturnType<typeof readGames>> } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (!root) return
+    let live = true
+    void readGames(root).then((games) => {
+      if (!live) return
+      setRead({ root, revision: refresh, games })
+      setError(null)
+    }).catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
+    return () => { live = false }
+  }, [root, refresh])
+  const current = read?.root === root ? read : null
+  const selected = current ? selectGame(current.games.ids, choice === undefined ? defaultGameId : choice) : null
+  return { games: current?.games, revision: current?.revision ?? null, selected, select, error }
 }
 
 export function EffectSendTodo({ root, assetId, version, defaultGameId }: EffectSendEntry & {
@@ -62,8 +87,8 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
     let live = true
     setRow(null)
     setError(null)
-    void checkGames(root, defaultGameId)
-      .then(({ selected }) => window.aixelExport.inspectEffects(root, [{ assetId, version }], selected))
+    void readGames(root)
+      .then(({ ids }) => window.aixelExport.inspectEffects(root, [{ assetId, version }], selectGame(ids, defaultGameId)))
       .then(([result]) => { if (live) setRow(result ?? null) })
       .catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
     return () => { live = false }
@@ -85,14 +110,14 @@ export function EffectSendNext({ showInstall = true, again = false }: { showInst
   </ol>
 }
 
-export function EffectSendDialog({ root, setId, title, summary, entries, defaultGameId, onGameChange, setSent, onClose, onEdit, onSent }: EffectSendDialogProps): React.JSX.Element {
+export function EffectSendDialog({ root, setId, title, summary, entries, defaultGameId, gameCheck, setSent, onClose, onEdit, onSent }: EffectSendDialogProps): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
-  const [profiles, setProfiles] = useState<string[] | null>(null)
-  const [labels, setLabels] = useState<Record<string, string>>({})
-  const [gameId, setGameId] = useState<string | null>(null)
+  const localGameCheck = useEffectSendGame(gameCheck ? null : root, defaultGameId)
+  const { games, selected: gameId, select: setGameId, revision, error: gameError } = gameCheck ?? localGameCheck
   const [rows, setRows] = useState<EffectSendRow[] | null>(null)
-  const [error, setError] = useState<{ label: string; detail: string } | null>(null)
+  const [sendError, setError] = useState<{ label: string; detail: string } | null>(null)
+  const error = gameError ? { label: '게임 프로필을 읽지 못했습니다', detail: gameError } : sendError
   const [folderError, setFolderError] = useState<string | null>(null)
   const [outcomes, setOutcomes] = useState<Record<string, EffectSendOutcome>>({})
   const [busy, setBusy] = useState(false)
@@ -107,18 +132,7 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
   }, [])
 
   useEffect(() => {
-    let live = true
-    void checkGames(root, defaultGameId).then(({ ids, labels, selected }) => {
-      if (!live) return
-      setGameId(selected)
-      setLabels(labels)
-      setProfiles(ids)
-    }).catch((reason: unknown) => { if (live) setError({ label: '게임 프로필을 읽지 못했습니다', detail: messageOf(reason) }) })
-    return () => { live = false }
-  }, [root, defaultGameId])
-
-  useEffect(() => {
-    if (!profiles || done) return
+    if (revision === null || gameError || done) return
     let live = true
     setRows(null)
     setError(null)
@@ -127,13 +141,13 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
       if (live) setRows(result)
     }).catch((reason: unknown) => { if (live) setError({ label: '보내기 전 검사 실패', detail: messageOf(reason) }) })
     return () => { live = false }
-  }, [root, list, gameId, profiles, done])
+  }, [root, list, gameId, revision, gameError, done])
 
   const pending = rows?.filter((row) => !row.alreadySent && outcomes[entryKey(row)]?.state !== 'sent' && outcomes[entryKey(row)]?.state !== 'skipped') ?? []
   // A set bundle carries every member again (sent before or not), so every row is checked and none is skipped.
   const blocked = (setId ? rows ?? [] : pending).some((row) => row.issues.some(({ level }) => level === 'block'))
   const sendCount = setId ? rows?.length ?? 0 : pending.length
-  const canSend = !busy && !done && !blocked && sendCount > 0
+  const canSend = !busy && !done && !gameError && !blocked && sendCount > 0
   const sent = justSent || Object.values(outcomes).some(({ state }) => state === 'sent')
   const archivedAssets = new Set<string>()
   if (!setId) {
@@ -194,15 +208,14 @@ export function EffectSendDialog({ root, setId, title, summary, entries, default
     <h2 id={heading}>게임에 보내기 · {title}</h2>
     {summary ? <p className="hint">{summary}</p> : null}
     <label className="effect-send-game">검사 기준 게임
-      <select value={gameId ?? ''} disabled={!profiles || busy || done} onChange={(event) => {
+      <select value={gameId ?? ''} disabled={!games || !!gameError || busy || done} onChange={(event) => {
         const selected = event.target.value || null
         if (selected === gameId) return
         setRows(null)
         setGameId(selected)
-        onGameChange?.(selected)
       }}>
         <option value="">게임 프로필 없음</option>
-        {profiles?.map((id) => <option key={id} value={id}>{labels[id] ?? gameLabel({ gameId: id })}</option>)}
+        {games?.ids.map((id) => <option key={id} value={id}>{games.labels[id]}</option>)}
       </select>
     </label>
     <p className="hint">검사 범위 · 팔레트·캐릭터 키</p>

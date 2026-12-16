@@ -459,14 +459,15 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
   const shots = process.env.W81_D4_SHOTS
   try {
     const lib = await createLibrary(join(temp, 'library'), '값 손질 시험')
-    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'w81-d4.json'), {
-      schemaVersion: 1, gameId: 'w81-d4', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
-      palette: ['#2f261d', '#ff7733', '#ffffff'], style: null, referenceHeight: 44, characters: [], items: []
-    })
-    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'w81-d4-alt.json'), {
-      schemaVersion: 1, gameId: 'w81-d4-alt', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
-      palette: ['#2f261d', '#ee6633', '#ffffff'], style: null, referenceHeight: 44, characters: [], items: []
-    })
+    const profiles = libraryPaths.profiles(lib.root)
+    const linked = join(profiles, 'w81-d4.json')
+    const alternate = join(profiles, 'w81-d4-alt.json')
+    const profile = { schemaVersion: 1, version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      style: null, referenceHeight: 44, characters: [], items: [] }
+    const linkedProfile = { ...profile, gameId: 'w81-d4', palette: ['#2f261d', '#ff7733', '#ffffff'] }
+    const alternateProfile = { ...profile, gameId: 'w81-d4-alt', palette: ['#2f261d', '#ee6633', '#ffffff'] }
+    await writeJsonAtomic(linked, linkedProfile)
+    await writeJsonAtomic(alternate, alternateProfile)
     const user = join(temp, 'user')
     await mkdir(user)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -515,10 +516,18 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await page.locator('input[aria-label="손질 색"]').fill('#fd7934')
       const paintBox = (await paint.boundingBox())!
       await paint.click({ position: { x: paintBox.width * 0.65, y: paintBox.height * 0.65 } })
-      await page.getByText('팔레트 밖 색 1개', { exact: true }).click()
+      const checks = page.locator('.ws-checks-btn')
+      await expect(checks.getByText('막힘 1')).toBeVisible()
+      await button('값 손잡이').click()
+      await checks.click()
+      const checkList = page.getByRole('dialog', { name: '검사 목록' })
+      await checkList.getByRole('button', { name: /팔레트 밖 색 1개, 1칸/ }).click()
+      await expect(page.getByRole('button', { name: '손질 · 컷 2', exact: true })).toHaveText('칠함')
+      await expect(button('제안 색 받기')).toBeVisible()
       await capture('value-03-suggest-color')
       await button('제안 색 받기').click()
       await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeHidden()
+      await expect(checks.getByText('막힘 0')).toBeVisible()
       await expect(page.getByRole('button', { name: '손질 · 컷 2', exact: true })).toHaveText('칠함')
 
       await button('값 손잡이').click()
@@ -553,16 +562,39 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
 
       await button('판으로 저장').click()
       await expect(button('게임에 보내기')).toBeEnabled()
-      await button('게임에 보내기').click()
       const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
       const game = dialog.getByLabel('검사 기준 게임')
-      await game.selectOption('w81-d4-alt')
+      await rm(linked)
+      await expect(checks.getByText('막힘 1')).toBeVisible()
+      await checks.click()
+      await checkList.getByRole('button', { name: /팔레트 밖 색 1개, 1칸/ }).click()
+      await expect(page.getByTitle('#ee6633')).toBeVisible()
+      await button('게임에 보내기').click()
+      await expect(game).toHaveValue('w81-d4-alt')
       await expect(dialog.getByText('보낼 수 없음', { exact: true })).toBeVisible()
       await dialog.getByRole('button', { name: /^(닫기|취소)$/ }).click()
-      await page.getByText('팔레트 밖 색 1개', { exact: true }).click()
+
+      await writeJsonAtomic(alternate, { ...alternateProfile, palette: linkedProfile.palette })
+      await expect(checks.getByText('막힘 0')).toBeVisible()
+      await expect(page.getByTitle('#ee6633')).toHaveCount(0)
+      await writeJsonAtomic(alternate, { ...alternateProfile, palette: ['#2f261d', '#fa9000', '#ffffff'] })
+      await expect(checks.getByText('막힘 1')).toBeVisible()
+      await expect(page.getByTitle('#fa9000')).toBeVisible()
+
+      await writeJsonAtomic(alternate, alternateProfile)
+      await writeJsonAtomic(linked, linkedProfile)
+      await expect(checks.getByText('막힘 0')).toBeVisible()
+      await button('게임에 보내기').click()
+      await expect(game).toHaveValue('w81-d4')
+      await game.selectOption('w81-d4-alt')
+      await expect(dialog.getByText('보낼 수 없음', { exact: true })).toBeVisible()
+      await expect(dialog.getByText(/팔레트 밖 색 1개, 1칸/)).toBeVisible()
+      await dialog.getByRole('button', { name: /^(닫기|취소)$/ }).click()
+      await expect(checks.getByText('막힘 1')).toBeVisible()
       await expect(page.getByTitle('#ee6633')).toBeVisible()
       await button('제안 색 받기').click()
       await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeHidden()
+      await expect(checks.getByText('막힘 0')).toBeVisible()
       await button('되돌리기').click()
       await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeVisible()
       await expect(button('게임에 보내기')).toBeEnabled()

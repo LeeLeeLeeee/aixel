@@ -324,7 +324,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "b07d642c15dd"
+      "prompt": "2bd1d5aacc46"
     },
     "05 아이템: 이유 없이 다시": {
       "refused": "다시 요청할 이유를 적어 주세요"
@@ -350,7 +350,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "e01d02e8dbd6"
+      "prompt": "f8530be50991"
     },
     "05 아이템: 앱 검사": {
       "worker": "app:script:스크립트",
@@ -373,7 +373,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "e01d02e8dbd6"
+      "prompt": "f8530be50991"
     },
     "자세: 새로 그리기": {
       "worker": "cli:codex",
