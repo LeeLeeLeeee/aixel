@@ -267,7 +267,7 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   }
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
-  const held = (await heldArmOf(asset, rig))?.arm ?? null
+  const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : null
   const finish = finishOn(asset.meta.finish) ? asset.meta.finish : null
   const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings }) => [stage.stageId, {
     name: settings.request.name, drawn: settings.picture === 'drawn', ...motionLayoutSettings(settings)

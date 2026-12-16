@@ -15,6 +15,7 @@ export interface ArmSkeleton {
 
 export const HELD_ARMS = ['right', 'left', 'both', 'none'] as const
 export type HeldArm = (typeof HELD_ARMS)[number]
+export const UNKNOWN_HAND_SIDE_NOTE = '이 캐릭터는 좌우를 알 수 없어 기본 손으로 그림'
 
 export const HELD_ARM_WORDS: Readonly<Record<HeldArm, string>> = { right: '오른팔', left: '왼팔', both: '둘 다', none: '없음' }
 

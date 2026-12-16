@@ -35,7 +35,19 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
     for (let y = 16; y < 48; y++) {
       for (let x = 20; x < 44; x++) setPixel(image, x, y, '#c0602e')
     }
-    await seedTouch(asset, image, ['#14121a', '#c0602e'])
+    const doc = pixelDocument(64, 64, ['#14121a', '#c0602e'], await asset.blobs.put(encodePng(image), 'png'))
+    const palm = blankImage(1, 1)
+    setPixel(palm, 0, 0, '#c0602e')
+    const pivot = { x: 0, y: 0 }
+    doc.layers.push({
+      id: 'unknown-hand', kind: 'rig-part', visible: true, name: '부위',
+      parts: [{ id: 'hand_near', name: '가까운 손', parent: null, pivot, anchor: pivot }],
+      shapes: [{ id: 'palm', partId: 'hand_near', name: '손', image: await asset.blobs.put(encodePng(palm), 'png'), pivot }],
+      frames: { [doc.frames[0].id]: [{ partId: 'hand_near', shapeId: 'palm', x: 43, y: 40, z: 0, swap: {} }] }
+    })
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
     await seedPixel(asset)
     await sendToGame(lib, asset.meta.assetId, 1)
 
@@ -50,6 +62,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       await openTaskSend(page)
       const plan = page.getByRole('table', { name: '보낼 판' })
       await expect(plan.getByRole('rowheader', { name: '기준 그림' })).toBeVisible()
+      await expect(page.getByText('이 캐릭터는 좌우를 알 수 없어 기본 손으로 그림')).toBeVisible()
       await button('기준 그림 비교 보기').click()
       await expect(button('기준 그림 비교 보기')).toHaveAttribute('aria-pressed', 'true')
       const compare = page.getByRole('region', { name: '보낼 그림 비교' })

@@ -284,8 +284,7 @@ export async function kindPanelView(
   return {
     panel: def.kindPanel, firstRun, ...more,
     finish: finish ?? (document && def.kindPanel === 'item' ? { kind: 'item', grip: null } : null),
-    ...(holder && { holder: { name: holder.name, preview: holder.png ? pngUrl(holder.png) : null,
-      width: holder.size?.width ?? 0, height: holder.size?.height ?? 0, hand: holder.hand ?? null } }),
+    ...(holder && { holder: { name: holder.name, base: holder.base, facings: holder.facings } }),
     ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
     ...(tile && { tileSettings: tile.settings, found: saved?.found }),
     ...(tile && document?.finish && tile.settings.kind !== 'wall' && {

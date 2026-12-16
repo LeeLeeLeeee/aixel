@@ -127,6 +127,7 @@ type PublishedLayout = {
 interface PreviewCut {
   doc: PixelDocument
   frameId: string
+  frameIds?: string[]
   flip?: boolean
   hiddenRig?: boolean
 }
@@ -166,7 +167,7 @@ function points(fields: RigFields | undefined): Map<string, [number, number]> {
   return entries
 }
 
-async function compareCut(asset: AssetHandle, row: ExportPreviewRow, cut: PreviewCut, current: Rgba | null,
+async function compareCut(row: ExportPreviewRow, current: Rgba | null, currentRig: RigFields | undefined,
   published: PublishedBundle | null, layout: PublishedLayout | null, last: ExportHistoryEntry['stages']): Promise<ExportPreviewComparison> {
   const direction = row.kind === 'direction' && row.direction ? priorDirection(layout, row.direction) : null
   const stageId = row.kind === 'base' || row.id.startsWith('tag:') ? last.find(({ stageId }) =>
@@ -198,7 +199,7 @@ async function compareCut(asset: AssetHandle, row: ExportPreviewRow, cut: Previe
   if (!previous) return { ...empty, previousVersion, status: 'picture-missing', reason: '지난 묶음의 비교 그림을 읽을 수 없습니다.' }
 
   const before = row.kind === 'direction' ? new Map<string, [number, number]>() : points(fields)
-  const after = before.size ? points(await exportRigFields(cut.doc, [cut.frameId], asset.blobs, null, cut.hiddenRig).catch(() => undefined)) : null
+  const after = before.size ? points(currentRig) : null
   const pairs = after ? [...before].flatMap(([id, point]) => {
     const other = after.get(id)
     return other ? [[point, other]] : []
@@ -213,7 +214,7 @@ async function compareCut(asset: AssetHandle, row: ExportPreviewRow, cut: Previe
 
 async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectExportPreview>>,
   published: PublishedBundle | null, last: ExportHistoryEntry['stages'], blockers: string[]): Promise<ExportPreviewRow[]> {
-  const { baseId, doc, rigDoc, directions, tagged, motions, baseChange } = selection
+  const { baseId, doc, rigDoc, directions, tagged, motions, baseChange, held } = selection
   const rows: { row: ExportPreviewRow; cut?: PreviewCut }[] = []
   const set = directions?.document.directions
   const base = { doc: rigDoc ?? doc, frameId: baseId }
@@ -238,7 +239,7 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
     if (name === BASE_PICTURE) continue
     rows.push({ row: {
       id: `tag:${name}`, stageId: version.stageId, version: version.version, name, label: name, kind: 'motion', frameCount: frames.length
-    }, cut: { doc, frameId: frames[0].id } })
+    }, cut: { doc, frameId: frames[0].id, frameIds: frames.map(({ id }) => id) } })
   }
   for (const { stage, settings, latest, exclusion, olderSource, source, latestSource } of motions) {
     const { name } = settings.request
@@ -247,14 +248,22 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
       id: stage.stageId, stageId: stage.stageId, kind: 'motion', name,
       label: dir && of ? `${of} · ${DIRECTION_WORDS[dir]}` : name, direction: dir, version: latest?.version ?? null,
       frameCount: latest?.document.frames.length ?? 0, exclusion, olderSource, source: source ?? latest?.inputs[0], latestSource
-    }, cut: latest && !exclusion ? { doc: latest.document, frameId: latest.document.frames[0].id, hiddenRig: settings.picture === 'drawn' } : undefined })
+    }, cut: latest && !exclusion ? {
+      doc: latest.document, frameId: latest.document.frames[0].id, frameIds: latest.document.frames.map(({ id }) => id),
+      hiddenRig: settings.picture === 'drawn'
+    } : undefined })
   }
   const layout = published ? await publishedFile(published, 'asset.json').then((bytes) => JSON.parse(bytes.toString()) as PublishedLayout).catch(() => null) : null
   const results = await Promise.all(rows.map(async ({ row, cut }) => {
     if (!cut) return row
-    const image = await currentCut(asset, row, cut).catch(() => null)
+    const [image, fields] = await Promise.all([
+      currentCut(asset, row, cut).catch(() => null),
+      row.kind === 'direction' ? undefined :
+        exportRigFields(cut.doc, cut.frameIds ?? [cut.frameId], asset.blobs, held, cut.hiddenRig).catch(() => undefined)
+    ])
     const emptyBase = row.kind === 'base' && image && !image.data.some((v, i) => i % 4 === 3 && v !== 0)
-    return { ...row, comparison: await compareCut(asset, row, cut, emptyBase ? null : image, published, layout, last) }
+    return { ...row, ...(fields?.hand?.sideUnknown?.includes(true) && { sideUnknown: true }),
+      comparison: await compareCut(row, emptyBase ? null : image, fields, published, layout, last) }
   }))
   for (const { label, comparison } of results) {
     if (comparison?.current === null) blockers.push(`「${label}」의 보낼 그림을 읽을 수 없습니다.`)

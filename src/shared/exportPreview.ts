@@ -39,6 +39,7 @@ export interface ExportPreviewRow {
   source?: { stageId: string; version: number }
   latestSource?: { stageId: string; version: number }
   olderSource?: boolean
+  sideUnknown?: boolean
   exclusion?: ExportPreviewExclusion
   comparison?: ExportPreviewComparison
 }

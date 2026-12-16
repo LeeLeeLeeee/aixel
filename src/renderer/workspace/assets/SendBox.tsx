@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
+import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
 import { gameLabel } from '../../../shared/stages'
 import { OldMotionsAsk, oldMotionsWords } from '../../stage/OldMotionsAsk'
@@ -93,6 +94,7 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
       {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
         : why ? <p className="wa-side-why" role="status">{why}</p> : null}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
+      {rows.some(row => row.sideUnknown) && <p className="wa-side-why">{UNKNOWN_HAND_SIDE_NOTE}</p>}
       {oldLabels.length && !ask ? <p className="wa-side-why">{oldMotionsWords(oldLabels)} 게임에서 동작마다 기준 그림이 다르게 보입니다.</p> : null}
       {ask ? <OldMotionsAsk names={oldLabels} className="wa-side-foot" sendDisabled={blocked || sending}
         onSend={() => void send()} onFix={() => { setAsk(false); onFixMotions(oldNames) }} />
