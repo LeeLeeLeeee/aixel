@@ -95,3 +95,6 @@
 .tm-send p { margin:0; }
 .tm-send-base { grid-template-columns:36px 110px 70px 1fr !important; }
 .tm-send-row { display:grid; grid-template-columns:36px 110px 70px 70px 1fr; align-items:center; gap:10px; min-height:40px; width:100%; }
+.tm-under-checker { background:repeating-conic-gradient(#292a30 0 25%,#32343b 0 50%) 0 0/16px 16px; }
+.tm-under { width:176px; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tm-right .tm-under { width:100%; }

@@ -1,7 +1,7 @@
 import { CodedError } from '../core/errorCauses'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
-import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
+import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
 import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, readEdgeReceived, restoreEdgeResult, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
 import type { EdgeFix } from '../shared/tileEdgeAsk'
@@ -707,6 +707,7 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  handleErrorIpc(STAGE_IPC.listTestMapUnderlays, '바탕 재질 불러오기', 'read-failed', (_event, target: StageTarget) => testMapUnderlays(target.root, target.assetId))
   handleErrorIpc(STAGE_IPC.readEdgeShape, '경계 모양 불러오기', 'read-failed', (_event, target: StageTarget) => readEdgeShape(target.root, target.assetId))
   ipcMain.handle(STAGE_IPC.saveEdgeShape, async (_event, target: StageTarget, file: TileEdgeFile, remove?: boolean) => {
     try {

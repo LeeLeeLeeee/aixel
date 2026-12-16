@@ -448,7 +448,8 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
   const fixture = await lnFixture('옆뷰 빈 곳')
   const { library } = fixture
   const map = (page: Page) => page.getByRole('img', { name: '시험 맵', exact: true })
-  const sky = [130, 217, 230, 255]
+  // W84: 빈 곳은 맵 그림에서 비고, 그 뒤에 고른 바탕(기본 체커)이 보인다.
+  const sky = [0, 0, 0, 0]
   const mapPixel = (page: Page, x: number, y: number) => map(page).evaluate((el: HTMLCanvasElement, point) =>
     Array.from(el.getContext('2d')!.getImageData(Math.floor(el.width * point.x / 16), Math.floor(el.height * point.y / 10), 1, 1).data), { x, y })
   const showMap = async (page: Page) => {
