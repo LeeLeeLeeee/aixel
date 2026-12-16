@@ -28,6 +28,7 @@ if (args[0] === 'mcp' && args[1] === 'list') {
   process.stdout.write(JSON.stringify(reviewServers.map((name) => ({ name, enabled: true }))))
   process.exit(0)
 }
+if (plan.expectedEffort) strictEqual(effort, plan.expectedEffort)
 if (plan.expectedModel) strictEqual(model, plan.expectedModel)
 if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)

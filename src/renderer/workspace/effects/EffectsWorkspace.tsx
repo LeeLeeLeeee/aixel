@@ -343,7 +343,7 @@ function BetweenDialog({ interval, cuts, selected, busy, onClose, onRequest }: {
       saveTool(pick.choice.tool)
       void onRequest(interval.targets.filter(({ id }) => ids.includes(id)).map(({ id }) => id),
         reason.trim() || '앞뒤 키컷이 자연스럽게 이어지도록 사이 컷을 그려 주세요.',
-        { ...pick.choice, effort: pick.choice.tool === 'codex' ? 'medium' : null })
+        pick.choice)
     }}>
       <h2>사이 컷 요청</h2>
       <fieldset disabled={busy}>

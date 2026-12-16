@@ -463,7 +463,7 @@ export function registerStageIpc(): void {
         const options = await getSettings()
         const { located, env } = await layerPictureTool(options.runDefaults.codex.account)
         return drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
-          resourceRoot: app.getAppPath(), pythonPath: options.pythonPath, effort: 'medium',
+          resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
           layerReference: reference ? await asset.blobs.get(reference) : undefined,
           env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
         })

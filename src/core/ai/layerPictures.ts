@@ -153,7 +153,6 @@ export interface LayerPictureOptions {
   resourceRoot: string
   pythonPath: string
   env: NodeJS.ProcessEnv
-  effort?: 'medium'
   layerReference?: Buffer
 }
 
@@ -191,8 +190,9 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
     ])
     let generationError: unknown
     try {
-      await exec(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES), ...(options.effort ? [options.effort] : [])], {
-        env: options.env, cwd: folder, timeout: 20 * 60_000, maxBuffer: 8 * 1024 * 1024
+      // This direct request has no depth choice. Use the script's default even if the app inherited a draw depth.
+      await exec(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES)], {
+        env: { ...options.env, AIXEL_DRAW_EFFORT: undefined }, cwd: folder, timeout: 20 * 60_000, maxBuffer: 8 * 1024 * 1024
       })
     } catch (error) {
       generationError = error

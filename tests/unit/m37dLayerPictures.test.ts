@@ -115,15 +115,17 @@ async function fakeRequest(source: Buffer, request: LayerPictureRequest, documen
   const stageScripts = join(root, 'resources', 'stages')
   await mkdir(stageScripts, { recursive: true })
   await writeFile(join(root, 'drawing.png'), source)
-  await writeFile(join(stageScripts, 'gen.sh'), `#!/bin/sh
-mkdir -p out
+  await symlink(join(process.cwd(), 'resources', 'stages', 'gen.sh'), join(stageScripts, 'gen.sh'))
+  const codex = join(root, 'codex')
+  await writeFile(codex, `#!/bin/sh
+[ "$1" = 'exec' ] && [ "$2" = '-c' ] && [ "$3" = 'model_reasoning_effort="medium"' ] || exit 1
 for i in 1 2 3; do cp "$LAYER_TEST_DRAWING" "out/candidate-$i.png"; done
 `, { mode: 0o755 })
   await symlink(join(process.cwd(), 'python'), join(root, 'python'), 'dir')
   const base = blankImage(document.canvas.width, document.canvas.height)
   setPixel(base, 1, base.height - 1, DARK)
   const result = await drawLayerPictures(root, document, encodePng(base), [DARK, RED], request, {
-    resourceRoot: root, pythonPath: python!, env: { ...process.env, LAYER_TEST_DRAWING: join(root, 'drawing.png') }
+    resourceRoot: root, pythonPath: python!, env: { ...process.env, AIXEL_CODEX_EXECUTABLE: codex, AIXEL_DRAW_EFFORT: 'high', LAYER_TEST_DRAWING: join(root, 'drawing.png') }
   })
   return { root, result }
 }

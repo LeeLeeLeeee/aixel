@@ -8,6 +8,7 @@ import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
 import { createRunner } from '../../src/main/runner/runner'
 import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
+import { DIRECTIONS_STAGE } from '../../src/shared/rig'
 import { PoseRefusedError, type RunStartRequest, type RunTool, type RunView } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -82,7 +83,7 @@ async function processAt(index: number): Promise<FakeChild> {
   return children[index]
 }
 
-async function start(tool: RunTool, task: RunStartRequest['task'], stageId: string, overrides: Partial<StageBridge>) {
+async function start(tool: RunTool, task: RunStartRequest['task'], stageId: string, overrides: Partial<StageBridge>, effort: string | null = null) {
   const lib = await tempLibrary()
   const png = await writeSamplePng(await tempDir())
   const { assetId } = await importPicture(lib, png, { name: '시험', palette: [DARK, RED] })
@@ -102,22 +103,23 @@ async function start(tool: RunTool, task: RunStartRequest['task'], stageId: stri
     toolPaths: { [tool]: FAKE },
     stopGraceMs: STOP_GRACE_MS
   })
+  const target = { root: lib.root, assetId, stageId }
   const result = await runner.start({
-    target: { root: lib.root, assetId, stageId },
-    worker: { type: 'cli', choice: { tool, account: tool === 'agy' ? null : `/fake/selected-${tool}`, model: tool === 'agy' ? null : 'fixture-model', effort: 'low' } },
+    target,
+    worker: { type: 'cli', choice: { tool, account: tool === 'agy' ? null : `/fake/selected-${tool}`, model: tool === 'agy' ? null : 'fixture-model', effort } },
     seenDraftHash: null,
     task
   })
   if (!result.ok) throw new Error(result.error)
   const { runId } = result.run
-  return { runner, runId, keys, cwd: join(asset.dir, 'runs', runId, 'work') }
+  return { runner, runId, target, keys, cwd: join(asset.dir, 'runs', runId, 'work') }
 }
 
 describe('runner CLI launch contract', () => {
   it.each(['claude', 'codex', 'agy'] as const)('passes the %s command, arguments, environment and time limits to spawn', async (tool) => {
     const { runner, runId, keys, cwd } = await start(tool, { kind: 'stage' }, '01-design', {
       prepareDesignRun: async () => ({ prompt: '시안 요청', count: 2, command: ['/fake/gen.sh', 'draw', '2'] })
-    })
+    }, 'low')
     const child = await processAt(0)
     const [command, args, options] = spawned.mock.calls[0]
     expect(command).toBe(FAKE)
@@ -135,7 +137,7 @@ describe('runner CLI launch contract', () => {
     const ended = await runner.settled(runId)
     expect(keys.isLive(TOKEN)).toBe(false)
     if (tool === 'agy') {
-      expect(ended).toMatchObject({ state: 'failed', failure: { detail: 'agy 로그인이 필요합니다 (Authentication required).' } })
+      expect(ended).toMatchObject({ state: 'failed', worker: { choice: { effort: null } }, failure: { detail: 'agy 로그인이 필요합니다 (Authentication required).' } })
     } else {
       expect(ended).toMatchObject({ state: 'done', failure: null, accountOverride: `/fake/selected-${tool}` })
     }
@@ -151,6 +153,50 @@ describe('runner CLI launch contract', () => {
     expect(await runner.settled(runId)).toMatchObject({ state: 'failed', failure: { reason: expect.stringContaining(expected) } })
     expect(spawned).not.toHaveBeenCalled()
     expect(keys.isLive(TOKEN)).toBe(false)
+  })
+
+  it.each(['claude', 'codex'] as const)('launches direction and motion requests at medium with %s', async (tool) => {
+    for (const stageId of [DIRECTIONS_STAGE, 'motion-00000000-0000-4000-8000-000000000000']) {
+      const { runner, runId } = await start(tool, { kind: 'stage' }, stageId, {
+        prepareStageCli: async () => ({ prompt: '새 그림 요청', command: ['/fake/gen.sh', 'draw', '1'] })
+      })
+      const index = stageId === DIRECTIONS_STAGE ? 0 : 1
+      const child = await processAt(index)
+      const [, args, options] = spawned.mock.calls[index]
+      if (tool === 'claude') {
+        expect(args.slice(args.indexOf('--effort'), args.indexOf('--effort') + 2)).toEqual(['--effort', 'medium'])
+        expect(options?.env?.AIXEL_DRAW_EFFORT).toBe('medium')
+        child.line({ type: 'result', subtype: 'success', result: '작업 끝' })
+      } else {
+        expect(args).toContain('model_reasoning_effort="medium"')
+        child.line({ type: 'turn.completed' })
+      }
+      child.end()
+      expect(await runner.settled(runId)).toMatchObject({ state: 'done', worker: { choice: { effort: 'medium' } } })
+    }
+  })
+  it('keeps motion effort on redo and accepts an explicit override', async () => {
+    const { runner, runId, target } = await start('codex', { kind: 'stage' }, 'motion-00000000-0000-4000-8000-000000000000', {
+      prepareStageCli: async () => ({ prompt: '동작 그림 요청', command: ['/fake/gen.sh', 'draw', '1'] })
+    }, 'high')
+    const first = await processAt(0)
+    first.line({ type: 'turn.completed' })
+    first.end()
+    expect(await runner.settled(runId)).toMatchObject({ state: 'done' })
+
+    for (const [index, effort] of [null, 'low'].entries()) {
+      const again = await runner.start({
+        target, seenDraftHash: null,
+        task: { kind: 'redo', redo: { kind: 'restart', reason: '컷 손질' } },
+        worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort } }
+      })
+      if (!again.ok) throw new Error(again.error)
+      const child = await processAt(index + 1)
+      expect(spawned.mock.calls[index + 1][1]).toContain(`model_reasoning_effort="${effort ?? 'high'}"`)
+      child.line({ type: 'turn.completed' })
+      child.end()
+      expect(await runner.settled(again.run.runId)).toMatchObject({ state: 'done', worker: { choice: { effort: effort ?? 'high' } } })
+    }
   })
 })
 
@@ -179,6 +225,7 @@ describe('runner picture review groups', () => {
       expect(options?.cwd).toBe(cwd)
       expect(args).not.toContain('--ignore-user-config')
       expect(args).toContain('mcp_servers.user_tools.enabled=false')
+      expect(args).toContain('model_reasoning_effort="medium"')
       expect(args).toContain('shell_tool')
       expect(args.slice(-4)).toEqual(['-i', group.images[0], '--', expect.stringContaining(`\n\n${group.prompt}`)])
       expect(runner.get(runId)?.progress).toMatchObject({ done: index, total: 4 })

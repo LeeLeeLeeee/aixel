@@ -16,6 +16,7 @@ import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { buildPastMotionReview, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { rebuildableOldMotions, rebuildOldMotions, rebuildState, stopRebuild } from './motionRebuild'
+import { runService } from './runner/service'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
@@ -30,7 +31,9 @@ export function registerMotionsIpc(): void {
       names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label), ...(rebuild && { rebuild })
     } : undefined
     const withState = { ...list, ...(oldBase && { oldBase }) }
-    return withState.pick ? { ...withState, pick: { ...withState.pick, jobs: withState.pick.jobs.map((job) => withRuns(target, job)) } } : withState
+    if (!withState.pick?.jobs.length) return withState
+    await runService().assetRuns(target.root, target.assetId)
+    return { ...withState, pick: { ...withState.pick, jobs: withState.pick.jobs.map((job) => withRuns(target, job)) } }
   })
   ipcMain.handle(MOTIONS_IPC.rebuildOld, async (_event, target: Omit<StageTarget, 'stageId'>, worker: RunWorker) =>
     rebuildOldMotions(target, worker, await python()))

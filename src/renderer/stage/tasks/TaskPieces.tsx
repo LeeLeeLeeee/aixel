@@ -20,7 +20,7 @@ export function PastRuns({ runs }: { runs: RunView[] }): React.JSX.Element | nul
       <ul>
         {runs.map((entry) => (
           <li key={entry.runId}>
-            실행 {entry.number} · {workerLabel(entry.worker)} · {entry.state === 'failed' ? '실패' : entry.state === 'canceled' ? '취소함' : '끝남'}
+            실행 {entry.number} · {workerLabel(entry.worker, true)} · {entry.state === 'failed' ? '실패' : entry.state === 'canceled' ? '취소함' : '끝남'}
             {entry.failure ? <p className="hint">{entry.failure.reason}{entry.failure.detail ? ` · ${entry.failure.detail}` : ''}</p> : null}
           </li>
         ))}

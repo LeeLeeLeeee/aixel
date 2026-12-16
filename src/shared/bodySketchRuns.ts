@@ -19,7 +19,7 @@ export type BodySketchRunView = RunView<BodySketchRunTarget>
 /** 후보 수: 1–3, 기본 2. */
 export const BODY_SKETCH_COUNT = { min: 1, max: 3, default: 2 } as const
 
-/** Codex's account, model and effort for a sketch run; null = the program's default. The tool is always Codex. */
+/** Codex's account, model and effort for a sketch run; a missing effort uses the app default. The tool is always Codex. */
 export interface BodySketchChoice {
   account: string | null
   model: string | null

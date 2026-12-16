@@ -16,8 +16,6 @@ exports[`runner CLI launch contract > passes the agy command, arguments, environ
     "900s",
     "--model",
     "gemini-4-neon-high",
-    "--effort",
-    "low",
   ],
   "cwd": "/work",
   "detached": true,
@@ -69,6 +67,7 @@ exports[`runner CLI launch contract > passes the claude command, arguments, envi
   "detached": true,
   "env": {
     "AIXEL_AGY_BRAIN": "/fake/agy-brain",
+    "AIXEL_DRAW_EFFORT": "low",
     "BASH_DEFAULT_TIMEOUT_MS": "1200000",
     "BASH_MAX_TIMEOUT_MS": "1200000",
     "CLAUDE_CONFIG_DIR": "/fake/selected-claude",
