@@ -502,7 +502,7 @@ def fill_tileset_edge(pixels, frame, mask, painted):
 def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment, logical_alpha):
     """Check the quarter-view face, and normalize nonstandard frames with edge-only differences. logical_alpha is the
     sample read on the reference grid, for telling a misplaced picture from a hole."""
-    from tileset_geometry import sample_canvas, sample_mask
+    from tileset_geometry import has_empty_lower, sample_canvas, sample_mask, sky_sample_masks
 
     w, h = sample_canvas(settings)
     height, width = source.shape[:2]
@@ -520,7 +520,11 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
     frames = [bounds]
     if needs_alignment and bounds != full and abs(width / w - height / h) <= min(width / w, height / h) * SQUARE_TOL:
         frames.insert(0, full)
-    mask = sample_mask(settings)
+    face = sample_mask(settings)
+    # W83 E2: with 「빈 곳」 below, only the upper material must be opaque (the solid pieces and the patch); the rest of
+    # the face may be clear, so it is neither a hole nor a cut edge. A hole in the upper material is still one.
+    empty = has_empty_lower(settings)
+    mask = face & sky_sample_masks(settings)[1] if empty else face
     mask_image = Image.fromarray(mask.astype(np.uint8) * 255)
     one_cell_inner = np.asarray(mask_image.filter(ImageFilter.MinFilter(3))) > 0
     one_cell_budget = math.ceil(math.hypot(w / 2, h / 2))
@@ -529,7 +533,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
     # A displaced diagonal on a fractional grid can move by two logical pixels including stair steps.
     inner_image = mask_image.filter(ImageFilter.MinFilter(5))
     inner = np.asarray(inner_image) > 0
-    outer = np.asarray(mask_image.filter(ImageFilter.MaxFilter(5))) > 0
+    outer = np.asarray(Image.fromarray(face.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))) > 0
     for bounds in frames:
         frame = picture.crop(bounds)
         scale = min(frame.width // w, frame.height // h)
@@ -565,8 +569,8 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
         if not needs_alignment:
             return None, None
         holes = fill_tileset_edge(pixels, frame, mask, painted)
-        pixels[~mask] = 0
-        pixels[..., 3] = np.asarray(mask_image)
+        pixels[~face] = 0
+        pixels[..., 3] = np.where(face & (painted | mask), 255, 0) if empty else np.asarray(mask_image)
         normalized = Image.fromarray(pixels).resize((w * scale, h * scale), Image.Resampling.NEAREST)
         return (normalized, holes, int((painted & ~mask).sum())), None
     return None, None
