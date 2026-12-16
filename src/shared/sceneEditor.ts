@@ -1,3 +1,4 @@
+import type { PictureSet } from './assetInputs'
 import type { EditorTarget } from './editor'
 import type { ScenePreviewReply } from './sceneRuns'
 import { SCENE_STAGES, type SceneCheck, type SceneCutKey, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneView } from './scene'
@@ -70,6 +71,7 @@ export interface ScenePreviewState {
 export interface SceneSetView {
   takeId: string
   canvas: { width: number; height: number }
+  anchor: PictureSet['anchor']
   baseDirection: SceneDirectionId
   loop: boolean
   /** `png` is null when the cut's PNG could not be read; `problem` says why. */

@@ -979,7 +979,7 @@ export async function rebuildCuts(
 
 /** Clip just the selected setup image. Never reassign a neighbour or expose a hole. */
 export async function recutPartFence(doc: PixelDocument, ctx: MethodContext, layerId: string, partId: string,
-  shapes: GuideShape[], includeHidden: boolean): Promise<EditChange[]> {
+  shapes: GuideShape[], includeHidden: boolean, hiddenPartIds?: string[]): Promise<EditChange[]> {
   const { index, layer } = rigLayerAt(doc, layerId)
   const frame = doc.frames[0].id
   const order = rigDrawOrder(layer.parts.map(p => p.id), layer.frames[frame] ?? [])
@@ -989,6 +989,10 @@ export async function recutPartFence(doc: PixelDocument, ctx: MethodContext, lay
   const shape = shapeOf(layer, placement.shapeId)
   const image = decodePng(await ctx.blobs.get(shape.image))
   const hidden = await hiddenCells(doc, ctx, layer, frame, shape.id, false)
+  // Screen visibility decides which pixels to cut. Protect hand edits and the composite with the full order.
+  const screenHidden = hiddenPartIds?.length && !includeHidden
+    ? await hiddenCells(doc, ctx, { ...layer, frames: { [frame]: order.filter(p => !hiddenPartIds.includes(p.partId)) } }, frame, shape.id, false)
+    : hidden
   const below = blankImage(doc.width, doc.height)
   for (const p of order.slice(0, at)) paste(below, decodePng(await ctx.blobs.get(shapeOf(layer, p.shapeId).image)), p.x, p.y, p.swap)
   const inside = new Set<number>()
@@ -999,7 +1003,7 @@ export async function recutPartFence(doc: PixelDocument, ctx: MethodContext, lay
     if (!color) continue
     const cx = x + placement.x, cy = y + placement.y
     const covered = hidden.has(x + ',' + y)
-    if ((covered && !includeHidden) || inside.has(cy * doc.width + cx)) {
+    if ((!includeHidden && screenHidden.has(x + ',' + y)) || inside.has(cy * doc.width + cx)) {
       kept++
       continue
     }

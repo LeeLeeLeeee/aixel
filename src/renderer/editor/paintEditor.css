@@ -60,3 +60,14 @@
 
 .pe-brush-sample { height: 34px; display: grid; place-items: center; border: 1px solid #404040; border-radius: 4px; background: #232323; }
 .pe-brush-sample > span { border-radius: 50%; }
+
+.pe-work-field { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.pe-work-field input[type="color"] { width: 36px; height: 36px; }
+.f3-paint-picture .pe-footer button { min-height: 36px; }
+.pe-work-properties .pe-layer, .pe-work-properties button { min-height: 36px; }
+.pe-work-properties .ed-side-sec, section.pe-work-properties { padding: 8px; }
+.pe-work-properties .ed-side-head { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.pe-work-properties .ed-side-head .dim-text { order: 1; width: 100%; }
+.pe-work-properties .pe-fields label { flex-wrap: wrap; }
+.pe-work-properties .pe-fields textarea { width: 100%; }
+.pe-work-properties h2 { margin: 0; font-size: 14px; }
