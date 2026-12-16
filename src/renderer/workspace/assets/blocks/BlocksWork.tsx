@@ -352,7 +352,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   const isBase = d.direction === view.base
   const mirror = d.state === 'mirror'
   const stage: BlocksStage = (running && asked?.kind !== 'transfer') || candidate || recut ? 'joints' : 'blocks'
-  const dirWords = (x: BlockDirection): string => x.state === 'mirror' && x.mirrorOf ? `${DIRECTION_WORDS[x.mirrorOf]}을 뒤집음`
+  const dirWords = (x: BlockDirection): string => x.state === 'mirror' && x.mirrorOf ? `뒤집음 · ${DIRECTION_WORDS[x.mirrorOf]}`
     : x.state === 'base' ? `기준 · ${x.check.empty.length || !x.ink.length ? '칠하는 중' : '칠함'}` : STATE_WORDS[x.state]
   const shapeMode = tool === 'rect' || tool === 'circle' || tool === 'capsule' || tool === 'move'
   const counts = (id: string): string => {
@@ -514,7 +514,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
             </> : null}
             {overlapCount ? <>
               <div className="bk-line"><span><b className="bk-warn">알림</b> 겹침 {overlapCount}픽셀</span></div>
-              <div className="bk-small">목록 위 {owner}이 가짐</div>
+              <div className="bk-small">목록 위 {owner} 덩어리가 가짐</div>
             </> : null}
             {detachedCount ? <div className="bk-line"><span><b className="bk-warn">알림</b> 떨어짐 {detachedCount}픽셀</span></div> : null}
           </div>
@@ -527,7 +527,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   const where = (cells: number[]): WorkspaceCheck['spot'] => ({ cells: cells.slice(0, 200).map((c) => ({ x: c % d.width, y: Math.floor(c / d.width) })) })
   const checks: WorkspaceCheck[] = checked ? [
     ...(empty.length ? [{ id: 'empty', level: 'block' as const, label: '빈 곳', where: `${empty.length}픽셀`, spot: where(empty) }] : []),
-    ...(overlapCount ? [{ id: 'overlap', level: 'warn' as const, label: `겹침 · 목록 위 ${owner}이 가짐`, where: `${overlapCount}픽셀`, spot: where(check.overlaps.map((o) => o.cell)) }] : []),
+    ...(overlapCount ? [{ id: 'overlap', level: 'warn' as const, label: `겹침 · 목록 위 ${owner} 덩어리가 가짐`, where: `${overlapCount}픽셀`, spot: where(check.overlaps.map((o) => o.cell)) }] : []),
     ...check.detached.map((x, i) => ({ id: `detached-${i}`, level: 'warn' as const, label: `떨어짐 · ${sheet.items.find((it) => it.id === x.id)?.name ?? ''}`,
       where: `${x.cells.length}픽셀`, spot: where(x.cells) }))
   ] : []

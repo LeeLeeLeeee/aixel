@@ -338,7 +338,7 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       const menu = page.getByRole('menu', { name: '방향' })
       await expect(menu.getByRole('menuitemcheckbox').first()).toContainText('기준 · 칠함')
       await expect(menu).toContainText('옮기기 전')
-      if (mirror) await expect(menu).toContainText('을 뒤집음')
+      if (mirror) await expect(menu).toContainText('뒤집음 · ')
       await shot(page, '7-dirs-menu')
       await menu.getByRole('menuitemcheckbox').filter({ hasText: '옮기기 전' }).first().click()
       await page.getByRole('button', { name: '이 방향에 옮기기' }).click()
@@ -388,7 +388,7 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       // 뒤집은 방향: 원본 방향의 덩어리를 뒤집어 보이고, 요청은 원본에서.
       if (mirror) {
         await dirs.click()
-        await page.getByRole('menu', { name: '방향' }).getByRole('menuitemcheckbox').filter({ hasText: '을 뒤집음' }).first().click()
+        await page.getByRole('menu', { name: '방향' }).getByRole('menuitemcheckbox').filter({ hasText: '뒤집음 · ' }).first().click()
         await next.click()
         if (await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).isVisible()) await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
         await expect(next).toBeDisabled()
