@@ -138,7 +138,8 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       for (const [key, image] of next.images) if (!prior.has(key)) image.close()
       return
     }
-    for (const [key, image] of prior) if (!next.images.has(key)) image.close()
+    // A render or an edit awaiting PNG encoding may still use the previous snapshot's bitmaps.
+    // Let the browser reclaim published bitmaps when those references are gone.
     loadedRef.current = next
     setLoaded(next)
   }, [target])
@@ -152,7 +153,6 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
   const comparingRun = !!waitingId && (showResult === waitingId || (workScreen === true && showResult === undefined))
 
   useEffect(() => () => {
-    for (const image of loadedRef.current?.images.values() ?? []) image.close()
     loadedRef.current = null
   }, [])
 
