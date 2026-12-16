@@ -147,6 +147,8 @@ export interface EdgeCheckReport {
   pairs: number
   seamPixels: number
   restored: number
+  /** 「빈 곳」 below: pixels drawn on the place the 경계 모양 keeps empty (outside the band), cleared before the fit (알림). */
+  cleared: number
   changed: number
   band: number
   /** The 70% notice: changed pixels over the band. */

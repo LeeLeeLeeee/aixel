@@ -444,6 +444,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
         <Line name="팔레트 밖 색" value="0" />
       </>}
       <Line name="되돌린 픽셀" value={`${report.restored} · 알림`} note />
+      {report.cleared ? <Line name="빈 곳에서 지운 픽셀" value={`${report.cleared} · 알림`} note /> : null}
       {report.fitProblems.map((problem) => <p key={problem} className="ep-bad-text">{problem}</p>)}
       <p className="tm-dim">띠 밖은 앱이 모양대로 되돌림 · 남은 오류만 막힘</p>
       {report.from === 'app' ? <p className="tm-dim">앱이 만든 모양 = 앱이 두 재질을 합성한 결과</p> : null}
@@ -580,6 +581,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       where: [piece.empty ? `빈 픽셀 ${piece.empty}` : '', piece.offPalette ? `팔레트 밖 ${piece.offPalette}` : '', piece.seams ? `맞닿음 ${piece.seams}` : ''].filter(Boolean).join(' · ') })),
     ...report.fitProblems.map((problem, i) => ({ id: `fit-${i}`, level: 'block' as const, label: '픽셀 맞춤', where: problem })),
     ...(report.restored ? [{ id: 'restored', level: 'warn' as const, label: '띠 밖 되돌림', where: `${report.restored}픽셀` }] : []),
+    ...(report.cleared ? [{ id: 'cleared', level: 'warn' as const, label: '빈 곳 지움', where: `${report.cleared}픽셀` }] : []),
     ...(report.manyChanged ? [{ id: 'many', level: 'warn' as const, label: '띠 안 바뀜', where: `${Math.round(report.changed / report.band * 100)}%` }] : [])
   ] : []
   const resultShown = phase === 'result' || phase === 'blocked'

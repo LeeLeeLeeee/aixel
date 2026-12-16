@@ -14,7 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tile_fit  # noqa: E402
 from test_m44_codex_tileset import COLORS, WATER, island, settings_of  # noqa: E402
-from tileset_geometry import island_size, mask_at, position, sky_sample_masks, tile_size  # noqa: E402
+
+COLORS_RGB = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in COLORS]
+from tileset_geometry import island_size, mask_at, position, sample_mask, sky_sample_masks, tile_size  # noqa: E402
+import stage  # noqa: E402
+import tempfile  # noqa: E402
+from PIL import Image  # noqa: E402
 
 
 def empty_island(view, size=16):
@@ -24,6 +29,8 @@ def empty_island(view, size=16):
     for colour in WATER:
         water |= (picture == colour).all(-1)
     picture[water] = 0
+    # The m44 helper paints the upper shape past an odd-sized diamond (18px): the face only.
+    picture[~sample_mask(settings)] = 0
     return settings, picture
 
 
@@ -33,7 +40,7 @@ def magnified(picture, k=4):
 
 class EmptyLowerFit(unittest.TestCase):
     def test_the_empty_place_is_not_a_hole_in_any_view(self):
-        for view, size in (("quarter", 16), ("quarter", 32), ("top-down", 16), ("side", 16)):
+        for view, size in (("quarter", 16), ("quarter", 18), ("quarter", 32), ("top-down", 16), ("side", 16)):
             with self.subTest(view=view, size=size):
                 settings, picture = empty_island(view, size)
                 result = tile_fit.fit("tileset", magnified(picture), settings, COLORS)
@@ -70,6 +77,57 @@ class EmptyLowerFit(unittest.TestCase):
         self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
         self.assertEqual(int(result["restored"].sum()), 1)
         np.testing.assert_array_equal(result["placed"][..., 3], picture[..., 3])
+
+    def design_fit(self, settings, picture, drawn, band):
+        """02's design fit (`stage.tile_design_fit`) with the joined island, its band and the two sides as the app
+        writes them (「빈 곳」 below: a clear tile)."""
+        with tempfile.TemporaryDirectory() as folder:
+            run = Path(folder)
+            Image.fromarray(picture).save(run / "island-base.png")
+            Image.fromarray(np.where(band, 255, 0).astype(np.uint8)).save(run / "island-band.png")
+            (run / "materials").mkdir()
+            Image.fromarray(np.full((16, 16, 4), [*COLORS_RGB[0], 255], np.uint8)).save(run / "materials" / "upper.png")
+            Image.fromarray(np.zeros((16, 16, 4), np.uint8)).save(run / "materials" / "lower.png")
+            spec = {"fit": "island", "kindSpec": {"tileset": settings}, "palette": COLORS, "maxColors": 16}
+            return stage.tile_design_fit(magnified(drawn), spec, run)[0]
+
+    def test_a_mark_in_the_middle_of_the_empty_place_is_cleared_not_the_island_put_back(self):
+        # E2 남은 문제: a colour on the empty place in the island's middle moved the grid (4px read as 3.26px) and
+        # the whole island went back to the app's picture. The 경계 모양 knows the place is empty (outside the band):
+        # it is cleared before the fit and said (지운 픽셀), and nothing else is put back.
+        for view, size in (("quarter", 16), ("quarter", 18), ("top-down", 16), ("side", 16)):
+            with self.subTest(view=view, size=size):
+                settings, picture = empty_island(view, size)
+                clear, _ = sky_sample_masks(settings)
+                band = np.zeros(picture.shape[:2], bool)
+                ys, xs = np.nonzero(clear)
+                cy, cx = (np.asarray(picture.shape[:2]) - 1) / 2
+                k = int(np.argmin((ys - cy) ** 2 + (xs - cx) ** 2))
+                drawn = picture.copy()
+                drawn[ys[k], xs[k]] = picture[picture[..., 3] == 255][0]
+                result = self.design_fit(settings, picture, drawn, band)
+                self.assertTrue(result["ok"], (result.get("failure") or result).get("message"))
+                restored = result.get("restored")
+                self.assertEqual(int(restored.sum()) if restored is not None else 0, 0)
+                self.assertEqual(int(result["cleared"].sum()), 1)
+                self.assertTrue(result["cleared"][ys[k], xs[k]])
+                np.testing.assert_array_equal(result["placed"][..., 3], picture[..., 3])
+
+    def test_a_flat_background_on_the_empty_place_is_cleared_without_counting(self):
+        settings, picture = empty_island("top-down")
+        clear, _ = sky_sample_masks(settings)
+        drawn = picture.copy()
+        drawn[picture[..., 3] == 0] = [255, 0, 255, 255]
+        drawn[np.nonzero(clear)[0][0], np.nonzero(clear)[1][0]] = picture[picture[..., 3] == 255][0]
+        _, cleared = stage.clear_known_empty(magnified(drawn), (picture, np.zeros(picture.shape[:2], bool), None), settings)
+        self.assertEqual(int(cleared.sum()), 1)
+
+    def test_nothing_is_cleared_without_the_empty_place_or_at_another_size(self):
+        settings, picture = empty_island("top-down")
+        keep = (picture, np.zeros(picture.shape[:2], bool), None)
+        both = {**settings, "lower": {"source": "asset", "assetId": "b"}}
+        self.assertIsNone(stage.clear_known_empty(magnified(picture), keep, both)[1])
+        self.assertIsNone(stage.clear_known_empty(magnified(picture)[:-1], keep, settings)[1])
 
 
 if __name__ == "__main__":

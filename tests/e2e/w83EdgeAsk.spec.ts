@@ -215,8 +215,11 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
     const pixelBefore = (await new StageStore(asset, '03-clean').latestVersion())!.documentHash
     await openStage(page, '경계 모양')
     const wobble = page.getByRole('slider', { name: '구불거림' })
+    // The shape is read before the key goes to it (under load the slider shows before its value).
+    await expect(wobble).toHaveAttribute('aria-valuenow', '55')
     await wobble.focus()
     await page.keyboard.press('ArrowRight')
+    await expect(wobble).toHaveAttribute('aria-valuenow', '56')
     await expect.poll(async () => JSON.parse(await readFile(join(asset.dir, 'edgeshape.json'), 'utf8')).values.wobble).toBe(56)
     // The tab's status is read again once 경계 모양 is left (not while the shape is edited).
     await openStage(page, '맵 칠하기')

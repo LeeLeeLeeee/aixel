@@ -155,6 +155,7 @@ interface Fitted {
   allowed: Set<string>
   uses: number[] | null
   failed: string[]
+  cleared: number
   from: 'ai' | 'app'
   inputs: InputRef[]
 }
@@ -187,7 +188,7 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
       palette: fixedPalette, requiredColors, maxColors, fit: tile.fit, kindSpec: tileStageSpec(tile.settings, edge), paletteAdditions: []
     })
     const { stdout } = await runProcess(python, ['-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--edge-check', dir], { timeout: 60_000 })
-    const report = JSON.parse(stdout) as { ok: true; colors: string[]; checks: { id: string; ok: boolean; detail: string }[] } | { ok: false; message: string }
+    const report = JSON.parse(stdout) as { ok: true; colors: string[]; cleared: number; checks: { id: string; ok: boolean; detail: string }[] } | { ok: false; message: string }
     if (!report.ok) throw new Error(report.message)
     const placed = decodePng(await readFile(join(dir, 'placed.png')))
     if (placed.width !== island.image.width || placed.height !== island.image.height) throw new Error('결과를 섬 크기로 맞추지 못했습니다.')
@@ -199,7 +200,7 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
     const uses = hasTestMap(tileset) ? testMapUses(await readTestMapFile(asset)) : null
     // 빈 칸 and 팔레트 are counted per piece; a failing fit check of another kind (크기, 칸 맞춤 …) blocks as said.
     const failed = report.checks.filter(({ ok, id }) => !ok && id !== 'alpha' && id !== 'palette').map(({ detail }) => detail)
-    return { file, shape: island.image, band: island.band, placed, restored, allowed, uses, failed, from: result.from, inputs }
+    return { file, shape: island.image, band: island.band, placed, restored, allowed, uses, failed, cleared: report.cleared, from: result.from, inputs }
   } catch (error) {
     const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
     throw detail ? new Error(detail, { cause: error }) : error
@@ -218,7 +219,7 @@ export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetI
     candidateId, from: fit.from,
     result: pngUrl(encodePng(fit.placed)), shape: pngUrl(encodePng(fit.shape)), width: fit.placed.width, height: fit.placed.height,
     pieces: counts.pieces.map(({ picture, ...piece }) => ({ ...piece, picture: pngUrl(encodePng(picture)) })),
-    pairs: counts.pairs, seamPixels: counts.seamPixels, restored: sum('restored'), changed, band,
+    pairs: counts.pairs, seamPixels: counts.seamPixels, restored: sum('restored'), cleared: fit.cleared, changed, band,
     manyChanged: band > 0 && changed / band > EDGE_MANY_CHANGED, fitProblems: fit.failed, palette: [...fit.allowed].sort(),
     places: tilesetIslandPieces(tileset).map(({ x, y, mask }) => ({ x, y, piece: mask ?? 0 }))
   }

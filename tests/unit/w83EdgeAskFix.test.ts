@@ -20,7 +20,7 @@ import { framePng } from '../../src/core/kinds/run'
 import { openLibrary, libraryPaths } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { acceptPixelStage, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { acceptPixelStage, appendDesignCandidates, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, readEdgeReceived, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
@@ -283,4 +283,33 @@ describe('W83 E2fix', () => {
     expect(edgeShownRun(view.file, view.edge, 2, true).band).toBe(3)
     expect(edgeShownRun(view.file, view.edge, 2, false)).toEqual({ ...view.edge, band: 2 })
   }, 60000)
+
+  for (const view of ['top-down', 'quarter'] as const) {
+    it.skipIf(!pythonPath)(`빈 곳에 AI가 찍은 색 점은 지우고 알림, 섬은 되돌리지 않음 (${view})`, async () => {
+      const { asset, settings } = await tileset(view, 'empty')
+      const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+      const preview = (await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!.preview!
+      const island = decodePng(Buffer.from(preview.split(',')[1], 'base64'))
+      // A colour in the middle of every all-empty piece (outside any band), 4× like a drawing.
+      const drawn = { ...island, data: island.data.slice() }
+      const h = view === 'quarter' ? 8 : 16
+      const marks = tilesetIslandPieces(settings).filter(({ mask }) => mask === 0)
+      for (const { x, y } of marks) drawn.data.set([0xe8, 0xc8, 0x78, 255], ((y + h / 2) * island.width + x + 8) * 4)
+      const big = blankImage(island.width * 4, island.height * 4)
+      for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
+        const from = (Math.floor(y / 4) * island.width + Math.floor(x / 4)) * 4
+        big.data.set(drawn.data.subarray(from, from + 4), (y * big.width + x) * 4)
+      }
+      const file = join(await tempDir(), 'ai.png')
+      await writeFile(file, encodePng(big))
+      const [ai] = await appendDesignCandidates(target(asset), [{ file, runId: 'run-ai', tool: 'codex', fromCandidate: base, band: true }])
+      expect((await readEdgeAsk(target(asset)))!.result).toEqual({ candidateId: ai.id, from: 'ai' })
+      const report = await checkEdgeResult(target(asset), ai.id, { pythonPath })
+      expect(report.cleared).toBe(marks.length)
+      expect(report.restored).toBe(0)
+      expect(edgeBlockedPieces(report)).toEqual([])
+      const result = decodePng(Buffer.from(report.result.split(',')[1], 'base64'))
+      expect(Buffer.from(result.data).equals(Buffer.from(island.data))).toBe(true)
+    }, 120000)
+  }
 })
