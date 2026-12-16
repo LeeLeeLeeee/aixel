@@ -3,7 +3,7 @@
  * 「몸과 동작」의 첫 탭: 사람이 픽셀 손질 그림을 머리 · 몸통 · 팔 · 다리 덩어리로 칠하거나 도형으로 나누고(덩어리 확인으로
  * 빈 곳 0까지), AI가 그 안에서 관절과 부위를 정한 후보를 보고 받는다. 받은 뒤에는 관절 탭(I6)이 이어 받는다.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { checkBlocks, fillBlocks, type BlockCheck, type BlockDirection, type BlockShape, type BlockSheet, type BlockView } from '../../../../shared/blocks'
 import type { PoseRecutAsk, PoseRecutDecision } from '../../../../shared/characterTasks'
 import { DIRECTION_WORDS, type Direction } from '../../../../shared/rig'
@@ -17,8 +17,8 @@ import { assetViewOf } from '../../place'
 import { WorkspaceFrame } from '../../WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../../WorkspaceTools'
 import {
-  addItem, blockColor, brushCells, connectedCells, duplicateShape, lineCells, moveItem, moveShape, newShapeId, paintCells, putShape,
-  removeShape, resizeShape, rotateShape, shapeAt, shapeFromDrag
+  addItem, blockColor, brushCells, connectedCells, diffSheet, duplicateShape, emptyPatch, lineCells, moveItem, moveShape, newShapeId, paintCells, putShape,
+  removeShape, resizeShape, rotateShape, shapeAt, shapeFromDrag, type SheetPatch
 } from './blockEdit'
 import { BlocksCanvas, type BlockTool, type CanvasHandlers, type CanvasRef, type Pixel } from './BlocksCanvas'
 import { useBlocks } from './useBlocks'
@@ -32,6 +32,9 @@ const STATE_WORDS: Record<BlockDirection['state'], string> = {
   base: '기준', waiting: '옮기기 전', transferred: '옮김 · 확인 전', edited: '직접 고침', stale: '기준 바뀜 · 확인 필요', mirror: '뒤집음'
 }
 const RUNNING_WHY = '요청 중에는 고칠 수 없음'
+const CANDIDATE_WHY = '후보를 받거나 「덩어리 고치기」 먼저'
+/** One undo step: the change it made and the change that takes it back. */
+type Step = { forward: SheetPatch; back: SheetPatch }
 
 const elapsed = (from: string | null, now: number): string => {
   if (!from) return '0:00'
@@ -39,7 +42,7 @@ const elapsed = (from: string | null, now: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
+export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }: {
   root: string
   assetId: string
   onLibrary: () => void
@@ -47,6 +50,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   tasks: (current: BlocksStage) => WorkspaceTaskGroup[]
   /** 받기 끝: the pose work copies changed; the character reads its tasks again and goes on to 관절. */
   onAccepted: () => void
+  /** 리뷰 9: the 「보내기」 box opened from the tabs, shown beside the blocks with its own next action. */
+  send?: { side: ReactNode; next: WorkspaceCommand } | null
 }): React.JSX.Element {
   const [note, setNoteText] = useState<string | null>(null)
   const [assetName, setAssetName] = useState('')
@@ -59,11 +64,13 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   }, [assetId])
   const setNote = useCallback((text: string) => setNoteText(text), [])
   const runs = useAssetRuns(root, assetId)
-  const data = useBlocks(root, assetId, runs, setNote)
+  const data = useBlocks(root, assetId, runs)
   const runChoice = useRunChoice()
   const { view } = data
   const [dir, setDir] = useState<Direction | null>(null)
-  const d = view ? view.directions.find((x) => x.direction === dir) ?? view.directions[0] : null
+  // 리뷰 4: a candidate belongs to the direction it was asked from; the screen stays there until it is taken or put away.
+  const shown = view?.candidate?.direction ?? dir
+  const d = view ? view.directions.find((x) => x.direction === shown) ?? view.directions[0] : null
   const direction = d?.direction ?? null
 
   // ── 도구와 보기 ──
@@ -92,9 +99,10 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   // A change while dragging is shown only; the release puts the sheet before it on the undo list and saves.
   const [live, setLive] = useState<BlockSheet | null>(null)
   const [preview, setPreview] = useState<BlockShape | null>(null)
-  const history = useRef(new Map<Direction, { undo: BlockSheet[]; redo: BlockSheet[] }>())
+  // 리뷰 5: an undo step is the change it made, undone on the newest sheet, so another direction's later change stays.
+  const history = useRef(new Map<Direction, { undo: Step[]; redo: Step[] }>())
   const [, setHistoryTick] = useState(0)
-  const stacks = (key: Direction): { undo: BlockSheet[]; redo: BlockSheet[] } => {
+  const stacks = (key: Direction): { undo: Step[]; redo: Step[] } => {
     const found = history.current.get(key)
     if (found) return found
     const made = { undo: [], redo: [] }
@@ -124,28 +132,35 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   // The view says nothing of a run that stopped: its runs list does; open again once it ends.
   useEffect(() => { if (askedRun && (askedRun.state === 'failed' || askedRun.state === 'canceled' || askedRun.state === 'done')) void data.reopen() }, [askedRun?.state])
 
-  const editWhy = running ? RUNNING_WHY : candidate ? '후보를 받거나 「덩어리 고치기」 먼저' : busy
+  const editWhy = running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : busy
+  // A save refused after its edit (maybe after the screen was left and opened again) is said here once.
+  useEffect(() => {
+    const refused = data.takeNote()
+    if (refused) setNote(refused)
+  })
   const listWhy = editWhy ?? (d && view && d.direction !== view.base ? '기준 방향에서 목록을 고침' : null)
 
   const commit = (before: BlockSheet, after: BlockSheet): void => {
     if (!direction || before === after) return
+    const forward = diffSheet(before, after)
+    // 리뷰 8: picking a shape without moving it changes nothing: no undo step, no 「검사 전」.
+    if (emptyPatch(forward)) return
     const s = stacks(direction)
-    s.undo.push(before)
+    s.undo.push({ forward, back: diffSheet(after, before) })
     s.redo = []
     setHistoryTick((n) => n + 1)
     setChecked(false)
-    data.change(direction, after)
+    data.edit(direction, forward)
   }
   const step = (back: boolean): void => {
     if (!direction || !sheet || editWhy) return
     const s = stacks(direction)
-    const from = back ? s.undo : s.redo
-    const to = from.pop()
-    if (!to) return
-    ;(back ? s.redo : s.undo).push(sheet)
+    const taken = (back ? s.undo : s.redo).pop()
+    if (!taken) return
+    ;(back ? s.redo : s.undo).push(taken)
     setHistoryTick((n) => n + 1)
     setChecked(false)
-    data.change(direction, to)
+    data.edit(direction, back ? taken.back : taken.forward)
   }
 
   // ── 그림 위 조작 ──
@@ -231,7 +246,6 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
   const fillNearest = async (): Promise<void> => {
     if (!d || !sheet || fillWhy) return
     commit(sheet, fillBlocks(sheet, d.width, d.height, d.ink))
-    setChecked(true)
   }
   const showEmpty = (i: number): void => {
     if (!d || !empty.length) return
@@ -248,7 +262,10 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
     setBusy(label)
     try {
       const hash = await data.afterSaves()
-      if (!hash) return false
+      if (!hash) {
+        setNote(data.takeNote() ?? `${label} 못 함 · 저장 못 함`)
+        return false
+      }
       const refused = data.apply(await call(hash))
       if (refused) setNote(`${label} 못 함 · ${refused}`)
       return !refused
@@ -542,13 +559,14 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
       crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]}
       crumbMenus={view.directions.length > 1 ? [{
         id: 'dir', label: DIRECTION_WORDS[d.direction], menuLabel: '방향',
-        disabledWhy: running ? RUNNING_WHY : null,
+        disabledWhy: running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : null,
         items: view.directions.map((x) => ({ id: x.direction, label: `${DIRECTION_WORDS[x.direction]} · ${dirWords(x)}`, on: x.direction === d.direction, run: () => setDir(x.direction) }))
       }] : undefined}
       tasks={tasks(stage)}
       bar={bar}
       state={state}
-      next={next}
+      next={send ? send.next : next}
+      side={send?.side}
       tools={<>
         {candidate || running ? <ToolGroup tools={toolList} /> : <>
           <ToolGroup tools={paintTools} /><ToolSep /><ToolGroup tools={shapeTools} /><ToolSep /><ToolGroup tools={viewTools} />

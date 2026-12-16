@@ -199,6 +199,10 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect.poll(async () => (await open(page, target)).directions[0].sheet.paint.shapes.length).toBe(6)
       for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '되돌리기' }).click()
       await expect.poll(async () => (await open(page, target)).directions[0].sheet.paint.shapes.find((x) => x.id === leg.id)?.angle).toBe(0)
+      // 고르기만 한 것은 되돌리기 칸이 아님(리뷰 8): 넷째 되돌리기는 마지막에 그린 도형을 뺀다.
+      await page.getByRole('button', { name: '되돌리기' }).click()
+      await expect.poll(async () => (await open(page, target)).directions[0].sheet.paint.shapes.length).toBe(5)
+      await page.getByRole('button', { name: '다시 하기' }).click()
       await tool(page, '덩어리 칠하기 · 덮어 칠함').click()
       expect(await slider()).toBe(at)
       await expect(row(page, '머리')).toContainText(/\d+픽셀/)
@@ -230,7 +234,11 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('막힘')
       await shot(page, '2-check')
       expect(await frameFaults(page)).toEqual([])
+      // 채우기도 바꾸는 일이라 「검사 전」(리뷰 7), 다시 확인하면 빈 곳 0.
       await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
+      await expect(status).toHaveText('검사 전')
+      await expect(next).toHaveText('덩어리 확인')
+      await next.click()
       await expect(status).toContainText('막힘 0')
       await expect(next).toHaveText('관절·부위 요청')
       // A change after the check: 「검사 전」 again.
@@ -328,9 +336,13 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       const base = view.base
       const other = view.directions.find((d) => d.state === 'waiting')!
       const mirror = view.directions.find((d) => d.state === 'mirror')
+      expect(mirror, '뒤집은 방향').toBeTruthy()
       await paintSix(page, view)
       await next.click()
-      if (await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).isVisible()) await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
+      if (await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).isVisible()) {
+        await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
+        await next.click()
+      }
       await expect(next).toHaveText('관절·부위 요청')
 
       // 경로 「방향 ▾」에 방향별 상태 글자.
@@ -338,7 +350,7 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       const menu = page.getByRole('menu', { name: '방향' })
       await expect(menu.getByRole('menuitemcheckbox').first()).toContainText('기준 · 칠함')
       await expect(menu).toContainText('옮기기 전')
-      if (mirror) await expect(menu).toContainText('뒤집음 · ')
+      await expect(menu).toContainText('뒤집음 · ')
       await shot(page, '7-dirs-menu')
       await menu.getByRole('menuitemcheckbox').filter({ hasText: '옮기기 전' }).first().click()
       await page.getByRole('button', { name: '이 방향에 옮기기' }).click()
@@ -385,12 +397,31 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       await expect.poll(async () => (await open(page, target)).directions.find((d) => d.direction === other.direction)!.state, { timeout: 60_000 }).toBe('transferred')
       expect(await frameFaults(page)).toEqual([])
 
-      // 뒤집은 방향: 원본 방향의 덩어리를 뒤집어 보이고, 요청은 원본에서.
-      if (mirror) {
+      // 뒤집은 방향(리뷰 11): 원본 방향의 덩어리를 좌우로 뒤집어 보이고, 거기서 칠하면 원본에 뒤집혀 저장된다. 요청은 원본에서.
+      {
+        const m = mirror!.direction
+        const src = mirror!.mirrorOf!
         await dirs.click()
         await page.getByRole('menu', { name: '방향' }).getByRole('menuitemcheckbox').filter({ hasText: '뒤집음 · ' }).first().click()
+        view = await open(page, target)
+        const from = view.directions.find((d) => d.direction === src)!
+        const there = view.directions.find((d) => d.direction === m)!
+        const w = there.width
+        const flip = (c: number): number => c + w - 1 - 2 * (c % w)
+        expect(there.sheet.paint.shapes.map((x) => x.center.x)).toEqual(from.sheet.paint.shapes.map((x) => w - 1 - x.center.x))
+        // -0 and 0 are the same turn (toEqual tells them apart).
+        expect(there.sheet.paint.shapes.map((x) => x.angle + 0)).toEqual(from.sheet.paint.shapes.map((x) => -x.angle + 0))
+        const cell = there.ink.find((c) => there.check.owners[c] !== 'head' && from.ink.includes(flip(c)))!
+        await tool(page, '덩어리 칠하기 · 덮어 칠함').click()
+        await row(page, '머리').click()
+        await dragPixels(page, { x: cell % w, y: Math.floor(cell / w) }, { x: cell % w, y: Math.floor(cell / w) }, w)
+        await expect.poll(async () => (await open(page, target)).directions.find((d) => d.direction === src)!.sheet.paint.brush[flip(cell)]).toBe('head')
+        await expect.poll(async () => (await open(page, target)).directions.find((d) => d.direction === m)!.sheet.paint.brush[cell]).toBe('head')
         await next.click()
-        if (await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).isVisible()) await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
+        if (await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).isVisible()) {
+          await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
+          await next.click()
+        }
         await expect(next).toBeDisabled()
         await expect(next).toHaveAttribute('title', /방향에서 요청/)
       }
@@ -407,6 +438,16 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
       await expect(row(page, '무기')).toContainText('남음')
       await expect.poll(async () => (await open(page, target)).directions[0].sheet.items.at(-1)).toEqual({ id: 'extra_1', name: '무기', parent: 'arm_r' })
       expect(await frameFaults(page)).toEqual([])
+
+      // 덩어리 자리에서 「보내기」 탭은 확인 칸을 연다(리뷰 9); 닫으면 덩어리 그대로.
+      await openStage(page, '보내기')
+      const sendBox = page.getByRole('dialog', { name: '확인 칸' })
+      await expect(sendBox).toBeVisible()
+      await expect(currentStage(page)).toHaveText('보내기')
+      await expect(page.locator('.bk-picture')).toBeVisible()
+      await sendBox.getByRole('button', { name: '닫기' }).first().click()
+      await expect(sendBox).toBeHidden()
+      await expect(currentStage(page)).toHaveText('덩어리')
     })
   } finally {
     await copy.fixture.dispose()

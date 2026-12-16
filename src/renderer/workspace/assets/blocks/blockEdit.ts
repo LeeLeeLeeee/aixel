@@ -157,3 +157,49 @@ export function shapeAt(sheet: BlockSheet, x: number, y: number): BlockShape | n
   }
   return null
 }
+
+/**
+ * What one edit changed, so it can be laid on a newer sheet of the same direction (리뷰 1–3, 5): the brush cells it set
+ * (undefined: the cell left the brush), the shapes it put or took away, and the whole list when the list changed.
+ */
+export interface SheetPatch {
+  brush: Record<number, string | null | undefined>
+  put: BlockShape[]
+  remove: string[]
+  items: BlockItem[] | null
+}
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+export function diffSheet(before: BlockSheet, after: BlockSheet): SheetPatch {
+  const brush: SheetPatch['brush'] = {}
+  const a = before.paint.brush, b = after.paint.brush
+  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const c = Number(key)
+    const had = Object.hasOwn(a, key), has = Object.hasOwn(b, key)
+    if (had === has && a[c] === b[c]) continue
+    brush[c] = has ? b[c] : undefined
+  }
+  const old = new Map(before.paint.shapes.map((s) => [s.id, s]))
+  const put = after.paint.shapes.filter((s) => !old.has(s.id) || !same(old.get(s.id), s))
+  const kept = new Set(after.paint.shapes.map((s) => s.id))
+  const remove = before.paint.shapes.filter((s) => !kept.has(s.id)).map((s) => s.id)
+  return { brush, put, remove, items: same(before.items, after.items) ? null : after.items }
+}
+
+export function emptyPatch(p: SheetPatch): boolean {
+  return !Object.keys(p.brush).length && !p.put.length && !p.remove.length && !p.items
+}
+
+export function applyPatch(sheet: BlockSheet, p: SheetPatch): BlockSheet {
+  const brush = { ...sheet.paint.brush }
+  for (const [key, id] of Object.entries(p.brush)) {
+    if (id === undefined) delete brush[Number(key)]
+    else brush[Number(key)] = id
+  }
+  const gone = new Set(p.remove)
+  const put = new Map(p.put.map((s) => [s.id, s]))
+  const shapes = sheet.paint.shapes.filter((s) => !gone.has(s.id)).map((s) => put.get(s.id) ?? s)
+  for (const s of p.put) if (!shapes.some((x) => x.id === s.id)) shapes.push(s)
+  return { items: p.items ?? sheet.items, paint: { brush, shapes } }
+}
