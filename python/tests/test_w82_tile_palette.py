@@ -82,3 +82,12 @@ class WallProjectionTest(unittest.TestCase):
 
             normal = kinds_wall.normalize(sheet, wall, spec["palette"])
             self.assertIsNone(normal["failure"])
+
+            speckled = sheet.copy()
+            bottom = y + len(piece) + 3
+            speckled[bottom, x + 6:x + 9] = (128, 128, 128, 255)
+            speckled[bottom, x + 23:x + 26] = (96, 96, 96, 255)
+            review = preview_tile_palette(speckled, spec, work)
+            self.assertIsNone(review["projection"])
+            _, _, repairable = fit_tile_design(speckled, spec, work)
+            self.assertTrue(repairable)

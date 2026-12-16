@@ -53,7 +53,7 @@ import { PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindF
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
 import { prepareEffectWorkspace, setCutDurations, setEffectCutMark } from '../core/effectFrames'
 import type { EffectCutMarks } from '../shared/effectStage'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
@@ -548,14 +548,14 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  handleErrorIpc(STAGE_IPC.rebuildTileset, '타일셋 다시 만들기', 'ipc-rejected', async (_event, target: AssetTarget, allowed?: string[]) => {
+  handleErrorIpc(STAGE_IPC.rebuildTileset, '타일셋 다시 만들기', 'ipc-rejected', async (_event, target: AssetTarget, allowed?: string[], palette?: TilesetRebuildPaletteChoice) => {
     try {
       const guard = () => {
         if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) {
           throw new Error('타일셋의 다른 실행을 마친 뒤 다시 만들기를 눌러 주세요.')
         }
       }
-      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard) }
+      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard, palette) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

@@ -80,8 +80,11 @@ def painted_checker(source):
 
 def reversed_wall_foot(foreground, logical_height):
     """The rear piece's front bottom edges should meet downwards in the center."""
-    height, width = foreground.shape
-    bottoms = np.where(foreground, np.arange(height)[:, None], -1).max(axis=0)
+    # Only the wall body determines its projection. Detached marks can still be repaired by the outline check.
+    ys, xs = np.asarray(max(components(foreground), key=len)).T
+    height, width = int(ys.max() - ys.min() + 1), int(xs.max() - xs.min() + 1)
+    bottoms = np.full(width, -1)
+    np.maximum.at(bottoms, xs - xs.min(), ys - ys.min())
     bands = [bottoms[width * start // 16:width * end // 16] for start, end in ((3, 5), (7, 9), (11, 13))]
     if any(not len(band) or np.any(band < 0) for band in bands):
         return False
