@@ -1,3 +1,5 @@
+import type { ErrorAttempt } from '../errorStore'
+import { framePng } from '../kinds/run'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
@@ -238,7 +240,9 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   }
 }
 
-export async function preparePose(target: CharacterTaskTarget, request: PosePrepareRequest, options: Options = {}, idle = () => {}): Promise<string> {
+export async function preparePose(target: CharacterTaskTarget, request: PosePrepareRequest, options: Options = {}, idle = () => {},
+  onFailure?: (cause: unknown, details: Pick<ErrorAttempt, 'target' | 'location' | 'picturePng'> & { code?: ErrorAttempt['code'] }) => void
+): Promise<string> {
   const initial = await stageAsset(target)
   const inLock = <T>(work: (asset: AssetHandle, s: Snapshot) => Promise<T>) => graphLock(initial, async () => {
     const asset = await stageAsset(target)
@@ -339,6 +343,11 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   })
   const { asset, pose, document, model } = start
   let s = start.s
+  const locate = (stageId: string, frameId = document.frames[0]?.id) => ({ place: { assetId: target.assetId, stageId, frameId } })
+  const reportJointFailure = (cause: unknown): never => {
+    onFailure?.(cause, { target: { stageId: JOINTS }, location: locate(JOINTS) })
+    throw cause
+  }
   const jointsStore = store(asset, JOINTS)
   let joints = s.joints
   const fresh = s.fresh && !samePoseInput(s.parts?.origin?.pose?.touch, pose.touch)
@@ -353,12 +362,12 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
       throw new Error('손질 그림의 크기가 달라 고친 관절을 옮길 수 없습니다. 처음부터 다시 시작해 주세요.')
     }
     const ctx = await poseContext(asset, JOINTS)
-    const result = canKeep
-      ? await withRigWorkFolder((dir) => calculateRigStage({
+    const result = await (canKeep
+      ? withRigWorkFolder((dir) => calculateRigStage({
         ctx, setup: document, model: modelFit(model), joints: null, check: true,
         baseDocument: { ...document, layers: [...document.layers, oldRig] }
       }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
-      : await calculatePoseJoints({ asset, touch: document, model }, options)
+      : calculatePoseJoints({ asset, touch: document, model }, options)).catch(reportJointFailure)
     s = await inLock(async (owner, current) => {
       verify(current, s)
       await resolveStageSource(owner, JOINTS, pose)
@@ -374,7 +383,7 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     const baseDocument = joints.document
     const { checks, proposals, skipped } = await withRigWorkFolder((dir) => calculateRigStage({
       ctx, setup: document, model: modelFit(model), joints: null, check: true, baseDocument
-    }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
+    }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() })).catch(reportJointFailure)
     await inLock(async (owner, current) => {
       verify(current, s)
       await resolveStageSource(owner, JOINTS, pose)
@@ -416,7 +425,10 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     ? { kind: 'failed' as const, error: '울타리의 그림 크기, 몸 틀 또는 방향이 달라 이어 쓸 수 없습니다.' }
     : await calculatePoseParts({
       asset, touch: document, model, joints: joints.document, prior, guides, guideRecut, slotOrder
-    }, options, request.decision)
+    }, options, request.decision).catch((cause: unknown) => {
+      onFailure?.(cause, { target: { stageId: PARTS }, location: locate(PARTS) })
+      throw cause
+    })
   return inLock(async (owner, current) => {
     verify(current, s)
     await resolveStageSource(owner, PARTS, partsSource)
@@ -426,6 +438,24 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
         snapshot: current.sourceHash, result,
         ...(result.kind === 'stopped' && current.parts && { partsDraftCreatedAt: current.parts.createdAt })
       } })
+      if (onFailure) {
+        const first = result.kind === 'stopped' ? result.problems[0] : undefined
+        const points = result.kind === 'stopped' && first
+          ? result.problems.filter((problem) => problem.kind === first.kind && problem.group === first.group).flatMap((problem) => problem.cells)
+          : []
+        const cells = points.slice(0, 256).map(([x, y]) => ({ x, y }))
+        const layerId = (current.parts?.document && rigLayer(current.parts.document))?.id
+        const location = locate(PARTS)
+        const { frameId } = location.place
+        onFailure(result.kind === 'failed' ? result.error : first?.kind === 'no-owner' ? '주인이 없는 칸이 있습니다.' : '빈 부위가 있습니다.', {
+          code: first?.kind,
+          target: { stageId: PARTS, groupId: first?.group || undefined },
+          location: { place: { ...location.place, layerId }, spot: { frameId, layerId, cells }, ...(cells.length && {
+            picture: { bounds: { x: 0, y: 0, w: document.width, h: document.height }, cells, cellCount: points.length }
+          }) },
+          picturePng: cells.length && frameId ? await framePng(asset, document, frameId).catch(() => undefined) : undefined
+        })
+      }
       return result.kind === 'stopped' ? '울타리 고치기' : '자르지 못함'
     }
     if (result.kind === 'cancelled') {

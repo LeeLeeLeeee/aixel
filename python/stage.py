@@ -540,7 +540,7 @@ def plain(value):
     return value
 
 
-def tile_pixelize(image, spec, run_dir, skips=None):
+def fit_tile_design(image, spec, run_dir):
     """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
     import tile_fit
 
@@ -557,11 +557,23 @@ def tile_pixelize(image, spec, run_dir, skips=None):
     repairable = result.get("repairable") and not failure
     if failure or not (result["ok"] or repairable):
         message = failure["message"] if failure else result["message"]
-        raise StageFailure(
+        error = StageFailure(
             (failure or result).get("cause") or "design", "픽셀 단계에서 시안을 칸 그림으로 맞추지 못했습니다.", message,
             "이 시안으로는 기준 틀에 맞는 그림을 만들 수 없습니다.",
             (failure or {}).get("next") or "디자인 단계에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
         )
+        diagnostic = failure or result
+        for key in ("code", "picture"):
+            if diagnostic.get(key) is not None:
+                error.report[key] = diagnostic[key]
+        raise error
+    return result, colors, repairable
+
+
+def tile_pixelize(image, spec, run_dir, skips=None):
+    kind = TILE_FITS[spec["fit"]]
+    settings = spec["kindSpec"][kind]
+    result, colors, repairable = fit_tile_design(image, spec, run_dir)
     notes = []
     if repairable:
         placed = result["placed"]
@@ -925,6 +937,15 @@ if __name__ == "__main__":
             print(json.dumps(probe_grid(Path(sys.argv[2]), sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)))
         except (StageFailure, OSError, ValueError) as error:
             sys.exit(str(error))
+        sys.exit(0)
+    if sys.argv[1] == "--failure-location":
+        run_dir = Path(sys.argv[2])
+        spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
+        if spec.get("stageId") == "02-pixel" and spec.get("fromDesign") and spec.get("fit") in ("tile", "island"):
+            try:
+                fit_tile_design(pixel.load_rgba(run_dir / "input.png"), spec, run_dir)
+            except StageFailure as error:
+                print(json.dumps(error.report, ensure_ascii=False))
         sys.exit(0)
     if sys.argv[1] == "--design-palette":
         try:

@@ -6,6 +6,11 @@ import { effectSheetSizeIssue } from '../../src/core/effectBakeSheet'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import type { SendLocation } from '../../src/core/sendCheckError'
+import { tempLibrary } from './helpers'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import { inspectEffects, sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -21,6 +26,46 @@ test('프레임 이펙트 시트가 검사 기준 캐릭터 키의 1/10 이하�
     .toEqual({ level: 'warn', text: '이펙트 크기는 검사 기준 캐릭터 키의 4배입니다.' })
   expect(effectSheetSizeIssue({ frameWidth: 4, frameHeight: 4 }, 48)?.text).toContain('검사 기준 캐릭터 키의 0.083배')
   expect(effectSheetSizeIssue({ frameWidth: 192, frameHeight: 32 }, null)).toBeNull()
+})
+
+test.each([true, false])('프레임 이펙트의 전체 문제 칸을 한 레이어에 귀속할 수 있을 때만 지정한다 (두 레이어 %j)', async (mixed) => {
+  const lib = await tempLibrary()
+  const gameId = 'one-ink'
+  await writeProfile(lib, gameId, ['#000000'])
+  const { asset } = await createKindAsset({
+    root: lib.root, name: '불꽃', request: '불꽃', gameId: null,
+    settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 1, durationMs: 80, loop: false } }
+  })
+  const color = '#ff0000'
+  const lower = blankImage(32, 32)
+  for (let i = 0; i < 257; i++) setPixel(lower, i % 32, Math.floor(i / 32), color)
+  const upper = blankImage(1, 1)
+  setPixel(upper, 0, 0, color)
+  const stage = new StageStore<PixelDocument>(asset, '05-effect')
+  await stage.createDraft({
+    schemaVersion: PIXEL_SCHEMA_VERSION, width: 32, height: 32, palette: [color],
+    frames: [{ id: 'spark', durationMs: 80 }], tags: [],
+    finish: { kind: 'effect', loop: false, anchor: { x: 0, y: 0 } },
+    layers: [
+      { kind: 'pixel', id: 'lower', name: '아래', visible: true, cels: {
+        spark: { image: await asset.blobs.put(encodePng(lower), 'png'), x: 0, y: 0, z: 0 }
+      } },
+      { kind: 'fx', id: 'upper', name: 'fx.upper', visible: true, cels: {
+        spark: { image: await asset.blobs.put(encodePng(upper), 'png'), x: 0, y: 8, z: mixed ? 0 : -2 }
+      } }
+    ]
+  }, 'human')
+  await stage.commitVersion('human')
+
+  const locations: SendLocation[] = []
+  const [row] = await inspectEffects(lib, [{ assetId: asset.meta.assetId, version: 1 }], gameId, (location) => locations.push(location))
+  expect(row.issues).toContainEqual(expect.objectContaining({ level: 'block', text: expect.stringContaining('팔레트 밖') }))
+  expect(locations).toHaveLength(1)
+  expect(locations[0]?.location?.picture?.cellCount).toBe(257)
+  expect(locations[0]?.location?.spot?.cells).toHaveLength(256)
+  expect(locations[0]?.location?.spot?.frameId).toBe('spark')
+  expect(locations[0]?.location?.spot?.layerId).toBe(mixed ? undefined : 'lower')
+  expect(locations[0]?.target?.layerLabel).toBe(mixed ? undefined : '아래')
 })
 
 test('고른 확정 판을 보내고, 동시에 눌러도 그 판은 한 번만 쓴다', async () => {

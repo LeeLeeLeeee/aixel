@@ -17,7 +17,8 @@ import { isEnded, sheetCell } from './words'
 export function checksStale(stage: StageView): boolean {
   const panel = stage.kindPanel
   const noIsland = panel?.finish?.kind === 'tileset' && !panel.review.some(({ label }) => label === '이어 붙인 섬')
-  return noIsland || (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
+  return noIsland || (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요'
+    || (panel?.finish?.kind === 'item' && !!panel.finish.grip && c.id === 'finish-run' && !c.ok))
 }
 
 /**

@@ -74,6 +74,68 @@ class RigToolsTest(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0)
         self.assertFalse((self.root / output).exists())
 
+    def test_direction_fit_trims_transparent_padding(self):
+        padded = Image.new("RGBA", (17, 9))
+        padded.paste(self.base, (3, 0))
+        padded.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                targetHeight=4, targetBottom=8, targetCx=5)
+        with Image.open(self.root / "out/e.png") as image:
+            self.assertEqual(image.size, (11, 9))
+            self.assertEqual(image.getbbox(), (2, 4, 8, 8))
+
+    def test_direction_fit_reduces_height_when_one_extra_row_would_touch_top(self):
+        candidate = Image.new("RGBA", (11, 9))
+        candidate.paste(COLORS["a"], (4, 1, 7, 8))
+        candidate.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                targetHeight=6, targetBottom=7, targetCx=5)
+        with Image.open(self.root / "out/e.png") as image:
+            self.assertEqual(image.getbbox()[1::2], (1, 7))
+
+    def test_quarter_direction_keeps_the_saved_foot_row(self):
+        base = Image.new("RGBA", (64, 64))
+        base.paste(COLORS["a"], (26, 1, 38, 31))
+        base.save(self.root / "base.png")
+        saved = Image.new("RGBA", (64, 64))
+        saved.paste(COLORS["a"], (26, 1, 38, 30))
+        saved.save(self.root / "ne.png")
+        self.write("targets.json", {"ne": {"height": 29, "bottom": 30, "cx": 31.5}})
+        run_rig(self, self.root, "direction-check")
+        checks = {check["id"]: check["ok"] for check in self.read("out/checks.json")}
+        for name in ("canvas", "height", "ground"):
+            self.assertTrue(checks[f"ne-{name}"])
+
+        for candidate in (saved, base):
+            candidate.save(self.root / "candidate.png")
+            run_rig(self, self.root, "direction-fit", direction="ne", candidate="candidate.png",
+                    targetHeight=29, targetBottom=30, targetCx=31.5)
+            with Image.open(self.root / "out/ne.png") as image:
+                self.assertEqual(image.tobytes(), saved.tobytes())
+
+    def test_direction_fit_does_not_upscale_body_because_of_a_speck(self):
+        candidate = Image.new("RGBA", (11, 9))
+        candidate.paste(COLORS["a"], (3, 3, 8, 8))
+        candidate.putpixel((5, 1), COLORS["a"])
+        candidate.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                targetHeight=6, targetBottom=7, targetCx=5)
+        with Image.open(self.root / "out/e.png") as image:
+            self.assertEqual(image.getbbox(), (2, 2, 7, 7))
+            self.assertEqual(image.getchannel("A").histogram()[255], 25)
+
+    def test_direction_fit_explains_painted_overflow(self):
+        candidate = Image.new("RGBA", (13, 9))
+        candidate.paste(COLORS["a"], (1, 2, 12, 6))
+        candidate.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                targetHeight=4, targetBottom=8, targetCx=5,
+                error="기준 키에 맞춘 그림 폭이 11픽셀입니다. 9픽셀 이하로 줄여 다시 그려 주세요.")
+        candidate.paste(COLORS["a"], (0, 2, 1, 6))
+        candidate.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                error="그림이 가장자리에 닿습니다. 둘레에 1픽셀씩 투명 여백을 두고 다시 그려 주세요.")
+
     def test_part_review_skips_effects_but_checks_weapon_attachments(self):
         self.rig["bones"].extend([
             {"name": "flash", "parent": "hand", "pivot": [6, 3], "part": "flash"},

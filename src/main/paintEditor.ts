@@ -1,3 +1,4 @@
+import { handleErrorIpc } from './errorJournal'
 import { ipcMain } from 'electron'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -103,8 +104,8 @@ async function reply<T>(operation: () => Promise<T>) {
 }
 
 export function registerPaintEditorIpc(): void {
-  ipcMain.handle(PAINT_EDITOR_IPC.open, (_event, target: PaintEditorTarget) => reply(async () => view(await store(target))))
-  ipcMain.handle(PAINT_EDITOR_IPC.readTiles, (_event, target: PaintEditorTarget, hash: string, refs: string[]) => reply(async () => {
+  handleErrorIpc(PAINT_EDITOR_IPC.open, '그림 불러오기', 'read-failed', (_event, target: PaintEditorTarget) => reply(async () => view(await store(target))))
+  handleErrorIpc(PAINT_EDITOR_IPC.readTiles, '그림 불러오기', 'read-failed', (_event, target: PaintEditorTarget, hash: string, refs: string[]) => reply(async () => {
     const stage = await store(target)
     const { document } = await stage.readDraft()
     if (documentHash(document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')
@@ -112,8 +113,8 @@ export function registerPaintEditorIpc(): void {
     if (!Array.isArray(refs) || refs.length > 32 || refs.some((ref) => !allowed.has(ref))) throw new Error('작업본에 있는 타일을 골라 주세요.')
     return Object.fromEntries(await Promise.all(refs.map(async (ref) => [ref, await stage.asset.blobs.get({ hash: ref, ext: 'png' })])))
   }))
-  ipcMain.handle(PAINT_EDITOR_IPC.putTiles, (_event, request: PaintEditorTileUpload) => reply(() => upload(request)))
-  ipcMain.handle(PAINT_EDITOR_IPC.act, (_event, target: PaintEditorTarget, action: PaintEditorAction) => reply(async () => {
+  handleErrorIpc(PAINT_EDITOR_IPC.putTiles, '그림 저장', 'ipc-rejected', (_event, request: PaintEditorTileUpload) => reply(() => upload(request)))
+  handleErrorIpc(PAINT_EDITOR_IPC.act, '그림 저장', 'ipc-rejected', (_event, target: PaintEditorTarget, action: PaintEditorAction) => reply(async () => {
     const stage = await store(target)
     switch (action.type) {
       case 'edit': await stage.applyEdit({ author: 'human', reason: action.reason, baseHash: action.hash, changes: action.changes }); break

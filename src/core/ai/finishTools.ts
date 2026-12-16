@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { WEAPON_POSES, WEAPON_POSE_LABELS, type KindFinish, type KindPanel } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
+import { itemPointsSubmissionPath } from '../aiDraft'
+import { writeJsonAtomic } from '../fsx'
 import { canonicalJson } from '../hash'
 import { finishEdit, finishProblem, finishScopeProblem, readFinish } from '../kinds/finishChanges'
 import type { MethodContext } from '../method'
@@ -12,10 +14,11 @@ import type { FinishToolAccess, ToolImage } from './tools'
 import { autoScale, enlarge, sideBySide } from './view'
 
 const stages: Record<string, KindPanel | undefined> = { '05-item': 'item', '06-poses': 'poses' }
-const cell = z.object({ x: z.number().int(), y: z.number().int() }).strict().nullable()
+const point = z.object({ x: z.number().int(), y: z.number().int() }).strict()
+const cell = point.nullable()
 const pose = z.object({ frameId: z.string().min(1), grip: cell, tip: cell }).strict()
 const value = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('item'), grip: cell }).strict(),
+  z.object({ kind: z.literal('item'), grip: cell, anchor: cell.optional() }).strict(),
   z.object({ kind: z.literal('poses'), poses: z.object({ held: pose, raised: pose, swing_a: pose, swing_b: pose }).strict() }).strict()
 ])
 const asset = z.string().optional().describe('에셋 ID. 열쇠에 에셋이 하나면 비워도 됩니다')
@@ -95,7 +98,7 @@ export function finishTools({ defineTool, target, assertLive, save, withPictures
     }),
     defineTool({
       name: 'finish_set', title: '마무리 점 바꾸기', readOnly: false,
-      description: 'finish_read가 준 before 값 전체와 baseHash를 사용해 잡는 점 또는 자세의 점을 바꿉니다. 자세의 frameId와 범위 밖 자세는 그대로 둡니다.',
+      description: 'finish_read가 준 before 값 전체와 baseHash를 사용해 아이템의 잡는 점(grip)과 기준점(anchor) 또는 자세의 점을 바꿉니다. 자세의 frameId와 범위 밖 자세는 그대로 둡니다.',
       input: { asset, before: value.nullable(), after: value, baseHash: z.string().min(1), reason: z.string().trim().min(1) },
       async run(ctx, args) {
         const panel = stages[ctx.key.stageId]
@@ -107,12 +110,20 @@ export function finishTools({ defineTool, target, assertLive, save, withPictures
         if (documentHash(document) !== args.baseHash || canonicalJson(before) !== canonicalJson(args.before)) {
           throw new Error('그사이 마무리 값이나 작업본이 바뀌었습니다. finish_read로 다시 읽어 주세요.')
         }
+        if (panel === 'item' && args.after.kind === 'item' && (!args.after.grip || !args.after.anchor)) {
+          throw new Error('잡는 점(grip)과 기준점(anchor)을 모두 넣어 주세요.')
+        }
         const problem = finishProblem(document, args.after, panel) ?? finishScopeProblem(before, args.after, scope)
         if (problem) throw new Error(problem)
-        const saved = await save(ctx, () => t.stage.saveEdit({
-          author: `run:${ctx.key.runId}`, baseHash: args.baseHash, reason: args.reason,
-          changes: [finishEdit(document, args.after)], guard: () => assertLive(ctx)
-        }))
+        const saved = await save(ctx, async () => {
+          const result = await t.stage.saveEdit({
+            author: `run:${ctx.key.runId}`, baseHash: args.baseHash, reason: args.reason,
+            changes: [finishEdit(document, args.after)], guard: () => assertLive(ctx)
+          })
+          const path = itemPointsSubmissionPath(t.stage.dir, args.after)
+          if (path) await writeJsonAtomic(path, args.after)
+          return result
+        })
         if (!saved) return { text: `마무리 값이 이미 같습니다. 문서 해시: ${args.baseHash}`, images: [] }
         return withPictures(
           [`편집 ID ${saved.bundle.id} · 이유 「${saved.bundle.reason}」`, `새 문서 해시: ${saved.bundle.afterHash}`],

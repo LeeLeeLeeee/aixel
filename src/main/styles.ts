@@ -1,3 +1,4 @@
+import { captureError, handleErrorIpc } from './errorJournal'
 import { clipboard, dialog, ipcMain, nativeImage } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
@@ -22,6 +23,7 @@ async function reply<T>(root: string, work: (lib: Library) => Promise<T>): Promi
   try {
     return { ok: true, value: await work(await openLibrary(root)) }
   } catch (error) {
+    captureError(error)
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
@@ -140,6 +142,7 @@ function registerRun<K extends keyof AixelStyleRunApi>(
     try {
       return await invoke(runHandlers, input) ?? { ok: false, error: '아직 화풍 요청을 보낼 수 없습니다.' }
     } catch (error) {
+      captureError(error)
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   })
@@ -147,18 +150,18 @@ function registerRun<K extends keyof AixelStyleRunApi>(
 
 export function registerStyleIpc(): void {
   ipcMain.handle(STYLE_IPC.list, (_event, root: string) => reply(root, listStyles))
-  ipcMain.handle(STYLE_IPC.read, (_event, root: string, styleId: string, version?: number) =>
+  handleErrorIpc(STYLE_IPC.read, '스타일 불러오기', 'read-failed', (_event, root: string, styleId: string, version?: number) =>
     reply(root, (lib) => readStyle(lib, styleId, version)))
   ipcMain.handle(STYLE_IPC.usage, (_event, root: string, styleId: string) => reply(root, (lib) => styleUsage(lib, styleId)))
-  ipcMain.handle(STYLE_IPC.save, (_event, root: string, styleId: string, expectedVersion: number, edit: StyleEdit) =>
+  handleErrorIpc(STYLE_IPC.save, '스타일 저장', 'ipc-rejected', (_event, root: string, styleId: string, expectedVersion: number, edit: StyleEdit) =>
     reply(root, (lib) => saveStyle(lib, styleId, expectedVersion, edit)))
   ipcMain.handle(STYLE_IPC.duplicate, (_event, root: string, source: StyleRef, name: string) =>
     reply(root, (lib) => duplicateStyle(lib, source, name)))
   ipcMain.handle(STYLE_IPC.remove, (_event, root: string, styleId: string) => reply(root, (lib) => removeStyle(lib, styleId)))
   ipcMain.handle(STYLE_IPC.createDraft, (_event, root: string) => reply(root, createStyleDraft))
   ipcMain.handle(STYLE_IPC.listDrafts, (_event, root: string) => reply(root, listStyleDrafts))
-  ipcMain.handle(STYLE_IPC.saveDraft, (_event, root: string, draft: StyleDraft) => reply(root, (lib) => saveStyleDraft(lib, draft)))
-  ipcMain.handle(STYLE_IPC.publishDraft, (_event, root: string, draftId: string, edit: StyleEdit) =>
+  handleErrorIpc(STYLE_IPC.saveDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draft: StyleDraft) => reply(root, (lib) => saveStyleDraft(lib, draft)))
+  handleErrorIpc(STYLE_IPC.publishDraft, '스타일 저장', 'ipc-rejected', (_event, root: string, draftId: string, edit: StyleEdit) =>
     reply(root, (lib) => publishStyleDraft(lib, draftId, edit)))
   ipcMain.handle(STYLE_IPC.discardDraft, (_event, root: string, draftId: string) =>
     reply(root, (lib) => discardStyleDraft(lib, draftId)))

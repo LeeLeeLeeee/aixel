@@ -125,7 +125,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
 
   const { setup } = await setupInputs(prepared)
   await mkdir(dir, { recursive: true })
-  const base = encodePng(await body(asset, setup))
+  const base = await body(asset, setup)
   const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = directionsOf(prepared, model)
   const images = []
@@ -138,10 +138,10 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   }
   const setupPath = join(dir, 'reference-02.png')
   images.push(setupPath)
-  await writeFile(setupPath, base)
+  await writeFile(setupPath, encodePng(base))
   const guides: string[] = []
   if (model) {
-    const written = await writeDirectionGuides(dir, model, set.base, selected, setup, 3)
+    const written = await writeDirectionGuides(dir, model, set.base, selected, base, 3)
     images.push(...written.images)
     guides.push(...written.lines)
   }
@@ -168,6 +168,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     model ? '모형 가이드는 위치와 크기, 부위의 앞뒤만 알려 줍니다. 색, 옷, 얼굴은 확정 그림을 따르고 가이드의 부위 색을 그리지 마세요.' : '',
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
+    `기준 캔버스는 ${setup.width}×${setup.height} 픽셀입니다. 그림 둘레에 투명 여백을 1픽셀 이상 남기세요.`,
     ...selected.map((name, index) => `out/candidate-${index + 1}.png · ${name} (${directionNames[name]})`)
   ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
@@ -201,7 +202,8 @@ export async function completeRigStageCli(
   const { setup } = await setupInputs(prepared)
   const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = directionsOf(prepared, model)
-  const targets = model ? directionTargets(model, set.base, selected, await body(asset, setup)) : {}
+  const base = await body(asset, setup)
+  const targets = model ? directionTargets(model, set.base, selected, base) : {}
   const previous = baseDocument.directions
   const doc = previous ? structuredClone(baseDocument) : pixelDocument(setup.width, setup.height, setup.palette)
   if (!previous) doc.frames = []
@@ -214,7 +216,7 @@ export async function completeRigStageCli(
   const directions: DirectionSet = structuredClone(set)
   const work = join(dir, 'fit')
   await mkdir(work, { recursive: true })
-  await writeFile(join(work, 'base.png'), encodePng(await body(asset, setup)))
+  await writeFile(join(work, 'base.png'), encodePng(base))
   for (const [index, name] of selected.entries()) {
     guard()
     const candidate = join(dir, 'out', `candidate-${index + 1}.png`)
@@ -223,6 +225,8 @@ export async function completeRigStageCli(
     const target = targets[name]
     const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, {
       direction: name, candidate: 'candidate.png', ...(target && { targetHeight: target.height, targetBottom: target.bottom, targetCx: target.cx })
+    }).catch((error: unknown) => {
+      throw new Error(`${directionNames[name]} 그림 · ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     })
     const image = await result.read(`${name}.png`)
     let frameId = directions.drawn[name]

@@ -1,3 +1,4 @@
+import type { ErrorCode } from './errors'
 import type { TileMotionView } from './tileKinds'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 /**
@@ -173,6 +174,7 @@ export interface RunProgress {
 }
 
 export interface RunFailure {
+  code?: ErrorCode
   /** One plain Korean sentence: why it stopped. */
   reason: string
   /** The CLI's own last error line, if any. */
@@ -569,6 +571,10 @@ export const RUN_IPC = {
   log: 'runs:log',
   changed: 'runs:changed'
 } as const
+
+export class MissingFinishValuesError extends Error {
+  readonly reason = '값 없음'
+}
 
 /** W55a: the pose review refused the plan. The run ends with this reason, not 「실행 결과를 정리하지 못했습니다.」. */
 export class PoseRefusedError extends Error {

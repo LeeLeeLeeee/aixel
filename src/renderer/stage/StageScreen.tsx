@@ -577,7 +577,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // W74 fix9 리뷰 2: not while 처음부터 다시 runs or waits (paintWaitsFor).
   const editWhy = ownDraft ? paintWaitsFor(run) : stage.def.runner === 'human' ? '앞 판 확정 필요' : '작업본 없음'
   const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
-  const directions = (chosenDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
+  const failedTask = directionStage && stopped?.state === 'failed' ? stopped.task : null
+  const failedDirections = failedTask?.kind === 'stage' || failedTask?.kind === 'redo' ? failedTask.directions : undefined
+  const directions = (chosenDirections ?? failedDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
     .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
     .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
@@ -658,7 +660,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         ...(version !== null ? { inputVersion: version } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
-      p.setMessage(started.message)
+      p.setMessage(directionStage ? null : started.message)
       setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
     })
@@ -1641,7 +1643,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       {bandWhy ? <p className="hint hint-warn">{bandWhy}</p> : null}
     </section> : null
     // 리뷰 7: the line names 「다시 요청」's button only when that card is the one below.
-    const retry = firstRun ? null : { card: '다시 요청', button: redoButtonText(worker, !!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates), stage.def.label) }
+    const retry = firstRun
+      ? directionStage ? { card: step?.kind === 'first-run' ? '할 일' : `${stage.def.label} 실행`, button: '실행' } : null
+      : { card: '다시 요청', button: redoButtonText(worker, !!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates), stage.def.label) }
     return (
       <>
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={retry} /> : null}
@@ -1798,12 +1802,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
 
-    const workspaceFinishEditing = finishEditing && itemAnchor.undo
-      ? { ...finishEditing, undoWhy: busyWhy, onUndo: itemAnchor.undo } : finishEditing
+    const undoOldAnchor = finishValue?.kind === 'item' && finishValue.anchor === undefined ? itemAnchor.undo : undefined
+    const workspaceFinishEditing = finishEditing && undoOldAnchor
+      ? { ...finishEditing, undoWhy: busyWhy, onUndo: undoOldAnchor } : finishEditing
     const settings = <>
       {stage.propCanvas && <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={draftHash ?? null}
         why={stage.heldWhy ?? rigBusyWhy ?? busyWhy} onOpen={p.onStage} />}
-      {kindFinish && kindPanel && <KindCard view={itemAnchor.undo ? { ...kindPanel, lastFinishEdit: '기준점 옮김' } : kindPanel}
+      {kindFinish && kindPanel && <KindCard view={undoOldAnchor ? { ...kindPanel, lastFinishEdit: '기준점 옮김' } : kindPanel}
         edit={workspaceFinishEditing} pickOnPicture={false} />}
       <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
       {step?.kind === 'send' || step?.kind === 'first-run' ? nextNode : null}
@@ -1828,7 +1833,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame}
         finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
-        anchor={itemAnchor.point} moveAnchor={itemAnchor.move} busy={p.busy}
+        legacyAnchor={itemAnchor.point}
         onSize={finishValue.kind === 'prop' && stages.some(({ propCanvas }) => !!propCanvas) ? () => p.onStage('04-touch') : undefined} />
       : scenePlayer ? renderScene(frame)
         : <StageWorkspace key={stage.def.id} {...frame}

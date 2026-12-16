@@ -24,9 +24,12 @@ import type { AixelEffectTemplatesApi } from '../shared/effectLayerTemplates'
 import type { AixelValueCandidatesApi } from '../shared/valueCandidates'
 import type { AixelOpenApi } from '../shared/openRequest'
 
+import type { AixelErrorsApi } from '../shared/errors'
+
 declare global {
   interface Window {
     aixel: AixelApi
+    aixelErrors: AixelErrorsApi
     aixelOpen: AixelOpenApi
     aixelEditor: AixelEditorApi
     aixelEffectEditor: AixelEffectEditorApi

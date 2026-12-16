@@ -1,3 +1,4 @@
+import { CodedError, knownErrorCode } from '../errorCauses'
 import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
 import { pixelTaskRunHash } from './taskCleanup'
 import { redrawRunning } from './designRedraw'
@@ -718,13 +719,14 @@ export interface PixelStageOptions {
 
 const runProcess = promisify(execFile)
 
-export async function checkPython(pythonPath: string): Promise<{ ok: true; version: string } | { ok: false; error: string }> {
+export async function checkPython(pythonPath: string): Promise<{ ok: true; version: string } | { ok: false; error: string; code: 'python-runtime' | 'python-modules' }> {
   try {
     const { stdout } = await runProcess(pythonPath, ['-B', '-c', 'import sys; assert sys.version_info >= (3, 10); import PIL, numpy; print(sys.version.split()[0])'], { timeout: 6000 })
     return { ok: true, version: stdout.trim() }
   } catch (error) {
     const missing = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
-    return { ok: false, error: `${missing ? `Python을 찾지 못했습니다(${pythonPath}). ` : ''}${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` }
+    const modules = error instanceof Error && /(?:ModuleNotFoundError|ImportError):/.test(error.message)
+    return { ok: false, code: modules ? 'python-modules' : 'python-runtime', error: `${missing ? `Python을 찾지 못했습니다(${pythonPath}). ` : ''}${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` }
   }
 }
 
@@ -786,7 +788,7 @@ export async function probePixelGrid(target: StageTarget, selection: number | { 
   const { characterHeight } = defaults
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
-  if (!probe.ok) throw new Error(probe.error)
+  if (!probe.ok) throw new CodedError(probe.error, probe.code)
   const dir = await mkdtemp(join(tmpdir(), 'aixel-pixel-grid-'))
   try {
     const file = join(dir, 'input.png')
@@ -823,7 +825,9 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
   if (fields && (fields.cause === 'design' || fields.cause === 'size' || fields.cause === 'tool' || fields.cause === 'grid') &&
       typeof fields.result === 'string' && typeof fields.reason === 'string' &&
       typeof fields.judgment === 'string' && typeof fields.next === 'string') {
-    return new Error(`결과 ${fields.result} · 원인 [${fields.cause}] ${fields.reason} · 판단 ${fields.judgment} · 다음 작업 ${fields.next}`, { cause: error })
+    const message = `결과 ${fields.result} · 원인 [${fields.cause}] ${fields.reason} · 판단 ${fields.judgment} · 다음 작업 ${fields.next}`
+    const code = knownErrorCode(fields.code)
+    return code ? new CodedError(message, code, { cause: error }) : new Error(message, { cause: error })
   }
   return new Error(`결과 픽셀 결과를 만들지 못했습니다. · 원인 [tool] ${reason} · 판단 확인할 변환 결과가 없습니다. · 다음 작업 Python 설정과 실행 기록을 확인하고 다시 실행해 주세요.`, { cause: error })
 }
@@ -970,7 +974,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   options.signal?.throwIfAborted()
   const python = options.pythonPath ?? prepared.pythonPath ?? 'python3'
   const probe = await checkPython(python)
-  if (!probe.ok) throw pixelFailure(probe.error)
+  if (!probe.ok) throw pixelFailure(probe.error, new CodedError(probe.error, probe.code))
   options.signal?.throwIfAborted()
   const runDir = resolve(dir)
   if (options.cleanupPreview) {
@@ -1151,7 +1155,7 @@ export async function planTaskCleanup(
   }
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
-  if (!probe.ok) throw pixelFailure(probe.error)
+  if (!probe.ok) throw pixelFailure(probe.error, new CodedError(probe.error, probe.code))
   const dir = await mkdtemp(join(tmpdir(), 'aixel-cleanup-'))
   try {
     await Promise.all([writeFile(join(dir, 'input.png'), png), writeJsonAtomic(join(dir, 'input.json'), spec)])
