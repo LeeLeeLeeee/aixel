@@ -218,6 +218,7 @@ export interface MotionSummary {
   stageId: string
   name: string
   version: number | null
+  hasDraft: boolean
   upstreamChanged: boolean
   /**
    * W81jointfix: the confirmed version was confirmed on an older 기준 그림 or 자세 판 than the newest (and the person did
@@ -342,6 +343,7 @@ export interface PickStep {
   label: string
   state: 'built' | 'waiting' | 'queued' | 'running' | 'stopped'
   text: string
+  redo?: { state: 'queued' | 'running' | 'waiting'; frameId?: string }
   /** W71: a drawn motion's cuts drawn so far. A direction with its pose pictures built and cuts left to draw is
    * `stopped` with `retry` (「자세 그림만 지음」, 「일부 컷 비어 있음」): 「이어서 짓기」 draws the cuts left. */
   drawn?: { done: number; total: number }

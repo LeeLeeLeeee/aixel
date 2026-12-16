@@ -222,6 +222,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const asked = card?.choice.kind === 'library' ? pick.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
   const name = nameOverride ?? (card ? pickedName(asked ?? card.doc.name, motions) : '')
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
+  const redoOf = (j: PickInfo['jobs'][number] | null): PickStep['redo'] => j?.steps?.find((s) => s.redo)?.redo
   const activePress = pick.jobs.find((j) => j.running)
   const going = !!activePress
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 만들기」, not by this name.
@@ -375,11 +376,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !name.trim() ? '동작 이름 필요'
       : job?.running ? '이 동작 만드는 중'
-        : going ? '다른 동작 만드는 중 · 끝난 뒤 만들기' : runChoice.why)
+        : redoOf(job) ? '컷 재요청 결과를 받거나 버리기 먼저'
+          : going ? '다른 동작 만드는 중 · 끝난 뒤 만들기' : runChoice.why)
   const tryWhy = card?.problem ?? (tryStart !== null ? tryingLine(Math.max(0, now - tryStart), lastTry) : busy ? `${busy} 중입니다…` : !card ? none
     : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'} · 부위 확정 필요` : null)
   // The same test as the 「이어서 만들기」 button beside each press.
-  const canResume = (j: PickInfo['jobs'][number]): boolean => !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady))
+  const canResume = (j: PickInfo['jobs'][number]): boolean => !j.running && !redoOf(j)
+    && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady))
   const startedNow = startedLine(started, pick.jobs, canResume)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
@@ -600,7 +603,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <span className="hint">{j.motion.template ? '기본 동작 값' : j.motion.bodyDefault ? '기본 동작' : '내 동작'} {j.motion.version}판에서 · {j.running ? j.steps?.some(({ state }) => state === 'queued') ? '대기 중' : '만드는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 완료' : '멈춤'}</span>
               {j.stop ? <StopHelp stop={j.stop} run={runs.find(({ runId }) => runId === j.stop?.runId)}
                 step={j.steps?.find(({ stageId }) => stageId === j.stop?.stageId)}
-                canRetry={!j.stop.person && !j.running} /> : null}
+                canRetry={!j.stop.person && !j.running && !redoOf(j)} /> : null}
               {j.running ? (
                 <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act('동작 만들기를 멈추는', async () => {
                   await window.aixelMotions.stopPick({ root, assetId }, j.name)
@@ -623,7 +626,9 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                   const detail = s.drawn && s.state === 'stopped' ? `${s.drawn.done}/${s.drawn.total}컷 그림`
                     : s.state !== 'stopped' && s.text !== '지음' && phase !== words ? phase : null
                   return <li key={s.stageId}>
-                    <button type="button" className="btn btn-sm" onClick={() => onOpen(s.stageId)}>{s.label} · {words}</button>
+                    <button type="button" className="btn btn-sm" onClick={() => onOpen(s.stageId)}>{s.label} · {s.redo
+                      ? s.redo.state === 'waiting' ? '컷 재요청 받기 대기' : s.redo.state === 'queued' ? '컷 재요청 대기 중' : '컷 재요청 실행 중'
+                      : words}</button>
                     {detail ? <span className="hint"> {detail}</span> : null}
                     {s.refused ? <span className="hint"> 이 방향 열기 → 그래도 만들기</span> : null}
                   </li>
