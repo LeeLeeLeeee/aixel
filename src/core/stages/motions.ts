@@ -197,6 +197,7 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
     const source = draft?.origin?.inputs[0] ?? settings.source
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
+      hasDraft: draft !== null,
       sourceVersion: source.version,
       ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
       upstreamChanged: !upstream || !sameSource(source, versionRef(asset, upstream)) ||
@@ -306,6 +307,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(drawnBlocks.length > 0 && { drawnBlocks }),
     ...(switchBlocked && { switchBlocked }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
+    hasDraft: draft !== null,
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
     sendVersion: (await new StageStore(asset, await exportStageOf(asset)).latestVersion())?.version ?? null,

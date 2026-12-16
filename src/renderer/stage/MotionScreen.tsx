@@ -144,6 +144,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const jobs = list?.pick?.jobs
   const activePress = jobs?.find(({ running }) => running)
   const hasPress = !!activePress
+  const redoStates = runs.filter(({ task }) => task.kind === 'redo')
+    .map(({ runId, state, decision }) => `${runId}/${state}/${decision}`).join(',')
   const rebuilding = list?.oldBase?.rebuild?.going === true
   const overriding = !!overrideWork && overrideWork.endedAt === undefined
   useEffect(() => {
@@ -203,7 +205,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
     return () => { live = false }
   }, [root, assetId])
   // A list read can span the end of a press and pair old results with a stopped timer.
-  useEffect(() => { readList.current?.() }, [root, assetId, stageId, focus, revision, hasPress])
+  useEffect(() => { readList.current?.() }, [root, assetId, stageId, focus, revision, hasPress, redoStates])
 
   return (
     <div className="app">

@@ -101,6 +101,24 @@ describe('W71 짓기', () => {
     ])
   })
 
+  it.each(['queued', 'running', 'waiting'] as const)('컷 재요청 %s 중에는 짓기 기록을 그대로 둔다', async (state) => {
+    const stopped = { ...step('walk', 'stopped', '일부 컷 비어 있음'), retry: true }
+    const job = startWith([stopped])
+    mock.active.mockReturnValue({
+      task: { kind: 'redo', redo: { kind: 'cuts', frameIds: ['walk-3'] } },
+      state: state === 'waiting' ? 'done' : state,
+      decision: state === 'waiting' ? 'waiting' : null
+    })
+
+    expect(withRuns(target, job)).toMatchObject({
+      running: false, steps: [{ ...stopped, redo: { state, frameId: 'walk-3' } }]
+    })
+    await expect(resumePickMotion(target, job.name, worker, options)).rejects.toThrow('컷 재요청을 마치고')
+    await finished()
+    expect(mock.resume).not.toHaveBeenCalled()
+    expect(mock.note).not.toHaveBeenCalled()
+  })
+
   it('검토를 넘긴 방향의 빈 컷을 그린 뒤 남은 방향도 짓는다', async () => {
     startWith([{ ...step('walk', 'stopped'), retry: true }, step('walk-ne')])
     const rejected = { ...view('walk', null), name: job.name }
