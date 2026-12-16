@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunTask } from '../../../shared/runs'
 import type { DesignCandidate, StageTarget } from '../../../shared/stages'
 import {
-  EDGE_ACCEPT_STEP_LABELS, EDGE_ASK_TEXT_MAX, edgeBandChoices, edgeBlockedPieces,
+  EDGE_ACCEPT_STEP_LABELS, EDGE_ASK_TEXT_MAX, edgeBandChoices, edgeBlockedPieces, edgeShownRun,
   type EdgeCheckReport, type EdgePieceCheck, type TileEdgeAskView, type TileEdgeRun
 } from '../../../shared/tileEdgeAsk'
 import { AIR_EDGE_PAINT, edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
@@ -202,7 +202,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   // A result not received yet is judged against the shape it was asked with (비교, 막힌 조각만 다시 요청), not one
   // changed since; before a request the screen shows the one it would send.
   const sentPhase = phase === 'asking' || phase === 'failed' || phase === 'checking' || phase === 'checkFailed' || phase === 'result' || phase === 'blocked'
-  const shownEdge: TileEdgeRun | null = !ask ? null : sentPhase && asked ? asked.edge : { ...ask.edge, band: chosenBand }
+  const shownEdge: TileEdgeRun | null = !ask ? null : edgeShownRun(ask.file, ask.edge, chosenBand, sentPhase)
   // 받기 going on in the app (this screen left and opened again meanwhile): read until it ends.
   useEffect(() => {
     if (!ask?.accepting || busy === 'accept') return

@@ -2,13 +2,13 @@
  * W83 E2fix (review-edgeai.md, review-edgeside.md): 「빈 곳」 below by a 경계 모양 through 받기, 05 and the game bundle;
  * the 128 seam pairs of both views by pixel value; the 16조각 검사 and the pixel run after 받기 on one palette.
  */
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget } from '../../src/shared/stages'
-import { edgeBlockedPieces } from '../../src/shared/tileEdgeAsk'
+import { EDGE_ASK_FILE, edgeBlockedPieces, edgeShownRun } from '../../src/shared/tileEdgeAsk'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -21,9 +21,9 @@ import { openLibrary, libraryPaths } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, takeAppShape } from '../../src/core/stages/edgePieces'
+import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, readEdgeReceived, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { sendToGame } from '../../src/core/sendToGame'
 import { createPalette } from '../../src/core/palette'
 import { tempDir, tempLibrary } from './helpers'
@@ -245,4 +245,42 @@ describe('W83 E2fix', () => {
     expect((await new StageStore(asset, '02-pixel').listVersions()).length).toBe(1)
     expect(await new StageStore(asset, '03-clean').latestVersion()).not.toBeNull()
   }, 120000)
+
+  it.skipIf(!pythonPath)('받은 화면 그림은 정리 확정 판에서 자른 16조각, 받기 중 앱이 꺼진 기록은 그 단계부터 이어서', async () => {
+    const { asset, settings } = await tileset('top-down', 'turf')
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    await takeAppShape(target(asset))
+    expect(await readEdgeReceived(target(asset))).toBeNull()
+    // What a 받기 the app was closed in leaves: the step it was on, no reason (화면: 앱이 닫혀 끝나지 않았습니다).
+    const file = JSON.parse(await readFile(join(asset.dir, EDGE_ASK_FILE), 'utf8'))
+    const asked = (await readEdgeAsk(target(asset)))!.file.asked!
+    await writeFile(join(asset.dir, EDGE_ASK_FILE), JSON.stringify({ ...file, accepted: { edge: asked.edge, candidateId: base, stopped: { step: 'design', reason: '' } } }))
+    expect((await readEdgeAsk(target(asset)))!).toMatchObject({ accepting: false, file: { accepted: { stopped: { step: 'design', reason: '' } } } })
+    expect(await readEdgeReceived(target(asset))).toBeNull()
+    await acceptEdgeResult(target(asset), base, { pythonPath })
+    const pieces = (await readEdgeReceived(target(asset)))!
+    expect(pieces).toHaveLength(16)
+    const clean = new StageStore<PixelDocument>(asset, '03-clean')
+    const { document } = await clean.readVersion((await clean.latestVersion())!.version)
+    const island = await body(asset, document)
+    for (const { x: tx, y: ty, mask } of tilesetIslandPieces(settings).filter(({ mask }, i, all) => all.findIndex((o) => o.mask === mask) === i)) {
+      const piece = decodePng(Buffer.from(pieces[mask!].split(',')[1], 'base64'))
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        const from = ((ty + y) * island.width + tx + x) * 4
+        expect([...piece.data.subarray((y * 16 + x) * 4, (y * 16 + x) * 4 + 4)]).toEqual([...island.data.subarray(from, from + 4)])
+      }
+    }
+  }, 120000)
+
+  it.skipIf(!pythonPath)('요청 뒤 경계 모양을 바꿔도 받기 전 결과의 비교 · 부분 재요청은 요청한 경계, 요청 전은 지금 경계', async () => {
+    const { lib, asset } = await tileset('top-down', 'turf')
+    await askEdge(target(asset), 3, '가장자리에 풀')
+    const values = proposedEdge(16)
+    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 1, values: { ...values, seed: values.seed + 1 }, brush: {} })
+    const view = (await readEdgeAsk(target(asset)))!
+    expect(view.edge.values.seed).toBe(values.seed + 1)
+    expect(edgeShownRun(view.file, view.edge, 2, true)).toEqual(view.file.asked!.edge)
+    expect(edgeShownRun(view.file, view.edge, 2, true).band).toBe(3)
+    expect(edgeShownRun(view.file, view.edge, 2, false)).toEqual({ ...view.edge, band: 2 })
+  }, 60000)
 })

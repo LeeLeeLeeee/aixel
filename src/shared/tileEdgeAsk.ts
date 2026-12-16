@@ -50,6 +50,15 @@ export const EDGE_ASK_TEXT_MAX = 400
 
 export const EDGE_ACCEPT_STEP_LABELS: Readonly<Record<EdgeAcceptStep, string>> = { design: '디자인 확정', pixel: '픽셀', clean: '정리' }
 
+/**
+ * The shape the 16조각 screen compares with and 「막힌 조각만 다시 요청」 paints the band of: while a request runs or its
+ * result waits (검사, 비교, 받기 전) the one it was asked with, so a 경계 모양 changed since does not move them; before a
+ * request the one it would send, with the band chosen on 요청 준비.
+ */
+export function edgeShownRun(file: Pick<TileEdgeAskFile, 'asked'>, live: TileEdgeRun, band: number, sent: boolean): TileEdgeRun {
+  return sent && file.asked ? file.asked.edge : { ...live, band }
+}
+
 export function emptyEdgeAsk(tileSize: number): TileEdgeAskFile {
   return { schemaVersion: 1, band: edgeBandWidth(tileSize), text: EDGE_ASK_TEXT, asked: null, accepted: null }
 }
