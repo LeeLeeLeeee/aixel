@@ -55,7 +55,8 @@ describe('editor session', () => {
     await editor.undo()
 
     const before = await stage.readDraft()
-    await prepareEffectWorkspace(target)
+    const workspace = await prepareEffectWorkspace(target)
+    expect(workspace.checks?.checks.find(({ id }) => id === 'frame-count')).toMatchObject({ ok: false, amount: '1/3장' })
     expect(await stage.readDraft()).toEqual(before)
     await editor.undo()
     expect((await editor.document()).frames[0].durationMs).toBe(100)

@@ -341,6 +341,9 @@ function LayerDetails({ layer, view, castMs, disabled, edit }: {
       {(['x', 'y'] as const).map((axis) => <ValueNumber key={axis} label={`위치 ${axis.toUpperCase()}`} value={layer[axis]}
         {...LIMITS.position} step={1} slider={false}
         onValue={(value) => edit(setLayerFields(doc, id, { [axis]: Math.round(value) }, '레이어 위치 바꾸기'))} />)}
+      <ValueNumber label="레이어 배율" unit="%" value={Math.round((layer.scale ?? 1) * 100)}
+        min={LIMITS.scale.min * 100} max={LIMITS.scale.max * 100} step={1} slider={false}
+        onValue={(value) => edit(setLayerFields(doc, id, { scale: Math.round(value) / 100 }, '레이어 배율 바꾸기'))} />
       {body.kind !== 'still' ? <ValueNumber label="재생 배속" unit="배" value={layer.speed} min={0.5} max={2} step={0.1} slider={false}
         onValue={(speed) => edit(setLayerFields(doc, id, { speed }, '재생 속도 바꾸기'))} /> : null}
       {play ? <>

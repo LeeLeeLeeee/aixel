@@ -68,7 +68,7 @@ function tagsFrom(frames: Frame[], ranges: TagRange[]): FrameTag[] {
 }
 
 /** The `value` changes that turn `doc` into one with these lists; lists that stay the same are left out. */
-function listChanges(doc: PixelDocument, next: { frames?: Frame[]; tags?: FrameTag[]; layers?: Layer[]; directions?: DirectionSet }): EditChange[] {
+function listChanges(doc: PixelDocument, next: { frames?: Frame[]; tags?: FrameTag[]; layers?: Layer[]; directions?: DirectionSet }): ValueChange[] {
   const out: ValueChange[] = []
   for (const key of ['frames', 'tags', 'layers', 'directions'] as const) {
     const after = next[key]
@@ -203,7 +203,7 @@ export function duplicateFrame(doc: PixelDocument, frameId: string, at?: number)
 }
 
 /** Deletes a cut with its cels and rig placements. Tags shrink; a tag with no cut left goes. The last cut stays. */
-export function deleteFrame(doc: PixelDocument, frameId: string): EditChange[] {
+export function deleteFrame(doc: PixelDocument, frameId: string): ValueChange[] {
   const at = cutIndex(doc, frameId)
   if (doc.frames.length === 1) throw new Error('마지막 한 컷은 지울 수 없습니다')
   const frames = doc.frames.filter((f) => f.id !== frameId)
@@ -323,7 +323,7 @@ export function restoreCut(doc: PixelDocument, source: PixelDocument, frameId: s
     if (!cut) return [id, { placements: null, pose: null }]
     return [id, { ...cut, placements: onShapesNow(doc, source, id, cut.placements), stale: cut.stale === true || builtOnOtherParts(doc, source, id, cut) }]
   }))
-  const changes = listChanges(doc, { layers: withCut(doc.layers, frameId, cels, rig) })
+  const changes: EditChange[] = listChanges(doc, { layers: withCut(doc.layers, frameId, cels, rig) })
   if (doc.frames[at].durationMs !== was.durationMs) changes.push(...setFrameDuration(doc, frameId, was.durationMs))
   return changes
 }

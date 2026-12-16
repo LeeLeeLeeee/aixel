@@ -10,6 +10,8 @@ import { libraryPaths, type Library } from '../../src/core/library'
 import { decodePng } from '../../src/core/png'
 import { inspectEffects, sendEffectSet } from '../../src/core/sendEffects'
 import { sendToGame } from '../../src/core/sendToGame'
+import { drawEffectLayer } from '../../src/shared/layered/sample'
+import { parseLayered } from '../../src/shared/layered/validate'
 import { effectLayeredFromTemplate } from '../../src/shared/layered/templates'
 import type { EffectSheetLayerJson, LayeredEffectJson, LoopLayer } from '../../src/shared/layered/types'
 import { colors, explosion, layeredEffect, magicCircle, pictures, solid } from '../fixtures/layeredEffects'
@@ -115,6 +117,29 @@ describe('M38 E3 레이어 이펙트 굽기', () => {
       const sheet = sheetOf(effect, path.slice('layers/'.length, -'.png'.length))!.sheet
       expect([image.width, image.height]).toEqual([sheet.frameWidth * sheet.frameCount, sheet.frameHeight])
     }
+  })
+
+  it('배율이 없는 문서를 100%로 읽고, 그림 배율은 원본 시트 크기와 컷 시간을 유지한 채 게임에 보냅니다', () => {
+    const { put, sources } = pictures()
+    const legacy = parseLayered(explosion(put))
+    const picture = { ...legacy.layers.find(({ id }) => id === 'blast')!, x: 40, y: -20 }
+    expect(picture.scale).toBeUndefined()
+    expect(drawEffectLayer(picture, 0, 480, sources)?.image).toMatchObject({ width: 48, height: 48 })
+    const layers = legacy.layers.map((layer) => layer.id === 'blast' ? { ...picture, scale: 1.5 }
+      : layer.id === 'lines' ? { ...layer, scale: 1.5 } : layer)
+    expect(drawEffectLayer(layers.find(({ id }) => id === 'blast')!, 0, 480, sources)).toMatchObject({
+      x: 40, y: -20, image: { width: 72, height: 72 }
+    })
+    const original = bakeLayeredEffect(legacy, sources, colors, META)
+    const baked = bakeLayeredEffect(parseLayered({ ...legacy, layers }), sources, colors, META)
+    expect(baked.issues).toEqual([])
+    expect(sheetOf(baked.effect, 'blast')).toMatchObject({
+      scale: 1.5, offsetX: 8, offsetY: -60,
+      sheet: { frameWidth: 48, frameHeight: 48, durations: [70, 70, 70, 70, 70, 70], anchor: { x: 0, y: 0 } }
+    })
+    const line = original.effect.layers.find(({ id }) => id === 'lines-burst')!
+    expect(baked.effect.layers.find(({ id }) => id === line.id)?.scale).toBe(line.scale * 1.5)
+    expect(baked.files).toEqual(original.files)
   })
 
   it('값 층 이름표: 규칙 밖 글자는 -로, 32자를 넘으면 자르고 겹치면 -2, -3', () => {

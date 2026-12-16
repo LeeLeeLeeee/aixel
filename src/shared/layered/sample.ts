@@ -4,7 +4,7 @@
  */
 
 import { effectLife, paintEffect } from '../effects/draw'
-import type { EffectFile, EffectPalettes } from '../effects/types'
+import type { EffectFile, EffectLayer, EffectPalettes } from '../effects/types'
 import { hexRgb } from './color'
 import type { EffectLasts, FramesBody, LayerBlob, LayeredDoc, LoopLayer, LoopLayerBody, ScrollBody, ValuesBody } from './types'
 
@@ -45,6 +45,10 @@ const mod = (k: number, m: number): number => ((k % m) + m) % m
 
 function scrollLength(body: ScrollBody): number {
   return body.direction === 'up' || body.direction === 'down' ? body.patternHeight : body.patternWidth
+}
+
+export function scaleValueLayer(value: EffectLayer, scale: number): EffectLayer {
+  return scale === 1 ? value : { ...value, scale: value.scale * scale, offsetX: value.offsetX * scale, offsetY: value.offsetY * scale }
 }
 
 function valuesEffect(body: ValuesBody): EffectFile {
@@ -337,18 +341,37 @@ export function effectLength(doc: LayeredDoc, castMs: number): number {
   return Math.max(0, ...doc.layers.map((layer) => layer.play ? layer.play.delayMs + effectLayerLife(layer, castMs) : 0))
 }
 
+/** Same nearest-neighbour sampling and origin rounding as the game's sheet bake. */
+function scalePicture(placed: Placed | null, scale: number): Placed | null {
+  if (!placed || scale === 1) return placed
+  const { image } = placed
+  const out = blankRgba(Math.round(image.width * scale), Math.round(image.height * scale))
+  for (let y = 0; y < out.height; y++) {
+    const iy = Math.min(image.height - 1, Math.floor((y + 0.5) / scale))
+    for (let x = 0; x < out.width; x++) {
+      const ix = Math.min(image.width - 1, Math.floor((x + 0.5) / scale))
+      const src = (iy * image.width + ix) * 4
+      out.data.set(image.data.subarray(src, src + 4), (y * out.width + x) * 4)
+    }
+  }
+  return { ...placed, image: out }
+}
+
 /** The effect layer at time u after its own start, or null when it is not showing (before, after, or empty). */
 export function drawEffectLayer(layer: LoopLayer, u: number, castMs: number, sources: SampleSources): Placed | null {
   if (u < 0 || u >= effectLayerLife(layer, castMs)) return null
-  const { body } = layer
-  if (body.kind === 'values' && sentAsValues(layer)) {
-    // One firing, k = 0 (3-3); M33 layers know no speed or start offset.
-    const drawn = drawFirings(body, [{ age: u, seed: body.seed }], sources.palettes ?? {})
+  const { body, scale = 1 } = layer
+  if (body.kind === 'values') {
+    const scaled = scale === 1 ? body : { ...body, layers: body.layers.map((value) => scaleValueLayer(value, scale)) }
+    // A `once` value layer fires once, ignoring speed and phase.
+    const drawn = sentAsValues(layer)
+      ? drawFirings(scaled, [{ age: u, seed: body.seed }], sources.palettes ?? {})
+      : drawValues(scaled, localTime(layer, u), sources.palettes ?? {})
     return drawn && { x: layer.x + drawn.x, y: layer.y + drawn.y, image: drawn.image }
   }
   // A `once` frames layer plays its cuts in drawn order from the first, without the start offset (4-1).
-  if (body.kind === 'frames' && layer.play?.lasts === 'once') return drawLayerLocal(layer, u * layer.speed, sources)
-  return drawLayerAt(layer, u, sources)
+  const tau = body.kind === 'frames' && layer.play?.lasts === 'once' ? u * layer.speed : localTime(layer, u)
+  return scalePicture(drawLayerLocal(layer, tau, sources), scale)
 }
 
 export interface EffectFrameOptions {

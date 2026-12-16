@@ -218,9 +218,10 @@ export function finishRunCheck(def: StageDef, judged: boolean, judgedBefore: boo
   }]
 }
 
-/** The cut count an effect's 04 프레임 must reach before it can be confirmed (the request's `frameCount`), or null. */
-export async function effectFrameCount(asset: AssetHandle, def: StageDef): Promise<number | null> {
+/** The edited cut count for 04 프레임, falling back to the original request for older drafts. */
+export async function effectFrameCount(asset: AssetHandle, def: StageDef, editedCount?: number): Promise<number | null> {
   if (def.id !== EFFECT_FRAMES_STAGE) return null
+  if (editedCount !== undefined) return editedCount
   const request = await readKindRequest(asset)
   return request?.settings.kind === 'effect' ? request.settings.effect.frameCount : null
 }

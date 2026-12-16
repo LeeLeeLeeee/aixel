@@ -130,6 +130,8 @@ export interface LoopLayer {
   phaseMs: number
   /** 0.5–2. Ignored by still layers. */
   speed: number
+  /** Spatial scale around x/y for an effect layer. Omitted means 1. */
+  scale?: number
   /** The Codex request text the template filled in; people edit it before sending. Empty for none. */
   prompt: string
   body: LoopLayerBody
@@ -251,7 +253,7 @@ export interface EffectSheetLayerJson {
   /** Game placement relative to the attachment point, in facing coordinates. */
   offsetX: number
   offsetY: number
-  scale: 1
+  scale: number
   lasts: EffectLasts
   /** Only `'add'` is written; absent = normal. */
   blend?: 'add'

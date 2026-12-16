@@ -1,4 +1,4 @@
-import type { EffectBetween, EffectCutMarks } from '../../shared/effectStage'
+import { EFFECT_MAX_CUTS, type EffectBetween, type EffectCutMarks } from '../../shared/effectStage'
 import type { RedoRequest } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import type { ValueChange } from '../edits'
@@ -26,6 +26,44 @@ type BetweenRedo = Extract<RedoRequest, { kind: 'cuts' }> & { between: EffectBet
 
 export function betweenRedo(redo: RedoRequest | null): BetweenRedo | null {
   return redo?.kind === 'cuts' && redo.between ? { ...redo, between: redo.between } : null
+}
+
+export function effectCutRedo(redo: RedoRequest | null) {
+  return redo?.kind === 'cuts' && (redo.between || redo.extendFrom !== undefined) ? redo : null
+}
+
+export function extendEffectCuts(doc: PixelDocument, frameIds: string[]): PixelDocument {
+  const existing = new Set(doc.frames.map(({ id }) => id))
+  if (!frameIds.length || new Set(frameIds).size !== frameIds.length ||
+      frameIds.some((id) => typeof id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id) || existing.has(id))) {
+    throw new Error('추가할 컷 ID를 다시 확인해 주세요.')
+  }
+  const count = doc.frames.length + frameIds.length
+  if (count > EFFECT_MAX_CUTS) throw new Error(`그림 이펙트는 ${EFFECT_MAX_CUTS}컷까지 만들 수 있습니다.`)
+  const durationMs = Math.max(20, Math.min(60000, doc.frames.at(-1)!.durationMs))
+  return {
+    ...doc,
+    frames: [...doc.frames, ...frameIds.map((id) => ({ id, durationMs }))],
+    effectCuts: doc.effectCuts ?? effectCutMarks(doc),
+    effectCutCount: count
+  }
+}
+
+export function effectCutCountChanges(base: PixelDocument, next: PixelDocument): ValueChange[] {
+  return [
+    { type: 'value', path: ['frames'], before: base.frames.map(({ id, durationMs }) => ({ id, durationMs })),
+      after: next.frames.map(({ id, durationMs }) => ({ id, durationMs })) },
+    ...effectCutSettingsChanges(base, next)
+  ]
+}
+
+export function effectCutSettingsChanges(base: PixelDocument, next: PixelDocument): ValueChange[] {
+  const marks = (doc: PixelDocument) => doc.effectCuts ? Object.fromEntries(Object.entries(doc.effectCuts)
+    .map(([id, { key, locked }]) => [id, { key, locked }])) : null
+  return [
+    { type: 'value', path: ['effectCuts'], before: marks(base), after: marks(next) },
+    { type: 'value', path: ['effectCutCount'], before: base.effectCutCount ?? null, after: next.effectCutCount ?? null }
+  ]
 }
 
 export async function assertEffectBetween(asset: AssetHandle, doc: PixelDocument, redo: BetweenRedo): Promise<void> {
@@ -57,17 +95,21 @@ function celValues(cels: Record<string, Cel>): JsonValue {
 
 export async function effectBetweenChanges(asset: AssetHandle, base: PixelDocument, candidate: PixelDocument, redo: BetweenRedo): Promise<ValueChange[]> {
   await assertEffectBetween(asset, base, redo)
+  return effectCutChanges(asset, base, candidate, redo.frameIds)
+}
+
+export async function effectCutChanges(asset: AssetHandle, base: PixelDocument, candidate: PixelDocument, frameIds: string[]): Promise<ValueChange[]> {
   const protectedPart = (source: PixelDocument) => ({
     ...source,
     layers: source.layers.map((layer) => drawingLayer(layer)
-      ? { ...layer, cels: Object.fromEntries(Object.entries(layer.cels).filter(([id]) => !redo.frameIds.includes(id))) }
+      ? { ...layer, cels: Object.fromEntries(Object.entries(layer.cels).filter(([id]) => !frameIds.includes(id))) }
       : layer)
   })
   if (documentHash(protectedPart(base)) !== documentHash(protectedPart(candidate))) {
     throw new Error('AI 후보가 요청 밖의 컷이나 시간, 레이어를 바꿨습니다.')
   }
   const palette = new Set(base.palette.map((color) => color.toLowerCase()))
-  const images = await Promise.all(redo.frameIds.map((id) => renderFrame(candidate, asset, id, PREVIEW_KINDS, true)))
+  const images = await Promise.all(frameIds.map((id) => renderFrame(candidate, asset, id, PREVIEW_KINDS, true)))
   for (const image of images) {
     if (!hasPixels(image)) throw new Error('AI 후보에 빈 컷이 있습니다.')
     const { data } = image

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorResult, EditorView } from '../../../shared/editor'
-import type { EffectCutMarks, EffectFramesView, StageMotion } from '../../../shared/effectStage'
+import { EFFECT_MAX_CUTS, type EffectCutMarks, type EffectFramesView, type StageMotion } from '../../../shared/effectStage'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../../shared/kinds'
-import type { RunView } from '../../../shared/runs'
+import type { RunChoice, RunView } from '../../../shared/runs'
 import type { StageResult, StageView } from '../../../shared/stages'
 import { IconButton } from '../../common/IconButton'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
@@ -63,6 +63,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [seam, setSeam] = useState(false)
   const [priorVersion, setPriorVersion] = useState<number | null>(null)
   const [request, setRequest] = useState<{ interval: Interval; cuts: Cut[]; hash: string } | null>(null)
+  const [countHash, setCountHash] = useState<string | null>(null)
   const [sending, setSending] = useState<{ gameId?: string } | null>(null)
   const [editing, setEditing] = useState(false)
   const editingRef = useRef(false)
@@ -137,7 +138,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   }, [root, assetId])
 
   async function edit(action: () => Promise<StageResult | EditorResult>) {
-    if (editingRef.current || run.editingBlocked) return
+    if (editingRef.current || run.editingBlocked) return '작업 중입니다.'
     editingRef.current = true
     setEditing(true)
     try {
@@ -148,8 +149,11 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       if (!stage.ok) throw new Error(stage.error)
       applyStage(stage, target.stageId)
       setMessage(result.message ?? '')
+      return null
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : String(error))
+      const problem = error instanceof Error ? error.message : String(error)
+      setMessage(problem)
+      return problem
     } finally {
       editingRef.current = false
       setEditing(false)
@@ -191,6 +195,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const interval = pair ? { left: cuts[pair.left], right: cuts[pair.right], targets: cuts.slice(pair.left + 1, pair.right).filter(({ locked }) => !locked) } : null
   const reviewIds = run.result?.effectPreviews
   const redo = run.betweenRun?.task.kind === 'redo' && run.betweenRun.task.redo.kind === 'cuts' ? run.betweenRun.task.redo : null
+  const cutRunLabel = redo?.extendFrom ? '추가 컷' : '사이 컷'
+  const lastDrawn = cuts.findLast((cut) => !cut.blank)
   const leftKey = cuts.find(({ id }) => id === redo?.between?.leftId)
   const rightKey = cuts.find(({ id }) => id === redo?.between?.rightId)
   const keys: [Cut, Cut] | undefined = leftKey && rightKey ? [leftKey, rightKey] : undefined
@@ -224,8 +230,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const prior = !play.playing && !seam && !candidate && previousVersion?.version === priorVersion ? previousFrame?.preview : undefined
   const countCheck = framesStage.checks?.checks.find(({ id }) => id === 'frame-count')
   const requestedCount = Number(countCheck?.amount?.match(/^\d+\/(\d+)장$/)?.[1])
-  const cutLimit = !Number.isFinite(requestedCount) ? '요청한 컷 수를 확인한 뒤 더할 수 있습니다.'
-    : cuts.length >= requestedCount ? `요청한 ${requestedCount}장까지 · 늘리려면 다시 요청` : null
+  const cutEditBlocked = readOnly || !cuts.length ? '컷을 고칠 수 없습니다.' : null
+  const addBlankBlocked = cutEditBlocked ?? (!Number.isFinite(requestedCount) ? '요청한 컷 수를 확인한 뒤 더할 수 있습니다.'
+    : cuts.length >= requestedCount ? '컷을 더 요청하려면 「컷 수 바꾸기」를 누르세요.' : null)
   const onionBlocked = play.playing ? '재생 중에는 컷을 겹치지 않습니다.' : seam ? '이음새 보는 중입니다.' : candidate || prior ? '판을 비교하는 중입니다.' : null
   const ghosts = onionBlocked ? [] : [
     { cut: previousCut, on: before }, { cut: nextCut, on: after }
@@ -240,11 +247,11 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     run: () => void edit(() => window.aixelEditor.editorRedo(target)) }
   const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', current.blank && '빈 컷'].filter(Boolean).join(' · ') : ''
   const status = play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
-    : betweenWaiting ? '사이 컷 후보 확인' : betweenActive ? '사이 컷 그리는 중' : betweenFailed ? '사이 컷 요청 실패'
+    : betweenWaiting ? `${cutRunLabel} 후보 확인` : betweenActive ? `${cutRunLabel} 그리는 중` : betweenFailed ? `${cutRunLabel} 요청 실패`
       : loading ? '작업본 읽는 중' : cutStatus || '그림 손질'
   const failures = finishFailed ? run.finishError ?? run.finishRun?.failure?.reason : betweenFailed ? run.betweenRun?.failure?.reason : null
   const finishBlocked = !opened || !cuts.length ? '첫 컷을 먼저 받아 주세요.'
-    : betweenActive || betweenWaiting ? '사이 컷 요청을 먼저 마쳐 주세요.' : editing || run.busy || finishActive ? '작업 중입니다.' : null
+    : betweenActive || betweenWaiting ? `${cutRunLabel} 요청을 먼저 마쳐 주세요.` : editing || run.busy || finishActive ? '작업 중입니다.' : null
   async function openSend() {
     try {
       const result = await window.aixelExport.gameInfo({ root, assetId })
@@ -305,7 +312,11 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       <IconButton icon="zoom_in" label="확대" tip="right" onClick={() => zoomBy(1)} />
       <IconButton icon="zoom_out" label="축소" tip="right" onClick={() => zoomBy(-1)} />
     </>}
-    canvas={frames && shown ? play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
+    canvas={redo?.extendFrom && reviewIds ? <div className="fx-preview fx-added-cuts">
+      {redo.frameIds.map((id, index) => <figure key={id}>
+        <img src={reviewIds[id]} alt="" /><figcaption>컷 {cuts.length + index + 1} 후보</figcaption>
+      </figure>)}
+    </div> : frames && shown ? play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
       <EffectPreviewCanvas frames={frames} current={shown} zoom={scale} candidate={candidate} prior={prior} keys={keys} seam={seam && !play.playing} character={motion} time={sceneMs} ghosts={ghosts} />
       : <EffectWorkspaceCanvas key={`${shown.id}:${paintLayer?.id ?? ''}`} view={view} layer={paintLayer} zoom={scale} zoomBy={zoomBy} tool={tool} color={ink}
         paint={editable ? (layerId, cells) => void edit(() => window.aixelEditor.editorAct(target, {
@@ -332,13 +343,14 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
             return result
           })} />
       </>} columnsEnd={<span className="fx-cut-add">
-        <IconButton icon="plus" label="+ 컷" tip="above" disabledWhy={cutLimit ?? (readOnly || !cuts.length ? '컷을 고칠 수 없습니다.' : null)}
+        <IconButton icon="plus" label="+ 컷" tip="above" disabledWhy={addBlankBlocked}
           onClick={() => void edit(async () => {
             const result = await window.aixelEditor.editorAct(target, { type: 'addFrame', after: cuts[cuts.length - 1].id })
             if (result.ok) select(result.view.frameId)
             return result
           })} />
-        {cutLimit ? <span>{cutLimit}</span> : null}
+        <button type="button" className="ws-btn" disabled={!!cutEditBlocked} title={cutEditBlocked ?? undefined}
+          onClick={() => { setMessage(''); setCountHash(hash ?? null) }}>컷 수 바꾸기</button>
       </span>} rows={[
         ...layerRows.map(({ id, name, previews }) => ({ id, name, cells: previews
           ? Object.fromEntries(Object.entries(previews).map(([cutId, src]) => [cutId, <img src={src} alt="" />]))
@@ -352,6 +364,17 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         const started = await run.request({ kind: 'cuts', reason, frameIds: ids, overwriteHand: true,
           between: { leftId: request.interval.left.id, rightId: request.interval.right.id } }, choice, request.hash)
         if (started) { select(ids[0]); setRequest(null) }
+      }} /> : null}
+    {countHash ? <CutCountDialog cuts={cuts} hasReference={!!lastDrawn} busy={editing || run.busy} message={message}
+      onClose={() => setCountHash(null)} onSubmit={async (count, reason, choice) => {
+        setMessage('')
+        if (count < cuts.length) {
+          if (!(await edit(() => window.aixelStages.shrinkEffectCuts(target, count, countHash)))) setCountHash(null)
+          return
+        }
+        if (!lastDrawn) return
+        const frameIds = Array.from({ length: count - cuts.length }, () => crypto.randomUUID())
+        if (await run.request({ kind: 'cuts', reason, frameIds, extendFrom: lastDrawn.id }, choice, countHash)) setCountHash(null)
       }} /> : null}
     {sending && run.complete && finishVersion ? <EffectSendDialog root={root} title={assetName}
       summary={`${cuts.length}컷 · ${frames?.loop ? '한 바퀴' : '재생 시간'} ${spans.at(-1)?.endMs ?? 0}ms`}
@@ -399,6 +422,53 @@ function BetweenDialog({ interval, cuts, selected, busy, onClose, onRequest }: {
       <div className="fx-dialog-actions">
         <button type="button" className="ws-btn" disabled={busy} onClick={onClose}>닫기</button>
         <button type="submit" className="ws-btn" disabled={busy || !ids.length || !!pick.why} title={pick.why ?? undefined}>그리기 요청</button>
+      </div>
+    </form>
+  </dialog>
+}
+
+function CutCountDialog({ cuts, hasReference, busy, message, onClose, onSubmit }: {
+  cuts: Cut[]
+  hasReference: boolean
+  busy: boolean
+  message: string
+  onClose(): void
+  onSubmit(count: number, reason: string, choice: RunChoice): Promise<void>
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const pick = useRunChoice()
+  const [count, setCount] = useState(() => Math.min(cuts.length + 1, EFFECT_MAX_CUTS))
+  const [reason, setReason] = useState('')
+  const growing = count > cuts.length
+  const removed = count < cuts.length ? cuts.slice(count) : []
+  const problem = !Number.isInteger(count) || count < 1 || count > EFFECT_MAX_CUTS ? `1–${EFFECT_MAX_CUTS}장으로 적어 주세요.`
+    : removed.some(({ locked }) => locked) ? '잠긴 컷은 지울 수 없습니다.'
+      : removed.some(({ blank }) => !blank) ? '그림이 있는 컷은 지울 수 없습니다.'
+        : growing && !hasReference ? '컷을 더하려면 먼저 참고할 그림을 한 컷 그려 주세요.' : null
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog className="fx-between" ref={dialog} aria-label="컷 수 바꾸기" onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
+    <form onSubmit={(event) => {
+      event.preventDefault()
+      if (busy || problem || count === cuts.length || (growing && pick.why)) return
+      if (growing) saveTool(pick.choice.tool)
+      void onSubmit(count, reason.trim() || '마지막으로 그린 컷에 자연스럽게 이어지는 새 컷을 그려 주세요.', pick.choice)
+    }}>
+      <h2>컷 수 바꾸기</h2>
+      <label>전체 컷 수 <input type="number" className="input input-sm" min={1} max={EFFECT_MAX_CUTS}
+        value={Number.isNaN(count) ? '' : count} disabled={busy}
+        onChange={(event) => setCount(event.currentTarget.valueAsNumber)} /></label>
+      <span>현재 {cuts.length}컷</span>
+      {growing && !problem ? <>
+        <span>뒤에 추가할 {count - cuts.length}컷의 그림을 요청합니다.</span>
+        <label>그림 요청 <textarea value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy} /></label>
+        <RunChoiceFields pick={pick} />
+      </> : null}
+      {removed.length && !problem ? <span>끝의 빈 컷 {removed.length}장을 지웁니다.</span> : null}
+      {problem || message ? <span role="status">{problem ?? message}</span> : null}
+      <div className="fx-dialog-actions">
+        <button type="button" className="ws-btn" disabled={busy} onClick={onClose}>닫기</button>
+        <button type="submit" className="ws-btn" disabled={busy || !!problem || count === cuts.length || (growing && !!pick.why)}
+          title={growing ? pick.why ?? undefined : undefined}>{growing ? '그리기 요청' : '컷 수 줄이기'}</button>
       </div>
     </form>
   </dialog>

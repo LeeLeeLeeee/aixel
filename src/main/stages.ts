@@ -58,7 +58,7 @@ import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type AixelStagesApi, type StageResult, type StageTarget, type StageView, type TilesetRebuildPaletteChoice, type UpstreamChoice } from '../shared/stages'
-import { prepareEffectWorkspace, setCutDurations, setEffectCutMark } from '../core/effectFrames'
+import { prepareEffectWorkspace, setCutDurations, setEffectCutMark, shrinkEffectCuts } from '../core/effectFrames'
 import type { EffectCutMarks } from '../shared/effectStage'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
@@ -785,6 +785,9 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.setEffectCutMark, (_event, target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, hash: string) =>
     act(target, () => setEffectCutMark(target, frameId, mark, on, hash))
+  )
+  ipcMain.handle(STAGE_IPC.shrinkEffectCuts, (_event, target: StageTarget, count: number, hash: string) =>
+    act(target, () => shrinkEffectCuts(target, count, hash))
   )
   ipcMain.handle(STAGE_IPC.setCutDurations, (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
     act(target, () => setCutDurations(target, durations, hash))

@@ -169,7 +169,7 @@ export function addLayer(doc: LayeredDoc, kind: LoopLayerKind, palette: readonly
 }
 
 /** Changes shared fields (blend, x, y, phase, speed) of one layer. */
-export function setLayerFields(doc: LayeredDoc, id: string, fields: Partial<Pick<LoopLayer, 'blend' | 'x' | 'y' | 'phaseMs' | 'speed' | 'prompt'>>, reason: string): Edit {
+export function setLayerFields(doc: LayeredDoc, id: string, fields: Partial<Pick<LoopLayer, 'blend' | 'x' | 'y' | 'phaseMs' | 'speed' | 'scale' | 'prompt'>>, reason: string): Edit {
   return { doc: replace(doc, id, (layer) => ({ ...layer, ...fields })), reason: `${named(doc, id)} ${reason}` }
 }
 
