@@ -131,7 +131,7 @@ export function WorkspaceFrame(p: {
         {open === 'checks' && p.checks ? (
           <div className="ws-pop" role="dialog" aria-label="검사 목록" data-ws-menu>
             <ul className="ws-check-list">
-              {p.checks.length ? p.checks.map((check) => (
+              {p.checked === false ? <li className="ws-check-none">검사 중</li> : p.checks.length ? p.checks.map((check) => (
                 <li key={check.id}>
                   <button type="button" className="ws-check" disabled={!check.spot || !p.onCheck} onClick={() => p.onCheck?.(check)}>
                     <span className={check.level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{check.level === 'block' ? '막힘' : '알림'}</span>
@@ -139,7 +139,7 @@ export function WorkspaceFrame(p: {
                     <span className="ws-check-where">{check.where}</span>
                   </button>
                 </li>
-              )) : <li className="ws-check-none">{p.checked === false ? '검사 전' : '막힘·알림 없음'}</li>}
+              )) : <li className="ws-check-none">막힘·알림 없음</li>}
             </ul>
             <div className="ws-pop-foot">
               {p.checkDetail ? <button type="button" className="ws-btn" onClick={() => setOpen('checkDetail')}>검사 설정</button> : null}

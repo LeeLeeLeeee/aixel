@@ -71,7 +71,8 @@
 .f3-stage-canvas > .pic { height: 100%; }
 .f3-stage-canvas .pic-zoom { max-height: 100%; }
 .f3-select { height: 36px; min-width: 80px; }
-.f3-cut-thumb { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+/* The cell sets the thumbnail size. The source image must not size the grid track. */
+.f3-cut-thumb { display: block; width: 100%; height: 100%; contain: size; object-fit: contain; image-rendering: pixelated; }
 .f3-paint { height: 100%; width: 100%; }
 .f3-paint-picture { display: flex; flex-direction: column; height: 100%; width: 100%; }
 .f3-paint-picture .pe-view { flex: 1; }
