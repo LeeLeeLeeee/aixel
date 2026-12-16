@@ -5,6 +5,7 @@ export interface MethodEditorProps {
   target: EditorTarget
   onBack: () => void
   onStage: (() => void) | null
+  onOpenStage?: (stageId: string) => void
   workScreen?: boolean
 }
 

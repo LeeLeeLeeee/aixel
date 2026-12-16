@@ -84,7 +84,7 @@ async function renderSet(target: EditorTarget, version: number | null): Promise<
   const { pictureSet: set, takeId } = doc.render
   const checks = await checkSceneDocument(doc, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stage.stageId } })
   return {
-    takeId, canvas: set.canvas, baseDirection: set.baseDirection, loop: set.loop,
+    takeId, canvas: set.canvas, anchor: set.anchor, baseDirection: set.baseDirection, loop: set.loop,
     directions: await Promise.all(set.directions.map(async ({ id, frames }) => ({
       // A PNG that cannot be read leaves its cut empty with the reason; the other cuts still play.
       id, frames: await Promise.all(frames.map(async ({ blob, durationMs, takenAtMs }) => {

@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react'
-import type { SceneCutKey } from '../../shared/scene'
+import type { SceneCutKey, SceneDirectionId } from '../../shared/scene'
 import type { SceneSetView } from '../../shared/sceneEditor'
 import type { StageTarget } from '../../shared/stages'
 import { Single, Slider, type Backdrop, type Mark } from '../stage/Picture'
 import { StageWorkspace, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { placeOf, rememberPlace } from '../workspace/place'
 import { WorkspaceTimeline } from '../workspace/timeline/WorkspaceTimeline'
+import { Icon } from '../common/IconButton'
 import { DIRECTION_WORDS } from './sceneValues'
 import './sceneEditor.css'
+
+const COMPASS_POSITION: Record<SceneDirectionId, string> = {
+  nw: '1 / 1', n: '1 / 2', ne: '1 / 3',
+  w: '2 / 1', single: '2 / 2', e: '2 / 3',
+  sw: '3 / 1', s: '3 / 2', se: '3 / 3'
+}
 
 type Loaded = { key: string; set: SceneSetView | null; error: string | null }
 type Make = { why: string | null; secondary?: boolean; onMake: (set: SceneSetView, cut: SceneCutKey) => void }
@@ -126,38 +133,54 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
   const label = `${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`
   const marks = sameCut ? p.open!.marks : []
+  const anchor = p.workspace ? set?.anchor : null
   const picture = p.overlay && before?.png && cut?.png ? <Slider before={before.png} after={cut.png} beforeLabel={p.overlay.label} afterLabel={label}
         marks={marks} backdrop={p.backdrop} opacity={p.overlay.opacity} oneToOne={oneToOne} />
         : <Single src={cut?.png ?? null} label={label} marks={marks}
-          backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />
+          backdrop={p.backdrop} paint={null} oneToOne={oneToOne}
+          overlay={anchor ? (scale) => <span className="f3-mark f3-mark-anchor" title="기준점"
+            style={{ left: anchor.x * scale, top: anchor.y * scale }} /> : undefined} />
   if (p.workspace) {
     const make = p.make
     const next = p.workspace.next ?? (make && set && row && cut ? {
-      id: 'design-source', label: '이 그림으로 픽셀 캐릭터 만들기',
+      id: 'design-source', label: '픽셀 캐릭터 만들기',
       disabledWhy: make.why ?? (cut.png ? null : '렌더 그림을 읽지 못했습니다'),
       run: () => make.onMake(set, { direction: row.id, frame: at })
     } : null)
-    return <StageWorkspace {...p.workspace} next={next} info={`${status}${where}`}
+    return <StageWorkspace {...p.workspace} next={next} info={`${status}${where}`} right="list"
+      properties={set && row ? <section className="f3-kind-properties" aria-label="렌더 속성">
+        <h2>방향</h2>
+        <div className="f3-compass" role="group" aria-label="방향">
+          {!set.directions.some(({ id }) => id === 'single') && <Icon name="compass" />}
+          {set.directions.map(({ id, frames }) => <button key={id} type="button" className="ws-btn"
+            style={{ gridArea: COMPASS_POSITION[id] }} aria-pressed={row.id === id} disabled={!frames.length}
+            onClick={() => { setDirection(id); setFrame(Math.min(at, frames.length - 1)); setPlaying(false) }}>
+            {DIRECTION_WORDS[id]}
+          </button>)}
+        </div>
+        <dl className="f3-properties-values">
+          <div><dt>고른 방향</dt><dd>{DIRECTION_WORDS[row.id]}</dd></div>
+          <div><dt>기준 방향</dt><dd>{DIRECTION_WORDS[set.baseDirection]}</dd></div>
+          {anchor && <div><dt>기준점</dt><dd>{anchor.x}, {anchor.y}</dd></div>}
+          {cut && <div><dt>컷</dt><dd>{at + 1} / {count}</dd></div>}
+        </dl>
+        {count === 1 && <p className="dim-text">컷이 하나라 재생 없음</p>}
+      </section> : undefined}
       canvas={<div className="f3-stage-canvas">{picture}</div>}
       bar={<>
-        <button type="button" className="ws-btn" aria-pressed={playing} disabled={!!cutWhy}
-          onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
+        {count > 1 && <button type="button" className="ws-btn" aria-pressed={playing}
+          onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>}
         <button type="button" className="ws-btn" aria-pressed={oneToOne} disabled={!!waitWhy}
           onClick={() => setOneToOne(!oneToOne)}>1배 보기</button>
         {(p.loaded?.error || cut?.problem) && <button type="button" className="ws-btn" onClick={p.reload}>렌더 다시 읽기</button>}
       </>}
-      timeline={set && row ? <WorkspaceTimeline
+      timeline={set && row && count > 1 ? <WorkspaceTimeline
         axis={{ kind: 'columns', columns: row.frames.map(({ durationMs }, index) => ({ id: String(index), label: `컷 ${index + 1}`, durationMs })) }}
-        rows={set.directions.map(({ id, frames }) => ({ id, name: DIRECTION_WORDS[id],
+        rows={[row].map(({ id, frames }) => ({ id, name: DIRECTION_WORDS[id],
           note: id === set.baseDirection ? '기준 방향' : undefined,
           cells: Object.fromEntries(frames.map(({ png, problem }, index) => [String(index),
             png ? <img className="f3-cut-thumb" src={png} alt="" /> : problem ? '읽기 실패' : null])) }))}
         selection={{ rowId: row.id, cutId: String(at) }} onCommand={(command) => {
-          if (command.type === 'selectRow' || command.type === 'selectCell') {
-            const picked = set.directions.find(({ id }) => id === command.rowId)
-            if (!picked || (command.type === 'selectCell' && !picked.frames[Number(command.cutId)])) return
-            setDirection(picked.id)
-          }
           if (command.type === 'selectCut' || command.type === 'selectCell') setFrame(Number(command.cutId))
           setPlaying(false)
         }} /> : null} />
