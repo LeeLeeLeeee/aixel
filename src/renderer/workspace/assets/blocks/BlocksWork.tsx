@@ -21,7 +21,7 @@ import {
   removeShape, resizeShape, rotateShape, shapeAt, shapeFromDrag, type SheetPatch
 } from './blockEdit'
 import { BlocksCanvas, type BlockTool, type CanvasHandlers, type CanvasRef, type Pixel } from './BlocksCanvas'
-import { useBlocks } from './useBlocks'
+import { editBlocks, redoBlocks, undoBlocks, useBlocks } from './useBlocks'
 import './blocks.css'
 
 /** Which 단계 탭 is 지금: 덩어리 while painting, 관절·부위 while the request runs and its candidate is shown. */
@@ -33,8 +33,12 @@ const STATE_WORDS: Record<BlockDirection['state'], string> = {
 }
 const RUNNING_WHY = '요청 중에는 고칠 수 없음'
 const CANDIDATE_WHY = '후보를 받거나 「덩어리 고치기」 먼저'
-/** One undo step: the change it made and the change that takes it back. */
-type Step = { forward: SheetPatch; back: SheetPatch }
+/**
+ * One undo step: the change it made, the change that takes it back, its number on the save line while it is live and,
+ * once undone, the time it was undone (2차 리뷰 4: undo and redo leave what a later edit covered).
+ */
+type Step = { forward: SheetPatch; back: SheetPatch; seq: number; undoneAt: number }
+const LOADING = '불러오는 중'
 
 const elapsed = (from: string | null, now: number): string => {
   if (!from) return '0:00'
@@ -132,7 +136,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   // The view says nothing of a run that stopped: its runs list does; open again once it ends.
   useEffect(() => { if (askedRun && (askedRun.state === 'failed' || askedRun.state === 'canceled' || askedRun.state === 'done')) void data.reopen() }, [askedRun?.state])
 
-  const editWhy = running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : busy
+  // 2차 리뷰 (나): until this screen's reading answers, the sheet shown may be old; the picture takes no edit.
+  const editWhy = !data.ready ? LOADING : running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : busy
   // A save refused after its edit (maybe after the screen was left and opened again) is said here once.
   useEffect(() => {
     const refused = data.takeNote()
@@ -145,22 +150,27 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
     const forward = diffSheet(before, after)
     // 리뷰 8: picking a shape without moving it changes nothing: no undo step, no 「검사 전」.
     if (emptyPatch(forward)) return
+    const seq = editBlocks(root, assetId, direction, forward)
+    if (seq === null) return
     const s = stacks(direction)
-    s.undo.push({ forward, back: diffSheet(after, before) })
+    s.undo.push({ forward, back: diffSheet(after, before), seq, undoneAt: 0 })
     s.redo = []
     setHistoryTick((n) => n + 1)
     setChecked(false)
-    data.edit(direction, forward)
   }
   const step = (back: boolean): void => {
     if (!direction || !sheet || editWhy) return
     const s = stacks(direction)
     const taken = (back ? s.undo : s.redo).pop()
     if (!taken) return
-    ;(back ? s.redo : s.undo).push(taken)
+    if (back) s.redo.push({ ...taken, undoneAt: undoBlocks(root, assetId, direction, taken.back, taken.seq) })
+    else {
+      const seq = redoBlocks(root, assetId, direction, taken.forward, taken.undoneAt)
+      // Covered everywhere since: nothing to do again, and nothing left to take back.
+      if (seq !== null) s.undo.push({ ...taken, seq })
+    }
     setHistoryTick((n) => n + 1)
     setChecked(false)
-    data.edit(direction, back ? taken.back : taken.forward)
   }
 
   // ── 그림 위 조작 ──
@@ -228,12 +238,13 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   }
   const shape = sheet?.paint.shapes.find((s) => s.id === shapeId) ?? null
   const dropShape = (): void => {
-    if (!sheet || !shape) return
+    if (!sheet || !shape || editWhy) return
     commit(sheet, removeShape(sheet, shape.id))
     setShapeId(null)
   }
+  // 2차 리뷰 8: ⌘D while the request runs or a candidate waits makes nothing (no edit, no undo step).
   const copyShape = (): void => {
-    if (!sheet || !shape) return
+    if (!sheet || !shape || editWhy) return
     const made = duplicateShape(sheet, shape.id)
     if (!made) return
     commit(sheet, made.sheet)
@@ -324,6 +335,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
     if (!still) {
       setRecut(null)
       setNote('관절·부위 받음')
+      data.release()
       onAccepted()
       return
     }
@@ -407,6 +419,9 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
     state = busy ?? '후보 · 받기 전'
     next = { id: 'accept', label: '받기', run: () => void accept(),
       disabledWhy: busy ?? (candidateProblems ? '덩어리 밖 관절 · 빈 부위 · 문제를 먼저 고침' : null) }
+  } else if (!data.ready) {
+    state = LOADING
+    next = { id: 'check', label: '덩어리 확인', run: () => undefined, disabledWhy: LOADING }
   } else if (!checked) {
     state = busy ?? (data.saving ? '저장 중' : d.state === 'stale' ? '기준 바뀜 · 확인 필요' : shapeMode ? `도형 ${sheet.paint.shapes.length} · 칠한 것과 합침` : `안 칠한 픽셀 ${empty.length}`)
     next = { id: 'check', label: '덩어리 확인', run: () => { setChecked(true); setEmptyAt(0) }, disabledWhy: !d.ink.length ? '빈 그림' : busy }

@@ -333,6 +333,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     // 리뷰 8: only a plain opening (the library's row) goes back to where the character was left.
     const resume = want.kind === 'pose' && want.resume
     if (resume && left && read.list.motions.some(({ stageId }) => stageId === left)) return open(left)
+    // W82 I5 (2차 리뷰 6): 덩어리 is the first work of the body; a character with no 관절 yet opens there (not on the
+    // 첫 맞춤 page, which has no tabs), and the automatic calculation waits while it is open.
+    const noJoints = !read.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
+    const touched = read.tasks.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0)
+    if (noJoints && touched && (want.kind === 'pose' || want.kind === 'joints')) return setPlace({ kind: 'blocks' })
     if (want.kind === 'joints') return setPlace({ kind: 'joints' })
     if (want.kind === 'motion') {
       const stageId = want.stageId ?? (motions.find(({ hasDraft, version }) => hasDraft || version !== null) ?? motions[0])?.stageId

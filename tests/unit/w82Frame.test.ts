@@ -1,7 +1,7 @@
 // W82 I1 공통 틀: 단계 탭과 묶음 단추(결정 4), 탭 상태 글자, 캐릭터 두 묶음, 단계를 바꿔도 같은 배율.
 import { describe, expect, it } from 'vitest'
 import { characterTaskGroups, DESIGN_TABS } from '../../src/renderer/workspace/characterTabs'
-import { GROUP_BUTTON_FROM, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceTask } from '../../src/renderer/workspace/contract'
+import { GROUP_BUTTON_FROM, menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceTask } from '../../src/renderer/workspace/contract'
 import { assetViewOf, rememberAssetView } from '../../src/renderer/workspace/place'
 
 const task = (id: string, status = '', current = false): WorkspaceTask => ({ id, label: id, status, current })
@@ -53,6 +53,10 @@ describe('W82 단계 탭', () => {
     expect(tabStatus(task('a', '건너뜀'))).toBe('건너뜀')
     expect(tabStatus(task('a', '작업본'))).toBe('남음')
     expect(tabStatus(task('a', '앞이 바뀜'))).toBe('남음')
+    // 써 보기2 3: the 묶음 메뉴 says 지금 on the current step as the tab does, keeping its detail.
+    expect(menuStatus(task('a', '남음', true))).toBe('지금')
+    expect(menuStatus(task('a', '작업본', true))).toBe('지금 · 작업본')
+    expect(menuStatus(task('a', '끝 · 2판'))).toBe('끝 · 2판')
   })
 })
 

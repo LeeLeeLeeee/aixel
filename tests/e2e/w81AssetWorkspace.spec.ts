@@ -8,7 +8,7 @@
 // 5. 자세 확인: 그림에서 고르기, 붙는 점 · 도는 점, 몸 틀 겹치기, 부위 펼치기. 설정을 끄면 옛 일 화면.
 // AIXEL_E2E_SHOTS: 장면을 1280×720으로 찍는다.
 import { expect, test, type Page } from '@playwright/test'
-import { chmod, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { aiDraftStageId, createAiDraft, openAiDraft } from '../../src/core/aiDraft'
@@ -1371,13 +1371,15 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
   }
 })
 
-test('W81jointfix: 관절 없는 캐릭터는 관절과 부위를 스스로 계산해 관절 자리로 · AI 실패 이유와 다시 요청', async () => {
+// W82 I5 (2차 리뷰 6): 덩어리가 몸의 첫 일이라, 관절 없는 캐릭터는 덩어리 탭으로 열리고 자동 계산은 하지 않는다(W81jointfix의
+// 스스로 계산해 관절 자리로 가던 흐름을 바꿈). AI 모형 맞추기 실패 이유와 다시 요청은 관절이 있는 자리에서 그대로 본다.
+test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 계산하지 않음 · AI 실패 이유와 다시 요청', async () => {
   test.setTimeout(300_000)
   const copy = await tallCopy('W81 jointfix 첫 맞춤')
   try {
-    // The 모형 is confirmed but there are no 관절 or 부위 yet: the copy forgets them.
+    // The 모형 is confirmed but there are no 관절 or 부위 yet: the copy puts them aside (brought back below).
     const stagesDir = join(copy.fixture.library.root, 'assets', copy.assetId, 'stages')
-    for (const id of ['05-joints', '06-parts']) await rm(join(stagesDir, id), { recursive: true, force: true })
+    for (const id of ['05-joints', '06-parts']) await rename(join(stagesDir, id), join(stagesDir, `${id}.aside`))
     const bin = join(copy.fixture.library.root, '..', 'bin')
     for (const tool of ['codex', 'claude']) {
       const script = await readFile(join(bin, tool), 'utf8')
@@ -1387,8 +1389,20 @@ test('W81jointfix: 관절 없는 캐릭터는 관절과 부위를 스스로 계�
     await copy.open(async (page) => {
       const next = page.locator('.ws-next')
       const state = page.locator('.ws-state')
-      await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      // 첫 맞춤 works the 관절 and 부위 out from the 모형 by itself, and the 관절 place opens on them.
+      const tall = page.getByRole('button', { name: '톨', exact: true }).first()
+      await tall.click()
+      // 덩어리 opens first; nothing works the 관절 and 부위 out behind it.
+      await expect(currentStage(page)).toHaveText('덩어리', { timeout: 60_000 })
+      await expect(page.locator('.bk-picture')).toBeVisible()
+      await page.waitForTimeout(3000)
+      expect(existsSync(join(stagesDir, '05-joints'))).toBe(false)
+      await shot(page, 'jf0-blocks-first')
+
+      // With its 관절 and 부위 back, the character opens on them as before.
+      for (const id of ['05-joints', '06-parts']) await rename(join(stagesDir, `${id}.aside`), join(stagesDir, id))
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await tall.click()
+      await openTab(page, '관절·부위')
       await expect(currentStage(page)).toContainText('관절', { timeout: 120_000 })
       await expect(page.locator('.wa-pick-row b', { hasText: '골반' })).toBeVisible({ timeout: 60_000 })
       await expect(next).toHaveText('자세 확인으로', { timeout: 60_000 })

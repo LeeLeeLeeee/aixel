@@ -1,7 +1,7 @@
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
-import { stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
+import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
 import './workspace.css'
 
 /** W82: true while the timeline takes its 180 under the tools, so a kind folds its last tool group into one button. */
@@ -269,7 +269,7 @@ function TaskMenu({ groups, head, done }: { groups: WorkspaceTaskGroup[]; head: 
               onClick={() => { task.open?.(); done() }}>
               <span className="ws-menu-check" aria-hidden="true">{task.current ? '✓' : ''}</span>
               <span>{task.label}</span>
-              <span className="ws-key">{task.status}</span>
+              <span className="ws-key">{menuStatus(task)}</span>
             </button>
           ))}
         </div>

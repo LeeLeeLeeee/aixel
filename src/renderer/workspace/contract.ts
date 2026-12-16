@@ -94,6 +94,15 @@ export function tabStatus(task: WorkspaceTask): '끝' | '지금' | '남음' | '�
   return '남음'
 }
 
+/**
+ * 써 보기2 3: the 묶음 메뉴 row's words. The menu keeps the detail it is given (「끝 · 2판」, 「작업본」), but the current step
+ * says 지금 first, as its tab does: never 「남음」 on the step being worked.
+ */
+export function menuStatus(task: WorkspaceTask): string {
+  if (!task.current || task.status.startsWith('지금')) return task.status
+  return task.status && task.status !== '남음' ? `지금 · ${task.status}` : '지금'
+}
+
 /** Where a check points: the frame calls `onCheck`, and the kind selects that cut and layer and brings the cells in view. */
 export interface WorkspaceSpot {
   frameId?: string

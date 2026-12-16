@@ -82,10 +82,15 @@ export function addItem(sheet: BlockSheet, name: string, parent: string): { shee
   return { sheet: { ...sheet, items: [...sheet.items, item] }, id: item.id }
 }
 
+/**
+ * A new shape's id: unique beyond this sheet too (2차 리뷰 1, 2). A shape drawn on a sheet not yet holding a shape saved
+ * from another direction or an older view must not take that shape's id, or laying it on the saved sheet replaces it.
+ */
 export function newShapeId(sheet: BlockSheet): string {
-  let n = 1
-  while (sheet.paint.shapes.some((s) => s.id === `shape_${n}`)) n++
-  return `shape_${n}`
+  for (;;) {
+    const id = `shape_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+    if (!sheet.paint.shapes.some((s) => s.id === id)) return id
+  }
 }
 
 /** A shape drawn by dragging from one pixel to another (both inside it). A circle keeps its width and height equal. */
