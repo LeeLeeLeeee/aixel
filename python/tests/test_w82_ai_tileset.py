@@ -34,10 +34,11 @@ def textured(big, swap):
     return out
 
 
-def ai_canvas(picture, settings, *, swap=.25, blur=0, patch_shift=(0, 0), patch_grow=0, gap_lines=False, patch_island=False):
+def ai_canvas(picture, settings, *, swap=.25, blur=0, patch_shift=(0, 0), patch_grow=0, gap_lines=False, patch_island=False,
+              water_all_over=False):
     """`picture` drawn as image_gen does: the island at a fractional scale with texture finer than its cells (`swap`),
     the patch a separate piece `patch_shift` logical px off its slot and `patch_grow` px wider and taller, on a flat
-    margin."""
+    margin; or, `water_all_over`, with no margin and textured water painted over the whole frame round them."""
     width, height = sample_canvas(settings)
     island_w, _ = canvas(settings)
     tw, th = tile_size(settings)
@@ -45,15 +46,18 @@ def ai_canvas(picture, settings, *, swap=.25, blur=0, patch_shift=(0, 0), patch_
     x0, y0 = min(x for x, _ in slots), min(y for _, y in slots)
     x1, y1 = max(x for x, _ in slots) + tw, max(y for _, y in slots) + th
     big_w, big_h = round(width * SCALE), round(height * SCALE)
-    out = np.zeros((big_h + 2 * MARGIN, big_w + 2 * MARGIN, 4), np.uint8)
-    out[:] = PINK
+    margin = 0 if water_all_over else MARGIN
+    out = np.zeros((big_h + 2 * margin, big_w + 2 * margin, 4), np.uint8)
+    out[:] = WATER[0] if water_all_over else PINK
+    if water_all_over:
+        out = textured(out, swap)
     body = picture.copy()
     body[:, island_w:] = 0
     drawn = textured(np.asarray(Image.fromarray(body).resize((big_w, big_h), Image.Resampling.NEAREST)), swap)
     if blur:
         drawn = np.asarray(Image.fromarray(drawn).filter(ImageFilter.GaussianBlur(blur)))
     painted = np.asarray(Image.fromarray(body[..., 3]).resize((big_w, big_h), Image.Resampling.NEAREST)) > 0
-    out[MARGIN:MARGIN + big_h, MARGIN:MARGIN + big_w][painted] = drawn[painted]
+    out[margin:margin + big_h, margin:margin + big_w][painted] = drawn[painted]
     patch = picture[y0:y1, x0:x1].copy()
     if patch_island:  # drawn as a small island: grass with a ring of water round it
         ring = np.zeros((patch.shape[0] + 12, patch.shape[1] + 12, 4), np.uint8)
@@ -66,8 +70,8 @@ def ai_canvas(picture, settings, *, swap=.25, blur=0, patch_shift=(0, 0), patch_
         for i in range(1, 4):
             piece[round(i * ph / 4) - 1:round(i * ph / 4) + 1] = PINK
             piece[:, round(i * pw / 4) - 1:round(i * pw / 4) + 1] = PINK
-    left = MARGIN + round((x0 + patch_shift[0] - (patch.shape[1] - (x1 - x0)) / 2) * SCALE)
-    top = MARGIN + max(0, round((y0 + patch_shift[1]) * SCALE))
+    left = margin + round((x0 + patch_shift[0] - (patch.shape[1] - (x1 - x0)) / 2) * SCALE)
+    top = margin + max(0, round((y0 + patch_shift[1]) * SCALE))
     out[top:top + ph, left:left + pw] = piece
     return out
 
@@ -96,6 +100,20 @@ class AiDrawnTileset(unittest.TestCase):
         grass = {tuple(c) for c in GRASS}
         colours = {tuple(c) for c in right[right[..., 3] > 0]}
         self.assertTrue(colours <= grass, colours)
+
+    def test_water_painted_round_the_island_and_a_small_patch_are_read(self):
+        # The real Codex designs (W82): no margin, the lower material over the whole frame, the patch about 12% small.
+        settings = settings_of(47)
+        drawn = island(settings)
+        source = ai_canvas(drawn, settings, water_all_over=True, patch_shift=(4, 4), patch_grow=-8)
+        result = tile_fit.fit("tileset", source, settings, COLORS)
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertIn("patchFit", result["grid"])
+        island_w, _ = canvas(settings)
+        right = result["placed"][:, island_w:]
+        self.assertTrue({tuple(c) for c in right[right[..., 3] > 0]} <= {tuple(c) for c in GRASS})
+        tw, th = tile_size(settings)
+        self.assertEqual(int((right[..., 3] > 0).sum()), (4 * tw) * (4 * th))
 
     def test_a_patch_drawn_as_a_small_island_is_said_to_spill(self):
         settings = settings_of(47)

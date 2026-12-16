@@ -20,6 +20,8 @@ MISFIT_CELLS = 2  # a one-cell edge difference is the diagonal's raster staircas
 FRAMED_FIT = .7
 GRID_FIT = .85  # the grid search (material_grid): a lower match is not a pixel grid
 PATCH_TOL = .1  # the variant patch's own painted area may be this much wider or taller than its slot
+PATCH_SMALL = .15  # or this much narrower or shorter (image_gen draws it a little small on a painted background)
+BACKGROUND_TOL = 12  # a painted background's colours drift by this much (RGB distance)
 # game-workbench points at its 「현재 후보 다시 검사」 button; aixel has 01 시안 instead.
 MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 디자인 단계에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
 
@@ -247,7 +249,10 @@ def framed_grid(source, settings):
         problem = "견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다. 참조의 칸 배치를 지키고 번짐 없는 픽셀로 다시 요청하세요."
     patch_fit = None
     if problem is None and logical.shape[:2] == (h, w):
-        logical, patch_fit = refit_patch(source, logical, settings)
+        background = painted_background(logical, settings)
+        logical, patch_fit = refit_patch(source, logical, settings, background)
+        if background is not None:
+            clear_background(logical, settings, background)
     ok = problem is None and logical.shape[:2] == (h, w)
     grid = {"blockSize": [sx, sy], "squareSearch": False, "fitScore": round(fit, 4), "gridContrast": 0,
             "logicalSize": [logical.shape[1], logical.shape[0]], "sourceBounds": bounds, "ok": ok, "problem": problem}
@@ -274,7 +279,39 @@ def flat_alpha_detail(alpha, settings):
     return " ".join(lines) or "견본 면에 빈 칸이 있습니다. 참조 프레임 전체를 불투명하게 채워 주세요."
 
 
-def refit_patch(source, logical, settings):
+def painted_background(logical, settings):
+    """W82: image_gen sometimes paints the whole reference frame, filling the space beside a top-down or side island with
+    the lower material instead of leaving it as margin. The corner right of the island and below the variant patch is
+    empty in every reference; when it is painted all over, its colours are that background. None when it is empty, or
+    for quarter view."""
+    from tileset_geometry import canvas, patch_positions, tile_size
+    if settings["view"] == "quarter":
+        return None
+    island_w, _ = canvas(settings)
+    tw, th = tile_size(settings)
+    top = max((y for _, y in patch_positions(settings)), default=-th) + th + th // 2 if settings.get("variantPatch") else 0
+    corner = logical[top:, island_w + tw // 2:]
+    if not corner.size or (corner[..., 3] == 255).mean() < .95:
+        return None
+    return np.unique(corner[..., :3].reshape(-1, 3), axis=0).astype(np.int32)
+
+
+def is_background(pixels, background):
+    """Opaque cells within BACKGROUND_TOL of a background colour (image_gen's flat fills drift by a step or two)."""
+    near = np.zeros(pixels.shape[:2], dtype=bool)
+    rgb = pixels[..., :3].astype(np.int32)
+    for colour in background:
+        near |= ((rgb - colour) ** 2).sum(-1) <= BACKGROUND_TOL ** 2
+    return near & (pixels[..., 3] == 255)
+
+
+def clear_background(logical, settings, background):
+    """Background cells outside the reference frame go transparent; anything else painted there is still said."""
+    from tileset_geometry import sample_mask
+    logical[~sample_mask(settings) & is_background(logical, background)] = 0
+
+
+def refit_patch(source, logical, settings, background=None):
     """W82: the variant patch beside a top-down or side island, read on its own painted area. image_gen draws it as a
     piece of its own a few pixels off the island's grid (wider, lower); read on the island's frame it spills past its
     slot. When it lies alone on a cut margin at about its slot's size, it is shrunk into the slot, the cells between its
@@ -291,12 +328,23 @@ def refit_patch(source, logical, settings):
     x1, y1 = max(x for x, _ in slots) + tw, max(y for _, y in slots) + th
     sx, sy = source.shape[1] / w, source.shape[0] / h
     left = round((island_w + tw / 2) * sx)
-    painted = source[:, left:, 3] > 127
+    if background is None:
+        painted = source[:, left:, 3] > 127
+    else:
+        # On a painted background the patch is the cells of other colours, found on the logical grid.
+        cells = ~is_background(logical, background) & (logical[..., 3] != 0)
+        cells[:, :island_w + tw // 2] = False
+        painted = np.zeros(source.shape[:2], dtype=bool)
+        if cells.any():
+            cy, cx = np.nonzero(cells)
+            painted[round(cy.min() * sy):round((cy.max() + 1) * sy), round(cx.min() * sx):round((cx.max() + 1) * sx)] = True
+        painted = painted[:, left:]
     if not painted.any() or painted.all():
         return logical, None
     ys, xs = np.nonzero(painted)
     bw, bh = xs.max() - xs.min() + 1, ys.max() - ys.min() + 1
-    if abs(bw / ((x1 - x0) * sx) - 1) > PATCH_TOL or abs(bh / ((y1 - y0) * sy) - 1) > PATCH_TOL:
+    if not all(-PATCH_SMALL <= size / ((end - start) * scale) - 1 <= PATCH_TOL
+               for size, start, end, scale in ((bw, x0, x1, sx), (bh, y0, y1, sy))):
         return logical, None
     piece = source[ys.min():ys.max() + 1, left + xs.min():left + xs.max() + 1]
     patch, fit = block_mode(piece, bw / (x1 - x0), 0, bh / (y1 - y0), 0)
