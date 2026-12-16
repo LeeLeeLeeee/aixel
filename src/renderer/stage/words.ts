@@ -124,9 +124,11 @@ export function stageSub(stage: StageView): string {
   return '아직 안 함'
 }
 
-export function workerLabel(worker: RunWorker): string {
+export function workerLabel(worker: RunWorker, showEffort = false): string {
   if (worker.type === 'app') return '스크립트'
-  return RUN_TOOL_LABELS[worker.choice.tool]
+  const { tool, effort } = worker.choice
+  const label = RUN_TOOL_LABELS[tool]
+  return showEffort && effort ? `${label} · 깊이 ${effort}` : label
 }
 
 export function workerScope(worker: RunWorker): string {

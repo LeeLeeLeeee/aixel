@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import type { RunChoice, RunFailure, RunTool } from '../../shared/runs'
+import { runEffort, type RunChoice, type RunFailure, type RunTool } from '../../shared/runs'
 import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
 import { oneLine } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
@@ -128,7 +128,8 @@ export function claudeImageTurn(prompt: string, images: Buffer[]): string {
  * and writing inside `write`. `--strict-mcp-config` keeps the user's other MCP servers out.
  */
 export function claudeArgs(spec: LaunchSpec): string[] {
-  const { model, effort } = spec.choice
+  const { model } = spec.choice
+  const effort = runEffort(spec.choice)
   const readsPictures = spec.imagesOnly || spec.pixelization
   const mcp = { mcpServers: spec.standalone ? {} : { [MCP_NAME]: { type: 'http', url: spec.mcpUrl, headers: { Authorization: `Bearer ${spec.token}` } } } }
   return [
@@ -184,7 +185,8 @@ export async function codexReviewServers(path: string, cwd: string, env: NodeJS.
  * would ask.
  */
 export function codexArgs(spec: LaunchSpec): string[] {
-  const { model, effort } = spec.choice
+  const { model } = spec.choice
+  const effort = runEffort(spec.choice)
   return [
     'exec',
     '--json',
@@ -228,6 +230,10 @@ export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
       if (spec.commands.length > 0) {
         env.BASH_DEFAULT_TIMEOUT_MS = String(COMMAND_TIMEOUT_MS)
         env.BASH_MAX_TIMEOUT_MS = String(COMMAND_TIMEOUT_MS)
+      }
+      if (spec.commands.some(([exe]) => exe && basename(exe) === 'gen.sh')) {
+        // Claude calls the allowlisted script as written. Pass the depth to the Codex it starts.
+        env.AIXEL_DRAW_EFFORT = runEffort(spec.choice) ?? undefined
       }
       return claudeRuleProblem(spec)
     },

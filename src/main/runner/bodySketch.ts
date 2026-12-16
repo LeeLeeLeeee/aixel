@@ -43,7 +43,11 @@ export function bodySketchService(runner: Runner, startPlan: StartPlanFromSketch
       if (!why) return { ok: false, error: '다시 요청할 이유를 적어 주세요' }
       const meta = await readBodySketch(root, sketchId)
       if (!meta) return { ok: false, error: '몸 그림 요청을 찾지 못했습니다' }
-      return startRun(runner, root, sketchId, meta.request, countOf(count), why, choice)
+      const previous = choice?.effort == null ? (await runner.sketchRuns(root, sketchId))[0]?.worker : null
+      return startRun(runner, root, sketchId, meta.request, countOf(count), why, {
+        account: choice?.account ?? null, model: choice?.model ?? null,
+        effort: choice?.effort ?? (previous?.type === 'cli' ? previous.choice.effort : null)
+      })
     },
 
     async candidates(root: string, sketchId: string): Promise<BodySketchView | null> {

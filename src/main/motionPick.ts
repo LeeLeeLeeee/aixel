@@ -42,10 +42,17 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
   const runs = runService()
   const press = going.get(keyOf(target, job.name))
   let phase = press?.phase ?? ''
-  const steps = job.steps?.map((step) => {
+  const steps = job.steps?.map((step): PickStep => {
     const run = runs.active({ ...target, stageId: step.stageId })
-    if (run && (run.state === 'queued' || run.state === 'running')) {
-      const drawing = run.task.kind === 'stage' && run.task.drawCuts
+    if (run?.task.kind === 'redo') {
+      const state = run.state === 'done' && run.decision === 'waiting' ? 'waiting' : run.state
+      if (state === 'queued' || state === 'running' || state === 'waiting') {
+        const frameId = run.task.redo.kind === 'cuts' ? run.task.redo.frameIds[0] : undefined
+        return { ...step, redo: { state, frameId } }
+      }
+    }
+    if (run?.task.kind === 'stage' && (run.state === 'queued' || run.state === 'running')) {
+      const drawing = run.task.drawCuts
       const poses = press?.stageId === step.stageId && press.drawn
       const text = run.state === 'queued'
         ? drawing ? '컷 그리기 대기 중' : poses ? '자세 그림 짓기 대기 중' : run.worker.type === 'app' ? '실행 대기 중' : '자세 검토 대기 중'
@@ -201,11 +208,18 @@ async function go(target: AssetTarget, name: string, worker: RunWorker, press: P
 
 /** Runs a press's directions in the background once `started` has written it. */
 function run(target: AssetTarget, name: string, worker: RunWorker, started: (press: Press) => Promise<{ job: PickJob; resumed: boolean }>, phase = '동작 짓기 준비 중'): Promise<{ job: PickJob; resumed: boolean }> {
-  const key = keyOf(target, name.trim().normalize('NFC'))
+  const normalized = name.trim().normalize('NFC')
+  const key = keyOf(target, normalized)
   if (going.has(key)) throw new Error('이 동작을 짓는 중입니다. 끝날 때까지 기다려 주세요')
   const press: Press = { stopped: false, startedAt: new Date().toISOString(), phase }
   going.set(key, press)
-  const answer = started(press)
+  const answer = (async () => {
+    const job = await readPick(target, normalized)
+    if (job?.stages.some(({ stageId }) => runService().active({ ...target, stageId })?.task.kind === 'redo')) {
+      throw new Error('컷 재요청을 마치고 결과를 받거나 버린 뒤 이어서 만들어 주세요.')
+    }
+    return started(press)
+  })()
   void answer.then(({ job }) => go(target, job.name, worker, press))
     .catch(() => undefined)
     .finally(() => going.delete(key))

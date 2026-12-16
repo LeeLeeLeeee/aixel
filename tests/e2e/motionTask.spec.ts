@@ -295,7 +295,7 @@ for (const [action, conflict, expected] of [['받기', false, BLUE], ['버리기
 test('M13 Claude 그림 검토를 받고 입력 판과 여섯 컷을 1판으로 확정한다', async () => {
   await motionCase('그림 검토 후 확정', 6, async ({ page, ai, stage }) => {
     const report = '요청대로 보입니다.'
-    await ai.setPlan({ message: JSON.stringify({ requested: true, natural: true, summary: report, issues: [] }) })
+    await ai.setPlan({ expectedEffort: 'medium', message: JSON.stringify({ requested: true, natural: true, summary: report, issues: [] }) })
     const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
     await expect(confirm).toBeDisabled()
     await page.getByRole('button', { name: 'Claude에게 검토 요청', exact: true }).click()

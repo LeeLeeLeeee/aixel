@@ -75,7 +75,9 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
     await writeFile(join(bin, 'codex'), [
-      '#!/bin/sh', 'mkdir -p out',
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="medium"\' || exit 1',
+      'mkdir -p out',
       'cp reference-01.png out/candidate-1.png',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
     ].join('\n') + '\n', { mode: 0o755 })

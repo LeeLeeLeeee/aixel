@@ -50,7 +50,7 @@ async function setup(dots = 1, prepareDocument?: (asset: AssetHandle, document: 
   const clean = target(CLEAN)
   const callsFile = join(await tempDir(), 'calls.jsonl')
   await writeFile(callsFile, '')
-  const fake = (mode = 'ok') => vi.stubEnv('FAKE_PLAN', JSON.stringify({ expectedModel: 'fake-review', cleanup: { mode, callsFile } }))
+  const fake = (mode = 'ok') => vi.stubEnv('FAKE_PLAN', JSON.stringify({ expectedModel: 'fake-review', expectedEffort: 'medium', cleanup: { mode, callsFile } }))
   fake()
   const mcpUrl = vi.fn(async () => { throw new Error('정리에는 MCP가 없어야 합니다.') })
   const makeRunner = () => {
