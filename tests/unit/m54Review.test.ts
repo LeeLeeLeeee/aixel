@@ -15,6 +15,7 @@ import { openAsset, type AssetHandle } from '../../src/core/asset'
 import type { Library } from '../../src/core/library'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { framePng } from '../../src/core/kinds/run'
+import { createPalette } from '../../src/core/palette'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { finishEdit } from '../../src/core/kinds/finishChanges'
@@ -25,6 +26,7 @@ import { choiceRef, pinnedAssetInputs, tilesetMaterialUpdates, writeAssetInputs 
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
+import { previewTilePalette } from '../../src/core/stages/runs'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
@@ -91,8 +93,8 @@ async function joined(upper: Pattern, lower: Pattern, shape: Partial<TilesetSett
 
 const draftHash = async (asset: AssetHandle, stageId: string): Promise<string> => (await openStage(target(asset, stageId))).draft!.documentHash
 
-async function run(asset: AssetHandle, stageId: string) {
-  const prepared = await prepareStageRun({ target: target(asset, stageId), worker: script, task: { kind: 'stage' }, seenDraftHash: (await openStage(target(asset, stageId))).draft?.documentHash ?? null }, { pythonPath })
+async function run(asset: AssetHandle, stageId: string, task: RunStartRequest['task'] = { kind: 'stage' }) {
+  const prepared = await prepareStageRun({ target: target(asset, stageId), worker: script, task, seenDraftHash: (await openStage(target(asset, stageId))).draft?.documentHash ?? null }, { pythonPath })
   const dir = await tempDir()
   const result = await runPixelStage(prepared, dir)
   await acceptPixelStage(prepared, result, `${stageId}-run`)
@@ -100,9 +102,14 @@ async function run(asset: AssetHandle, stageId: string) {
 }
 
 /** 01 as it is picked, then 02–04 and 05 by the app; returns 02's run and 05's checks and tiles (bitmask order). */
-async function through05(asset: AssetHandle) {
+async function through05(asset: AssetHandle, chooseBlue = false) {
   await confirmStage(target(asset), await draftHash(asset, '01-design'))
-  const pixel = await run(asset, '02-pixel')
+  const pixelTarget = target(asset, '02-pixel')
+  const review = chooseBlue ? await previewTilePalette(pixelTarget, 1, undefined, [], { pythonPath }) : null
+  if (review && (!review.ok || 'skipped' in review)) throw new Error('팔레트를 미리 볼 수 없습니다.')
+  const pixel = await run(asset, '02-pixel', review ? {
+    kind: 'stage', tilePalette: { base: review.palette, additions: ['#2850a0'] }
+  } : undefined)
   await confirmStage(target(asset, '02-pixel'), await draftHash(asset, '02-pixel'))
   await run(asset, '03-clean')
   await confirmStage(target(asset, '03-clean'), await draftHash(asset, '03-clean'))
@@ -224,22 +231,44 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
     }, 120_000)
   })
 
-  it('한 자리만 연결한 타일셋은 이전 마무리에서 글로 정한 재질을 가져온다', async () => {
-    const { root } = await tempLibrary()
+  it.each([false, true])('한 자리만 연결하면 글로 정한 재질을 가져온다 (고정 팔레트 %s)', async (fixedPalette) => {
+    const library = await tempLibrary()
+    const { root } = library
     const up = await material(root, '위', grass, 'top-down')
     const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
       upper: { source: 'asset', assetId: up.meta.assetId }, lower: { source: 'words', description: '돌길' } }
     const input = await pin(up, 'upper')
+    const palette = fixedPalette ? await createPalette(library, '돌길', ['#36363b', '#646293', CREAM, '#3c8c3c']) : undefined
     const { asset } = await createKindAsset({ root, name: '경계', request: '경계', gameId: null,
-      settings: { kind: 'tileset', tileset: settings }, assetInputs: [input] })
+      settings: { kind: 'tileset', tileset: settings }, assetInputs: [input], palette })
     const original = tilesetComposed(settings, tileOf(grass), tileOf(stone)).image
     const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(original), inputs: [choiceRef(input)], tool: 'codex' }])
     await pickCandidate(target(asset), candidate.id)
-    const { lower } = await through05(asset)
+    const { lower } = await through05(asset, fixedPalette)
     await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
 
     await publishMaterial(up, rows)
-    expect(await rebuildTileset(target(asset), { pythonPath })).toEqual({ kind: 'ready' })
+    const asked = await rebuildTileset(target(asset), { pythonPath })
+    if (fixedPalette) {
+      expect(interior(lower)).toContain('#2850a0')
+      if (asked.kind !== 'palette') throw new Error(`팔레트를 물어야 합니다 (${asked.kind}).`)
+      expect(asked.preview.suggestions).toContain('#2850a0')
+      const pixels = new StageStore<PixelDocument>(asset, '02-pixel')
+      expect(await pixels.listVersions()).toEqual([1])
+
+      await publishMaterial(up, rows)
+      const review = { version: asked.version, palette: { base: asked.preview.palette, additions: ['#2850a0'] } }
+      const latest = await rebuildTileset(target(asset), { pythonPath }, [], undefined, review)
+      if (latest.kind !== 'palette') throw new Error(`새 시안의 팔레트를 물어야 합니다 (${latest.kind}).`)
+      expect(latest.version).toBeGreaterThan(asked.version)
+      expect(await pixels.listVersions()).toEqual([1])
+
+      const chosen = { version: latest.version, palette: { base: latest.preview.palette, additions: ['#2850a0'] } }
+      expect(await rebuildTileset(target(asset), { pythonPath }, [], undefined, chosen)).toEqual({ kind: 'ready' })
+      expect((await pixels.latestVersion())?.document.palette).toContain('#2850a0')
+    } else {
+      expect(asked).toEqual({ kind: 'ready' })
+    }
     const { document } = await new StageStore<PixelDocument>(asset, '05-tileset').readDraft()
     const finish = document.finish
     if (finish?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
