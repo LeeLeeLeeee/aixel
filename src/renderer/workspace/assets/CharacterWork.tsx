@@ -16,6 +16,7 @@ import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contrac
 import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
+import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
 import type { CanvasAt, CharacterSlots } from './types'
 
 const PARTS = '06-parts'
@@ -24,7 +25,7 @@ const JOINTS = '05-joints'
 const FIRST = ['걷기', '대기', '뛰기', '공격']
 
 /** Where the character's work screen is: the pose, a motion's cuts, or making a new motion over the pose. */
-export type CharacterPlace = { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string } | { kind: 'new'; name: string }
+export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string } | { kind: 'new'; name: string }
 
 /** What the screen was asked to open (App): the pose task, a motion (null: the first with cuts), or the send box. */
 export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null } | { kind: 'send' }
@@ -566,12 +567,21 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   }
   const motionCurrent = motionRows.some((m) => m.current)
   const motionOpen = motionRows.find((m) => m.id !== 'new' && !m.disabledWhy) ?? motionRows.at(-1)
-  const tasksMenu = characterTaskGroups({
+  // W82 I5: 덩어리 탭; while its request runs and its candidate is shown, 관절·부위 is the current tab.
+  const bodyTabs = (blocks?: BlocksStage) => characterTaskGroups({
     ...designTabs(tab('design'), root, assetId),
-    touch: tab('pixel'), joints: tab('joints'), pose: tab('pose'), send: tab('send'),
+    touch: tab('pixel'), pose: tab('pose'), send: tab('send'),
+    // 리드 결정: 픽셀 손질 확정은 다음 탭으로 넘기지 않는 옛 화면의 일이라, 덩어리는 탭 글자 「지금」으로만 알림.
+    blocks: { status: jointsPrepared ? '끝' : tasks.tasks.some((t) => t.id === 'pixel' && t.versions.length) ? '지금' : '', current: blocks === 'blocks' && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } },
+    joints: { ...tab('joints')!, ...(blocks && { current: blocks === 'joints' && !sendOpen }) },
     motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
   }, [{ title: '동작', tasks: motionRows }])
+  const tasksMenu = bodyTabs()
+  if (place.kind === 'blocks') {
+    return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={bodyTabs} send={sendBox ? { side: sendBox, next: sendNext } : null}
+      onAccepted={() => { void load().then(() => setPlace({ kind: 'joints' })) }} />
+  }
   const stageId = editorStage
   let slots: CharacterSlots
   /** A request being asked, a run going or a candidate waiting: said on the state line over the last note. */
