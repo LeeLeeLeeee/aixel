@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
@@ -363,6 +364,69 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
       await room.click({ position: { x: (8 + index * 16) * scale, y: 8 * scale } })
       await expect(use).toHaveText('쓰임 1곳')
     }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다음 행동, 다른 시안으로 성공', async () => {
+  const python = process.env.AIXEL_TEST_PYTHON
+  test.skip(!python, '시안 그림과 픽셀 실행에 Python이 필요합니다')
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('글로 요청한 타일셋')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    // Two 시안 as image_gen draws them (python/tests/w82_ai_pictures.py): the patch drawn as a small island, and the
+    // patch a little off its slot with lines between its tiles.
+    const pictures = dirname(fixture.userData)
+    execFileSync(python!, ['python/tests/w82_ai_pictures.py', pictures])
+    const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
+      upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '호수' } }
+    await createKindAsset({ root, name: '글 섬', request: '호수에 둘러싸인 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+    const fake = await prepareFakeAi(pictures)
+    await fake.setPlan({ designFile: join(pictures, 'bad.png') })
+    app = await workspace(fixture, fake.env)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await button(page, '글 섬').click()
+    await button(page, '시안 받기').click()
+    await page.locator('.wt-cut').filter({ hasText: /^시안 1$/ }).click({ timeout: 30_000 })
+    await button(page, '시안 1로 확정').click()
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+    await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
+    await expect(page.locator('.ws-task')).toContainText('픽셀')
+    await button(page, '실행').click()
+
+    // The pixel run fails: its reason and the ways on are said where the picture would be.
+    const failed = page.locator('.tw-failed')
+    await expect(page.locator('.ws-state')).toHaveText('실행 실패', { timeout: 60_000 })
+    await expect(failed).toContainText('실패')
+    await expect(failed).toContainText('변형 견본이 4×4칸 밖으로')
+    await expect(failed.getByRole('button', { name: '시안 다시 요청' })).toBeVisible()
+    await expect(failed).toContainText('재질 조합')
+    await expect(page.locator('button.ws-next')).toHaveText('다른 시안 고르기')
+
+    // 「시안 다시 요청」 opens the design with its request; a 시안 image_gen drew a little off goes through.
+    await failed.getByRole('button', { name: '시안 다시 요청' }).click()
+    const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
+    await expect(dialog).toBeVisible()
+    await fake.setPlan({ designFile: join(pictures, 'good.png') })
+    await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('변형 견본을 위 재질로만 칸에 맞춰 주세요')
+    await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
+    await dialog.getByRole('button', { name: '닫기' }).click()
+    await page.locator('.wt-cut').filter({ hasText: /^시안 2$/ }).click({ timeout: 30_000 })
+    await button(page, '시안 2로 확정').click()
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+    await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
+    await expect(page.locator('.ws-task')).toContainText('픽셀')
+    await expect(failed).toHaveCount(0)
+    await button(page, '실행').click()
+    await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 60_000 })
+    await button(page, '받기').click({ timeout: 30_000 })
+    await expect(page.locator('.ws-state')).toHaveText('작업본')
   } finally {
     await app?.close()
     await fixture.dispose()

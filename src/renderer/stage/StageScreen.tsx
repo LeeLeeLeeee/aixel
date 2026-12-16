@@ -54,6 +54,7 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
+import { openSettingsOnArrival } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
 import type { WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
@@ -72,7 +73,7 @@ import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
-  brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, scopeText, stageChip,
+  brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, runFailureWords, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
@@ -1677,6 +1678,27 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   if (tileWorkspaceOn) {
     const tileMotion = stage.kindPanel?.tileMotion
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
+    // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
+    // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.
+    // A failure on an earlier 시안 (a newer one confirmed since) is not said.
+    const onOld = (run: RunView) => (run.inputs ?? []).some(({ stageId, version }) => {
+      const input = stages.find(({ def }) => def.id === stageId)
+      return !!input && (input.versions.at(-1)?.version ?? version) !== version
+    })
+    const failedRun = !going && !waiting && stopped?.state === 'failed' && !onOld(stopped) ? stopped : null
+    const failure = failedRun ? runFailureWords(failedRun) : null
+    const designStage = stages.find(({ def }) => def.candidates && def.id !== stage.def.id)
+    const designFailed = failure?.cause === 'design' && !!designStage
+    const tileWords = stages.map(({ kindPanel }) => kindPanel?.tileSettings).find((s) => s?.kind === 'tileset')
+    const wordsSides = tileWords?.kind === 'tileset' && (tileWords.tileset.upper.source === 'words' || tileWords.tileset.lower.source === 'words')
+    const failed = failedRun && failure ? {
+      title: `실행 ${failedRun.number} 실패`, reason: failure.reason,
+      actions: designFailed && designStage ? [
+        { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
+        { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
+      ] : [{ id: 'rerun', label: '다시 실행', run: () => void send(), disabledWhy: sendWhy }],
+      ...(designFailed && wordsSides ? { also: '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
+    } : null
     const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
       .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern')
     let command: WorkspaceCommand | null = null
@@ -1699,6 +1721,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
+    else if (designFailed && designStage) command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
@@ -1708,7 +1731,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
     return <TileWorkspace key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
-      busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command}
+      busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,

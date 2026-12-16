@@ -7,7 +7,7 @@ import { Band } from '../stage/TileMotionCard'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
 import { WorkspaceFrame } from './WorkspaceFrame'
 import type { WorkspaceCommand } from './contract'
-import { placeOf, rememberPlace } from './place'
+import { placeOf, rememberPlace, takeSettingsOnArrival } from './place'
 import { WorkspaceTimeline } from './timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './timeline/playback'
 import './tileWorkspace.css'
@@ -23,6 +23,11 @@ type Props = {
   waiting: boolean
   result: RunResult | null
   next: WorkspaceCommand | null
+  /**
+   * W82: the stage's newest run failed: its reason and what can be done next, said in place of the picture (or on the
+   * second line over a picture kept from before); `also`: a way that is not a button here.
+   */
+  failed?: { title: string; reason: string; actions: WorkspaceCommand[]; also?: string } | null
   message: string | null
   onLibrary(): void
   onStage(id: string): void
@@ -58,6 +63,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     if (!p.candidate) setRepairLayout('cut')
   }, [!!p.candidate])
   const [showSettings, setShowSettings] = useState(false)
+  useEffect(() => {
+    if (takeSettingsOnArrival(root, assetId, stageId)) setShowSettings(true)
+  }, [])
   const [compare, setCompare] = useState(false)
   const [corrections, setCorrections] = useState(false)
   const [color, setColor] = useState<string | null>(null)
@@ -187,6 +195,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const motionFrame = Math.max(0, timelineFrameIndex(spans, playback.sceneMs))
   const showMotion = motion && (motion.island || motion.river)
   const showRoom = p.kind === 'wall' && layout === 'room' && room && !resultPicture
+  // The canvas shows a picture (else a failure is said in its place).
+  const hasPicture = !!(showMotion || showRoom || resultPicture || result?.afterPreview || draftPicture || parts.length || background || check)
   const tools = [
     ...(work?.crop && !p.candidate ? [{ id: 'crop', label: '사각형 옮기기' }] : []),
     ...(placements.length && !p.candidate ? [{ id: 'arrange', label: '칸 배치' }] : []),
@@ -215,11 +225,12 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={[{ tasks: p.stages.map((item) => ({ id: item.def.id, label: item.def.label,
       current: item.def.id === stageId, status: item.state === 'confirmed' ? '끝' : item.def.id === stageId ? '지금' : '남음', open: () => p.onStage(item.def.id) })) }]}
-    state={p.going ? '실행 중' : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind]}
+    state={p.going ? '실행 중' : p.failed ? '실행 실패' : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind]}
     next={p.next}
     editMenu={[{ id: 'setup', label: '작업 값·실행', run: () => setShowSettings(true) }]}
     viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) }]}
     bar={<div className="tw-bar">
+      {p.failed && hasPicture ? <span className="tw-failed-line" role="alert">{p.failed.title} · {p.failed.reason}</span> : null}
       {p.kind === 'material' && cut && !crop && !resultPicture ? [2, 3].map((n) => <button key={n} className="ws-btn" aria-pressed={n === repeat} onClick={() => setRepeat(n)}>{n}×{n} 반복</button>) : null}
       {p.kind !== 'material' && !stage.def.candidates ? <>
         <button className="ws-btn" aria-pressed={layout === 'room'} onClick={() => { setPickedCheck(null); setLayout('room') }}>견본 방</button>
@@ -273,6 +284,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         }}
         onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam })}
         onProtected={() => setNote('보호 칸이나 투명 칸에는 칠할 수 없습니다.')} />
+      : p.failed && !hasPicture ? <div className="tw-empty tw-failed" role="alert">
+        <strong>{p.failed.title}</strong>
+        <span>{p.failed.reason}</span>
+        <span className="tw-failed-actions">{p.failed.actions.map((action) => <button key={action.id} className="ws-btn"
+          disabled={!!action.disabledWhy} title={action.disabledWhy ?? undefined} onClick={action.run}>{action.label}</button>)}</span>
+        {p.failed.also ? <span className="tw-failed-also">{p.failed.also}</span> : null}
+      </div>
       : <div className="tw-empty">{emptyText}<button className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button></div>}
       {corrections && designPicture?.tileJoinBefore ? <div className="tw-preview tw-compare"><span>경계 보정 전</span><img src={designPicture.tileJoinBefore} alt="경계 보정 전" /></div> : null}
       {compare && result?.beforePreview ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}

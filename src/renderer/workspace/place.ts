@@ -12,6 +12,17 @@ function keyOf(root: string, assetId: string, stageId: string | null): string {
   return `${root}|${assetId}|${stageId ?? ''}`
 }
 
+/** W82: stages whose 「작업 값·실행」 opens when the work screen next opens on them (「시안 다시 요청」 from a later stage). */
+const settingsOnOpen = new Set<string>()
+
+export function openSettingsOnArrival(root: string, assetId: string, stageId: string): void {
+  settingsOnOpen.add(keyOf(root, assetId, stageId))
+}
+
+export function takeSettingsOnArrival(root: string, assetId: string, stageId: string): boolean {
+  return settingsOnOpen.delete(keyOf(root, assetId, stageId))
+}
+
 export function rememberPlace(root: string, place: WorkspacePlace): void {
   const key = keyOf(root, place.assetId, place.stageId)
   session.set(key, place)

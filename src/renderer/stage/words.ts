@@ -72,6 +72,18 @@ export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | nul
   return newest
 }
 
+/**
+ * W82: a failed run's own words. A pixel stage's failure detail reads 「결과 … · 원인 [cause] reason · 판단 … · 다음 작업 …」
+ * (core/stages/runs.ts pixelFailure): its cause and reason; other failures give their reason and detail as they are.
+ */
+export function runFailureWords(run: RunView): { cause: string | null; reason: string } {
+  const detail = run.failure?.detail ?? ''
+  const parts = /원인 \[(\w+)\] (.+?) · 판단 /.exec(detail)
+  if (parts) return { cause: parts[1], reason: parts[2] }
+  const reason = run.failure?.reason ?? '까닭을 남기지 않았습니다.'
+  return { cause: null, reason: detail ? `${reason} (${detail})` : reason }
+}
+
 export function stageWasSkipped(stage: StageView, stages: StageView[]): boolean {
   const index = stages.findIndex(({ def }) => def.id === stage.def.id)
   return stage.state === 'empty' && index >= 0 && stages.slice(index + 1).some(({ state }) => state !== 'empty')
