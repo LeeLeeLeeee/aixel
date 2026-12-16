@@ -267,11 +267,13 @@ it('한 부위 울타리는 가려진 칸을 선택해서 지우고 다른 부�
   places[1].x = -2
   places[1].y = 1
   expect((await visibleParts(asset, outside)).size).toBe(0)
-  const clip = (hidden: boolean, x: number) => recutPartFence(touch, asset, 'parts', 'behind',
-    [{ kind: 'rect', center: { x, y: 0 }, width: 1, height: 1 }], hidden)
+  const clip = (hidden: boolean, x: number, hiddenPartIds?: string[]) => recutPartFence(touch, asset, 'parts', 'behind',
+    [{ kind: 'rect', center: { x, y: 0 }, width: 1, height: 1 }], hidden, hiddenPartIds)
   expect(await clip(false, 0)).toEqual([])
   const changes = await clip(true, 0)
   expect(changes).toHaveLength(1)
+  expect(await clip(false, 0, ['front'])).toEqual(changes)
+  expect(await clip(false, 0, ['other'])).toEqual([])
   expect(changes[0]).toMatchObject({ after: { shapes: [{ id: 'behind' }, shapes[1]] } })
   if (!isValueChange(changes[0])) throw new Error('부위 변경이 없습니다.')
   const clipped = rigLayer(applyValueChange(touch, changes[0], 'forward'))!
@@ -281,6 +283,7 @@ it('한 부위 울타리는 가려진 칸을 선택해서 지우고 다른 부�
   await expect(clip(true, 1)).rejects.toThrow('경계')
   shapes[0].touched = true
   await expect(clip(true, 0)).rejects.toThrow('손으로')
+  await expect(clip(false, 0, ['front'])).rejects.toThrow('손으로')
 })
 
 it('Claude는 그림을 파일로 읽고 셸 없이 결과만 쓴다', () => {
