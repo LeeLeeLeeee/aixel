@@ -16,6 +16,16 @@ export async function openStage(page: Page, name: string | RegExp): Promise<void
     .filter({ has: page.locator('span:nth-child(2)', { hasText: name }) }).first().click()
 }
 
+/** The status word under a step (끝 · 지금 · 남음): its tab when it is in the strip, else its row in the 묶음 메뉴. */
+export async function expectStepStatus(page: Page, name: string, status: string): Promise<void> {
+  await expect(page.locator('.ws-tab, .ws-task').first()).toBeVisible()
+  const tab = page.locator('.ws-tabs .ws-tab').filter({ has: page.locator('.ws-tab-name', { hasText: name }) })
+  if (await tab.count()) return expect(tab.first()).toContainText(status)
+  await page.locator('.ws-task').click()
+  await expect(page.getByRole('menu', { name: '단계' }).getByRole('menuitem').filter({ hasText: name }).first()).toContainText(status)
+  await page.keyboard.press('Escape')
+}
+
 /** A motion is open (its cuts on the timeline): tab 「동작」, the path's first menu says its name. */
 export async function expectMotion(page: Page, name: string, timeout?: number): Promise<void> {
   await expect(currentStage(page)).toHaveText('동작', { timeout })

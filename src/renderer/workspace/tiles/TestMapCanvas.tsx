@@ -14,7 +14,7 @@ type Props = {
   upperColor: string
   lowerColor: string
   /** The 16 pieces by number, drawn instead of the two colours when `pictures` is on. */
-  pieces: HTMLImageElement[] | null
+  pieces: CanvasImageSource[] | null
   pictures: boolean
   /** 경계 층: off draws the cells themselves as colour blocks. */
   border: boolean
@@ -32,6 +32,8 @@ type Props = {
   blue?: { x: number; y: number }[]
   /** The one place outlined in white (the place that was pressed). */
   pressed?: { x: number; y: number } | null
+  /** W83 E1 고정점 보기: white dots at map pixels (unscaled). */
+  dots?: { x: number; y: number }[]
   /** 시험 전용 swaps: piece number shown at a place instead of its own ("x,y" → number). */
   swaps?: ReadonlyMap<string, number>
   /** 밀어 보기: the same map with other pieces, left of the line. */
@@ -168,7 +170,16 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     outline(p.marks, '#ff7a3d')
     outline(p.blue, '#60a5fa')
     outline(p.pressed ? [p.pressed] : undefined, '#ffffff')
-  }, [p.grid, p.half, p.marks, p.blue, p.pressed, shownW, shownH, cellPx, p.map.cols, p.map.rows])
+    for (const { x, y } of p.dots ?? []) {
+      ctx.beginPath()
+      ctx.arc(x * p.scale, y * p.scale, 4.5, 0, Math.PI * 2)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#e5484d'
+      ctx.stroke()
+    }
+  }, [p.grid, p.half, p.marks, p.blue, p.pressed, p.dots, shownW, shownH, cellPx, p.map.cols, p.map.rows])
 
   useEffect(() => {
     const el = area.current

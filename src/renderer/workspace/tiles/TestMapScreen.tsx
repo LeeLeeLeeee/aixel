@@ -46,13 +46,14 @@ function loadImages(urls: string[]): Promise<HTMLImageElement[]> {
 const RECHECK_UNREAD_LIMIT = 6
 const CHECK_UNREAD = '검사 결과를 읽지 못함 · 다시 검사'
 
-type Zoom = 'fit' | 1 | 2 | 4 | 'area'
-const ZOOM_LABELS: Record<Exclude<Zoom, 'area'>, string> = { fit: '맞춰 보기', 1: '1배', 2: '2배', 4: '4배' }
+export type Zoom = 'fit' | 1 | 2 | 4 | 'area'
+export const ZOOM_LABELS: Record<Exclude<Zoom, 'area'>, string> = { fit: '맞춰 보기', 1: '1배', 2: '2배', 4: '4배' }
 /** Under this many screen px a 게임 칸 line is too dense to help. */
 const GRID_MIN_PX = 20
 
 // The scroll and zoom of each map, kept while the app is open.
-const kept = new Map<string, { zoom: Zoom; area: TestMapArea | null; left: number; top: number }>()
+// W83 E1: 경계 모양 shows the same map at the same place and zoom.
+export const kept = new Map<string, { zoom: Zoom; area: TestMapArea | null; left: number; top: number }>()
 
 /**
  * 시험 맵 크기. `lost` says what falls outside for a size (the road map's 위 재질 cells by default), `grown` what the new
@@ -496,7 +497,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   ]
 
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
-    task="길 칠하기" tasks={p.tasks}
+    task="맵 칠하기" tasks={p.tasks}
     state={state}
     next={next}
     editMenu={[]}

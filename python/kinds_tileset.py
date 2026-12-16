@@ -16,6 +16,7 @@ from PIL import Image
 from material_geometry import variant_difference, variant_minimum
 from pixel import load_rgba, off_palette
 from tile_fit import as_check, wants_check
+from tile_edge import band_width, edge_band, edge_shape
 from tileset_geometry import (ISLAND, RULES, alpha_check, canvas, entries, fits_check, island_size, mask_at, neighbour_pairs,
                               patch_positions, permits_transparent_sky, position, sample_has_transparent_sky, sky_cell_alpha,
                               tile_mask, tile_size, valid_variant_weights)
@@ -392,6 +393,10 @@ def tile_shape(mask, settings):
     v = (yy + .5) / h - (xx + .5) / w + .5 if settings["view"] == "quarter" else (yy + .5) / h
     if mask is None:
         expected, confident = np.zeros((h, w), bool), np.ones((h, w), bool)
+    elif settings["layout"] == 16 and settings.get("edge"):
+        # W83 E1: the tileset's 경계 모양; outside the 허용 띠 the material is sure.
+        expected = edge_shape(mask, w, h, settings["view"] == "quarter", settings["edge"])
+        confident = ~edge_band(expected, band_width(w))
     elif settings["layout"] == 16:
         weight = sum(weight for bit, weight in ((1, (1-u)*(1-v)), (2, u*(1-v)), (4, u*v), (8, (1-u)*v)) if mask & bit)
         expected = np.broadcast_to(np.asarray(weight) >= .5, (h, w))

@@ -1,4 +1,4 @@
-// W82 T1 · 시험 맵(길 칠하기): 16장 타일셋에서 두 색으로 칠하기, 붓 · 연결 채우기 · 지우개 · 되돌리기, 크기 16 × 10 → 40 × 40,
+// W82 T1 · 시험 맵(맵 칠하기): 16장 타일셋에서 두 색으로 칠하기, 붓 · 연결 채우기 · 지우개 · 되돌리기, 크기 16 × 10 → 40 × 40,
 // 맞춰 보기와 확대, 칠한 칸이 한 프레임 안에 그려지는지, 1280×760에서 잘림 · 넘침 0.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -16,30 +16,12 @@ import { BASE_MAP_FILE } from '../../src/core/kinds/tileBaseMap'
 import { baseVariant, type BaseMapFile } from '../../src/shared/tileBaseMap'
 import { emptyTestMap, testMapPiece, testMapPlaces, testMapShape, testMapUpperCount, type TestMapFile } from '../../src/shared/tileTestMap'
 import { prepareTaskFixture } from './taskFixture'
-import { currentStage, openStage } from './w82Tabs'
+import { currentStage, expectStepStatus, openStage } from './w82Tabs'
+import { frameFaults } from './frameFaults'
+
+export { frameFaults }
 
 const shots = process.env.AIXEL_E2E_SHOTS
-
-/** Words cut short, controls outside the 1280×720 content, buttons under 36: none in the frame's zones. */
-export async function frameFaults(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const faults: string[] = []
-    const name = (el: Element): string => `${el.tagName.toLowerCase()}.${Array.from(el.classList).join('.')} 「${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 24)}」`
-    for (const zone of Array.from(document.querySelectorAll('.ws-top, .ws-bar, .ws-tools, .ws-status, .ws-palette, [role="dialog"]'))) {
-      for (const el of [zone, ...Array.from(zone.querySelectorAll('*'))]) {
-        const box = el.getBoundingClientRect()
-        if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') continue
-        if (el instanceof HTMLElement && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0
-          && getComputedStyle(el).overflowX !== 'visible') faults.push(`잘림 ${name(el)} ${el.scrollWidth}>${el.clientWidth}`)
-        if (el.matches('button, select, input')) {
-          if (box.right > 1280.5 || box.bottom > 720.5 || box.left < -0.5 || box.top < -0.5) faults.push(`창 밖 ${name(el)}`)
-          if (el.matches('button, select') && box.height < 35.5) faults.push(`36 미만 ${name(el)} ${box.height}`)
-        }
-      }
-    }
-    return faults
-  })
-}
 
 async function readMap(dir: string): Promise<TestMapFile> {
   const text = await readFile(join(dir, TEST_MAP_FILE), 'utf8').catch(() => null)
@@ -81,9 +63,9 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '모래길', exact: true }).click()
-    await expect(page.locator('.ws-tab').filter({ hasText: '길 칠하기' })).toContainText('남음')
-    await openStage(page, '길 칠하기')
-    await expect(currentStage(page)).toHaveText('길 칠하기')
+    await expectStepStatus(page, '맵 칠하기', '남음')
+    await openStage(page, '맵 칠하기')
+    await expect(currentStage(page)).toHaveText('맵 칠하기')
     await expect(page.getByRole('button', { name: '시험 맵 크기 · 16 × 10칸' })).toBeVisible()
     await expect(page.locator('.ws-status')).toContainText('16 × 10칸 · 512 × 320 px · 1.75배')
     expect(await frameFaults(page)).toEqual([])
@@ -184,11 +166,11 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     await expect(page.getByRole('button', { name: '게임 칸 선' })).not.toHaveAttribute('aria-disabled', 'true')
     await shot(page, 't1-area')
 
-    // The map is kept: back to a stage and to 길 칠하기 again, the tab says 끝 and the map is the same.
-    await page.getByRole('button', { name: '16장 만들기로' }).click()
-    await expect(currentStage(page)).not.toHaveText('길 칠하기')
-    await expect(page.locator('.ws-tab').filter({ hasText: '길 칠하기' })).toContainText('끝')
-    await openStage(page, '길 칠하기')
+    // The map is kept: back to a stage and to 맵 칠하기 again, the tab says 끝 and the map is the same.
+    await page.getByRole('button', { name: '경계 모양으로' }).click()
+    await expect(currentStage(page)).not.toHaveText('맵 칠하기')
+    await expectStepStatus(page, '맵 칠하기', '끝')
+    await openStage(page, '맵 칠하기')
     await expect(page.getByRole('button', { name: '시험 맵 크기 · 40 × 40칸' })).toBeVisible()
   } finally {
     await app?.close()
@@ -243,8 +225,8 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '모래길', exact: true }).click()
-    await expect(page.locator('.ws-tab').filter({ hasText: '길 칠하기' })).toContainText('남음')
-    await openStage(page, '길 칠하기')
+    await expectStepStatus(page, '맵 칠하기', '남음')
+    await openStage(page, '맵 칠하기')
     const small = { cols: 16, rows: 10 }
     // Out past the right edge and back: only the cell at the edge is painted, nothing on the next row.
     await drag(page, small, [[15, 1], [16, 1], [15, 1]])
@@ -253,7 +235,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     // A stroke, the screen left and opened again at once, another stroke: both are saved, in order.
     await drag(page, small, [[0, 0], [2, 0]])
     await openStage(page, '디자인')
-    await openStage(page, '길 칠하기')
+    await openStage(page, '맵 칠하기')
     await drag(page, small, [[0, 9], [2, 9]])
     await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(7)
     expect((await readMap(asset.dir)).undo).toHaveLength(3)

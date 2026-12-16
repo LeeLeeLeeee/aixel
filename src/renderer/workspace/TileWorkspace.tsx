@@ -7,7 +7,7 @@ import { Band } from '../stage/TileMotionCard'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
-import type { WorkspaceCommand } from './contract'
+import { GROUP_BUTTON_FROM, type WorkspaceCommand } from './contract'
 import { assetViewOf, onSettingsArrival, openSettingsOnArrival, placeOf, rememberAssetView, rememberPlace } from './place'
 import { WorkspaceTimeline } from './timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './timeline/playback'
@@ -15,6 +15,7 @@ import './tileWorkspace.css'
 import { IconButton, type IconName } from '../common/IconButton'
 import { hasTestMap, testMapUpperCount } from '../../shared/tileTestMap'
 import { TestMapScreen } from './tiles/TestMapScreen'
+import { EdgeShapeScreen } from './tiles/EdgeShapeScreen'
 import { BaseMapScreen } from './tiles/BaseMapScreen'
 import { PieceGrid } from './tiles/PieceGrid'
 import { PieceCompare } from './tiles/PieceCompare'
@@ -55,8 +56,10 @@ type Props = {
 
 const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트' }
 
-// W82 T1: whether an asset's 길 칠하기 tab is the open one, kept while the app is open (stage tabs close it).
+// W82 T1: whether an asset's 맵 칠하기 tab is the open one, kept while the app is open (stage tabs close it).
 const mapOpenOf = new Map<string, boolean>()
+// W83 E1: the same for 경계 모양 (between 맵 칠하기 and the stages).
+const edgeOpenOf = new Map<string, boolean>()
 
 export function TileWorkspace(p: Props): React.JSX.Element {
   const { target, stage, result } = p
@@ -135,7 +138,22 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [mapOn, setMapOn] = useState(settings?.kind === 'tileset' && hasTestMap(settings.tileset))
   const mapKey = `${root}\n${assetId}`
   const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? false)
-  const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open) }
+  const [edgeOpen, setEdgeOpen] = useState(edgeOpenOf.get(mapKey) ?? false)
+  const openEdge = (open: boolean) => { edgeOpenOf.set(mapKey, open); setEdgeOpen(open); if (open) { mapOpenOf.set(mapKey, false); setMapOpen(false) } }
+  const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open); if (open) { edgeOpenOf.set(mapKey, false); setEdgeOpen(false) } }
+  // W83 E1: a 16-piece tileset has 경계 모양; 끝 once a shape is saved.
+  const [edgeOn, setEdgeOn] = useState(settings?.kind === 'tileset' && settings.tileset.layout === 16)
+  const [edgeSaved, setEdgeSaved] = useState(false)
+  useEffect(() => {
+    if (p.kind !== 'tileset' || edgeOpen) return
+    let live = true
+    void window.aixelStages.readEdgeShape(target).then((data) => {
+      if (!live) return
+      setEdgeOn(!!data)
+      setEdgeSaved(!!data?.file)
+    }, () => undefined)
+    return () => { live = false }
+  }, [p.kind, edgeOpen, root, assetId])
   const [painted, setPainted] = useState(false)
   // Read when the map closes (its 끝 may have changed), and when it opens before anyone said there is one: a material
   // opened again with its map left open has no map tab until the read says so.
@@ -325,11 +343,26 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // confirmed after the run), not one picked since and not confirmed.
   const designPicked = designStage ? confirmedDesign(designStage) : stage.design?.candidates.find(({ id }) => id === stage.design?.pickedId)
   const goal = settings ? targetOf(settings) : null
-  const stageTabs = p.stages.map((item) => ({ id: item.def.id, label: item.def.label, current: !mapOpen && item.def.id === stageId,
-    status: item.state === 'confirmed' ? '끝' : !mapOpen && item.def.id === stageId ? '지금' : '남음', open: () => { openMap(false); p.onStage(item.def.id) } }))
-  const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '길 칠하기', current: mapOpen,
+  const edgeShown = edgeOn && edgeOpen && p.kind === 'tileset'
+  const inStage = !mapOpen && !edgeShown
+  const stageTabs = p.stages.map((item) => ({ id: item.def.id, label: item.def.label, current: inStage && item.def.id === stageId,
+    status: item.state === 'confirmed' ? '끝' : inStage && item.def.id === stageId ? '지금' : '남음', open: () => { openMap(false); openEdge(false); p.onStage(item.def.id) } }))
+  const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '맵 칠하기', current: mapOpen,
     status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []
-  const tasks = [{ tasks: p.kind === 'material' ? [...stageTabs, ...mapTab] : [...mapTab, ...stageTabs] }]
+  const edgeTab = edgeOn && p.kind === 'tileset' ? [{ id: 'edge-shape', label: '경계 모양', current: edgeShown,
+    status: edgeShown ? '지금' : edgeSaved ? '끝' : '남음', open: () => openEdge(true) }] : []
+  // W83 E1: 맵 칠하기 · 경계 모양 · 16조각. Seven steps make the 묶음 단추 (결정 4): the map and the shape are one group, the
+  // stages that make the 16 pieces the other.
+  const tasks = p.kind === 'material' ? [{ tasks: [...stageTabs, ...mapTab] }]
+    : mapTab.length + edgeTab.length + stageTabs.length >= GROUP_BUTTON_FROM
+      ? [{ title: '맵과 경계', tasks: [...mapTab, ...edgeTab] }, { title: '16조각', tasks: stageTabs }]
+      : [{ tasks: [...mapTab, ...edgeTab, ...stageTabs] }]
+  const firstStage = p.stages[0]
+  if (edgeShown) {
+    return <EdgeShapeScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
+      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
+      next={firstStage ? { id: 'to-pieces', label: '16조각 요청으로', run: () => { openEdge(false); p.onStage(firstStage.def.id) } } : null} />
+  }
   if (mapOn && mapOpen && p.kind === 'material') {
     return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
@@ -344,10 +377,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       }} />
   }
   if (mapOn && mapOpen) {
-    const first = p.stages[0]
     return <TestMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 칠하지 않음' : null}
-      next={first ? { id: 'to-pieces', label: '16장 만들기로', run: () => { openMap(false); p.onStage(first.def.id) } } : null}
+      next={edgeOn ? { id: 'to-edge', label: '경계 모양으로', run: () => openEdge(true) }
+        : firstStage ? { id: 'to-pieces', label: '16조각 요청으로', run: () => { openMap(false); p.onStage(firstStage.def.id) } } : null}
       onFinishStage={() => { openMap(false); p.onStage(TILESET_FINISH_STAGE) }} />
   }
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}

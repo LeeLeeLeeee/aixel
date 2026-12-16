@@ -67,7 +67,7 @@ export function mainColour(image: Rgba): string | null {
   return best === null ? null : `#${best.toString(16).padStart(6, '0')}`
 }
 
-async function sideOf(asset: AssetHandle, side: 'upper' | 'lower', words: boolean): Promise<TestMapSide> {
+export async function sideOf(asset: AssetHandle, side: 'upper' | 'lower', words: boolean): Promise<TestMapSide> {
   const fallback: TestMapSide = { name: side === 'upper' ? '위 재질' : '아래 재질', color: WORDS_COLOURS[side], picture: null }
   if (words) return fallback
   const choice = (await readAssetInputs(asset)).find(({ slot }) => slot === side)

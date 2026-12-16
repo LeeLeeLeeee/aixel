@@ -10,6 +10,8 @@
  * nearest edge cell, as roomGround.ts does.
  */
 
+import { edgeShape, type TileEdgeValues } from './tileEdgeShape'
+
 export const TEST_MAP_MIN = 1
 export const TEST_MAP_MAX = 40
 export const TEST_MAP_START = { cols: 16, rows: 10 } as const
@@ -113,23 +115,11 @@ export function testMapUpperCount(map: TestMapCells): number {
 
 /**
  * Where piece `mask`'s upper material belongs, size × size, 1 = upper. Python `kinds_tileset.tile_shape` for a
- * top-down 16-piece tileset: each corner's weight is bilinear from its corner and a pixel is upper at weight ≥ 0.5.
+ * top-down 16-piece tileset: without `edge`, each corner's weight is bilinear from its corner and a pixel is upper at
+ * weight ≥ 0.5; with it, the tileset's 경계 모양 (W83 E1, `tileEdgeShape.ts`) and the piece's 붓 고침.
  */
-export function testMapShape(mask: number, size: number): Uint8Array {
-  const shape = new Uint8Array(size * size)
-  for (let y = 0; y < size; y++) {
-    const v = (y + 0.5) / size
-    for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) / size
-      let weight = 0
-      if (mask & 1) weight += (1 - u) * (1 - v)
-      if (mask & 2) weight += u * (1 - v)
-      if (mask & 4) weight += u * v
-      if (mask & 8) weight += (1 - u) * v
-      shape[y * size + x] = weight >= 0.5 ? 1 : 0
-    }
-  }
-  return shape
+export function testMapShape(mask: number, size: number, edge?: { values: TileEdgeValues; brush: Record<string, string> } | null): Uint8Array {
+  return edgeShape(mask, { width: size, height: size, quarter: false }, edge?.values ?? null, edge?.brush[String(mask)])
 }
 
 /** The cells a 연결 채우기 at (x, y) turns to `value`: the 4-connected run of cells holding the clicked cell's material. */
