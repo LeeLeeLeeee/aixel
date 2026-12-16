@@ -6,7 +6,7 @@
 
 import wallRules from '../../../resources/rules/wallRules.json'
 import {
-  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, tilesetTileSize,
+  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, tilesetTileSize,
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
   type TilesetExportFields, type TilesetJson, type TilesetMaterialChoice, type WallJson, type WallSettings
 } from '../../shared/tileKinds'
@@ -16,6 +16,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
 import type { VersionFile } from '../stage'
+import { stageArtifactsOf } from '../stages/state'
 import { runTileMode, type TileRunOptions } from './tileRun'
 import { tileMotionDurations } from '../../shared/tileMotion'
 
@@ -174,10 +175,12 @@ async function exportMovingTileset(
 
 async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'wall' }>, finish: TileKindFinish | null): Promise<TileExport> {
   const doc = version.document
-  if (finish?.kind !== 'wall' || !finish.pieces) throw new Error('마무리의 벽 조각이 없습니다. 마무리를 다시 실행해 주세요.')
+  const checked = await stageArtifactsOf(asset, WALL_FINISH_STAGE, doc)
+  const pieces = finish?.kind === 'wall' ? checked?.kind?.wallPieces ?? finish.pieces : null
+  if (!pieces) throw new Error('마무리의 벽 조각이 없습니다. 마무리를 다시 실행해 주세요.')
   const value = wallJson(settings.wall)
   const width = value.columns * value.tileSize
-  const strips = { high: await asset.blobs.get(finish.pieces.high), low: await asset.blobs.get(finish.pieces.low) }
+  const strips = { high: await asset.blobs.get(pieces.high), low: await asset.blobs.get(pieces.low) }
   for (const [key, bytes] of Object.entries(strips) as ['high' | 'low', Buffer][]) {
     const image = decodePng(bytes)
     if (image.width !== width || image.height !== value.tileHeight + value[key].height) throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')

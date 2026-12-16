@@ -11,8 +11,10 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore, type VersionFile } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { stageContext } from '../../src/core/stages/character'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { editTileWorkspace } from '../../src/core/stages/tileWorkspace'
+import { saveStageArtifacts, stageArtifactsOf } from '../../src/core/stages/state'
+import { editTileWorkspace, readTileWorkspace } from '../../src/core/stages/tileWorkspace'
 import { framePng } from '../../src/core/kinds/run'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetCanvas, wallSlots, type TileKindSettings, type TilesetSettings } from '../../src/shared/tileKinds'
@@ -175,4 +177,46 @@ it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 �
   expect(documentHash(after)).toBe(documentHash(before))
   expect(after.tileMortar).toEqual(pinned)
   expect(pixelAt(decodePng(await framePng(asset, after, cut)), 6, 8)).toBe(dark)
+})
+
+it('잘린 벽 레이어 밖의 보호 칸을 연달아 고쳐도 다른 칸의 알파를 보존합니다', async () => {
+  const { root } = await tempLibrary()
+  const wall = { view: 'quarter', tileSize: 16, height: 1, layout: 6, actor: null } as const
+  const { asset } = await createKindAsset({ root, name: '잘린 벽', request: '잘린 벽', gameId: null, settings: { kind: 'wall', wall } })
+  const { width, height, boxes: [[px, py]] } = wallSlots(wall)
+  const x = px + 7, y = py + 12
+  const small = blankImage(1, 1)
+  setPixel(small, 0, 0, COLORS[0])
+  small.data[3] = 128
+  const doc = pixelDocument(width, height, COLORS)
+  doc.layers = [{ id: 'body', name: '몸', kind: 'pixel', visible: true,
+    cels: { f1: { x, y, z: 0, image: await asset.blobs.put(encodePng(small), 'png') } } }]
+  const target = { root, assetId: asset.meta.assetId, stageId: '05-wall' }
+  const stage = new StageStore<PixelDocument>(asset, target.stageId)
+  await stage.createDraft(doc, 'human')
+  await saveStageArtifacts(await stageContext(target), doc, {
+    checks: [{ id: 'alpha', label: '윤곽과 투명도', ok: false, level: 'block', text: '구멍이 있습니다.',
+      frameId: 'f1', amount: '2칸 이상', cells: [{ x, y: y - 1 }, { x, y: y + 1 }], cellCount: 2, candidateId: null, proposalId: null }],
+    proposals: []
+  })
+  const read = async () => (await stage.readDraft()).document
+  const mask = async () => Buffer.from((await readTileWorkspace(target))?.cuts[0].protectedRepair ?? '', 'base64')
+  const repair = async (yy: number) => editTileWorkspace(target, documentHash(await read()), {
+    kind: 'paint', cut: 'f1', repairProtected: true, cells: [{ x, y: yy, color: COLORS[0] }]
+  })
+  expect((await mask())[(y - 1) * width + x]).toBe(1)
+  await repair(y - 1)
+  expect(await stageArtifactsOf(asset, target.stageId, await read())).toBeNull()
+  expect(pixelAt(decodePng(await framePng(asset, await read())), x, y)).toBe(`${COLORS[0]}80`)
+  const afterFirst = await mask()
+  expect([afterFirst[(y - 1) * width + x], afterFirst[(y + 1) * width + x]]).toEqual([0, 1])
+  await repair(y + 1)
+  const final = await read()
+  const result = decodePng(await framePng(asset, final))
+  expect([pixelAt(result, x, y - 1), pixelAt(result, x, y), pixelAt(result, x, y + 1)])
+    .toEqual([COLORS[0], `${COLORS[0]}80`, COLORS[0]])
+  expect((await mask())[y * width + x]).toBe(1)
+  await stage.saveEdit({ baseHash: documentHash(final), author: 'human', reason: '컷 길이 조절',
+    changes: [{ type: 'value', path: ['frames'], before: [{ id: 'f1', durationMs: 100 }], after: [{ id: 'f1', durationMs: 200 }] }] })
+  expect((await mask()).length).toBe(0)
 })

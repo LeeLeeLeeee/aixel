@@ -1,6 +1,8 @@
+import { checkIsOff } from '../../shared/checkSettings'
 import type { StageCheck, StageTarget } from '../../shared/stages'
-import type { TileKindSettings } from '../../shared/tileKinds'
+import { WALL_FINISH_STAGE, type TileKindSettings } from '../../shared/tileKinds'
 import type { TileWorkspaceCrop, TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
+import { checkTrial, readCheckSettings } from '../checkSettings'
 import type { EditChange, ValueChange } from '../edits'
 import { framePng } from '../kinds/run'
 import { fillWallHoles, tileEditableMask, tileMortarCells, wallProtectedRepairMask } from '../kinds/tileProtection'
@@ -14,10 +16,32 @@ import { PIXEL, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
 import { wallRoomPreview } from './wallRoom'
-import { graphLock, readDraft, stageChecks, store, viewStage } from './state'
+import { graphLock, readDraft, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
 
 type Context = Awaited<ReturnType<typeof stageContext>>
 type Candidate = Extract<TileWorkspaceEdit, { kind: 'paint' }>
+
+const WALL_REPAIR_REASON = '벽 보호 칸 손질'
+
+async function wallRepairChecks(ctx: Context, draft: PixelDraft): Promise<StageCheck[]> {
+  const { checks } = await stageChecks(ctx, draft.document, draft.origin?.inputs ?? [])
+  if (ctx.id !== WALL_FINISH_STAGE || !draft.history.done.length) return checks
+  const stage = store(ctx)
+  let hash = documentHash(draft.document)
+  if (await readStageArtifacts(stage, hash)) return checks
+  // Keep the last verdict's error types through consecutive repairs. The mask locates them on the current drawing.
+  for (const id of [...draft.history.done].reverse()) {
+    const edit = await stage.readEdit(id)
+    if (edit.author !== 'human' || edit.reason !== WALL_REPAIR_REASON || edit.afterHash !== hash || !/^[a-f0-9]{64}$/.test(edit.beforeHash)) break
+    hash = edit.beforeHash
+    const saved = await readStageArtifacts(stage, hash)
+    if (!saved) continue
+    const off = await readCheckSettings(ctx.asset)
+    const trial = checkTrial()
+    return [...checks, ...saved.checks.filter((row) => (row.id === 'alpha' || row.id === 'palette') && !checkIsOff(ctx.id, row, off, trial))]
+  }
+  return checks
+}
 
 function editableOf(settings: TileKindSettings, doc: PixelDocument, cut: string, image: Rgba, repair = false) {
   return tileEditableMask(settings, image, doc.finish?.kind === 'tileset' ? doc.finish.tiles.indexOf(cut) : undefined, doc.tileMortar?.[cut], repair)
@@ -73,7 +97,7 @@ export async function readTileWorkspace(target: StageTarget, options?: TileRunOp
   const ctx = await stageContext(target)
   const draft = await readDraft(ctx)
   if (!draft) return null
-  const checks = ctx.asset.meta.kind === 'wall' ? (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? [])).checks : undefined
+  const checks = ctx.asset.meta.kind === 'wall' ? await wallRepairChecks(ctx, draft) : undefined
   const view = await tileWorkspaceView(ctx, draft.document, undefined, options, checks)
   return { ...view, undo: !!draft.history.done.length, redo: !!draft.history.undone.length }
 }
@@ -189,7 +213,7 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
     }
     if (edit.kind === 'paint') {
       const checks = edit.repairProtected && ctx.asset.meta.kind === 'wall'
-        ? (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? [])).checks : undefined
+        ? await wallRepairChecks(ctx, draft) : undefined
       const { change, newMortar } = await tileWorkspacePaint(ctx, draft.document, edit, true, undefined, checks)
       if (!change.cells.length) return
       const changes: EditChange[] = [change]
@@ -197,7 +221,7 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
         const before = draft.document.tileMortar ?? null
         changes.push({ type: 'value', path: ['tileMortar'], before, after: { ...before, [edit.cut]: newMortar } })
       }
-      await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.repairProtected ? '벽 보호 칸 손질' : edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes })
+      await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.repairProtected ? WALL_REPAIR_REASON : edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes })
     }
   })
   return viewStage(ctx)

@@ -113,7 +113,7 @@ function widen(image: Rgba, cel: Cel, cells: CellEdit[]): { image: Rgba; x: numb
   const x = Math.min(...xs)
   const y = Math.min(...ys)
   const out = blankImage(Math.max(...xs) - x + 1, Math.max(...ys) - y + 1)
-  paste(out, image, cel.x - x, cel.y - y)
+  paste(out, image, cel.x - x, cel.y - y, undefined, true)
   return { image: out, x, y }
 }
 

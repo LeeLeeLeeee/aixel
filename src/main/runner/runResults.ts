@@ -284,15 +284,17 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
         if (action.kind === 'fill-holes' && !fromScript) throw new Error('앱이 검사한 벽 후보의 구멍을 골라 주세요.')
         const protectedBase = repairBase(base, current)
         const judgment = current.result ?? script
-        const change = action.kind === 'fill-holes'
-          ? await tileWorkspaceFillHoles(ctx, current.document, action.cut, protectedBase)
-          : (await tileWorkspacePaint(ctx, current.document, action, false, protectedBase, judgment && !judgment.methodScript ? judgment.checks : undefined)).change
+        const { change, newMortar } = action.kind === 'fill-holes'
+          ? { change: await tileWorkspaceFillHoles(ctx, current.document, action.cut, protectedBase), newMortar: undefined }
+          : await tileWorkspacePaint(ctx, current.document, action, false, protectedBase, judgment && !judgment.methodScript ? judgment.checks : undefined)
         if (!fromScript && (await rejectedTileCells(asset, base, change.frameId, change.layerId, change.cells, tileRunSelection(l.record))).length) {
           throw new Error('실행에서 칠한 범위 안의 보호되지 않은 칸을 골라 주세요.')
         }
         if (!change.cells.length) return handlers.read(l, input)
         const { doc } = await applyCellsChange(current.document, change, { blobs: asset.blobs }, 'forward')
-        next = { ...current, document: doc, checked: false }
+        const document = fromScript && asset.meta.kind === 'wall' && newMortar
+          ? { ...doc, tileMortar: { ...doc.tileMortar, [action.cut]: newMortar } } : doc
+        next = { ...current, document, checked: false }
         if (action.kind === 'paint' && action.repairProtected) next.wallProtectedEdits = [...current.wallProtectedEdits ?? [], change]
       } else if (action.kind === 'check') {
         if (fromScript) {
