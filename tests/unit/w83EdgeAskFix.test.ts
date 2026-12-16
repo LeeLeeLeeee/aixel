@@ -130,12 +130,14 @@ describe('W83 E2fix', () => {
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
     return image
   }
-  const checkOf = (settings: TilesetSettings, change: (placed: Rgba, restored: Uint8Array) => void) => {
+  const checkOf = (settings: TilesetSettings, change: (placed: Rgba, restored: Uint8Array) => void, original = false) => {
     const { image: shape, band } = tilesetComposed(settings, plainTile(SAND), settings.lower.source === 'empty' ? blankImage(16, 16) : plainTile(TURF),
       { values: proposedEdge(16), brush: {}, band: 2 })
     const placed = { ...shape, data: shape.data.slice() }
     const restored = new Uint8Array(shape.width * shape.height)
     change(placed, restored)
+    // `original`: the same change in the app's island too (a contact the shape itself got wrong, left as it was).
+    if (original) change(shape, new Uint8Array(restored.length))
     const allowed = new Set<string>()
     for (let i = 0; i < shape.width * shape.height; i++) if (shape.data[i * 4 + 3] === 255) allowed.add(`#${[0, 1, 2].map((c) => shape.data[i * 4 + c].toString(16).padStart(2, '0')).join('')}`)
     return edgeCheckCounts({ tileset: settings, shape, band, placed, restored, allowed, uses: null })
@@ -171,6 +173,10 @@ describe('W83 E2fix', () => {
       expect(bothApart.seamPixels).toBeGreaterThan(0)
       const bothSame = checkOf(settings, (placed) => { placed.data.set([0x2c, 0x5a, 0x50, 255], a * 4); placed.data.set([0x2c, 0x5a, 0x50, 255], b * 4) })
       expect(bothSame.pieces[15].seams).toBeLessThan(bothApart.pieces[15].seams)
+      // 2차 리뷰 (덜 풀림 4): the two touching colours differ already in the app's island and neither changes.
+      const already = checkOf(settings, (picture) => picture.data.set([0x2c, 0x5a, 0x50, 255], a * 4), true)
+      expect(already.seamPixels).toBeGreaterThan(0)
+      expect(already.pieces[15].seams).toBeGreaterThan(0)
     }
   })
 
@@ -384,6 +390,23 @@ describe('W83 E2fix', () => {
     for (let m = 0; m < 16; m++) {
       expect(Buffer.from(received[m].data).equals(Buffer.from(tiles[m].data)), `받은 조각 ${m}`).toBe(true)
       expect(Buffer.from(checked[m].data).equals(Buffer.from(tiles[m].data)), `검사 조각 ${m}`).toBe(true)
+    }
+  }, 240000)
+
+  it.skipIf(!pythonPath)('옆뷰 비교의 경계 모양 쪽은 요청이 실제로 보낸 섬 조각(장식 색 줄임 뒤)', async () => {
+    // 2차 리뷰: the screen drew the 장식 before their colours were cut down, 498 pixels off what was sent.
+    const { lib, asset, settings } = await tileset('side', 'empty')
+    const values = { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }
+    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    const sentIsland = decodePng(Buffer.from((await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
+    await takeAppShape(target(asset))
+    const report = await checkEdgeResult(target(asset), base, { pythonPath })
+    for (const { x: tx, y: ty, mask } of tilesetIslandPieces(settings).filter(({ mask }, i, all) => all.findIndex((o) => o.mask === mask) === i)) {
+      const sent = decodePng(Buffer.from(report.pieces[mask!].sent.split(',')[1], 'base64'))
+      const own = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) own.data.set(sentIsland.data.subarray(((ty + y) * sentIsland.width + tx) * 4, ((ty + y) * sentIsland.width + tx + 16) * 4), y * 64)
+      expect(Buffer.from(sent.data).equals(Buffer.from(own.data)), `조각 ${mask}`).toBe(true)
     }
   }, 240000)
 })

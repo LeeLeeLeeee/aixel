@@ -224,7 +224,7 @@ export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetI
   return {
     candidateId, from: fit.from,
     result: pngUrl(encodePng(fit.placed)), shape: pngUrl(encodePng(fit.shape)), width: fit.placed.width, height: fit.placed.height,
-    pieces: counts.pieces.map(({ picture, ...piece }) => ({ ...piece, picture: pngUrl(encodePng(picture)) })),
+    pieces: counts.pieces.map(({ picture, sent, ...piece }) => ({ ...piece, picture: pngUrl(encodePng(picture)), sent: pngUrl(encodePng(sent)) })),
     pairs: counts.pairs, seamPixels: counts.seamPixels, restored: sum('restored'), cleared: fit.cleared, changed, band,
     manyChanged: band > 0 && changed / band > EDGE_MANY_CHANGED, fitProblems: fit.failed, palette: [...fit.allowed].sort(),
     places: tilesetIslandPieces(tileset).map(({ x, y, mask }) => ({ x, y, piece: mask ?? 0 }))

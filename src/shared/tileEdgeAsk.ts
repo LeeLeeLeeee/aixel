@@ -141,6 +141,8 @@ export interface EdgePieceCheck {
   band: number
   /** The piece as checked (after putting back), and the marks: the remaining errors (빨강) and what was put back (파랑). */
   picture: string
+  /** The same piece of the island the request sent, as 비교 shows it (경계 모양 side). */
+  sent: string
   errors: { x: number; y: number }[]
   putBack: { x: number; y: number }[]
 }

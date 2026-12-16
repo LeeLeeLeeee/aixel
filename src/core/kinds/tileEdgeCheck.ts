@@ -32,6 +32,8 @@ export interface EdgePieceCount {
   changed: number
   band: number
   picture: Rgba
+  /** The same piece of the island the request sent (장식 색 줄임과 접점 맞춤 뒤): what the result is compared with. */
+  sent: Rgba
   errors: { x: number; y: number }[]
   putBack: { x: number; y: number }[]
 }
@@ -78,21 +80,26 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
     }
     if (first) firsts.set(piece, first)
     const picture = blankImage(w, h)
+    const sent = blankImage(w, h)
     // A quarter piece is its diamond (as 05 cuts it), not the neighbours' corners in its rectangle.
     if (first) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (!tileFacePixel(tileset, x, y)) continue
       const i = (first.y + y) * width + first.x + x
       picture.data.set(placed.data.subarray(i * 4, i * 4 + 4), (y * w + x) * 4)
+      sent.data.set(shape.data.subarray(i * 4, i * 4 + 4), (y * w + x) * 4)
     }
     fill.set(piece, toFill)
-    pieces.push({ piece, uses: uses ? uses[piece] ?? 0 : null, ...count, seams: 0, picture,
+    pieces.push({ piece, uses: uses ? uses[piece] ?? 0 : null, ...count, seams: 0, picture, sent,
       errors: [...errors].map((i) => ({ x: i % w, y: Math.floor(i / w) })), putBack: [...putBack].map((i) => ({ x: i % w, y: Math.floor(i / w) })) })
   }
   // 맞닿는 128쌍: p and the piece q right of it (dx 1) or below it (dy 1) where their shared corners agree. Each pair of
   // touching face pixels, p's against q's, is compared by value: the two keep the shape's alpha relation, a mark the
-  // result added on one side goes on across in the same colour, and nothing changes on one side only.
+  // result added on one side goes on across in the same colour, and nothing changes on one side only. Two left as
+  // the app drew them still have to match (05 compares the final values): an unchanged pair that differed already is
+  // 어긋남 too (W83 E2fix2). Two clear pixels match whatever their colour.
   let pairs = 0, seamPixels = 0
-  const same = (a: number, b: number, data: Uint8Array): boolean => [0, 1, 2, 3].every((c) => data[a * 4 + c] === data[b * 4 + c])
+  const same = (a: number, b: number, data: Uint8Array): boolean =>
+    (data[a * 4 + 3] === 0 && data[b * 4 + 3] === 0) || [0, 1, 2, 3].every((c) => data[a * 4 + c] === data[b * 4 + c])
   const opaque = (i: number, data: Uint8Array): boolean => data[i * 4 + 3] === 255
   for (const [dx, dy] of [[1, 0], [0, 1]] as const) {
     const touching = touchingPixels(tileset, w, h, tilesetNeighbourOffset(tileset, dx, dy))
@@ -107,7 +114,7 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
         const b = (fq.y + Math.floor(lb / w)) * width + fq.x + lb % w
         const changedA = differs(a), changedB = differs(b)
         const alphaBreaks = (opaque(a, placed.data) === opaque(b, placed.data)) !== (opaque(a, shape.data) === opaque(b, shape.data))
-        const markBreaks = changedA !== changedB || (changedA && !same(a, b, placed.data))
+        const markBreaks = changedA !== changedB || !same(a, b, placed.data)
         if (!alphaBreaks && !markBreaks) continue
         seamPixels++
         for (const [piece, i, local] of [[p, a, la], [q, b, lb]] as const) {

@@ -251,32 +251,38 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
 
   // Result pieces (from the 검사 report).
   const [resultPieces, setResultPieces] = useState<HTMLCanvasElement[] | null>(null)
+  // The request's own island pieces (장식 색 줄임 · 접점 맞춤 뒤), the 경계 모양 side of 비교.
+  const [sentPieces, setSentPieces] = useState<HTMLCanvasElement[] | null>(null)
   useEffect(() => {
     setResultPieces(null)
+    setSentPieces(null)
     if (!report) return
     let live = true
-    void Promise.all(report.pieces.map(async ({ picture }) => {
-      const image = await loadImage(picture)
+    const canvases = (urls: string[]) => Promise.all(urls.map(async (url) => {
+      const image = await loadImage(url)
       const canvas = document.createElement('canvas')
       canvas.width = image.naturalWidth
       canvas.height = image.naturalHeight
       canvas.getContext('2d')!.drawImage(image, 0, 0)
       return canvas
-    })).then((pieces) => { if (live) setResultPieces(pieces) }, () => undefined)
+    }))
+    void Promise.all([canvases(report.pieces.map(({ picture }) => picture)), canvases(report.pieces.map(({ sent }) => sent))])
+      .then(([pieces, sent]) => { if (live) { setResultPieces(pieces); setSentPieces(sent) } }, () => undefined)
     return () => { live = false }
   }, [report])
+  const beforePieces = sentPieces ?? shapePieces
   const [compare, setCompare] = useState<'none' | 'slide' | 'overlay'>('slide')
   const [overlayAlpha, setOverlayAlpha] = useState(50)
-  const overlayPieces = useMemo(() => resultPieces && shapePieces && compare === 'overlay' ? resultPieces.map((piece, m) => {
+  const overlayPieces = useMemo(() => resultPieces && beforePieces && compare === 'overlay' ? resultPieces.map((piece, m) => {
     const canvas = document.createElement('canvas')
     canvas.width = piece.width
     canvas.height = piece.height
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(piece, 0, 0)
     ctx.globalAlpha = overlayAlpha / 100
-    ctx.drawImage(shapePieces[m], 0, 0)
+    ctx.drawImage(beforePieces[m], 0, 0)
     return canvas
-  }) : null, [resultPieces, shapePieces, compare, overlayAlpha])
+  }) : null, [resultPieces, beforePieces, compare, overlayAlpha])
 
   // ── the blocked piece window ──
   const [fixing, setFixing] = useState(false)
@@ -537,7 +543,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       <TestMapCanvas map={map} tileSize={T} upperColor={shapeView.upper.color} lowerColor={shapeView.lower.color} pieces={mapPieces} pictures border
         grid={false} half={false} scale={scale} tool={tool} brush={1} ink={1} editable={false} scroll={scroll.current}
         marks={blockedPlaces} pressed={pressedPlace}
-        compare={(phase === 'result' || phase === 'blocked') && compare === 'slide' && shapePieces ? { pieces: shapePieces, before: '경계 모양', after: 'AI 결과' } : null}
+        compare={(phase === 'result' || phase === 'blocked') && compare === 'slide' && beforePieces ? { pieces: beforePieces, before: '경계 모양', after: 'AI 결과' } : null}
         onPickPlace={(place) => {
           const i = blocked.findIndex(({ piece }) => piece === testMapPiece(map, place.x, place.y))
           if (i >= 0) { setAt(i); setFixing(true) }
