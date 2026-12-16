@@ -1,3 +1,4 @@
+import { handleErrorIpc } from './errorJournal'
 import { dialog, ipcMain } from 'electron'
 import { SCENE_METHOD, SCENE_STAGES, type SceneDocument } from '../shared/scene'
 import type { EditorTarget } from '../shared/editor'
@@ -105,14 +106,14 @@ async function reply<T>(operation: () => Promise<T>) {
 }
 
 export function registerSceneEditorIpc(): void {
-  ipcMain.handle(SCENE_IPC.open, (_event, target: EditorTarget) => reply(async () => view(await store(target))))
-  ipcMain.handle(SCENE_IPC.model, (_event, target: EditorTarget, hash: string) => reply(async () => {
+  handleErrorIpc(SCENE_IPC.open, '장면 불러오기', 'read-failed', (_event, target: EditorTarget) => reply(async () => view(await store(target))))
+  handleErrorIpc(SCENE_IPC.model, '장면 불러오기', 'read-failed', (_event, target: EditorTarget, hash: string) => reply(async () => {
     const stage = await store(target)
     const { document } = await stage.readDraft()
     if (documentHash(document) !== hash) throw new Error('그사이 작업본이 바뀌었습니다. 다시 읽어 주세요.')
     return stage.asset.blobs.get(document.model.blob)
   }))
-  ipcMain.handle(SCENE_IPC.act, (_event, target: EditorTarget, action: SceneEditorAction) => reply(() => act(target, action)))
+  handleErrorIpc(SCENE_IPC.act, '장면 저장', 'ipc-rejected', (_event, target: EditorTarget, action: SceneEditorAction) => reply(() => act(target, action)))
   ipcMain.handle(SCENE_IPC.previewState, (_event, target: EditorTarget) => reply(async () => {
     if (!target.stageId || !SCENE_EDITOR_STAGES.includes(target.stageId)) throw new Error('미리보기는 디자인, 픽셀, 정리 단계에서 그립니다.')
     const asset = await openAsset(await openLibrary(target.root), target.assetId)
@@ -125,7 +126,7 @@ export function registerSceneEditorIpc(): void {
     const selected = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'GLB', extensions: ['glb'] }] })
     return selected.filePaths[0] ?? null
   })
-  ipcMain.handle(SCENE_IPC.replaceModel, (_event, target: EditorTarget, file: string, hash: string) => reply(async () => {
+  handleErrorIpc(SCENE_IPC.replaceModel, '장면 저장', 'ipc-rejected', (_event, target: EditorTarget, file: string, hash: string) => reply(async () => {
     if (target.stageId !== SCENE_STAGES.model) throw new Error('GLB는 모델에서 바꿉니다.')
     const stage = await store(target)
     const { removedMaterials, removedTakes } = await replaceSceneModel(stage.asset, { file, baseHash: hash })
@@ -142,7 +143,7 @@ export function registerSceneEditorIpc(): void {
       return { version: n, hash: version.documentHash, takes: version.document.takes, clips }
     }))
   }))
-  ipcMain.handle(SCENE_IPC.importGlb, (_event, input: SceneImportInput) => reply(async () => {
+  handleErrorIpc(SCENE_IPC.importGlb, '장면 저장', 'ipc-rejected', (_event, input: SceneImportInput) => reply(async () => {
     const asset = await importScene(await openLibrary(input.root), {
       file: input.file, name: input.name, ...(input.profileId ? { profileId: input.profileId } : {}),
       ...(input.view ? { view: input.view } : {}), ...(input.eightDirections ? { eightDirections: true } : {}),

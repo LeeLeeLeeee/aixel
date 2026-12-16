@@ -1,3 +1,5 @@
+import type { ErrorPoint } from '../shared/errors'
+import type { SendLocation } from './sendCheckError'
 import { effectColors } from '../shared/effectTemplates'
 import type { EffectFile, EffectLayer } from '../shared/effects/types'
 import { effectPaletteProblems, resolveEffectColor } from '../shared/effects/validate'
@@ -51,30 +53,60 @@ function pasteFrame(sheet: Rgba, frame: Placed, x: number, y: number) {
   }
 }
 
+type RasterFailure = (layer: LoopLayer, image: Rgba | null, points: ErrorPoint[], total: number, cut?: number) => void
+
+function rasterLocation(layer: LoopLayer, image: Rgba | null, cells: ErrorPoint[], cellCount: number,
+  cut: number | undefined, taus: number[], columns: number): SendLocation {
+  const tau = cut !== undefined && layer.body.kind === 'frames'
+    ? layer.body.cuts.slice(0, cut).reduce((sum, frame) => sum + frame.durationMs, 0) : -1
+  const sheetIndex = taus.indexOf(tau)
+  const width = image?.width
+  const height = image?.height
+  const sheetBounds = width && height && sheetIndex >= 0 && columns > 0
+    ? { x: sheetIndex % columns * width, y: Math.floor(sheetIndex / columns) * height, w: width, h: height } : undefined
+  return {
+    target: { layerLabel: layer.name, ...(cut !== undefined && { cutLabel: `${cut + 1}번째 컷` }) },
+    location: {
+      spot: { layerId: layer.id, cells },
+      ...(width && height && { picture: { bounds: { x: 0, y: 0, w: width, h: height }, cells, cellCount, sheetBounds } })
+    },
+    picturePng: image ? toPng(image) : undefined
+  }
+}
+
 /**
  * Verify the pixels the artist supplied, including scroll areas hidden by a mask or not seen at time zero. With no
  * `allowed` palette (4-12) only that each picture reads at its size.
  */
-function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<number> | null): string[] {
+function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<number> | null, report?: RasterFailure): string[] {
   const { body } = layer
   if (body.kind === 'values') return []
   const problems: string[] = []
-  function check(label: string, blob: LayerBlob, width: number, height: number, part?: 'pattern' | 'mask') {
+  function check(label: string, blob: LayerBlob, width: number, height: number, part?: 'pattern' | 'mask', cut?: number) {
     const image = sources.picture(blob)
     if (!image || image.width !== width || image.height !== height) {
+      report?.(layer, image, [], 0, cut)
       problems.push(`${label} 그림을 읽을 수 없거나 크기가 ${width}×${height}px와 다릅니다.`)
       return
     }
     if (!allowed) return
     const outside = new Map<number, number>()
     let badAlpha = 0
+    let total = 0
+    const cells: ErrorPoint[] = []
     for (let i = 0; i < image.data.length; i += 4) {
       const alpha = image.data[i + 3]
-      if (alpha !== 255 && (alpha !== 0 || part === 'pattern')) badAlpha++
-      if (!alpha || part === 'mask') continue
+      const wrongAlpha = alpha !== 255 && (alpha !== 0 || part === 'pattern')
       const rgb = rgbKey(image.data[i], image.data[i + 1], image.data[i + 2])
-      if (!allowed.has(rgb)) outside.set(rgb, (outside.get(rgb) ?? 0) + 1)
+      const wrongColor = !!alpha && part !== 'mask' && !allowed.has(rgb)
+      if (wrongAlpha) badAlpha++
+      if (wrongColor) outside.set(rgb, (outside.get(rgb) ?? 0) + 1)
+      if (report && (wrongAlpha || wrongColor)) {
+        total++
+        if (cells.length < 256) cells.push({ x: (i / 4) % width, y: Math.floor(i / 4 / width) })
+      }
     }
+    if (total) report?.(layer, image, cells, total, cut)
     if (badAlpha) problems.push(`${label} 그림에 허용되지 않는 진하기가 ${badAlpha}칸 있습니다.`)
     for (const [rgb, count] of outside) {
       problems.push(`${label}에 팔레트 밖 색 ${rgbHex(rgb >>> 16, (rgb >>> 8) & 255, rgb & 255)}가 ${count}칸 있습니다.`)
@@ -83,10 +115,10 @@ function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<n
 
   const { width, height } = body
   if (body.kind === 'still') {
-    if (body.image) check(layer.name, body.image, width, height)
+    if (body.image) check(layer.name, body.image, width, height, undefined, 0)
     else if (layer.base) problems.push(`${layer.name} 그림이 없습니다. 마무리를 다시 실행하고 확정해 주세요.`)
   } else if (body.kind === 'frames') {
-    body.cuts.forEach(({ image }, i) => check(`${layer.name} ${i + 1}번째 컷`, image, width, height))
+    body.cuts.forEach(({ image }, i) => check(`${layer.name} ${i + 1}번째 컷`, image, width, height, undefined, i))
   } else {
     if (body.pattern) check(`${layer.name} 무늬`, body.pattern, body.patternWidth, body.patternHeight, 'pattern')
     if (body.mask) check(`${layer.name} 마스크`, body.mask, width, height, 'mask')
@@ -160,7 +192,8 @@ function valueColorProblems(layer: LoopLayer, values: EffectLayer[], sources: Sa
   return problems
 }
 
-export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: string[], preview = false) {
+export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: string[], preview = false, locate = false) {
+  let failure: SendLocation | undefined
   const { allowed, adjusted, quantize } = paletteSnapper(colors, preview)
   const issues = layeredProblems(doc)
   if (colors.length < 2 || colors.length > 256) issues.push('레이어 소품을 보내려면 팔레트에 2–256색이 있어야 합니다.')
@@ -176,7 +209,10 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
       emptyLayers.push({ name: layer.name, kind: body.kind })
       continue
     }
-    const problems = rasterProblems(layer, sources, allowed)
+    const problems = rasterProblems(layer, sources, allowed, locate ? (owner, image, cells, total, cut) => {
+      const { taus } = bakeCuts(owner)
+      failure ??= rasterLocation(owner, image, cells, total, cut, taus, image ? sheetColumns(taus.length, image.width, image.height) : 0)
+    } : undefined)
     if (body.kind === 'values') problems.push(...valueColorProblems(layer, body.layers.filter((value) => !value.hidden), sources, colors))
     if (problems.length) {
       issues.push(...problems)
@@ -225,7 +261,7 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
   if (!manifest.layers.length && !issues.length) issues.push('보낼 레이어가 없습니다. 레이어에 그림이나 값을 넣어 주세요.')
   const composite = composePlaced(doc, first, 'canvas').image
   quantize(composite, '합친 첫 컷')
-  return { picture: toPng(composite), manifest, files, rows, adjusted, emptyLayers, issues, colors }
+  return { failure, picture: toPng(composite), manifest, files, rows, adjusted, emptyLayers, issues, colors }
 }
 
 async function layerPictures(asset: AssetHandle, layered: LayeredDoc) {
@@ -242,14 +278,14 @@ async function layerPictures(asset: AssetHandle, layered: LayeredDoc) {
   return images
 }
 
-export async function bakeLayeredProp(asset: AssetHandle, doc: PixelDocument, gameId?: string | null, preview = false) {
+export async function bakeLayeredProp(asset: AssetHandle, doc: PixelDocument, gameId?: string | null, preview = false, locate = false) {
   if (!doc.layered) throw new Error('확정 판에 레이어 문서가 없습니다.')
   const profile = await effectCheckProfile(asset, gameId)
   const colors = profile?.colors ?? doc.palette
   const images = await layerPictures(asset, doc.layered)
   return bakeLayers(doc.layered, {
     picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: colors }
-  }, colors, preview)
+  }, colors, preview, locate)
 }
 
 // ── M38 레이어 이펙트 (m38-effect-layers.md 4절, 5-2) ──────────────────────
@@ -442,7 +478,8 @@ function resolveGameSlots(doc: LayeredDoc, colors: readonly string[]): { doc: La
 }
 
 export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colors: string[], meta: { id: string; name: string }, preview = false,
-  options: { resolveGame?: boolean } = {}) {
+  options: { resolveGame?: boolean; locate?: boolean } = {}) {
+  let failure: SendLocation | undefined
   const { allowed, adjusted, quantize } = paletteSnapper(colors, preview)
   const { doc: own, resolved } = options.resolveGame ? resolveGameSlots(made, colors) : { doc: made, resolved: [] }
   const { doc, recolored } = snapValueColors(own, colors)
@@ -497,7 +534,10 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
       continue
     }
 
-    const problems = rasterProblems(layer, sources, paletteless ? null : allowed)
+    const problems = rasterProblems(layer, sources, paletteless ? null : allowed, options.locate ? (owner, image, cells, total, cut) => {
+      const { taus } = effectCuts(owner)
+      failure ??= rasterLocation(owner, image, cells, total, cut, taus, taus.length)
+    } : undefined)
     if (body.kind === 'values' && !paletteless) problems.push(...valueColorProblems(layer, body.layers.filter((value) => !value.hidden), sources, colors))
     if (problems.length) {
       issues.push(...problems)
@@ -555,7 +595,7 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
     const shown = lastsLife(lasts, loopMs, 0)
     return shown === lasts.ms ? [] : [`${name}: 정한 시간 ${lastsText(lasts)} → 실제 ${shown}ms 보임 (한 바퀴 ${loopMs}ms)`]
   })
-  return { effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors, palette }
+  return { failure, effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors, palette }
 }
 
 export type LayeredEffectBake = ReturnType<typeof bakeLayeredEffect>
@@ -583,14 +623,14 @@ function drawnPalette(files: { path: string; bytes: Buffer }[], effect: object):
 }
 
 /** The layered effect of a confirmed 04-layers version, baked with the target game's palette (4-5, like M37 props). */
-export async function bakeLayeredEffectAsset(asset: AssetHandle, doc: PixelDocument, gameId?: string | null, preview = false) {
+export async function bakeLayeredEffectAsset(asset: AssetHandle, doc: PixelDocument, gameId?: string | null, preview = false, locate = false) {
   if (!doc.layered) throw new Error('확정 판에 레이어 문서가 없습니다.')
   const profile = await effectCheckProfile(asset, gameId)
   const colors = profile?.colors ?? doc.palette
   const images = await layerPictures(asset, doc.layered)
   return bakeLayeredEffect(doc.layered, {
     picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: colors }
-  }, colors, { id: `effect-${asset.meta.assetId}`, name: asset.meta.name }, preview, { resolveGame: profile !== null && !profile.colors })
+  }, colors, { id: `effect-${asset.meta.assetId}`, name: asset.meta.name }, preview, { resolveGame: profile !== null && !profile.colors, locate })
 }
 
 /**

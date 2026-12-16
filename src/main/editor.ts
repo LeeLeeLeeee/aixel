@@ -1,3 +1,4 @@
+import { captureError, handleErrorIpc } from './errorJournal'
 import { BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
 import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
@@ -70,8 +71,8 @@ async function run(sender: WebContents, target: EditorTarget, work?: (s: EditorS
 }
 
 export function registerEditorIpc(): void {
-  ipcMain.handle(EDITOR_IPC.open, (e, target: EditorTarget) => run(e.sender, target))
-  ipcMain.handle(EDITOR_IPC.act, async (e, target: EditorTarget, action: EditorAction) => {
+  handleErrorIpc(EDITOR_IPC.open, '편집 열기', 'read-failed', (e, target: EditorTarget) => run(e.sender, target))
+  handleErrorIpc(EDITOR_IPC.act, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, action: EditorAction) => {
     let addedLayerId: string | undefined
     const result = await run(e.sender, target, async (s) => {
       addedLayerId = await s.act(action)
@@ -79,9 +80,9 @@ export function registerEditorIpc(): void {
     })
     return result.ok && addedLayerId ? { ...result, addedLayerId } : result
   })
-  ipcMain.handle(EDITOR_IPC.undo, (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.undo()) ?? '되돌릴 편집이 없습니다'))
-  ipcMain.handle(EDITOR_IPC.redo, (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.redo()) ?? '다시 할 편집이 없습니다'))
-  ipcMain.handle(EDITOR_IPC.addReference, (e, target: EditorTarget) =>
+  handleErrorIpc(EDITOR_IPC.undo, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.undo()) ?? '되돌릴 편집이 없습니다'))
+  handleErrorIpc(EDITOR_IPC.redo, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.redo()) ?? '다시 할 편집이 없습니다'))
+  handleErrorIpc(EDITOR_IPC.addReference, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) =>
     run(e.sender, target, async (s) => {
       const win = BrowserWindow.fromWebContents(e.sender)
       if (!win) throw new Error('창이 없습니다')
@@ -92,7 +93,7 @@ export function registerEditorIpc(): void {
       return '밑바탕을 맨 아래에 깔았습니다'
     })
   )
-  ipcMain.handle(EDITOR_IPC.commit, async (e, target: EditorTarget, docHash: string, reason?: unknown) => {
+  handleErrorIpc(EDITOR_IPC.commit, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, docHash: string, reason?: unknown) => {
     const why = typeof reason === 'string' ? reason : ''
     let reasonFor: string | null = null
     const result = await run(e.sender, target, async (s) => {
@@ -121,20 +122,22 @@ export function registerEditorIpc(): void {
     try {
       return { ok: true, images: await (await session(e.sender, target)).turnPreview(partId) }
     } catch (error) {
+      captureError(error)
       return { ok: false, error: message(error) }
     }
   })
-  ipcMain.handle(EDITOR_IPC.openLayerPaint, async (e, target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) => {
+  handleErrorIpc(EDITOR_IPC.openLayerPaint, '편집 열기', 'read-failed', async (e, target: StageTarget, seenHash: string, layerId: string, part: LayerPaintPart) => {
     try {
       // A fresh scratch draft replaces any left from before; the window's session on it is dropped first.
       sessions.get(e.sender.id)?.close()
       sessions.delete(e.sender.id)
       return { ok: true, stageId: await openLayerPaint(target, seenHash, layerId, part) }
     } catch (error) {
+      captureError(error)
       return { ok: false, error: message(error) }
     }
   })
-  ipcMain.handle(EDITOR_IPC.applyLayerPaint, async (e, target: EditorTarget) => {
+  handleErrorIpc(EDITOR_IPC.applyLayerPaint, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget) => {
     try {
       // Closed first: the scratch folder is removed once the picture is in. A refused put reopens it on the next edit.
       sessions.get(e.sender.id)?.close()
@@ -142,6 +145,7 @@ export function registerEditorIpc(): void {
       const result = await applyLayerPaint({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? '' })
       return { ok: true, message: result.message }
     } catch (error) {
+      captureError(error)
       return { ok: false, error: message(error) }
     }
   })

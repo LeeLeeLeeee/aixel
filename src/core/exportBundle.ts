@@ -1,3 +1,5 @@
+import { CodedError } from './errorCauses'
+import { SendCheckError } from './sendCheckError'
 import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGE_LABELS, RIG_STAGES } from '../shared/rig'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -435,7 +437,17 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const isRig = stage.stageId === PARTS
   const baseSource = await bundleBase(asset, version)
   const exportKind = method.id === 'pixel' ? kindExporter(asset, options) : undefined
-  const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
+  const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>).catch((error: unknown) => {
+    if (!(error instanceof SendCheckError)) throw error
+    const { details } = error
+    const versionId = String(version.version)
+    const stageId = stage.stageId
+    throw new SendCheckError(error.message, {
+      ...details,
+      target: { ...details.target, assetId, stageId, versionId },
+      location: { ...details.location, place: { assetId, stageId, versionId, layerId: details.location?.spot?.layerId } }
+    })
+  })
   const selection = !kindOut && method.id === 'pixel' ? await selectPixelBundle(asset, version, baseSource) : null
   if (expected) {
     if (!selection || hashJson(expected) !== hashJson(selection.expectedVersions)) {
@@ -562,7 +574,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     } catch (error) {
       if (!expected) throw error
       await finishPending(lib, asset, stage.dir).catch((cause: unknown) => {
-        throw new Error(EXPORT_MARKS_RECOVERY_FAILED, { cause })
+        throw new CodedError(EXPORT_MARKS_RECOVERY_FAILED, 'send-state', { cause })
       })
     }
     return { dir: finalDir, exportJson, olderSourceMotions }

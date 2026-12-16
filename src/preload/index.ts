@@ -500,3 +500,21 @@ const openApi: AixelOpenApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelOpen', openApi)
+
+import { ERROR_IPC, type AixelErrorsApi } from '../shared/errors'
+
+const errorsApi: AixelErrorsApi = {
+  list: (root) => ipcRenderer.invoke(ERROR_IPC.list, root),
+  group: (root, key) => ipcRenderer.invoke(ERROR_IPC.group, root, key),
+  detail: (root, id) => ipcRenderer.invoke(ERROR_IPC.detail, root, id),
+  crop: (root, id) => ipcRenderer.invoke(ERROR_IPC.crop, root, id),
+  acknowledge: (root, ids) => ipcRenderer.invoke(ERROR_IPC.acknowledge, root, ids),
+  retry: (root, id) => ipcRenderer.invoke(ERROR_IPC.retry, root, id),
+  onChanged: (listener) => {
+    const handler = (): void => listener()
+    ipcRenderer.on(ERROR_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(ERROR_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelErrors', errorsApi)
