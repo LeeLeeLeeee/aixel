@@ -177,7 +177,7 @@ export interface PoseCell {
  */
 export type KindFinish =
   | TileKindFinish
-  | { kind: 'item'; grip: CellPoint | null }
+  | { kind: 'item'; grip: CellPoint | null; anchor?: CellPoint }
   | { kind: 'poses'; poses: Record<WeaponPose, PoseCell> }
   | {
       kind: 'prop'

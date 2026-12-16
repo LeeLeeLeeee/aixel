@@ -201,6 +201,29 @@ describe('AI tool promises (plan 6-4)', () => {
     expect(await s.stage.readDraft()).toEqual(before)
   })
 
+  it('saves item grip and anchor together and still accepts an older grip-only before value', async () => {
+    const { lib, assetId } = await setup()
+    const aiDraft = '05-item/ai/r1'
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), aiDraft)
+    const before: KindFinish = { kind: 'item', grip: { x: 2, y: 3 } }
+    const document = { ...pixelDocument(16, 16, [DARK]), finish: before }
+    await stage.createDraft(document, 'run:r1')
+    const keys = new KeyRing()
+    const key = keys.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: '05-item', aiDraft,
+      permission: 'edit', scope: { cells: false, finish: { kind: 'grip' } } })
+    const ctx = { key, isLive: () => keys.isLive(key.token) }
+    const write = (after: KindFinish) =>
+      callTool(ctx, 'finish_set', { before, after, baseHash: documentHash(document), reason: '시험' })
+    await expect(write({ ...before, grip: { x: 3, y: 3 } })).rejects.toThrow('모두 넣어 주세요')
+    await expect(write({ ...before, anchor: { x: 8, y: 17 } })).rejects.toThrow('기준점')
+    expect((await stage.readDraft()).document).toEqual(document)
+
+    const after = { ...before, grip: { x: 3, y: 3 }, anchor: { x: 8, y: 16 } }
+    await write(after)
+    expect((await stage.readDraft()).document.finish).toEqual(after)
+    expect((await callTool(ctx, 'finish_read', {})).text).toContain(JSON.stringify(after))
+  })
+
   it('blocks stale finish edits, changes to other poses and frame reassignment before saving', async () => {
     const { lib, assetId } = await setup()
     const aiDraft = '06-poses/ai/r1'

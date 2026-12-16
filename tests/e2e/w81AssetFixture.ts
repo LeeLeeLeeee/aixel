@@ -46,7 +46,7 @@ export async function tallCopy(name: string) {
   await mkdir(bin, { recursive: true })
   // One answer for the pose review (ok, note) and the picture review (requested, natural, summary, issues).
   const answer = { ok: true, note: '걷기로 읽힙니다.', requested: true, natural: true, summary: '걷기로 읽힙니다.', issues: [] }
-  const pose = JSON.stringify({ message: JSON.stringify(answer) })
+  const pose = JSON.stringify({ message: JSON.stringify(answer), edits: [] })
   // Every AI the app may call is a stand-in, with its own empty account folder.
   for (const tool of ['codex', 'claude', 'agy']) {
     await writeFile(join(bin, tool), `#!/bin/sh\n${drawPoseSheet}\nFAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)

@@ -88,7 +88,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
     const initialProp: KindFinish = { kind: 'prop', anchor: { x: 16, y: 30 }, collision: { x: 10, y: 20, width: 12, height: 10 },
       light: { at: { x: 16, y: 16 }, radius: 96, color: '#ffd78a' } }
     const item = async (name: string, madeFor: string | null) => seed(name, { kind: 'item', item: { size: 32, held: true, madeFor } }, '05-item', initialItem)
-    async function seed(name: string, settings: KindSettings, stageId: string, finish: KindFinish) {
+    async function seed(name: string, settings: KindSettings, stageId: string, finish?: KindFinish) {
       const { asset } = await createKindAsset({ root, name, request: name, gameId: 'f3', settings })
       const assetId = asset.meta.assetId
       const drawing = settings.kind === 'prop' ? blankImage(32, 32) : image
@@ -104,7 +104,8 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
       const version = await touch.commitVersion('human')
       const pin = { assetId, stageId: '04-touch', version: version.version, hash: version.documentHash }
       const store = new StageStore<PixelDocument>(asset, stageId)
-      await store.createDraft({ ...document, finish }, 'human', { inputs: [pin], startedFrom: pin })
+      await store.createDraft(finish ? { ...document, finish } : document, 'human', { inputs: [pin], startedFrom: pin })
+      if (!finish) return { asset, store, id: assetId, name }
       const target = { root, assetId, stageId }
       const prepared = await prepareStageRun({
         target, task: { kind: 'check', question: '마무리 검사' },
@@ -119,6 +120,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
     }
     const knife = await item('갈색 단검', null)
     const spare = await item('톨의 도구', holder)
+    const unmarked = await seed('점 없는 아이템', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, '05-item')
     const prop = await seed('벽 등불', { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false,
       light: { color: 'warm', range: 'medium' }, exitFrame: false
@@ -148,7 +150,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
       await openF3Stage(page, '마무리')
       await expect(page.locator('.f3-picture')).toBeVisible()
     }
-    const chosenItem = { ...initialItem, grip: { x: 17, y: 19 } }
+    const chosenItem = { ...initialItem, grip: { x: 17, y: 19 }, anchor: { x: 18, y: 29 } }
     const chosenProp = { ...initialProp, anchor: { x: 17, y: 29 }, collision: { x: 11, y: 19, width: 11, height: 9 },
       light: { ...initialProp.light!, at: { x: 18, y: 15 } } }
     const observed = []
@@ -180,7 +182,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
             if (work) {
               if (isItem) {
                 await drag('잡는 점 끌기', 2, -1)
-                await expect.poll(finish).toEqual(expected)
+                await expect.poll(finish).toEqual({ ...initialItem, grip: chosenItem.grip })
                 await button(page, '기준점').click()
                 await drag('기준점 끌기', 2, -3)
                 await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
@@ -214,7 +216,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
                 await drag('빛 위치 끌기', 2, -1)
               }
             } else {
-              const values = isItem ? { '잡는 점': '17, 19' } : { '기준점': '17, 29', '부딪히는 영역': '11, 19, 11, 9', '빛 자리': '18, 15' }
+              const values = isItem ? { '잡는 점': '17, 19', '기준점': '18, 29' } : { '기준점': '17, 29', '부딪히는 영역': '11, 19, 11, 9', '빛 자리': '18, 15' }
               for (const [label, value] of Object.entries(values)) await page.locator('.kind-field').filter({ hasText: label }).locator('input').fill(value)
               await button(page, '마무리 값 저장').click()
             }
@@ -238,6 +240,32 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
             await button(page, '라이브러리').first().click()
           }
           if (work) {
+            await navigate(page, unmarked.name, true)
+            const target = { root, assetId: unmarked.id, stageId: '05-item' }
+            const draft = await unmarked.store.readDraft()
+            expect(draft.document.finish).toBeUndefined()
+            const requested = await page.evaluate((request) => window.aixelRuns.startRun(request), {
+              target, task: { kind: 'stage' }, seenDraftHash: documentHash(draft.document),
+              worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'medium' } }
+            } satisfies RunStartRequest)
+            expect(requested.ok).toBe(true)
+            await expect(page.getByText(/값 없음.*AI 작업본에 저장되지 않은 값/)).toBeVisible({ timeout: 20_000 })
+            expect((await unmarked.store.readDraft()).document.finish).toBeUndefined()
+
+            const picture = (await page.getByRole('img', { name: '아이템 작업본' }).boundingBox())!
+            const place = (x: number, y: number) =>
+              page.mouse.click(picture.x + x * picture.width / 32, picture.y + y * picture.height / 32)
+            await button(page, '기준점').click()
+            await place(18, 29)
+            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 없음')
+            await button(page, '잡는 점').click()
+            await place(17.5, 19.5)
+            await expect.poll(async () => (await unmarked.store.readDraft()).document.finish).toEqual(chosenItem)
+            await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok).toBe(true)
+            await button(page, '1판으로 확정').click()
+            await expect.poll(async () => (await unmarked.store.latestVersion())?.document.finish).toEqual(chosenItem)
+            await button(page, '라이브러리').first().click()
+
             await navigate(page, spare.name, true)
             await button(page, '손에 쥔 참고').click()
             await expect(page.getByRole('img', { name: '톨', exact: true })).toBeVisible()

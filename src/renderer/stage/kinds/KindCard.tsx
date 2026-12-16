@@ -51,7 +51,10 @@ export const boxText = (b: EdgeBox): string => `${b.x}, ${b.y}, ${b.width}, ${b.
 export function fieldsOf(finish: KindFinish, view: KindPanelView, values: Record<string, string> = {}): Field[] {
   const point = (key: string, label: string, p: CellPoint | null, pick: PickKind | null, empty = false): Field =>
     ({ key, label, kind: 'point', empty, value: pointText(p), pick })
-  if (finish.kind === 'item') return finish.grip || view.held ? [point('grip', '잡는 점', finish.grip, 'cell', true)] : []
+  if (finish.kind === 'item') return [
+    ...(finish.grip || view.held ? [point('grip', '잡는 점', finish.grip, 'cell', true)] : []),
+    point('anchor', '기준점', finish.anchor ?? null, 'edge', true)
+  ]
   if (finish.kind === 'poses') {
     return WEAPON_POSES.flatMap((pose) => [
       point(`${pose}.grip`, `${WEAPON_POSE_LABELS[pose]} · 잡는 점`, finish.poses[pose].grip, null, true),
@@ -115,7 +118,11 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
     const xy = field.empty && !text.trim() ? null : numbers(text, 2)
     if (!xy && !(field.empty && !text.trim())) return `${field.label} · x, y를 정수로 입력`
     const at = xy ? { x: xy[0], y: xy[1] } : null
-    if (next.kind === 'item') next.grip = at
+    if (next.kind === 'item') {
+      if (field.key === 'grip') next.grip = at
+      else if (at) next.anchor = at
+      else delete next.anchor
+    }
     if (next.kind === 'poses') {
       const [pose, which] = field.key.split('.')
       const cell = next.poses[WEAPON_POSES.find((p) => p === pose) ?? 'held']

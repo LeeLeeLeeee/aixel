@@ -570,6 +570,10 @@ export const RUN_IPC = {
   changed: 'runs:changed'
 } as const
 
+export class MissingFinishValuesError extends Error {
+  readonly reason = '값 없음'
+}
+
 /** W55a: the pose review refused the plan. The run ends with this reason, not 「실행 결과를 정리하지 못했습니다.」. */
 export class PoseRefusedError extends Error {
   readonly reason = '자세 검토가 짓기를 거절했습니다.'
