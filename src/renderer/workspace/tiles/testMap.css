@@ -1,0 +1,39 @@
+/* W82 T1 · 시험 맵 (길 칠하기). */
+.tm-bar { display:flex; align-items:center; gap:6px; min-width:0; }
+.tm-bar .ws-btn { display:inline-flex; align-items:center; gap:6px; }
+.tm-sep { width:1px; height:24px; background:#3a3a3a; margin:0 2px; }
+.tm-size-anchor { position:relative; display:inline-flex; }
+.tm-size { position:fixed; z-index:40; width:248px; display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid #3a3a3a; border-radius:10px; background:#1a1a1a; box-shadow:0 10px 30px #0009; }
+.tm-size-row { display:flex; align-items:center; gap:6px; font-size:13px; color:#a3a3a3; }
+.tm-size-row > span:first-child { width:44px; flex:none; }
+.tm-size-row input { width:52px; height:36px; box-sizing:border-box; padding:0 8px; border:1px solid #3a3a3a; border-radius:8px; background:#0a0a0a; color:#fff; text-align:right; font-size:13px; }
+.tm-size-fixed { color:#fff; }
+.tm-size-note { font-size:12px; color:#a3a3a3; }
+.tm-size-warn { font-size:12px; color:#ffb36b; }
+.tm-size-actions { display:flex; justify-content:flex-end; gap:6px; }
+.tm-apply:not(:disabled) { border-color:#d4d4d4; color:#fff; font-weight:600; }
+.tm-area { position:absolute; inset:0; overflow:auto; }
+.tm-surface { display:grid; place-items:center; box-sizing:border-box; min-width:100%; min-height:100%; width:max-content; padding:16px; }
+.tm-drawing { position:relative; touch-action:none; }
+.tm-picture { position:absolute; left:0; top:0; image-rendering:pixelated; }
+.tm-overlay { position:absolute; left:0; top:0; pointer-events:none; }
+.tm-zoom-box { position:absolute; border:1px dashed #ff7a3d; pointer-events:none; }
+.tm-tool-brush .tm-drawing,.tm-tool-erase .tm-drawing,.tm-tool-fill .tm-drawing { cursor:crosshair; }
+.tm-tool-hand .tm-drawing { cursor:grab; }
+.tm-tool-zoom .tm-drawing { cursor:zoom-in; }
+.tm-right { display:flex; flex-direction:column; gap:6px; padding:8px 6px; }
+.tm-right h2 { margin:6px 0 0; font-size:13px; }
+.tm-dim { margin:0; font-size:12px; color:#a3a3a3; }
+.tm-side { display:flex; align-items:center; gap:8px; height:40px; padding:0 6px; border:1px solid transparent; border-radius:7px; background:transparent; color:#d4d4d4; font-size:13px; text-align:left; }
+.tm-side[aria-pressed="true"] { border-color:#525252; background:#262626; color:#fff; font-weight:700; }
+.tm-side img,.tm-swatch { width:28px; height:28px; flex:none; border-radius:4px; image-rendering:pixelated; box-shadow:0 0 0 1px #525252; }
+.tm-side-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tm-side-where { color:#a3a3a3; font-size:12px; font-weight:400; }
+.tm-layer { display:flex; flex-direction:column; gap:4px; }
+.tm-layer-name { display:flex; align-items:center; gap:6px; height:36px; padding:0 8px; border:1px solid transparent; border-radius:7px; background:transparent; color:#fff; font-size:13px; text-align:left; }
+.tm-layer-name[aria-pressed="true"] { border-color:#525252; background:#262626; }
+.tm-layer-name span { color:#a3a3a3; font-size:12px; }
+.tm-layer-name .tm-layer-pick { margin-left:auto; color:#ff7a3d; font-weight:700; }
+.tm-layer-toggles { display:flex; gap:4px; }
+.tm-layer-toggles .ws-btn,.tm-layer-lock { flex:1; height:36px; display:inline-flex; align-items:center; justify-content:center; gap:4px; font-size:12px; }
+.tm-layer-lock { border:1px solid #2e2e2e; border-radius:7px; color:#a3a3a3; box-sizing:border-box; }

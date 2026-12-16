@@ -1,6 +1,8 @@
 import { CodedError } from '../core/errorCauses'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
+import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
+import type { TestMapFile } from '../shared/tileTestMap'
 import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
@@ -686,6 +688,15 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_IPC.readTileWorkspace, '작업 불러오기', 'read-failed', async (_event, target: StageTarget) =>
     readTileWorkspace(target, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }))
+  handleErrorIpc(STAGE_IPC.readTestMap, '시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readTestMap(target.root, target.assetId))
+  ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile) => {
+    try {
+      return { ok: true, map: await saveTestMap(target.root, target.assetId, map) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   handleErrorIpc(STAGE_IPC.editTileWorkspace, '작업 저장', 'ipc-rejected', (_event, target: StageTarget, hash: string, edit: TileWorkspaceEdit) =>
     act(target, () => editTileWorkspace(target, hash, edit))
   )

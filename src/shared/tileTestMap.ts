@@ -1,0 +1,243 @@
+/**
+ * W82 T1: the 시험 맵 of a 16-piece (dual grid) tileset. Plain data and pure rules only: the window paints with them and
+ * the main process saves what the window sends after checking it with them.
+ *
+ * A map is cols × rows 게임 칸, each holding one of the two materials (1 = 위 재질, 0 = 아래 재질). The pieces sit on the
+ * half-cell shifted layer: piece (x, y), x in 0..cols and y in 0..rows, reads the four cells around the corner it
+ * covers — top-left (x-1, y-1) = 1, top-right (x, y-1) = 2, bottom-right (x, y) = 4, bottom-left (x-1, y) = 8 — and its
+ * number is the sum of the bits whose cell holds the upper material. The same bits as resources/rules/tilesetRules.json
+ * `corners` (python tileset_geometry.mask_at) and game-workbench `roomGround.ts`; past the map's edge a cell repeats the
+ * nearest edge cell, as roomGround.ts does.
+ */
+
+export const TEST_MAP_MIN = 1
+export const TEST_MAP_MAX = 40
+export const TEST_MAP_START = { cols: 16, rows: 10 } as const
+/** Steps kept for 되돌리기 (one drag = one step). */
+export const TEST_MAP_HISTORY = 50
+
+export interface TestMapCells {
+  cols: number
+  rows: number
+  /** Row-major, one character per cell: '1' 위 재질, '0' 아래 재질. */
+  cells: string
+}
+
+export interface TestMapFile extends TestMapCells {
+  schemaVersion: 1
+  /** Goes up by one on every save; a save made from an older revision is refused. */
+  revision: number
+  undo: TestMapCells[]
+  redo: TestMapCells[]
+}
+
+/** One of the two materials as the map paints it. */
+export interface TestMapSide {
+  name: string
+  color: string
+  /** The material's first tile, when it is a material asset with a confirmed version. */
+  picture: string | null
+}
+
+export interface TestMapView {
+  map: TestMapFile
+  tileSize: number
+  upper: TestMapSide
+  lower: TestMapSide
+  /** The 16 pieces by number (data URLs), when the tileset's 마무리 has them; null before. */
+  pieces: string[] | null
+  /** Where `pieces` come from, said in words (「마무리 작업본」, 「마무리 3판」). */
+  piecesFrom: string | null
+}
+
+export type TestMapGrow = 'right-down' | 'left-down' | 'right-up' | 'left-up'
+export const TEST_MAP_GROW_LABELS: Readonly<Record<TestMapGrow, string>> = {
+  'right-down': '오른쪽 · 아래', 'left-down': '왼쪽 · 아래', 'right-up': '오른쪽 · 위', 'left-up': '왼쪽 · 위'
+}
+
+/** Corner bits of a piece: [dx, dy, bit] from the piece's corner, the same order as `corners` in tilesetRules.json. */
+export const TEST_MAP_CORNERS: readonly (readonly [number, number, number])[] = [[-1, -1, 1], [0, -1, 2], [0, 0, 4], [-1, 0, 8]]
+
+export function emptyTestMap(cols: number = TEST_MAP_START.cols, rows: number = TEST_MAP_START.rows): TestMapFile {
+  return { schemaVersion: 1, revision: 0, cols, rows, cells: '0'.repeat(cols * rows), undo: [], redo: [] }
+}
+
+export function testMapSizeProblem(cols: number, rows: number): string | null {
+  const ok = (n: number) => Number.isInteger(n) && n >= TEST_MAP_MIN && n <= TEST_MAP_MAX
+  return ok(cols) && ok(rows) ? null : `시험 맵은 가로·세로 ${TEST_MAP_MIN}~${TEST_MAP_MAX}칸입니다.`
+}
+
+export function testMapCellsProblem(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return '시험 맵 칸을 읽을 수 없습니다.'
+  const { cols, rows, cells } = value as Partial<TestMapCells>
+  if (typeof cols !== 'number' || typeof rows !== 'number') return '시험 맵 크기를 읽을 수 없습니다.'
+  const size = testMapSizeProblem(cols, rows)
+  if (size) return size
+  if (typeof cells !== 'string' || cells.length !== cols * rows || /[^01]/.test(cells)) return '시험 맵 칸이 크기와 맞지 않습니다.'
+  return null
+}
+
+/** The cell at (x, y), past the edge the nearest edge cell. */
+export function testMapCell(map: TestMapCells, x: number, y: number): number {
+  const cx = Math.min(map.cols - 1, Math.max(0, x))
+  const cy = Math.min(map.rows - 1, Math.max(0, y))
+  return map.cells.charCodeAt(cy * map.cols + cx) === 49 ? 1 : 0
+}
+
+/** The number (0–15) of piece (x, y) on the half-cell shifted layer, x in 0..cols, y in 0..rows. */
+export function testMapPiece(map: TestMapCells, x: number, y: number): number {
+  let mask = 0
+  for (const [dx, dy, bit] of TEST_MAP_CORNERS) if (testMapCell(map, x + dx, y + dy)) mask |= bit
+  return mask
+}
+
+/** How many times each of the 16 pieces shows on the map (the (cols+1) × (rows+1) shifted layer). */
+export function testMapUses(map: TestMapCells): number[] {
+  const uses = Array<number>(16).fill(0)
+  for (let y = 0; y <= map.rows; y++) for (let x = 0; x <= map.cols; x++) uses[testMapPiece(map, x, y)]++
+  return uses
+}
+
+/** Where piece `number` shows: the shifted-layer corners (x, y). */
+export function testMapPlaces(map: TestMapCells, number: number): { x: number; y: number }[] {
+  const places: { x: number; y: number }[] = []
+  for (let y = 0; y <= map.rows; y++) for (let x = 0; x <= map.cols; x++) if (testMapPiece(map, x, y) === number) places.push({ x, y })
+  return places
+}
+
+export function testMapUpperCount(map: TestMapCells): number {
+  let count = 0
+  for (let i = 0; i < map.cells.length; i++) if (map.cells.charCodeAt(i) === 49) count++
+  return count
+}
+
+/**
+ * Where piece `mask`'s upper material belongs, size × size, 1 = upper. Python `kinds_tileset.tile_shape` for a
+ * top-down 16-piece tileset: each corner's weight is bilinear from its corner and a pixel is upper at weight ≥ 0.5.
+ */
+export function testMapShape(mask: number, size: number): Uint8Array {
+  const shape = new Uint8Array(size * size)
+  for (let y = 0; y < size; y++) {
+    const v = (y + 0.5) / size
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size
+      let weight = 0
+      if (mask & 1) weight += (1 - u) * (1 - v)
+      if (mask & 2) weight += u * (1 - v)
+      if (mask & 4) weight += u * v
+      if (mask & 8) weight += (1 - u) * v
+      shape[y * size + x] = weight >= 0.5 ? 1 : 0
+    }
+  }
+  return shape
+}
+
+/** The cells a 연결 채우기 at (x, y) turns to `value`: the 4-connected run of cells holding the clicked cell's material. */
+export function testMapFill(map: TestMapCells, x: number, y: number, value: 0 | 1): number[] {
+  if (x < 0 || y < 0 || x >= map.cols || y >= map.rows) return []
+  const start = y * map.cols + x
+  const from = map.cells[start]
+  if (from === String(value)) return []
+  const seen = new Uint8Array(map.cells.length)
+  const out: number[] = []
+  const stack = [start]
+  seen[start] = 1
+  while (stack.length) {
+    const i = stack.pop()!
+    out.push(i)
+    const cx = i % map.cols, cy = (i - cx) / map.cols
+    for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]]) {
+      if (nx < 0 || ny < 0 || nx >= map.cols || ny >= map.rows) continue
+      const n = ny * map.cols + nx
+      if (seen[n] || map.cells[n] !== from) continue
+      seen[n] = 1
+      stack.push(n)
+    }
+  }
+  return out.sort((a, b) => a - b)
+}
+
+/** The cells a square brush of `size` cells covers when its top-left sits at the cell under the pointer. */
+export function testMapBrush(map: TestMapCells, x: number, y: number, size: number): number[] {
+  const out: number[] = []
+  for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) {
+    const cx = x + dx, cy = y + dy
+    if (cx >= 0 && cy >= 0 && cx < map.cols && cy < map.rows) out.push(cy * map.cols + cx)
+  }
+  return out
+}
+
+export function testMapWith(map: TestMapCells, cells: readonly number[], value: 0 | 1): TestMapCells {
+  if (!cells.length) return map
+  const chars = map.cells.split('')
+  for (const i of cells) chars[i] = String(value)
+  return { cols: map.cols, rows: map.rows, cells: chars.join('') }
+}
+
+function growOffset(grow: TestMapGrow, from: number, to: number, axis: 'x' | 'y'): number {
+  const toward = axis === 'x' ? (grow.startsWith('left') ? 'start' : 'end') : (grow.endsWith('up') ? 'start' : 'end')
+  return toward === 'start' ? to - from : 0
+}
+
+/** The map at a new size: kept cells stay where `grow` says, new cells are the lower material. */
+export function testMapResize(map: TestMapCells, cols: number, rows: number, grow: TestMapGrow): TestMapCells {
+  const ox = growOffset(grow, map.cols, cols, 'x'), oy = growOffset(grow, map.rows, rows, 'y')
+  const chars = Array<string>(cols * rows).fill('0')
+  for (let y = 0; y < map.rows; y++) for (let x = 0; x < map.cols; x++) {
+    const nx = x + ox, ny = y + oy
+    if (nx >= 0 && ny >= 0 && nx < cols && ny < rows) chars[ny * cols + nx] = map.cells[y * map.cols + x]
+  }
+  return { cols, rows, cells: chars.join('') }
+}
+
+/** Upper-material cells a resize would drop (said before 「적용」). */
+export function testMapLost(map: TestMapCells, cols: number, rows: number, grow: TestMapGrow): number {
+  const ox = growOffset(grow, map.cols, cols, 'x'), oy = growOffset(grow, map.rows, rows, 'y')
+  let lost = 0
+  for (let y = 0; y < map.rows; y++) for (let x = 0; x < map.cols; x++) {
+    const nx = x + ox, ny = y + oy
+    if ((nx < 0 || ny < 0 || nx >= cols || ny >= rows) && map.cells[y * map.cols + x] === '1') lost++
+  }
+  return lost
+}
+
+/** The file after one change: the old cells go on 되돌리기, 다시 하기 is cleared. */
+export function testMapChanged(file: TestMapFile, next: TestMapCells): TestMapFile {
+  const was: TestMapCells = { cols: file.cols, rows: file.rows, cells: file.cells }
+  return { ...file, ...next, undo: [...file.undo, was].slice(-TEST_MAP_HISTORY), redo: [] }
+}
+
+export function testMapUndo(file: TestMapFile): TestMapFile | null {
+  const back = file.undo.at(-1)
+  if (!back) return null
+  const now: TestMapCells = { cols: file.cols, rows: file.rows, cells: file.cells }
+  return { ...file, ...back, undo: file.undo.slice(0, -1), redo: [...file.redo, now].slice(-TEST_MAP_HISTORY) }
+}
+
+export function testMapRedo(file: TestMapFile): TestMapFile | null {
+  const forward = file.redo.at(-1)
+  if (!forward) return null
+  const now: TestMapCells = { cols: file.cols, rows: file.rows, cells: file.cells }
+  return { ...file, ...forward, redo: file.redo.slice(0, -1), undo: [...file.undo, now].slice(-TEST_MAP_HISTORY) }
+}
+
+export function testMapFileProblem(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return '시험 맵 파일을 읽을 수 없습니다.'
+  const file = value as Partial<TestMapFile>
+  if (file.schemaVersion !== 1 || !Number.isSafeInteger(file.revision) || (file.revision ?? -1) < 0) return '시험 맵 파일의 판이 맞지 않습니다.'
+  const own = testMapCellsProblem(file)
+  if (own) return own
+  if (!Array.isArray(file.undo) || !Array.isArray(file.redo) || file.undo.length > TEST_MAP_HISTORY || file.redo.length > TEST_MAP_HISTORY) {
+    return '시험 맵 기록을 읽을 수 없습니다.'
+  }
+  for (const step of [...file.undo, ...file.redo]) {
+    const problem = testMapCellsProblem(step)
+    if (problem) return problem
+  }
+  return null
+}
+
+/** The tilesets whose 시험 맵 this paints: 16 pieces seen from above or the side (not quarter view). */
+export function hasTestMap(settings: { layout: number; view: string }): boolean {
+  return settings.layout === 16 && settings.view !== 'quarter'
+}

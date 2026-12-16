@@ -1,0 +1,114 @@
+/**
+ * W82 T1: the 시험 맵 kept in the tileset's own folder (`testmap.json`). It stays in aixel: the bundle sends the tileset's
+ * pieces and rules only (결정 12/16). Painting happens in the window; this side checks and saves what it sends.
+ */
+import { join } from 'node:path'
+import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
+import {
+  emptyTestMap, hasTestMap, testMapFileProblem, type TestMapFile, type TestMapSide, type TestMapView
+} from '../../shared/tileTestMap'
+import { openAsset, type AssetHandle } from '../asset'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { openLibrary } from '../library'
+import type { PixelDocument } from '../methods/pixel/document'
+import { decodePng, encodePng, type Rgba } from '../png'
+import { StageStore } from '../stage'
+import { choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
+import { readTileRequest } from '../stages/kinds'
+import { pngUrl } from '../stages/pictures'
+import { framePng } from './run'
+
+export const TEST_MAP_FILE = 'testmap.json'
+
+/** Colours for a side described in words: the board's 모래 and 풀밭. */
+const WORDS_COLOURS = { upper: '#ffce73', lower: '#438575' } as const
+
+const mapPath = (asset: AssetHandle): string => join(asset.dir, TEST_MAP_FILE)
+
+async function tilesetOf(asset: AssetHandle) {
+  const request = await readTileRequest(asset)
+  if (request?.settings.kind !== 'tileset') throw new Error('타일셋에만 시험 맵이 있습니다.')
+  if (!hasTestMap(request.settings.tileset)) throw new Error('시험 맵은 16장(반 칸 옮김) 타일셋에서 칠합니다.')
+  return request.settings.tileset
+}
+
+export async function readTestMapFile(asset: AssetHandle): Promise<TestMapFile> {
+  if (!(await exists(mapPath(asset)))) return emptyTestMap()
+  const value = await readJson(mapPath(asset))
+  const problem = testMapFileProblem(value)
+  if (problem) throw new Error(problem)
+  return value as TestMapFile
+}
+
+/** The colour most of a picture's opaque pixels have. */
+export function mainColour(image: Rgba): string | null {
+  const counts = new Map<number, number>()
+  for (let i = 0; i < image.data.length; i += 4) {
+    if (image.data[i + 3] < 255) continue
+    const key = (image.data[i] << 16) | (image.data[i + 1] << 8) | image.data[i + 2]
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  let best: number | null = null, most = 0
+  for (const [key, count] of counts) if (count > most) { best = key; most = count }
+  return best === null ? null : `#${best.toString(16).padStart(6, '0')}`
+}
+
+async function sideOf(asset: AssetHandle, side: 'upper' | 'lower', words: boolean): Promise<TestMapSide> {
+  const fallback: TestMapSide = { name: side === 'upper' ? '위 재질' : '아래 재질', color: WORDS_COLOURS[side], picture: null }
+  if (words) return fallback
+  const choice = (await readAssetInputs(asset)).find(({ slot }) => slot === side)
+  if (!choice) return fallback
+  const { source, output } = await readAssetOutput(asset.lib.root, choiceRef(choice))
+  if (output.shape !== 'picture') return { ...fallback, name: source.meta.name }
+  const bytes = await source.blobs.get(output.picture)
+  return { name: source.meta.name, color: mainColour(decodePng(bytes)) ?? fallback.color, picture: pngUrl(bytes) }
+}
+
+/** The 16 pieces of the tileset's 마무리: the draft when there is one, else the newest version. */
+async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: string } | null> {
+  const store = new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE)
+  let doc: PixelDocument | null = null
+  let from = ''
+  if (await store.hasDraft()) {
+    doc = (await store.readDraft()).document
+    from = '마무리 작업본'
+  } else {
+    const latest = await store.latestVersion()
+    if (latest) {
+      doc = latest.document
+      from = `마무리 ${latest.version}판`
+    }
+  }
+  if (doc?.finish?.kind !== 'tileset' || doc.finish.tiles.length !== 16) return null
+  const finish = doc.finish
+  const pieces = await Promise.all(finish.tiles.map(async (id) => pngUrl(encodePng(decodePng(await framePng(asset, doc, id))))))
+  return { pieces, from }
+}
+
+/** Null for an asset with no 시험 맵 (not a 16-piece tileset seen from above or the side). */
+export async function readTestMap(root: string, assetId: string): Promise<TestMapView | null> {
+  const asset = await openAsset(await openLibrary(root), assetId)
+  const request = await readTileRequest(asset)
+  if (request?.settings.kind !== 'tileset' || !hasTestMap(request.settings.tileset)) return null
+  const tileset = request.settings.tileset
+  const [map, upper, lower, pieces] = await Promise.all([
+    readTestMapFile(asset),
+    sideOf(asset, 'upper', tileset.upper.source === 'words'),
+    sideOf(asset, 'lower', tileset.lower.source === 'words'),
+    piecesOf(asset)
+  ])
+  return { map, tileSize: tileset.tileSize, upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null }
+}
+
+/** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */
+export async function saveTestMap(root: string, assetId: string, next: TestMapFile): Promise<TestMapFile> {
+  const asset = await openAsset(await openLibrary(root), assetId)
+  await tilesetOf(asset)
+  const problem = testMapFileProblem(next)
+  if (problem) throw new Error(problem)
+  const current = await readTestMapFile(asset)
+  if (current.revision !== next.revision) throw new Error('시험 맵이 다른 곳에서 바뀌었습니다. 다시 열어 주세요.')
+  const saved: TestMapFile = { ...next, revision: next.revision + 1 }
+  await writeJsonAtomic(mapPath(asset), saved)
+  return saved
+}

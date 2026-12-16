@@ -1,0 +1,249 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  testMapBrush, testMapFill, testMapPiece, testMapShape, testMapWith, type TestMapCells
+} from '../../../shared/tileTestMap'
+
+export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom'
+
+/** A rectangle of map pixels (unscaled) for 「고른 영역 맞춰 보기」. */
+export interface TestMapArea { x: number; y: number; width: number; height: number }
+
+type Props = {
+  map: TestMapCells
+  tileSize: number
+  upperColor: string
+  lowerColor: string
+  /** The 16 pieces by number, drawn instead of the two colours when `pictures` is on. */
+  pieces: HTMLImageElement[] | null
+  pictures: boolean
+  /** 경계 층: off draws the cells themselves as colour blocks. */
+  border: boolean
+  /** 게임 칸 선 and the half-cell 조각 격자. */
+  grid: boolean
+  half: boolean
+  scale: number
+  tool: TestMapTool
+  brush: number
+  /** 칠할 재질: 1 위, 0 아래. The eraser always paints 0. */
+  ink: 0 | 1
+  editable: boolean
+  /** Pieces to outline (shifted-layer corners), e.g. the places of a picked piece. */
+  marks?: { x: number; y: number }[]
+  /** Kept scroll of the area, restored when the screen opens again. */
+  scroll: { left: number; top: number }
+  onScroll(left: number, top: number): void
+  /** One drag or one fill: the map after it. */
+  onStroke(next: TestMapCells, changed: number): void
+  onZoomArea(area: TestMapArea | null, at: { x: number; y: number }): void
+  /** Size of the area the map is shown in, for 맞춰 보기. */
+  onArea(width: number, height: number): void
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16)
+  return [n >> 16, (n >> 8) & 255, n & 255]
+}
+
+/** The 16 pieces drawn in two colours from their shape (python `tile_shape`), one small canvas each. */
+function colourPieces(size: number, upper: string, lower: string): HTMLCanvasElement[] {
+  const up = hexRgb(upper), low = hexRgb(lower)
+  return Array.from({ length: 16 }, (_, mask) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = size
+    canvas.height = size
+    const ctx = canvas.getContext('2d')!
+    const image = ctx.createImageData(size, size)
+    const shape = testMapShape(mask, size)
+    for (let i = 0; i < shape.length; i++) image.data.set([...(shape[i] ? up : low), 255], i * 4)
+    ctx.putImageData(image, 0, 0)
+    return canvas
+  })
+}
+
+/** The cells on the straight line from one cell to another, both ends included (Bresenham). */
+export function lineCells(x0: number, y0: number, x1: number, y1: number): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = []
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1
+  let err = dx + dy, x = x0, y = y0
+  for (;;) {
+    out.push({ x, y })
+    if (x === x1 && y === y1) return out
+    const e2 = 2 * err
+    if (e2 >= dy) { err += dy; x += sx }
+    if (e2 <= dx) { err += dx; y += sy }
+  }
+}
+
+export function TestMapCanvas(p: Props): React.JSX.Element {
+  const area = useRef<HTMLDivElement | null>(null)
+  const picture = useRef<HTMLCanvasElement | null>(null)
+  const overlay = useRef<HTMLCanvasElement | null>(null)
+  const working = useRef<TestMapCells>(p.map)
+  const stroke = useRef<{ changed: Set<number>; last: number | null } | null>(null)
+  const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const [lastMs, setLastMs] = useState<number | null>(null)
+  const T = p.tileSize
+  const W = p.map.cols * T, H = p.map.rows * T
+  const sources = useRef<CanvasImageSource[]>([])
+
+  if (!stroke.current) working.current = p.map
+  const drawPieces = (ctx: CanvasRenderingContext2D, map: TestMapCells, xs: [number, number], ys: [number, number]): void => {
+    for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) {
+      if (x < 0 || y < 0 || x > map.cols || y > map.rows) continue
+      if (p.border) ctx.drawImage(sources.current[testMapPiece(map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
+    }
+    if (!p.border) {
+      for (let y = Math.max(0, ys[0] - 1); y <= Math.min(map.rows - 1, ys[1]); y++) for (let x = Math.max(0, xs[0] - 1); x <= Math.min(map.cols - 1, xs[1]); x++) {
+        ctx.fillStyle = map.cells[y * map.cols + x] === '1' ? p.upperColor : p.lowerColor
+        ctx.fillRect(x * T, y * T, T, T)
+      }
+    }
+  }
+  const drawAll = (): void => {
+    const canvas = picture.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    drawPieces(ctx, working.current, [0, working.current.cols], [0, working.current.rows])
+  }
+
+  useLayoutEffect(() => {
+    sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor)
+    drawAll()
+  }, [p.map, T, p.upperColor, p.lowerColor, p.pieces, p.pictures, p.border])
+
+  // Lines and marks at screen resolution, so a line stays one pixel at any scale.
+  const shownW = Math.round(W * p.scale), shownH = Math.round(H * p.scale)
+  const cellPx = T * p.scale
+  useLayoutEffect(() => {
+    const canvas = overlay.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    const line = (x0: number, y0: number, x1: number, y1: number) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke() }
+    if (p.grid) {
+      ctx.strokeStyle = 'rgba(255,255,255,.18)'
+      ctx.lineWidth = 1
+      for (let x = 1; x < p.map.cols; x++) line(Math.round(x * cellPx) + 0.5, 0, Math.round(x * cellPx) + 0.5, shownH)
+      for (let y = 1; y < p.map.rows; y++) line(0, Math.round(y * cellPx) + 0.5, shownW, Math.round(y * cellPx) + 0.5)
+    }
+    if (p.half) {
+      ctx.strokeStyle = 'rgba(0,0,0,.35)'
+      ctx.setLineDash([4, 4])
+      for (let x = 0; x <= p.map.cols; x++) line(Math.round((x + 0.5) * cellPx) + 0.5, 0, Math.round((x + 0.5) * cellPx) + 0.5, shownH)
+      for (let y = 0; y <= p.map.rows; y++) line(0, Math.round((y + 0.5) * cellPx) + 0.5, shownW, Math.round((y + 0.5) * cellPx) + 0.5)
+      ctx.setLineDash([])
+    }
+    if (p.marks?.length) {
+      ctx.strokeStyle = '#ff7a3d'
+      ctx.lineWidth = 2
+      for (const { x, y } of p.marks) ctx.strokeRect(Math.round((x - 0.5) * cellPx) + 1, Math.round((y - 0.5) * cellPx) + 1, Math.round(cellPx) - 2, Math.round(cellPx) - 2)
+    }
+  }, [p.grid, p.half, p.marks, shownW, shownH, cellPx, p.map.cols, p.map.rows])
+
+  useEffect(() => {
+    const el = area.current
+    if (!el) return
+    const observer = new ResizeObserver(() => p.onArea(el.clientWidth, el.clientHeight))
+    observer.observe(el)
+    p.onArea(el.clientWidth, el.clientHeight)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const el = area.current
+    if (el) { el.scrollLeft = p.scroll.left; el.scrollTop = p.scroll.top }
+  }, [p.scale])
+
+  const cellAt = (event: React.PointerEvent): { x: number; y: number; px: number; py: number } => {
+    const rect = picture.current!.getBoundingClientRect()
+    const px = (event.clientX - rect.left) / rect.width * W, py = (event.clientY - rect.top) / rect.height * H
+    return { x: Math.floor(px / T), y: Math.floor(py / T), px, py }
+  }
+  const paintAt = (x: number, y: number): void => {
+    if (x < 0 || y < 0 || x >= working.current.cols || y >= working.current.rows) return
+    const started = performance.now()
+    const map = working.current
+    const value: 0 | 1 = p.tool === 'erase' ? 0 : p.ink
+    const cells = (p.tool === 'fill' ? testMapFill(map, x, y, value) : testMapBrush(map, x, y, p.brush))
+      .filter((i) => map.cells[i] !== String(value))
+    if (!cells.length) return
+    const next = testMapWith(map, cells, value)
+    working.current = next
+    cells.forEach((i) => stroke.current?.changed.add(i))
+    const ctx = picture.current!.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    const xs = cells.map((i) => i % map.cols), ys = cells.map((i) => Math.floor(i / map.cols))
+    // A cell's four corners touch pieces (x..x+1, y..y+1): only those are drawn again.
+    drawPieces(ctx, next, [Math.min(...xs), Math.max(...xs) + 1], [Math.min(...ys), Math.max(...ys) + 1])
+    setLastMs(Math.round((performance.now() - started) * 100) / 100)
+  }
+  const finish = (): void => {
+    const done = stroke.current
+    stroke.current = null
+    if (done?.changed.size) p.onStroke(working.current, done.changed.size)
+  }
+
+  const painting = p.editable && (p.tool === 'brush' || p.tool === 'erase' || p.tool === 'fill')
+  return <div ref={area} className={`tm-area tm-tool-${p.tool}`} onScroll={(event) => p.onScroll(event.currentTarget.scrollLeft, event.currentTarget.scrollTop)}>
+    <div className="tm-surface">
+      <div className="tm-drawing" style={{ width: shownW, height: shownH }}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          const at = cellAt(event)
+          if (p.tool === 'hand') {
+            pan.current = { x: event.clientX, y: event.clientY, left: area.current!.scrollLeft, top: area.current!.scrollTop }
+            return
+          }
+          if (p.tool === 'zoom') {
+            setBox({ x0: at.px, y0: at.py, x1: at.px, y1: at.py })
+            return
+          }
+          if (!painting) return
+          stroke.current = { changed: new Set(), last: null }
+          paintAt(at.x, at.y)
+          if (p.tool === 'fill') finish()
+          else stroke.current && (stroke.current.last = at.y * p.map.cols + at.x)
+        }}
+        onPointerMove={(event) => {
+          if (pan.current && area.current) {
+            area.current.scrollLeft = pan.current.left - (event.clientX - pan.current.x)
+            area.current.scrollTop = pan.current.top - (event.clientY - pan.current.y)
+            return
+          }
+          if (box) {
+            const at = cellAt(event)
+            setBox({ ...box, x1: Math.max(0, Math.min(W, at.px)), y1: Math.max(0, Math.min(H, at.py)) })
+            return
+          }
+          if (!stroke.current) return
+          const at = cellAt(event)
+          const key = at.y * p.map.cols + at.x
+          const last = stroke.current.last
+          if (key === last) return
+          stroke.current.last = key
+          // A fast drag skips cells between two pointer events: the line between them is painted too.
+          const from = last === null ? at : { x: last % p.map.cols, y: Math.floor(last / p.map.cols) }
+          for (const cell of lineCells(from.x, from.y, at.x, at.y).slice(last === null ? 0 : 1)) paintAt(cell.x, cell.y)
+        }}
+        onPointerUp={() => {
+          pan.current = null
+          if (box) {
+            const area = { x: Math.min(box.x0, box.x1), y: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }
+            setBox(null)
+            p.onZoomArea(area.width > T / 2 && area.height > T / 2 ? area : null, { x: box.x0, y: box.y0 })
+            return
+          }
+          finish()
+        }}
+        onPointerCancel={() => { pan.current = null; setBox(null); finish() }}>
+        <canvas ref={picture} className="tm-picture" width={W} height={H} aria-label="시험 맵" role="img"
+          data-paint-ms={lastMs ?? undefined} style={{ width: shownW, height: shownH }} />
+        <canvas ref={overlay} className="tm-overlay" width={shownW} height={shownH} aria-hidden="true" />
+        {box ? <span className="tm-zoom-box" style={{ left: Math.min(box.x0, box.x1) * p.scale, top: Math.min(box.y0, box.y1) * p.scale,
+          width: Math.abs(box.x1 - box.x0) * p.scale, height: Math.abs(box.y1 - box.y0) * p.scale }} /> : null}
+      </div>
+    </div>
+  </div>
+}

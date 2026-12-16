@@ -1,5 +1,6 @@
 import type { PixelSizeGame } from './pixelSize'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
+import type { TestMapFile, TestMapView } from './tileTestMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
@@ -587,6 +588,10 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   readTileWorkspace(target: StageTarget): Promise<TileWorkspaceView | null>
   editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit): Promise<StageResult>
+  /** W82 T1: the tileset's 시험 맵 with its two materials and, once 마무리 has them, its 16 pieces. */
+  readTestMap(target: StageTarget): Promise<TestMapView | null>
+  /** Saves the map when the file is still at `map.revision`; the reply holds the saved file. */
+  saveTestMap(target: StageTarget, map: TestMapFile): Promise<{ ok: true; map: TestMapFile } | { ok: false; error: string }>
   layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint): Promise<StageResult>
@@ -689,6 +694,8 @@ export const STAGE_IPC = {
   transformTile: 'stages:transform-tile',
   readTileWorkspace: 'stages:tile-workspace',
   editTileWorkspace: 'stages:edit-tile-workspace',
+  readTestMap: 'stages:read-test-map',
+  saveTestMap: 'stages:save-test-map',
   requestLayerPictures: 'stages:request-layer-pictures',
   layerPictureHistory: 'stages:layer-picture-history',
   putLayerImage: 'stages:put-layer-image',

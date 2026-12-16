@@ -13,6 +13,8 @@ import { WorkspaceTimeline } from './timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './timeline/playback'
 import './tileWorkspace.css'
 import { IconButton, type IconName } from '../common/IconButton'
+import { hasTestMap, testMapUpperCount } from '../../shared/tileTestMap'
+import { TestMapScreen } from './tiles/TestMapScreen'
 
 type Props = {
   target: StageTarget
@@ -47,6 +49,9 @@ type Props = {
 }
 
 const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트' }
+
+// W82 T1: whether an asset's 길 칠하기 tab is the open one, kept while the app is open (stage tabs close it).
+const mapOpenOf = new Map<string, boolean>()
 
 export function TileWorkspace(p: Props): React.JSX.Element {
   const { target, stage, result } = p
@@ -117,6 +122,22 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const design = stage.design?.candidates ?? []
   const designPicture = design.find(({ id }) => id === stage.design?.pickedId) ?? design[0]
   const settings = work?.settings ?? p.stages.find(({ kindPanel }) => kindPanel?.tileSettings)?.kindPanel?.tileSettings
+  // W82 T1: a 16-piece tileset (not quarter view) has a 시험 맵; the main process says so with the map itself.
+  const [mapOn, setMapOn] = useState(settings?.kind === 'tileset' && hasTestMap(settings.tileset))
+  const mapKey = `${root}\n${assetId}`
+  const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? false)
+  const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open) }
+  const [painted, setPainted] = useState(false)
+  useEffect(() => {
+    if (p.kind !== 'tileset' || mapOpen) return
+    let live = true
+    void window.aixelStages.readTestMap(target).then((data) => {
+      if (!live) return
+      setMapOn(!!data)
+      setPainted(!!data && testMapUpperCount(data.map) > 0)
+    }, () => undefined)
+    return () => { live = false }
+  }, [p.kind, mapOpen, root, assetId])
   const room = work?.room ?? (!p.candidate ? stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))?.image : null)
   const placements = work?.placements ?? []
   const locked = p.busy || p.going || editing || (!!stage.heldWhy && !p.candidate)
@@ -262,9 +283,18 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     </button>)}
   </div> : null
   const uses = !stage.def.candidates && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
+  const stageTabs = p.stages.map((item) => ({ id: item.def.id, label: item.def.label, current: !mapOpen && item.def.id === stageId,
+    status: item.state === 'confirmed' ? '끝' : !mapOpen && item.def.id === stageId ? '지금' : '남음', open: () => { openMap(false); p.onStage(item.def.id) } }))
+  const tasks = [{ tasks: [...(mapOn ? [{ id: 'test-map', label: '길 칠하기', current: mapOpen,
+    status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []), ...stageTabs] }]
+  if (mapOn && mapOpen) {
+    const first = p.stages[0]
+    return <TestMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
+      lockedWhy={p.going ? '실행 중에는 칠하지 않음' : null}
+      next={first ? { id: 'to-pieces', label: '16장 만들기로', run: () => { openMap(false); p.onStage(first.def.id) } } : null} />
+  }
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
-    task={stage.def.label} tasks={[{ tasks: p.stages.map((item) => ({ id: item.def.id, label: item.def.label,
-      current: item.def.id === stageId, status: item.state === 'confirmed' ? '끝' : item.def.id === stageId ? '지금' : '남음', open: () => p.onStage(item.def.id) })) }]}
+    task={stage.def.label} tasks={tasks}
     state={p.going ? '실행 중' : p.failed ? '실행 실패' : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind]}
     next={p.next}
     editMenu={[{ id: 'setup', label: '작업 값·실행', run: () => setShowSettings(true) }]}
