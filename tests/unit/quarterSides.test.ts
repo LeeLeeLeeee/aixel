@@ -21,11 +21,36 @@ const cells = fixture.terrain.map((row) => row.map((id) => ({
 const options = { view: fixture.view, tileSize: fixture.tileSize, floorThickness: fixture.floorThickness, cells }
 
 describe('쿼터뷰 평지 옆면', () => {
-  it('Workbench 공통 그림과 크기 및 RGBA8 전체가 같음', () => {
-    const expected = decodePng(readFileSync(`${dir}/expected.png`))
-    const got = paintQuarterSides(top, options)
+  it.each(['', 'curved-'])('Workbench 공통 그림 %s의 크기 및 RGBA8 전체가 같음', (prefix) => {
+    const source = decodePng(readFileSync(`${dir}/${prefix}top.png`))
+    const expected = decodePng(readFileSync(`${dir}/${prefix}expected.png`))
+    const got = paintQuarterSides(source, options)
     expect([got.width, got.height]).toEqual([expected.width, expected.height])
     expect(Buffer.from(got.data)).toEqual(Buffer.from(expected.data))
+  })
+
+  it.each([{ height: 1 }, { stair: true }])('높은 칸과 계단에서 평지 옆면을 건너뜀 (%j)', (raised) => {
+    const center = cells.map((row, v) => row.map((cell, u) => u === 1 && v === 1 ? { ...cell, ...raised } : cell))
+    const image = paintQuarterSides(top, { ...options, cells: center })
+    expect(image.data[(4 * image.width + 11) * 4 + 3]).toBe(0) // The lower pixel is in the raised center.
+    const curved = decodePng(readFileSync(`${dir}/curved-top.png`))
+    const result = paintQuarterSides(curved, { ...options, cells: center })
+    expect(result.data[(5 * result.width + 12) * 4 + 3]).toBe(0) // The top pixel itself belongs to that cell.
+  })
+
+  it('빈 칸은 위, 왼쪽, 오른쪽, 아래, 대각선 순으로 그리는 평지 칸의 설정을 빌림', () => {
+    const image = blankImage(24, 12)
+    image.data.set([175, 151, 225, 255], (4 * 24 + 12) * 4) // In the center cell.
+    const cell = (color: string) => ({ style: { left: 100, right: 100, drop: 0, color } })
+    const north = cell('#ff0000'), west = cell('#00ff00'), east = cell('#0000ff'), diagonal = cell('#ffff00')
+    const paint = (first: QuarterSideCell, second: QuarterSideCell, third: QuarterSideCell) => {
+      const got = paintQuarterSides(image, { ...options, cells: [[diagonal, first, {}], [second, { draw: false }, third], [{}, {}, {}]] })
+      return Array.from(got.data.slice((5 * 24 + 12) * 4, (5 * 24 + 13) * 4))
+    }
+    expect(paint(north, west, east)).toEqual([255, 0, 0, 255])
+    expect(paint({ ...north, height: 1 }, west, east)).toEqual([0, 255, 0, 255])
+    expect(paint({ ...north, stair: true }, { ...west, draw: false }, east)).toEqual([0, 0, 255, 255])
+    expect(paint({}, {}, {})).toEqual([255, 255, 0, 255])
   })
 
   it('두께가 0이거나 쿼터뷰가 아니거나 옆면 지형이 없으면 윗면을 그대로 반환함', () => {
