@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { StageTarget } from '../../../shared/stages'
 import {
   DECO_COLLISION_LABELS, DECO_PASSAGE_LABELS, DECO_REACTION_LABELS, baseChanged, baseCounts, basePinCount, baseRedo, baseResize, baseUndo, baseWeightsProblem,
@@ -74,6 +74,7 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
   const [zoom, setZoom] = useState<Zoom>('fit')
   const [space, setSpace] = useState({ width: 1056, height: 592 })
   const [sizing, setSizing] = useState(false)
+  const sizeButton = useRef<HTMLButtonElement>(null)
   const [sizeAt, setSizeAt] = useState({ left: 0, top: 0 })
   const [ratio, setRatio] = useState<string[] | null>(null)
   const [variants, setVariants] = useState<HTMLImageElement[]>([])
@@ -312,10 +313,10 @@ export function BaseMapScreen(p: Props): React.JSX.Element {
       {modeBar}
       {mode === 'base' ? <>
         <span className="tm-size-anchor">
-          <button type="button" className="ws-btn" aria-expanded={sizing} aria-label={`시험 맵 크기 · ${map?.cols ?? 0} × ${map?.rows ?? 0}칸`} disabled={!!lockedWhy}
+          <button ref={sizeButton} type="button" className="ws-btn" aria-expanded={sizing} aria-label={`시험 맵 크기 · ${map?.cols ?? 0} × ${map?.rows ?? 0}칸`} disabled={!!lockedWhy}
             title={lockedWhy ?? undefined} onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setSizeAt({ left: box.left, top: box.bottom + 6 }); setSizing(!sizing) }}>
             <Icon name="size" size={16} />{map ? `${map.cols} × ${map.rows}칸` : '…'}</button>
-          {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} unit="재질" grown="비율대로 섞임" onCancel={() => setSizing(false)}
+          {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} opener={sizeButton} unit="재질" grown="비율대로 섞임" onCancel={() => setSizing(false)}
             lost={(cols, rows, grow) => {
               const kept = baseResize(map, cols, rows, grow)
               const gonePins = pins - basePinCount({ ...map, ...kept }), goneDeco = decoCells - Object.keys(kept.deco).length

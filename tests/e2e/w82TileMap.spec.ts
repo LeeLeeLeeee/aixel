@@ -116,9 +116,25 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     await page.keyboard.press('Meta+z')
     await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(before)
 
-    // 크기: the window says what would be lost when shrinking, then grows to 40 × 40 to the right and down.
-    await page.getByRole('button', { name: '시험 맵 크기 · 16 × 10칸' }).click()
+    const sizeButton = page.getByRole('button', { name: '시험 맵 크기 · 16 × 10칸' })
     const sizing = page.getByRole('dialog', { name: '시험 맵 크기' })
+    await test.step('시험 맵 크기 창은 첫 입력 칸에 초점을 두고 Esc로 열기 단추에 돌아온다', async () => {
+      await sizeButton.press('Enter')
+      await expect(sizing.getByLabel('가로 칸')).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(sizing).toBeHidden()
+      await expect(sizeButton).toBeFocused()
+
+      await sizeButton.click()
+      await page.getByLabel('붓 크기').focus()
+      await expect(page.getByLabel('붓 크기')).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(sizing).toBeHidden()
+      await expect(sizeButton).toBeFocused()
+    })
+
+    // 크기: the window says what would be lost when shrinking, then grows to 40 × 40 to the right and down.
+    await sizeButton.click()
     await sizing.getByLabel('가로 칸').fill('8')
     await expect(sizing).toContainText('밖으로 나가는 위 재질')
     await expect(sizing.getByLabel('가로 px')).toHaveValue('256')
@@ -129,6 +145,7 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     await expect(sizing.getByLabel('세로 칸')).toHaveValue('40')
     await sizing.getByRole('button', { name: '적용' }).click()
     await expect.poll(async () => { const map = await readMap(asset.dir); return `${map.cols}×${map.rows}` }).toBe('40×40')
+    await expect(page.getByRole('button', { name: '시험 맵 크기 · 40 × 40칸' })).toBeFocused()
     const big = await readMap(asset.dir)
     expect(big.cells.slice(5 * 40, 5 * 40 + 11)).toBe('0011111111' + '1')
     await expect(page.locator('.ws-status')).toContainText('40 × 40칸 · 1280 × 1280 px · 0.44배')
@@ -249,6 +266,20 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     // 배치: press the road's top-left edge corner → its piece, and how many places use it (counted on the saved map).
     await page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '배치' }).click()
     await expect(page.getByRole('button', { name: '조각 그림 입혀 보기' })).toHaveAttribute('aria-pressed', 'true')
+    await test.step('배치에서 H와 Z로 도구를 바꾸고 배율 입력에 초점이 있으면 키를 무시한다', async () => {
+      const hand = page.getByRole('button', { name: '손 · 끌어 옮기기' })
+      const zoom = page.getByRole('button', { name: '확대 · 끌면 그 영역 맞춰 보기' })
+      await page.keyboard.press('h')
+      await expect(hand).toHaveAttribute('aria-pressed', 'true')
+      await page.getByLabel('배율').press('z')
+      await expect(hand).toHaveAttribute('aria-pressed', 'true')
+      await page.getByLabel('배율').blur()
+      await page.keyboard.press('z')
+      await expect(zoom).toHaveAttribute('aria-pressed', 'true')
+      await page.getByLabel('배율').press('h')
+      await expect(zoom).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('button', { name: '자리 누르기 · 그 조각 고르기' }).click()
+    })
     const box = (await page.getByRole('img', { name: '시험 맵' }).boundingBox())!
     const cornerAt = (x: number, y: number) => ({ x: box.x + x * box.width / small.cols, y: box.y + y * box.height / small.rows })
     const place = { x: 3, y: 5 } // corner between rows 4 and 5: the road's top edge
@@ -273,6 +304,31 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await page.mouse.click(cornerAt(place.x, place.y).x, cornerAt(place.x, place.y).y)
     await pop.getByRole('button', { name: '픽셀로 고치기 · 게임에도 반영' }).click()
     await expect(page.getByRole('img', { name: '조각 픽셀' })).toBeVisible()
+    await test.step('픽셀에서 I와 B로 도구를 바꾸고 글자를 입력할 때는 키를 무시한다', async () => {
+      const picker = page.getByRole('button', { name: '스포이트' })
+      const pencil = page.getByRole('button', { name: '연필' })
+      await page.keyboard.press('i')
+      await expect(picker).toHaveAttribute('aria-pressed', 'true')
+
+      // Pixel mode has no text field. Exercise the window shortcut while a text field receives the key.
+      await page.evaluate(() => {
+        const input = document.createElement('input')
+        input.setAttribute('aria-label', '단축키 시험 입력')
+        document.body.append(input)
+      })
+      const input = page.getByRole('textbox', { name: '단축키 시험 입력' })
+      await input.press('b')
+      await expect(input).toHaveValue('b')
+      await expect(picker).toHaveAttribute('aria-pressed', 'true')
+      await input.blur()
+      await page.keyboard.press('b')
+      await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+      await input.fill('')
+      await input.press('i')
+      await expect(input).toHaveValue('i')
+      await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+      await input.evaluate((el) => el.remove())
+    })
     await page.getByRole('group', { name: '팔레트' }).getByRole('button', { name: DOT }).click()
     const pixels = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
     // Two quick strokes: the second does not wait for the first to come back, and both are saved.
@@ -466,6 +522,7 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
 
     // 40 × 40: one stamped cell drawn within a frame.
     await page.getByRole('button', { name: /시험 맵 크기/ }).click()
+    await expect(page.getByLabel('가로 칸')).toBeFocused()
     await page.getByLabel('가로 칸').fill('40')
     await page.getByLabel('세로 칸').fill('40')
     await page.getByRole('dialog', { name: '시험 맵 크기' }).getByRole('button', { name: '적용' }).click()

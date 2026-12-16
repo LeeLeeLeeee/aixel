@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { StageCheck, StageTarget } from '../../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
@@ -58,29 +58,43 @@ const kept = new Map<string, { zoom: Zoom; area: TestMapArea | null; left: numbe
  * 시험 맵 크기. `lost` says what falls outside for a size (the road map's 위 재질 cells by default), `grown` what the new
  * cells become; the 바탕 map passes its own (고정 칸 · 장식).
  */
-export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Partial<TestMapCells>; tileSize: number; at: { left: number; top: number }; onCancel(): void
+export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Partial<TestMapCells>; tileSize: number; at: { left: number; top: number }; opener: RefObject<HTMLButtonElement | null>; onCancel(): void
   onApply(cols: number, rows: number, grow: TestMapGrow): void; lost?(cols: number, rows: number, grow: TestMapGrow): string | null; grown?: string; unit?: string }): React.JSX.Element {
   const [cols, setCols] = useState(String(p.map.cols))
   const [rows, setRows] = useState(String(p.map.rows))
   const [grow, setGrow] = useState<TestMapGrow>('right-down')
+  const { opener, onCancel } = p
+  const cancel = useCallback(() => {
+    onCancel()
+    opener.current?.focus()
+  }, [onCancel, opener])
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      cancel()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [cancel])
   const c = Number(cols), r = Number(rows)
   const problem = testMapSizeProblem(c, r)
   const lost = problem ? null : p.lost ? p.lost(c, r, grow) : p.map.cells && testMapLost(p.map as TestMapCells, c, r, grow) ? `밖으로 나가는 위 재질 ${testMapLost(p.map as TestMapCells, c, r, grow)}칸` : null
   const same = c === p.map.cols && r === p.map.rows
   const px = (value: string) => Number.isFinite(Number(value)) ? String(Number(value) * p.tileSize) : ''
   const fromPx = (value: string) => String(Math.round(Number(value) / p.tileSize))
-  const field = (label: string, value: string, set: (value: string) => void) => <div className="tm-size-row">
+  const field = (label: string, value: string, set: (value: string) => void, autoFocus = false) => <div className="tm-size-row">
     <span>{label}</span>
-    <input aria-label={`${label} 칸`} inputMode="numeric" value={value} onChange={(event) => set(event.target.value.replace(/\D/g, ''))} />
+    <input aria-label={`${label} 칸`} inputMode="numeric" autoFocus={autoFocus} value={value} onChange={(event) => set(event.target.value.replace(/\D/g, ''))} />
     <span>칸 =</span>
     <input aria-label={`${label} px`} inputMode="numeric" value={px(value)} onChange={(event) => set(fromPx(event.target.value.replace(/\D/g, '')))} />
     <span>px</span>
   </div>
   // Drawn over the window (not inside the second line), so opening it never moves the line's buttons.
-  return createPortal(<div className="tm-size" role="dialog" aria-label="시험 맵 크기" style={{ left: p.at.left, top: p.at.top }}
-    onKeyDown={(event) => { if (event.key === 'Escape') p.onCancel() }}>
+  return createPortal(<div className="tm-size" role="dialog" aria-label="시험 맵 크기" style={{ left: p.at.left, top: p.at.top }}>
     <strong>시험 맵 크기</strong>
-    {field('가로', cols, setCols)}
+    {field('가로', cols, setCols, true)}
     {field('세로', rows, setRows)}
     <div className="tm-size-row"><span>한 칸</span><span className="tm-size-fixed">{p.tileSize} px · {p.unit ?? '타일셋'} 설정</span></div>
     <label className="tm-size-row"><span>늘릴 쪽</span>
@@ -92,9 +106,9 @@ export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Parti
       {problem ?? lost ?? `${TEST_MAP_MIN}~${TEST_MAP_MAX}칸 · 늘린 칸은 ${p.grown ?? '아래 재질'}`}
     </span>
     <div className="tm-size-actions">
-      <button type="button" className="ws-btn" onClick={p.onCancel}>취소</button>
+      <button type="button" className="ws-btn" onClick={cancel}>취소</button>
       <button type="button" className="ws-btn tm-apply" disabled={!!problem || same} title={same ? '크기가 같습니다' : problem ?? undefined}
-        onClick={() => p.onApply(c, r, grow)}>적용</button>
+        onClick={() => { p.onApply(c, r, grow); opener.current?.focus() }}>적용</button>
     </div>
   </div>, document.body)
 }
@@ -115,6 +129,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const [pictures, setPictures] = useState(false)
   const [border, setBorder] = useState(true)
   const [sizing, setSizing] = useState(false)
+  const sizeButton = useRef<HTMLButtonElement>(null)
   const [sizeAt, setSizeAt] = useState({ left: 0, top: 0 })
   const [zoom, setZoom] = useState<Zoom>(kept.get(key)?.zoom ?? 'fit')
   const [zoomArea, setZoomArea] = useState<TestMapArea | null>(kept.get(key)?.area ?? null)
@@ -234,16 +249,23 @@ export function TestMapScreen(p: Props): React.JSX.Element {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
-      if (sizing || (event.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName))) return
+      const target = event.target
+      if (sizing || (target instanceof HTMLElement && (target.isContentEditable || target.matches('input, select, textarea')))) return
+      const key = event.key.toLowerCase()
       const meta = event.metaKey || event.ctrlKey
-      if (meta && event.key.toLowerCase() === 'z') {
+      if (meta && key === 'z') {
         event.preventDefault()
         if (mode === 'paint' && !lockedWhy) save(event.shiftKey ? testMapRedo : testMapUndo)
         return
       }
-      if (mode !== 'paint') return
-      if (meta || event.altKey) return
-      const picked = ({ b: 'brush', g: 'fill', e: 'erase', h: 'hand', z: 'zoom' } as const)[event.key.toLowerCase()]
+      if (meta || event.altKey || mode === 'recheck') return
+      if (mode === 'pixel') {
+        if (key === 'i') setPxTool('picker')
+        if (key === 'b') setPxTool('pencil')
+        return
+      }
+      if (mode === 'place' && key !== 'h' && key !== 'z') return
+      const picked = ({ b: 'brush', g: 'fill', e: 'erase', h: 'hand', z: 'zoom' } as const)[key]
       if (picked) setTool(picked)
     }
     window.addEventListener('keydown', onKey)
@@ -487,14 +509,14 @@ export function TestMapScreen(p: Props): React.JSX.Element {
       {modeBar}
       {mode === 'paint' ? <>
         <span className="tm-size-anchor">
-          <button type="button" className="ws-btn" aria-expanded={sizing} aria-label={`시험 맵 크기 · ${map?.cols ?? 0} × ${map?.rows ?? 0}칸`}
+          <button ref={sizeButton} type="button" className="ws-btn" aria-expanded={sizing} aria-label={`시험 맵 크기 · ${map?.cols ?? 0} × ${map?.rows ?? 0}칸`}
             disabled={!!lockedWhy} title={lockedWhy ?? undefined} onClick={(event) => {
               const box = event.currentTarget.getBoundingClientRect()
               setSizeAt({ left: box.left, top: box.bottom + 6 })
               setSizing(!sizing)
             }}>
             <Icon name="size" size={16} />{map ? `${map.cols} × ${map.rows}칸` : '…'}</button>
-          {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} onCancel={() => setSizing(false)} onApply={(cols, rows, grow) => {
+          {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} opener={sizeButton} onCancel={() => setSizing(false)} onApply={(cols, rows, grow) => {
             setSizing(false)
             setSwaps(new Map())
             save((file) => testMapChanged(file, testMapResize(file, cols, rows, grow)))
