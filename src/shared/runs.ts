@@ -36,9 +36,9 @@ export interface RunChoice {
   effort: string | null
 }
 
-/** Codex and Claude get an app default. Leave agy's choice as supplied. */
+/** Codex and Claude get an app default. agy runs without an effort option. */
 export function runEffort({ tool, effort }: Pick<RunChoice, 'tool' | 'effort'>): string | null {
-  return effort ?? (tool === 'agy' ? null : 'medium')
+  return tool === 'agy' ? null : effort ?? 'medium'
 }
 
 /**

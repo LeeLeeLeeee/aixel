@@ -36,7 +36,12 @@ export function valueCandidatesService(runner: Runner) {
       if (!why) return { ok: false, error: '다시 요청할 말을 적어 주세요' }
       const meta = await readValueRequest(root, requestId)
       if (!meta) return { ok: false, error: '값 요청을 찾지 못했습니다' }
-      return startRun(runner, root, requestId, meta.assetId, meta.request, { reason: why, ...(from ? { from } : {}) }, choice)
+      const runs = choice?.effort == null ? await runner.valueRuns(root, requestId) : []
+      const previous = (from ? runs.find(({ runId }) => from.startsWith(`${runId}-`)) : runs[0])?.worker
+      return startRun(runner, root, requestId, meta.assetId, meta.request, { reason: why, ...(from ? { from } : {}) }, {
+        account: choice?.account ?? null, model: choice?.model ?? null,
+        effort: choice?.effort ?? (previous?.type === 'cli' ? previous.choice.effort : null)
+      })
     },
 
     async latest(root: string, assetId: string): Promise<ValueRequestView | null> {

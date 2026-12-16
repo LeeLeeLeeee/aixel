@@ -701,6 +701,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await load(root)
     const target: RunTarget = { ...request.target, root }
     if (request.worker.type === 'cli' && request.task.kind === 'method') return startMethod({ ...request, target })
+    const { worker, task } = request
+    if (task.kind === 'redo' && isMotionStage(target.stageId) && worker.type === 'cli' && worker.choice.effort == null && worker.choice.tool !== 'agy') {
+      const previous = (await assetRuns(root, target.assetId)).find((run) =>
+        run.target.stageId === target.stageId && run.worker.type === 'cli' && (run.task.kind === 'stage' || run.task.kind === 'redo'))
+      const effort = previous?.worker.type === 'cli' && previous.worker.choice.tool === worker.choice.tool ? previous.worker.choice.effort : null
+      request = { ...request, worker: { type: 'cli', choice: { ...worker.choice, effort: runEffort({ tool: worker.choice.tool, effort }) } } }
+    }
     let prepared: P
     try {
       prepared = await opts.bridge.prepare({ ...request, target })
@@ -907,6 +914,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       // A retried run asks its own AI again; the other one of a 둘 다 request has its own result.
       const { withAgy: _both, ...again } = asset.request
+      if (again.task.kind === 'redo' && isMotionStage(again.target.stageId)) {
+        const choice = previous.view.worker.choice
+        again.worker = { type: 'cli', choice: { ...choice, effort: runEffort(choice) } }
+      }
       return await start(again, inBatch ? batchOf(previous.view) : undefined)
     } finally {
       retrying.delete(runId)

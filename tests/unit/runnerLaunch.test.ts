@@ -103,22 +103,23 @@ async function start(tool: RunTool, task: RunStartRequest['task'], stageId: stri
     toolPaths: { [tool]: FAKE },
     stopGraceMs: STOP_GRACE_MS
   })
+  const target = { root: lib.root, assetId, stageId }
   const result = await runner.start({
-    target: { root: lib.root, assetId, stageId },
+    target,
     worker: { type: 'cli', choice: { tool, account: tool === 'agy' ? null : `/fake/selected-${tool}`, model: tool === 'agy' ? null : 'fixture-model', effort } },
     seenDraftHash: null,
     task
   })
   if (!result.ok) throw new Error(result.error)
   const { runId } = result.run
-  return { runner, runId, keys, cwd: join(asset.dir, 'runs', runId, 'work') }
+  return { runner, runId, target, keys, cwd: join(asset.dir, 'runs', runId, 'work') }
 }
 
 describe('runner CLI launch contract', () => {
   it.each(['claude', 'codex', 'agy'] as const)('passes the %s command, arguments, environment and time limits to spawn', async (tool) => {
     const { runner, runId, keys, cwd } = await start(tool, { kind: 'stage' }, '01-design', {
       prepareDesignRun: async () => ({ prompt: '시안 요청', count: 2, command: ['/fake/gen.sh', 'draw', '2'] })
-    }, tool === 'agy' ? null : 'low')
+    }, 'low')
     const child = await processAt(0)
     const [command, args, options] = spawned.mock.calls[0]
     expect(command).toBe(FAKE)
@@ -136,7 +137,7 @@ describe('runner CLI launch contract', () => {
     const ended = await runner.settled(runId)
     expect(keys.isLive(TOKEN)).toBe(false)
     if (tool === 'agy') {
-      expect(ended).toMatchObject({ state: 'failed', failure: { detail: 'agy 로그인이 필요합니다 (Authentication required).' } })
+      expect(ended).toMatchObject({ state: 'failed', worker: { choice: { effort: null } }, failure: { detail: 'agy 로그인이 필요합니다 (Authentication required).' } })
     } else {
       expect(ended).toMatchObject({ state: 'done', failure: null, accountOverride: `/fake/selected-${tool}` })
     }
@@ -172,6 +173,29 @@ describe('runner CLI launch contract', () => {
       }
       child.end()
       expect(await runner.settled(runId)).toMatchObject({ state: 'done', worker: { choice: { effort: 'medium' } } })
+    }
+  })
+  it('keeps motion effort on redo and accepts an explicit override', async () => {
+    const { runner, runId, target } = await start('codex', { kind: 'stage' }, 'motion-00000000-0000-4000-8000-000000000000', {
+      prepareStageCli: async () => ({ prompt: '동작 그림 요청', command: ['/fake/gen.sh', 'draw', '1'] })
+    }, 'high')
+    const first = await processAt(0)
+    first.line({ type: 'turn.completed' })
+    first.end()
+    expect(await runner.settled(runId)).toMatchObject({ state: 'done' })
+
+    for (const [index, effort] of [null, 'low'].entries()) {
+      const again = await runner.start({
+        target, seenDraftHash: null,
+        task: { kind: 'redo', redo: { kind: 'restart', reason: '컷 손질' } },
+        worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort } }
+      })
+      if (!again.ok) throw new Error(again.error)
+      const child = await processAt(index + 1)
+      expect(spawned.mock.calls[index + 1][1]).toContain(`model_reasoning_effort="${effort ?? 'high'}"`)
+      child.line({ type: 'turn.completed' })
+      child.end()
+      expect(await runner.settled(again.run.runId)).toMatchObject({ state: 'done', worker: { choice: { effort: effort ?? 'high' } } })
     }
   })
 })

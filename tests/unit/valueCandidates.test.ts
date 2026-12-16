@@ -41,9 +41,9 @@ describe('M33c 값 후보 실행', () => {
     const base = await readValueDraft(asset)
     const { runner, changes } = await makeRunner()
     const values = valueCandidatesService(runner)
-    process.env.FAKE_PLAN = JSON.stringify({ expectedEffort: 'medium', values: [ring(20, '고리를 크게'), ring(999, '너무 큼'), '{ 깨짐'] })
+    process.env.FAKE_PLAN = JSON.stringify({ expectedEffort: 'high', values: [ring(20, '고리를 크게'), ring(999, '너무 큼'), '{ 깨짐'] })
 
-    const started = await values.start({ root: lib.root, assetId: asset.meta.assetId, request: '푸른 불꽃이 튀는 맞은 자리', base })
+    const started = await values.start({ root: lib.root, assetId: asset.meta.assetId, request: '푸른 불꽃이 튀는 맞은 자리', base, choice: { account: null, model: null, effort: 'high' } })
     if (!started.ok) throw new Error(started.error)
     expect(started.run.task).toEqual({ kind: 'valueCandidates', count: 3, request: '푸른 불꽃이 튀는 맞은 자리' })
     expect(await runner.settled(started.run.runId)).toMatchObject({ state: 'done', decision: 'accepted', progress: { done: 3, total: 3 } })
@@ -65,11 +65,11 @@ describe('M33c 값 후보 실행', () => {
     expect(await runner.assetRuns(lib.root, asset.meta.assetId)).toEqual([])
 
     // 「말로 다시 요청」 from candidate 1: a new run that starts from it; the earlier candidates stay.
-    process.env.FAKE_PLAN = JSON.stringify({ values: [ring(30, '더 크게'), ring(24, '조금 크게'), ring(18, '그대로')] })
+    process.env.FAKE_PLAN = JSON.stringify({ expectedEffort: 'high', values: [ring(30, '더 크게'), ring(24, '조금 크게'), ring(18, '그대로')] })
     expect(await values.rerun({ root: lib.root, requestId: started.requestId, reason: ' ' })).toEqual({ ok: false, error: '다시 요청할 말을 적어 주세요' })
     const again = await values.rerun({ root: lib.root, requestId: started.requestId, reason: '파편을 더 멀리 튀게', from: view!.candidates[0].id })
     if (!again.ok) throw new Error(again.error)
-    await runner.settled(again.run.runId)
+    expect(await runner.settled(again.run.runId)).toMatchObject({ state: 'done', worker: { choice: { effort: 'high' } } })
     const againWork = join(lib.root, 'value-requests', started.requestId, 'runs', again.run.runId, 'work')
     expect(await readFile(join(againWork, 'prompt.txt'), 'utf8')).toContain('다시 요청한 이유: 파편을 더 멀리 튀게')
     expect(JSON.parse(await readFile(join(againWork, 'start.json'), 'utf8'))).toMatchObject({ layers: [{ params: { endRadius: 20 } }] })
