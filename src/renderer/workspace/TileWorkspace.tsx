@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { tilesetCanvas, type TileKindSettings } from '../../shared/tileKinds'
+import { TILESET_FINISH_STAGE, tilesetCanvas, type TileKindSettings } from '../../shared/tileKinds'
 import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageTarget, StageView } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
@@ -291,7 +291,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     const first = p.stages[0]
     return <TestMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 칠하지 않음' : null}
-      next={first ? { id: 'to-pieces', label: '16장 만들기로', run: () => { openMap(false); p.onStage(first.def.id) } } : null} />
+      next={first ? { id: 'to-pieces', label: '16장 만들기로', run: () => { openMap(false); p.onStage(first.def.id) } } : null}
+      onFinishStage={() => { openMap(false); p.onStage(TILESET_FINISH_STAGE) }} />
   }
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={tasks}

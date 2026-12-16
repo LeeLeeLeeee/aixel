@@ -30,6 +30,8 @@ export interface TileWorkspaceView {
   crop: TileWorkspaceCrop | null
   room: string | null
   placements: TileWorkspacePlacement[]
+  /** W82 T2: a tileset's cut of each sheet index (16 or 47), from its 마무리 values; left out before them. */
+  tiles?: string[]
   undo: boolean
   redo: boolean
 }

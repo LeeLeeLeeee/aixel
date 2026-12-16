@@ -3,7 +3,7 @@ import {
   testMapBrush, testMapFill, testMapPiece, testMapShape, testMapWith, type TestMapCells
 } from '../../../shared/tileTestMap'
 
-export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom'
+export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom' | 'pick'
 
 /** A rectangle of map pixels (unscaled) for 「고른 영역 맞춰 보기」. */
 export interface TestMapArea { x: number; y: number; width: number; height: number }
@@ -27,8 +27,18 @@ type Props = {
   /** 칠할 재질: 1 위, 0 아래. The eraser always paints 0. */
   ink: 0 | 1
   editable: boolean
-  /** Pieces to outline (shifted-layer corners), e.g. the places of a picked piece. */
+  /** Pieces to outline (shifted-layer corners), e.g. the places of a picked piece; `blue`: changed places. */
   marks?: { x: number; y: number }[]
+  blue?: { x: number; y: number }[]
+  /** The one place outlined in white (the place that was pressed). */
+  pressed?: { x: number; y: number } | null
+  /** 시험 전용 swaps: piece number shown at a place instead of its own ("x,y" → number). */
+  swaps?: ReadonlyMap<string, number>
+  /** 밀어 보기: the same map with other pieces, left of the line. */
+  compare?: { pieces: CanvasImageSource[]; before: string; after: string } | null
+  /** Things drawn over the map in its own pixels × scale (a small window by a place). */
+  over?: React.ReactNode
+  onPickPlace?(place: { x: number; y: number }): void
   /** Kept scroll of the area, restored when the screen opens again. */
   scroll: { left: number; top: number }
   onScroll(left: number, top: number): void
@@ -86,12 +96,15 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const T = p.tileSize
   const W = p.map.cols * T, H = p.map.rows * T
   const sources = useRef<CanvasImageSource[]>([])
+  const before = useRef<HTMLCanvasElement | null>(null)
+  const [wipe, setWipe] = useState(50)
+  const wiping = useRef(false)
 
   if (!stroke.current) working.current = p.map
   const drawPieces = (ctx: CanvasRenderingContext2D, map: TestMapCells, xs: [number, number], ys: [number, number]): void => {
     for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) {
       if (x < 0 || y < 0 || x > map.cols || y > map.rows) continue
-      if (p.border) ctx.drawImage(sources.current[testMapPiece(map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
+      if (p.border) ctx.drawImage(sources.current[p.swaps?.get(`${x},${y}`) ?? testMapPiece(map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
     }
     if (!p.border) {
       for (let y = Math.max(0, ys[0] - 1); y <= Math.min(map.rows - 1, ys[1]); y++) for (let x = Math.max(0, xs[0] - 1); x <= Math.min(map.cols - 1, xs[1]); x++) {
@@ -111,7 +124,15 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   useLayoutEffect(() => {
     sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor)
     drawAll()
-  }, [p.map, T, p.upperColor, p.lowerColor, p.pieces, p.pictures, p.border])
+    const old = before.current
+    if (old && p.compare) {
+      const ctx = old.getContext('2d')!
+      ctx.imageSmoothingEnabled = false
+      for (let y = 0; y <= p.map.rows; y++) for (let x = 0; x <= p.map.cols; x++) {
+        ctx.drawImage(p.compare.pieces[testMapPiece(p.map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
+      }
+    }
+  }, [p.map, T, p.upperColor, p.lowerColor, p.pieces, p.pictures, p.border, p.swaps, p.compare])
 
   // Lines and marks at screen resolution, so a line stays one pixel at any scale.
   const shownW = Math.round(W * p.scale), shownH = Math.round(H * p.scale)
@@ -135,12 +156,16 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
       for (let y = 0; y <= p.map.rows; y++) line(0, Math.round((y + 0.5) * cellPx) + 0.5, shownW, Math.round((y + 0.5) * cellPx) + 0.5)
       ctx.setLineDash([])
     }
-    if (p.marks?.length) {
-      ctx.strokeStyle = '#ff7a3d'
+    const outline = (places: { x: number; y: number }[] | undefined, colour: string) => {
+      if (!places?.length) return
+      ctx.strokeStyle = colour
       ctx.lineWidth = 2
-      for (const { x, y } of p.marks) ctx.strokeRect(Math.round((x - 0.5) * cellPx) + 1, Math.round((y - 0.5) * cellPx) + 1, Math.round(cellPx) - 2, Math.round(cellPx) - 2)
+      for (const { x, y } of places) ctx.strokeRect(Math.round((x - 0.5) * cellPx) + 1, Math.round((y - 0.5) * cellPx) + 1, Math.round(cellPx) - 2, Math.round(cellPx) - 2)
     }
-  }, [p.grid, p.half, p.marks, shownW, shownH, cellPx, p.map.cols, p.map.rows])
+    outline(p.marks, '#ff7a3d')
+    outline(p.blue, '#60a5fa')
+    outline(p.pressed ? [p.pressed] : undefined, '#ffffff')
+  }, [p.grid, p.half, p.marks, p.blue, p.pressed, shownW, shownH, cellPx, p.map.cols, p.map.rows])
 
   useEffect(() => {
     const el = area.current
@@ -200,6 +225,12 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
             setBox({ x0: at.px, y0: at.py, x1: at.px, y1: at.py })
             return
           }
+          if (p.tool === 'pick') {
+            // The piece under the pointer: pieces sit on corners, half a cell off the cells.
+            const x = Math.max(0, Math.min(p.map.cols, Math.round(at.px / T))), y = Math.max(0, Math.min(p.map.rows, Math.round(at.py / T)))
+            p.onPickPlace?.({ x, y })
+            return
+          }
           if (!painting) return
           stroke.current = { changed: new Set(), last: null }
           paintAt(at.x, at.y)
@@ -240,7 +271,27 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
         onPointerCancel={() => { pan.current = null; setBox(null); finish() }}>
         <canvas ref={picture} className="tm-picture" width={W} height={H} aria-label="시험 맵" role="img"
           data-paint-ms={lastMs ?? undefined} style={{ width: shownW, height: shownH }} />
+        {p.compare ? <canvas ref={before} className="tm-picture tm-before" width={W} height={H} aria-label={p.compare.before} role="img"
+          style={{ width: shownW, height: shownH, clipPath: `inset(0 ${100 - wipe}% 0 0)` }} /> : null}
         <canvas ref={overlay} className="tm-overlay" width={shownW} height={shownH} aria-hidden="true" />
+        {p.compare ? <>
+          <span className="tm-tag tm-tag-left">{p.compare.before}</span><span className="tm-tag tm-tag-right">{p.compare.after}</span>
+          <div className="tm-wipe" style={{ left: `${wipe}%` }}>
+            <button type="button" className="tm-wipe-grip" aria-label="밀어 보기 선" title="밀어 보기 선 · 끌거나 ← → 키"
+              onPointerDown={(event) => { event.stopPropagation(); wiping.current = true; event.currentTarget.setPointerCapture(event.pointerId) }}
+              onPointerMove={(event) => {
+                if (!wiping.current) return
+                const rect = picture.current!.getBoundingClientRect()
+                setWipe(Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100)))
+              }}
+              onPointerUp={() => { wiping.current = false }}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft') setWipe((v) => Math.max(0, v - 2))
+                if (event.key === 'ArrowRight') setWipe((v) => Math.min(100, v + 2))
+              }}><span aria-hidden="true">⇔</span></button>
+          </div>
+        </> : null}
+        {p.over}
         {box ? <span className="tm-zoom-box" style={{ left: Math.min(box.x0, box.x1) * p.scale, top: Math.min(box.y0, box.y1) * p.scale,
           width: Math.abs(box.x1 - box.x0) * p.scale, height: Math.abs(box.y1 - box.y0) * p.scale }} /> : null}
       </div>

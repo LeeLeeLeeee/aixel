@@ -90,7 +90,8 @@ export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protec
     ? tileWorkspacePlacements(settings.tileset, finish.tiles, finish.lower ?? undefined) : []
   const room = options && settings.kind === 'wall'
     ? await wallRoomPreview(ctx.asset, settings, doc, options).catch(() => null) : null
-  return { hash: documentHash(doc), settings, cuts, room, palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements, undo: false, redo: false }
+  return { hash: documentHash(doc), settings, cuts, room, palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements,
+    ...(finish?.kind === 'tileset' ? { tiles: finish.tiles } : {}), undo: false, redo: false }
 }
 
 export async function readTileWorkspace(target: StageTarget, options?: TileRunOptions) {

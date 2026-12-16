@@ -1,12 +1,18 @@
 // W82 T1 · 시험 맵(길 칠하기): 16장 타일셋에서 두 색으로 칠하기, 붓 · 연결 채우기 · 지우개 · 되돌리기, 크기 16 × 10 → 40 × 40,
 // 맞춰 보기와 확대, 칠한 칸이 한 프레임 안에 그려지는지, 1280×760에서 잘림 · 넘침 0.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { tilesetComposed } from '../../src/core/kinds/tileReferences'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
-import { emptyTestMap, testMapUpperCount, type TestMapFile } from '../../src/shared/tileTestMap'
+import { emptyTestMap, testMapPiece, testMapPlaces, testMapShape, testMapUpperCount, type TestMapFile } from '../../src/shared/tileTestMap'
 import { prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 
@@ -161,6 +167,116 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     await expect(page.locator('.ws-tab').filter({ hasText: '길 칠하기' })).toContainText('끝')
     await openStage(page, '길 칠하기')
     await expect(page.getByRole('button', { name: '시험 맵 크기 · 40 × 40칸' })).toBeVisible()
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 보기, 픽셀로 고치기, 같은 길로 다시 검사', async () => {
+  test.setTimeout(300_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('조각 손질')
+  if (shots) await mkdir(shots, { recursive: true })
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  }
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  const UP = '#ffce73', LOW = '#438575', DOT = '#a0522d'
+  try {
+    const tileset: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
+      upper: { source: 'words', description: '마른 모래' }, lower: { source: 'words', description: '짧은 풀밭' } }
+    const { asset } = await createKindAsset({ root: fixture.library.root, name: '모래길', request: '모래길', gameId: null,
+      settings: { kind: 'tileset', tileset } })
+    const plain = (color: string) => {
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, color)
+      return image
+    }
+    const { image: island } = tilesetComposed(tileset, plain(UP), plain(LOW))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(island.width, island.height, [UP, LOW, DOT], await asset.blobs.put(encodePng(island), 'png')), 'human')
+    await touch.commitVersion('human')
+    // The 16 pieces drawn from their shape (python tile_shape), as 마무리 would cut them.
+    const sheet = pixelDocument(16, 16, [UP, LOW, DOT])
+    const layer = sheet.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다.')
+    for (let n = 0; n < 16; n++) {
+      const image = blankImage(16, 16)
+      const shape = testMapShape(n, 16)
+      for (let i = 0; i < 256; i++) setPixel(image, i % 16, Math.floor(i / 16), shape[i] ? UP : LOW)
+      const id = `p${n}`
+      sheet.frames[n] = { id, durationMs: 100 }
+      layer.cels[id] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+    }
+    sheet.finish = { kind: 'tileset', tiles: sheet.frames.map(({ id }) => id), lower: null,
+      variants: { upper: [], lower: [] }, weights: { upper: [1], lower: [1] }, harmonized: null }
+    const finish = new StageStore<PixelDocument>(asset, '05-tileset')
+    await finish.createDraft(sheet, 'human')
+
+    await mkdir(fixture.userData)
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.getByRole('button', { name: '모래길', exact: true }).click()
+    await expect(page.locator('.ws-tab').filter({ hasText: '길 칠하기' })).toContainText('남음')
+    await openStage(page, '길 칠하기')
+    const small = { cols: 16, rows: 10 }
+    await drag(page, small, [[0, 5], [10, 5], [10, 2]])
+    await expect.poll(async () => testMapUpperCount(await readMap(asset.dir))).toBe(14)
+    const road = await readMap(asset.dir)
+
+    // 배치: press the road's top-left edge corner → its piece, and how many places use it (counted on the saved map).
+    await page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '배치' }).click()
+    await expect(page.getByRole('button', { name: '조각 그림 입혀 보기' })).toHaveAttribute('aria-pressed', 'true')
+    const box = (await page.getByRole('img', { name: '시험 맵' }).boundingBox())!
+    const cornerAt = (x: number, y: number) => ({ x: box.x + x * box.width / small.cols, y: box.y + y * box.height / small.rows })
+    const place = { x: 3, y: 5 } // corner between rows 4 and 5: the road's top edge
+    const piece = testMapPiece(road, place.x, place.y)
+    const count = testMapPlaces(road, piece).length
+    expect(piece).toBe(4 | 8)
+    await page.mouse.click(cornerAt(place.x, place.y).x, cornerAt(place.x, place.y).y)
+    const pop = page.getByRole('dialog', { name: `조각 ${piece}` })
+    await expect(pop).toContainText(`맵에서 ${count}곳`)
+    await expect(page.locator('.ws-bar')).toContainText(`조각 ${piece} · 맵에서 ${count}곳`)
+    await expect(page.getByRole('group', { name: '16장에서 고르기' }).getByRole('button', { name: '조각 0' })).toHaveAttribute('title', /맵에서/)
+    expect(await frameFaults(page)).toEqual([])
+    await shot(page, 't2-place')
+
+    // 이 자리만 바꿔 보기: 시험 전용 — the map file does not change.
+    await pop.getByRole('button', { name: '이 자리만 바꿔 보기' }).click()
+    await page.getByRole('group', { name: '16장에서 고르기' }).getByRole('button', { name: '조각 15' }).click()
+    await expect(page.locator('.ws-palette')).toContainText('바꿔 본 자리1 · 시험 전용')
+    expect((await readMap(asset.dir)).revision).toBe(road.revision)
+
+    // 픽셀로 고치기: a pixel in the middle of the piece, saved in 마무리's draft (so every place changes).
+    await page.mouse.click(cornerAt(place.x, place.y).x, cornerAt(place.x, place.y).y)
+    await pop.getByRole('button', { name: '픽셀로 고치기 · 게임에도 반영' }).click()
+    await expect(page.getByRole('img', { name: '조각 픽셀' })).toBeVisible()
+    await page.getByRole('group', { name: '팔레트' }).getByRole('button', { name: DOT }).click()
+    const pixels = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
+    await page.mouse.click(pixels.x + 8.5 * pixels.width / 16, pixels.y + 10.5 * pixels.height / 16)
+    await expect.poll(async () => {
+      const draft = await finish.readDraft()
+      const body = draft.document.layers[0]
+      if (body.kind !== 'pixel') return null
+      return pixelAt(decodePng(await asset.blobs.get(body.cels[`p${piece}`].image)), 8, 10)
+    }).toBe(DOT)
+    await expect(page.locator('.ws-bar')).toContainText(`조각 ${piece} · 저장됨`)
+    expect(await frameFaults(page)).toEqual([])
+    await shot(page, 't2-pixel')
+
+    // 같은 길로 다시 검사: before ↔ after on the same map, the changed places counted, 마무리 check answered.
+    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    await expect(page.getByRole('img', { name: '고치기 전' })).toBeVisible()
+    await expect(page.locator('.ws-palette')).toContainText(`바뀐 자리${count}`)
+    await expect(page.locator('.ws-palette')).toContainText('고친 조각1')
+    await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
+    expect(await frameFaults(page)).toEqual([])
+    await shot(page, 't2-recheck')
+    await page.getByRole('button', { name: '마무리로' }).click()
+    await expect(currentStage(page)).toHaveText('마무리')
   } finally {
     await app?.close()
     await fixture.dispose()
