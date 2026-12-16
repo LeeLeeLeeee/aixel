@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { QuarterSides } from '../../../shared/quarterSides'
 import type { StageTarget } from '../../../shared/stages'
 import {
   brushCount, edgeAnchorPoints, edgeAnchorRange, edgeChangedCount, edgeLocked, edgeLockRadius, edgePiecePixels, edgeShape, edgeSidePixels, AIR_EDGE_PAINT, EDGE_SEED_MAX, EDGE_SIDE_DEFAULTS, EDGE_SIDE_DEPTH,
@@ -12,8 +13,11 @@ import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { mapSavesOf, retryInLine, saveInLine } from './mapSaves'
+import { QuarterMapPreview } from './QuarterMapPreview'
+import { quarterTestMap } from './quarterTestMap'
 import { lineCells, TestMapCanvas, type TestMapArea } from './TestMapCanvas'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
+import { useQuarterSides } from './useQuarterSides'
 import './testMap.css'
 import './edgeShape.css'
 
@@ -179,6 +183,11 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const quarter = data?.quarter ?? false
   const grid: EdgeGrid = { width: T, height: quarter ? Math.ceil(T / 2) : T, quarter }
   const map = data?.map ?? null
+  const quarterSides = useQuarterSides(p.target, quarter)
+  const floorThickness = quarterSides.floorThickness
+  const quarterMap = quarter ? map ?? (floorThickness ? quarterTestMap : null) : null
+  const [sidesPreview, setSidesPreview] = useState<Partial<QuarterSides> | null>(null)
+  const quarterStyle = useMemo(() => ({ ...quarterSides.value, ...sidesPreview }), [quarterSides.value, sidesPreview])
   const proposed = useMemo(() => initialValues(T, data), [T, data])
   const sky = !quarter && data?.lower.empty ? data.lower.color : undefined
   const [direction, setDirection] = useState<(typeof SIDE_DIRECTIONS)[number]>('위')
@@ -219,6 +228,11 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
       pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor })
     return pieceCanvas(edgeSidePixels(rgba, s, grid, data?.side ? values.side : undefined), grid, sky)
   }) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor, JSON.stringify(values.side), data?.side, sky])
+  const samplePieces = useMemo(() => {
+    if (quarterMap !== quarterTestMap || !paintsShown || data?.lower.empty) return pieces
+    return shapes.map((s, m) => pieceCanvas(edgePiecePixels(s, grid, paintsShown.upper, AIR_EDGE_PAINT,
+      pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor }), grid))
+  }, [quarterMap, paintsShown, data?.lower.empty, pieces, shapes, T, pictures, values.line, values.dark, values.anchor])
   const straight = useMemo(() => paintsShown && wipe ? Array.from({ length: 16 }, (_, m) => pieceCanvas(edgePiecePixels(edgeShape(m, grid, null), grid,
     paintsShown.upper, paintsShown.lower, 0, 0), grid, sky)) : null, [paintsShown, wipe, T, quarter, sky])
   const urls = useMemo(() => pieces?.map((canvas) => canvas.toDataURL()) ?? null, [pieces])
@@ -545,11 +559,52 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     </div>
     {anchorWindow}
   </>
+  const quarterLocked = lockedWhy ?? (floorThickness === undefined ? '게임 두께를 읽는 중' : null)
+  const quarterNumber = (key: 'left' | 'right' | 'drop', name: string, tip: string) => {
+    const drop = key === 'drop'
+    return <div className="es-row">
+      <span className="es-row-name" title={tip}>{name}</span>
+      <DragNumber label={name} description={tip} value={quarterStyle[key]} min={0} max={drop ? 64 : 100}
+        unit={drop ? ' px' : '%'} bar={!drop} disabledWhy={quarterLocked}
+        onPreview={(value) => setSidesPreview(value === null ? null : { [key]: value })}
+        onCommit={(value) => quarterSides.save({ [key]: value })} />
+    </div>
+  }
+  const quarterControls = quarter && data ? <>
+    <details className="es-fold" open={!floorThickness}><summary>기본 모양</summary>{basic}</details>
+    <details className="es-fold" open>
+      <summary>두께 · 옆면</summary>
+      <div className="es-row es-game-thickness">
+        <span className="es-row-name">게임 두께 <span className="tm-dim">게임 설정에서 바꿈</span></span>
+        <strong>{floorThickness === undefined ? '—' : floorThickness ? `${floorThickness} px` : '두께 없음'}</strong>
+      </div>
+      {quarterNumber('left', '왼 옆면 밝기', '위에서 봤을 때 왼쪽 앞면의 밝기')}
+      {quarterNumber('right', '오른 옆면 밝기', '위에서 봤을 때 오른쪽 앞면의 밝기')}
+      <label className="es-row es-side-color">
+        <span className="es-row-name">옆면 색</span>
+        <select aria-label="옆면 색 출처" value={quarterStyle.color ? 'color' : 'material'} disabled={!!quarterLocked}
+          onChange={(event) => quarterSides.save({ color: event.target.value === 'color' ? data.upper.color : undefined })}>
+          <option value="material">위 재질 따름</option><option value="color">색 고르기</option>
+        </select>
+      </label>
+      {quarterStyle.color ? <label className="es-row">
+        <span className="es-row-name">{quarterStyle.color}</span>
+        <input type="color" aria-label="옆면 색" className="es-quarter-color" value={quarterStyle.color}
+          disabled={!!quarterLocked} onChange={(event) => quarterSides.save({ color: event.target.value })} />
+      </label> : null}
+      {quarterNumber('drop', '덮개 내림', '위 재질을 앞면에 그대로 내리는 길이')}
+      {quarterSides.loadError || quarterSides.savedError ? <div role="alert" className="es-quarter-error">
+        {quarterSides.loadError || quarterSides.savedError}
+        <button type="button" className="ws-btn" disabled={!!p.lockedWhy}
+          onClick={() => quarterSides.loadError ? quarterSides.retryLoad() : quarterSides.save({})}>다시 시도</button>
+      </div> : null}
+    </details>
+  </> : null
   const right = <div className="tm-right es-right">
     <h2>16조각</h2>
     {sheet}
-    <p className="tm-dim">{view === 'piece' ? '경계 없는 두 조각은 붓 잠김' : dots && !quarter ? '흰 점 = 고정점 · 16조각 공통' : quarter ? '쿼터뷰 · 안쪽 모양만' : '16조각 공통 값'}</p>
-    {data?.side ? <>
+    <p className="tm-dim">{quarter ? '쿼터뷰 · 안쪽 모양만' : view === 'piece' ? '경계 없는 두 조각은 붓 잠김' : dots ? '흰 점 = 고정점 · 16조각 공통' : '16조각 공통 값'}</p>
+    {quarterControls ?? (data?.side ? <>
       <details className="es-fold"><summary>기본 모양</summary>{basic}</details>
       <details className="es-fold" open>
         <summary>위 · 아래 · 옆</summary>
@@ -582,15 +637,18 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
           {side.drape > 0 ? sideNumber('drape', '드리움 양', 100, '%') : null}
         </> : sideNumber('brightness', '옆면 밝기', 100, '%')}
       </details>
-    </> : <><h2>모양 값</h2>{basic}</>}
+    </> : <><h2>모양 값</h2>{basic}</>)}
   </div>
 
   // ── canvas ──
   const after = shape?.stored ? '저장한 모양' : '앱 제시 모양'
   let canvas: React.ReactNode
   if (!data || !shape || !pieces) canvas = <div className="tw-empty" role={error ? 'alert' : undefined}>{error || '경계 모양을 만드는 중'}</div>
-  else if (!map) {
-    // Quarter view: no map; the 16 pieces large.
+  else if (quarterMap && view === 'map') {
+    const mapSky = data.lower.empty ? data.lower.color : quarterMap === quarterTestMap ? '#82d9e6' : undefined
+    canvas = <QuarterMapPreview map={quarterMap} tileSize={T} pieces={samplePieces ?? pieces}
+      floorThickness={floorThickness ?? 0} style={quarterStyle} sky={mapSky} />
+  } else if (!map || quarter) {
     const s = Math.max(1, Math.floor(Math.min((space.width - 64) / (4 * T), 6)))
     canvas = <div className="es-quarter" aria-label="16조각 크게">
       {urls!.map((url, m) => <img key={m} src={url} alt={`조각 ${m}`} style={{ width: T * s, height: grid.height * s }} />)}
@@ -635,33 +693,35 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     next={retry ?? p.next}
     editMenu={[{ id: 'reset', label: '앱 제시값으로', run: () => change(proposed), disabledWhy: lockedWhy ?? (changed ? null : '앱 제시값 그대로') },
       { id: 'reseed', label: '무늬 다시 섞기', run: () => change({ seed: values.seed % EDGE_SEED_MAX + 1 }), disabledWhy: lockedWhy }]}
-    viewMenu={map ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}
+    viewMenu={map && !quarter ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}
     bar={<div className="tm-bar">
-      {map ? <span className="tm-mode" role="group" aria-label="경계 모양 보기">
-        {(['map', 'piece'] as const).map((value) => <button key={value} type="button" aria-pressed={view === value} onClick={() => goView(value)}>{value === 'map' ? '맵' : '조각'}</button>)}
+      {map || quarterMap ? <span className="tm-mode" role="group" aria-label="경계 모양 보기">
+        {(['map', 'piece'] as const).map((value) => <button key={value} type="button" aria-pressed={view === value}
+          onClick={() => quarter ? setView(value) : goView(value)}>{value === 'map' ? '맵' : '조각'}</button>)}
       </span> : null}
-      {view === 'piece' ? <select className="ws-btn" aria-label="붓 크기" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))}>
+      {view === 'piece' && !quarter ? <select className="ws-btn" aria-label="붓 크기" value={brushSize} onChange={(event) => setBrushSize(Number(event.target.value))}>
         {[1, 2, 3].map((n) => <option key={n} value={n}>붓 {n} px</option>)}
       </select> : null}
       <span className="tm-sep" />
-      {view === 'map' && map ? <IconButton icon="slide" label="밀어 보기 · 직선 경계와" toggle={wipe} onClick={() => setWipe(!wipe)} /> : null}
-      {view === 'map' ? <IconButton icon="image" label="그림 입혀 보기" toggle={pictures} disabledWhy={paints ? null : '재질 그림을 읽는 중'} onClick={() => setPictures(!pictures)} /> : null}
+      {view === 'map' && map && !quarter ? <IconButton icon="slide" label="밀어 보기 · 직선 경계와" toggle={wipe} onClick={() => setWipe(!wipe)} /> : null}
+      {view === 'map' || quarter ? <IconButton icon="image" label="그림 입혀 보기" toggle={pictures} disabledWhy={paints ? null : '재질 그림을 읽는 중'} onClick={() => setPictures(!pictures)} /> : null}
       {!quarter ? <IconButton icon="anchor" label="고정점 보기" toggle={dots} onClick={() => setDots(!dots)} /> : null}
-      {map ? <><span className="tm-sep" />
+      {map && !quarter ? <><span className="tm-sep" />
         <select className="ws-btn" aria-label="배율" value={zoom === 'area' ? 'area' : String(zoom)}
           onChange={(event) => { const v = event.target.value; if (v !== 'area') setZoomTo(v === 'fit' ? 'fit' : Number(v) as 1 | 2 | 4) }}>
           {(['fit', 1, 2, 4] as const).map((value) => <option key={value} value={String(value)}>{ZOOM_LABELS[value]}</option>)}
           {zoom === 'area' ? <option value="area">고른 영역</option> : null}
         </select></> : null}
     </div>}
-    tools={map ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep /></> : null}<ToolGroup tools={viewTools} /></> : null}
+    tools={map && !quarter ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep /></> : null}<ToolGroup tools={viewTools} /></> : null}
     right="wide"
     palette={right}
     canvas={canvas}
     checks={null}
     undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: lockedWhy ?? (history.undo.length ? null : '되돌릴 바꿈 없음'), run: () => step('undo') }}
     redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: lockedWhy ?? (history.redo.length ? null : '다시 할 바꿈 없음'), run: () => step('redo') }}
-    note={saveFailed || error || (view === 'piece' ? '끌어 칠한 한 번 = 되돌리기 한 번' : changed || brushed.length ? '값 하나 바꿈 = 되돌리기 한 번' : '앱이 만든 모양 · AI 실행 없음')}
-    info={map ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배${view === 'piece' && picked !== null && !quarter ? ` · 작업 창 ${winScale}배` : ''}` : `조각 ${T} × ${grid.height} px`} />
+    note={saveFailed || error || (view === 'piece' && !quarter ? '끌어 칠한 한 번 = 되돌리기 한 번' : changed || brushed.length ? '값 하나 바꿈 = 되돌리기 한 번' : '앱이 만든 모양 · AI 실행 없음')}
+    info={quarterMap && view === 'map' ? `${quarterMap === quarterTestMap ? '빈 곳 예시 맵 · ' : ''}${quarterMap.cols} × ${quarterMap.rows}칸`
+      : map && !quarter ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배${view === 'piece' && picked !== null ? ` · 작업 창 ${winScale}배` : ''}` : `조각 ${T} × ${grid.height} px`} />
 }
 
