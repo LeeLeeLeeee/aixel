@@ -11,11 +11,11 @@ type Cell = [number, number]
 type Box = { x: number; y: number; width: number; height: number }
 type WeaponPose = 'held' | 'raised' | 'swing_a' | 'swing_b'
 type Grip = { at: Cell; pose: WeaponPose; layer: 'front' | 'back' }
-type Wrist = { id: string; side?: HoldSide; camera?: string; end?: Point }
+type Wrist = { id: string; joint: string; side?: HoldSide; camera?: string; arm?: string; end?: Point }
 type PartPosition = { id: string; name: string; box: Box; pivot?: Cell; tips?: Record<string, Cell>; tipBox?: Box }
 
 interface RigFields {
-  hand?: { version: 1; source: 'rig'; frames: (Grip | null)[]; hands: Partial<Record<HoldSide, (Grip | null)[]>> }
+  hand?: { version: 1; source: 'rig'; frames: (Grip | null)[]; hands: Partial<Record<HoldSide, (Grip | null)[]>>; sideUnknown?: boolean[] }
   partRig?: { version: 1; groundY?: number; weapon?: { partId: string; tipId: string }; frames: { parts: PartPosition[] }[] }
 }
 
@@ -75,7 +75,7 @@ function wristCandidates({ parts, skeleton }: RigPartLayer, held?: HeldArm | nul
     const ids = [name, ...chain.bones]
     const namedArm = ids.some(id => ARM.test(id))
     if (ids.some(id => LEG.test(id)) || !namedArm && (skeleton?.body === 'quadruped' || !ids.some(id => HAND.test(id)))) return []
-    return [{ chain, side: ids.map(namedSide).find(Boolean), camera: camera(chain.bones[1]) ?? camera(name) }]
+    return [{ name, chain, side: ids.map(namedSide).find(Boolean), camera: camera(chain.bones[1]) ?? camera(name) }]
   })
   function limb(part: RigPart) {
     const ids = new Set<string>()
@@ -89,27 +89,48 @@ function wristCandidates({ parts, skeleton }: RigPartLayer, held?: HeldArm | nul
     }
     const chain = arms.find(({ chain }) => chain.bones.some(id => ids.has(id)))
     const names = [...ids].filter(id => ARM.test(id) || HAND.test(id))
-    return { side: chain?.side ?? names.map(namedSide).find(Boolean), leg: [...ids].some(id => LEG.test(id)),
-      arm: chain !== undefined || names.some(id => ARM.test(id)) }
+    return { ids, arm: chain?.name ?? names.find(id => ARM.test(id)),
+      side: chain?.side ?? names.map(namedSide).find(Boolean), leg: [...ids].some(id => LEG.test(id)) }
   }
   const hands = parts.flatMap((part): Wrist[] => {
     const joint = part.joint ?? part.id
     if (!isBody(part) || !(HAND.test(joint) || HAND.test(part.id) || /^손(?:목|$)/.test(part.name))) return []
     const { side, leg, arm } = limb(part)
     if (leg || (skeleton?.body === 'quadruped' && !arm)) return []
-    return [{ id: part.id, side, camera: camera(joint) ?? camera(part.id) }]
+    return [{ id: part.id, joint, arm, side, camera: camera(joint) ?? camera(part.id) }]
   })
-  const endpoints = arms.flatMap(({ chain, side, camera }): Wrist[] => {
+  const endpoints = arms.flatMap(({ name, chain, side, camera }): Wrist[] => {
     const part = partsById.get(bones.get(chain.bones[1])?.partId ?? '')
-    return part && isBody(part) && !limb(part).leg ? [{ id: part.id, side, camera, end: chain.end }] : []
+    if (!part || !isBody(part)) return []
+    const link = limb(part)
+    if (link.leg) return []
+    const linked = hands.filter(hand => hand.arm === name)
+    const known = side ?? link.side ?? linked.find(hand => hand.side)?.side
+    for (const hand of linked) hand.side ??= known
+    return [{ id: part.id, joint: chain.bones[1], arm: name, side: known, camera, end: chain.end }]
   })
+  const candidates = [...hands, ...endpoints]
+  const heldSide = held === 'left' || held === 'right' ? held : undefined
+  const weaponSides = new Map<string, HoldSide | null | undefined>()
+  for (const part of parts.filter(isWeapon)) {
+    const { ids, side, leg, arm } = limb(part)
+    if (part.role === 'fx') continue
+    if (leg || (skeleton?.body === 'quadruped' && !arm)) {
+      weaponSides.set(part.id, undefined)
+      continue
+    }
+    const connected = candidates.filter(wrist => ids.has(wrist.id) || ids.has(wrist.joint) ||
+      (arm !== undefined && arm === wrist.arm))
+    const known = side ?? connected.find(wrist => wrist.side)?.side ?? namedSide(part.id) ??
+      (connected.length || arm ? heldSide : undefined)
+    weaponSides.set(part.id, known ?? null)
+    if (known) for (const wrist of connected) wrist.side ??= known
+  }
+  if (heldSide && candidates.some(wrist => wrist.side === heldSide)) {
+    for (const [id, side] of weaponSides) if (side === null) weaponSides.set(id, heldSide)
+  }
   const rank = ({ side, camera }: Wrist) => (side && side === held ? 0 : 3) + (camera === 'near' ? 0 : camera === 'far' ? 2 : 1)
   const wrists = [...hands.sort((a, b) => rank(a) - rank(b)), ...endpoints.sort((a, b) => rank(a) - rank(b))]
-  const fallbackSide = wrists.some(wrist => wrist.side === held) && (held === 'left' || held === 'right') ? held : undefined
-  const weaponSides = new Map(parts.filter(isWeapon).map(part => {
-    const { side, leg, arm } = limb(part)
-    return [part.id, leg || (skeleton?.body === 'quadruped' && !arm) ? undefined : side ?? fallbackSide] as const
-  }))
   return { wrists, weaponSides }
 }
 
@@ -153,17 +174,22 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
     tipsByPart.set(partId, tips)
   }
   const { wrists, weaponSides } = wristCandidates(layer, held)
+  const defaultWrist = wrists[0]
+  const defaultEnd = defaultWrist && !defaultWrist.end ? wrists.find(wrist => wrist.end &&
+    (defaultWrist.arm && wrist.arm ? defaultWrist.arm === wrist.arm : defaultWrist.side && defaultWrist.side === wrist.side)) : undefined
   const sides = ['left', 'right'] as const
   const tracks: Record<HoldSide, (Grip | null)[]> = { left: [], right: [] }
   const weapon = weaponOf(layer.parts, tipsByPart)
   const pixels = new Map<string, Cell[]>()
   const frames: { parts: PartPosition[] }[] = []
   const hand: (Grip | null)[] = []
+  const sideUnknown: boolean[] = []
   for (const frameId of frameIds) {
     const placements = rigDrawOrder(partIds, layer.frames[frameId] ?? [])
     const torso = placements.findIndex(({ partId }) => TORSO.test(partId))
     const parts: PartPosition[] = []
     let weaponGrip: Grip | undefined
+    let unknownWeapon = false
     const weaponGrips: Partial<Record<HoldSide, Grip>> = {}
     const grips = new Map<Wrist, Grip>()
     for (const [index, placed] of placements.entries()) {
@@ -191,6 +217,7 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
           const tip = (tipsByPart.get(part.id) ?? []).find(([id]) => WEAPON.test(id))?.[0] ?? part.joint ?? part.id
           weaponGrip = { at: pivot, pose: weaponPose(pivot, tips.get(tip)), layer: depth }
           const side = weaponSides.get(part.id)
+          if (side === null) unknownWeapon = true
           if (side) weaponGrips[side] = weaponGrip
         }
         for (const wrist of wrists) {
@@ -207,7 +234,9 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
     }
     frames.push({ parts })
     const placedWrists = wrists.filter(wrist => grips.has(wrist))
-    hand.push(weaponGrip ?? grips.get(wrists[0]) ?? null)
+    const defaultGrip = weaponGrip ?? (defaultWrist && grips.get(defaultWrist)) ?? (defaultEnd && grips.get(defaultEnd))
+    hand.push(defaultGrip ?? null)
+    sideUnknown.push(!!defaultGrip && (unknownWeapon || placedWrists.some(wrist => wrist.side === undefined)))
     for (const side of sides) {
       const handWrist = placedWrists.find(wrist => wrist.side === side && !wrist.end)
       const armWrist = placedWrists.find(wrist => wrist.side === side && wrist.end)
@@ -226,6 +255,8 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
   return {
     ...(frames.some(({ parts }) => parts.length > 0) && { partRig: { version: 1, ...(groundY !== undefined && { groundY }),
       ...(weapon && frames.some(({ parts }) => parts.some(({ id }) => id === weapon.partId)) && { weapon }), frames } }),
-    ...((hand.some(Boolean) || Object.keys(hands).length > 0) && { hand: { version: 1, source: 'rig', frames: hand, hands } })
+    ...((hand.some(Boolean) || Object.keys(hands).length > 0) && { hand: {
+      version: 1, source: 'rig', frames: hand, hands, ...(sideUnknown.includes(true) && { sideUnknown })
+    } })
   }
 }

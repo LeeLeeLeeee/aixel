@@ -107,6 +107,7 @@ export async function holderPicture(asset: AssetHandle, madeFor: string, include
       preview: `data:image/png;base64,${bytes.toString('base64')}`,
       width: doc.width, height: doc.height,
       ...(legacy && { hand: { at: point(legacy.at), layer: legacy.layer } }),
+      ...(hand?.sideUnknown?.[0] && { sideUnknown: true }),
       hands: {
         ...(left && { left: { at: point(left.at), layer: left.layer } }),
         ...(right && { right: { at: point(right.at), layer: right.layer } })

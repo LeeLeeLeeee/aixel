@@ -188,6 +188,7 @@ export interface HolderPicture {
   height: number
   hand?: { at: CellPoint; layer: NonNullable<ItemHold['layer']> }
   hands?: Partial<Record<HoldSide, NonNullable<HolderPicture['hand']>>>
+  sideUnknown?: boolean
 }
 
 /**

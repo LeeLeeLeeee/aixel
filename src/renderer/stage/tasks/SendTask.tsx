@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExportPreview, type ExportPreviewRow } from '../../../shared/exportPreview'
+import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import type { AssetFinishView } from '../../../shared/stages'
@@ -253,6 +254,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
           <div className="task-head"><h1>게임에 보내기</h1></div>
           <section className="card" aria-labelledby="send-plan-title">
             <h2 id="send-plan-title">보낼 판</h2>
+            {rows.some(row => row.sideUnknown) && <p className="hint hint-warn">{UNKNOWN_HAND_SIDE_NOTE}</p>}
             {rows.length ? (
               <div className="send-plan-scroll"><SendPlanTable rows={rows} selected={selected} labels={labels} onSelect={setSelectedId} /></div>
             ) : <p className="hint">{read.state === 'ready' ? '보낼 판 없음' : action.title}</p>}

@@ -89,6 +89,28 @@ test('keeps the chosen hand, layer and reference direction after reopening the i
       await expect(page.getByText('이 그림에는 오른손 자리만 있음')).toBeVisible()
       expect(await draftFinish()).toEqual(picked)
     })
+
+    const palm = blankImage(2, 2)
+    setPixel(palm, 0, 0, previous.document.palette[0])
+    const palmImage = await holder.blobs.put(encodePng(palm), 'png')
+    const pivot = { x: 0, y: 0 }
+    previous.document.layers = [{
+      id: 'unknown-hand', kind: 'rig-part', visible: true, name: '부위',
+      parts: [{ id: 'hand_near', name: '가까운 손', parent: null, pivot, anchor: pivot }],
+      shapes: [{ id: 'palm', partId: 'hand_near', name: '손', image: palmImage, pivot }],
+      frames: { [frameId]: [{ partId: 'hand_near', shapeId: 'palm', x: 5, y: 5, z: 0, swap: {} }] }
+    }]
+    await back.replaceDraft(previous.document, 'human', { inputs: previous.inputs, startedFrom: null }, await back.readDraft())
+    await back.commitVersion('human')
+    await fixture.run(async page => {
+      await reference(page)
+      await expect(button(page, '뒷면')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByText('이 캐릭터는 좌우를 알 수 없어 기본 손으로 그림')).toBeVisible()
+      await expect(page.getByLabel('쥐는 손')).toHaveValue('right')
+      await expect(page.getByLabel('쥐는 손').locator('option[value="left"]')).toHaveJSProperty('disabled', false)
+      await expect(page.locator('.f3-held-item')).toBeVisible()
+      await expect(page.locator('.f3-held-item')).toHaveCSS('z-index', '0')
+    })
   } finally {
     await fixture.dispose()
   }

@@ -1,5 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { PROP_LIGHT_COLORS, type EdgeBox, type HolderFacing, type HoldSide, type ItemHold, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import type { PropCanvasSize } from '../../../shared/propCanvas'
 import type { CellPoint, StageTarget } from '../../../shared/stages'
 import { clamp, DragHandle } from '../../scene/DragHandle'
@@ -100,7 +101,10 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   const referencePicture = (facingChoice && holder?.facings?.[facingChoice]) || holder?.base
   const sides = SIDES.filter(side => referencePicture?.hands?.[side])
   const hold = shown.kind === 'item' ? shown.hold : undefined
-  const chosenGrip = hold?.hand ? referencePicture?.hands?.[hold.hand] : referencePicture?.hand
+  const sideUnknown = referencePicture?.sideUnknown
+  const chosenGrip = hold?.hand
+    ? referencePicture?.hands?.[hold.hand] ?? (sideUnknown ? referencePicture?.hand : undefined)
+    : referencePicture?.hand
   const hand = chosenGrip?.at
   const layer = hold?.layer ?? chosenGrip?.layer
   const saveHold = (side: HoldSide | undefined, depth: ItemHold['layer']) => {
@@ -167,13 +171,13 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
       </dl>
       {reference && held && <>
         <label>쥐는 손
-          <select className="input" value={hold?.hand ?? ''} disabled={disabled || (!sides.length && !hold?.hand)}
+          <select className="input" value={hold?.hand ?? ''} disabled={disabled || (!sideUnknown && !sides.length && !hold?.hand)}
             onChange={event => saveHold(event.target.value === 'left' || event.target.value === 'right' ? event.target.value : undefined, hold?.layer)}>
             <option value="">캐릭터 기본값</option>
-            {SIDES.map(side => <option key={side} value={side} disabled={!sides.includes(side)}>{HAND_NAMES[side]}</option>)}
+            {SIDES.map(side => <option key={side} value={side} disabled={!sideUnknown && !sides.includes(side)}>{HAND_NAMES[side]}</option>)}
           </select>
         </label>
-        {sides.length < 2 && <p className="f3-hold-note">{sides.length
+        {(sideUnknown || sides.length < 2) && <p className="f3-hold-note">{sideUnknown ? UNKNOWN_HAND_SIDE_NOTE : sides.length
           ? `이 그림에는 ${HAND_NAMES[sides[0]]} 자리만 있음`
           : referencePicture?.hand ? '기본 손 자리만 있음' : '이 그림에 확정한 손 자리 없음'}</p>}
         <label>그리는 순서

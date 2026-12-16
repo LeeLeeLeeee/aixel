@@ -13,7 +13,7 @@ import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { assetGameState, exportedAs, sendToGame } from '../../src/core/sendToGame'
+import { assetGameState, exportedAs, readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { summarizeAssets } from '../../src/core/summary'
@@ -103,7 +103,8 @@ describe('export bundle', () => {
   })
 })
 
-async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer, heldArm?: HeldArm) {
+async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer, heldArm?: HeldArm,
+  checkPreview?: (preview: Awaited<ReturnType<typeof readExportPreview>>) => void) {
   const { lib, assetId } = await confirmedAsset()
   const asset = await openAsset(lib, assetId)
   if (heldArm) {
@@ -122,6 +123,7 @@ async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer, heldArm?: 
   doc.layers = [rig(await asset.blobs.put(encodePng(tile), 'png'))]
   await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, draft)
   await stage.commitVersion('human')
+  if (checkPreview) checkPreview(await readExportPreview(lib, assetId))
   const result = await writeExportBundle(lib, assetId)
   const assetJson = await readFile(join(result.dir, 'asset.json'))
   expect(result.exportJson.files['asset.json']).toBe(sha256(assetJson))
@@ -154,8 +156,11 @@ describe('rig positions in an export bundle', () => {
         two: [{ partId: 'weapon', shapeId: 'weapon.turn', x: 5, y: 2, z: 2, swap: {} }],
         three: [{ partId: 'hand_near', shapeId: 'hand.base', x: 1, y: 0, z: 0, swap: {} }]
       }
-    }))
-    expect(motions.attack.hand).toEqual({ version: 1, source: 'rig', hands: {}, frames: [
+    }), 'right', preview => {
+      expect(preview.blockers).toEqual([])
+      expect(preview.rows.filter(row => row.sideUnknown).map(row => row.name)).toEqual(['기준그림', 'attack'])
+    })
+    expect(motions.attack.hand).toEqual({ version: 1, source: 'rig', hands: {}, sideUnknown: [true, false, true], frames: [
       { at: [4, 2], pose: 'raised', layer: 'back' }, null, { at: [1, 1], pose: 'held', layer: 'front' }
     ] })
     // W56b: the weapon part is named; a cut whose weapon end lies off the 6×4 cut leaves that end out.
@@ -171,6 +176,34 @@ describe('rig positions in an export bundle', () => {
     })
     expect(motions['기준그림'].hand.frames).toEqual(motions.attack.hand.frames.slice(0, 1))
     expect(motions['기준그림'].partRig.frames).toEqual(motions.attack.partRig.frames.slice(0, 1))
+  })
+
+  it.each(['hand', 'arm'] as const)('identifies a near hand by the weapon connection (%s) and fills the default cut from its IK', async connection => {
+    const pivot = { x: 0, y: 0 }
+    const parts = [
+      { id: 'arm_near_lo', name: '앞팔', parent: null, pivot, anchor: pivot },
+      { id: 'hand_near', name: '가까운 손', parent: 'arm_near_lo', pivot, anchor: pivot },
+      { id: 'weapon', name: '검', parent: connection === 'hand' ? 'hand_near' : 'arm_near_lo', pivot, anchor: pivot }
+    ]
+    const place = (partId: string, x: number, y: number) => ({ partId, shapeId: partId, x, y, z: 0, swap: {} })
+    const motions = await exportTaggedRig(image => ({
+      id: 'rig', kind: 'rig-part', visible: true, name: '부위',
+      parts: parts.map(part => ({ ...part, baseShape: part.id })),
+      shapes: parts.map(part => ({ id: part.id, partId: part.id, name: part.name, image, pivot })),
+      skeleton: {
+        body: 'biped', height: 4, groundY: 3, rest: null, tips: {},
+        bones: [{ id: 'arm_near_up', parent: null, partId: 'arm_near_lo', pivot, radius: 1 },
+          ...parts.map(({ id, parent }) => ({ id, parent, partId: id, pivot, radius: 1 }))],
+        ik: { arm_near: { bones: ['arm_near_up', 'arm_near_lo'], end: { x: 1, y: 1 }, bend: 1 } }
+      },
+      frames: {
+        one: [place('hand_near', 2, 1)],
+        two: [place('arm_near_lo', 3, 1)],
+        three: [place('weapon', 4, 1)]
+      }
+    }), 'right')
+    const expected = [[2, 1], [4, 2], [4, 1]].map(at => ({ at, pose: 'held', layer: 'front' }))
+    expect(motions.attack.hand).toEqual({ version: 1, source: 'rig', frames: expected, hands: { right: expected } })
   })
 
   it('without a weapon part, puts the grip on the held arm\'s hand of a front view (W56b)', async () => {
@@ -253,6 +286,7 @@ describe('rig positions in an export bundle', () => {
       left: [at(0, 1, heldArm === 'both' ? 'raised' : 'held'), null, at(1, 3)],
       right: [at(heldArm === 'both' ? 3 : 4, 1, 'raised'), at(4, 2, 'raised'), at(5, 3)]
     })
+    expect(motions.attack.hand.frames[2]).toEqual(heldArm === 'right' ? at(5, 3) : at(1, 3))
   })
 
   it('finds a named body hand ahead of equipment connected to the same joint', async () => {
