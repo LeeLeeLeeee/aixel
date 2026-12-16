@@ -79,7 +79,8 @@ export async function askedEdge(asset: AssetHandle): Promise<TileEdgeRun | null>
 
 /**
  * The result of the last request: the candidate taken with 「앱이 만든 모양으로 계속」, else the newest candidate drawn
- * from its base (경계 다듬기, or 막힌 조각만 다시 요청 from an earlier result), unless put away.
+ * from its base (경계 다듬기, or 막힌 조각만 다시 요청 from an earlier result). 「결과 버리기」 puts away the result and
+ * everything it was drawn from: only a candidate added after it can be the result again.
  */
 export function edgeResult(file: TileEdgeAskFile, candidates: readonly Candidate[]): TileEdgeAskView['result'] {
   const asked = file.asked
@@ -90,9 +91,23 @@ export function edgeResult(file: TileEdgeAskFile, candidates: readonly Candidate
   for (const { id, fromCandidate } of candidates) {
     if (!fromCandidate || !family.has(fromCandidate)) continue
     family.add(id)
-    if (!asked.dropped.includes(id)) newest = id
+    newest = asked.dropped.includes(id) ? null : id
   }
   return newest ? { candidateId: newest, from: 'ai' } : null
+}
+
+/** The tilesets (asset folders) whose 받기 is going on in this app: `accepting` in the view. */
+const accepting = new Set<string>()
+
+/** Runs 받기 marked as going on; a second 받기 of the same tileset meanwhile is refused (중복 누르기). */
+export async function whileAccepting<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
+  if (accepting.has(asset.dir)) throw new Error('이미 받는 중입니다. 끝나면 이 화면이 바뀝니다.')
+  accepting.add(asset.dir)
+  try {
+    return await work()
+  } finally {
+    accepting.delete(asset.dir)
+  }
 }
 
 export async function edgeAskView(asset: AssetHandle, tileset: TilesetSettings, candidates: readonly Candidate[]): Promise<TileEdgeAskView> {
@@ -103,7 +118,8 @@ export async function edgeAskView(asset: AssetHandle, tileset: TilesetSettings, 
     file,
     result: edgeResult(file, candidates),
     edgeChanged: !!accepted && !accepted.stopped && !sameEdgeRun({ ...edge, band: accepted.edge.band }, accepted.edge),
-    edge
+    edge,
+    accepting: accepting.has(asset.dir)
   }
 }
 

@@ -179,4 +179,19 @@ describe('W83 E2 16조각 요청 · 검사 · 받기', () => {
     expect((await dropEdgeResult(target(asset), ai)).result).toBeNull()
     expect((await takeAppShape(target(asset))).result).toEqual({ candidateId: base, from: 'app' })
   })
+
+  it.skipIf(!pythonPath)('고친 결과를 버리면 그 바탕 결과도 되살아나지 않고, 그 뒤에 온 결과만 결과가 됨', async () => {
+    const { asset, settings } = await tileset()
+    const { base } = await askEdge(target(asset), 2, '경계에 풀')
+    const width = 13 * 16
+    const a = await aiResult(asset, base, (image) => {
+      for (const { x, y, mask } of tilesetIslandPieces(settings)) if (mask === 6) image.data[((y + 8) * width + x + 8) * 4 + 3] = 0
+    })
+    const b = (await fixEdgeResult(target(asset), a, { kind: 'fill', piece: 6 }, { pythonPath })).result!.candidateId
+    expect(b).not.toBe(a)
+    expect((await dropEdgeResult(target(asset), b)).result).toBeNull()
+    expect((await readEdgeAsk(target(asset)))!.result).toBeNull()
+    const c = await aiResult(asset, base, () => undefined)
+    expect((await readEdgeAsk(target(asset)))!.result).toEqual({ candidateId: c, from: 'ai' })
+  }, 60000)
 })

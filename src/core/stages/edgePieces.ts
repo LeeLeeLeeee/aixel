@@ -15,6 +15,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import type { RunStartRequest } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import {
   EDGE_MANY_CHANGED, type EdgeAcceptStep, type EdgeFix, type EdgeCheckReport, type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
@@ -32,7 +33,7 @@ import { documentHash, StageStore, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { composedIsland } from '../kinds/tileCompose'
 import { edgeCheckCounts } from '../kinds/tileEdgeCheck'
-import { changeEdgeAsk, edgeAskTileset, edgeAskView, edgePrepProblem, edgeResult, liveEdge, readEdgeAskFile } from '../kinds/tileEdgeAsk'
+import { changeEdgeAsk, edgeAskTileset, edgeAskView, edgePrepProblem, edgeResult, liveEdge, readEdgeAskFile, whileAccepting } from '../kinds/tileEdgeAsk'
 import { readEdgeShape, saveEdgeShape } from '../kinds/tileEdgeShape'
 import { tilesetIslandPieces } from '../kinds/tileReferences'
 import { tileStageSpec } from '../kinds/tileRun'
@@ -243,10 +244,10 @@ const ACCEPT_STEPS: readonly EdgeAcceptStep[] = ['design', 'pixel', 'clean']
  * fails is written to `accepted.stopped` and thrown, and the same call later goes on from that step (이어서 하기).
  */
 export async function acceptEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, options: PrepareStageOptions,
-  guard: () => void = () => {}): Promise<TileEdgeAskView> {
+  guard: () => void = () => {}, runStage?: EdgeStageRun): Promise<TileEdgeAskView> {
   const { asset, tileset } = await tilesetFor(target)
   const at = (stageId: string) => ({ ...target, stageId })
-  return withStageLock(join(asset.dir, '.tileset-rebuild-lock'), async () => {
+  return whileAccepting(asset, () => withStageLock(join(asset.dir, '.tileset-rebuild-lock'), async () => {
     guard()
     const file = await readEdgeAskFile(asset, tileset)
     const resuming = file?.accepted?.stopped && file.accepted.candidateId === candidateId ? file.accepted : null
@@ -264,16 +265,21 @@ export async function acceptEdgeResult(target: Pick<StageTarget, 'root' | 'asset
         guard()
         await mark(step, '')
         if (step === 'design') await confirmDesign(at(DESIGN), asset, candidateId)
-        else await scriptStage(at(step === 'pixel' ? PIXEL : CLEAN), step === 'pixel' ? DESIGN : PIXEL, asset, options, guard)
+        else await scriptStage(at(step === 'pixel' ? PIXEL : CLEAN), step === 'pixel' ? DESIGN : PIXEL, asset, options, guard, runStage)
       }
     } catch (error) {
       await mark(step, error instanceof Error ? error.message : String(error))
       throw error
     }
     await changeEdgeAsk(asset, tileset, (now) => ({ ...now, asked: null, accepted: { edge, candidateId, stopped: null } }))
-    return edgeAskView(asset, tileset, await readCandidates(asset))
-  })
+  })).then(async () => edgeAskView(asset, tileset, await readCandidates(asset)))
 }
+
+/**
+ * The app's runner for a 받기 step: starts the stage run, waits for it and takes its result, as a run started on the
+ * stage screen (실행 기록, result.json). Throws the run's reason when it fails.
+ */
+export type EdgeStageRun = (request: RunStartRequest) => Promise<void>
 
 async function confirmDesign(target: StageTarget, asset: AssetHandle, candidateId: string): Promise<void> {
   const design = new StageStore<PixelDocument>(asset, DESIGN)
@@ -283,8 +289,12 @@ async function confirmDesign(target: StageTarget, asset: AssetHandle, candidateI
   await confirmStage(target, documentHash(draft.document))
 }
 
-/** 02 or 03 from the newest confirmed version of the stage before, run and accepted and confirmed (skipped when done). */
-async function scriptStage(target: StageTarget, from: string, asset: AssetHandle, options: PrepareStageOptions, guard: () => void): Promise<void> {
+/**
+ * 02 or 03 from the newest confirmed version of the stage before, run and accepted and confirmed (skipped when done).
+ * In the app the runner runs it (`runStage`); without one (tests) it runs here in a folder it removes.
+ */
+async function scriptStage(target: StageTarget, from: string, asset: AssetHandle, options: PrepareStageOptions, guard: () => void,
+  runStage?: EdgeStageRun): Promise<void> {
   const input = versionRef(asset, (await new StageStore<PixelDocument>(asset, from).latestVersion())!)
   const current = await new StageStore<PixelDocument>(asset, target.stageId).latestVersion()
   if (current?.inputs.some((ref) => hashJson(ref) === hashJson(input))) return
@@ -294,11 +304,19 @@ async function scriptStage(target: StageTarget, from: string, asset: AssetHandle
     if (!('skipped' in preview)) tilePalette = { base: preview.palette, additions: [] }
   }
   const view = await openStage(target)
-  const prepared = await prepareStageRun({
+  const request: RunStartRequest = {
     target, worker: { type: 'app', job: 'script', name: view.def.label },
     task: { kind: 'redo', redo: { kind: 'restart', reason: null }, tilePalette },
     seenDraftHash: view.draft?.documentHash ?? null, inputVersion: input.version
-  }, options)
+  }
+  if (runStage) {
+    await runStage(request)
+    guard()
+    const { document } = await new StageStore<PixelDocument>(asset, target.stageId).readDraft()
+    await confirmStage(target, documentHash(document))
+    return
+  }
+  const prepared = await prepareStageRun(request, options)
   const dir = await mkdtemp(join(tmpdir(), 'aixel-edge-accept-'))
   try {
     const result = await runPixelStage(prepared, dir)

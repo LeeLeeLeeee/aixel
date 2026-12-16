@@ -170,4 +170,6 @@ export interface TileEdgeAskView {
   edgeChanged: boolean
   /** The shape a request would use now (edgeshape.json or the 앱 제시 모양). */
   edge: TileEdgeRun
+  /** 받기 is going on in this app now (a screen opened meanwhile waits for it instead of offering 「이어서 하기」). */
+  accepting: boolean
 }

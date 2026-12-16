@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
+import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget } from '../../src/shared/stages'
 import { edgeBlockedPieces } from '../../src/shared/tileEdgeAsk'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
@@ -203,5 +204,45 @@ describe('W83 E2fix', () => {
     expect(pixel).not.toBeNull()
     const { document } = await new StageStore<PixelDocument>(asset, '02-pixel').readVersion(pixel.version)
     expect(new Set(document.palette.map((c) => c.toLowerCase()))).toEqual(new Set(report.palette))
+  }, 120000)
+
+  it.skipIf(!pythonPath)('받기 중에는 화면이 받는 중으로 알고, 두 번째 받기는 거절', async () => {
+    const { asset } = await tileset('top-down', 'turf')
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    await takeAppShape(target(asset))
+    const first = acceptEdgeResult(target(asset), base, { pythonPath })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect((await readEdgeAsk(target(asset)))!.accepting).toBe(true)
+    await expect(acceptEdgeResult(target(asset), base, { pythonPath })).rejects.toThrow('이미 받는 중')
+    expect((await first).accepting).toBe(false)
+    expect((await readEdgeAsk(target(asset)))!.file.accepted).toMatchObject({ candidateId: base, stopped: null })
+  }, 120000)
+
+  it.skipIf(!pythonPath)('받기를 실행기로: 정리 단계 실패는 정리에서 멈추고, 이어서 하기는 픽셀을 다시 하지 않음', async () => {
+    const { asset } = await tileset('top-down', 'turf')
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    await takeAppShape(target(asset))
+    let failing = true
+    const started: string[] = []
+    // The app's runner, as main gives it: run the stage and take its result (a failing 정리 throws its reason).
+    const runStage = async (request: RunStartRequest) => {
+      started.push(request.target.stageId)
+      if (request.target.stageId === '03-clean' && failing) throw new Error('정리 실패 시험')
+      const prepared = await prepareStageRun(request, { pythonPath })
+      const result = await runPixelStage(prepared, await tempDir())
+      await acceptPixelStage(prepared, result, `${request.target.stageId}-run`)
+    }
+    await expect(acceptEdgeResult(target(asset), base, { pythonPath }, () => undefined, runStage)).rejects.toThrow('정리 실패 시험')
+    let view = (await readEdgeAsk(target(asset)))!
+    expect(view.file.accepted).toMatchObject({ candidateId: base, stopped: { step: 'clean', reason: '정리 실패 시험' } })
+    expect(view.accepting).toBe(false)
+    expect((await new StageStore(asset, '02-pixel').listVersions()).length).toBe(1)
+    expect(await new StageStore(asset, '03-clean').latestVersion()).toBeNull()
+    failing = false
+    view = await acceptEdgeResult(target(asset), base, { pythonPath }, () => undefined, runStage)
+    expect(view.file.accepted).toMatchObject({ candidateId: base, stopped: null })
+    expect(started).toEqual(['02-pixel', '03-clean', '03-clean'])
+    expect((await new StageStore(asset, '02-pixel').listVersions()).length).toBe(1)
+    expect(await new StageStore(asset, '03-clean').latestVersion()).not.toBeNull()
   }, 120000)
 })
