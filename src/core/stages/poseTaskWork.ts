@@ -57,7 +57,7 @@ interface PoseChoices {
 const choicesPath = (asset: AssetHandle) => join(asset.dir, '.pose-choices.json')
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
 
-async function snapshot(asset: AssetHandle) {
+export async function snapshot(asset: AssetHandle) {
   const [model, joints, parts, touch, modelVersion, jointVersion, partVersion, checksOff, choices] = await Promise.all([
     readPoseDraft(asset, MANNEQUIN_STAGE), readPoseDraft(asset, JOINTS), readPoseDraft(asset, PARTS),
     store(asset, TOUCH).latestVersion(),
@@ -116,8 +116,8 @@ function withoutGuides(document: PixelDocument): PixelDocument {
   }) })
 }
 
-async function partsBaseline(asset: AssetHandle, parts: DraftFile<PixelDocument> | null, version: VersionFile<PixelDocument> | null) {
-  const baseline = await readPoseBaseline(asset, parts ? parts.origin?.pose : version ?? undefined)
+export async function partsBaseline(asset: AssetHandle, parts: DraftFile<PixelDocument> | null, version: VersionFile<PixelDocument> | null) {
+  const baseline = await readPoseBaseline(asset, parts ? parts.origin?.pose ?? { baseline: parts.origin?.directionBaseline } : version ?? undefined)
   // Undoing from a confirmed version can only recover that version, including its edits.
   if (baseline || !parts?.history.done.length || parts.origin?.runId || parts.origin?.startedFrom?.stageId === PARTS) return baseline
   return draftStart(store(asset, PARTS), parts)
@@ -165,7 +165,7 @@ function oldCut(origin: DraftOrigin | undefined): boolean {
   return origin?.pose?.cut !== PART_CUT_RULE
 }
 
-async function poseContext(asset: AssetHandle, id: PoseStage) {
+export async function poseContext(asset: AssetHandle, id: PoseStage) {
   const def = (await stageGraph(asset)).stages.find((stage) => stage.id === id)
   const ctx = def && stageContextOf(asset, def)
   if (!ctx) throw new Error('이 캐릭터에는 해당 단계가 없습니다.')
@@ -462,19 +462,7 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
       await writeJsonAtomic(choicesPath(owner), choices)
       return '현재 부위 작업본을 그대로 둡니다.'
     }
-    if (result.kind === 'choice' || result.kind === 'conflict') {
-      const ask: PoseRecutAsk = result.kind === 'choice'
-        ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
-        : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
-          ...(result.discardHidden && { discardHidden: true }),
-          unkeptPoints: result.unkeptPoints.length, unkeptMoves: new Set(result.unkeptMoves.flatMap((move) => [
-            ...('cells' in move ? move.cells : []), ...(move.clearHidden ?? []).flatMap(({ cells }) => cells)
-          ]).map(([x, y]) => `${x},${y}`)).size, unkeptFx: result.unkeptFx.length,
-          previousPreview: await partColorPreview(owner, result.previous, partColorIds(result.previous, result.cut)),
-          cutPreview: await partColorPreview(owner, result.cut, partColorIds(result.previous, result.cut)) }
-      await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
-      return '이전 부위 편집을 어떻게 쓸지 골라 주세요.'
-    }
+    if (result.kind === 'choice' || result.kind === 'conflict') return askPoseRecut(owner, current, result)
     const ctx = await poseContext(owner, PARTS)
     const raw = await owner.blobs.put(Buffer.from(JSON.stringify(result.baseline)), 'json')
     const { checks, proposals, skipped } = result.result
@@ -553,4 +541,47 @@ export async function confirmPoseTask(target: CharacterTaskTarget, request: Conf
       }
     })
   }, { checkpoint })
+}
+
+export async function askPoseRecut(owner: AssetHandle, current: Snapshot,
+  result: Extract<Awaited<ReturnType<typeof calculatePoseParts>>, { kind: 'choice' | 'conflict' }>) {
+  const { recut: _recut, guideAttempt: _attempt, ...choices } = current.choices
+  const ask: PoseRecutAsk = result.kind === 'choice'
+    ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
+    : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
+      ...(result.discardHidden && { discardHidden: true }),
+      unkeptPoints: result.unkeptPoints.length, unkeptMoves: new Set(result.unkeptMoves.flatMap((move) => [
+        ...('cells' in move ? move.cells : []), ...(move.clearHidden ?? []).flatMap(({ cells }) => cells)
+      ]).map(([x, y]) => `${x},${y}`)).size, unkeptFx: result.unkeptFx.length,
+      previousPreview: await partColorPreview(owner, result.previous, partColorIds(result.previous, result.cut)),
+      cutPreview: await partColorPreview(owner, result.cut, partColorIds(result.previous, result.cut)) }
+  await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
+  return '이전 부위 편집을 어떻게 쓸지 골라 주세요.'
+}
+
+export async function clearBlockRecut(asset: AssetHandle, s: Snapshot) {
+  if (s.choices.recut?.snapshot === s.sourceHash) await writeJsonAtomic(choicesPath(asset), { ...s.choices, recut: undefined })
+}
+
+export async function replaceBlockPose(asset: AssetHandle, s: Snapshot, model: PixelDocument, joints: PixelDocument,
+  cut: Extract<Awaited<ReturnType<typeof calculatePoseParts>>, { kind: 'ready' }>, runId: string, setup: PixelDocument, options: Options) {
+  const ctx = await poseContext(asset, JOINTS)
+  const report = await withRigWorkFolder(dir => calculateRigStage({
+    ctx, setup, model: modelFit(model), joints: null, check: true, baseDocument: joints
+  }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
+  await saveStageArtifacts(ctx, joints, { checks: report.checks, proposals: report.proposals, skipped: report.skipped })
+  const touch = s.selectedTouch!
+  const baseline = await asset.blobs.put(Buffer.from(JSON.stringify(cut.baseline)), 'json')
+  const { document, checks, proposals, skipped } = cut.result
+  const origins = [
+    poseOrigin({ touch, drafts: [], initialModel: null, ...(s.keepPrevious && { restoredAgainst: s.touchRef! }) }),
+    poseOrigin(dependencies(touch, model)),
+    poseOrigin({ ...dependencies(touch, model, joints), baseline: baseline.hash })
+  ]
+  const drafts = [s.model, s.joints, s.parts]
+  for (const [i, id] of poseStages.entries()) {
+    await store(asset, id).replaceDraftInLock([model, joints, document][i], 'tool:stage', { ...origins[i], runId }, drafts[i])
+  }
+  await saveStageArtifacts(await poseContext(asset, PARTS), document, { checks, proposals, skipped })
+  await writeJsonAtomic(choicesPath(asset), {})
 }

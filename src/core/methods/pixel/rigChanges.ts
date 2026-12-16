@@ -10,7 +10,7 @@ import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import { SHAPE_NAME, type RigMotionPlan } from '../../../shared/rig'
-import { buildGuideCutInput, hiddenGuideSpans, partsAllowedByGuides } from '../../../shared/partGuides'
+import { guideSpans, type GuideShape, buildGuideCutInput, hiddenGuideSpans, partsAllowedByGuides } from '../../../shared/partGuides'
 import { editedDither } from './ditherMarks'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
@@ -975,4 +975,46 @@ export async function rebuildCuts(
   const left = (layer.needsRebuild ?? []).filter((cut) => !targets.has(cut))
   if (layer.needsRebuild) next.needsRebuild = left
   return layerChange(doc, index, next)
+}
+
+/** Clip just the selected setup image. Never reassign a neighbour or expose a hole. */
+export async function recutPartFence(doc: PixelDocument, ctx: MethodContext, layerId: string, partId: string,
+  shapes: GuideShape[], includeHidden: boolean): Promise<EditChange[]> {
+  const { index, layer } = rigLayerAt(doc, layerId)
+  const frame = doc.frames[0].id
+  const order = rigDrawOrder(layer.parts.map(p => p.id), layer.frames[frame] ?? [])
+  const at = order.findIndex(p => p.partId === partId)
+  if (at < 0 || !shapes.length) throw new Error('다시 자를 부위와 울타리를 골라 주세요.')
+  const placement = order[at]
+  const shape = shapeOf(layer, placement.shapeId)
+  const image = decodePng(await ctx.blobs.get(shape.image))
+  const hidden = await hiddenCells(doc, ctx, layer, frame, shape.id, false)
+  const below = blankImage(doc.width, doc.height)
+  for (const p of order.slice(0, at)) paste(below, decodePng(await ctx.blobs.get(shapeOf(layer, p.shapeId).image)), p.x, p.y, p.swap)
+  const inside = new Set<number>()
+  for (const [y, a, b] of guideSpans(shapes, doc.width, doc.height)) for (let x = a; x <= b; x++) inside.add(y * doc.width + x)
+  let kept = 0, removed = 0, removedHidden = 0
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+    const color = pixelAt(image, x, y)
+    if (!color) continue
+    const cx = x + placement.x, cy = y + placement.y
+    const covered = hidden.has(x + ',' + y)
+    if ((covered && !includeHidden) || inside.has(cy * doc.width + cx)) {
+      kept++
+      continue
+    }
+    if (shape.touched || (covered && ['hand','drawn'].includes(shape.hidden?.state ?? '')) ||
+      layer.moves?.some(m => m.part === partId && ('cells' in m ? m.cells.some(([a,b]) => a === cx && b === cy)
+        : cx >= m.box[0] && cx <= m.box[2] && cy >= m.box[1] && cy <= m.box[3]))) throw new Error('손으로 고친 픽셀이 잘립니다. 울타리를 넓혀 주세요.')
+    if (!covered && pixelAt(below, cx, cy) !== (placement.swap[color] ?? color)) throw new Error('다른 부위와 경계가 맞지 않습니다. 울타리를 넓히거나 칸을 먼저 옮겨 주세요.')
+    setPixel(image, x, y, null)
+    removed++
+    if (covered) removedHidden++
+  }
+  if (!kept) throw new Error('울타리 안에 남을 부위가 없습니다.')
+  if (!removed) return []
+  const next = { ...shape, image: await ctx.blobs.put(encodePng(image), 'png'),
+    ...(shape.hidden && { hidden: { ...shape.hidden, emptyCells: shape.hidden.emptyCells + removedHidden } }),
+    ...(shape.dither && { dither: shape.dither.filter(({x,y}) => pixelAt(image,x,y)) }) }
+  return layerChange(doc, index, { ...layer, shapes: layer.shapes.map(s => s === shape ? next : s) })
 }

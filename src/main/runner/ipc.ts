@@ -1,5 +1,7 @@
 import { errorsChanged, captureError, handleErrorIpc } from '../errorJournal'
 import { BrowserWindow, ipcMain } from 'electron'
+import { blocks } from '../../core/stages/blocks'
+import type { BlockTarget, BlockRequests } from '../../shared/blocks'
 import { openStage } from '../../core/stages'
 import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest, type RunTileRepairRequest } from '../../shared/runs'
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
@@ -16,6 +18,17 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 export function registerRunIpc(): void {
   configureRunBridge(stagesBridge(getStageRunOptions, notifyStageChanged))
   const runs = runService()
+  for (const method of ['open', 'save', 'request', 'transfer', 'accept', 'discard'] as const) {
+    handleErrorIpc('blocks:' + method, '덩어리 나누기', 'ipc-rejected', async (_e, target: BlockTarget, req?: BlockRequests[keyof BlockRequests]) => {
+      try {
+        const value = await blocks(runs, await getStageRunOptions(), target, method, req)
+        if (method === 'accept' && !value.candidate) notifyStageChanged(target)
+        return { ok: true, value }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    })
+  }
   // The stage screen shows a stage's run, and confirming 02 queues 03 through the same runner.
   configureStageRuns({ start: (request) => runs.start(request), active: (target) => runs.active(target) })
   const contextOfRun = (runId: string) => {

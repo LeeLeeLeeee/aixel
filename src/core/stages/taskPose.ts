@@ -21,6 +21,8 @@ interface PoseSource {
 interface PosePartsSource extends Omit<PoseSource, 'model'> {
   model?: PixelDocument
   joints: PixelDocument
+  keepSlots?: string[]
+  blockCut?: import('../../shared/partGuides').GuideCutInput
   guides?: PartGuides
   slotOrder?: string[]
   guideRecut?: boolean
@@ -94,9 +96,24 @@ export async function calculatePoseJoints({ asset, touch, model }: PoseSource, o
   return result
 }
 
+/** A partial block request owns only the changed slots. Keep the other setup shapes and their placements together. */
+function keepSetup(next: PixelDocument, before: PixelDocument, ids: string[]) {
+  const layer = rigLayer(next)!
+  const old = rigLayer(before)!
+  const frame = next.frames[0].id
+  const previous = old.frames[before.frames[0].id]
+  const keep = new Set(ids.filter(id => previous.some(p => p.partId === id)))
+  const parts = layer.parts.map(p => keep.has(p.id) ? old.parts.find(q => q.id === p.id)! : p)
+  const placements = layer.frames[frame].map(p => keep.has(p.partId) ? previous.find(q => q.partId === p.partId)! : p)
+  const shapes = [...layer.shapes.filter(s => !keep.has(s.partId)), ...old.shapes.filter(s => keep.has(s.partId))]
+  return { ...next, layers: next.layers.map(l => l === layer ? {
+    ...layer, parts, shapes, frames: { ...layer.frames, [frame]: placements }
+  } : l) }
+}
+
 /** Prepares replacement parts without writing any stage state. Keep the raw baseline for future comparisons. */
 export async function calculatePoseParts(
-  { asset, touch, model, joints, prior, guides, slotOrder, guideRecut }: PosePartsSource,
+  { asset, touch, model, joints, prior, blockCut, keepSlots, guides, slotOrder, guideRecut }: PosePartsSource,
   options: PoseCalculationOptions = {},
   decision?: PoseRecutDecision
 ): Promise<PosePartsOutcome> {
@@ -105,6 +122,7 @@ export async function calculatePoseParts(
   const sourceHash = hashJson([
     asset.meta.assetId, asset.meta.partRig ?? null,
     ...[touch, model, joints, prior?.baseline, prior?.document].map((doc) => doc ? documentHash(doc) : null),
+    ...(blockCut ? [blockCut, keepSlots] : []),
     ...(guides ? [guides] : []),
     ...(guides || slotOrder ? [slotOrder ?? null] : []),
     ...(guideRecut ? ['guide-recut'] : [])
@@ -124,14 +142,15 @@ export async function calculatePoseParts(
       ...prior.document, layers: prior.document.layers.map((layer) => layer.kind === 'rig-part'
         ? { ...layer, guides: rigLayer(prior.baseline!)?.guides } : layer)
     }
-    const hidden = prior ? (prior.baseline && compared && await comparePartEdits(prior.baseline, compared, context))?.hidden ?? null : []
+    const edits = prior ? (prior.baseline && compared && await comparePartEdits(prior.baseline, compared, context))?.hidden ?? null : []
+    const hidden = edits?.filter(e => !keepSlots?.includes(e.partId)) ?? null
     options.signal?.throwIfAborted()
     if (!decision && (hidden === null || hidden.length)) return { kind: 'choice', sourceHash, hidden }
 
     const priorParts = await preparePriorParts(asset, touch, joints, prior?.document)
-    const input = { ctx: { asset, id: PARTS }, setup: touch, model: model ? modelFit(model) : null, joints, baseDocument: joints, guides, slotOrder }
+    const input = { ctx: { asset, id: PARTS }, setup: touch, model: model ? modelFit(model) : null, joints, baseDocument: joints, blockCut, guides, slotOrder }
     let result = await calculate({ ...input, previousParts: priorParts.previousParts?.([]) }, options)
-    const baseline = result.document
+    const baseline = keepSlots?.length && prior?.baseline ? keepSetup(result.document, prior.baseline, keepSlots) : result.document
     if (prior) {
       const { kept, unkeptMoves } = await keepBoundaryMoves(baseline, prior.baseline, rigLayer(prior.document)?.moves ?? [], context)
       if (kept.length) result = await calculate({ ...input, previousParts: priorParts.previousParts?.(kept) }, options)
@@ -151,6 +170,20 @@ export async function calculatePoseParts(
         return { kind: 'conflict', sourceHash: discardHidden ? discardHiddenHash : conflictHash,
           previous: prior.document, cut: painted.document ?? partly,
           unkept: painted.unkept, unkeptMoves, unkeptPoints, unkeptFx, discardHidden }
+      }
+      if (keepSlots?.length) painted.document = keepSetup(painted.document, prior.document, keepSlots)
+      if (blockCut) {
+        const old = rigLayer(prior.document)!
+        const next = rigLayer(painted.document)!
+        const used = new Set(old.frames[prior.document.frames[0].id].map(p => p.shapeId))
+        const copies = old.shapes.filter(s => !used.has(s.id) && !keepSlots?.includes(s.partId))
+        for (const copy of copies) {
+          if (!next.parts.some(p => p.id === copy.partId) || next.shapes.some(s => s.id === copy.id)) {
+            throw new Error('복제한 모양을 유지할 수 없습니다. 부위 목록에서 모양을 확인해 주세요.')
+          }
+        }
+        if (copies.length) painted.document = { ...painted.document, layers: painted.document.layers.map(layer =>
+          layer === next ? { ...next, shapes: [...next.shapes, ...copies] } : layer) }
       }
       if (painted.document !== result.document) result = await calculate({ ...input, check: true, baseDocument: painted.document }, options)
     }

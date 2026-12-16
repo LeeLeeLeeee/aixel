@@ -31,6 +31,7 @@ export interface LaunchSpec {
   sketch?: boolean
   /** M33c 값 후보: Codex writes effect value files from the request (no pictures, no aixel tools). */
   values?: boolean
+  blocks?: boolean
   imagesOnly?: boolean
   pixelization?: boolean
   disabledMcpServers?: string[]
@@ -146,7 +147,8 @@ export function claudeArgs(spec: LaunchSpec): string[] {
     '--permission-mode',
     'dontAsk',
     '--append-system-prompt',
-    spec.textOnly ? TEXT_PROMPT
+    spec.blocks ? 'Read로 작업 폴더의 그림과 JSON을 읽고 Write 또는 Edit로 result.json만 작성합니다. 셸과 MCP는 쓰지 않습니다.'
+      : spec.textOnly ? TEXT_PROMPT
       : spec.pixelization ? `${HEADLESS_HEAD}지시 끝에 적은 시안 파일을 Read로 연 뒤 aixel MCP로 초안을 고칩니다. ${UNSEEN_RULE}`
         : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
     // Before --allowedTools, which takes every following word as another rule.
@@ -219,7 +221,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.blocks ? HEADLESS_HEAD + '덩어리 나누기 실행입니다. 실행 폴더 안의 그림과 자료를 읽고 result.json만 씁니다.' : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
 

@@ -1,3 +1,4 @@
+import { recoverBlocks } from './blockRecovery'
 import { randomUUID } from 'node:crypto'
 import { copyLibraryCheckDefaults } from './checkSettings'
 import { mkdir, rename, rm } from 'node:fs/promises'
@@ -271,6 +272,7 @@ export async function openAsset(lib: Library, assetId: string): Promise<AssetHan
   const dir = libraryPaths.asset(lib.root, assetId)
   const meta = parseAssetMeta(await readJson(assetPaths.meta(dir)))
   if (meta.assetId !== assetId) throw new Error(`meta.json의 assetId(${meta.assetId})가 폴더 이름(${assetId})과 다릅니다`)
+  if (meta.kind === 'character') await recoverBlocks(dir)
   return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
 }
 
