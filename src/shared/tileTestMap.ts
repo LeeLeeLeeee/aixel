@@ -11,6 +11,7 @@
  */
 
 import { edgeShape, type TileEdgeValues } from './tileEdgeShape'
+import { tilesetJoinsShape, type TilesetSettings } from './tileKinds'
 
 export const TEST_MAP_MIN = 1
 export const TEST_MAP_MAX = 40
@@ -234,9 +235,9 @@ export function testMapFileProblem(value: unknown): string | null {
   return null
 }
 
-/** The tilesets whose 시험 맵 this paints: 16 pieces from any view (W83 qmap: quarter view paints diamond cells). */
-export function hasTestMap(settings: { layout: number; view: string }): boolean {
-  return settings.layout === 16
+/** Quarter-view 맵 칠하기 belongs to the image-material workflow. */
+export function hasTestMap(settings: Pick<TilesetSettings, 'layout' | 'view' | 'upper' | 'lower'>): boolean {
+  return settings.layout === 16 && (settings.view !== 'quarter' || tilesetJoinsShape(settings))
 }
 
 /**

@@ -1,5 +1,5 @@
 import { paintQuarterSides, type QuarterSides } from '../../../shared/quarterSides'
-import type { TestMapCells } from '../../../shared/tileTestMap'
+import { testMapPiece, type TestMapCells } from '../../../shared/tileTestMap'
 
 type MapTop = { width: number; height: number; data: Uint8ClampedArray }
 
@@ -20,7 +20,50 @@ export const quarterTestMap: TestMapCells = {
 
 /** Shift each 16-piece diamond to the corner of four game cells, as in the room renderer. */
 export function quarterPiecePosition(x: number, y: number, rows: number, tileSize: number): [number, number] {
-  return [Math.round((x - y + rows - 1) * tileSize / 2), Math.round((x + y - 1) * tileSize / 4)]
+  return [(x - y + rows - 1) * tileSize / 2, (x + y - 1) * tileSize / 4]
+}
+
+/** Resample a 2:1 diamond whose origin is half a pixel below its integer draw position. */
+export function shiftQuarterPiece({ width, height, data }: MapTop): Uint8ClampedArray {
+  const shifted = new Uint8ClampedArray(data.length)
+  for (let y = 0; y < height; y++) {
+    // At pixel centers, the diamond fills [inset, width - inset). The extra edge texel
+    // samples the nearest texel on the original face, including its material transparency.
+    const inset = Math.abs(2 * y - height)
+    const originalInset = Math.abs(2 * y + 1 - height)
+    for (let x = inset; x < width - inset; x++) {
+      const sx = Math.max(originalInset, Math.min(width - 1 - originalInset, x))
+      const from = (y * width + sx) * 4
+      shifted.set(data.subarray(from, from + 4), (y * width + x) * 4)
+    }
+  }
+  return shifted
+}
+
+export function quarterMapPainter(tileSize: number, pieces: CanvasImageSource[]) {
+  const shifted: HTMLCanvasElement[] = []
+  return (ctx: CanvasRenderingContext2D, map: TestMapCells, swaps?: ReadonlyMap<string, number>): void => {
+    for (let y = 0; y <= map.rows; y++) for (let x = 0; x <= map.cols; x++) {
+      const number = swaps?.get(`${x},${y}`) ?? testMapPiece(map, x, y)
+      const [left, top] = quarterPiecePosition(x, y, map.rows, tileSize)
+      if (Number.isInteger(top)) {
+        ctx.drawImage(pieces[number], left, top)
+        continue
+      }
+      if (!shifted[number]) {
+        const canvas = document.createElement('canvas')
+        canvas.width = tileSize
+        canvas.height = tileSize / 2
+        const piece = canvas.getContext('2d')!
+        piece.drawImage(pieces[number], 0, 0)
+        const image = piece.getImageData(0, 0, canvas.width, canvas.height)
+        image.data.set(shiftQuarterPiece(image))
+        piece.putImageData(image, 0, 0)
+        shifted[number] = canvas
+      }
+      ctx.drawImage(shifted[number], left, Math.floor(top))
+    }
+  }
 }
 
 export function clipQuarterMapTop(top: MapTop, map: TestMapCells, tileSize: number): void {

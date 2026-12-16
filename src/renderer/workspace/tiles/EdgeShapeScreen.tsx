@@ -653,7 +653,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   let canvas: React.ReactNode
   if (!data || !shape || !pieces) canvas = <div className="tw-empty" role={error ? 'alert' : undefined}>{error || '경계 모양을 만드는 중'}</div>
   else if (exampleMap && view === 'map') {
-    canvas = <QuarterMapPreview map={exampleMap} tileSize={T} pieces={samplePieces ?? pieces} label="예시 맵 · 맵 칠하기에서 칠하면 그 맵으로"
+    canvas = <QuarterMapPreview map={exampleMap} tileSize={T} pieces={samplePieces ?? pieces} label={data.map ? '예시 맵 · 맵 칠하기에서 칠하면 그 맵으로' : '예시 맵'}
       floorThickness={floorThickness ?? 0} style={quarterStyle} sky={data.lower.empty ? data.lower.color : '#82d9e6'} />
   } else if (!map || !mapShown) {
     const s = Math.max(1, Math.floor(Math.min((space.width - 64) / (4 * T), 6)))

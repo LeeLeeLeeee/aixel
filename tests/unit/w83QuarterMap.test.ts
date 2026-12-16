@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   emptyTestMap, hasTestMap, quarterMapCell, quarterMapPoint, testMapChanged, testMapInUse, testMapPixels, testMapWith
 } from '../../src/shared/tileTestMap'
+import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { proposedEdge } from '../../src/shared/tileEdgeShape'
 import { quarterPiecePosition } from '../../src/renderer/workspace/tiles/quarterTestMap'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -12,12 +13,22 @@ import { createLibrary } from '../../src/core/library'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { readTestMap, saveTestMap } from '../../src/core/kinds/tileTestMap'
 import { readEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
+import { confirmedMaterial } from '../fixtures/confirmedMaterial'
 import { edgeOpenOf, mapOpenOf, openTilesetStart } from '../../src/renderer/workspace/tileTabs'
 
+const upper = { source: 'asset', assetId: 'grass' } as const
+const lower = { source: 'empty' } as const
+const words = { source: 'words', description: '풀밭' } as const
+const quarter = { layout: 16, view: 'quarter', upper, lower } satisfies Omit<TilesetSettings, 'tileSize'>
+
 describe('W83 qmap 쿼터뷰 맵 칠하기', () => {
-  it('16조각이면 시점과 상관없이 맵이 있고, 쿼터뷰는 칠한 뒤부터 맵으로 봄', () => {
-    for (const view of ['top-down', 'side', 'quarter']) expect(hasTestMap({ layout: 16, view })).toBe(true)
-    expect(hasTestMap({ layout: 47, view: 'quarter' })).toBe(false)
+  it('쿼터뷰는 그림 재질 16조각에만 맵이 있고, 칠한 뒤부터 맵으로 봄', () => {
+    expect(hasTestMap(quarter)).toBe(true)
+    expect(hasTestMap({ ...quarter, lower: { ...upper, assetId: 'sand' } })).toBe(true)
+    expect(hasTestMap({ ...quarter, upper: words })).toBe(false)
+    expect(hasTestMap({ ...quarter, lower: words })).toBe(false)
+    expect(hasTestMap({ ...quarter, layout: 47 })).toBe(false)
+    for (const view of ['top-down', 'side'] as const) expect(hasTestMap({ ...quarter, view, upper: words })).toBe(true)
     const empty = emptyTestMap(4, 3)
     expect(testMapInUse(empty, false)).toBe(true)
     expect(testMapInUse(empty, true)).toBe(false)
@@ -25,7 +36,7 @@ describe('W83 qmap 쿼터뷰 맵 칠하기', () => {
   })
 
   it('새 쿼터뷰 16조각 타일셋도 맵 칠하기로 열림', () => {
-    openTilesetStart('/lib', 'q', { layout: 16, view: 'quarter' })
+    openTilesetStart('/lib', 'q', quarter)
     expect([mapOpenOf.get('/lib\nq'), edgeOpenOf.get('/lib\nq')]).toEqual([true, false])
   })
 
@@ -59,9 +70,9 @@ describe('W83 qmap 쿼터뷰 맵 칠하기', () => {
     const dir = await mkdtemp(join(tmpdir(), 'aixel-qmap-'))
     try {
       const lib = await createLibrary(join(dir, 'lib'), '시험')
+      const material = await confirmedMaterial(lib.root, '풀밭', 'upper', 32, '#448866')
       const { asset } = await createKindAsset({ root: lib.root, name: '풀밭 바닥', request: '풀밭 바닥', gameId: null,
-        settings: { kind: 'tileset', tileset: { tileSize: 32, view: 'quarter', layout: 16,
-          upper: { source: 'words', description: '풀밭' }, lower: { source: 'empty' } } } })
+        assetInputs: [material], settings: { kind: 'tileset', tileset: { ...quarter, tileSize: 32, upper: { ...upper, assetId: material.assetId } } } })
       const id = asset.meta.assetId
       const first = (await readTestMap(lib.root, id))!
       expect(first).toMatchObject({ quarter: true, tileSize: 32, edge: null, lower: { empty: true } })

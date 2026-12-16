@@ -55,15 +55,21 @@ const GRID_MIN_PX = 20
 // W83 E1: 경계 모양 shows the same map at the same place and zoom.
 export const kept = new Map<string, { zoom: Zoom; area: TestMapArea | null; left: number; top: number }>()
 
+const QUARTER_GROW_LABELS: Readonly<Record<TestMapGrow, string>> = {
+  'right-down': '오른쪽 아래 · 왼쪽 아래', 'left-down': '왼쪽 위 · 왼쪽 아래',
+  'right-up': '오른쪽 아래 · 오른쪽 위', 'left-up': '왼쪽 위 · 오른쪽 위'
+}
+
 /**
  * 시험 맵 크기. `lost` says what falls outside for a size (the road map's 위 재질 cells by default), `grown` what the new
  * cells become; the 바탕 map passes its own (고정 칸 · 장식).
  */
-export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Partial<TestMapCells>; tileSize: number; at: { left: number; top: number }; opener: RefObject<HTMLButtonElement | null>; onCancel(): void
+export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Partial<TestMapCells>; tileSize: number; quarter?: boolean; at: { left: number; top: number }; opener: RefObject<HTMLButtonElement | null>; onCancel(): void
   onApply(cols: number, rows: number, grow: TestMapGrow): void; lost?(cols: number, rows: number, grow: TestMapGrow): string | null; grown?: string; unit?: string }): React.JSX.Element {
   const [cols, setCols] = useState(String(p.map.cols))
   const [rows, setRows] = useState(String(p.map.rows))
   const [grow, setGrow] = useState<TestMapGrow>('right-down')
+  const [pictureDraft, setPictureDraft] = useState<{ axis: 'width' | 'height'; text: string } | null>(null)
   const { opener, onCancel } = p
   const cancel = useCallback(() => {
     onCancel()
@@ -88,19 +94,37 @@ export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Parti
   const field = (label: string, value: string, set: (value: string) => void, autoFocus = false) => <div className="tm-size-row">
     <span>{label}</span>
     <input aria-label={`${label} 칸`} inputMode="numeric" autoFocus={autoFocus} value={value} onChange={(event) => set(event.target.value.replace(/\D/g, ''))} />
-    <span>칸 =</span>
-    <input aria-label={`${label} px`} inputMode="numeric" value={px(value)} onChange={(event) => set(fromPx(event.target.value.replace(/\D/g, '')))} />
-    <span>px</span>
+    <span>{p.quarter ? '칸' : '칸 ='}</span>
+    {p.quarter ? null : <>
+      <input aria-label={`${label} px`} inputMode="numeric" value={px(value)} onChange={(event) => set(fromPx(event.target.value.replace(/\D/g, '')))} />
+      <span>px</span>
+    </>}
   </div>
+  const picture = testMapPixels({ cols: c, rows: r }, p.tileSize, true)
+  const pictureField = (label: string, axis: 'width' | 'height', step: number, other: number, set: (value: string) => void) =>
+    <input aria-label={label} inputMode="numeric" value={pictureDraft?.axis === axis ? pictureDraft.text : problem ? '' : picture[axis]}
+      onChange={(event) => {
+        const text = event.target.value.replace(/\D/g, '')
+        setPictureDraft({ axis, text })
+        set(text ? String(Math.round(Number(text) / step) - other) : '')
+      }} onBlur={() => setPictureDraft(null)} />
+  const growLabels = p.quarter ? QUARTER_GROW_LABELS : TEST_MAP_GROW_LABELS
   // Drawn over the window (not inside the second line), so opening it never moves the line's buttons.
   return createPortal(<div className="tm-size" role="dialog" aria-label="시험 맵 크기" style={{ left: p.at.left, top: p.at.top }}>
     <strong>시험 맵 크기</strong>
     {field('가로', cols, setCols, true)}
     {field('세로', rows, setRows)}
+    {p.quarter ? <div className="tm-size-row" role="group" aria-label="그림 크기">
+      <span>그림</span>
+      {pictureField('그림 가로 px', 'width', p.tileSize / 2, r, setCols)}
+      <span>×</span>
+      {pictureField('그림 세로 px', 'height', p.tileSize / 4, c, setRows)}
+      <span>px</span>
+    </div> : null}
     <div className="tm-size-row"><span>한 칸</span><span className="tm-size-fixed">{p.tileSize} px · {p.unit ?? '타일셋'} 설정</span></div>
     <label className="tm-size-row"><span>늘릴 쪽</span>
       <select className="ws-btn" aria-label="늘릴 쪽" value={grow} onChange={(event) => setGrow(event.target.value as TestMapGrow)}>
-        {(Object.keys(TEST_MAP_GROW_LABELS) as TestMapGrow[]).map((key) => <option key={key} value={key}>{TEST_MAP_GROW_LABELS[key]}</option>)}
+        {(Object.keys(growLabels) as TestMapGrow[]).map((key) => <option key={key} value={key}>{growLabels[key]}</option>)}
       </select>
     </label>
     <span className={problem || lost ? 'tm-size-warn' : 'tm-size-note'} role={problem || lost ? 'alert' : undefined}>
@@ -525,7 +549,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
               setSizing(!sizing)
             }}>
             <Icon name="size" size={16} />{map ? `${map.cols} × ${map.rows}칸` : '…'}</button>
-          {sizing && map ? <SizeWindow map={map} tileSize={T} at={sizeAt} opener={sizeButton} onCancel={() => setSizing(false)} onApply={(cols, rows, grow) => {
+          {sizing && map ? <SizeWindow map={map} tileSize={T} quarter={quarter} at={sizeAt} opener={sizeButton} onCancel={() => setSizing(false)} onApply={(cols, rows, grow) => {
             setSizing(false)
             setSwaps(new Map())
             save((file) => testMapChanged(file, testMapResize(file, cols, rows, grow)))

@@ -4,7 +4,7 @@ import type { QuarterSides } from '../../../shared/quarterSides'
 import {
   quarterMapCell, quarterMapPoint, testMapBrush, testMapFill, testMapPiece, testMapPixels, testMapShape, testMapWith, type TestMapCells, type TestMapEdge
 } from '../../../shared/tileTestMap'
-import { clipQuarterMapTop, quarterMapWithSides, quarterPiecePosition } from './quarterTestMap'
+import { clipQuarterMapTop, quarterMapPainter, quarterMapWithSides } from './quarterTestMap'
 
 export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom' | 'pick'
 
@@ -124,13 +124,15 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const thickness = quarter ? p.sides?.thickness ?? 0 : 0
   const { width: W, height: H } = testMapPixels(p.map, T, quarter, thickness)
   const sources = useRef<CanvasImageSource[]>([])
+  const paintQuarter = useRef<ReturnType<typeof quarterMapPainter> | null>(null)
+  const paintFrame = useRef<number | null>(null)
   const before = useRef<HTMLCanvasElement | null>(null)
   const [wipe, setWipe] = useState(50)
   const wiping = useRef(false)
 
   if (!stroke.current) working.current = p.map
   /** Quarter view: the whole map at once (diamonds overlap, and an empty lower side leaves see-through pixels). */
-  const drawQuarter = (ctx: CanvasRenderingContext2D, map: TestMapCells, pieces: CanvasImageSource[], withSides: boolean, swaps?: ReadonlyMap<string, number>, blocks = false): void => {
+  const drawQuarter = (ctx: CanvasRenderingContext2D, map: TestMapCells, paint: ReturnType<typeof quarterMapPainter>, withSides: boolean, swaps?: ReadonlyMap<string, number>, blocks = false): void => {
     const { width, height } = testMapPixels(map, T, true)
     const top = document.createElement('canvas')
     top.width = width
@@ -138,9 +140,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     const tctx = top.getContext('2d')!
     let rgba: ImageData
     if (!blocks) {
-      for (let y = 0; y <= map.rows; y++) for (let x = 0; x <= map.cols; x++) {
-        tctx.drawImage(pieces[swaps?.get(`${x},${y}`) ?? testMapPiece(map, x, y)], ...quarterPiecePosition(x, y, map.rows, T))
-      }
+      paint(tctx, map, swaps)
       rgba = tctx.getImageData(0, 0, width, height)
       clipQuarterMapTop(rgba, map, T)
     } else {
@@ -161,7 +161,6 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     ctx.putImageData(image, 0, 0)
   }
   const drawPieces = (ctx: CanvasRenderingContext2D, map: TestMapCells, xs: [number, number], ys: [number, number]): void => {
-    if (quarter) return drawQuarter(ctx, map, sources.current, true, p.swaps, !p.border)
     for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) {
       if (x < 0 || y < 0 || x > map.cols || y > map.rows) continue
       if (!p.border) continue
@@ -185,16 +184,18 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     const ctx = canvas.getContext('2d')!
     ctx.imageSmoothingEnabled = false
     const started = performance.now()
-    drawPieces(ctx, working.current, [0, working.current.cols], [0, working.current.rows])
-    // The whole map drawn again: the most a change can cost (a stroke redraws only its pieces).
+    const map = working.current
+    if (paintQuarter.current) drawQuarter(ctx, map, paintQuarter.current, true, p.swaps, !p.border)
+    else drawPieces(ctx, map, [0, map.cols], [0, map.rows])
     canvas.setAttribute('data-draw-ms', (performance.now() - started).toFixed(2))
   }
 
   useLayoutEffect(() => {
     sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor, p.edge, quarter ? { lowerEmpty: !!p.lowerEmpty } : undefined)
+    paintQuarter.current = quarter ? quarterMapPainter(T, sources.current) : null
     drawAll()
     const old = before.current
-    if (old && p.compare && quarter) drawQuarter(old.getContext('2d')!, p.map, p.compare.pieces, false)
+    if (old && p.compare && quarter) drawQuarter(old.getContext('2d')!, p.map, quarterMapPainter(T, p.compare.pieces), false)
     else if (old && p.compare) {
       const ctx = old.getContext('2d')!
       ctx.imageSmoothingEnabled = false
@@ -205,6 +206,11 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
       for (let y = 0; y <= p.map.rows; y++) for (let x = 0; x <= p.map.cols; x++) {
         ctx.drawImage(p.compare.pieces[testMapPiece(p.map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
       }
+    }
+    return () => {
+      if (paintFrame.current === null) return
+      cancelAnimationFrame(paintFrame.current)
+      paintFrame.current = null
     }
   }, [p.map, T, W, H, p.upperColor, p.lowerColor, p.lowerEmpty, p.edge, p.pieces, p.pictures, p.border, p.swaps, p.compare, quarter, p.sides])
 
@@ -318,6 +324,16 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     const next = testMapWith(map, cells, value)
     working.current = next
     cells.forEach((i) => stroke.current?.changed.add(i))
+    if (quarter) {
+      if (paintFrame.current !== null) return
+      paintFrame.current = requestAnimationFrame(() => {
+        paintFrame.current = null
+        const started = performance.now()
+        drawAll()
+        setLastMs(Math.round((performance.now() - started) * 100) / 100)
+      })
+      return
+    }
     const ctx = picture.current!.getContext('2d')!
     ctx.imageSmoothingEnabled = false
     const xs = cells.map((i) => i % map.cols), ys = cells.map((i) => Math.floor(i / map.cols))
@@ -348,6 +364,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
             return
           }
           if (p.tool === 'pick') {
+            if (quarter && (at.x < 0 || at.y < 0 || at.x >= p.map.cols || at.y >= p.map.rows)) return
             // The piece under the pointer: pieces sit on corners, half a cell off the cells.
             const corner = quarter ? quarterMapCell(at.px, at.py, p.map.rows, T) : { u: at.px / T, v: at.py / T }
             const x = Math.max(0, Math.min(p.map.cols, Math.round(corner.u))), y = Math.max(0, Math.min(p.map.rows, Math.round(corner.v)))
