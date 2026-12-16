@@ -8,10 +8,11 @@ import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanv
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
 import type { WorkspaceCommand } from './contract'
-import { onSettingsArrival, placeOf, rememberPlace } from './place'
+import { assetViewOf, onSettingsArrival, placeOf, rememberAssetView, rememberPlace } from './place'
 import { WorkspaceTimeline } from './timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './timeline/playback'
 import './tileWorkspace.css'
+import { IconButton, type IconName } from '../common/IconButton'
 
 type Props = {
   target: StageTarget
@@ -51,9 +52,12 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const { target, stage, result } = p
   const { root, assetId, stageId } = target
   const place = useRef(placeOf(root, assetId, stageId))
+  // W82: the zoom and scroll last used on this asset in any 단계 come first (the tile zoom is a step over each picture's
+  // own fit, so it carries between pictures of different sizes).
+  const carried = useRef(assetViewOf(root, assetId, 0, 0))
   const [view, setView] = useState<TileWorkspaceView | null>(null)
   const [selected, setSelected] = useState(place.current?.frameId ?? '')
-  const [zoom, setZoom] = useState(place.current?.view?.zoom ?? 5)
+  const [zoom, setZoom] = useState(carried.current?.zoom ?? place.current?.view?.zoom ?? 5)
   const [repeat, setRepeat] = useState(2)
   const [grid, setGrid] = useState(true)
   const [mode, setMode] = useState<TileCanvasMode>('paint')
@@ -86,7 +90,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [placed, setPlaced] = useState<Record<number, string>>({})
   const [playing, setPlaying] = useState(false)
   const [loop, setLoop] = useState(true)
-  const scroll = useRef({ left: place.current?.view?.scrollLeft ?? 0, top: place.current?.view?.scrollTop ?? 0 })
+  const scroll = useRef({ left: (carried.current ?? place.current?.view)?.scrollLeft ?? 0, top: (carried.current ?? place.current?.view)?.scrollTop ?? 0 })
   const hash = stage.def.candidates ? undefined : stage.draft?.documentHash
   const checkedAt = p.kind === 'wall' ? stage.checks?.checkedAt : undefined
   useEffect(() => {
@@ -118,9 +122,11 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const locked = p.busy || p.going || editing || (!!stage.heldWhy && !p.candidate)
   const canEdit = !!work && !locked && (!p.waiting || !!p.candidate)
   const canRegion = canEdit && !p.candidate && !!p.onRegion
-  const hold = (frameId: string, scale: number) => rememberPlace(root, { assetId, stageId, frameId, view: {
-    zoom: scale, scrollLeft: scroll.current.left, scrollTop: scroll.current.top
-  } })
+  const hold = (frameId: string, scale: number) => {
+    const shown = { zoom: scale, scrollLeft: scroll.current.left, scrollTop: scroll.current.top }
+    rememberPlace(root, { assetId, stageId, frameId, view: shown })
+    rememberAssetView(root, assetId, 0, 0, shown)
+  }
   const pick = (id: string) => {
     if (id !== cut?.id) setRegion([])
     setSelected(id)
@@ -209,13 +215,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // The canvas shows a picture (else a failure is said in its place).
   const hasPicture = !!(showMotion || showRoom || resultPicture || result?.afterPreview || draftPicture || parts.length || background || check)
   const tools = [
-    ...(work?.crop && !p.candidate ? [{ id: 'crop', label: '사각형 옮기기' }] : []),
-    ...(placements.length && !p.candidate ? [{ id: 'arrange', label: '칸 배치' }] : []),
-    { id: 'paint', label: '픽셀 칠하기' },
-    ...(cut?.protectedRepair ? [{ id: 'protected-repair', label: '보호 칸 고치기' }] : []),
-    ...(p.kind === 'material' && !p.candidate ? [{ id: 'horizontal', label: '가로 쌍 고치기' }, { id: 'vertical', label: '세로 쌍 고치기' }] : []),
-    ...(canRegion ? [{ id: 'region', label: 'AI 영역' }] : [])
-  ] as { id: TileCanvasMode; label: string }[]
+    ...(work?.crop && !p.candidate ? [{ id: 'crop', label: '사각형 옮기기', icon: 'move' }] : []),
+    ...(placements.length && !p.candidate ? [{ id: 'arrange', label: '칸 배치', icon: 'grid' }] : []),
+    { id: 'paint', label: '픽셀 칠하기', icon: 'pencil' },
+    ...(cut?.protectedRepair ? [{ id: 'protected-repair', label: '보호 칸 고치기', icon: 'shield' }] : []),
+    ...(p.kind === 'material' && !p.candidate ? [{ id: 'horizontal', label: '가로 쌍 고치기', icon: 'side' }, { id: 'vertical', label: '세로 쌍 고치기', icon: 'stack' }] : []),
+    ...(canRegion ? [{ id: 'region', label: 'AI 영역', icon: 'wand' }] : [])
+  ] as { id: TileCanvasMode; label: string; icon: IconName }[]
   const focusCheck = (index: number, item: StageCheck, pairIndex = 0) => {
     setPickedCheck(index)
     setPairNo(pairIndex)
@@ -234,6 +240,28 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     }
   }
   const emptyText = p.kind === 'tileset' && stage.def.candidates ? '확정 재질 두 장을 고르거나 글로 섬 시안을 요청하세요.' : '아직 그림이 없습니다.'
+  const paints = canEdit && (canvasMode === 'paint' || canvasMode === 'protected-repair' || canvasMode === 'horizontal' || canvasMode === 'vertical')
+  // W82: 시안 and pieces are not time: they are a list in the right column (176), each with its picture and its words
+  // (고름 · 지금, 견본 방 쓰임, 검사). The timeline stays for 움직이는 타일 only.
+  const useCount = (id: string): number => placements.filter((at, index) => (placed[index] ?? at.cut) === id).length
+  const listItems = stage.def.candidates ? design.map(({ id, number, preview }) => ({ id, name: `시안 ${number}`, preview,
+    words: id === stage.design?.pickedId ? '고름' : '', current: id === stage.design?.pickedId }))
+    : motion ? [] : cuts.map(({ id, preview }, i) => ({ id, name: columns[i]?.label ?? `조각 ${i + 1}`, preview, current: id === cut?.id,
+      words: [id === cut?.id ? '지금' : '', placements.length ? `쓰임 ${useCount(id)}곳` : '', blocked.filter(({ frameId }) => frameId === id).map(({ label }) => label).join(' · ')].filter(Boolean).join(' · ') }))
+  const pickItem = (id: string): void => {
+    if (stage.def.candidates) return p.onPick(id)
+    setPlaying(false)
+    pick(id)
+  }
+  const pieceList = listItems.length ? <div className="tw-list" role="group" aria-label={stage.def.candidates ? '시안' : p.kind === 'material' ? '변형' : '조각'}>
+    {listItems.map((item) => <button key={item.id} type="button" className="tw-list-item" aria-label={item.name} aria-pressed={item.current}
+      title={item.words || undefined} onClick={() => pickItem(item.id)}>
+      <img className="tw-thumb" src={item.preview ?? undefined} alt="" />
+      <span className="tw-list-name">{item.name}</span>
+      <span className="tw-list-words">{item.words}</span>
+    </button>)}
+  </div> : null
+  const uses = !stage.def.candidates && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={[{ tasks: p.stages.map((item) => ({ id: item.def.id, label: item.def.label,
       current: item.def.id === stageId, status: item.state === 'confirmed' ? '끝' : item.def.id === stageId ? '지금' : '남음', open: () => p.onStage(item.def.id) })) }]}
@@ -265,8 +293,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           if (cut && work?.layerId) p.onRegion?.(cut.id, work.layerId, region, reason.trim())
         }}>선택한 {region.length}칸 다시 요청</button></span> : null}
     </div>}
-    tools={<div className="tw-tools">
-      {tools.map(({ id, label }) => <button key={id} className="ws-btn" disabled={!canEdit} aria-pressed={activeTool === id} onClick={() => {
+    tools={<>
+      {tools.map(({ id, label, icon }) => <IconButton key={id} icon={icon} label={label} tip="right" pressed={activeTool === id}
+        disabledWhy={canEdit ? null : !work ? '작업본 없음' : locked ? '다른 일 진행 중' : '결과를 받거나 버린 뒤'} onClick={() => {
         setMode(id)
         setNote('')
         if ((id === 'region' || id === 'paint') && p.kind === 'wall') setLayout('sheet')
@@ -277,13 +306,14 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           const first = atob(cut.protectedRepair).search(/[\x01\x02]/)
           setFocus((current) => ({ x: first % cut.width, y: Math.floor(first / cut.width), serial: (current?.serial ?? 0) + 1 }))
         }
-      }}>{label}</button>)}
-      {savedMotion && !p.waiting && !p.going ? <button className="ws-btn" onClick={() => setShowSettings(true)}>움직임 편집</button> : null}
-    </div>}
-    palette={canEdit && (canvasMode === 'paint' || canvasMode === 'protected-repair' || canvasMode === 'horizontal' || canvasMode === 'vertical') ? <div className="tw-palette" aria-label="팔레트">
+      }} />)}
+      {savedMotion && !p.waiting && !p.going ? <IconButton icon="loop" label="움직임 편집" tip="right" onClick={() => setShowSettings(true)} /> : null}
+    </>}
+    right={pieceList ? 'list' : undefined}
+    palette={paints || pieceList ? <>{paints ? <div className="tw-palette" aria-label="팔레트">
       {palette.map((value) => <button key={value} title={value} aria-label={value} aria-pressed={ink === value}
         style={{ background: value }} onClick={() => setColor(value)} />)}
-    </div> : null}
+    </div> : null}{pieceList}</> : null}
     canvas={<div className="tw-layout">
       <ErrorCanvasArrival root={root} assetId={assetId} stageId={stageId} />
       {showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
@@ -316,7 +346,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       {corrections && designPicture?.tileJoinBefore ? <div className="tw-preview tw-compare"><span>경계 보정 전</span><img src={designPicture.tileJoinBefore} alt="경계 보정 전" /></div> : null}
       {compare && result?.beforePreview ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}
     </div>}
-    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns: stage.def.candidates ? design.map(({ id, number }) => ({ id, label: `시안 ${number}` })) : columns, columnWidth: 106 }}
+    // W82: the timeline is for time only (움직이는 타일). 시안 are picked in the list at the right, pieces on the canvas;
+    // a piece's 견본 방 쓰임 is on the status line and the checks are in the check list.
+    timeline={motion ? <WorkspaceTimeline axis={{ kind: 'columns', columns: stage.def.candidates ? design.map(({ id, number }) => ({ id, label: `시안 ${number}` })) : columns, columnWidth: 106 }}
       selection={{ rowId: 'pieces', cutId: stage.def.candidates ? stage.design?.pickedId ?? null : motion ? columns.find(({ id }) => id === selected)?.id ?? '0' : cut?.id ?? null }}
       playback={motion ? playback : undefined} rows={[
         { id: 'pieces', name: stage.def.candidates ? '시안' : motion ? '움직이는 타일' : '원본 조각',
@@ -336,16 +368,17 @@ export function TileWorkspace(p: Props): React.JSX.Element {
             if (index >= 0) focusCheck(index, blocked[index])
           }
         }
-      }} />}
+      }} /> : null}
     checks={blocked.map((item, index) => ({ id: String(index), label: item.label, level: item.level === 'block' ? 'block' : 'warn', where: item.amount,
       ...(item.cells.length || item.areas?.length || item.pictureUrl || item.tilePairs?.length
         ? { spot: { frameId: item.frameId ?? undefined, cells: item.cells } } : {}) }))}
+    checked={!!result || !!stage.checks}
     onCheck={({ id }) => { const index = Number(id); if (blocked[index]) focusCheck(index, blocked[index]) }}
     checkActions={p.onRecheck ? [{ id: 'recheck', label: '다시 검사', run: p.onRecheck, disabledWhy: locked ? '처리하는 중입니다' : null }] : undefined}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: !canEdit || !work?.undo || !!p.candidate ? '되돌릴 편집 없음' : null, run: () => void edit({ kind: 'undo' }) }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
     note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || p.message || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
-    info={`${width}×${height} · ${Number(canvasScale.toFixed(2))}배`}>
+    info={`${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">
       <button className="ws-btn tw-close" onClick={() => setShowSettings(false)}>닫기</button>
       {p.settings}

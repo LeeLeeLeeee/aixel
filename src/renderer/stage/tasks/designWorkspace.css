@@ -3,7 +3,6 @@
 .dw .ws-bar-tools .run-pick { margin: 0; }
 .dw .ws-bar-tools .input, .dw .ws-bar-tools select { height: 36px; }
 .dw .dw-request { flex: 1 1 180px; min-width: 120px; max-width: 380px; }
-.dw .dw-tool { width: 56px; padding: 0; }
 .dw-canvas { height: 100%; padding: 18px 24px; box-sizing: border-box; }
 .dw-empty { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; }
 .dw-pictures, .dw-candidates { display: flex; align-items: center; justify-content: safe center; gap: 16px; height: 100%; overflow: auto; }

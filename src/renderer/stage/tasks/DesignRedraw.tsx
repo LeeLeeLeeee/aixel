@@ -260,6 +260,11 @@ export function StyleImagesColumn({ style, on }: { style: DesignStyleSeen | null
 }
 
 /** 「대표 그림과 나란히 · 켬/끔」, off with the reason when the 판 is not there to show. */
+/** Why 「대표 그림과 나란히」 is off, or null. */
+export function sideBySideWhy(style: DesignStyleSeen | null, unreadable = false): string | null {
+  return unreadable ? UNREADABLE_STYLE : !style ? '화풍 없음' : style.missing ? '찾을 수 없음' : null
+}
+
 export function SideBySideToggle({ style, on, setOn, unreadable = false }: {
   style: DesignStyleSeen | null
   on: boolean
@@ -267,7 +272,7 @@ export function SideBySideToggle({ style, on, setOn, unreadable = false }: {
   /** 리뷰 12: the 화풍 사본 the picture was asked with cannot be read. */
   unreadable?: boolean
 }): React.JSX.Element {
-  const why = unreadable ? UNREADABLE_STYLE : !style ? '화풍 없음' : style.missing ? '찾을 수 없음' : null
+  const why = sideBySideWhy(style, unreadable)
   return (
     <span className="redraw-toggle-wrap">
       <button type="button" className="btn" aria-pressed={on && !why} disabled={why !== null} onClick={() => setOn(!on)}>

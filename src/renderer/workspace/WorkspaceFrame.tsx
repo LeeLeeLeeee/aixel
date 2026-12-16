@@ -1,38 +1,49 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
-import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, WorkspaceRow, WorkspaceTaskGroup } from './contract'
+import { stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
 import './workspace.css'
 
+/** W82: true while the timeline takes its 180 under the tools, so a kind folds its last tool group into one button. */
+export const ToolsFolded = createContext(false)
+
 /**
- * W81 공통 작업 화면 틀. Fixed zones (contract.ts WORKSPACE_SIZE): nothing floats over the canvas but short menus,
- * and the check list and edit history open at the canvas's bottom left, above the timeline.
+ * W81 공통 작업 화면 틀, W82 고침. Fixed zones (contract.ts WORKSPACE_SIZE): nothing floats over the canvas but short
+ * menus, and the check list and edit history open at the canvas's bottom left. The timeline is there only when the
+ * screen has time (cuts, layers, part rows with playback); without it the picture takes its 180.
  */
 export function WorkspaceFrame(p: {
   root: string | null
   crumbs: Crumb[]
   /** F: menus right after the path, one per choice (「걷기 ▾」, 「오른쪽 ▾」). */
   crumbMenus?: WorkspaceCrumbMenu[]
-  /** A confirm box at the canvas's right (게임에 보내기): the picture moves to the middle of the width left (824). */
+  /** A confirm box at the canvas's right (게임에 보내기): the picture moves to the middle of the width left (840). */
   side?: React.ReactNode
   /** 「편집」 and 「보기」 menus of the first line. Empty: the menu is left out. */
   editMenu?: WorkspaceCommand[]
   viewMenu?: WorkspaceCommand[]
-  /** 「하는 일 ▾」: the current task's name and the list it opens. */
-  task: string
+  /** The 묶음 단추's name when the current group has no title. */
+  task?: string
+  /** 단계 탭: the group holding the current task. 단계 7개 이상이면 묶음 단추가 모든 단계를 연다(결정 4). */
   tasks: WorkspaceTaskGroup[]
   /** Tool values and view toggles of the second line, between 「하는 일」 and the state. */
   bar?: React.ReactNode
-  /** 지금 상태 (180 wide, one line). */
+  /** 지금 상태 (170 wide, one line). */
   state: string
   /** The one next action (orange). */
   next: WorkspaceCommand | null
   tools: React.ReactNode
   canvas: React.ReactNode
-  /** null folds the palette: the canvas takes its width. */
+  /** The right column's content; null folds it and the canvas takes its width. */
   palette: React.ReactNode | null
-  timeline: React.ReactNode
+  /** 결정 5: 팔레트 112, 목록과 속성 176, 긴 행 192. One width for the whole stage. */
+  right?: 'palette' | 'list' | 'wide'
+  /** Only for time: cuts, layers or part rows. Left out or null: no timeline, the picture takes its place. */
+  timeline?: React.ReactNode
   /** null: the kind has no checks (the button is left out). */
   checks: WorkspaceCheck[] | null
+  /** false: the checks have not run yet; the status bar says 「검사 전」, not 「막힘 0」. */
+  checked?: boolean
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
   /** Told when the check list (or its 「검사 설정」) opens and closes: the kind marks the picked check's cells meanwhile. */
@@ -74,6 +85,8 @@ export function WorkspaceFrame(p: {
       window.removeEventListener('keydown', key)
     }
   }, [open])
+  const timeline = p.timeline ?? null
+  const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
   const warns = p.checks?.filter((c) => c.level === 'warn').length ?? 0
   const menu = (which: 'edit' | 'view', label: string, items?: WorkspaceCommand[]): React.ReactNode => items?.length ? (
@@ -83,7 +96,8 @@ export function WorkspaceFrame(p: {
     </div>
   ) : null
   return (
-    <div className={[p.palette === null ? 'ws ws-no-palette' : 'ws', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}>
+    <div className={['ws', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
+      style={{ '--ws-right': `${rightWidth}px` } as React.CSSProperties}>
       <div className="ws-top">
         <TopBar crumbs={p.crumbs} root={p.root} after={p.crumbMenus?.map((m) => (
           <span key={m.id} className="crumb-wrap ws-menu-wrap" data-ws-menu>
@@ -99,13 +113,8 @@ export function WorkspaceFrame(p: {
           {menu('view', '보기', p.viewMenu)}
         </TopBar>
       </div>
-      <div className="ws-bar" role="toolbar" aria-label="하는 일과 도구 값">
-        <div className="ws-menu-wrap" data-ws-menu>
-          <button type="button" className="ws-task" aria-haspopup="menu" aria-expanded={open === 'task'} onClick={() => toggle('task')}>
-            <span>{p.task}</span><span aria-hidden="true" className="ws-caret">▾</span>
-          </button>
-          {open === 'task' ? <TaskMenu groups={p.tasks} done={() => setOpen(null)} /> : null}
-        </div>
+      <div className="ws-bar" role="toolbar" aria-label="단계와 도구 값">
+        <StageTabs groups={p.tasks} fallback={p.task} open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
         <div className="ws-bar-tools">{p.bar}</div>
         <span className="ws-state" role="status" title={p.state}>{p.state}</span>
         {p.next ? (
@@ -114,7 +123,9 @@ export function WorkspaceFrame(p: {
           </button>
         ) : <span className="ws-next-space" />}
       </div>
-      <nav className="ws-tools" aria-label="도구">{p.tools}</nav>
+      <ToolsFolded.Provider value={timeline !== null}>
+        <nav className="ws-tools" aria-label="도구">{p.tools}</nav>
+      </ToolsFolded.Provider>
       <section className="ws-canvas" aria-label="그림">
         {p.canvas}
         {open === 'checks' && p.checks ? (
@@ -128,7 +139,7 @@ export function WorkspaceFrame(p: {
                     <span className="ws-check-where">{check.where}</span>
                   </button>
                 </li>
-              )) : <li className="ws-check-none">막힘·알림 없음</li>}
+              )) : <li className="ws-check-none">{p.checked === false ? '검사 전' : '막힘·알림 없음'}</li>}
             </ul>
             <div className="ws-pop-foot">
               {p.checkDetail ? <button type="button" className="ws-btn" onClick={() => setOpen('checkDetail')}>검사 설정</button> : null}
@@ -155,18 +166,21 @@ export function WorkspaceFrame(p: {
       </section>
       {p.palette !== null ? <aside className="ws-palette" aria-label="팔레트">{p.palette}</aside> : null}
       {p.side ? <div className="ws-side" role="dialog" aria-label="확인 칸">{p.side}</div> : null}
-      <section className="ws-timeline" aria-label="시간표">{p.timeline}</section>
+      {timeline !== null ? <section className="ws-timeline" aria-label="시간표">{timeline}</section> : null}
       <footer className="ws-status">
         {p.checks ? (
           <button type="button" className="ws-btn ws-checks-btn" data-ws-menu aria-expanded={open === 'checks' || open === 'checkDetail'} onClick={() => setOpen(open === 'checks' || open === 'checkDetail' ? null : 'checks')}>
-            <span className={blocks ? 'ws-check-block' : undefined}>막힘 {blocks}</span>
-            <span aria-hidden="true"> · </span>
-            <span className={warns ? 'ws-check-warn' : undefined}>알림 {warns}</span>
+            {p.checked === false ? <span>검사 전</span> : <>
+              <span className={blocks ? 'ws-check-block' : undefined}>막힘 {blocks}</span>
+              <span aria-hidden="true"> · </span>
+              <span className={warns ? 'ws-check-warn' : undefined}>알림 {warns}</span>
+            </>}
           </button>
         ) : null}
-        <WsCommand command={p.undo} />
-        <WsCommand command={p.redo} />
-        {p.history ? <button type="button" className="ws-btn ws-btn-quiet" data-ws-menu aria-expanded={open === 'history'} onClick={() => toggle('history')}>편집 기록</button> : null}
+        <WsCommand command={p.undo} icon="undo" />
+        <WsCommand command={p.redo} icon="redo" />
+        {p.history ? <span data-ws-menu className="ws-icon-slot"><IconButton icon="history" label="편집 기록" tip="above" toggle={open === 'history'}
+          aria-expanded={open === 'history'} onClick={() => toggle('history')} /></span> : null}
         <span className="ws-note">{p.note}</span>
         <span className="ws-info">{p.info}</span>
       </footer>
@@ -175,13 +189,9 @@ export function WorkspaceFrame(p: {
   )
 }
 
-function WsCommand({ command }: { command: WorkspaceCommand }): React.JSX.Element {
-  return (
-    <button type="button" className="ws-btn ws-btn-quiet" disabled={!!command.disabledWhy} title={command.disabledWhy ?? undefined}
-      aria-keyshortcuts={command.key ? command.key.replace('⌘', 'Meta+') : undefined} onClick={command.run}>
-      {command.label}{command.key ? <span className="ws-key"> {command.key}</span> : null}
-    </button>
-  )
+function WsCommand({ command, icon }: { command: WorkspaceCommand; icon: 'undo' | 'redo' }): React.JSX.Element {
+  return <IconButton icon={icon} label={command.label} keyHint={command.key} tip="above"
+    disabledWhy={command.disabledWhy} onClick={command.run} />
 }
 
 function CommandMenu({ label, items, done }: { label: string; items: WorkspaceCommand[]; done: () => void }): React.JSX.Element {
@@ -200,9 +210,56 @@ function CommandMenu({ label, items, done }: { label: string; items: WorkspaceCo
   )
 }
 
-function TaskMenu({ groups, done }: { groups: WorkspaceTaskGroup[]; done: () => void }): React.JSX.Element {
+/**
+ * 둘째 줄 왼쪽: 단계 탭(이름 아래 끝 · 지금 · 남음 · 건너뜀). With 7 or more 단계 (결정 4) a 묶음 단추 comes first; the tabs
+ * are then its group's, and its menu opens every 단계 and the 앞선 판.
+ */
+function StageTabs({ groups, fallback, open, toggle, done }: {
+  groups: WorkspaceTaskGroup[]
+  fallback?: string
+  open: boolean
+  toggle: () => void
+  done: () => void
+}): React.JSX.Element | null {
+  const { grouped, group: currentGroup, tabs, steps, current } = stageTabs(groups)
+  if (!tabs.length && !grouped) return null
   return (
-    <div className="ws-menu ws-task-menu" role="menu" aria-label="하는 일">
+    <>
+      {grouped ? (
+        <div className="ws-menu-wrap" data-ws-menu>
+          <button type="button" className="ws-task" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+            <span>{currentGroup?.title ?? fallback ?? '단계'}</span><span aria-hidden="true" className="ws-caret">▾</span>
+          </button>
+          {open ? <TaskMenu groups={groups} done={done}
+            head={`전체 ${steps.length}단계 · 끝 ${steps.filter((task) => tabStatus(task) === '끝').length}${current ? ` · 지금 ${current.label}` : ''}`} /> : null}
+        </div>
+      ) : null}
+      {tabs.length ? <div className="ws-tabs" role="group" aria-label="단계">{tabs.map((task) => <StageTab key={task.id} task={task} />)}</div> : null}
+    </>
+  )
+}
+
+function StageTab({ task }: { task: WorkspaceTask }): React.JSX.Element {
+  const word = tabStatus(task)
+  const why = task.current ? null : task.disabledWhy ?? (task.open ? null : '여기서 열 수 없음')
+  const { anchor, handlers, tip } = useTip(`${task.label} · ${task.current ? '지금' : task.status || word}`, 'below', why)
+  return (
+    <span className="ic-wrap" ref={(node) => { anchor.current = node }} onPointerEnter={handlers.onPointerEnter}
+      onPointerLeave={handlers.onPointerLeave} onPointerDown={handlers.onPointerDown}>
+      <button type="button" className="ws-tab" aria-current={task.current ? 'step' : undefined} disabled={!task.current && !!why}
+        onFocus={handlers.onFocus} onBlur={handlers.onBlur} onClick={() => { if (!task.current) task.open?.() }}>
+        <span className="ws-tab-name">{task.label}</span>
+        <span className={`ws-tab-word ws-tab-${word}`}>{word}</span>
+      </button>
+      {tip}
+    </span>
+  )
+}
+
+function TaskMenu({ groups, head, done }: { groups: WorkspaceTaskGroup[]; head: string; done: () => void }): React.JSX.Element {
+  return (
+    <div className="ws-menu ws-task-menu" role="menu" aria-label="단계">
+      <div className="ws-menu-head">{head}</div>
       {groups.map((group, i) => (
         <div key={group.title ?? i} className="ws-menu-group" role="group" aria-label={group.title}>
           {group.title ? <div className="ws-menu-title">{group.title}</div> : null}

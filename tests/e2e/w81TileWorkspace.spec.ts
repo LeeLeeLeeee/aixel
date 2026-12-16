@@ -20,6 +20,7 @@ import type { StageTarget } from '../../src/shared/stages'
 import { TILE_KIND_BUNDLE_FILES, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { currentStage, openStage } from './w82Tabs'
 
 const colors = ['#a0a0a0', '#808080', '#606060']
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -33,8 +34,7 @@ async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>
 }
 
 async function openTask(page: Page, name: RegExp) {
-  await page.locator('.ws-task').click()
-  await page.getByRole('menuitem', { name }).click()
+  await openStage(page, name)
 }
 
 test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새와 되돌리기', async () => {
@@ -66,7 +66,7 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     const session = await page.context().newCDPSession(page)
     await session.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 920, deviceScaleFactor: 1.25, mobile: false })
     await button(page, '여울빛 바닥').click()
-    if (!(await page.locator('.ws-task').innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
+    if (!(await currentStage(page).innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
     await button(page, '사각형 옮기기').click()
     const crop = page.getByLabel('재질 자동 사각형')
     await crop.click({ position: { x: 47, y: 52 } })
@@ -206,7 +206,7 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1400, height: 920 })
     await button(page, '종탑 벽').click()
-    if (!(await page.locator('.ws-task').innerText()).includes('마무리')) await openTask(page, /^마무리/)
+    if (!(await currentStage(page).innerText()).includes('마무리')) await openTask(page, /^마무리/)
     const before = await finish.hasDraft() ? documentHash((await finish.readDraft()).document) : null
     await button(page, '실행').click()
     await button(page, '문제 칸 손질').click({ timeout: 30_000 })
@@ -362,7 +362,7 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await button(page, '글로 만드는 섬').click()
     await expect(page.getByLabel('합성 견본 방')).toHaveCount(0)
     await button(page, '시안 받기').click()
-    await page.locator('.wt-cut').filter({ hasText: /^시안 1$/ }).click()
+    await button(page, '시안 1').click()
     await button(page, '시안 1로 확정').click()
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     expect(await new StageStore<PixelDocument>(wordsAsset, '01-design').latestVersion()).toMatchObject({ version: 1 })
@@ -384,12 +384,13 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     for (const step of ['픽셀', '정리', '손질', '마무리']) {
       await expect(page.locator('.ws-state')).toHaveText('확정함')
       await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-      await expect(page.locator('.ws-task')).toContainText(step)
+      await expect(currentStage(page)).toContainText(step)
       if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
       if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
       if (step === '마무리') {
         await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
-        await expect(page.getByText('견본 방 쓰임', { exact: true })).toBeVisible()
+        // W82: 조각은 오른쪽 목록에, 견본 방 쓰임은 조각마다 글자로.
+        await expect(page.locator('.tw-list-item .tw-list-words').first()).toContainText('쓰임')
         const room = page.getByLabel('쿼터뷰 견본 방')
         const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
         await expect.poll(() => room.evaluate((element, { x, y }) => {
@@ -399,9 +400,10 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
         const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
         await button(page, '조각 2').click()
         await room.click({ position: { x: (isolated.x + 0.5) * scale, y: (isolated.y + 0.5) * scale } })
-        await expect(button(page, '조각 1 고름')).toHaveAttribute('aria-pressed', 'true')
+        await expect(button(page, '조각 1')).toHaveAttribute('aria-pressed', 'true')
+        await expect(button(page, '조각 1').locator('.tw-list-words')).toContainText('지금')
         await button(page, '타일 보기').click()
-        const tile = page.locator('.wt-cut').filter({ hasText: /^조각 47/ })
+        const tile = button(page, '조각 47')
         await tile.click()
         await expect(tile).toHaveAttribute('aria-pressed', 'true')
         await expect(tile).toBeInViewport()
@@ -415,7 +417,7 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await settings.getByRole('button', { name: '흐르는 물', exact: true }).click()
     await settings.getByRole('button', { name: '닫기' }).click()
     await button(page, '다음 단계로').click()
-    await expect(page.locator('.ws-task')).toContainText('움직임')
+    await expect(currentStage(page)).toContainText('움직임')
     await button(page, '실행').click()
     await expect(page.locator('.ws-state')).toHaveText('결과 확인')
     const moving = page.getByRole('img', { name: '움직이는 쿼터뷰 타일' })
@@ -479,17 +481,17 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     await button(page, '변형 샘터').click()
-    if (!(await page.locator('.ws-task').innerText()).includes('마무리')) await openTask(page, /^마무리/)
+    if (!(await currentStage(page).innerText()).includes('마무리')) await openTask(page, /^마무리/)
     const room = page.getByLabel('타일셋 견본 방')
     await expect(room).toBeVisible()
     const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
     await button(page, '칸 배치').click()
     for (const [index, n] of [49, 50].entries()) {
-      const use = button(page, `견본 방 쓰임 · 조각 ${n}`)
-      await expect(use).toHaveText('쓰임 0곳')
+      const use = button(page, `조각 ${n}`).locator('.tw-list-words')
+      await expect(use).toContainText('쓰임 0곳')
       await button(page, `조각 ${n}`).click()
       await room.click({ position: { x: (8 + index * 16) * scale, y: 8 * scale } })
-      await expect(use).toHaveText('쓰임 1곳')
+      await expect(use).toContainText('쓰임 1곳')
     }
   } finally {
     await app?.close()
@@ -520,11 +522,11 @@ test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다�
     await page.setViewportSize({ width: 1440, height: 960 })
     await button(page, '글 섬').click()
     await button(page, '시안 받기').click()
-    await page.locator('.wt-cut').filter({ hasText: /^시안 1$/ }).click({ timeout: 30_000 })
+    await button(page, '시안 1').click({ timeout: 30_000 })
     await button(page, '시안 1로 확정').click()
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-    await expect(page.locator('.ws-task')).toContainText('픽셀')
+    await expect(currentStage(page)).toContainText('픽셀')
     await button(page, '실행').click()
 
     // The pixel run fails: its reason and the ways on are said where the picture would be.
@@ -544,11 +546,11 @@ test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다�
     await dialog.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('변형 견본을 위 재질로만 칸에 맞춰 주세요')
     await dialog.getByRole('button', { name: 'Codex에 다시 요청' }).click()
     await dialog.getByRole('button', { name: '닫기' }).click()
-    await page.locator('.wt-cut').filter({ hasText: /^시안 2$/ }).click({ timeout: 30_000 })
+    await button(page, '시안 2').click({ timeout: 30_000 })
     await button(page, '시안 2로 확정').click()
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
-    await expect(page.locator('.ws-task')).toContainText('픽셀')
+    await expect(currentStage(page)).toContainText('픽셀')
     await expect(failed).toHaveCount(0)
     await button(page, '실행').click()
     await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 60_000 })
@@ -589,7 +591,7 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
       .then((runs) => runs.filter(({ target }) => target.stageId === '02-pixel'))
     await page.setViewportSize({ width: 1360, height: 900 })
     await button(page, '파란 여울').click()
-    if (!(await page.locator('.ws-task').innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
+    if (!(await currentStage(page).innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
     await button(page, '실행').click()
     const review = page.getByRole('dialog', { name: '픽셀화 팔레트 확인' })
     await expect(review).toContainText(/#2361dd.*#646293/)

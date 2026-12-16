@@ -38,6 +38,22 @@ export function editedSinceFailure(runId: string, draftHash: string | null): boo
   return draftAtFailure.get(runId) !== draftHash
 }
 
+/**
+ * W82 결정 5: 단계를 바꿔도 보던 그림의 위치와 배율은 그대로. The last zoom and scroll of an asset's picture, by its size,
+ * for the session: a stage opened for the first time on a picture of the same size starts there.
+ */
+const assetViews = new Map<string, { width: number; height: number; view: WorkspaceView }>()
+
+export function rememberAssetView(root: string, assetId: string, width: number, height: number, view: WorkspaceView): void {
+  const { selection: _selection, ...kept } = view
+  assetViews.set(`${root}|${assetId}`, { width, height, view: kept })
+}
+
+export function assetViewOf(root: string, assetId: string, width: number, height: number): WorkspaceView | null {
+  const last = assetViews.get(`${root}|${assetId}`)
+  return last && last.width === width && last.height === height ? last.view : null
+}
+
 export function rememberPlace(root: string, place: WorkspacePlace): void {
   const key = keyOf(root, place.assetId, place.stageId)
   session.set(key, place)

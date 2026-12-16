@@ -19,22 +19,16 @@ import {
 import './editor.css'
 import './paintEditor.css'
 import '../scene/sceneEditor.css'
+import { IconButton, type IconName } from '../common/IconButton'
 
 const TOOLS = {
   brush: '붓', eraser: '지우개', rectangle: '사각형 선택', lasso: '자유 선택', transform: '이동·변형',
   mask: '마스크 붓', unmask: '마스크 지움', pan: '화면 이동'
 } as const
 type Tool = keyof typeof TOOLS
-/** Icons drawn like the pixel editor's tool rail (20×20, stroke only). */
-const TOOL_ICONS: Record<Tool, string> = {
-  brush: 'M4 16 C6 16 7 14.5 7 13 L14 4 L16 6 L8.5 13.5 C8.5 15 6.5 17 4 16 Z',
-  eraser: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17',
-  rectangle: 'M4 4 H7 M10 4 H13 M16 4 V7 M16 10 V13 M16 16 H13 M10 16 H7 M4 16 V13 M4 10 V7',
-  lasso: 'M10 4 C15 4 17 7 16 9.5 C15 12.5 10 12.5 7 11.5 C4 10.5 3 8 5 6 C6 4.6 8 4 10 4 M7 11.5 C6 13.5 7 16 9 16',
-  transform: 'M10 3 V17 M3 10 H17 M8 5 L10 3 L12 5 M8 15 L10 17 L12 15 M5 8 L3 10 L5 12 M15 8 L17 10 L15 12',
-  mask: 'M3.5 15.5 C5.5 15.5 6.5 14 6.5 12.5 L12 5 L14 7 L8 12.5 C8 14 6 16.5 3.5 15.5 Z M12 12 H17 V17 H12 Z',
-  unmask: 'M7.5 15 L3 10.5 L9.5 4 L14 8.5 L8.5 15 Z M6 7.5 L10.5 12 M12 12 H17 V17 H12 Z',
-  pan: 'M7 10 V5.5 a1.2 1.2 0 0 1 2.4 0 V9 V4.5 a1.2 1.2 0 0 1 2.4 0 V9 V5.5 a1.2 1.2 0 0 1 2.4 0 V11 C14.2 15 12.2 17 9.6 17 C7.2 17 5.6 15.6 4.6 13.2 L3.8 11.2 a1.2 1.2 0 0 1 2.2 -1 L7 11'
+/** W82: the shared icon set, as on the pixel editor's tool column. */
+const TOOL_ICONS: Record<Tool, IconName> = {
+  brush: 'brush', eraser: 'eraser', rectangle: 'rect', lasso: 'lasso', transform: 'move', mask: 'mask', unmask: 'unmask', pan: 'hand'
 }
 const INITIAL: TransformValues = { dx: 0, dy: 0, degrees: 0, scale: 1 }
 const CHANGED_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.'
@@ -572,11 +566,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
   const openResult = () => { setCompare(false); setOverlap(false); setShowResult(waitingId) }
   const toggleCompare = () => { setComparison(null); setShowResult(null); setCompare(!compare) }
   const tools = (Object.entries(TOOLS) as [Tool, string][]).map(([value, label]) => (
-    <button key={value} type="button" className="ed-tool" aria-pressed={tool === value} onClick={() => chooseTool(value)}
-      style={{ background: tool === value ? '#262626' : 'transparent', color: tool === value ? '#ffffff' : '#a3a3a3' }}>
-      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d={TOOL_ICONS[value]} /></svg>
-      <span>{label}</span>
-    </button>
+    <IconButton key={value} icon={TOOL_ICONS[value]} label={label} tip="right" pressed={tool === value} onClick={() => chooseTool(value)} />
   ))
   const canvas = (
     <div className="pe-view" ref={workspaceRef}>
@@ -734,8 +724,8 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
         {onStage && <button className="ws-btn" type="button" onClick={onStage}>단계 화면으로</button>}
         {!comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
       </>}
-      tools={tools} undo={{ id: 'undo', label: '되돌리기', disabledWhy: undoWhy, run: () => void history('undo') }}
-      redo={{ id: 'redo', label: '다시 하기', disabledWhy: redoWhy, run: () => void history('redo') }}
+      tools={tools} undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: undoWhy, run: () => void history('undo') }}
+      redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: redoWhy, run: () => void history('redo') }}
       canvas={<div className="f3-paint-picture">{canvas}{footerControls}</div>}
       side={comparingRun ? <div className="f3-side"><h2>보정 결과</h2>{redrawPanel}</div> : undefined}
       settingsLabel="도구·레이어 설정" settings={comparingRun ? undefined : properties}
