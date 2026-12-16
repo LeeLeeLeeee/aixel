@@ -592,7 +592,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       state: job?.running ? `${place.name} 만드는 중` : left ? stopWords(left, directions) : !poseConfirmed ? '자세 확정 전' : `자세 확정 · 동작 ${motions.length}`,
       next: sendOpen ? sendNext : next,
       onDraft: onPoseDraft,
-      tools: ['part', 'pencil'],
+      tools: ['part', 'anchor', 'pivot', 'pencil'],
       bar: <>
         {/* 리뷰 6: 「이어서 만들기」 goes on with the setting the press started with: shown, not changed here. */}
         {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="처음 만들 때의 설정 그대로">
@@ -618,7 +618,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     slots = {
       crumbMenus, tasks: tasksMenu, task: joints ? '관절' : '자세 확인',
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
-      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker'],
+      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select'],
       state: busy ?? poseWork.state ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
       onDraft: onPoseDraft,
       bar: <>

@@ -27,14 +27,15 @@ interface PickItem {
   toggle?: () => void
 }
 
-function PickRows({ title, items, picked, children }: {
+function PickRows({ title, items, picked, fencing, children }: {
+  fencing?: boolean
   title: string
   items: PickItem[]
   picked: string | null
   children: React.ReactNode
 }): React.JSX.Element {
-  const [collapsed, setCollapsed] = useState(false)
-  useEffect(() => setCollapsed(false), [picked])
+  const [expanded, setExpanded] = useState<string | null>()
+  useEffect(() => setExpanded(undefined), [picked, fencing])
   const groups = new Map<string, PickItem[]>()
   for (const item of items) {
     const rows = groups.get(item.group) ?? []
@@ -45,11 +46,13 @@ function PickRows({ title, items, picked, children }: {
   return <div className="wa-picks" aria-label={title}>
     <strong>{title} {items.length}</strong>
     {[...groups].map(([name, rows], i) => {
-      const open = !collapsed && current?.group === name
-      const page = open ? Math.floor(rows.indexOf(current) / 6) : 0
+      const open = (expanded === undefined ? current?.group : expanded) === name
+      const page = open && current?.group === name ? Math.floor(rows.indexOf(current) / 6) : 0
       return <div key={name}>
         <button type="button" className="wa-pick-group" aria-expanded={open} onClick={() => {
-          if (current?.group === name) return setCollapsed(!collapsed)
+          if (open) return setExpanded(null)
+          if (fencing || current?.group === name) return setExpanded(name)
+          setExpanded(undefined)
           rows[0].pick()
         }}>
           <Icon name={open ? 'down' : 'chev_r'} size={16} /><i style={{ background: colors[i % colors.length] }} />
@@ -103,7 +106,7 @@ export function PartRows({ rig, owners, picked, hidden, onPick, onOrder, onVisib
   const visible = picked ? owners.filter((id) => id === picked.id).length : 0
   const covered = picked ? picked.cells.filter(Boolean).length - visible : 0
   const why = !picked ? '부위 고르기 먼저' : picked.frameOrder === null ? '이 컷에 없는 부위' : null
-  return <PickRows title="부위" picked={picked?.id ?? null} items={rig.parts.map((p) => ({
+  return <PickRows title="부위" fencing={fencing} picked={picked?.id ?? null} items={rig.parts.map((p) => ({
     id: p.id, group: bodyGroup(p.id), name: p.name, pick: () => onPick(p.id),
     visible: !hidden.has(p.id), toggle: () => onVisible(p.id, hidden.has(p.id))
   }))}>
@@ -192,6 +195,10 @@ export function usePartFence(partId: string | undefined, zoom: number, width: nu
     const active = drag.current
     if (!active) return
     const delta = { x: start.x - active.start.x, y: start.y - active.start.y }
+    if (active.handle && !delta.x && !delta.y) {
+      if (event === 'up') return cancel()
+      return setPreview(active.shape)
+    }
     const next = active.handle ? dragGuide(active.shape, active.handle, start, delta) : newGuideShape(kind, active.start, start)
     if (event === 'move') return setPreview(next)
     cancel()

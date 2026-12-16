@@ -453,8 +453,13 @@ export function Editor({
     if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.drawn ? view.drawn.drawLayerId : view.rig ? view.rig.layerId : firstEditable(view))
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
-  const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts })
+  const rig = view?.rig ?? null
+  const shownRig = useMemo(() => rig && wsHiddenParts.size ? withoutParts(rig, wsHiddenParts) : rig, [rig, wsHiddenParts])
+  // Keep every part selectable, but take pixels only from the front-most visible part.
+  const rigView = tool === 'move' && view && rig && shownRig && rig !== shownRig
+    ? { ...view, rig: { ...rig, owners: shownRig.owners } } : view
+  const { part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view: rigView, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts })
   const poseView = character?.poseView
   useEffect(() => {
     if (poseView !== 'parts' && poseView !== 'pose') return
@@ -642,7 +647,6 @@ export function Editor({
   const hiddenHelp = hiddenWhy
   const hiddenView = showHidden && !hiddenWhy
   // W81 F2b 리뷰 5: with parts hidden from view, the range, outlines and picking see the rig as it is shown.
-  const shownRig = useMemo(() => rig && wsHiddenParts.size ? withoutParts(rig, wsHiddenParts) : rig, [rig, wsHiddenParts])
   const shownPart = part && shownRig?.parts.includes(part) ? part : null
   // W70b 부위 범위 보기: the parts on the cell under the pointer, front first.
   const pointedParts = useMemo(() => {
@@ -1520,8 +1524,8 @@ export function Editor({
     const stateText = fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
     // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
     const partStage = rig?.stage === 'parts'
-    const standaloneParts = partStage && !character
-    const partList = standaloneParts || poseView === 'parts'
+    const partList = (partStage && !character) || poseView === 'parts'
+    const poseControls = poseView === 'pose' || (partStage && !poseView && !character?.timeline)
     const wsTools = [...rigTools.map((t) => ({ ...t, key: undefined as string | undefined })), ...TOOLS.map((t) => ({ ...t, key: t.key as string | undefined }))]
       .filter((t) => !character?.tools || character.tools.includes(t.id))
       .filter((t) => !partStage || t.id !== 'finish')
@@ -1666,12 +1670,14 @@ export function Editor({
             <IconButton icon="trash" label="마지막 울타리 지우기" tip="below" onClick={fence.remove} disabledWhy={!fence.shapes.length ? '울타리 없음' : null} />
             <IconButton icon="x" label="울타리 닫기" tip="below" onClick={() => { fence.clear(); setNote(null) }} />
           </> : character?.bar}
-          {(poseView || standaloneParts) && !fence.kind ? <IconButton icon="skeleton" label="몸 틀 겹치기" tip="below"
+          {poseView === 'pose' ? <IconButton icon="eye" label="숨긴 부위 모두 보이기" tip="below"
+            disabledWhy={wsHiddenParts.size ? null : '숨긴 부위 없음'} onClick={() => setWsHiddenParts(new Set())} /> : null}
+          {(poseView || poseControls) && !fence.kind ? <IconButton icon="skeleton" label="몸 틀 겹치기" tip="below"
             toggle={poseView === 'joints' ? pointView : wsBody}
             onClick={() => poseView === 'joints' ? setPointView(!pointView) : setWsBody(!wsBody)} /> : null}
           {partStage && !character?.timeline ? <IconButton icon="explode" label="부위 펼쳐 보기" tip="below"
             toggle={wsSpread} keyHint="⌥" onClick={() => setWsSpread(!wsSpread)} /> : null}
-          {poseView === 'pose' || standaloneParts ? <IconButton icon="split" label={part && !joined(part) ? '도는 점 합치기' : '도는 점 나누기'} tip="below"
+          {poseControls ? <IconButton icon="split" label={part && !joined(part) ? '도는 점 합치기' : '도는 점 나누기'} tip="below"
             disabledWhy={part ? null : '부위 고르기 먼저'} onClick={() => part && (joined(part) ? splitPivot(part.id) : joinPivot(part))} /> : null}
           {reasonFor ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
             value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
@@ -1712,7 +1718,7 @@ export function Editor({
           if (poseView) return <>
             <ToolGroup tools={rigGroup.map((t) => ({ ...t, pressed: !fence.kind && t.pressed,
               label: t.id === 'move' ? '부위 칠하기' : t.label }))} />
-            {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker'])} /></> : null}
+            {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker', 'select'])} /></> : null}
             {poseView === 'parts' ? <><ToolSep /><ToolGroup tools={(['capsule', 'circle', 'rect'] as const).map((kind) => ({
               id: kind, icon: kind, label: '울타리 ' + GUIDE_SHAPES[kind], pressed: fence.kind === kind,
               disabledWhy: guidesChanged ? GUIDE_LOCK : !part?.placed ? '부위 고르기 먼저' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : null,
@@ -1749,7 +1755,7 @@ export function Editor({
             setFocusedJointId(j.kind === 'pivot' ? j.name : undefined)
           }} />
           : fxPanel || partStage ? null : palettePanel}
-        timeline={character?.timeline !== undefined ? character.timeline : (poseView || standaloneParts ? null
+        timeline={character?.timeline !== undefined ? character.timeline : (poseView || partList ? null
           // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
           : !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible) ? null
           : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
