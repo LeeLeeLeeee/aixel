@@ -363,7 +363,7 @@ export interface WallJson {
 export interface TilesetExportFields {
   materials: {
     upper: { source: 'words'; description: string } | { source: 'asset'; assetId: string; name: string }
-    lower: { source: 'words'; description: string } | { source: 'asset'; assetId: string; name: string }
+    lower: TilesetExportFields['materials']['upper'] | { source: 'empty' }
   }
 }
 
