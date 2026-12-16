@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { gameLabel } from '../../shared/stages'
 import type {
   DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
 } from '../../shared/stages'
@@ -8,6 +9,7 @@ import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTas
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
+import { readProfile } from '../library'
 import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
@@ -240,6 +242,9 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   const palette = await assetPalette(asset, kind ?? character)
   const defaults = character?.defaults
   const pixelizationDefaults = kind?.targetSize ?? (defaults ? { ...defaults.canvas, characterHeight: defaults.characterHeight } : null)
+  const gameId = asset.meta.profile?.gameId
+  const profile = gameId ? await readProfile(asset.lib, gameId).catch(() => null) : null
+  const pixelSizeGame = profile?.tileSize ? { name: gameLabel(profile), tileSize: profile.tileSize } : null
   const own = await readAssetStyleSnapshot(asset).then((snapshot) => ({ snapshot }), () => null)
   // 리뷰 12: a 화풍 the request names whose copy cannot be read is 찾을 수 없음 (다시 찾기, 다른 화풍 고르기), not 화풍 없음.
   let style: DesignRedrawView['style'] = own ? null : await unreadableOwnStyle(asset)
@@ -300,7 +305,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
       if (src) confirmed[number] = { candidateId: version.candidateId, runId, src, width: result.width, height: result.height }
     }
   }
-  return { style, palette, pixelizationDefaults, candidates, confirmed }
+  return { style, palette, pixelizationDefaults, pixelSizeGame, candidates, confirmed }
 }
 
 /** The asset's 화풍 when its request names one whose copy cannot be read: 찾을 수 없음, named from the library if it can. */

@@ -14,7 +14,7 @@ import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6a
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
-import { boardForHeight, characterSizeProblem, type CharacterSize, type RigBody } from '../../shared/stageSetup'
+import { boardForHeight, type CharacterSize, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
 import { joinedTilesetWords, tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
@@ -42,6 +42,8 @@ import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
 import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
 import { sameEdit } from './styleLibraryModel'
+import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
+import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -207,12 +209,11 @@ function takeBackForm(): BackForm | null {
   }
 }
 
-type SizeForm = Record<'width' | 'height' | 'characterHeight', string>
-const BOARD_FIELDS = [['width', '가로'], ['height', '세로']] as const
+type SizeForm = CharacterSizeFields
 
 /**
  * W66 (U4): the size typed for this character, null when 「이 캐릭터만 키 따로 정하기」 is off, 'missing' when it is on with no
- * height. The board (캔버스) goes along only when typed; half a board is left to `characterSizeProblem` to name.
+ * height. The board (캔버스) goes along only when typed; the form checks that both sides were entered together.
  */
 function sizeFrom(size: SizeForm, own: boolean): CharacterSize | null | 'missing' {
   if (!own) return null
@@ -607,8 +608,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
     : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight)
-  // W66 (U5): a typed size the request would refuse says the one value to change before 「만들기」.
-  const sizeWhy = typed && typed !== 'missing' ? characterSizeProblem(typed)?.replaceAll('그림판', '캔버스') ?? null : null
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
   // M54: two material sides join into the first 시안 in the app; no AI run, and the request may stay empty.
@@ -627,6 +626,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const typedHeight = typed && typed !== 'missing' ? typed.characterHeight : null
   const typedBoard = typed && typed !== 'missing' && typed.width !== undefined && typed.height !== undefined ? { width: typed.width, height: typed.height } : null
   const autoBoard = boardForHeight(sizeBase, typedHeight ?? sizeBase.characterHeight)
+  const pixelSizeGame = chosen?.tileSize ? { name: gameLabel(chosen), tileSize: chosen.tileSize } : null
+  const sizePreview = { ...(typedBoard ?? autoBoard), characterHeight: typedHeight ?? sizeBase.characterHeight }
+  const partialBoard = (size.width === '') !== (size.height === '')
+  const sizeWhy = typedHeight === null ? null : partialBoard
+    ? '캔버스 가로와 세로를 모두 적거나 모두 비워 주세요.' : pixelSizeProblem(sizePreview)
+  const startCut = characterStart?.pick?.design
+  const sizePicture = pasted?.preview ?? (startCut ? design?.set.directions
+    .find(({ id }) => id === startCut.direction)?.frames[startCut.frame]?.png : null)
   const currentHeight = typedHeight ?? chosen?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
   // W75 size: a plan with a game size says what it fits and takes this character's multiple.
   const gameSize = kind === 'character' ? choiceGameSize(body) : null
@@ -1105,35 +1112,19 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               {defaultsOff.length ? <p className="hint">검사: 라이브러리 기본으로 시작 · {offSummary(defaultsOff)}</p> : null}
               {kind === 'character' ? (
                 <div className="kind-fields">
-                  {/* W66 (U4): the height comes first, named as what it is; the board is folded under it and follows the height. */}
                   <div className="new-more-group">
-                    <h3>캐릭터 키</h3>
+                    <h3>크기</h3>
                     <label className="check-line">
                       <input type="checkbox" checked={ownHeight} onChange={(e) => setOwnHeight(e.target.checked)} /> 이 캐릭터만 키 따로 정하기
                     </label>
                     {ownHeight ? <div className="size-own">
-                      <label className="size-field">
-                        <span className="hint">캐릭터 키 (px)</span>
-                        <input className="input input-sm" inputMode="numeric" aria-label="캐릭터 키 (px)" placeholder={String(sizeBase.characterHeight)}
-                          value={size.characterHeight} onChange={(e) => setSize({ ...size, characterHeight: e.target.value.replace(/[^0-9]/g, '') })} />
-                      </label>
-                      <p className="hint">{`${chosen ? '게임 기준' : '기본 키'} ${sizeBase.characterHeight}px`}</p>
-                      <details className="size-board">
-                        <summary>캔버스 가로·세로 (px) <span className="hint">{typedBoard ? `${typedBoard.width}×${typedBoard.height}px` : size.width || size.height ? '반만 적음' : '비움'}</span></summary>
-                        <div className="size-row size-row-2">
-                          {BOARD_FIELDS.map(([key, label]) => (
-                            <label key={key} className="size-field">
-                              <span className="hint">{label}</span>
-                              <input className="input input-sm" inputMode="numeric" aria-label={`캔버스 ${label} (px)`} placeholder={String(autoBoard[key])}
-                                value={size[key]} onChange={(e) => setSize({ ...size, [key]: e.target.value.replace(/[^0-9]/g, '') })} />
-                            </label>
-                          ))}
-                        </div>
-                        <p className="hint">비우면 자동</p>
-                      </details>
-                      <p className={sizeWhy ? 'hint hint-warn' : 'hint'}>{sizeWhy ?? (typedHeight === null ? '캐릭터 키 필요'
+                      <PixelSizeFields fields={size} defaults={{ ...autoBoard, characterHeight: sizeBase.characterHeight }}
+                        game={pixelSizeGame} onChange={setSize} />
+                      <p className={sizeWhy ? 'hint hint-warn' : 'hint'} aria-live="polite">{sizeWhy ?? (typedHeight === null ? '캐릭터 키 필요'
                         : typedBoard ? `캔버스 ${typedBoard.width}×${typedBoard.height}px 고정`
-                        : `키 ${typedHeight}px · 자동 캔버스 ${autoBoard.width}×${autoBoard.height}px`)}</p>
+                          : `키 ${typedHeight}px · 자동 캔버스 ${autoBoard.width}×${autoBoard.height}px`)}</p>
+                      <PixelSizePreview target={sizeWhy ? { ...sizeBase.canvas, characterHeight: sizeBase.characterHeight } : sizePreview}
+                        game={pixelSizeGame} picture={sizePicture} />
                     </div> : null}
                   </div>
                   <div className="new-more-group">

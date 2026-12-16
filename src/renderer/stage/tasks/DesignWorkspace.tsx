@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
-import { RUN_TOOLS, RUN_TOOL_LABELS, type RunView } from '../../../shared/runs'
+import { useEffect, useId, useState } from 'react'
+import type { RunView } from '../../../shared/runs'
 import type { DesignCandidate, StageView } from '../../../shared/stages'
 import { WorkspaceFrame, WorkspaceRows } from '../../workspace/WorkspaceFrame'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
 import { isEnded } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
-import type { StepPicture, PixelizeTarget } from './DesignPixelize'
+import type { StepPicture } from './DesignPixelize'
+import { PixelEngineField, PixelSizeDialog } from '../../common/PixelSize'
 import { DesignRenderPicker } from './DesignRenderPicker'
 import './designWorkspace.css'
 
@@ -71,12 +72,14 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const [renderPicker, setRenderPicker] = useState(false)
   const [renderNote, setRenderNote] = useState<string | null>(null)
   const [comparison, setComparison] = useState<Compare>('나란히')
+  const [pixelComparison, setPixelComparison] = useState<Compare>('밀어 보기')
   const [otherId, setOtherId] = useState<string | null>(null)
   const [slider, setSlider] = useState(50)
   const [flipped, setFlipped] = useState(false)
   const [prior, setPrior] = useState<number | 'pixel' | null>(null)
   const [showDraft, setShowDraft] = useState(false)
-  const [size, setSize] = useState<{ width: string; height: string; characterHeight: string } | null>(null)
+  const [sizeOpen, setSizeOpen] = useState(false)
+  const resultMenu = useId()
   const step: Step = !picked || (showDesign && !flow.edit) ? '시안 고르기' : model.view
   const open = (next: Step): void => {
     setPrior(null)
@@ -102,24 +105,28 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     setShowDesign(false)
     sessionStorage.setItem(key, 'flow')
   }, [key, resultWoke])
+  const compare = step === '픽셀화' ? pixelComparison : comparison
   const compareControls = (available: boolean): React.ReactNode => available ? (
     <>
-      <select className="ws-btn" aria-label="비교 방식" value={comparison}
+      <select className="ws-btn" aria-label="비교 방식" value={compare}
         onChange={(event) => {
           const mode = event.currentTarget.value
-          if (mode === '나란히' || mode === '번갈아 보기' || mode === '밀어 보기' || mode === '겹쳐 보기') setComparison(mode)
+          if (mode === '나란히' || mode === '번갈아 보기' || mode === '밀어 보기' || mode === '겹쳐 보기') {
+            if (step === '픽셀화') setPixelComparison(mode)
+            else setComparison(mode)
+          }
         }}>
         <option>나란히</option><option>번갈아 보기</option><option>밀어 보기</option><option>겹쳐 보기</option>
       </select>
-      {comparison === '번갈아 보기' ? <button className="ws-btn" type="button" onClick={() => setFlipped(!flipped)}>그림 바꾸기</button> : null}
-      {comparison === '밀어 보기' || comparison === '겹쳐 보기' ? (
-        <input type="range" aria-label={comparison === '밀어 보기' ? '밀기' : '투명도'} value={slider}
+      {compare === '번갈아 보기' ? <button className="ws-btn" type="button" onClick={() => setFlipped(!flipped)}>그림 바꾸기</button> : null}
+      {compare === '겹쳐 보기' ? (
+        <input type="range" className="dw-opacity" aria-label="투명도" value={slider}
           onChange={(event) => setSlider(event.currentTarget.valueAsNumber)} />
       ) : null}
     </>
   ) : null
   const pair = (before: StepPicture, after?: StepPicture | null): React.ReactNode => (
-    <DesignPictures before={before} after={after} mode={comparison} value={slider} flipped={flipped} />
+    <DesignPictures before={before} after={after} mode={compare} value={slider} onSlide={setSlider} flipped={flipped} />
   )
   const secondary = candidates.find((c) => c.id === otherId && c.id !== picked?.id) ?? candidates.find((c) => c.id !== picked?.id)
   const version = typeof prior === 'number' ? stage.versions.find((v) => v.version === prior) : null
@@ -150,7 +157,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const requestLabel = request.first ? '시안 요청' : '시안 다시 요청'
     next = running ? action('요청 중', idle, '시안 요청 중')
       : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, request.why ?? (p.busy ? '작업 중' : null))
-        : candidates.length ? action('남길 특징', () => open('남길 특징'), picked ? null : '시안을 골라 주세요')
+        : candidates.length ? action('남길 특징으로', () => open('남길 특징'), picked ? null : '시안을 골라 주세요')
           : action(requestLabel, showRequest, request.why && p.busy ? request.why : null)
     state = running ? active.some((run) => run.stopping) ? '그만두는 중' : '시안 요청 중'
       : latest?.state === 'failed' ? '시안 요청 실패' : latest?.state === 'canceled' ? (latest.lateResultRefused ? '늦은 결과 거절' : '요청 그만둠')
@@ -184,7 +191,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
               {candidate.preview ? <img src={candidate.preview} alt={picture(candidate).name} /> : null}
               {candidate.tool === 'asset' ? <figcaption>{provenance(candidate)}</figcaption> : null}
               <button type="button" className="ws-btn" aria-pressed={picked?.id === candidate.id} disabled={locked}
-                onClick={() => choose(candidate.id)}>{picture(candidate).name}</button>
+                onClick={() => choose(candidate.id)}>{picture(candidate).name}{picked?.id === candidate.id && <span className="dw-picked" aria-hidden="true">고름</span>}</button>
             </figure>
           ))}
         </div>
@@ -223,42 +230,32 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   } else {
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
     const ready = pixel.state.kind === 'ready'
-    const parsed = size && { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
-    const valid = parsed && Object.values(parsed).every((n) => Number.isInteger(n) && n >= 8 && n <= 512) && parsed.characterHeight <= parsed.height - 2
-    const setTarget = (target: PixelizeTarget): void => setSize({ width: String(target.width), height: String(target.height), characterHeight: String(target.characterHeight ?? 0) })
     next = working ? action('픽셀화 중', idle, '픽셀화 중')
-      : ready && !pixel.staleWhy ? action(pixel.takeLabel, () => pixel.decide(true), size ? '목표 크기 고치는 중' : pixel.takeWhy)
+      : ready && !pixel.staleWhy ? action(pixel.takeLabel, () => pixel.decide(true), sizeOpen ? '목표 크기 고치는 중' : pixel.takeWhy)
         : pixel.handed && !pixel.staleWhy && p.handoff ? action('손질 열기', p.handoff)
-          : action('픽셀화 요청', () => void pixel.start(), size ? '목표 크기 고치는 중' : pixel.why)
+          : action('픽셀화 요청', () => void pixel.start(), sizeOpen ? '목표 크기 고치는 중' : pixel.why)
     bar = (
       <>
-        <select className="ws-btn" aria-label="픽셀화 원본" value={pixel.source} disabled={locked || !!size}
+        {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
+        <select className="ws-btn" aria-label="픽셀화 원본" value={pixel.source} disabled={locked || sizeOpen}
           onChange={(event) => pixel.selectSource(event.currentTarget.value === 'improved' ? 'improved' : 'design')}>
           <option value="design">{picked?.tool === 'asset' ? provenance(picked) : `시안 ${picked?.number}`}</option>
           <option value="improved" disabled={!improve.received}>개선한 시안</option>
         </select>
-        {size ? (
-          <span className="dw-size">
-            {([['width', '캔버스 너비'], ['height', '캔버스 높이'], ['characterHeight', '키 칸 수']] as const).map(([field, label]) => (
-              <input key={field} className="input" type="number" min={8} max={512} aria-label={label} value={size[field]}
-                onChange={(event) => setSize({ ...size, [field]: event.currentTarget.value })} />
-            ))}
-            <button type="button" className="ws-btn" disabled={!valid} onClick={() => {
-              if (valid) pixel.selectTarget?.(parsed)
-              setSize(null)
-            }}>크기 적용</button>
-            <button type="button" className="ws-btn" onClick={() => setSize(null)}>취소</button>
-          </span>
-        ) : pixel.selectTarget && pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => pixel.target && setTarget(pixel.target)}>{pixel.words}</button> : <span>{pixel.words}</span>}
-        <select className="ws-btn" aria-label="픽셀화 AI" value={pixel.tool} disabled={locked}
-          onChange={(event) => {
-            const tool = RUN_TOOLS.find((option) => option === event.currentTarget.value)
-            if (tool) pixel.selectTool(tool)
-          }}>{RUN_TOOLS.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}</select>
+        <span className="hint">팔레트 · {pixel.paletteName}</span>
+        {compareControls(!!pixel.shown && !pixel.staleWhy)}
+        {ready && !pixel.staleWhy ? <>
+          <button type="button" className="ws-btn" disabled={locked || !!pixel.why} title={pixel.why ?? '다시 픽셀화'}
+            onClick={() => void pixel.start()}>다시 픽셀화</button>
+          <button type="button" className="ws-btn dw-result-menu-button" popoverTarget={resultMenu} disabled={locked} aria-label="결과 더">⋯</button>
+          <div className="dw-result-menu" id={resultMenu} popover="auto" aria-label="픽셀화 결과">
+            <PixelEngineField tool={pixel.tool} onChange={pixel.selectTool} />
+            <button type="button" className="ws-btn" disabled={locked} popoverTarget={resultMenu} popoverTargetAction="hide"
+              onClick={() => pixel.decide(false)}>결과 버리기</button>
+          </div>
+        </> : null}
         {working ? <button type="button" className="ws-btn" onClick={() => void pixel.stop()}>그만두기</button> : null}
         {previous ? <button type="button" className="ws-btn" onClick={() => setPrior('pixel')}>이전 결과 열기</button> : null}
-        {ready && !pixel.staleWhy ? <button type="button" className="ws-btn" disabled={locked} onClick={() => pixel.decide(false)}>결과 버리기</button> : null}
-        {compareControls(!!pixel.shown && !pixel.staleWhy)}
       </>
     )
     const shown = pixel.staleWhy ? null : pixel.shown
@@ -319,16 +316,20 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         checks={null} undo={undo} redo={redo} note={detail ?? p.note ?? renderNote}
         info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}
+        {step === '픽셀화' && sizeOpen && pixel.target && <PixelSizeDialog target={pixel.target} game={pixel.pixelSizeGame}
+          picture={pixel.sourcePicture} palette={pixel.paletteName} tool={pixel.tool} onTool={pixel.selectTool} onApply={pixel.selectTarget}
+          onClose={() => setSizeOpen(false)} />}
       </WorkspaceFrame>
     </div>
   )
 }
 
-function DesignPictures({ before, after, mode, value, flipped }: {
+function DesignPictures({ before, after, mode, value, onSlide, flipped }: {
   before: StepPicture
   after?: StepPicture | null
   mode: Compare
   value: number
+  onSlide: (value: number) => void
   flipped: boolean
 }): React.JSX.Element {
   const image = (p: StepPicture, style?: React.CSSProperties) => p.src ? (
@@ -342,9 +343,13 @@ function DesignPictures({ before, after, mode, value, flipped }: {
     <div className="dw-pictures">
       <figure>
         <div className="dw-overlay">
-          {image(before)}
+          {image(before, mode === '밀어 보기' ? { clipPath: `inset(0 ${100 - value}% 0 0)` } : undefined)}
           {image(after, mode === '밀어 보기' ? { clipPath: `inset(0 0 0 ${value}%)` } : { opacity: value / 100 })}
-          {mode === '밀어 보기' ? <span className="dw-wipe" style={{ left: `${value}%` }} /> : null}
+          {mode === '밀어 보기' && <>
+            <span className="dw-wipe" style={{ left: `${value}%` }} aria-hidden="true" />
+            <input className="dw-wipe-input" type="range" aria-label="밀기" value={value}
+              onChange={(event) => onSlide(event.currentTarget.valueAsNumber)} />
+          </>}
         </div>
         <figcaption>{before.name} · {after.name}</figcaption>
       </figure>

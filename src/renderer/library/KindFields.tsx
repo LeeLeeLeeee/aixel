@@ -3,6 +3,7 @@ import {
 } from '../../shared/kinds'
 import { EffectSetTemplateFields } from '../effects/EffectSetTemplateFields'
 import type { StageDefaults } from '../../shared/stages'
+import { lengthInCells } from '../../shared/pixelSize'
 
 /** What the person typed for an item, prop or effect. Numbers stay text until 에셋 만들기 reads them. */
 export interface KindForm {
@@ -103,10 +104,11 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <div className="pill-row">
           {ITEM_SIZES.map((size) => (
             <button key={size} type="button" className="pill" aria-pressed={form.itemSize === size} onClick={() => set({ itemSize: size })}>
-              {size}×{size}
+              {size}×{size}px
             </button>
           ))}
         </div>
+        <p className="hint">긴 변 {form.itemSize}px{profile?.tileSize ? ` · ${lengthInCells(form.itemSize, profile.tileSize, true)}` : ''}</p>
         <div className="field-label">손에 들기</div>
         <div className="pill-row">
           <button type="button" className="pill" aria-pressed={form.held} onClick={() => set({ held: true })}>손에 듦 (칼, 횃불)</button>

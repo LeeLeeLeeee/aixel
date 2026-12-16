@@ -28,7 +28,7 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
   try {
     await writeFile(join(libraryPaths.profiles(fixture.library.root), 'quarter.json'), JSON.stringify({
       schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
-      tileSize: null, palette: null, style: null, characters: [], items: []
+      tileSize: { width: 24, height: 32 }, palette: null, style: null, characters: [], items: []
     }))
     await fixture.run(async (page, app) => {
       await openNewAsset(page)
@@ -47,8 +47,20 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       const height = page.getByLabel('캐릭터 키 (px)', { exact: true })
       await height.fill('99999')
       await expect(make(page)).toBeDisabled()
-      await expect(form).toContainText(/1.{0,4}512/)
+      await expect(form).toContainText(/8.{0,4}512/)
       await height.fill('56')
+      await expect(page.getByLabel('캐릭터 키 (칸)')).toHaveValue('1.75')
+      await page.getByRole('button', { name: '2×2칸', exact: true }).click()
+      const width = page.getByLabel('캔버스 가로 (px)')
+      const widthCells = page.getByLabel('캔버스 가로 (칸)')
+      await expect(width).toHaveValue('48')
+      await width.fill('36')
+      await expect(widthCells).toHaveValue('1.5')
+      await widthCells.fill('2.5')
+      await expect(width).toHaveValue('60')
+      await page.getByLabel('캔버스 세로 (칸)').fill('2.5')
+      await expect(page.getByLabel('캔버스 세로 (px)')).toHaveValue('80')
+      await expect(form.locator('[data-size-grid="game"]')).toBeVisible()
       await expect(make(page)).toBeEnabled()
       expect(await make(page).boundingBox()).toEqual(footer)
       await button(page, '3D').click()

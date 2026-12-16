@@ -39,7 +39,7 @@ function sameTarget(a: PixelizeTarget, b: PixelizeTarget): boolean {
   return a.width === b.width && a.height === b.height && (a.kind ?? null) === (b.kind ?? null) && (a.characterHeight ?? null) === (b.characterHeight ?? null)
 }
 
-export function useDesignImprove({ root, assetId, stageId, candidates, picked, busy, refreshing, going, runs, preview, targetText, editTarget,
+export function useDesignImprove({ root, assetId, stageId, candidates, picked, busy, refreshing, going, runs, preview, targetText, itemLongSide, editTarget,
   takeLabel, takeBlock, take, handedVersion, enabled = true }: {
   /** Off: the asset is not read (a stage screen that does not show this flow). */
   enabled?: boolean
@@ -56,7 +56,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   preview: ImprovePreview | null
   /** The target's words for the 픽셀화 원본 picked now (an item's 긴 변 is the draft's own). */
   targetText: (target: PixelizeTarget | null, source: 'improved' | 'design') => string
-  /** The character's target is changed on the card (바꾸기); a kind's comes from its settings. */
+  itemLongSide?: (source: 'improved' | 'design') => number | null
+  /** The character's target is changed in the size dialog. A kind's comes from its settings. */
   editTarget: boolean
   takeLabel: string
   /** Why the 픽셀화 결과 cannot be taken now (확정할 수 없음), apart from this flow's own reasons. */
@@ -178,6 +179,12 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   // 픽셀화 원본: the 개선한 시안 taken, unless the person picked the 시안 (or skipped 이미지 개선).
   const source: 'improved' | 'design' = sourcePick === 'design' || skipped || !improved ? 'design' : 'improved'
   const pxTarget: PixelizeTarget | null = (editTarget ? targetPick : null) ?? redraw.view?.pixelizationDefaults ?? null
+  const longSide = pxTarget?.kind === 'item' ? itemLongSide?.(source) : null
+  const dialogTarget = pxTarget?.kind === 'item' && longSide ? { ...pxTarget, longSide } : pxTarget
+  const sourcePicture = source === 'improved' ? improved?.src ?? null : pickedCandidate?.preview ?? null
+  const pixelSizeGame = redraw.view?.pixelSizeGame ?? null
+  const paletteName = redraw.view?.palette?.name ?? '시안에서 뽑기'
+
   const featurePixels = (): DesignFeature[] => pickedCandidate ? (record?.features ?? []).map((f) => featureForAi(f, pickedCandidate)) : []
 
   const busyWhy = going ? '시안 요청 중' : !!busy || refreshing ? '작업 중' : edit ? '남길 특징 고치는 중' : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중' : null
@@ -195,7 +202,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     await window.aixelStyles.cancelRedraw({ root, assetId, stageId, candidateId: picked, runId: running.runId }).catch(() => undefined)
     await act({ kind: 'stop', candidateId: picked, runId: running.runId })
   }
-  const heightWhy = pxTarget?.characterHeight !== undefined && pxTarget.characterHeight > pxTarget.height - 2 ? '키는 위아래에 한 칸씩을 비워야 합니다.' : null
+  const heightWhy = pxTarget?.characterHeight !== undefined && pxTarget.characterHeight > pxTarget.height - 2 ? '키는 캔버스 세로보다 2px 이상 작아야 합니다.' : null
   const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? heightWhy
     ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : !settings ? settingsError ?? '실행 설정 읽는 중' : null)
   const sourceHash = source === 'improved' ? improved?.hash : pickedCandidate?.blob
@@ -276,7 +283,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       onDecide={decideImprove} onSkip={skipImprove} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
-    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} words={targetText(pxTarget, source)}
+    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={dialogTarget} words={targetText(pxTarget, source)}
+      game={pixelSizeGame} picture={sourcePicture} paletteName={paletteName}
       setTarget={selectTarget} tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
       setSource={selectSource} improved={improved !== null}
       why={pxWhy} takeWhy={takeWhy} heightWhy={heightWhy} busy={!!busy} takeLabel={takeLabel} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
@@ -344,7 +352,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       <>
         <StepCompare key={`${picked}|px|${pxShown?.runId ?? ''}|${size.width}×${size.height}`} label="픽셀화 비교"
           before={{ name: pxShown ? '픽셀화 원본' : source === 'improved' ? '개선한 시안' : `시안 ${pickedCandidate.number}`, src: pxShown?.source ?? fallback }}
-          after={{ name: `픽셀화 결과 · ${size.width}×${size.height}${pxLast?.state === 'ready' ? ' · 받기 전' : ''}`, src: pxShown?.result ?? null, pixel: true }}
+          after={{ name: `픽셀화 결과 · ${size.width}×${size.height}px${pxLast?.state === 'ready' ? ' · 받기 전' : ''}`, src: pxShown?.result ?? null, pixel: true }}
           size={size} zooms note={pxState.kind === 'none' ? '픽셀화 결과 없음' : `픽셀화 결과 · ${pxWord}`} />
         <details className="px-draft">
           <summary className="btn">앱 초안 보기</summary>
@@ -417,8 +425,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
         received: improved !== null, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
-        sourcePicture: source === 'improved' ? improved?.src ?? null : pickedCandidate?.preview ?? null,
-        target: pxTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool,
+        sourcePicture, pixelSizeGame, paletteName,
+        target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool,
         why: pxWhy, takeWhy, staleWhy: resultStaleWhy(pxShown), heightWhy, takeLabel, start: startPixelize, stop: stopPixelize, decide: decidePixelize }
     }
   }
