@@ -53,3 +53,16 @@ img.es-sheet-piece { image-rendering:pixelated; }
 .es-side-color { flex-wrap:wrap; }
 .es-side-color select { max-width:100%; min-height:36px; }
 .es-color-chip { width:16px; height:16px; border:1px solid #888; }
+.es-game-thickness .tm-dim { display:block; margin-top:2px; }
+.es-game-thickness strong { white-space:nowrap; }
+.es-quarter-color { box-sizing:border-box; width:64px; height:36px; background:#0a0a0a; border:1px solid #3a3a3a; border-radius:8px; }
+.es-quarter-error { display:flex; flex-direction:column; align-items:flex-start; gap:4px; color:#ffb36b; font-size:12px; }
+.es-quarter-preview { position:absolute; inset:0; display:grid; place-items:center; container-type:size; }
+.es-quarter-map { position:relative; background:#32343b; }
+.es-quarter-map canvas { display:block; width:100%; height:auto; image-rendering:pixelated; }
+.es-quarter-map .es-quarter-before { position:absolute; left:0; top:0; }
+.es-quarter-map .tm-wipe { pointer-events:none; }
+.es-quarter-map .tm-wipe-grip { display:grid; place-items:center; box-sizing:border-box; }
+.es-quarter-wipe { position:absolute; inset:0 -18px; width:calc(100% + 36px); height:100%; margin:0; opacity:0; cursor:ew-resize; appearance:none; }
+.es-quarter-wipe::-webkit-slider-thumb { appearance:none; width:36px; height:36px; }
+.es-quarter-map:has(.es-quarter-wipe:focus-visible) .tm-wipe-grip { outline:2px solid #ffc081; outline-offset:2px; }
