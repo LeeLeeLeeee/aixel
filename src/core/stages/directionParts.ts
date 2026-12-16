@@ -58,8 +58,10 @@ export function directionTargets(fit: MannequinFit, base: Direction, directions:
   const out: Partial<Record<Direction, DirectionTarget>> = {}
   for (const direction of directions) {
     const to = at(direction)
-    const height = Math.max(1, Math.round((box.bottom - box.top + 1) * (to.bottom - to.top) / (from.bottom - from.top)))
-    const bottom = Math.min(picture.height, Math.max(height, box.bottom + 1 + Math.round(to.bottom - from.bottom)))
+    const projectedHeight = Math.round((box.bottom - box.top + 1) * (to.bottom - to.top) / (from.bottom - from.top))
+    const height = Math.min(picture.height - 2, Math.max(1, projectedHeight))
+    // bottom is exclusive. Keep the first and last rows transparent when placing the drawing.
+    const bottom = Math.min(picture.height - 1, Math.max(height + 1, box.bottom + 1 + Math.round(to.bottom - from.bottom)))
     const cx = (box.left + box.right) / 2 + ((to.left + to.right) / 2 - (from.left + from.right) / 2)
     out[direction] = { height, bottom, cx: Math.round(cx * 2) / 2 }
   }

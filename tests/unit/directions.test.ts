@@ -77,6 +77,18 @@ describe('여러 방향의 바탕 (M10f)', () => {
     expect(targets.n!.height).not.toBe(targets.e!.height)
   })
 
+  it('방향을 돌려 투영이 커져도 위아래에 한 줄씩 비운다', () => {
+    const picture = blankImage(64, 64)
+    for (let y = 1; y < 63; y++) for (let x = 26; x < 38; x++) setPixel(picture, x, y, '#c0602e')
+    const fit = { ...initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture), rest: {} }
+    const targets = directionTargets(fit, 'e', ['s', 'n', 'e'], picture)
+    expect(targets.e).toMatchObject({ height: 62, bottom: 63 })
+    for (const target of [targets.s!, targets.n!]) {
+      expect(target.bottom).toBeLessThanOrEqual(63)
+      expect(target.bottom - target.height).toBeGreaterThanOrEqual(1)
+    }
+  })
+
   it('가까운 쪽 팔다리를 투영 깊이로 말한다', () => {
     const fit = quarterFit()
     expect(nearSides(fitFacing(fit, 'se', 'se'))).toEqual(['오른팔(오른 위팔)', '오른다리(오른 허벅지)'])

@@ -168,6 +168,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
     model ? '모형 가이드는 위치와 크기, 부위의 앞뒤만 알려 줍니다. 색, 옷, 얼굴은 확정 그림을 따르고 가이드의 부위 색을 그리지 마세요.' : '',
     `확정 그림은 ${directionNames[set.base]} 방향입니다. 얼굴, 장비, 기본 자세와 무기를 쥔 손을 유지하세요.`,
     '각 방향에서 앞에 보일 것과 뒤에 가려질 것을 먼저 정한 뒤, 방향 하나마다 투명 배경 PNG를 그리세요.',
+    `기준 캔버스는 ${setup.width}×${setup.height} 픽셀입니다. 그림 둘레에 투명 여백을 1픽셀 이상 남기세요.`,
     ...selected.map((name, index) => `out/candidate-${index + 1}.png · ${name} (${directionNames[name]})`)
   ].filter(Boolean).join('\n\n')
   await mkdir(join(dir, 'out'), { recursive: true })
@@ -223,6 +224,8 @@ export async function completeRigStageCli(
     const target = targets[name]
     const result = await runRigPython(work, 'direction-fit', source, { resourceRoot, pythonPath }, {
       direction: name, candidate: 'candidate.png', ...(target && { targetHeight: target.height, targetBottom: target.bottom, targetCx: target.cx })
+    }).catch((error: unknown) => {
+      throw new Error(`${directionNames[name]} 그림 · ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     })
     const image = await result.read(`${name}.png`)
     let frameId = directions.drawn[name]

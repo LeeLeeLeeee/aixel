@@ -42,9 +42,9 @@ def normalize(source, base, colors, line, target=None):
     height, bottom, centre = target_of(base, target)
     source = source.copy()
     source[source[..., 3] < ALPHA] = 0
-    if not fits(source):
-        raise ValueError("후보 둘레에 투명한 여백을 두세요.")
     x0, y0, x1, y1 = bounds(source)
+    if not fits(source):
+        raise ValueError("그림이 가장자리에 닿습니다. 둘레에 1픽셀씩 투명 여백을 두고 다시 그려 주세요.")
     if source.shape != base.shape and abs(y1 - y0 - height) > 1:
         # Limit the grid search to the drawing and its transparent margin.
         margin = 16
@@ -54,11 +54,16 @@ def normalize(source, base, colors, line, target=None):
             raise ValueError("후보의 픽셀 격자를 읽을 수 없습니다. 칸마다 같은 크기로 다시 그리세요.")
     mapped = to_palette(source, colors)
     _, y0, _, y1 = bounds(mapped)
-    if abs(y1 - y0 - height) > 1:
+    mapped_height = y1 - y0
+    if abs(mapped_height - height) > 1 or mapped_height >= bottom:
         mapped, _ = resize_character(mapped, height, line, method="nearest", exact=True)
     placed = place(mapped, base.shape[1::-1], bottom - 1, centre, center_bounds=True)
     if placed is None:
-        raise ValueError("후보가 기준 그림의 캔버스에 들어가지 않습니다.")
+        left, _, right, _ = bounds(mapped)
+        width = base.shape[1] - 2
+        if right - left > width:
+            raise ValueError(f"기준 키에 맞춘 그림 폭이 {right - left}픽셀입니다. {width}픽셀 이하로 줄여 다시 그려 주세요.")
+        raise ValueError("그림의 위아래에 1픽셀씩 투명 여백을 둘 수 없습니다. 기준 그림의 키와 발 위치를 확인해 주세요.")
     return placed
 
 
