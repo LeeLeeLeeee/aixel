@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { HANDOFF_NOBODY, OPEN_IPC, parseOpenRequest, type OpenDelivery, type OpenRequest } from '../shared/openRequest'
 import { openProblem, switchLibrary } from './library'
+import { captureError, handleErrorIpc } from './errorJournal'
 import { quietWindow } from './quietWindow'
 
 /**
@@ -25,7 +26,11 @@ export function claimOpenRequests(): void {
 
 export function registerOpenRequests(createWindow: () => BrowserWindow): void {
   // The window switches the library only when it goes ahead (after asking about an unsaved path, M36a review).
-  ipcMain.handle(OPEN_IPC.useLibrary, (_event, root: string) => switchLibrary(root))
+  handleErrorIpc(OPEN_IPC.useLibrary, '라이브러리 열기', 'read-failed', async (_event, root: string) => {
+    const error = await switchLibrary(root)
+    if (error) captureError(error)
+    return error
+  })
   ipcMain.handle(OPEN_IPC.take, () => {
     const taken = pending
     pending = null

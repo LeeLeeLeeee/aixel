@@ -786,6 +786,8 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
   // 흠 14: a 05 draft without its values (started again from a new 04) needs 05 run again, confirmed versions or not.
   if (draft && finishValuesCheck(ctx.def, draft.finish, draft.frames[0].id).some(({ ok }) => !ok)) return true
   if (versions > 0) return false
+  // An item with a grip already placed on the canvas only needs the app's checks.
+  if (ctx.def.kindPanel === 'item' && draft?.finish?.kind === 'item' && draft.finish.grip) return false
   // 06 자세: drawing the four poses is the first run; once drawn, 다시 요청 marks points or redraws chosen cuts.
   if (ctx.def.kindPanel === 'poses') return draft?.finish?.kind !== 'poses'
   // M41 06 움직임 keeps the tileset finish and adds motion to it.

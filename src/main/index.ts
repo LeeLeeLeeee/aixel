@@ -131,6 +131,9 @@ app.on('before-quit', (event) => {
 import { registerStageIpc } from './stages'
 void app.whenReady().then(registerStageIpc)
 
+import { registerErrorsIpc } from './errorsIpc'
+void app.whenReady().then(registerErrorsIpc)
+
 // 게임에 보내기 (M3).
 import { registerExportIpc } from './exports'
 void app.whenReady().then(registerExportIpc)

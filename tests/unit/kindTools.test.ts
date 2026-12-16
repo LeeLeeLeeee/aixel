@@ -3,6 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
+import { KeyRing } from '../../src/core/ai/keys'
+import { callTool } from '../../src/core/ai/tools'
 import { compareRun, createAiDraft, openAiDraft, readAiBase, takeRun } from '../../src/core/aiDraft'
 import { completeKindStageCli, prepareKindStageCli } from '../../src/core/kinds/draw'
 import { checkEffect } from '../../src/core/kinds/effectChecks'
@@ -18,7 +20,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { prepareStageRun } from '../../src/core/stages/runs'
 import { versionRef } from '../../src/core/stages/state'
-import { WEAPON_POSES } from '../../src/shared/kinds'
+import { WEAPON_POSES, type KindFinish } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
@@ -94,6 +96,46 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
 })
 
 describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
+  it('잡는 점과 기준점이 이미 있어도 이번 실행에서 finish_set으로 제출해야 합니다', async () => {
+    const { root } = await tempLibrary()
+    const { asset } = await createKindAsset({ root, name: '칼', request: '짧은 칼', gameId: null,
+      settings: { kind: 'item', item: { size: 16, held: true, madeFor: null } } })
+    const image = await asset.blobs.put(line([3, 8], [11, 8]), 'png')
+    const base = pixelDocument(16, 16, [DARK], image)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(base, 'human')
+    const pin = versionRef(asset, await touch.commitVersion('human'))
+    const finish: Extract<KindFinish, { kind: 'item' }> = { kind: 'item', grip: { x: 3, y: 8 }, anchor: { x: 8, y: 16 } }
+    const target = { root, assetId: asset.meta.assetId, stageId: '05-item' }
+    const stage = new StageStore<PixelDocument>(asset, target.stageId)
+    const { document } = await stage.createDraft({ ...base, finish }, 'human', { inputs: [pin], startedFrom: pin })
+    const baseHash = documentHash(document)
+    const prepared = await prepareStageRun({ target, task: { kind: 'redo', redo: { kind: 'reason', reason: '점 다시 확인' } },
+      worker, seenDraftHash: baseHash }, { pythonPath, resourceRoot })
+    const dir = await tempDir()
+    const runId = 'grip-recheck'
+    const stageId = target.stageId
+    await createAiDraft(asset, stageId, runId, document)
+    const complete = (id: string) => completeKindStageCli(prepared, dir, () => {}, id)
+    const missing = { reason: '값 없음', message: expect.stringContaining('잡는 점, 기준점') }
+    await expect(complete(runId)).rejects.toMatchObject(missing)
+
+    const keys = new KeyRing()
+    const key = keys.issue({ runId, libraryRoot: root, assets: [target.assetId], stageId, aiDraft: `${stageId}/ai/${runId}`,
+      permission: 'edit', scope: { cells: false, finish: { kind: 'grip' } } })
+    const ctx = { key, isLive: () => keys.isLive(key.token) }
+    const submit = (after: typeof finish) => callTool(ctx, 'finish_set', { before: finish, after, baseHash, reason: '점 확인' })
+    await expect(submit({ ...finish, anchor: { x: 8, y: 17 } })).rejects.toThrow('기준점')
+    await expect(complete(runId)).rejects.toMatchObject(missing)
+    await expect(submit(finish)).resolves.toMatchObject({ text: expect.stringContaining('이미 같습니다') })
+    expect((await openAiDraft(asset, stageId, runId).readDraft()).history.done).toEqual([])
+    await expect(complete(runId)).resolves.toBeNull()
+
+    const nextRun = 'grip-again'
+    await createAiDraft(asset, stageId, nextRun, document)
+    await expect(complete(nextRun)).rejects.toMatchObject(missing)
+  })
+
   it('아이콘의 잡는 점을 검사하고 네 자세를 변환·검사하며 외곽선 제안을 따로 돌려줍니다', async () => {
     const dir = await tempDir()
     const sourceHash = 'icon-hash'

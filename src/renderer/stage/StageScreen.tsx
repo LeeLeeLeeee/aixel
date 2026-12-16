@@ -1798,12 +1798,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
 
-    const workspaceFinishEditing = finishEditing && itemAnchor.undo
-      ? { ...finishEditing, undoWhy: busyWhy, onUndo: itemAnchor.undo } : finishEditing
+    const undoOldAnchor = finishValue?.kind === 'item' && finishValue.anchor === undefined ? itemAnchor.undo : undefined
+    const workspaceFinishEditing = finishEditing && undoOldAnchor
+      ? { ...finishEditing, undoWhy: busyWhy, onUndo: undoOldAnchor } : finishEditing
     const settings = <>
       {stage.propCanvas && <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={draftHash ?? null}
         why={stage.heldWhy ?? rigBusyWhy ?? busyWhy} onOpen={p.onStage} />}
-      {kindFinish && kindPanel && <KindCard view={itemAnchor.undo ? { ...kindPanel, lastFinishEdit: '기준점 옮김' } : kindPanel}
+      {kindFinish && kindPanel && <KindCard view={undoOldAnchor ? { ...kindPanel, lastFinishEdit: '기준점 옮김' } : kindPanel}
         edit={workspaceFinishEditing} pickOnPicture={false} />}
       <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
       {step?.kind === 'send' || step?.kind === 'first-run' ? nextNode : null}
@@ -1828,7 +1829,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame}
         finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
-        anchor={itemAnchor.point} moveAnchor={itemAnchor.move} busy={p.busy}
+        legacyAnchor={itemAnchor.point}
         onSize={finishValue.kind === 'prop' && stages.some(({ propCanvas }) => !!propCanvas) ? () => p.onStage('04-touch') : undefined} />
       : scenePlayer ? renderScene(frame)
         : <StageWorkspace key={stage.def.id} {...frame}

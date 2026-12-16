@@ -171,13 +171,14 @@ export interface PoseCell {
  *
  * Coordinates:
  * - `item.grip`, `poses.*.grip`, `poses.*.tip`: pixel cells, 0 to size − 1 (the game's `item.json`).
+ * - `item.anchor`: pixel edges. Omitted in older drafts, `null` after explicitly clearing it.
  * - `prop.anchor`, `prop.collision`, `prop.light.at`: pixel edges, 0 to width or height inclusive (the bottom edge is
  *   y = height), as the game's `prop.json`.
  * - `effect.anchor`: pixel edges inside one frame, 0 to frameWidth or frameHeight inclusive (the game's `sheet.anchor`).
  */
 export type KindFinish =
   | TileKindFinish
-  | { kind: 'item'; grip: CellPoint | null }
+  | { kind: 'item'; grip: CellPoint | null; anchor?: CellPoint | null }
   | { kind: 'poses'; poses: Record<WeaponPose, PoseCell> }
   | {
       kind: 'prop'

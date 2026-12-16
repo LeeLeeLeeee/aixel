@@ -1,3 +1,4 @@
+import { SendCheckError } from '../sendCheckError'
 import {
   ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, WEAPON_POSES, WEAPON_POSE_ANGLES,
   type EffectJson, type ItemJson, type KindAssetJson, type KindExportFields, type M6aKind, type PropJson
@@ -113,8 +114,8 @@ async function exportProp(asset: AssetHandle, { document: doc, inputs }: Version
   const names = KIND_BUNDLE_FILES.prop
   if (request.layered) {
     if (prop.exitFrame) throw new Error('문틀 소품은 레이어로 만들 수 없습니다.')
-    const baked = await bakeLayeredProp(asset, doc, gameId)
-    if (baked.issues.length) throw new Error(baked.issues.join(' · '))
+    const baked = await bakeLayeredProp(asset, doc, gameId, false, true)
+    if (baked.issues.length) throw new SendCheckError(baked.issues.join(' · '), baked.failure)
     return bundle({ ...doc, palette: baked.colors }, 'prop', [
       { path: names.picture, bytes: baked.picture }, json(names.json, { ...value, layers: 1 }),
       json('layers/layers.json', baked.manifest), ...baked.files
@@ -125,8 +126,8 @@ async function exportProp(asset: AssetHandle, { document: doc, inputs }: Version
 
 /** M38 5-1: `asset.json` (palette required), `effect.json` v2 and one `layers/<id>.png` per sheet layer; no `sheet.png`. */
 async function exportLayeredEffect(asset: AssetHandle, doc: PixelDocument, gameId?: string | null) {
-  const baked = await bakeLayeredEffectAsset(asset, doc, gameId)
-  if (baked.issues.length) throw new Error(baked.issues.join(' · '))
+  const baked = await bakeLayeredEffectAsset(asset, doc, gameId, false, true)
+  if (baked.issues.length) throw new SendCheckError(baked.issues.join(' · '), baked.failure)
   // 4-12: with no palette the bake names the colours really drawn, and its issues stopped a count game-workbench refuses.
   return bundle({ ...doc, palette: baked.palette }, 'effect', [json(KIND_BUNDLE_FILES.effect.json, baked.effect), ...baked.files])
 }
