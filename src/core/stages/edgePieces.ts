@@ -158,6 +158,7 @@ interface Fitted {
   band: Uint8Array
   placed: Rgba
   restored: Uint8Array | null
+  holes: Uint8Array | null
   allowed: Set<string>
   uses: number[] | null
   failed: string[]
@@ -198,15 +199,22 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
     if (!report.ok) throw new Error(report.message)
     const placed = decodePng(await readFile(join(dir, 'placed.png')))
     if (placed.width !== island.image.width || placed.height !== island.image.height) throw new Error('결과를 섬 크기로 맞추지 못했습니다.')
-    const restoredPng = await readFile(join(dir, 'restored.png')).catch(() => null)
-    const restoredMask = restoredPng ? decodePng(restoredPng) : null
-    const restored = restoredMask ? Uint8Array.from({ length: placed.width * placed.height }, (_, i) => (restoredMask.data[i * 4] > 127 ? 1 : 0)) : null
+    const readMask = async (name: string): Promise<Uint8Array | null> => {
+      const png = await readFile(join(dir, name)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null
+        throw error
+      })
+      if (!png) return null
+      const mask = decodePng(png)
+      return Uint8Array.from({ length: placed.width * placed.height }, (_, i) => mask.data[i * 4] > 127 ? 1 : 0)
+    }
+    const [restored, holes] = await Promise.all([readMask('restored.png'), readMask('band-holes.png')])
     // 02's own palette: a colour it would refuse is 팔레트 밖 here too.
     const allowed = new Set(report.colors.map((c) => c.toLowerCase()))
     const uses = hasTestMap(tileset) ? testMapUses(await readTestMapFile(asset)) : null
     // 빈 칸 and 팔레트 are counted per piece; a failing fit check of another kind (크기, 칸 맞춤 …) blocks as said.
     const failed = report.checks.filter(({ ok, id }) => !ok && id !== 'alpha' && id !== 'palette').map(({ detail }) => detail)
-    return { file, shape: island.image, band: island.band, placed, restored, allowed, uses, failed, cleared: report.cleared, from: result.from, inputs }
+    return { file, shape: island.image, band: island.band, placed, restored, holes, allowed, uses, failed, cleared: report.cleared, from: result.from, inputs }
   } catch (error) {
     const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
     throw detail ? new Error(detail, { cause: error }) : error
@@ -218,7 +226,7 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
 export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'>, candidateId: string, options: PrepareStageOptions): Promise<EdgeCheckReport> {
   const { asset, tileset } = await tilesetFor(target)
   const fit = await fitted(asset, tileset, candidateId, options)
-  const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, allowed: fit.allowed, uses: fit.uses })
+  const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, allowed: fit.allowed, uses: fit.uses })
   const sum = (key: 'restored' | 'changed' | 'band') => counts.pieces.reduce((total, piece) => total + piece[key], 0)
   const changed = sum('changed'), band = sum('band')
   return {
@@ -229,6 +237,23 @@ export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetI
     manyChanged: band > 0 && changed / band > EDGE_MANY_CHANGED, fitProblems: fit.failed, palette: [...fit.allowed].sort(),
     places: tilesetIslandPieces(tileset).map(({ x, y, mask }) => ({ x, y, piece: mask ?? 0 }))
   }
+}
+
+/** A moved contour can enclose a hole where the app's shape was clear. Use the nearest painted shape pixel there. */
+function holeFillPixel(shape: Rgba, pixel: number): number {
+  const { width, height, data } = shape
+  const x = pixel % width, y = Math.floor(pixel / width)
+  for (let distance = 1; distance < width + height; distance++) {
+    for (let row = Math.max(0, y - distance); row <= Math.min(height - 1, y + distance); row++) {
+      const dx = distance - Math.abs(row - y)
+      for (const col of [x - dx, x + dx]) {
+        if (col < 0 || col >= width) continue
+        const at = row * width + col
+        if (data[at * 4 + 3] === 255) return at
+      }
+    }
+  }
+  return pixel
 }
 
 
@@ -244,10 +269,13 @@ export async function fixEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'
   const width = picture.width
   let note: string
   if (fix.kind === 'fill') {
-    const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, allowed: fit.allowed, uses: fit.uses })
+    const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, allowed: fit.allowed, uses: fit.uses })
     const pixels = [...new Set(counts.fill.get(fix.piece) ?? [])]
     if (!pixels.length) throw new Error('이 조각에는 채울 픽셀이 없습니다.')
-    for (const i of pixels) picture.data.set(fit.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
+    for (const i of pixels) {
+      const from = fit.holes?.[i] && fit.shape.data[i * 4 + 3] === 0 ? holeFillPixel(fit.shape, i) : i
+      picture.data.set(fit.shape.data.subarray(from * 4, from * 4 + 4), i * 4)
+    }
     note = `어긋난 ${pixels.length}픽셀을 모양대로 채웠습니다`
   } else {
     const size = tileset.tileSize

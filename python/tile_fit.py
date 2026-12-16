@@ -9,6 +9,7 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+from image_ops import connected_components, dilate
 from material_geometry import contrast, fits_check as material_fits, seam_scores
 from pixel import ALPHA, block_index, block_mode, mixed_blocks, off_palette, to_palette
 
@@ -20,6 +21,8 @@ PATCH_TOL = .1  # its painted area may be this much wider or taller than its slo
 PATCH_SMALL = .15  # or this much narrower or shorter (image_gen draws it a little small)
 SHARED_COLOURS = .01  # upper tiles with more of their cells in the background's colours: the patch cannot be told apart
 BACKGROUND_TOL = 12  # a painted background's colours drift by this much (RGB distance)
+EDGE_FIT_ACTION = "「다시 요청」을 누르거나 「앱이 만든 모양으로 계속」을 선택하세요."
+SKY_SPECK_SIZE = 3
 # game-workbench points at its 「현재 후보 다시 검사」 button; aixel has 01 시안 instead.
 MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 디자인 단계에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
 
@@ -499,7 +502,7 @@ def fill_tileset_edge(pixels, frame, mask, painted):
     return holes
 
 
-def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment, logical_alpha):
+def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment, logical_alpha, restore_outside=None):
     """Check the quarter-view face, and normalize nonstandard frames with edge-only differences. logical_alpha is the
     sample read on the reference grid, for telling a misplaced picture from a hole."""
     from tileset_geometry import has_empty_lower, sample_canvas, sample_mask, sky_sample_masks
@@ -531,8 +534,15 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
     edges = [(ys, xs) for ys in (slice(None, h // 2), slice(h // 2, None))
              for xs in (slice(None, w // 2), slice(w // 2, None))]
     # A displaced diagonal on a fractional grid can move by two logical pixels including stair steps.
-    inner_image = mask_image.filter(ImageFilter.MinFilter(5))
-    inner = np.asarray(inner_image) > 0
+    required_image, inner_image = mask_image, mask_image.filter(ImageFilter.MinFilter(5))
+    required, inner = mask, np.asarray(inner_image) > 0
+    if restore_outside is not None:
+        # Allow an extra staircase step at the outer diamond where the app will restore the pixels.
+        deep = np.asarray(mask_image.filter(ImageFilter.MinFilter(7))) > 0
+        required = mask & (~restore_outside | deep)
+        inner &= required
+        required_image = Image.fromarray(required.astype(np.uint8) * 255)
+        inner_image = Image.fromarray(inner.astype(np.uint8) * 255)
     outer = np.asarray(Image.fromarray(face.astype(np.uint8) * 255).filter(ImageFilter.MaxFilter(5))) > 0
     for bounds in frames:
         frame = picture.crop(bounds)
@@ -544,7 +554,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
             painted = pixels[..., 3] == 255
             if np.any(painted & ~outer):
                 continue
-            missing = mask & ~painted
+            missing = required & ~painted
             # A raster staircase can use more cells while staying within the one-cell band.
             # Check each diagonal separately so a cut on one side cannot use another's allowance.
             excessive = np.zeros_like(mask)
@@ -559,7 +569,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
                 return None, tileset_alpha_failure(excessive, settings, detail, bounds)
             if np.any(inner & ~painted):
                 continue
-        defects = tileset_source_holes(frame.getchannel("A"), mask_image, inner_image)
+        defects = tileset_source_holes(frame.getchannel("A"), required_image, inner_image)
         if defects is not None:
             # The holes are counted at the source's resolution: a few pixels in a cell vanish on the logical grid.
             detail = quarter_misfit_detail(logical_alpha, settings) or (
@@ -568,9 +578,9 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
             return None, tileset_alpha_failure(defects, settings, detail, bounds, quarter_misfit_detail(logical_alpha, settings) is not None)
         if not needs_alignment:
             return None, None
-        holes = fill_tileset_edge(pixels, frame, mask, painted)
+        holes = fill_tileset_edge(pixels, frame, required, painted)
         pixels[~face] = 0
-        pixels[..., 3] = np.where(face & (painted | mask), 255, 0) if empty else np.asarray(mask_image)
+        pixels[..., 3] = np.where(face & (painted | required), 255, 0) if empty or restore_outside is not None else np.asarray(mask_image)
         normalized = Image.fromarray(pixels).resize((w * scale, h * scale), Image.Resampling.NEAREST)
         return (normalized, holes, int((painted & ~mask).sum())), None
     return None, None
@@ -737,6 +747,34 @@ def palette_picture(kind, image, settings):
     return kept if (kept[..., 3] >= ALPHA).any() else image
 
 
+def edge_fit_message(detail):
+    return detail.split(". ", 1)[0].rstrip(".") + ". " + EDGE_FIT_ACTION
+
+
+def side_sky_band(placed, island, band):
+    """Clear strays on the sky side and find enclosed holes between the locked pixels."""
+    opaque = placed[..., 3] == 255
+    locked_material = dilate(opaque & ~band, connectivity=8)
+    sky_side = island[..., 3] == 0
+    cleared = np.zeros_like(band)
+    for group in connected_components(opaque & band, connectivity=8):
+        if len(group) > SKY_SPECK_SIZE:
+            continue
+        cells = tuple(zip(*group))
+        if sky_side[cells].all() and not locked_material[cells].any():
+            cleared[cells] = True
+    placed[cleared] = 0
+
+    clear = ~opaque | cleared
+    open_sky = dilate(clear & ~band, connectivity=4)
+    holes = np.zeros_like(band)
+    for group in connected_components(clear & band):
+        cells = tuple(zip(*group))
+        if not open_sky[cells].any():
+            holes[cells] = True
+    return cleared, holes
+
+
 def fit(kind, source, settings, colors, keep=None, logical_size=None):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
 
@@ -761,10 +799,14 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
     source[..., 3] = np.where(source[..., 3] >= ALPHA, 255, 0)
     logical, grid = tileset_grid(source, settings) if tileset else material_grid(source, settings, logical_size)
     postprocess = alpha_failure = None
+    joined_edge = tileset and keep is not None and settings.get("edge")
+    quarter_edge = joined_edge and settings["view"] == "quarter"
     if tileset and settings["view"] == "quarter" and grid["ok"]:
-        from tileset_geometry import alpha_check
+        from tileset_geometry import alpha_check, has_empty_lower
         needs_alignment = not alpha_check(logical, settings)["ok"]
-        postprocess, alpha_failure = inspect_tileset_diamond(source, settings, grid["sourceBounds"], needs_alignment, logical[..., 3])
+        restore_outside = ~keep[1] if quarter_edge and logical.shape == keep[0].shape and not has_empty_lower(settings) else None
+        postprocess, alpha_failure = inspect_tileset_diamond(
+            source, settings, grid["sourceBounds"], needs_alignment, logical[..., 3], restore_outside)
         if postprocess:
             logical, grid = tileset_grid(np.asarray(postprocess[0]), settings)
     result = {"grid": grid, "logical": logical, "paletteSource": logical, "failure": None}
@@ -776,11 +818,15 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
     original_bounds = grid["sourceBounds"] if not postprocess and tileset else None
     if tileset and not grid["ok"]:
         detail = grid["problem"] or "견본의 칸 수가 참조와 다릅니다. 참조 섬 전체를 그려 디자인을 다시 요청하세요."
+        if quarter_edge:
+            detail = edge_fit_message(detail)
         return failed(detail, "design", [{"id": "grid", "ok": False, "detail": detail}],
-                      code=grid["code"], picture=grid_failure_picture(source, grid) if not postprocess else None)
+                      next_step=EDGE_FIT_ACTION if quarter_edge else None, code=grid["code"], picture=grid_failure_picture(source, grid) if not postprocess else None)
     if alpha_failure is not None:
+        if quarter_edge:
+            alpha_failure["detail"] = edge_fit_message(alpha_failure["detail"])
         return failed(alpha_failure["detail"], "design", [alpha_failure],
-                      code=alpha_failure["code"], picture=alpha_failure["picture"])
+                      next_step=EDGE_FIT_ACTION if quarter_edge else None, code=alpha_failure["code"], picture=alpha_failure["picture"])
     if material and not grid["ok"]:
         return failed(grid["problem"], "design", [{"id": "grid", "ok": False, "detail": grid["problem"]}],
                       "픽셀 단계의 「그림 칸 크기」에서 크기를 골라 다시 실행하거나, 디자인 단계에서 다른 시안을 골라 주세요.",
@@ -821,6 +867,10 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             placed[outside] = island[outside]
             design = design.copy()
             design[outside] = 0
+            if joined_edge and settings["view"] == "side":
+                from tileset_geometry import has_empty_lower
+                if has_empty_lower(settings):
+                    result["cleared"], result["bandHoles"] = side_sky_band(placed, island, band)
     semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
     tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
     if tileset:
@@ -831,6 +881,9 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             alpha_detail = (quarter_misfit_detail(placed[..., 3], settings) or "견본 면에 빈 칸이 있거나 마름모 밖에 색이 있습니다. "
                             f"참조의 면만 불투명하게 채워 주세요. ({quarter_counts(placed[..., 3], settings)})"
                             if settings["view"] == "quarter" else flat_alpha_detail(placed[..., 3], settings))
+        elif result.get("bandHoles") is not None and result["bandHoles"].any():
+            tile_alpha = False
+            alpha_detail = f"허용 띠 안 위 재질에 구멍이 있습니다(빈 픽셀 {int(result['bandHoles'].sum())}개)"
         elif postprocess:
             alpha_detail += f" (가장자리 {int(filled.sum())}칸 채움, {clipped}칸 잘라냄)"
     if tileset and tile_alpha and shape_check["ok"]:
@@ -851,7 +904,9 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
     message = cause = code = picture = None
     if not ok:
         first = next(c["detail"] for c in checks if not c["ok"]) if tileset else "검사를 통과하지 못했습니다."
-        message = first + ("" if first.endswith(MISFIT_ACTION) else " 디자인을 다시 요청하세요.")
+        message = edge_fit_message(first) if quarter_edge else first + ("" if first.endswith(MISFIT_ACTION) else " 디자인을 다시 요청하세요.")
+        if quarter_edge:
+            result["next"] = EDGE_FIT_ACTION
         bad_ids = {c["id"] for c in checks if not c["ok"]}
         # A material or tileset sample has its size from the design's grid: its fits failing is the design's.
         cause = "design" if bad_ids & {"grid", "alpha", "fits"} else "tool"
@@ -860,9 +915,13 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             if settings["view"] == "quarter":
                 code = "frame-mismatch" if quarter_misfit_detail(placed[..., 3], settings) else "face-empty"
             else:
-                code = "face-empty" if flat_alpha_holes(placed[..., 3], settings) else "frame-mismatch"
+                holes = result.get("bandHoles")
+                code = "face-empty" if (holes is not None and holes.any()) or flat_alpha_holes(placed[..., 3], settings) else "frame-mismatch"
             if original_bounds:
-                picture = failure_picture(original_bounds, alpha_marks(placed, settings)[0])
+                marks, _ = alpha_marks(placed, settings)
+                if result.get("bandHoles") is not None and marks is not None:
+                    marks |= result["bandHoles"]
+                picture = failure_picture(original_bounds, marks)
         elif material and "alpha" in bad_ids:
             h, w = source.shape[:2]
             code = "face-empty"

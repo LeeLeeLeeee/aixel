@@ -1,0 +1,97 @@
+import { execFile } from 'node:child_process'
+import { cp, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { expect, it } from 'vitest'
+import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
+import { decodePng, encodePng } from '../../src/core/png'
+import type { TilesetSettings } from '../../src/shared/tileKinds'
+import { tempDir } from './helpers'
+
+const run = promisify(execFile)
+const python = process.env.AIXEL_TEST_PYTHON!
+
+// The W83 walk's Codex results, before any in-app repairs. Keep the full canvases for the grid fit.
+// Side: 20261216124636-daa44cba. Quarter: 20261216125522-fb27f63a.
+async function fixture(view: 'side' | 'quarter') {
+  const dir = await tempDir()
+  await cp(join('tests', 'fixtures', 'w83-ai-fit', view), dir, { recursive: true })
+  return dir
+}
+
+async function inspect(dir: string) {
+  const { stdout } = await run(python, ['-B', 'python/stage.py', '--edge-check', dir])
+  return JSON.parse(stdout) as { ok: boolean; message?: string; colors: string[]; cleared: number }
+}
+
+async function check(view: 'side' | 'quarter') {
+  const dir = await fixture(view)
+  const { kindSpec } = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8'))
+  const tileset: TilesetSettings = {
+    ...kindSpec.tileset,
+    upper: { source: 'asset', assetId: 'upper' },
+    lower: view === 'side' ? { source: 'empty' } : { source: 'asset', assetId: 'lower' }
+  }
+  const report = await inspect(dir)
+  expect(report.ok, report.message).toBe(true)
+  const image = async (name: string) => decodePng(await readFile(join(dir, name)))
+  const mask = async (name: string) => {
+    const pic = await image(name)
+    return Uint8Array.from({ length: pic.width * pic.height }, (_, i) => pic.data[i * 4] > 127 ? 1 : 0)
+  }
+  const [shape, band, placed, restored, holes] = await Promise.all([
+    image('island-base.png'), mask('island-band.png'), image('placed.png'), mask('restored.png'),
+    mask('band-holes.png').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+  ])
+  expect(Array.from(new Set(placed.data.filter((_, i) => i % 4 === 3))).sort()).toEqual([0, 255])
+  const counts = edgeCheckCounts({ tileset, shape, band, placed, restored, holes, allowed: new Set(report.colors), uses: null })
+  return { counts, cleared: report.cleared }
+}
+
+it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들이고 외딴 점을 지운다', async () => {
+  const { counts, cleared } = await check('side')
+  expect(counts.pieces.reduce((sum, piece) => sum + piece.empty, 0)).toBe(0)
+  expect(counts.pieces.every((piece) => piece.offPalette === 0)).toBe(true)
+  expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
+  expect(cleared).toBe(27)
+})
+
+it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128쌍이 이어진다', async () => {
+  const { counts } = await check('quarter')
+  expect(counts.pieces.every((piece) => piece.empty === 0 && piece.offPalette === 0)).toBe(true)
+  expect(counts.pieces.reduce((sum, piece) => sum + piece.restored, 0)).toBeGreaterThan(0)
+  expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
+})
+
+it('경계 모양을 쓰지 않는 쿼터뷰는 실제 견본의 잘린 가장자리를 계속 막는다', async () => {
+  const dir = await fixture('quarter')
+  const specPath = join(dir, 'input.json')
+  const spec = JSON.parse(await readFile(specPath, 'utf8'))
+  delete spec.kindSpec.tileset.edge
+  await writeFile(specPath, JSON.stringify(spec))
+  const report = await inspect(dir)
+  expect(report).toMatchObject({ ok: false })
+  expect(report.message).toContain('빈 칸 738개')
+  expect(report.message).toContain('참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.')
+})
+
+it('쿼터뷰 허용 띠 안을 비워 받기가 막히면 경계 모양에 맞는 두 행동을 안내한다', async () => {
+  const dir = await fixture('quarter')
+  const specPath = join(dir, 'input.json')
+  const spec = JSON.parse(await readFile(specPath, 'utf8'))
+  await writeFile(specPath, JSON.stringify({ ...spec, stageId: '02-pixel', fromDesign: true }))
+  const shape = decodePng(await readFile(join(dir, 'island-base.png')))
+  const band = decodePng(await readFile(join(dir, 'island-band.png')))
+  const at = band.data.findIndex((value, i) => i % 4 === 0 && value === 255 && shape.data[i + 3] === 255)
+  expect(at).toBeGreaterThanOrEqual(0)
+  shape.data.fill(0, at, at + 4)
+  await writeFile(join(dir, 'input.png'), encodePng(shape))
+  const { stdout } = await run(python, ['-B', 'python/stage.py', '--failure-location', dir])
+  const report = JSON.parse(stdout) as { code: string; reason: string; next: string }
+  expect(report.code).toBe('face-empty')
+  expect(report.reason).toContain('「다시 요청」을 누르거나 「앱이 만든 모양으로 계속」을 선택하세요.')
+  expect(report.next).toContain('「앱이 만든 모양으로 계속」')
+})
