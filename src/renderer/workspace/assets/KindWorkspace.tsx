@@ -102,7 +102,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
   const hold = shown.kind === 'item' ? shown.hold : undefined
   const chosenGrip = hold?.hand ? referencePicture?.hands?.[hold.hand] : referencePicture?.hand
   const hand = chosenGrip?.at
-  const layer = hold?.layer ?? (hold?.hand ? chosenGrip?.layer : 'front')
+  const layer = hold?.layer ?? chosenGrip?.layer
   const saveHold = (side: HoldSide | undefined, depth: ItemHold['layer']) => {
     if (finish.kind !== 'item') return
     const { hold: _old, ...item } = finish

@@ -98,7 +98,7 @@ export async function holderPicture(asset: AssetHandle, madeFor: string, include
 
   const picture = async (doc: PixelDocument, frameId: string, bytes: Buffer): Promise<HolderPicture> => {
     const rig = doc.layers.find(layer => layer.kind === 'rig-part')
-    const held = rig ? (await heldArmOf(holder, rig))?.arm : undefined
+    const held = rig ? holder.meta.heldArm ?? (await heldArmOf(holder, rig))?.arm : undefined
     const { hand } = await exportRigFields(doc, [frameId], holder.blobs, held)
     const legacy = hand?.frames[0]
     const left = hand?.hands?.left?.[0]

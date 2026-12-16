@@ -27,7 +27,11 @@ test('keeps the chosen hand, layer and reference direction after reopening the i
     const partId = rig.skeleton?.bones.find(bone => bone.id === rig.skeleton?.ik.arm_l.bones[1])?.partId
     const leftParts = new Set([partId, ...rig.parts.filter(part => part.id.startsWith('hand_l')).map(part => part.id)])
     rig.frames[frameId] = rig.frames[frameId].filter(part => !leftParts.has(part.partId))
-    const sides = (await exportRigFields(previous.document, [frameId], holder.blobs)).hand?.hands
+    const torso = rig.frames[frameId].find(part => /^(torso|chest|trunk|body)(?:_|$)/.test(part.partId))!
+    torso.z = Math.max(...rig.frames[frameId].map(part => part.z)) + rig.parts.length
+    const referenceHand = (await exportRigFields(previous.document, [frameId], holder.blobs)).hand
+    const sides = referenceHand?.hands
+    expect(referenceHand?.frames[0]?.layer).toBe('back')
     expect(sides?.left).toBeUndefined()
     expect(sides?.right?.[0]).toBeTruthy()
     await back.replaceDraft(previous.document, 'human', { inputs: previous.inputs, startedFrom: null }, await back.readDraft())
@@ -59,13 +63,21 @@ test('keeps the chosen hand, layer and reference direction after reopening the i
       await expect(hand).toHaveValue('')
       await expect(layer).toHaveValue('')
       await expect(button(page, '정면')).toHaveAttribute('aria-pressed', 'true')
-      await expect(hand.locator('option[value="left"]')).toBeEnabled()
+      await expect(hand.locator('option[value="left"]')).toHaveJSProperty('disabled', false)
+      await button(page, '뒷면').click()
+      await expect(page.locator('.f3-held-item')).toHaveCSS('z-index', '0')
+      await button(page, '정면').click()
+      await hand.selectOption('left')
+      await expect.poll(draftFinish).toEqual({ ...initial, hold: { hand: 'left' } })
+      await button(page, '뒷면').click()
+      await expect(page.locator('.f3-held-item')).toHaveCount(0)
+      await button(page, '정면').click()
       await hand.selectOption('right')
       await expect.poll(draftFinish).toEqual({ ...initial, hold: { hand: 'right' } })
       await layer.selectOption('back')
       await expect.poll(draftFinish).toEqual(picked)
       await button(page, '뒷면').click()
-      await expect(hand.locator('option[value="left"]')).toBeDisabled()
+      await expect(hand.locator('option[value="left"]')).toHaveJSProperty('disabled', true)
       await expect(page.getByText('이 그림에는 오른손 자리만 있음')).toBeVisible()
       await expect(page.locator('.f3-held-item')).toHaveCSS('z-index', '0')
     })

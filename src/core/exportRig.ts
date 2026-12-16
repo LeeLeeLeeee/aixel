@@ -11,16 +11,18 @@ type Cell = [number, number]
 type Box = { x: number; y: number; width: number; height: number }
 type WeaponPose = 'held' | 'raised' | 'swing_a' | 'swing_b'
 type Grip = { at: Cell; pose: WeaponPose; layer: 'front' | 'back' }
+type Wrist = { id: string; side?: HoldSide; camera?: string; end?: Point }
 type PartPosition = { id: string; name: string; box: Box; pivot?: Cell; tips?: Record<string, Cell>; tipBox?: Box }
 
 interface RigFields {
-  hand?: { version: 1; source: 'rig'; frames: (Grip | null)[]; hands?: Partial<Record<HoldSide, (Grip | null)[]>> }
+  hand?: { version: 1; source: 'rig'; frames: (Grip | null)[]; hands: Partial<Record<HoldSide, (Grip | null)[]>> }
   partRig?: { version: 1; groundY?: number; weapon?: { partId: string; tipId: string }; frames: { parts: PartPosition[] }[] }
 }
 
 const WEAPON = /weapon|sword|blade|dagger|axe|spear|staff|bow|club|hammer|mace|gun|rifle|무기|칼|창/
-const HAND = /^(hand|wrist)(?:_|$)|(?:^|_)(hand|wrist)$/
-const ARM = /^arm(?:_|$)/
+const HAND = /(?:^|_)(hand|wrist)(?:_|$)/
+const ARM = /(?:^|_)arm(?:_|$)/
+const LEG = /(?:^|_)(?:fl|hl|(?:fore|hind)?leg\d*|foot|paw)(?:_|$)/
 const TORSO = /^(torso|chest|trunk|body)(?:_|$)/
 const FORELEG = /^(?:fl|leg1)_.*_(?:lo|shin)$/
 
@@ -57,50 +59,58 @@ function partPoint(rest: Point, part: RigPart, shape: RigShape, pivot: Cell): Ce
   return [pivot[0] + roundHalfEven(turned.x), pivot[1] + roundHalfEven(turned.y)]
 }
 
-/**
- * The hand the grip falls back to without a weapon part: the 「들고 있는 팔」's hand first (W56b: a front view has both
- * hands `centre`, and the first listed was the left one, not the one holding the item), then the near one.
- */
-function wristOf({ parts, skeleton }: RigPartLayer, held?: HeldArm | null) {
-  const namedSide = (id: string) => id.endsWith('_near') ? 'near' : id.endsWith('_far') ? 'far' : undefined
-  const sideRank = (side: string | undefined) => side === 'near' ? 0 : side === 'far' ? 2 : 1
-  const bones = skeleton?.bones ?? []
-  const heldChain = held === 'right' ? 'arm_r' : held === 'left' ? 'arm_l' : null
-  const heldBones = new Set(heldChain ? skeleton?.ik[heldChain]?.bones ?? [] : [])
-  const heldRank = (holds: boolean) => holds ? 0 : 1
-  const hands = parts.filter((part) => part.role !== 'fx' && (HAND.test(part.id) || HAND.test(part.joint ?? '') || /^손(?:목|$)/.test(part.name)))
-    .map(({ id, joint }) => {
-      const bone = bones.find(({ id: boneId }) => boneId === (joint ?? id))
-      return { id, side: bone?.side ?? namedSide(id), end: undefined, holds: !!bone?.parent && heldBones.has(bone.parent) }
-    })
-  const wrists = Object.entries(skeleton?.ik ?? {}).flatMap(([name, chain]) => {
-    if (!ARM.test(name)) return []
-    const bone = bones.find(({ id }) => id === chain.bones[1])
-    const part = bone && parts.find(({ id, role }) => id === bone.partId && role !== 'fx')
-    return part ? [{ id: part.id, side: bone.side ?? namedSide(name), end: chain.end, holds: name === heldChain }] : []
-  })
-  return (hands.length ? hands : wrists).sort((a, b) => heldRank(a.holds) - heldRank(b.holds) || sideRank(a.side) - sideRank(b.side))[0]
+function namedSide(id: string): HoldSide | undefined {
+  const side = /(?:^|_)(left|right|l|r)(?:_|$)/.exec(id)?.[1]
+  return side === 'left' || side === 'l' ? 'left' : side ? 'right' : undefined
 }
 
-function sideWrist({ parts, skeleton }: RigPartLayer, side: HoldSide): { id: string; end?: Point } | undefined {
-  const suffix = side === 'left' ? 'l' : 'r'
-  const chain = skeleton?.ik[`arm_${suffix}`]
-  const bones = skeleton?.bones ?? []
-  const named = new RegExp(`^(?:hand|wrist)_(?:${suffix}|${side})(?:_|$)`)
-  const hand = parts.find(part => {
-    if (part.role === 'fx') return false
-    const joint = part.joint ?? part.id
-    if (named.test(joint) || named.test(part.id)) return true
-    if (!chain || !(HAND.test(joint) || HAND.test(part.id) || /^손(?:목|$)/.test(part.name))) return false
-    const parent = bones.find(bone => bone.id === joint)?.parent
-    return !!parent && chain.bones.includes(parent)
+const isWeapon = (part: RigPart) => WEAPON.test(`${part.id} ${part.name}`.toLowerCase())
+const isBody = (part: RigPart) => part.role !== 'equip' && part.role !== 'fx' && !isWeapon(part)
+
+function wristCandidates({ parts, skeleton }: RigPartLayer, held?: HeldArm | null) {
+  const bones = new Map(skeleton?.bones.map(bone => [bone.id, bone]))
+  const partsById = new Map(parts.map(part => [part.id, part]))
+  const camera = (id: string) => bones.get(id)?.side ?? /_(near|far)(?:_|$)/.exec(id)?.[1]
+  const arms = Object.entries(skeleton?.ik ?? {}).flatMap(([name, chain]) => {
+    const ids = [name, ...chain.bones]
+    const namedArm = ids.some(id => ARM.test(id))
+    if (ids.some(id => LEG.test(id)) || !namedArm && (skeleton?.body === 'quadruped' || !ids.some(id => HAND.test(id)))) return []
+    return [{ chain, side: ids.map(namedSide).find(Boolean), camera: camera(chain.bones[1]) ?? camera(name) }]
   })
-  if (hand) return { id: hand.id }
-  const forearm = bones.find(bone => bone.id === chain?.bones[1])
-  if (forearm && chain && parts.some(part => part.id === forearm.partId && part.role !== 'fx')) {
-    return { id: forearm.partId, end: chain.end }
+  function limb(part: RigPart) {
+    const ids = new Set<string>()
+    const parents = new Set<string>()
+    for (let current: RigPart | undefined = part; current && !parents.has(current.id); current = partsById.get(current.parent ?? '')) {
+      parents.add(current.id)
+      for (let joint = current.joint ?? current.id; joint && !ids.has(joint); joint = bones.get(joint)?.parent ?? '') {
+        ids.add(joint)
+      }
+      ids.add(current.id)
+    }
+    const chain = arms.find(({ chain }) => chain.bones.some(id => ids.has(id)))
+    const names = [...ids].filter(id => ARM.test(id) || HAND.test(id))
+    return { side: chain?.side ?? names.map(namedSide).find(Boolean), leg: [...ids].some(id => LEG.test(id)),
+      arm: chain !== undefined || names.some(id => ARM.test(id)) }
   }
-  return undefined
+  const hands = parts.flatMap((part): Wrist[] => {
+    const joint = part.joint ?? part.id
+    if (!isBody(part) || !(HAND.test(joint) || HAND.test(part.id) || /^손(?:목|$)/.test(part.name))) return []
+    const { side, leg, arm } = limb(part)
+    if (leg || (skeleton?.body === 'quadruped' && !arm)) return []
+    return [{ id: part.id, side, camera: camera(joint) ?? camera(part.id) }]
+  })
+  const endpoints = arms.flatMap(({ chain, side, camera }): Wrist[] => {
+    const part = partsById.get(bones.get(chain.bones[1])?.partId ?? '')
+    return part && isBody(part) && !limb(part).leg ? [{ id: part.id, side, camera, end: chain.end }] : []
+  })
+  const rank = ({ side, camera }: Wrist) => (side && side === held ? 0 : 3) + (camera === 'near' ? 0 : camera === 'far' ? 2 : 1)
+  const wrists = [...hands.sort((a, b) => rank(a) - rank(b)), ...endpoints.sort((a, b) => rank(a) - rank(b))]
+  const fallbackSide = wrists.some(wrist => wrist.side === held) && (held === 'left' || held === 'right') ? held : undefined
+  const weaponSides = new Map(parts.filter(isWeapon).map(part => {
+    const { side, leg, arm } = limb(part)
+    return [part.id, leg || (skeleton?.body === 'quadruped' && !arm) ? undefined : side ?? fallbackSide] as const
+  }))
+  return { wrists, weaponSides }
 }
 
 /**
@@ -109,7 +119,7 @@ function sideWrist({ parts, skeleton }: RigPartLayer, side: HoldSide): { id: str
  */
 function weaponOf(parts: RigPartLayer['parts'], tipsByPart: ReadonlyMap<string, [string, Point][]>): { partId: string; tipId: string } | undefined {
   for (const part of parts) {
-    if (part.role === 'fx' || !WEAPON.test(`${part.id} ${part.name}`.toLowerCase())) continue
+    if (part.role === 'fx' || !isWeapon(part)) continue
     const tips = tipsByPart.get(part.id) ?? []
     const tipId = tips.find(([id]) => WEAPON.test(id))?.[0] ?? tips.find(([id]) => id === (part.joint ?? part.id))?.[0]
     if (tipId) return { partId: part.id, tipId }
@@ -142,9 +152,8 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
     tips.push([id, tip])
     tipsByPart.set(partId, tips)
   }
-  const wrist = wristOf(layer, held)
+  const { wrists, weaponSides } = wristCandidates(layer, held)
   const sides = ['left', 'right'] as const
-  const wrists = { left: sideWrist(layer, 'left'), right: sideWrist(layer, 'right') }
   const tracks: Record<HoldSide, (Grip | null)[]> = { left: [], right: [] }
   const weapon = weaponOf(layer.parts, tipsByPart)
   const pixels = new Map<string, Cell[]>()
@@ -155,8 +164,8 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
     const torso = placements.findIndex(({ partId }) => TORSO.test(partId))
     const parts: PartPosition[] = []
     let weaponGrip: Grip | undefined
-    let wristGrip: Grip | undefined
-    const sideGrips: Partial<Record<HoldSide, Grip>> = {}
+    const weaponGrips: Partial<Record<HoldSide, Grip>> = {}
+    const grips = new Map<Wrist, Grip>()
     for (const [index, placed] of placements.entries()) {
       const part = partsById.get(placed.partId)
       const shape = shapes.get(placed.shapeId)
@@ -178,18 +187,16 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
           if (at && (part.id !== weapon?.partId || id !== weapon.tipId || inside(at))) tips.set(id, at)
         }
         const depth = torso > index ? 'back' : 'front'
-        if (inside(pivot) && WEAPON.test(`${part.id} ${part.name}`.toLowerCase())) {
+        if (inside(pivot) && weaponSides.has(part.id)) {
           const tip = (tipsByPart.get(part.id) ?? []).find(([id]) => WEAPON.test(id))?.[0] ?? part.joint ?? part.id
           weaponGrip = { at: pivot, pose: weaponPose(pivot, tips.get(tip)), layer: depth }
+          const side = weaponSides.get(part.id)
+          if (side) weaponGrips[side] = weaponGrip
         }
-        const gripAt = (end?: Point): Grip | undefined => {
-          const at = end ? partPoint(end, part, shape, pivot) : pivot
-          return at && inside(at) ? { at, pose: 'held', layer: depth } : undefined
-        }
-        if (part.id === wrist?.id) wristGrip = gripAt(wrist.end)
-        for (const side of sides) {
-          const candidate = wrists[side]
-          if (part.id === candidate?.id) sideGrips[side] = gripAt(candidate.end)
+        for (const wrist of wrists) {
+          if (wrist.id !== part.id) continue
+          const at = wrist.end ? partPoint(wrist.end, part, shape, pivot) : pivot
+          if (at && inside(at)) grips.set(wrist, { at, pose: 'held', layer: depth })
         }
       }
       const tipBox = shape.pivot && FORELEG.test(part.id)
@@ -199,13 +206,19 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
         ...(tips.size > 0 && { tips: Object.fromEntries(tips) }), ...(tipBox && { tipBox }) })
     }
     frames.push({ parts })
-    hand.push(weaponGrip ?? wristGrip ?? null)
+    const placedWrists = wrists.filter(wrist => grips.has(wrist))
+    hand.push(weaponGrip ?? grips.get(wrists[0]) ?? null)
     for (const side of sides) {
-      const grip = sideGrips[side]
-      tracks[side].push(grip ? (held === side && weaponGrip ? weaponGrip : grip) : null)
+      const handWrist = placedWrists.find(wrist => wrist.side === side && !wrist.end)
+      const armWrist = placedWrists.find(wrist => wrist.side === side && wrist.end)
+      const weapon = weaponGrips[side]
+      const heldGrip = held === side ? weapon : undefined
+      const grip = heldGrip ?? (handWrist && grips.get(handWrist)) ?? weapon ?? (armWrist && grips.get(armWrist))
+      const pose = (weapon ?? (held === 'both' ? weaponGrip : undefined))?.pose
+      tracks[side].push(grip ? { ...grip, pose: pose ?? grip.pose } : null)
     }
   }
-  const hands: NonNullable<NonNullable<RigFields['hand']>['hands']> = {}
+  const hands: Partial<typeof tracks> = {}
   for (const side of sides) {
     if (tracks[side].some(Boolean)) hands[side] = tracks[side]
   }
@@ -213,7 +226,6 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
   return {
     ...(frames.some(({ parts }) => parts.length > 0) && { partRig: { version: 1, ...(groundY !== undefined && { groundY }),
       ...(weapon && frames.some(({ parts }) => parts.some(({ id }) => id === weapon.partId)) && { weapon }), frames } }),
-    ...((hand.some(Boolean) || Object.keys(hands).length > 0) && { hand: { version: 1, source: 'rig', frames: hand,
-      ...(Object.keys(hands).length > 0 && { hands }) } })
+    ...((hand.some(Boolean) || Object.keys(hands).length > 0) && { hand: { version: 1, source: 'rig', frames: hand, hands } })
   }
 }
