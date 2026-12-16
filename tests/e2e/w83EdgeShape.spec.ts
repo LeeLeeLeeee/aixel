@@ -15,7 +15,7 @@ import { StageStore } from '../../src/core/stage'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { TileEdgeFile } from '../../src/shared/tileEdgeShape'
 import { prepareTaskFixture } from './taskFixture'
-import { currentStage, openStage } from './w82Tabs'
+import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 import { frameFaults } from './frameFaults'
 
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -62,23 +62,16 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
       return page
     }
     let page = await launch()
-    // Tabs: 맵 칠하기 · 경계 모양 · the stages.
-    // The stages are the group 「16조각」; 맵 칠하기 and 경계 모양 the group before it (seven steps make the 묶음 단추).
-    await expect(page.locator('.ws-task')).toHaveText(/16조각/)
-    await page.locator('.ws-task').click()
-    const rows = page.getByRole('menu', { name: '단계' }).getByRole('menuitem')
-    await expect(rows.nth(0)).toContainText('맵 칠하기')
-    await expect(rows.nth(1)).toContainText('경계 모양')
-    await expect(rows.nth(1)).toContainText('남음')
-    await page.keyboard.press('Escape')
+    // Tabs (W83 E2): 맵 칠하기 · 경계 모양 · 16조각 (디자인 · 픽셀 · 정리) · 손질 · 마무리, one line without the 묶음 단추.
+    const tabNames = page.locator('.ws-tabs .ws-tab .ws-tab-name')
+    await expect(tabNames).toHaveText(['맵 칠하기', '경계 모양', '16조각', '손질', '마무리'])
+    await expectStepStatus(page, '경계 모양', '남음')
     // 맵 칠하기 before any shape is saved: the straight shape.
     await openStage(page, '맵 칠하기')
     await expect(page.getByRole('img', { name: '시험 맵', exact: true })).toBeVisible()
     const straightMap = await mapPicture(page)
     await openEdge(page)
-    const tabNames = page.locator('.ws-tabs .ws-tab .ws-tab-name')
-    await expect(tabNames).toHaveText(['맵 칠하기', '경계 모양'])
-    await expect(page.locator('.ws-task')).toHaveText(/맵과 경계/)
+    await expect(tabNames).toHaveText(['맵 칠하기', '경계 모양', '16조각', '손질', '마무리'])
 
     // 앱 제시 모양: made at once, nothing saved yet.
     await expect(page.locator('.ws-state')).toHaveText('앱 제시 모양')
@@ -167,9 +160,7 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
     await openEdge(page)
     await page.getByRole('button', { name: '16조각 요청으로' }).click()
     await expect(currentStage(page)).not.toHaveText('경계 모양')
-    await page.locator('.ws-task').click()
-    await expect(page.getByRole('menu', { name: '단계' }).getByRole('menuitem').nth(1)).toContainText('끝')
-    await page.keyboard.press('Escape')
+    await expectStepStatus(page, '경계 모양', '끝')
     await openEdge(page)
     await expect(page.getByRole('slider', { name: '구불거림' })).toHaveAttribute('aria-valuenow', '80')
     await expect(page.locator('.ws-state')).toHaveText('고친 값 2')

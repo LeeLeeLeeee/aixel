@@ -393,7 +393,6 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
         <Line name="팔레트 밖 색" value={String(blocked.reduce((s, b) => s + b.offPalette, 0))} bad />
         {report.pairs ? <Line name="맞닿는 조합" value={`${report.pairs}쌍 · 어긋남 ${report.seamPixels}`} bad={report.seamPixels > 0} /> : null}
       </> : <>
-        <Line name="띠 밖 다름" value={`${report.restored}픽셀`} />
         <Line name="띠 안 바뀜" value={`${report.changed}픽셀 · ${report.band ? Math.round(report.changed / report.band * 100) : 0}%`} warn={report.manyChanged} />
         <p className="tm-dim">띠 안 바뀜이 70%를 넘으면 알림</p>
         {report.pairs ? <Line name="맞닿는 조합" value={`${report.pairs}쌍 · 어긋남 ${report.seamPixels}`} /> : null}
@@ -561,7 +560,7 @@ function SheetPiece(p: { piece: HTMLCanvasElement; m: number; quarter: boolean; 
   const url = useMemo(() => p.piece.toDataURL(), [p.piece])
   const style = p.quarter ? { left: (p.m % 4) * SHEET_CELL, top: Math.floor(p.m / 4) * SHEET_CELL / 2, width: SHEET_CELL, height: SHEET_CELL / 2 }
     : { left: (p.m % 4) * SHEET_CELL, top: Math.floor(p.m / 4) * SHEET_CELL, width: SHEET_CELL, height: SHEET_CELL }
-  return <button type="button" className="es-sheet-piece" aria-pressed={p.pressed} aria-label={`조각 ${p.m + 1}${p.words ? ` · ${p.words}` : ''}`}
+  return <button type="button" className="es-sheet-piece" aria-pressed={p.pressed} aria-label={`조각 ${p.m}`}
     title={p.words || undefined} style={style} onClick={p.onClick}>
     <img src={url} alt="" />
     {p.words ? <span className={`es-sheet-word${p.words === '막힘' ? ' ep-word-bad' : ''}`}>{p.words}</span> : null}
@@ -602,7 +601,8 @@ function BlockWindow(p: {
     if (i !== null && p.ink) p.onPaint(i, p.ink)
   }
   const n = p.piece.errors.length
-  const what = [p.piece.empty ? `띠 안 빈 픽셀 ${p.piece.empty}` : '', p.piece.offPalette ? `팔레트 밖 색 ${p.piece.offPalette}` : '', p.piece.seams ? `맞닿는 줄 ${p.piece.seams}` : ''].filter(Boolean).join(' · ')
+  // The counts on the right are over every place of the piece on the island; here, the piece's own pixels.
+  const what = [p.piece.empty ? '띠 안 빈 픽셀' : '', p.piece.offPalette ? '팔레트 밖 색' : '', p.piece.seams ? '맞닿는 줄 어긋남' : ''].filter(Boolean).join(' · ')
   return <div className="ep-block" role="dialog" aria-label="막힌 조각" onPointerDown={(event) => event.stopPropagation()}>
     <div className="es-win-head">
       <b>막힌 조각 {p.index + 1} / {p.count}</b>
@@ -615,7 +615,7 @@ function BlockWindow(p: {
       onPointerDown={(event) => { if (!p.paintMode) return; event.currentTarget.setPointerCapture(event.pointerId); painting.current = true; paint(event) }}
       onPointerMove={(event) => { if (painting.current) paint(event) }}
       onPointerUp={() => { painting.current = false }} />
-    <span><b className="ep-bad">막힘</b> · {what}</span>
+    <span><b className="ep-bad">막힘</b> · {what} · 조각 안 {n}픽셀</span>
     {p.piece.restored ? <span className="ep-note">알림 · 띠 밖 {p.piece.restored}픽셀을 앱이 모양대로 되돌림(파랑)</span> : null}
     {p.paintMode ? <>
       <div className="ep-palette" role="group" aria-label="팔레트">
