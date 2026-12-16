@@ -8,7 +8,7 @@ import {
   type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
 } from '../../shared/tileEdgeAsk'
 import { EDGE_SHAPE_FILE, edgeFileProblem, proposedEdge, type TileEdgeFile } from '../../shared/tileEdgeShape'
-import { tilesetJoinsMaterials, type TilesetSettings } from '../../shared/tileKinds'
+import { tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readTileRequest } from '../stages/kinds'
@@ -23,7 +23,7 @@ export async function edgeAskTileset(asset: AssetHandle): Promise<TilesetSetting
   const request = await readTileRequest(asset)
   if (request?.settings.kind !== 'tileset') return null
   const tileset = request.settings.tileset
-  return tileset.layout === 16 && tilesetJoinsMaterials(tileset) ? tileset : null
+  return tileset.layout === 16 && tilesetJoinsShape(tileset) ? tileset : null
 }
 
 const area = (tileset: TilesetSettings): number => tileset.tileSize * (tileset.view === 'quarter' ? Math.ceil(tileset.tileSize / 2) : tileset.tileSize)

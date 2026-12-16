@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -40,7 +40,7 @@ import { readTestMapFile } from '../kinds/tileTestMap'
 import { CLEAN, DESIGN, PIXEL, readCharacterSpec, stageAsset, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
-import { acceptPixelStage, checkPython, prepareStageRun, previewTilePalette, runPixelStage, tileMaterialPictures, type PrepareStageOptions } from './runs'
+import { acceptPixelStage, checkPython, prepareStageRun, previewTilePalette, runPixelStage, tileMaterialPictures, writeTileFitInputs, type PrepareStageOptions } from './runs'
 import { appendCandidates, confirmStage, graphLock, newestInputs, openStage, pickCandidate, readCandidates, versionRef } from './state'
 
 const runProcess = promisify(execFile)
@@ -48,7 +48,7 @@ const runProcess = promisify(execFile)
 async function tilesetFor(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<{ asset: AssetHandle; tileset: TilesetSettings }> {
   const asset = await stageAsset(target)
   const tileset = await edgeAskTileset(asset)
-  if (!tileset) throw new Error('경계 모양으로 16조각을 요청하는 타일셋은 두 재질이 모두 재질 에셋인 16조각 타일셋입니다.')
+  if (!tileset) throw new Error('경계 모양으로 16조각을 요청하는 타일셋은 위 재질이 재질 에셋이고 아래가 재질 에셋이나 빈 곳인 16조각 타일셋입니다.')
   return { asset, tileset }
 }
 
@@ -153,16 +153,9 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
   if (!probe.ok) throw new CodedError(probe.error, probe.code)
   const dir = await mkdtemp(join(tmpdir(), 'aixel-edge-check-'))
   try {
-    const materials = await tileMaterialPictures({ asset, inputs })
-    await mkdir(join(dir, 'materials'))
-    for (const [side, picture] of Object.entries(materials)) await writeFile(join(dir, 'materials', `${side}.png`), picture.bytes)
-    await writeFile(join(dir, 'island-base.png'), encodePng(island.image))
-    const mask = { width: island.image.width, height: island.image.height, data: new Uint8Array(island.band.length * 4) }
-    island.band.forEach((v, i) => mask.data.set(v ? [255, 255, 255, 255] : [0, 0, 0, 255], i * 4))
-    await writeFile(join(dir, 'island-band.png'), encodePng(mask))
+    // The same materials, island, band and palette as the pixel run after 받기 (runs.writeTileFitInputs), so the two agree.
     const { defaults: { palette, maxColors } } = await readCharacterSpec(asset)
-    const requiredColors = [...new Set(Object.values(materials).flatMap(({ palette: colors }) => colors))]
-    const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
+    const { requiredColors, fixedPalette } = await writeTileFitInputs(dir, tileset, await tileMaterialPictures({ asset, inputs }), island, true, palette)
     await writeFile(join(dir, 'input.png'), await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
     await writeJsonAtomic(join(dir, 'input.json'), {
       palette: fixedPalette, requiredColors, maxColors, fit: tile.fit, kindSpec: tileStageSpec(tile.settings, edge), paletteAdditions: []
@@ -175,10 +168,8 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
     const restoredPng = await readFile(join(dir, 'restored.png')).catch(() => null)
     const restoredMask = restoredPng ? decodePng(restoredPng) : null
     const restored = restoredMask ? Uint8Array.from({ length: placed.width * placed.height }, (_, i) => (restoredMask.data[i * 4] > 127 ? 1 : 0)) : null
-    const allowed = new Set([...(fixedPalette ?? []), ...requiredColors].map((c) => c.toLowerCase()))
-    for (let i = 0; i < island.image.width * island.image.height; i++) {
-      if (island.image.data[i * 4 + 3] === 255) allowed.add(`#${[0, 1, 2].map((c) => island.image.data[i * 4 + c].toString(16).padStart(2, '0')).join('')}`)
-    }
+    // 02's own palette: a colour it would refuse is 팔레트 밖 here too.
+    const allowed = new Set(report.colors.map((c) => c.toLowerCase()))
     const uses = hasTestMap(tileset) ? testMapUses(await readTestMapFile(asset)) : null
     // 빈 칸 and 팔레트 are counted per piece; a failing fit check of another kind (크기, 칸 맞춤 …) blocks as said.
     const failed = report.checks.filter(({ ok, id }) => !ok && id !== 'alpha' && id !== 'palette').map(({ detail }) => detail)

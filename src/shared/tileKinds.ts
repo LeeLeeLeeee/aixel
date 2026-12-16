@@ -415,6 +415,14 @@ export function tilesetJoinsMaterials(tileset: Pick<TilesetSettings, 'upper' | '
 }
 
 /**
+ * W83 E2: the app can paint the island by a 경계 모양: the upper side a confirmed material and the lower one too, or
+ * 「빈 곳」 (clear, with the side view's 위·아래·옆 장식).
+ */
+export function tilesetJoinsShape(tileset: Pick<TilesetSettings, 'upper' | 'lower'>): boolean {
+  return tileset.upper.source === 'asset' && (tileset.lower.source === 'asset' || tileset.lower.source === 'empty')
+}
+
+/**
  * M54: the words a joined tileset starts with when the request is left empty. The name carries the tile count, so
  * the 16- and 47-tile tilesets of the same two materials are told apart in the library.
  */

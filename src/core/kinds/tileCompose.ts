@@ -4,8 +4,8 @@
  * band check of 02, which puts the materials back outside the band.
  */
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
-import { tilesetJoinsMaterials, type TilesetSettings } from '../../shared/tileKinds'
-import { decodePng, type Rgba } from '../png'
+import { tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { blankImage, decodePng, type Rgba } from '../png'
 import type { InputRef } from '../stage'
 import { readAssetOutput } from '../stages/assetInputs'
 import { tilesetComposed } from './tileReferences'
@@ -26,7 +26,9 @@ export interface ComposedIsland {
  */
 export async function composedIsland(root: string, tileset: TilesetSettings, inputs: readonly InputRef[],
   previous?: { side: 'upper' | 'lower'; picture: Rgba }, edge?: TileEdgeRun | null): Promise<ComposedIsland | null> {
-  if (!previous && !tilesetJoinsMaterials(tileset)) return null
+  // W83 E2: by a 경계 모양 the lower side may be 「빈 곳」: a clear picture.
+  const empty = !!edge && tileset.lower.source === 'empty'
+  if (!previous && !tilesetJoinsMaterials(tileset) && !(edge && tilesetJoinsShape(tileset))) return null
   const pictures: Partial<Record<'upper' | 'lower', Rgba>> = {}
   const names: Partial<Record<'upper' | 'lower', string>> = {}
   if (previous) {
@@ -39,6 +41,10 @@ export async function composedIsland(root: string, tileset: TilesetSettings, inp
     if (output.shape !== 'picture') throw new Error('고른 재질 판에 첫 타일이 없습니다.')
     pictures[pin.slot] = decodePng(await source.blobs.get(output.picture))
     names[pin.slot] = `${source.meta.name} ${pin.version}판`
+  }
+  if (empty) {
+    pictures.lower = blankImage(tileset.tileSize, tileset.tileSize)
+    names.lower = '빈 곳'
   }
   if (!pictures.upper || !pictures.lower) return null
   const { image, original, band, corrections } = tilesetComposed(tileset, pictures.upper, pictures.lower, edge)

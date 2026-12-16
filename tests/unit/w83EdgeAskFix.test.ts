@@ -1,0 +1,207 @@
+/**
+ * W83 E2fix (review-edgeai.md, review-edgeside.md): 「빈 곳」 below by a 경계 모양 through 받기, 05 and the game bundle;
+ * the 128 seam pairs of both views by pixel value; the 16조각 검사 and the pixel run after 받기 on one palette.
+ */
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { AssetInputChoice } from '../../src/shared/assetInputs'
+import type { StageTarget } from '../../src/shared/stages'
+import { edgeBlockedPieces } from '../../src/shared/tileEdgeAsk'
+import type { TilesetSettings } from '../../src/shared/tileKinds'
+import type { AssetHandle } from '../../src/core/asset'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
+import { tileFacePixel, tilesetComposed, tilesetIslandPieces, tilesetNeighbourOffset } from '../../src/core/kinds/tileReferences'
+import { saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
+import { EDGE_SIDE_DEFAULTS, proposedEdge } from '../../src/shared/tileEdgeShape'
+import { framePng } from '../../src/core/kinds/run'
+import { openLibrary, libraryPaths } from '../../src/core/library'
+import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { acceptPixelStage, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, takeAppShape } from '../../src/core/stages/edgePieces'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { sendToGame } from '../../src/core/sendToGame'
+import { createPalette } from '../../src/core/palette'
+import { tempDir, tempLibrary } from './helpers'
+
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
+const SAND = ['#e8c878', '#d0a858']
+const TURF = ['#2c5a50', '#3c7060']
+
+async function material(root: string, name: string, colors: string[], view: TilesetSettings['view']) {
+  const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+    settings: { kind: 'material', material: { tileSize: 16, view, repeat: 'both', variants: 1 } } })
+  const stage = new StageStore(asset, '05-material')
+  const image = blankImage(16, 16)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
+  await stage.replaceDraft(pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null }, null)
+  await stage.commitVersion('human')
+  return asset
+}
+
+async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
+  const result = (await new StageStore(asset, '05-material').latestVersion())!
+  const { assetId } = asset.meta
+  return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
+}
+
+async function tileset(view: TilesetSettings['view'], lower: 'turf' | 'empty', fixedPalette?: string[]) {
+  const lib = await tempLibrary()
+  const palette = fixedPalette ? await createPalette(lib, '고정', fixedPalette) : undefined
+  const upper = await material(lib.root, '모래', SAND, view)
+  const down = lower === 'turf' ? await material(lib.root, '풀밭', TURF, view) : null
+  const settings: TilesetSettings = { tileSize: 16, view, layout: 16, upper: { source: 'asset', assetId: upper.meta.assetId },
+    lower: down ? { source: 'asset', assetId: down.meta.assetId } : { source: 'empty' } }
+  const { asset } = await createKindAsset({ root: lib.root, name: '모래섬', request: '모래섬', gameId: null,
+    settings: { kind: 'tileset', tileset: settings }, assetInputs: [await pin(upper, 'upper'), ...(down ? [await pin(down, 'lower')] : [])], palette })
+  await openStage(target(asset))
+  return { lib, asset, settings }
+}
+
+const draftHash = async (asset: AssetHandle, stageId: string): Promise<string> => (await openStage(target(asset, stageId))).draft!.documentHash
+
+/** 04 and 05 by the app after 받기 (03 is confirmed by it); returns 05's 16 tiles. */
+async function finish(asset: AssetHandle): Promise<Rgba[]> {
+  await openStage(target(asset, '04-touch'))
+  await confirmStage(target(asset, '04-touch'), await draftHash(asset, '04-touch'))
+  const view = await openStage(target(asset, '05-tileset'))
+  const prepared = await prepareStageRun({ target: target(asset, '05-tileset'), worker: { type: 'app', job: 'script', name: '마무리' },
+    task: { kind: 'stage' }, seenDraftHash: view.draft?.documentHash ?? null }, { pythonPath })
+  const result = await runPixelStage(prepared, await tempDir())
+  await acceptPixelStage(prepared, result, 'finish-run')
+  const { document } = await new StageStore<PixelDocument>(asset, '05-tileset').readDraft()
+  await confirmStage(target(asset, '05-tileset'), documentHash(document))
+  if (document.finish?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
+  return Promise.all(document.finish.tiles.map(async (id) => decodePng(await framePng(asset, document, id))))
+}
+
+const clearCount = (image: Rgba): number => Array.from({ length: image.width * image.height }, (_, i) => image.data[i * 4 + 3]).filter((a) => a === 0).length
+
+describe('W83 E2fix', () => {
+  for (const view of ['top-down', 'side', 'quarter'] as const) {
+    it.skipIf(!pythonPath)(`「빈 곳」 타일셋도 경계 모양으로 요청 · 검사 · 받기, 05와 게임 묶음까지 투명 유지 (${view})`, async () => {
+      const { lib, asset, settings } = await tileset(view, 'empty')
+      expect((await readEdgeAsk(target(asset)))).not.toBeNull()
+      // 옆뷰: the 위·아래·옆 장식 (덮개 색) go into the request's island and stay through 05.
+      if (view === 'side') await saveEdgeShape(lib.root, asset.meta.assetId,
+        { schemaVersion: 1, revision: 0, values: { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }, brush: {} })
+      const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+      const asked = (await readEdgeAsk(target(asset)))!.file.asked!
+      // The app's island: the upper material, clear below (side view: with its 위·아래·옆 장식 when set).
+      const island = decodePng(Buffer.from((await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
+      expect(island.width).toBe(tilesetComposed(settings, blankImage(16, 16), blankImage(16, 16), asked.edge).image.width)
+      const empty = tilesetIslandPieces(settings).find(({ mask }) => mask === 0)!
+      expect(island.data[((empty.y + 8) * island.width + empty.x + 8) * 4 + 3]).toBe(0)
+      const cap = (image: Rgba): number => Array.from({ length: image.width * image.height }, (_, i) =>
+        image.data[i * 4 + 3] === 255 && image.data[i * 4] === 0x86 && image.data[i * 4 + 1] === 0xbf && image.data[i * 4 + 2] === 0x81).filter(Boolean).length
+      if (view === 'side') expect(cap(island)).toBeGreaterThan(0)
+      await takeAppShape(target(asset))
+      const report = await checkEdgeResult(target(asset), base, { pythonPath })
+      expect(report.fitProblems).toEqual([])
+      expect(edgeBlockedPieces(report)).toEqual([])
+      expect(report.pairs).toBe(128)
+      expect(report.seamPixels).toBe(0)
+      const accepted = await acceptEdgeResult(target(asset), base, { pythonPath })
+      expect(accepted.file.accepted).toMatchObject({ candidateId: base, stopped: null })
+      const tiles = await finish(asset)
+      // Piece 0 is all 빈 곳, piece 15 all upper; a mixed piece keeps some of each.
+      expect(clearCount(tiles[0])).toBe(tiles[0].width * tiles[0].height)
+      const face = view === 'quarter' ? tiles[15].width * tiles[15].height - clearCount(tiles[15]) : tiles[15].width * tiles[15].height
+      expect(tiles[15].width * tiles[15].height - clearCount(tiles[15])).toBe(face)
+      expect(clearCount(tiles[3])).toBeGreaterThan(clearCount(tiles[15]))
+      expect(clearCount(tiles[3])).toBeLessThan(clearCount(tiles[0]))
+      if (view === 'side') expect(tiles.reduce((sum, tile) => sum + cap(tile), 0)).toBeGreaterThan(0)
+      const version = (await new StageStore(asset, '05-tileset').latestVersion())!.version
+      await sendToGame(await openLibrary(lib.root), asset.meta.assetId, version, { resourceRoot: process.cwd(), pythonPath })
+      const bundle = libraryPaths.export(lib.root, asset.meta.assetId)
+      // The 16 tiles go out as drawn (tiles.png, in 05's order): their clear pixels stay clear.
+      const sheet = decodePng(await readFile(join(bundle, 'tiles.png')))
+      expect(clearCount(sheet)).toBe(tiles.reduce((sum, tile) => sum + clearCount(tile), 0))
+    }, 120000)
+  }
+
+  const plainTile = (colors: string[]): Rgba => {
+    const image = blankImage(16, 16)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
+    return image
+  }
+  const checkOf = (settings: TilesetSettings, change: (placed: Rgba, restored: Uint8Array) => void) => {
+    const { image: shape, band } = tilesetComposed(settings, plainTile(SAND), settings.lower.source === 'empty' ? blankImage(16, 16) : plainTile(TURF),
+      { values: proposedEdge(16), brush: {}, band: 2 })
+    const placed = { ...shape, data: shape.data.slice() }
+    const restored = new Uint8Array(shape.width * shape.height)
+    change(placed, restored)
+    const allowed = new Set<string>()
+    for (let i = 0; i < shape.width * shape.height; i++) if (shape.data[i * 4 + 3] === 255) allowed.add(`#${[0, 1, 2].map((c) => shape.data[i * 4 + c].toString(16).padStart(2, '0')).join('')}`)
+    return edgeCheckCounts({ tileset: settings, shape, band, placed, restored, allowed, uses: null })
+  }
+  const settingsOf = (view: TilesetSettings['view'], empty = false): TilesetSettings =>
+    ({ tileSize: 16, view, layout: 16, upper: { source: 'asset', assetId: 'a' }, lower: empty ? { source: 'empty' } : { source: 'asset', assetId: 'b' } })
+  /** A touching pixel pair of piece p and the piece right of it, q: p's pixel at the edge, by island pixel. */
+  const touching = (settings: TilesetSettings, p: number, q: number) => {
+    const places = tilesetIslandPieces(settings)
+    const fp = places.find(({ mask }) => mask === p)!, fq = places.find(({ mask }) => mask === q)!
+    const [ox] = tilesetNeighbourOffset(settings, 1, 0)
+    const w = 16, h = settings.view === 'quarter' ? 8 : 16
+    const width = tilesetComposed(settings, blankImage(16, 16), blankImage(16, 16)).image.width
+    for (let y = 0; y < h; y++) for (let x = w - 1; x >= 0; x--) {
+      if (!tileFacePixel(settings, x, y) || (x + 1 < w && tileFacePixel(settings, x + 1, y))) continue
+      const bx = x + 1 - ox, by = y - tilesetNeighbourOffset(settings, 1, 0)[1]
+      if (bx < 0 || by < 0 || bx >= w || by >= h || !tileFacePixel(settings, bx, by)) continue
+      return { a: (fp.y + y) * width + fp.x + x, b: (fq.y + by) * width + fq.x + bx }
+    }
+    throw new Error('맞닿는 픽셀이 없습니다')
+  }
+
+  it('128쌍: 쿼터뷰도 세고, 한쪽만 바뀐 픽셀과 양쪽이 다른 색으로 바뀐 픽셀을 어긋남으로 잡음', () => {
+    for (const view of ['top-down', 'quarter'] as const) {
+      const settings = settingsOf(view)
+      expect(checkOf(settings, () => undefined)).toMatchObject({ pairs: 128, seamPixels: 0 })
+      // 15 (all upper) can sit left of 15: its right edge against 15's left edge.
+      const { a, b } = touching(settings, 15, 15)
+      const oneSide = checkOf(settings, (placed) => placed.data.set([0x2c, 0x5a, 0x50, 255], a * 4))
+      expect(oneSide.seamPixels).toBeGreaterThan(0)
+      expect(oneSide.pieces[15].seams).toBeGreaterThan(0)
+      const bothApart = checkOf(settings, (placed) => { placed.data.set([0x2c, 0x5a, 0x50, 255], a * 4); placed.data.set([0x3c, 0x70, 0x60, 255], b * 4) })
+      expect(bothApart.seamPixels).toBeGreaterThan(0)
+      const bothSame = checkOf(settings, (placed) => { placed.data.set([0x2c, 0x5a, 0x50, 255], a * 4); placed.data.set([0x2c, 0x5a, 0x50, 255], b * 4) })
+      expect(bothSame.pieces[15].seams).toBeLessThan(bothApart.pieces[15].seams)
+    }
+  })
+
+  it('면 밖(마름모 밖) 되돌림도 알림 수에 들고, 빈 곳의 투명은 빈 픽셀이 아님', () => {
+    const quarter = settingsOf('quarter')
+    const full = tilesetIslandPieces(quarter).find(({ mask }) => mask === 15)!
+    const width = tilesetComposed(quarter, blankImage(16, 16), blankImage(16, 16)).image.width
+    expect(tileFacePixel(quarter, 0, 0)).toBe(false)
+    const counts = checkOf(quarter, (_placed, restored) => { restored[full.y * width + full.x] = 1 })
+    expect(counts.pieces[15].restored).toBe(1)
+    expect(counts.pieces[15].putBack).toEqual([{ x: 0, y: 0 }])
+    for (const view of ['top-down', 'side', 'quarter'] as const) {
+      const empty = checkOf(settingsOf(view, true), () => undefined)
+      expect(empty.pieces.every(({ empty: gaps }) => gaps === 0)).toBe(true)
+      expect(empty.seamPixels).toBe(0)
+    }
+  })
+
+  it.skipIf(!pythonPath)('미리 검사와 실제 픽셀 단계가 같은 팔레트: 고정 팔레트에 테두리 색이 없어도 앱 모양은 검사도 받기도 통과', async () => {
+    const { asset } = await tileset('top-down', 'turf', [...SAND, ...TURF])
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    await takeAppShape(target(asset))
+    const report = await checkEdgeResult(target(asset), base, { pythonPath })
+    expect(edgeBlockedPieces(report)).toEqual([])
+    expect(report.fitProblems).toEqual([])
+    // The palette the check judged by is 02's: the profile's four and the 테두리 colours the shape added.
+    expect(report.palette.length).toBeGreaterThan(4)
+    const view = await acceptEdgeResult(target(asset), base, { pythonPath })
+    expect(view.file.accepted).toMatchObject({ candidateId: base, stopped: null })
+    const pixel = (await new StageStore<PixelDocument>(asset, '02-pixel').latestVersion())!
+    expect(pixel).not.toBeNull()
+    const { document } = await new StageStore<PixelDocument>(asset, '02-pixel').readVersion(pixel.version)
+    expect(new Set(document.palette.map((c) => c.toLowerCase()))).toEqual(new Set(report.palette))
+  }, 120000)
+})
