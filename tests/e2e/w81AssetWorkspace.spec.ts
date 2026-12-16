@@ -24,6 +24,7 @@ import { prepareStageRun, runPixelStage, serializePreparedRun } from '../../src/
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { importScene } from '../../src/core/methods/scene/import'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
+import { paintVersionDocument } from '../../src/core/methods/paint/document'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { PaintDocument } from '../../src/shared/paint'
 import type { RunStartRequest, RunView } from '../../src/shared/runs'
@@ -57,6 +58,25 @@ const box = async (page: Page, selector: string) => {
   const b = await page.locator(selector).first().boundingBox()
   if (!b) throw new Error(`${selector} 없음`)
   return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
+}
+
+async function expectKindLayout(page: Page, timeline = false): Promise<void> {
+  const frame = page.locator('.ws').last()
+  await expect(frame).toBeVisible()
+  await expect(frame.locator('.ws-timeline')).toHaveCount(timeline ? 1 : 0)
+  const clipped = await frame.evaluate((element) => {
+    const frame = element.getBoundingClientRect()
+    return Array.from(element.querySelectorAll<HTMLElement>(
+      '.ws-bar button, .ws-bar select, .ws-tools button, .ws-status button, .ws-palette button, .pe-footer button'
+    )).filter((control) => {
+      const rect = control.getBoundingClientRect()
+      if (!rect.width || !rect.height || control.closest('[role="menu"]')) return false
+      const bounds = control.closest('.ws-bar-tools, .ws-tools, .ws-palette')?.getBoundingClientRect() ?? frame
+      return rect.left < bounds.left - 1 || rect.right > bounds.right + 1
+        || rect.bottom > bounds.bottom + 1 || rect.height < 36
+    }).map((control) => control.getAttribute('aria-label') ?? control.textContent?.trim())
+  })
+  expect(clipped).toEqual([])
 }
 
 async function openF3Stage(page: Page, label: string): Promise<void> {
@@ -139,7 +159,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
         return [relative(dir, path), metadata]
       })))
     }
-    const shot = async (page: Page, name: string) => {
+    const recordShot = async (page: Page, name: string) => {
       const dir = process.env.AIXEL_F3_RECORD
       if (dir) await page.screenshot({ path: join(dir, name + '.png') })
     }
@@ -180,6 +200,8 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
             const finish = async () => (await sample.store.readDraft()).document.finish
             await navigate(page, sample.name, work)
             if (work) {
+              await expect(page.getByRole('region', { name: isItem ? '아이템 속성' : '소품 속성' })).toBeVisible()
+              await expectKindLayout(page)
               if (isItem) {
                 await drag('잡는 점 끌기', 2, -1)
                 await expect.poll(finish).toEqual({ ...initialItem, grip: chosenItem.grip })
@@ -206,13 +228,20 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
               } else {
                 await drag('기준점 끌기', 1, -1)
                 await expect.poll(finish).toMatchObject({ anchor: chosenProp.anchor })
-                await button(page, '충돌 모양').first().click()
+                await button(page, '충돌 편집').click()
                 await drag('충돌 모양 옮기기', 1, -1)
                 await expect.poll(finish).toMatchObject({ collision: { x: 11, y: 19 } })
                 await drag('충돌 모양 크기', -1, -1)
                 await expect.poll(finish).toMatchObject({ collision: chosenProp.collision })
-                await button(page, '빛 위치').first().click()
+                await button(page, '빛 위치 편집').click()
                 await drag('빛 위치 끌기', 2, -1)
+                await expect.poll(finish).toEqual(chosenProp)
+                const canvasBounds = await box(page, '.ws-canvas')
+                await button(page, '빛 끄기').click()
+                await expect.poll(finish).toMatchObject({ light: null })
+                await expect(button(page, '빛 위치 편집')).toBeDisabled()
+                expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
+                await page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true }).click()
               }
             } else {
               const values = isItem ? { '잡는 점': '17, 19', '기준점': '18, 29' } : { '기준점': '17, 29', '부딪히는 영역': '11, 19, 11, 9', '빛 자리': '18, 15' }
@@ -220,7 +249,10 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
               await button(page, '마무리 값 저장').click()
             }
             await expect.poll(finish).toEqual(expected)
-            if (work) await shot(page, isItem ? '01-item' : '02-prop')
+            if (work) {
+              await recordShot(page, isItem ? '01-item' : '02-prop')
+              await shot(page, isItem ? 'i7a-item' : 'i7a-prop')
+            }
             const target = { root, assetId: sample.id, stageId: isItem ? '05-item' : '05-prop' }
             await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok ?? true).toBe(true)
             const stage = await openStage(target)
@@ -287,10 +319,17 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
               JSON.stringify({ assetId, stageId: '05-item', itemAnchor: { x: 10, y: 30 } })), { root, assetId: spare.id })
             await navigate(page, spare.name, true)
             await expect(page.locator('.ws-info')).toContainText('기준점 10, 30 · 잡는 점 15, 20')
+            const canvasBounds = await box(page, '.ws-canvas')
+            const history = (await spare.store.readDraft()).history.done
             await button(page, '손에 쥔 참고').click()
             await expect(page.getByRole('img', { name: '톨', exact: true })).toBeVisible()
             await expect(page.getByRole('img', { name: '손에 쥔 아이템', exact: true })).toBeVisible()
-            await shot(page, '03-holder')
+            await expect(page.getByText('보기 전용', { exact: true })).toBeVisible()
+            await expect(button(page, '잡는 점 끌기')).toHaveCount(0)
+            expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
+            expect((await spare.store.readDraft()).history.done).toEqual(history)
+            await recordShot(page, '03-holder')
+            await shot(page, 'i7a-held-preview')
             await button(page, '기준점').click()
             await drag('기준점 끌기', 8, -1)
             await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
@@ -305,11 +344,12 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
             await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
             await button(page, '라이브러리').first().click()
             await navigate(page, prop.name, true)
-            await button(page, '그림판 크기').click()
+            await page.getByRole('region', { name: '소품 속성' }).getByRole('button', { name: '그림판 크기', exact: true }).click()
+            await expect(currentStage(page)).toContainText('손질')
             await button(page, '그림판 크기').click()
             await button(page, '그림판 크기 바꾸기').click()
             await expect(page.getByLabel('가로 칸')).toBeVisible()
-            await shot(page, '04-resize')
+            await recordShot(page, '04-resize')
             await page.getByLabel('가로 칸').fill('2')
             await button(page, '바꾸고 손질 확정').click()
             const touch = new StageStore<PixelDocument>(prop.asset, '04-touch')
@@ -510,16 +550,27 @@ FAKE_PLAN=`))
         await expect(page.locator('.f3-paint')).toBeVisible()
         const canvas = page.locator('.pe-canvas')
         await expect(canvas).toBeVisible()
-        await button('마스크 붓').click()
+        const layers = page.getByRole('region', { name: '레이어 목록' })
+        await expect(layers).toBeVisible()
+        await expectKindLayout(page)
+        const workspaceCanvas = await box(page, '.f3-paint .ws-canvas')
+        await layers.getByRole('button', { name: '레이어 추가', exact: true }).click()
+        await expect(layers.getByRole('button', { name: '레이어 2 · 100%', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await layers.locator('.pe-layer').last().click()
+        await page.getByRole('region', { name: '마스크' }).getByRole('button', { name: '마스크 추가', exact: true }).click()
+        await expect(button('마스크 붓')).toHaveAttribute('aria-pressed', 'true')
+        await page.getByLabel('붓 크기').selectOption('16')
+        expect(await box(page, '.f3-paint .ws-canvas')).toEqual(workspaceCanvas)
         const picture = (await canvas.boundingBox())!
         await page.mouse.move(picture.x + picture.width * 0.45, picture.y + picture.height * 0.48)
         await page.mouse.down()
         await page.mouse.move(picture.x + picture.width * 0.55, picture.y + picture.height * 0.52, { steps: 5 })
         await page.mouse.up()
         const current = async () => (await refine.readDraft()).document
-        await expect.poll(async () => (await current()).redrawMask).toBeTruthy()
+        await expect.poll(async () => (await current()).redrawMask?.layerId).toBe(doc.layers[0].id)
+        expect((await current()).layers).toHaveLength(2)
         const oldTiles = (await current()).layers[0].tiles
-        await button('도구·레이어 설정').click()
+        await shot(page, 'i7a-paint')
         await button('AI에게 다시 요청').click()
         await page.getByLabel('수정 이유').fill('유리 가운데를 파랗게')
         await button('다시 그리기').click()
@@ -528,6 +579,8 @@ FAKE_PLAN=`))
         await separator.press('ArrowRight')
         await expect(page.locator('.pic-line')).toHaveAttribute('style', 'left: 52%;')
         if (record) await page.screenshot({ path: join(record, '05-paint-compare.png') })
+        expect(await box(page, '.f3-paint .ws-canvas')).toEqual(workspaceCanvas)
+        await shot(page, 'i7a-paint-compare')
         await button('받아들이기').click()
         await expect.poll(async () => (await current()).layers[0].tiles).not.toEqual(oldTiles)
         const accepted = documentHash(await current())
@@ -539,6 +592,18 @@ FAKE_PLAN=`))
         await expect(canvas).toBeVisible()
         await expect(page.getByText('64×64px · 125%', { exact: true })).toBeVisible()
         expect(documentHash(await current())).toBe(accepted)
+        await button('배경 지우기로').click()
+        await expect(page.locator('.f3-paint')).toBeHidden()
+        await expect(currentStage(page)).toContainText('배경 지우기')
+        const confirmed = await refine.latestVersion()
+        expect(confirmed?.version).toBe(2)
+        expect(confirmed?.documentHash).toBe(documentHash(paintVersionDocument(await current())))
+        await openF3Stage(page, '다듬기')
+        await button('2D 편집기 열기').click()
+        await button('배경 지우기로').click()
+        await expect(page.locator('.f3-paint')).toBeHidden()
+        await expect(currentStage(page)).toContainText('배경 지우기')
+        expect((await refine.latestVersion())?.version).toBe(2)
       } finally {
         if (record) await page.screencast.stop()
       }
@@ -549,6 +614,7 @@ FAKE_PLAN=`))
 })
 
 test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으로 넘긴다', async () => {
+  test.setTimeout(180_000)
   const { fixture, open } = await tallCopy('W81 F3 3D 장면')
   const { library } = fixture
   try {
@@ -570,19 +636,22 @@ test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으
     const motion = new StageStore<SceneDocument>(asset, target.stageId)
     const ids = await listAssetIds(library)
     await open(async (page) => {
-      const request: RunStartRequest = { target, worker: { type: 'app', job: 'render', name: '3D 렌더' },
-        task: { kind: 'method', payload: { scope: 'all', takeId: 'walk', input } }, inputVersion: 1, seenDraftHash: null }
-      const started = await page.evaluate((request) => window.aixelRuns.startRun(request), request)
-      if (!started.ok) throw new Error(started.error)
-      const runId = started.run.runId
-      await expect.poll(() => page.evaluate(({ target, runId }) => window.aixelRuns.assetRuns(target.root, target.assetId)
-        .then((runs) => runs.find((run) => run.runId === runId)?.state), { target, runId }), { timeout: 45_000 }).toBe('done')
-      const reply = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
-      if (!reply.ok || !reply.result) throw new Error(reply.ok ? '렌더 결과 없음' : reply.error)
-      const { aiHash, draftHash } = reply.result
-      const taken = await page.evaluate((request) => window.aixelRuns.acceptRun(request), { runId, aiHash, draftHash, picks: [] })
-      if (!taken.ok) throw new Error(taken.error)
-      await confirmStage(target, documentHash((await motion.readDraft()).document))
+      for (const [stageId, takeId] of [[SCENE_STAGES.render, 'still'], [SCENE_STAGES.motion, 'walk']] as const) {
+        const target = { root: library.root, assetId, stageId }
+        const request: RunStartRequest = { target, worker: { type: 'app', job: 'render', name: '3D 렌더' },
+          task: { kind: 'method', payload: { scope: 'all', takeId, input } }, inputVersion: 1, seenDraftHash: null }
+        const started = await page.evaluate((request) => window.aixelRuns.startRun(request), request)
+        if (!started.ok) throw new Error(started.error)
+        const runId = started.run.runId
+        await expect.poll(() => page.evaluate(({ target, runId }) => window.aixelRuns.assetRuns(target.root, target.assetId)
+          .then((runs) => runs.find((run) => run.runId === runId)?.state), { target, runId }), { timeout: 45_000 }).toBe('done')
+        const reply = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
+        if (!reply.ok || !reply.result) throw new Error(reply.ok ? '렌더 결과 없음' : reply.error)
+        const { aiHash, draftHash } = reply.result
+        const taken = await page.evaluate((request) => window.aixelRuns.acceptRun(request), { runId, aiHash, draftHash, picks: [] })
+        if (!taken.ok) throw new Error(taken.error)
+        await confirmStage(target, documentHash((await new StageStore<SceneDocument>(asset, stageId).readDraft()).document))
+      }
     })
     const version = await motion.readVersion(1)
     const source = { assetId, stageId: target.stageId, version: version.version, hash: version.documentHash }
@@ -591,7 +660,23 @@ test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으
       if (record) await page.screencast.start({ path: join(record, '03-scene.webm'), size: { width: 1280, height: 720 } })
       try {
         await page.getByRole('button', { name: '여우 모형', exact: true }).click()
+        await openF3Stage(page, '렌더')
+        await expect(page.getByText('컷이 하나라 재생 없음')).toBeVisible()
+        await expectKindLayout(page)
+        await shot(page, 'i7a-scene-still')
         await openF3Stage(page, '동작')
+        const directions = page.getByRole('group', { name: '방향', exact: true })
+        await expect(directions.getByRole('button')).toHaveCount(4)
+        const canvasBounds = await box(page, '.ws-canvas')
+        const west = directions.getByRole('button', { name: '서', exact: true })
+        await west.click()
+        await expect(west).toHaveAttribute('aria-pressed', 'true')
+        const anchor = version.document.render?.pictureSet.anchor
+        expect(anchor).toBeTruthy()
+        await expect(page.locator('.f3-mark-anchor[title="기준점"]')).toBeVisible()
+        await expect(page.getByRole('region', { name: '렌더 속성' })).toContainText(`${anchor?.x}, ${anchor?.y}`)
+        expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
+        await expectKindLayout(page, true)
         await page.getByRole('button', { name: '서 · 컷 2', exact: true }).click()
         await expect(page.locator('.ws-info')).toContainText('서 · 컷 2/2')
         await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
@@ -599,7 +684,8 @@ test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으
         await openF3Stage(page, '동작')
         await expect(page.locator('.ws-info')).toContainText('서 · 컷 2/2')
         if (record) await page.screenshot({ path: join(record, '06-scene-cut.png') })
-        await page.getByRole('button', { name: '이 그림으로 픽셀 캐릭터 만들기', exact: true }).click()
+        await shot(page, 'i7a-scene-motion')
+        await page.getByRole('button', { name: '픽셀 캐릭터 만들기', exact: true }).click()
         await expect(page.getByRole('heading', { name: '새 에셋 만들기' })).toBeVisible()
         await expect(page.locator('.new-design-preview img')).toBeVisible()
         await page.locator('#new-name').fill('서쪽을 보는 여우')

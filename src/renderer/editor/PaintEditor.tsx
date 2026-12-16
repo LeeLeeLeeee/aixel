@@ -2,8 +2,8 @@ import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
 import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type PaintEditorView } from '../../shared/paintEditor'
-import { StageWorkspace } from '../workspace/assets/StageWorkspace'
-import { WorkspaceRows } from '../workspace/WorkspaceFrame'
+import type { StageView } from '../../shared/stages'
+import { StageWorkspace, stageWorkspaceTasks } from '../workspace/assets/StageWorkspace'
 import { placeOf, rememberPlace } from '../workspace/place'
 import { StepChips } from '../common/StepChips'
 import { errorMessage, useDraftEditor } from '../common/useDraftEditor'
@@ -93,7 +93,7 @@ export function PaintEditor(props: MethodEditorProps): React.JSX.Element {
   return <DraftEditor key={assetId} {...props} target={target} />
 }
 
-function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps): React.JSX.Element {
+function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: DraftEditorProps): React.JSX.Element {
   const [place] = useState(() => workScreen ? placeOf(target.root, target.assetId, target.stageId) : null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const loadedRef = useRef<Loaded | null>(null)
@@ -159,9 +159,21 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
     setLoaded(next)
   }, [target, resetTransform])
   const inGesture = useCallback(() => drawing.current !== null, [])
-  const { busy, busyRef, error, setError, perform, publish, run, runWords, versionWords, confirmWhy, confirm } = useDraftEditor({
+  const { busy, busyRef, error, setError, perform, publish, run, runWords, versionWords, stage, confirmWhy, confirm } = useDraftEditor({
     target, stageId: target.stageId, view, open: window.aixelPaintEditor.open, show, inGesture
   })
+  const [stages, setStages] = useState<StageView[]>([])
+  const version = view?.version
+  useEffect(() => {
+    if (!workScreen) return
+    let live = true
+    void window.aixelStages.listStages(target).then((reply) => {
+      if (live && reply.ok) setStages(reply.stages)
+    }, () => { /* The editor can still show its own stage. */ })
+    return () => { live = false }
+  }, [target, version, workScreen])
+  const openBackground = onOpenStage ? () => onOpenStage('03-remove-background') : undefined
+  const confirmed = !!view && stage?.state === 'confirmed' && stage.draft?.matchesLatest && stage.draft.documentHash === view.hash
   const waitingId = run?.state === 'done' && run.decision === 'waiting' ? run.runId : null
   const resultRead = useRedrawResult(waitingId, view?.hash ?? null)
   const result = resultRead?.result ?? null
@@ -615,10 +627,10 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       busy={busy} result={result} resultError={resultRead?.error} perform={perform} refresh={publish}
       showResult={openResult} />
   )
-  const properties = <>
+  const toolProperties = (
     <section className="ed-side-sec pe-props">
       <h2>도구 · {TOOLS[tool]}</h2>
-      {paintFields && <div className="pe-fields">
+      {!workScreen && paintFields && <div className="pe-fields">
         <StepChips stacked label="붓 크기" value={size} steps={[
           { value: 2, text: '아주 가늘게' }, { value: 8, text: '가늘게' }, { value: 16, text: '보통' },
           { value: 32, text: '굵게' }, { value: 64, text: '아주 굵게' }
@@ -653,18 +665,33 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       </div>}
       {tool !== 'transform' && <p className="dim-text pe-line">{toolWhy ?? ''}</p>}
     </section>
+  )
+  const addLayer = () => {
+    if (!doc || !view || addWhy) return
+    const id = crypto.randomUUID()
+    void perform(async () => {
+      await edit('레이어 추가', view, [{ type: 'paint-layer-presence', index: doc.layers.length, before: null,
+        after: { id, name: `레이어 ${doc.layers.length + 1}`, visible: true, opacity: 255, blend: 'normal', tiles: [] } }])
+      setActiveId(id)
+    })
+  }
+  const layerList = <>
+    <div className="ed-side-head">
+      <h2>레이어</h2>
+      <span className="dim-text">고른 레이어: {layer?.name ?? '없음'}</span>
+      {workScreen && <IconButton icon="layer_add" label="레이어 추가" disabledWhy={addWhy} onClick={addLayer} />}
+    </div>
+    <div className="pe-layers">
+      {doc && [...doc.layers].reverse().map((row) => <button className="pe-layer" key={row.id} type="button"
+        aria-pressed={row.id === layer?.id} onClick={() => { if (!drawing.current) { setActiveId(row.id); setValues(INITIAL) } }}
+        style={{ background: row.id === layer?.id ? '#262626' : 'transparent', color: row.id === layer?.id ? '#ffffff' : '#a3a3a3' }}>
+        {row.name} · {row.visible ? `${Math.round(row.opacity * 100 / 255)}%` : '숨김'}
+      </button>)}
+    </div>
+  </>
+  const layerProperties = (
     <section className="ed-side-sec">
-      <div className="ed-side-head">
-        <h2>레이어</h2>
-        <span className="dim-text">고른 레이어: {layer?.name ?? '없음'}</span>
-      </div>
-      <div className="pe-layers">
-        {doc && [...doc.layers].reverse().map((row) => <button className="pe-layer" key={row.id} type="button"
-          aria-pressed={row.id === layer?.id} onClick={() => { if (!drawing.current) { setActiveId(row.id); setValues(INITIAL) } }}
-          style={{ background: row.id === layer?.id ? '#262626' : 'transparent', color: row.id === layer?.id ? '#ffffff' : '#a3a3a3' }}>
-          {row.name} · {row.visible ? `${Math.round(row.opacity * 100 / 255)}%` : '숨김'}
-        </button>)}
-      </div>
+      {!workScreen && layerList}
       {layer && <div className="pe-fields">
         <label>레이어 이름 <input key={layer.id + layer.name} defaultValue={layer.name} maxLength={120} disabled={busy}
           onBlur={(e) => { const name = e.target.value.trim(); if (name) void layerSettings({ name }); else e.target.value = layer.name }}
@@ -681,24 +708,20 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
         <p className="dim-text pe-reason">{orderWhy}</p>
       </div>}
       <div className="pe-actions">
-        <button className="ed-btn-sm" type="button" disabled={!!addWhy} onClick={() => {
-          if (!doc || !view) return
-          const id = crypto.randomUUID()
-          void perform(async () => {
-            await edit('레이어 추가', view, [{ type: 'paint-layer-presence', index: doc.layers.length, before: null,
-              after: { id, name: `레이어 ${doc.layers.length + 1}`, visible: true, opacity: 255, blend: 'normal', tiles: [] } }])
-            setActiveId(id)
-          })
-        }}>레이어 추가</button>
+        {!workScreen && <button className="ed-btn-sm" type="button" disabled={!!addWhy} onClick={addLayer}>레이어 추가</button>}
         <button className="ed-btn-sm" type="button" disabled={!!removeWhy} onClick={() => {
           if (view && layer) void perform(() => edit('레이어 삭제', view, [{ type: 'paint-layer-presence', index: layerIndex, before: layer, after: null }]))
         }}>레이어 삭제</button>
       </div>
       <p className="dim-text pe-reason">{[addWhy, removeWhy].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join(' ')}</p>
     </section>
-    <section className="ed-side-sec ed-side-grow">
+  )
+  const maskProperties = (
+    <section className="ed-side-sec ed-side-grow" aria-label="마스크">
       <div className="ed-side-head">
         <h2>다시 그릴 마스크</h2>
+        {workScreen && !doc?.redrawMask && <IconButton icon="mask" label="마스크 추가" pressed={tool === 'mask'}
+          disabledWhy={busy ? '작업본 저장 중' : null} onClick={() => chooseTool('mask')} />}
         <span className="dim-text">{doc?.redrawMask ? `레이어 ${doc.layers.find(({ id }) => id === doc.redrawMask?.layerId)?.name ?? ''}` : '칠한 곳 없음'}</span>
       </div>
       <div className="pe-actions">
@@ -710,35 +733,50 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       <p className="dim-text pe-reason">{maskClearWhy}</p>
       {redrawPanel}
     </section>
-  </>
+  )
   if (workScreen) return <div className="f3-paint" onKeyDown={key}>
     <StageWorkspace root={target.root}
       crumbs={[{ label: '라이브러리', onClick: onBack }, { label: view?.name ?? '2D 그림', onClick: onStage ?? undefined }]}
-      task="2D 그림 다듬기" tasks={[{ tasks: [{ id: target.stageId, label: '다듬기', status: '지금', current: true,
-        open: onStage ?? (() => {}) }] }]}
+      task="2D 그림 다듬기" tasks={onOpenStage && stages.length ? stageWorkspaceTasks(stages, target.stageId, (id) => {
+        if (id !== target.stageId) onOpenStage(id)
+      }) : [{ tasks: [{ id: target.stageId, label: '다듬기', status: '지금', current: true, open: () => {} }] }]}
       state={runWords || versionWords} checks={(view?.checks ?? []).map(({ text }, index) => ({ id: String(index), label: text, level: 'warn', where: '' }))}
       note={error || (busy ? '작업본 저장 중…' : zoomWhy)} info={doc ? `${doc.canvas.width}×${doc.canvas.height}px · ${Math.round(zoom * 100)}%` : ''}
       next={waitingId ? comparingRun ? null : { id: 'compare', label: '보정 결과 비교', disabledWhy: resultRead?.error ?? (!result ? '결과 읽는 중' : null), run: openResult }
-        : { id: 'confirm', label: '판 확정', disabledWhy: confirmWhy, run: () => void confirm() }}
+        : { id: 'confirm', label: openBackground ? '배경 지우기로' : '판 확정',
+          disabledWhy: openBackground && confirmed && !busy ? null : confirmWhy,
+          run: () => { if (openBackground && confirmed) openBackground(); else void confirm(openBackground) } }}
       bar={<>
         {onStage && <button className="ws-btn" type="button" onClick={onStage}>단계 화면으로</button>}
+        {!comparingRun && <>
+          <label className="pe-work-field">붓 크기
+            <select className="f3-select" value={size} disabled={!paintFields}
+              onChange={(event) => setSize(Number(event.currentTarget.value))}>
+              {[2, 8, 16, 32, 64].map((value) => <option key={value} value={value}>{value}px</option>)}
+            </select>
+          </label>
+          <label className="pe-work-field">불투명도
+            <select className="f3-select" value={opacity} disabled={tool !== 'brush' && tool !== 'eraser'}
+              onChange={(event) => setOpacity(Number(event.currentTarget.value))}>
+              {[25, 65, 100].map((value) => <option key={value} value={value}>{value}%</option>)}
+            </select>
+          </label>
+        </>}
         {!comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
       </>}
-      tools={tools} undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: undoWhy, run: () => void history('undo') }}
+      tools={<>{tools}{openBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right" onClick={openBackground} />}</>}
+      undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: undoWhy, run: () => void history('undo') }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: redoWhy, run: () => void history('redo') }}
       canvas={<div className="f3-paint-picture">{canvas}{footerControls}</div>}
-      side={comparingRun ? <div className="f3-side"><h2>보정 결과</h2>{redrawPanel}</div> : undefined}
-      settingsLabel="도구·레이어 설정" settings={comparingRun ? undefined : properties}
-      timeline={<WorkspaceRows head={null} label="시간표" selectedId={comparingRun ? 'result' : layer?.id ?? null} rows={[
-        ...(doc ? [...doc.layers].reverse().map((row) => ({
-          id: row.id,
-          name: <button type="button" className="wt-row-name" aria-pressed={row.id === layer?.id && !comparingRun}
-            onClick={() => { if (!drawing.current) { setActiveId(row.id); setValues(INITIAL); setShowResult(null) } }}>{row.name}</button>,
-          cells: <span className="f3-row-text">{row.visible ? '보임' : '숨김'}</span>
-        })) : []),
-        ...(waitingId ? [{ id: 'result', name: <button className="wt-row-name" type="button" aria-pressed={comparingRun}
-          onClick={openResult}>보정 결과</button> }] : [])
-      ]} />} />
+      right="list"
+      properties={comparingRun ? <section className="ed-side-sec pe-work-properties"><h2>보정 결과</h2>{redrawPanel}</section>
+        : doc?.layers.length ? <div className="pe-work-properties">
+            <section className="ed-side-sec" aria-label="레이어 목록">{layerList}</section>{maskProperties}
+            <section className="ed-side-sec">
+              <label className="pe-work-field">붓 색 <input type="color" value={color} onChange={(event) => setColor(event.currentTarget.value)} /></label>
+            </section>
+          </div> : undefined}
+      settingsLabel="도구·레이어 설정" settings={comparingRun ? undefined : <>{toolProperties}{layerProperties}</>} />
   </div>
   return (
     <div className="app ed-app pe-app" onKeyDown={key}>
@@ -762,7 +800,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
           </div>
         </section>
         <aside className="ed-side">
-          {properties}
+          {toolProperties}{layerProperties}{maskProperties}
         </aside>
       </div>
     </div>

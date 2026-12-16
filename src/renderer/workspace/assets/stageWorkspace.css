@@ -29,8 +29,30 @@
   border: 1px solid #161616;
   border-radius: 50%;
 }
-.f3-mark { width: 10px; height: 10px; }
-.f3-item-anchor { background: #fff; }
+.f3-mark { width: 10px; height: 10px; pointer-events: none; }
+.f3-mark-anchor, .f3-mark-collision { background: #8ab2e9; }
+.f3-mark-light { background: #f2c94c; }
+.f3-prop-overlays, .f3-prop-grid { position: absolute; inset: 0; pointer-events: none; }
+.f3-prop-overlays { overflow: hidden; }
+.f3-prop-grid {
+  background-image: linear-gradient(to right, #ffffff44 1px, transparent 1px),
+    linear-gradient(to bottom, #ffffff44 1px, transparent 1px);
+}
+.f3-light-radius { position: absolute; border: 1px dashed #f2c94c; border-radius: 50%; background: #f2c94c14; }
+.f3-holder-preview { position: relative; }
+.f3-preview-label { position: absolute; top: 12px; left: 12px; color: #ccc; font-size: 12px; }
+.f3-picture-tabs, .f3-side-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.f3-picture-tabs .ws-btn[aria-pressed="true"], .f3-compass .ws-btn[aria-pressed="true"] { background: #3d3d3d; }
+.f3-kind-properties { display: grid; gap: 8px; padding: 12px; }
+.ws-palette > .f3-kind-properties { padding: 12px; }
+.f3-kind-properties h2 { margin: 0; font-size: 14px; }
+.f3-properties-values { display: grid; gap: 8px; margin: 0; font-size: 12px; }
+.f3-properties-values > div { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.f3-properties-values dt { color: #aaa; }
+.f3-properties-values dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.f3-light-color { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.f3-compass { display: grid; grid-template: repeat(3, 36px) / repeat(3, minmax(36px, 1fr)); gap: 4px; }
+.f3-compass > svg { align-self: center; justify-self: center; grid-area: 2 / 2; color: #aaa; }
 .f3-handle {
   width: 26px;
   height: 26px;
@@ -42,7 +64,6 @@
 .f3-handle::before { content: ''; position: absolute; inset: -6px; }
 .f3-handle:active { cursor: grabbing; }
 .f3-handle:disabled { cursor: default; }
-.f3-row-text { display: inline-flex; align-items: center; height: 100%; padding: 0 12px; color: #a3a3a3; }
 .f3-side { padding: 12px; overflow: auto; height: 100%; }
 .f3-side-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .f3-side > .card, .f3-side > .todo-next { margin-top: 12px; }
