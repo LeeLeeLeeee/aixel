@@ -12,15 +12,21 @@ function keyOf(root: string, assetId: string, stageId: string | null): string {
   return `${root}|${assetId}|${stageId ?? ''}`
 }
 
-/** W82: stages whose 「작업 값·실행」 opens when the work screen next opens on them (「시안 다시 요청」 from a later stage). */
+/** W82: requests to open 「작업 값·실행」 on a stage, consumed on arrival or while already there. */
 const settingsOnOpen = new Set<string>()
+const settingsRequests = new EventTarget()
 
 export function openSettingsOnArrival(root: string, assetId: string, stageId: string): void {
   settingsOnOpen.add(keyOf(root, assetId, stageId))
+  settingsRequests.dispatchEvent(new Event('open'))
 }
 
-export function takeSettingsOnArrival(root: string, assetId: string, stageId: string): boolean {
-  return settingsOnOpen.delete(keyOf(root, assetId, stageId))
+export function onSettingsArrival(root: string, assetId: string, stageId: string, open: () => void): () => void {
+  const key = keyOf(root, assetId, stageId)
+  const take = () => { if (settingsOnOpen.delete(key)) open() }
+  settingsRequests.addEventListener('open', take)
+  take()
+  return () => settingsRequests.removeEventListener('open', take)
 }
 
 /** W82: the stage's work copy (its document hash, or null) when a failed run was first shown, by run. */

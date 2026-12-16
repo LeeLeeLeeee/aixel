@@ -1,0 +1,45 @@
+.tile-palette-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+  padding: 16px;
+  color: #eee;
+  background: #262932;
+  border: 1px solid #55596a;
+  border-radius: 12px;
+}
+.tile-palette-dialog::backdrop { background: #13141bbc; }
+.tile-palette-dialog h2 { margin: 0 0 12px; font-size: 1.1rem; }
+.tile-palette-dialog h3 { margin: 12px 0 6px; font-size: .95rem; }
+.tile-palette-dialog p { margin: 8px 0; }
+.tile-palette-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, .62fr); gap: 16px; }
+.tile-palette-settings { min-width: 0; }
+.tile-palette-tags, .tile-palette-actions { display: flex; justify-content: space-between; gap: 8px; }
+.tile-palette-tags { margin-bottom: 6px; font-size: .84rem; }
+.tile-palette-pictures {
+  position: relative;
+  overflow: hidden;
+  margin-inline: auto;
+  background: repeating-conic-gradient(#30333e 0% 25%, #22242e 0% 50%) 0 0 / 16px 16px;
+}
+.tile-palette-pictures img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.tile-palette-pictures img + img { position: absolute; inset: 0; }
+.tile-palette-outline { position: absolute; outline: 2px solid #ff8a87; pointer-events: none; }
+.tile-palette-divider { position: absolute; inset-block: 0; border-left: 1px solid white; pointer-events: none; }
+.tile-palette-divider span {
+  position: absolute; top: 50%; left: 0; transform: translate(-50%, -50%);
+  padding: 2px 7px; border: 1px solid white; border-radius: 10px; white-space: nowrap; background: #262932;
+}
+.tile-palette-pictures input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.tile-palette-pictures:focus-within { outline: 2px solid var(--accent, #80cbff); outline-offset: 2px; }
+.tile-palette-swatches, .tile-palette-colors { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.tile-palette-swatches { gap: 2px; margin-top: 6px; }
+.tile-palette-colors { list-style: none; padding: 0; margin: 4px 0; }
+.tile-palette-colors li, .tile-palette-settings label { display: flex; align-items: center; gap: 5px; }
+.tile-palette-swatches span, .tile-palette-settings i { display: inline-block; width: 14px; height: 14px; border: 1px solid #777; flex-shrink: 0; }
+.tile-palette-dialog fieldset { display: grid; gap: 4px; margin: 12px 0 0; border: 1px solid #55596a; }
+.tile-palette-settings label { cursor: pointer; padding: 3px; }
+.tile-palette-settings label span { margin-left: auto; font-size: .8rem; }
+.tile-palette-actions { justify-content: flex-end; margin-top: 12px; flex-wrap: wrap; }
+.tile-palette-actions .btn-primary { width: auto; padding-inline: 12px; }
+@media (max-width: 680px) { .tile-palette-layout { grid-template-columns: 1fr; } }

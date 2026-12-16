@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { RUN_TOOLS, RUN_TOOL_LABELS, type RunTool } from '../../../shared/runs'
+import { RUN_TOOL_LABELS, type RunTool } from '../../../shared/runs'
+import { sizeWords, type PixelSizeGame } from '../../../shared/pixelSize'
+import { PixelSizeDialog } from '../../common/PixelSize'
 import type { PixelizationTargetSize } from '../../../shared/styles'
 import { ErrorDetail } from './DesignRedraw'
 
@@ -111,7 +113,7 @@ export function StepCompare({ label, before, after, size, zooms, note }: {
           </div>
         ) : (
           <div className="redraw-compare-box" style={{ width: w, height: h }}>
-            {layer(before, {})}
+            {layer(before, mode === 'wipe' ? { clipPath: `inset(0 ${100 - wipe}% 0 0)` } : {})}
             {layer(after, mode === 'wipe' ? { clipPath: `inset(0 0 0 ${wipe}%)` } : { opacity: opacity / 100 })}
             {mode === 'wipe' ? <span className="redraw-wipe-line" style={{ left: `${wipe}%` }} /> : null}
           </div>
@@ -184,8 +186,7 @@ export function ImproveCard({ state, received, skipped, attach, why, busy, onSta
 /** A character's target has its 키; an item's, a prop's and an effect's have their kind (W80 규약). */
 export type PixelizeTarget = PixelizationTargetSize
 
-/** The character's target words: 「64×64 · 키 48칸」. */
-export const targetWords = (t: PixelizeTarget | null): string => t ? `${t.width}×${t.height} · 키 ${t.characterHeight ?? 0}칸` : '크기 읽을 수 없음'
+export const targetWords = sizeWords
 
 export type PixelizeState =
   | { kind: 'none' }
@@ -206,16 +207,19 @@ export function pixelizeStateWord(state: PixelizeState, received: boolean): stri
  * 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭. 받기 is the main button (it goes on to 픽셀 손질, where
  * the details are fixed by hand); 다시 픽셀화 and 버리기 stay small. No automatic second pass.
  */
-export function PixelizeCard({ state, received, target, words, setTarget, tool, setTool, source, setSource, improved, why, takeWhy, heightWhy, busy, takeLabel, onStart, onStop, onDecide }: {
+export function PixelizeCard({ state, received, target, words, setTarget, tool, setTool, game, picture, paletteName, source, setSource, improved, why, takeWhy, heightWhy, busy, takeLabel, onStart, onStop, onDecide }: {
   state: PixelizeState
   received: boolean
   target: PixelizeTarget | null
   /** The target's words on the card. */
   words: string
-  /** Null: the target is the kind's own (set in its settings), shown without 바꾸기. */
+  /** Null when the asset kind supplies the target through its settings. */
   setTarget: ((target: PixelizeTarget) => void) | null
   tool: RunTool
   setTool: (tool: RunTool) => void
+  game: PixelSizeGame | null
+  picture: string | null
+  paletteName: string
   source: 'improved' | 'design'
   setSource: (source: 'improved' | 'design') => void
   /** A 개선한 시안 has been taken (원본 can be it). */
@@ -230,50 +234,21 @@ export function PixelizeCard({ state, received, target, words, setTarget, tool, 
   onStop: () => void
   onDecide: (take: boolean) => void
 }): React.JSX.Element {
-  const [editing, setEditing] = useState<{ width: string; height: string; characterHeight: string } | null>(null)
+  const [editing, setEditing] = useState(false)
   const running = state.kind === 'draft' || state.kind === 'ai'
   const word = pixelizeStateWord(state, received)
-  const parsed = editing ? { width: Number(editing.width), height: Number(editing.height), characterHeight: Number(editing.characterHeight) } : null
-  const valid = parsed !== null && [parsed.width, parsed.height, parsed.characterHeight].every((n) => Number.isInteger(n) && n >= 8 && n <= 512)
-    && parsed.characterHeight <= parsed.height - 2
-  const warning = parsed && parsed.characterHeight > parsed.height - 2 ? '키는 위아래에 한 칸씩을 비워야 합니다.'
-    : heightWhy ?? (state.kind === 'ready' ? takeWhy : null)
-  const field = (key: 'width' | 'height' | 'characterHeight', name: string) => editing ? (
-    <input className="px-size-input" type="number" min={8} max={key === 'characterHeight' && parsed ? Math.min(512, parsed.height - 2) : 512} aria-label={name} value={editing[key]}
-      onChange={(e) => setEditing({ ...editing, [key]: e.currentTarget.value })} />
-  ) : null
-  const off = running || busy || editing !== null
+  const warning = heightWhy ?? (state.kind === 'ready' ? takeWhy : null)
+  const off = running || busy || editing
   return (
     <section className="card px-card" aria-label="픽셀화">
       <h3>픽셀화 <span className="hint" role="status">{word}</span></h3>
       <div className="task-line px-target">
         <span className="hint">목표</span>
-        {editing ? (
-          <span className="px-target-edit">
-            {field('width', '캔버스 너비')}×{field('height', '캔버스 높이')}<span className="hint">· 키</span>{field('characterHeight', '키 칸 수')}
-            <button type="button" className="btn" disabled={!valid} onClick={() => {
-              if (!parsed || !valid || !setTarget) return
-              setTarget(parsed)
-              setEditing(null)
-            }}>끝</button>
-            <button type="button" className="btn" onClick={() => setEditing(null)}>취소</button>
-          </span>
-        ) : (
-          <span className="px-target-edit">
-            <span>{words}</span>
-            {setTarget ? <button type="button" className="btn" disabled={off || !target} onClick={() => target && setEditing({
-              width: String(target.width), height: String(target.height), characterHeight: String(target.characterHeight ?? 0)
-            })}>바꾸기</button> : null}
-          </span>
-        )}
-        <label className="run-pick">
-          <span className="hint">픽셀화 AI</span>
-          <select className="input input-sm" value={tool} disabled={running || busy}
-            onChange={(e) => setTool(e.currentTarget.value as RunTool)}>
-            {RUN_TOOLS.map((option) => <option key={option} value={option}>{RUN_TOOL_LABELS[option]}</option>)}
-          </select>
-        </label>
+        {target ? <button type="button" className="btn" disabled={off} onClick={() => setEditing(true)}>{words}</button> : <span>{words}</span>}
+        <span className="hint">팔레트 · {paletteName}</span>
       </div>
+      {editing && target && <PixelSizeDialog target={target} game={game} picture={picture} palette={paletteName} tool={tool} onTool={setTool}
+        onApply={setTarget} onClose={() => setEditing(false)} />}
       <div className="task-line">
         <span className="hint">원본</span>
         <div className="seg" role="group" aria-label="픽셀화 원본">
@@ -297,12 +272,12 @@ export function PixelizeCard({ state, received, target, words, setTarget, tool, 
           <button type="button" className="btn redraw-main" onClick={onStop}>그만두기</button>
         ) : state.kind === 'ready' ? (
           <>
-            <button type="button" className="btn" disabled={busy} onClick={() => onDecide(false)}>버리기</button>
+            <button type="button" className="btn" disabled={off} onClick={() => onDecide(false)}>버리기</button>
             <button type="button" className="btn" disabled={off || why !== null} title={why ?? undefined} onClick={onStart}>다시 픽셀화</button>
             <button type="button" className="btn btn-primary redraw-main" disabled={off || takeWhy !== null} title={takeWhy ?? undefined} onClick={() => onDecide(true)}>{takeLabel}</button>
           </>
         ) : (
-          <button type="button" className="btn redraw-main" disabled={why !== null || editing !== null} title={why ?? undefined} onClick={onStart}>
+          <button type="button" className="btn redraw-main" disabled={why !== null || editing} title={why ?? undefined} onClick={onStart}>
             {received || state.kind === 'failed' || state.kind === 'canceled' ? '다시 픽셀화' : '픽셀화'}
           </button>
         )}

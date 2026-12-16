@@ -92,6 +92,15 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await button(page, '돌쥐').click()
       await expect(source).toHaveValue('design')
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
+      await expect(page.getByLabel('비교 방식')).toHaveValue('밀어 보기')
+      const wipe = page.getByRole('slider', { name: '밀기' })
+      await expect(wipe).toHaveValue('50')
+      await wipe.press('ArrowRight')
+      await expect(wipe).toHaveValue('51')
+      await button(page, '결과 더').click()
+      await expect(page.getByLabel('픽셀화 AI')).toBeVisible()
+      await expect(button(page, '결과 버리기')).toBeVisible()
+      await page.keyboard.press('Escape')
       const ready = async () => {
         const r = await page.evaluate((value) => window.aixelDesignRedraw.read(value), target)
         if (!r.ok) throw new Error(r.error)
@@ -105,8 +114,10 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await button(page, '돌쥐').click()
       const resize = async (width: number) => {
         await button(page, /\d+×\d+/).click()
-        await page.getByLabel('캔버스 너비').fill(String(width))
-        await button(page, '크기 적용').click()
+        const size = page.getByRole('dialog', { name: '크기' })
+        await expect(size.getByRole('group', { name: '게임 칸', exact: true })).toHaveCount(0)
+        await size.getByLabel('캔버스 가로 (px)').fill(String(width))
+        await size.getByRole('button', { name: '크기 적용' }).click()
         await expect(next(page)).toHaveText('픽셀화 요청')
       }
       const openPrevious = async (result: string) => {
@@ -244,11 +255,11 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
   try {
     const { root } = fixture.library
     const samples: { name: string; settings: KindSettings; size: RegExp }[] = [
-      { name: '열쇠', settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, size: /캔버스 32×32 · 긴 변/ },
+      { name: '열쇠', settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, size: /캔버스 32×32px · 긴 변/ },
       { name: '나무통', settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0,
         view: 'side', shadow: false, light: null, exitFrame: false } }, size: /바닥선/ },
       { name: '불꽃', settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 2, durationMs: 100, loop: true } },
-        size: /프레임 32×32 · 첫 컷/ }
+        size: /프레임 32×32px · 첫 컷/ }
     ]
     const bytes = await readFile(join(DESIGN_PICTURES, 'cand1.png'))
     const targets = await Promise.all(samples.map(async ({ name, settings, size }) => {

@@ -92,7 +92,7 @@ const stagesApi: AixelStagesApi = {
   addMannequin: (target, body) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target, body),
   addPartRig: (target) => ipcRenderer.invoke(ADD_PART_RIG_IPC, target),
   characterTodos: (target) => ipcRenderer.invoke(STAGE_IPC.characterTodos, target),
-  rebuildTileset: (target, allowed) => ipcRenderer.invoke(STAGE_IPC.rebuildTileset, target, allowed),
+  rebuildTileset: (target, allowed, palette) => ipcRenderer.invoke(STAGE_IPC.rebuildTileset, target, allowed, palette),
   resizePropCanvas: (target, size, side, hash, allowCut) => ipcRenderer.invoke(STAGE_IPC.resizePropCanvas, target, size, side, hash, allowCut),
   onCharacterTodosChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target)
@@ -121,6 +121,7 @@ const stagesApi: AixelStagesApi = {
   addTileVariant: (target, side, hash) => ipcRenderer.invoke(STAGE_IPC.addTileVariant, target, side, hash),
   removeTileVariant: (target, side, cut, hash) => ipcRenderer.invoke(STAGE_IPC.removeTileVariant, target, side, cut, hash),
   probePixelGrid: (target, version, onlyFromScene) => ipcRenderer.invoke(STAGE_IPC.probePixelGrid, target, version, onlyFromScene),
+  previewTilePalette: (target, version, size, additions) => ipcRenderer.invoke(STAGE_IPC.previewTilePalette, target, version, size, additions),
   previewTileTransform: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.previewTileTransform, target, transform, hash),
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
   readTileWorkspace: (target) => ipcRenderer.invoke(STAGE_IPC.readTileWorkspace, target),

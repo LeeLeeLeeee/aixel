@@ -31,6 +31,8 @@ import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
 import { RunNavContext, type RunNav } from './common/RunsMenu'
+import { ErrorNavigationContext, hasErrorDestination, type ErrorArrival, type ErrorNavigation } from './errors/errorNavigation'
+import { ErrorVersionScreen } from './errors/ErrorVersionScreen'
 import { PathEditor } from './effects/PathEditor'
 import { onOpenPathEditor, pathEditorBack, type PathOpenRequest } from './effects/pathNav'
 import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
@@ -61,7 +63,7 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean })
+  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   | (MotionOrigin & { old?: boolean })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
@@ -99,6 +101,19 @@ function Screens(): React.JSX.Element {
   const [openNote, setOpenNote] = useState<string | null>(null)
   /** The path editor's unsaved drawing lives only in its state: an open request asks before it goes (M36a review). */
   const pathDirty = useRef(false)
+  const { settings } = useStageSettings()
+  const errorNav: ErrorNavigation = {
+    canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination, settings?.workspace === true),
+    open: ({ assetId, stageId, send, versionId }, errorArrival) => {
+      if (!stageId || pathDirty.current) return false
+      const errorVersionId = send || errorArrival ? undefined : versionId
+      setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
+        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId })
+      return true
+    },
+    arrival: screen.kind === 'stage' && 'errorArrival' in screen ? screen.errorArrival : undefined,
+    clearArrival: () => setScreen((current) => current.kind === 'stage' ? { ...current, errorArrival: undefined } : current)
+  }
   const openSeq = useRef(0)
   const [asking, setAsking] = useState<OpenDelivery | null>(null)
   const go = async (delivery: OpenDelivery): Promise<void> => {
@@ -131,7 +146,9 @@ function Screens(): React.JSX.Element {
   return (
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
-        <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} />
+        <ErrorNavigationContext.Provider value={errorNav}>
+          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} />
+        </ErrorNavigationContext.Provider>
         {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
           <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
           <button type="button" className="btn btn-sm" onClick={() => setAsking(null)}>계속 그리기</button></div>
@@ -387,6 +404,12 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
+  if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {
+    const { assetId, stageId, errorVersionId } = screen
+    return <ErrorVersionScreen key={JSON.stringify([library.root, assetId, stageId, errorVersionId])}
+      root={library.root} assetId={assetId} assetName={nameOf(assetId)} stageId={stageId} versionId={errorVersionId}
+      onLibrary={toLibrary} onWork={() => open({ assetId, stageId })} />
+  }
   // W81 F: with 「새 작업 화면」, a character's 자세 확인, its motions and 게임에 보내기 open on the character's work screen.
   const want = workspace && library ? characterWant(screen, library.assets) : null
   if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {

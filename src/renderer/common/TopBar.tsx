@@ -6,6 +6,8 @@ import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
 import { RunsMenu } from './RunsMenu'
+import { ErrorMenu } from '../errors/ErrorMenu'
+import type { LeaveForError } from '../errors/errorNavigation'
 
 /** The library's run queue, read again whenever a run changes. */
 export function useRunQueue(root: string | null): RunQueueView | null {
@@ -53,7 +55,9 @@ export interface Crumb {
 }
 
 /** `after`: drawn right after the path (W81 work screen: 「걷기 ▾ · 오른쪽 ▾」). */
-export function TopBar({ crumbs, root, children, localWork, after }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode }): React.JSX.Element {
+export function TopBar({ crumbs, root, children, localWork, after, leaveForError }: {
+  crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string; after?: React.ReactNode; leaveForError?: LeaveForError
+}): React.JSX.Element {
   const queue = useRunQueue(root)
   const { settingsOpen, setSettingsOpen } = useStageSettings()
   return (
@@ -77,6 +81,7 @@ export function TopBar({ crumbs, root, children, localWork, after }: { crumbs: C
         <PythonNotice />
         {children}
         <RunsMenu root={root} queue={queue} localWork={localWork} />
+        <ErrorMenu root={root} openSettings={() => setSettingsOpen(true)} leaveForError={leaveForError} />
         <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
           설정
         </button>
