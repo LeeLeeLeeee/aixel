@@ -14,13 +14,13 @@ import type { AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
 import { tileFacePixel, tilesetComposed, tilesetIslandPieces, tilesetNeighbourOffset } from '../../src/core/kinds/tileReferences'
-import { saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
+import { readEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { EDGE_SIDE_DEFAULTS, proposedEdge } from '../../src/shared/tileEdgeShape'
 import { framePng } from '../../src/core/kinds/run'
 import { openLibrary, libraryPaths } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { acceptPixelStage, appendDesignCandidates, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { acceptPixelStage, appendDesignCandidates, confirmStage, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, readEdgeReceived, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
@@ -284,8 +284,10 @@ describe('W83 E2fix', () => {
     expect(edgeShownRun(view.file, view.edge, 2, false)).toEqual({ ...view.edge, band: 2 })
   }, 60000)
 
-  for (const view of ['top-down', 'quarter'] as const) {
-    it.skipIf(!pythonPath)(`빈 곳에 AI가 찍은 색 점은 지우고 알림, 섬은 되돌리지 않음 (${view})`, async () => {
+  // 2차 리뷰 ②: the app's quarter island at 4×, one dot in the empty place (band 2px) moved the grid; before the
+  // clearing 5,302 (quarter, a dot in every empty piece) and 10,349 (top-down) pixels went back.
+  for (const [view, one] of [['top-down', false], ['quarter', false], ['quarter', true]] as const) {
+    it.skipIf(!pythonPath)(`빈 곳에 AI가 찍은 색 점은 지우고 알림, 섬은 되돌리지 않음 (${view}${one ? ', 점 하나' : ''})`, async () => {
       const { asset, settings } = await tileset(view, 'empty')
       const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
       const preview = (await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!.preview!
@@ -293,7 +295,7 @@ describe('W83 E2fix', () => {
       // A colour in the middle of every all-empty piece (outside any band), 4× like a drawing.
       const drawn = { ...island, data: island.data.slice() }
       const h = view === 'quarter' ? 8 : 16
-      const marks = tilesetIslandPieces(settings).filter(({ mask }) => mask === 0)
+      const marks = tilesetIslandPieces(settings).filter(({ mask }) => mask === 0).slice(0, one ? 1 : undefined)
       for (const { x, y } of marks) drawn.data.set([0xe8, 0xc8, 0x78, 255], ((y + h / 2) * island.width + x + 8) * 4)
       const big = blankImage(island.width * 4, island.height * 4)
       for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
@@ -305,11 +307,44 @@ describe('W83 E2fix', () => {
       const [ai] = await appendDesignCandidates(target(asset), [{ file, runId: 'run-ai', tool: 'codex', fromCandidate: base, band: true }])
       expect((await readEdgeAsk(target(asset)))!.result).toEqual({ candidateId: ai.id, from: 'ai' })
       const report = await checkEdgeResult(target(asset), ai.id, { pythonPath })
-      expect(report.cleared).toBe(marks.length)
       expect(report.restored).toBe(0)
+      expect(report.cleared).toBe(marks.length)
       expect(edgeBlockedPieces(report)).toEqual([])
       const result = decodePng(Buffer.from(report.result.split(',')[1], 'base64'))
       expect(Buffer.from(result.data).equals(Buffer.from(island.data))).toBe(true)
     }, 120000)
   }
+
+  it.skipIf(!pythonPath)('A → B → A: 앞 디자인을 다시 확정해 픽셀을 돌리면 그 디자인을 받을 때의 경계 모양과 허용 띠', async () => {
+    // 2차 리뷰: a pixel run after 받기 read the last 받기's shape, so design A confirmed again got B's island and band.
+    const { lib, asset } = await tileset('top-down', 'turf')
+    const preview = async (id: string) => decodePng(Buffer.from((await openStage(target(asset))).design!.candidates.find((c) => c.id === id)!.preview!.split(',')[1], 'base64'))
+    const receive = async (band: number) => {
+      const { base } = await askEdge(target(asset), band, '가장자리에 풀')
+      await takeAppShape(target(asset))
+      await acceptEdgeResult(target(asset), base, { pythonPath })
+      return base
+    }
+    const a = await receive(2)
+    const file = (await readEdgeAsk(target(asset)))!.file.accepted!.edge
+    const shape = (await readEdgeShape(lib.root, asset.meta.assetId))!.file!
+    await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...shape.values, seed: shape.values.seed + 1, wobble: 80 } })
+    const b = await receive(3)
+    const received = (await readEdgeAsk(target(asset)))!.file
+    expect(received.received?.[a]?.band).toBe(2)
+    expect(received.received?.[b]?.band).toBe(3)
+    await pickCandidate(target(asset), a)
+    await confirmStage(target(asset), documentHash((await new StageStore<PixelDocument>(asset, '01-design').readDraft()).document))
+    expect((await new StageStore(asset, '01-design').latestVersion())!.candidateId).toBe(a)
+    const view = await openStage(target(asset, '02-pixel'))
+    const prepared = await prepareStageRun({ target: target(asset, '02-pixel'), worker: { type: 'app', job: 'script', name: '픽셀' },
+      task: { kind: 'stage' }, seenDraftHash: view.draft?.documentHash ?? null }, { pythonPath })
+    const dir = await tempDir()
+    await runPixelStage(prepared, dir)
+    const island = decodePng(await readFile(join(dir, 'island-base.png')))
+    expect(Buffer.from(island.data).equals(Buffer.from((await preview(a)).data))).toBe(true)
+    expect(Buffer.from(island.data).equals(Buffer.from((await preview(b)).data))).toBe(false)
+    const input = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8')) as { kindSpec: { tileset: { edge: { band: number; wobble: number } } } }
+    expect(input.kindSpec.tileset.edge).toMatchObject({ band: 2, wobble: file.values.wobble })
+  }, 240000)
 })

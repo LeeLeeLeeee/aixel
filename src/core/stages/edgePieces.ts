@@ -283,7 +283,9 @@ export async function acceptEdgeResult(target: Pick<StageTarget, 'root' | 'asset
     }
     const edge = resuming?.edge ?? file!.asked!.edge
     const first = resuming ? ACCEPT_STEPS.indexOf(resuming.stopped!.step) : 0
-    const mark = (step: EdgeAcceptStep, reason: string) => changeEdgeAsk(asset, tileset, (now) => ({ ...now, accepted: { edge, candidateId, stopped: { step, reason } } }))
+    const mark = (step: EdgeAcceptStep, reason: string) => changeEdgeAsk(asset, tileset, (now) => ({
+      ...now, accepted: { edge, candidateId, stopped: { step, reason } }, received: { ...now.received, [candidateId]: edge }
+    }))
     await mark(ACCEPT_STEPS[first], '')
     let step: EdgeAcceptStep = ACCEPT_STEPS[first]
     try {

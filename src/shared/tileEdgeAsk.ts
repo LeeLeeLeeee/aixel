@@ -43,6 +43,11 @@ export interface TileEdgeAskFile {
   text: string
   asked: TileEdgeAsked | null
   accepted: TileEdgeAccepted | null
+  /**
+   * W83 E2fix2: the shape each received design candidate was made with, so a run from an earlier design confirmed again
+   * (A → B → A) uses that design's shape, not the last 받기's. Absent in a file from before.
+   */
+  received?: Record<string, TileEdgeRun>
 }
 
 export const EDGE_ASK_TEXT = '경계에 풀이 삐져나오고 작은 돌이 흩어지게'
@@ -99,6 +104,13 @@ export function edgeAskProblem(value: unknown, tileSize: number, area: number): 
       (typeof accepted.stopped !== 'object' || !accepted.stopped || !(accepted.stopped.step in EDGE_ACCEPT_STEP_LABELS)))) return '받은 16조각 기록을 읽을 수 없습니다.'
     const run = edgeRunProblem(accepted.edge, tileSize, area)
     if (run) return run
+  }
+  if (file.received !== undefined) {
+    if (!file.received || typeof file.received !== 'object' || Array.isArray(file.received)) return '받은 16조각 기록을 읽을 수 없습니다.'
+    for (const run of Object.values(file.received)) {
+      const problem = edgeRunProblem(run, tileSize, area)
+      if (problem) return problem
+    }
   }
   return null
 }

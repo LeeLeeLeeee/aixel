@@ -147,8 +147,22 @@ def sky_sample_masks(s):
                 solid[py:py + h, px:px + w] |= face
     for x, y in patch_positions(s):
         solid[y:y + h, x:x + w] |= face
+    # W83 E2fix2: over 「빈 곳」 with a 경계 모양, a mixed piece's upper material outside the 허용 띠 must be opaque too.
+    if has_empty_lower(s) and s.get("edge"):
+        for y in range(rows):
+            for x in range(cols):
+                sure = sure_upper(mask_at(s["layout"], x, y), s)
+                if sure is not None:
+                    px, py = position(s, x, y)
+                    solid[py:py + h, px:px + w] |= sure
     # Rounded diamond placements can share a pixel with the next tile.
     return clear & ~covered, solid
+
+
+def sure_upper(mask, s):
+    """The piece's upper material that must stay opaque (`kinds_tileset.tile_sure_upper`), or None."""
+    from kinds_tileset import tile_sure_upper
+    return tile_sure_upper(mask, s) if has_empty_lower(s) else None
 
 
 def sample_has_transparent_sky(alpha, s):
@@ -171,6 +185,9 @@ def sky_cell_alpha(alpha, mask, s):
         return (alpha == 0).all()
     if mask == RULES["layouts"][str(s["layout"])][-1]:
         return (alpha == tile_mask(s) * 255).all()
+    sure = sure_upper(mask, s)
+    if sure is not None and (alpha[sure] != 255).any():
+        return False
     return ((alpha == 0) | (alpha == 255)).all()
 
 

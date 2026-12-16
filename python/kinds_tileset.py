@@ -420,6 +420,17 @@ def tile_shape(mask, settings):
     return expected, [interior & confident & (region_x == cx) & (region_y == cy) for cy in range(3) for cx in range(3)]
 
 
+def tile_sure_upper(mask, settings):
+    """W83 E2fix2: where piece `mask`'s upper material must stay, by the tileset's 경계 모양 (붓 고침 included): its
+    upper side outside the 허용 띠, on the face. None without a 경계 모양 (an AI drawing's boundary is not known)."""
+    if settings["layout"] != 16 or not settings.get("edge") or mask is None:
+        return None
+    w, h = tile_size(settings)
+    expected = edge_shape(mask, w, h, settings["view"] == "quarter", settings["edge"])
+    sure = expected & ~edge_allowed_band(expected, settings["edge"].get("band") or band_width(w))
+    return sure & tile_mask(settings)
+
+
 def failed_pixels(classified_upper, expected, regions):
     """The wrong pixels of the regions that fail: more than 40% of a region on the wrong material."""
     wrong = classified_upper != expected

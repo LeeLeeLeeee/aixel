@@ -11,7 +11,10 @@ import { EDGE_SHAPE_FILE, edgeFileProblem, proposedEdge, type TileEdgeFile } fro
 import { tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { StageStore } from '../stage'
 import { readTileRequest } from '../stages/kinds'
+
+const DESIGN_STAGE = '01-design'
 import { inTurn } from './tileTestMap'
 
 type Candidate = { id: string; fromCandidate: string | null }
@@ -63,11 +66,17 @@ export async function liveEdge(asset: AssetHandle, tileset: TilesetSettings, ban
   return { values: shape?.values ?? proposedEdge(tileset.tileSize), brush: shape?.brush ?? {}, band: band ?? ask?.band ?? emptyEdgeAsk(tileset.tileSize).band }
 }
 
-/** The shape runs after 받기 follow (픽셀, 정리, 마무리 검사), or null: the tileset never received pieces by one. */
+/**
+ * The shape runs after 받기 follow (픽셀, 정리, 마무리 검사), or null: the tileset never received pieces by one. The
+ * confirmed design's own shape when it was received (A → B → A runs by A's), else the last 받기's.
+ */
 export async function acceptedEdge(asset: AssetHandle): Promise<TileEdgeRun | null> {
   const tileset = await edgeAskTileset(asset)
   if (!tileset) return null
-  return (await readEdgeAskFile(asset, tileset))?.accepted?.edge ?? null
+  const file = await readEdgeAskFile(asset, tileset)
+  if (!file?.accepted) return null
+  const design = await new StageStore(asset, DESIGN_STAGE).latestVersion()
+  return (design?.candidateId && file.received?.[design.candidateId]) || file.accepted.edge
 }
 
 /** The shape of the last request (its 경계 다듬기 run and 검사). */
