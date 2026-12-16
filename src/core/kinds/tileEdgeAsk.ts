@@ -74,9 +74,9 @@ export async function acceptedEdge(asset: AssetHandle): Promise<TileEdgeRun | nu
   const tileset = await edgeAskTileset(asset)
   if (!tileset) return null
   const file = await readEdgeAskFile(asset, tileset)
-  if (!file?.accepted) return null
+  if (!file || (!file.accepted && !file.received)) return null
   const design = await new StageStore(asset, DESIGN_STAGE).latestVersion()
-  return (design?.candidateId && file.received?.[design.candidateId]) || file.accepted.edge
+  return (design?.candidateId && file.received?.[design.candidateId]) || file.accepted?.edge || null
 }
 
 /** The shape of the last request (its 경계 다듬기 run and 검사). */

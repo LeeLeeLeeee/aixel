@@ -558,6 +558,10 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const stoppedPopover = phase === 'stopped' && accepted?.stopped ? <div className="ep-pop" role="alert">
     <div className="ep-pop-head"><b className="ep-bad">받기 멈춤</b><span className="tm-dim">{EDGE_ACCEPT_STEP_LABELS[accepted.stopped.step]} 단계에서</span></div>
     <b>{accepted.stopped.reason || '앱이 닫혀 끝나지 않았습니다'}</b>
+    {accepted.stopped.step === 'pixel' && accepted.stopped.reason && asked ? <div className="ep-pop-actions">
+      <button type="button" className="ws-btn" disabled={locked || !!p.run.why} title={p.run.why ?? undefined} onClick={() => { pass(); void startAsk() }}>다시 요청</button>
+      {accepted.candidateId !== asked.base ? <button type="button" className="ws-btn" disabled={locked} onClick={takeApp}>앱이 만든 모양으로 계속</button> : null}
+    </div> : null}
     <span className="tm-dim">디자인 확정 → 픽셀 → 정리 · 「이어서 하기」는 {EDGE_ACCEPT_STEP_LABELS[accepted.stopped.step]}부터</span>
   </div> : null
   const blockWindow = phase === 'blocked' && fixing && current ? <BlockWindow piece={current} index={Math.min(at, blocked.length - 1)} count={blocked.length} size={T} height={grid.height}

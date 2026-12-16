@@ -66,6 +66,31 @@ it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128�
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
 })
 
+it('쿼터뷰 띠 밖의 1px 투명 줄은 마름모 바깥과 연결된 경우에만 복원한다', async () => {
+  const dir = await fixture('quarter')
+  const path = join(dir, 'input.png')
+  const original = await readFile(path)
+  const cut = async (x: number, start: number) => {
+    const image = decodePng(original)
+    // A cut about six logical pixels into the diamond after the fit. Leave an opaque bridge for the enclosed case.
+    for (let y = start; y < 443; y++) image.data[(y * image.width + x) * 4 + 3] = 0
+    await writeFile(path, encodePng(image))
+    return inspect(dir)
+  }
+  const open = await cut(93, 407)
+  expect(open.ok, open.message).toBe(true)
+  const placed = decodePng(await readFile(join(dir, 'placed.png')))
+  const shape = decodePng(await readFile(join(dir, 'island-base.png')))
+  const band = decodePng(await readFile(join(dir, 'island-band.png')))
+  expect(band.data.some((value, i) => i % 4 === 0 && value === 0 && placed.data[i + 3] !== shape.data[i + 3])).toBe(false)
+  // Check a source column the logical grid misses and one it samples.
+  for (const x of [93, 95]) {
+    const enclosed = await cut(x, 415)
+    expect(enclosed).toMatchObject({ ok: false })
+    expect(enclosed.message).toContain('원본 견본의 면 안에 빈 곳')
+  }
+}, 20_000)
+
 it('경계 모양을 쓰지 않는 쿼터뷰는 실제 견본의 잘린 가장자리를 계속 막는다', async () => {
   const dir = await fixture('quarter')
   const specPath = join(dir, 'input.json')
