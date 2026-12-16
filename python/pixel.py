@@ -78,7 +78,13 @@ def block_mode(a, sx, ox, sy, oy):
     return logical, fit
 
 
-def _block_mode(a, sx, ox, sy, oy, *, source=None, final=None):
+def mixed_blocks(a, sx, sy):
+    """Blocks whose share of opaque pixels agreeing with the mode is below the grid threshold."""
+    _, _, mixed = _block_mode(a, sx, 0, sy, 0, diagnose=True)
+    return mixed
+
+
+def _block_mode(a, sx, ox, sy, oy, *, source=None, final=None, diagnose=False):
     h, w = a.shape[:2]
     bx, by = block_index(w, sx, ox), block_index(h, sy, oy)
     nbx, nby = int(bx.max()) + 1, int(by.max()) + 1
@@ -105,12 +111,16 @@ def _block_mode(a, sx, ox, sy, oy, *, source=None, final=None):
         sums[:, ch] = np.bincount(ob[in_mode], weights=oc[in_mode, ch], minlength=nblocks)
     cm = np.bincount(ob[in_mode], minlength=nblocks)
     mean = np.floor(sums / np.maximum(cm, 1)[:, None] + 0.5).astype(np.int64)
-    fit = float((np.abs(oc - mean[ob]).max(1) <= FIT_TOL).mean()) if len(oc) else 0.0
+    agrees = np.abs(oc - mean[ob]).max(1) <= FIT_TOL
+    fit = float(agrees.mean()) if len(oc) else 0.0
     alpha = (nop * 2 > total) & (cm > 0)
     logical = np.zeros((nby * nbx, 4), np.uint8)
     logical[alpha, :3] = mean[alpha]
     logical[alpha, 3] = 255
     reference = None
+    if diagnose:
+        matching = np.bincount(ob[agrees], minlength=nblocks)
+        reference = (matching < nop * .85).reshape(nby, nbx)
     if source is not None:
         reference = final.copy().reshape(-1, 4)
         original = source[..., :3].reshape(-1, 3)[op].astype(np.int64)
