@@ -4,10 +4,11 @@ import { expect, it } from 'vitest'
 import { createValueEffectV1 } from '../../src/core/effectAssets'
 import { createEffectSet, setPhaseEffect } from '../../src/core/effectSets'
 import { openAsset } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { hashJson, sha256 } from '../../src/core/hash'
 import { libraryPaths } from '../../src/core/library'
 import { createEffectValues } from '../../src/core/methods/effectValues'
-import { inspectEffectValues } from '../../src/core/methods/effectValues/export'
+import { exportEffectValues, inspectEffectValues } from '../../src/core/methods/effectValues/export'
 import { effectPreviewPng } from '../../src/core/methods/effectValues/preview'
 import { editValueTouch, readValueTouchReference, readValueTouchSample } from '../../src/core/methods/effectValues/touchEdits'
 import { valueTimeline, valueTouchStatuses } from '../../src/core/methods/effectValues/touches'
@@ -58,6 +59,94 @@ it('keeps legacy and current touches attached across layer ordering and visibili
     expect(inspection.issues.filter(({ level }) => level === 'block')).toEqual([])
     expect(valueTouchStatuses(reordered, palettes)).toEqual([{ ...key, state: 'attached' }])
   }
+})
+
+it('checks only painted pixels against the palette and preserves calculated spark colors in the sheet', async () => {
+  const lib = await tempLibrary()
+  const layer = newEffectLayer('sparks', TEMPLATES.sparks)
+  const sparkColors = ['#ffce73', '#ffffff']
+  const sparkPalettes = { game: sparkColors }
+  const asset = await createEffectValues(lib, { name: '반딧불', palette: { colors: sparkColors }, document: { layers: [layer] } })
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'sparks-game.json'), {
+    schemaVersion: 1, gameId: 'sparks-game', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+    palette: sparkColors, style: null, referenceHeight: 44, characters: [], items: []
+  })
+  const { document } = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).readDraft()
+  const sparkCut = { layerId: layer.id, cutId: 'sample-1' }
+  const sample = readValueTouchSample(document, sparkPalettes, sparkCut, sparkColors)
+  const baseline = decodeUrl(sample.baseline)
+  const calculated = Array.from({ length: baseline.width * baseline.height }, (_, index) => {
+    const x = index % baseline.width
+    const y = Math.floor(index / baseline.width)
+    return { x, y, color: pixelAt(baseline, x, y) }
+  }).find(({ x, y, color }) => (x > 1 || y > 0) && color && !sparkColors.includes(color.slice(0, 7)))!
+  expect(calculated.color).toBeTruthy()
+  expect(sample.outside).toEqual([])
+  const paint = (color: string) => editValueTouch(document, sparkPalettes, asset.blobs, {
+    type: 'write-touch', key: sparkCut, fingerprint: sample.basis.fingerprint,
+    pixels: [{ x: 0, y: 0, color }, { x: 1, y: 0, color: '#ff000000' }]
+  })
+  const allowed = await paint('#ffce73')
+  const sent = await inspectEffectValues(allowed, asset, null, true)
+  expect(sent.issues).toEqual([])
+  expect(readValueTouchSample(allowed, sparkPalettes, sparkCut, sparkColors).outside).toEqual([])
+  const sheet = decodePng(sent.sheets.get(layer.id)!.bytes!)
+  expect(pixelAt(sheet, calculated.x, calculated.y)).toBe(calculated.color)
+  expect(pixelAt(sheet, 0, 0)).toBe('#ffce73')
+  const gameSent = await inspectEffectValues(allowed, asset, 'sparks-game', true)
+  expect(gameSent.issues).toEqual((await inspectEffectValues(document, asset, 'sparks-game')).issues)
+  expect(gameSent.issues).toEqual([{ level: 'warn', text: expect.stringContaining('#ffd27a → #ffce73') }])
+  const gameSheet = decodePng(gameSent.sheets.get(layer.id)!.bytes!)
+  expect(pixelAt(gameSheet, calculated.x, calculated.y)).toBe('#ffce73' + calculated.color!.slice(7))
+  expect(pixelAt(gameSheet, 0, 0)).toBe('#ffce73')
+
+  const wrongColor = calculated.color!.slice(0, 7)
+  const painted = await paint(wrongColor + '80')
+  const checked = readValueTouchSample(painted, sparkPalettes, sparkCut, sparkColors)
+  expect(checked.outside).toEqual([{ color: wrongColor, count: 1, suggested: '#ffce73' }])
+  expect((await inspectEffectValues(painted, asset, null)).issues).toEqual([expect.objectContaining({
+    level: 'block', text: expect.stringContaining('팔레트 밖 색 1개, 1칸'), touch: { ...sparkCut, kind: 'palette' }
+  })])
+  const mapped = await editValueTouch(painted, sparkPalettes, asset.blobs, {
+    type: 'map-touch-color', key: sparkCut, fingerprint: sample.basis.fingerprint, from: wrongColor, to: '#ffce73'
+  })
+  const fixed = readValueTouchSample(mapped, sparkPalettes, sparkCut, sparkColors)
+  expect(fixed.outside).toEqual([])
+  expect(pixelAt(decodeUrl(fixed.composite), calculated.x, calculated.y)).toBe(calculated.color)
+  expect(pixelAt(decodeUrl(fixed.composite), 0, 0)).toBe('#ffce7380')
+  expect((await inspectEffectValues(mapped, asset, null)).issues).toEqual([])
+})
+
+it('counts only visible sheet pixels and remaining value layers toward the generated palette', async () => {
+  const lib = await tempLibrary()
+  const ring = { ...newEffectLayer('ring', TEMPLATES.ring), curves: { opacity: [0, 0.5, 1].map((t) => ({ t, value: 0 })) } }
+  const hidden = { ...newEffectLayer('hidden', TEMPLATES.ring), hidden: true }
+  const asset = await createEffectValues(lib, { name: '팔레트 없는 손질', document: { layers: [ring, hidden] } })
+  const { document } = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).readDraft()
+  const configured = await editValueTouch(document, {}, asset.blobs, { type: 'set-sampling', layerId: 'ring', sampling })
+  const sample = readValueTouchSample(configured, {}, key, [])
+  expect(decodeUrl(sample.baseline).data.every((byte) => byte === 0)).toBe(true)
+  const painted = Array.from({ length: 256 }, (_, i) => '#' + i.toString(16).padStart(6, '0'))
+  const touched = await editValueTouch(configured, {}, asset.blobs, {
+    type: 'write-touch', key, fingerprint: sample.basis.fingerprint,
+    pixels: painted.map((color, i) => ({ x: i % sampling.canvas.width, y: Math.floor(i / sampling.canvas.width), color }))
+  })
+  const inspection = await inspectEffectValues(touched, asset)
+  expect(inspection.issues).toEqual([])
+  expect(inspection.colors).toEqual(painted)
+  const sent = await exportEffectValues(touched, { blobs: asset.blobs, stage: { asset, id: EFFECT_VALUES_STAGE } })
+  expect(sent.assetJson.palette?.colors).toEqual(painted)
+  expect(sent.files.some(({ path }) => path === 'layers/ring.png')).toBe(true)
+
+  const visible = { ...newEffectLayer('visible', TEMPLATES.ring), order: 2 }
+  expect((await inspectEffectValues({ ...touched, layers: [...touched.layers, visible] }, asset)).issues)
+    .toEqual([{ level: 'block', text: expect.stringContaining('256색까지') }])
+  const opaque = { ...configured, layers: [newEffectLayer('ring', TEMPLATES.ring)] }
+  const generated = await editValueTouch(opaque, {}, asset.blobs, {
+    type: 'write-touch', key, fingerprint: readValueTouchSample(opaque, {}, key, []).basis.fingerprint,
+    pixels: [{ x: 0, y: 0, color: '#ff0000' }]
+  })
+  expect((await inspectEffectValues(generated, asset)).colors).toEqual(expect.arrayContaining(['#ffffff', '#ff0000']))
 })
 
 it('keeps the old baseline on value, time and canvas changes, then reattaches or discards through stage history', async () => {

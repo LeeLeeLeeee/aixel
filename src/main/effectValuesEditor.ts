@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import { openAsset } from '../core/asset'
 import { openLibrary } from '../core/library'
 import { effectPalettesFor } from '../core/methods/effectValues'
-import { effectCheckProfile } from '../core/methods/effectValues/export'
+import { effectCheckProfile, inspectEffectValues } from '../core/methods/effectValues/export'
 import { prepareValueTouchSheets } from '../core/methods/effectValues/touchBake'
 import { pngUrl } from '../core/stages/pictures'
 import { editValueTouch, readValueTouchReference, readValueTouchSample } from '../core/methods/effectValues/touchEdits'
@@ -66,6 +66,10 @@ export function registerEffectEditorIpc(): void {
       input.gameId === undefined ? null : effectCheckProfile(stage.asset, input.gameId)
     ])
     return readValueTouchSample(document, palettes, input, profile?.colors ?? palettes.game ?? [])
+  }))
+  ipcMain.handle(EFFECT_EDITOR_IPC.checks, (_event, ...[target, { hash, gameId }]: Parameters<AixelEffectEditorApi['checks']>) => reply(async () => {
+    const stage = await store(target)
+    return (await inspectEffectValues(await seenDocument(stage, hash), stage.asset, gameId)).issues
   }))
   ipcMain.handle(EFFECT_EDITOR_IPC.touchPreview, (_event, ...[target, hash]: Parameters<AixelEffectEditorApi['touchPreview']>) => reply(async () => {
     const stage = await store(target)
