@@ -22,3 +22,10 @@
 .tw-dialog { width:min(680px,94vw); max-height:90vh; overflow:auto; padding:16px; border:1px solid #55596a; border-radius:12px; background:#262932; }
 .tw-close { display:block; margin-left:auto; }
 .tw-worker { position:fixed; left:72px; bottom:220px; z-index:4; padding:8px; background:#262932; border:1px solid #55596a; }
+
+/* W82: a failed run said in place of the picture. */
+.tw-failed { text-align:center; }
+.tw-failed strong { font-size:15px; }
+.tw-failed-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+.tw-failed-also { color:#a0a0a0; }
+.tw-failed-line { align-self:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
