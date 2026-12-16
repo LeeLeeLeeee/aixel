@@ -200,6 +200,8 @@ test('W83 E1 리뷰: 첫 저장 되돌리기, 빠른 탭 전환, 같은 재질 �
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '모래길', exact: true }).click()
+    // One line of tabs (W83 E2): wait for it before looking a tab up.
+    await expect(page.locator('.ws-tabs .ws-tab-name').filter({ hasText: '맵 칠하기' })).toBeVisible()
     await openStage(page, '맵 칠하기')
     const mapCanvas = page.getByRole('img', { name: '시험 맵', exact: true })
     await expect(mapCanvas).toBeVisible()
