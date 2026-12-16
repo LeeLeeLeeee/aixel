@@ -15,7 +15,8 @@ import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTask
 import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPick } from './PixelUpstream'
 import { SideBySideToggle, StyleImagesColumn, useDesignRedrawView } from './DesignRedraw'
 
-import { WorkspaceFrame, WorkspaceRows } from '../../workspace/WorkspaceFrame'
+import { characterTaskGroups, DESIGN_TABS } from '../../workspace/characterTabs'
+import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
 import './designWorkspace.css'
 
@@ -374,7 +375,7 @@ export function PixelTask(p: {
     return (
       <div className="dw" data-workspace-touch="">
         <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
-          task="픽셀 손질" tasks={[{ tasks: p.workspace.tasks }]} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
+          task="그림 만들기" tasks={pixelTabs(p.workspace.tasks)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
           viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
           bar={<>
             <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
@@ -407,15 +408,7 @@ export function PixelTask(p: {
           canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={compare} before={before.src} after={after.src}
             beforeName={before.name} afterName={after.name} diff={diff} marks={marks} /></div>}
           side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
-          timeline={<WorkspaceRows head="픽셀 손질" selectedId={base} label="손질 작업 기록" rows={[
-            ...(requestPicture ? [{ id: 'request', name: '요청 당시', cells: <button type="button" className="ws-btn" onClick={() => pickBase('request')}>요청 그림</button> }] : []),
-            { id: 'current', name: '지금 작업본', cells: <button type="button" className="ws-btn" onClick={() => pickBase('current')}>{before.name === '요청 당시' ? '지금 작업본' : before.name}</button> },
-            { id: 'result', name: clash ? '받은 뒤' : '손질 그림', cells: runMerge && clash?.overlaps.length ? <div className="dw-cells">
-              <button type="button" className="ws-btn" aria-pressed={!all} onClick={() => setAll(false)}>고른 대로 받은 뒤</button>
-              <button type="button" className="ws-btn" aria-pressed={all} onClick={() => setAll(true)}>모두 덮어쓴 뒤</button>
-            </div> : <span>{after.name}</span> }
-          ]} />}
-          checks={checks} checkDetail={p.checks} history={p.records}
+          checks={checks} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
           undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
           note={actionError ?? review.error ?? text ?? p.workspace.note}
           info={workStyle?.name ?? ''} />
@@ -453,4 +446,19 @@ export function PixelTask(p: {
       </aside>
     </div>
   )
+}
+
+/** 픽셀 손질 screen's tabs: the design steps are behind it (open the design screen), 손질 is here, 자세 is ahead. */
+function pixelTabs(tasks: WorkspaceTask[]) {
+  const of = (id: string) => {
+    const task = tasks.find((t) => t.id === id)
+    if (!task) return undefined
+    const { id: _id, label: _label, ...rest } = task
+    return rest
+  }
+  const design = of('design')
+  return characterTaskGroups({
+    ...Object.fromEntries(DESIGN_TABS.map((tab) => [tab, design ? { ...design, status: design.status || '끝' } : undefined])),
+    touch: of('pixel'), pose: of('pose')
+  })
 }

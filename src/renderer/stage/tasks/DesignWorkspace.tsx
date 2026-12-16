@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { RUN_TOOLS, RUN_TOOL_LABELS, type RunView } from '../../../shared/runs'
 import type { DesignCandidate, StageView } from '../../../shared/stages'
-import { WorkspaceFrame, WorkspaceRows } from '../../workspace/WorkspaceFrame'
+import { characterTaskGroups, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
+import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
 import { isEnded } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
@@ -13,6 +14,9 @@ import './designWorkspace.css'
 type Step = '시안 고르기' | '남길 특징' | '이미지 개선' | '픽셀화'
 type Compare = '나란히' | '번갈아 보기' | '밀어 보기' | '겹쳐 보기'
 const STEPS: Step[] = ['시안 고르기', '남길 특징', '이미지 개선', '픽셀화']
+const STEP_TABS: Record<Step, CharacterTab> = { '시안 고르기': 'design', '남길 특징': 'features', '이미지 개선': 'improve', 픽셀화: 'pixelize' }
+/** The character's other tasks (TASK id) as tabs. */
+const TASK_TABS: Record<string, CharacterTab> = { pixel: 'touch', pose: 'pose' }
 const idle = () => undefined
 const undo = { id: 'undo', label: '되돌리기', disabledWhy: '되돌릴 손질 없음', run: idle }
 const redo = { id: 'redo', label: '다시 하기', disabledWhy: '다시 할 손질 없음', run: idle }
@@ -270,6 +274,14 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
   const finish = p.confirm.disabledWhy || !picked ? [] : [p.confirm]
+  const at = prior === null ? STEPS.indexOf(step) : -1
+  const tabs: Partial<Record<CharacterTab, CharacterTabState>> = Object.fromEntries([
+    ...STEPS.map((label, i): [CharacterTab, CharacterTabState] => [STEP_TABS[label], {
+      status: i === at ? '지금' : i < at ? (label === '이미지 개선' && !improve.received ? '건너뜀' : '끝') : '남음',
+      current: i === at, open: () => open(label), disabledWhy: label !== '시안 고르기' && !picked ? '시안을 골라 주세요' : null
+    }]),
+    ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
+  ])
   const versions = stage.versions.map((item) => ({
     id: `version-${item.version}`, label: `디자인 ${item.version}판`, status: item.version === stage.versions.at(-1)?.version ? '최근 확정' : '확정',
     current: prior === item.version, open: () => setPrior(item.version)
@@ -278,12 +290,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     <div className="dw" data-workspace-design="">
       <WorkspaceFrame root={p.root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
-        tasks={[
-          { tasks: STEPS.map((label) => ({ id: label, label, status: step === label && prior === null ? '지금' : '', current: step === label && prior === null,
-            open: () => open(label), disabledWhy: label !== '시안 고르기' && !picked ? '시안을 골라 주세요' : null })) },
-          ...(p.taskLinks?.length ? [{ tasks: p.taskLinks }] : []),
-          ...(versions.length ? [{ title: '앞선 판', tasks: versions }] : [])
-        ]}
+        tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
         viewMenu={[action('단계 화면', p.onClassic), ...finish]}
         side={renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
@@ -303,19 +310,6 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? <aside className="dw-features">{flow.features}</aside> : null}
           {canvas}
         </div>} palette={null}
-        timeline={<WorkspaceRows head="디자인" selectedId={prior === null ? step : null} label="디자인 작업 기록"
-          rows={[
-            { id: '시안 고르기', name: '시안', cells: <div className="dw-cells">{candidates.map((c) => <button type="button" key={c.id}
-              className="ws-btn" disabled={locked} aria-pressed={c.id === picked?.id}
-              onClick={() => { choose(c.id); open('시안 고르기') }}>{picture(c).name}</button>)}</div> },
-            { id: '남길 특징', name: '남길 특징', cells: picked ? <button className="ws-btn" type="button" onClick={() => open('남길 특징')}>특징 {model.featureCount}개</button> : null },
-            { id: '이미지 개선', name: '이미지 개선', cells: improve.after ? <button className="ws-btn" type="button" onClick={() => open('이미지 개선')}>개선한 시안</button> : null },
-            { id: '픽셀화', name: '픽셀화', cells: <div className="dw-cells">
-              {pixel.shown && !pixel.staleWhy ? <button className="ws-btn" type="button" onClick={() => open('픽셀화')}>픽셀화 결과</button> : null}
-              {previous ? <button className="ws-btn" type="button" onClick={() => setPrior('pixel')}>이전 결과</button> : null}
-              {versions.map((v) => <button className="ws-btn" type="button" key={v.id} onClick={v.open}>{v.label}</button>)}
-            </div> }
-          ]} />}
         checks={null} undo={undo} redo={redo} note={detail ?? p.note ?? renderNote}
         info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}

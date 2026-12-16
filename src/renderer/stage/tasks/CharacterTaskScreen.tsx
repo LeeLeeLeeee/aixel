@@ -10,7 +10,7 @@ import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { taskActionFlags, taskActionKind, taskCheckStage, taskEntryStage, taskStopped, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
-import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskRunPhase, taskSub, workerLabel } from '../words'
+import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskLatest, taskRunPhase, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask, RESTART_DESIGN_KEY } from './DesignTask'
@@ -296,7 +296,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           assetName: p.assetName, onLibrary: p.onLibrary, onClassic: () => p.onClassic?.(p.stageId),
           settings: p.styleLine, dialogs: p.dialogs, note: failed ?? message,
           taskLinks: view.tasks.filter(({ id }) => id !== taskId).map((other) => ({
-            id: other.id, label: TASK_NAMES[other.id], status: '', open: () => p.onStage(taskEntryStage(other, view.stages))
+            id: other.id, label: TASK_NAMES[other.id], status: taskLatest(other) ? '끝' : '남음', open: () => p.onStage(taskEntryStage(other, view.stages))
           }))
         } : undefined} root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
           setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} head={head} action={action} records={records} side={side}
@@ -314,7 +314,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <PixelTask workspace={p.workspace ? {
           assetName: p.assetName, onLibrary: p.onLibrary, state: words.chip.text, note: failed ?? message,
           tasks: view.tasks.map((other) => ({
-            id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : '',
+            id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
             current: other.id === taskId, open: () => p.onStage(taskEntryStage(other, view.stages))
           })),
           cancel: cancelButton ? { id: 'cancel', label: '그만두기', disabledWhy: run?.stopping ? '멈추는 중' : null, run: () => void cancel() } : null,

@@ -339,6 +339,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     checks={blocked.map((item, index) => ({ id: String(index), label: item.label, level: item.level === 'block' ? 'block' : 'warn', where: item.amount,
       ...(item.cells.length || item.areas?.length || item.pictureUrl || item.tilePairs?.length
         ? { spot: { frameId: item.frameId ?? undefined, cells: item.cells } } : {}) }))}
+    checked={!!result || !!stage.checks}
     onCheck={({ id }) => { const index = Number(id); if (blocked[index]) focusCheck(index, blocked[index]) }}
     checkActions={p.onRecheck ? [{ id: 'recheck', label: '다시 검사', run: p.onRecheck, disabledWhy: locked ? '처리하는 중입니다' : null }] : undefined}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: !canEdit || !work?.undo || !!p.candidate ? '되돌릴 편집 없음' : null, run: () => void edit({ kind: 'undo' }) }}

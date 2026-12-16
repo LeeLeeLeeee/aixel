@@ -6,7 +6,7 @@ import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playba
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
 export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onSelectCut, onSelectLayer, onChecked, canCheck,
-  playing, onPlaying, onPlayFrame, tag, rowsFor, onOtherRowVisible }: {
+  playing, onPlaying, onPlayFrame, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd }: {
   view: EditorView
   activeId: string | null
   checked: string[]
@@ -25,6 +25,9 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   rowsFor?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
   /** A row that is not a layer was shown or hidden. */
   onOtherRowVisible?: (rowId: string, visible: boolean) => void
+  /** W82 머리 줄: 앞뒤 컷 겹치기 · 레이어 더하기 after the playback icons, 컷 더하기 after the last cut. */
+  headAction?: React.ReactNode
+  columnsEnd?: React.ReactNode
 }): React.JSX.Element {
   const columns = useMemo<TimelineColumn[]>(() => view.frames.map((frame, index) => ({
     id: frame.id,
@@ -79,5 +82,5 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   }
   return <WorkspaceTimeline axis={{ kind: 'columns', columns, canCheck }} rows={rows}
     selection={{ rowId: activeId, cutId: view.frameId, checkedIds: checked }}
-    draftHash={view.docHash} playback={playback} onCommand={command} />
+    draftHash={view.docHash} playback={playback} headAction={headAction} columnsEnd={columnsEnd} onCommand={command} />
 }

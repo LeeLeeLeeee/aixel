@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { IconButton } from '../../common/IconButton'
 import { WorkspaceRows } from '../WorkspaceFrame'
 import { cutDuration, intervalTime, useTimelineGesture } from './gesture'
 import { timelineFrameIndex, timelineSpans, timelineTimeText } from './playback'
@@ -15,11 +16,13 @@ interface Props {
   /** The head's left cell when there is no playback. */
   head?: React.ReactNode
   headAction?: React.ReactNode
+  /** W82: after the last cut's head (컷 더하기). */
+  columnsEnd?: React.ReactNode
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, onSeek, onCommand }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, onSeek, onCommand }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -86,6 +89,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
       head={playback ? <PlaybackControls playback={playback} action={headAction} /> : head ?? headAction}
       columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
+        {columnsEnd ? <span className="wt-columns-end" style={{ left: trackWidth }}>{columnsEnd}</span> : null}
         {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
           value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}
       </div>}
@@ -95,8 +99,9 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
         return {
           id: row.id,
           name: <>
-            {row.visible !== undefined ? <button className="wt-visible" type="button" aria-label={`${row.name} · ${row.visible ? '보임' : '숨김'}`}
-              onClick={() => onCommand({ type: 'setRowVisible', rowId: row.id, visible: !row.visible })}>{row.visible ? '보임' : '숨김'}</button> : null}
+            {row.visible !== undefined ? <IconButton className="wt-visible" icon={row.visible ? 'eye' : 'eye_off'} tip="above"
+              label={`${row.name} · ${row.visible ? '보임' : '숨김'}`}
+              onClick={() => onCommand({ type: 'setRowVisible', rowId: row.id, visible: !row.visible })} /> : null}
             <div className="wt-row-text">
               <div className="wt-row-label">
                 <button type="button" className="wt-row-name" title={row.name} aria-pressed={chosen}
@@ -127,21 +132,19 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   )
 }
 
+/** 머리 줄 왼쪽(240): 재생 · 속도 · 반복 아이콘, then the kind's own (앞뒤 컷 겹치기, 레이어 더하기). Fixed places. */
 function PlaybackControls({ playback, action }: { playback: TimelinePlayback; action?: React.ReactNode }): React.JSX.Element {
   return (
-    <div className={action ? "wt-controls wt-controls-action" : "wt-controls"}>
-      <button type="button" className="wt-play" disabled={!playback.canPlay} aria-pressed={playback.playing} onClick={playback.toggle}>
-        {playback.playing ? '■ 멈춤' : '▷ 재생'}
-      </button>
+    <div className="wt-controls">
+      <IconButton className="wt-play" icon={playback.playing ? 'stop' : 'play'} label={playback.playing ? '멈춤' : '재생'} keyHint="스페이스"
+        tip="above" disabledWhy={playback.canPlay ? null : '재생할 컷 없음'} pressed={playback.playing} onClick={playback.toggle} />
       <select className="wt-speed" aria-label="재생 속도" value={playback.speed} onChange={(event) => {
         const speed = Number(event.target.value)
         if (speed === 0.5 || speed === 1 || speed === 2) playback.setSpeed(speed)
       }}>
         <option value={0.5}>0.5배</option><option value={1}>1배</option><option value={2}>2배</option>
       </select>
-      <button type="button" className="wt-repeat" aria-pressed={playback.repeat} onClick={() => playback.setRepeat(!playback.repeat)}>
-        {action ? '반복' : playback.repeat ? '반복 켬' : '반복 끔'}
-      </button>
+      <IconButton className="wt-repeat" icon="loop" label="반복" tip="above" toggle={playback.repeat} onClick={() => playback.setRepeat(!playback.repeat)} />
       {action}
     </div>
   )

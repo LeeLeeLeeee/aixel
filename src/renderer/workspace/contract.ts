@@ -10,21 +10,23 @@ export const WORKSPACE_SIZE = {
   top: 40,
   /** 둘째 줄: 하는 일 ▾, 도구 값과 보기, 지금 상태, 다음 행동 하나. */
   bar: 48,
-  /** 왼쪽 도구 칸. */
-  tools: 64,
-  /** 오른쪽 팔레트 칸; 칠하지 않는 일에서는 접는다(0). */
+  /** 왼쪽 도구 칸: 아이콘 단추 36(W82). */
+  tools: 48,
+  /** 오른쪽 칸(결정 5): 팔레트 112, 목록과 속성 176, 긴 행 192. 고를 것이 없으면 접는다(0). */
   palette: 112,
-  /** 시간표: 머리 줄 + 행 셋. */
+  list: 176,
+  wide: 192,
+  /** 시간표: 머리 줄 + 행 46씩 셋. 시간이 있는 화면에만 둔다; 없으면 그 자리를 그림이 쓴다. */
   timeline: 180,
   timelineHead: 40,
-  row: 40,
-  /** 시간표 왼쪽 이름 칸(레이어 이름은 여기 한 곳). */
-  names: 240,
+  row: 46,
+  /** 시간표 왼쪽 이름 칸(레이어 이름은 여기 한 곳). W82: 머리 줄 아이콘 다섯과 속도가 들어가는 264. */
+  names: 264,
   status: 40,
   /** 단추와 입력 칸의 높이. */
   control: 36,
   /** 둘째 줄 지금 상태 글자와 다음 행동 단추의 폭. */
-  state: 180,
+  state: 170,
   next: 150
 } as const
 
@@ -41,7 +43,10 @@ export interface WorkspaceCommand {
   on?: boolean
 }
 
-/** One row of 「하는 일 ▾」. `status` is the text on the right: 「끝 · 시안 1」, 「지금」, 「남음」. */
+/**
+ * One 단계 탭 of the second line and one row of the 묶음 메뉴. `status` is said in the menu as given (「끝 · 2판」); the tab
+ * says only its word under the name: 끝 · 지금 · 남음 · 건너뜀 (`tabStatus`).
+ */
 export interface WorkspaceTask {
   id: string
   label: string
@@ -53,9 +58,40 @@ export interface WorkspaceTask {
 }
 
 export interface WorkspaceTaskGroup {
-  /** 「앞선 판」 and the like; the first group has none. */
+  /** The 묶음 단추's name when this group's tab is shown (「그림 만들기」), or a menu heading (「앞선 판」). */
   title?: string
   tasks: WorkspaceTask[]
+  /** Only in the 묶음 메뉴 (앞선 판, 동작 목록): never tabs, never counted as 단계. */
+  menuOnly?: boolean
+}
+
+/** 결정 4: 단계가 이만큼 이상인 종류만 묶음 단추를 둔다. */
+export const GROUP_BUTTON_FROM = 7
+
+/**
+ * 둘째 줄 왼쪽에 무엇을 둘지: 단계가 7개 이상이면 묶음 단추와 그 묶음의 탭, 아니면 탭만(모든 단계). `menuOnly` groups never
+ * become tabs and are not counted.
+ */
+export function stageTabs(groups: WorkspaceTaskGroup[]): {
+  grouped: boolean
+  group: WorkspaceTaskGroup | null
+  tabs: WorkspaceTask[]
+  steps: WorkspaceTask[]
+  current: WorkspaceTask | null
+} {
+  const stepGroups = groups.filter((group) => !group.menuOnly && group.tasks.length)
+  const steps = stepGroups.flatMap((group) => group.tasks)
+  const grouped = steps.length >= GROUP_BUTTON_FROM
+  const group = stepGroups.find((g) => g.tasks.some((task) => task.current)) ?? stepGroups[0] ?? null
+  return { grouped, group, tabs: grouped ? group?.tasks ?? [] : steps, steps, current: steps.find((task) => task.current) ?? null }
+}
+
+/** The word under a tab's name. */
+export function tabStatus(task: WorkspaceTask): '끝' | '지금' | '남음' | '건너뜀' {
+  if (task.current) return '지금'
+  if (task.status.startsWith('끝')) return '끝'
+  if (task.status.startsWith('건너뜀')) return '건너뜀'
+  return '남음'
 }
 
 /** Where a check points: the frame calls `onCheck`, and the kind selects that cut and layer and brings the cells in view. */
@@ -105,7 +141,7 @@ export interface WorkspaceView {
   selection?: { x: number; y: number; w: number; h: number } | null
 }
 
-/** A row of the timeline's long row list. Its name cell is 240 wide; `cells` fill the rest. */
+/** A row of the timeline's long row list (46 high). Its name cell is 240 wide; `cells` fill the rest. */
 export interface WorkspaceRow {
   id: string
   name: React.ReactNode

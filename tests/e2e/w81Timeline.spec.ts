@@ -125,7 +125,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       await expect(thumbnails).toHaveCount(3)
       expect(new Set(await thumbnails.evaluateAll((images) => images.map((img) => img.getAttribute('src')))).size).toBe(3)
       for (const side of ['앞', '뒤']) {
-        const onion = page.getByRole('button', { name: new RegExp(`${side} 컷 겹쳐 보기`) })
+        const onion = page.getByRole('button', { name: `${side} 컷 겹치기`, exact: true })
         await expect(onion).toBeEnabled()
         if (await onion.getAttribute('aria-pressed') !== 'true') await onion.click()
       }
@@ -141,8 +141,9 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       })
       const selectors = ['.wt-play', '.wt-speed', '.wt-repeat', '.ws-canvas', '.ed-hit', '.ws-timeline', '.ws-rows-name']
       const before = await boxes(page, selectors)
-      expect(before['.wt-play'].width).toBe(76)
-      expect(before['.wt-speed'].width).toBe(72)
+      // W82: 재생 · 반복은 아이콘 36, 속도 52.
+      expect(before['.wt-play'].width).toBe(36)
+      expect(before['.wt-speed'].width).toBe(52)
       await expect(speed).toHaveValue('1')
       const stopPlayClip = await startClip(page, 'play')
       await shot(page, 'w81b-play-00')
@@ -310,9 +311,9 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       await expect(page.locator('.ws-row')).toHaveCount(17)
       await expect(page.locator('.wt-cut')).toHaveCount(47)
       const bounds = await boxes(page, ['.ws-rows', '.ws-rows-head', '.ws-rows-name', '.ws-row'])
-      expect(bounds['.ws-rows-name'].width).toBe(240)
+      expect(bounds['.ws-rows-name'].width).toBe(264)
       expect(bounds['.ws-rows-head'].height).toBe(40)
-      expect(bounds['.ws-row'].height).toBe(40)
+      expect(bounds['.ws-row'].height).toBe(46)
       await page.getByRole('button', { name: '끝 고르기' }).click()
       const end = await boxes(page, ['.ws-rows-head', '.ws-rows-name', '.ws-row[aria-selected=true]', '.wt-column:last-child'])
       expect(end['.ws-rows-head'].y).toBe(bounds['.ws-rows-head'].y)
@@ -322,14 +323,14 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       const scroll = bounds['.ws-rows']
       expect(row.y).toBeGreaterThanOrEqual(scroll.y + 40)
       expect(row.y + row.height).toBeLessThanOrEqual(scroll.y + scroll.height)
-      expect(cut.x).toBeGreaterThanOrEqual(scroll.x + 240)
+      expect(cut.x).toBeGreaterThanOrEqual(scroll.x + 264)
       expect(cut.x + cut.width).toBeLessThanOrEqual(scroll.x + scroll.width)
       await expect(page.locator('.wt-cut').last()).toContainText('키컷 · 막힘 · 고름')
       await expect(page.locator('.ws-row[aria-selected=true] .wt-row-name')).toHaveText('레이어 17')
       await shot(page, 'w81b-scroll')
       await page.getByRole('button', { name: '끝 조각을 앞으로' }).click()
       const moved = await boxes(page, ['[data-cut-id="piece-47"]'])
-      expect(moved['[data-cut-id="piece-47"]'].x).toBeGreaterThanOrEqual(scroll.x + 240)
+      expect(moved['[data-cut-id="piece-47"]'].x).toBeGreaterThanOrEqual(scroll.x + 264)
       await expect(page.locator('[data-cut-id="piece-47"] .wt-cut')).toHaveAttribute('aria-pressed', 'true')
 
       url.searchParams.set('time', '')

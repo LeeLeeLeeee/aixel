@@ -1851,6 +1851,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       crumbs: [{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }],
       tasks: stageWorkspaceTasks(stages, stage.def.id, p.onStage),
       checks: (stage.checks?.checks ?? []).flatMap(({ ok, id, label, level, text }) => ok || level === 'notice' ? [] : [{ id, label, level, where: text }]),
+      checked: !!stage.checks,
       onCheck: ({ id }) => checks.select(checks.selected === id ? null : id),
       note: sendError?.version === sendable?.version && sendError ? sendError.text : stage.heldWhy ?? shownMessage,
       settings, settingsLabel: stage.propCanvas ? '그림판 크기' : sceneRenderStage ? '렌더 설정' : kindFinish ? '마무리 설정' : '설정',

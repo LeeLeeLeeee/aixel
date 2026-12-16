@@ -42,6 +42,7 @@ import { tallCopy } from './w81AssetFixture'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
+import { currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -59,18 +60,15 @@ const box = async (page: Page, selector: string) => {
 }
 
 async function openF3Stage(page: Page, label: string): Promise<void> {
-  const task = page.locator('.ws-task')
+  const tabs = page.locator('.ws-tabs')
   const title = page.locator('.stage-title h1')
-  await expect(task.or(title).first()).toBeVisible()
-  if (await task.isVisible()) {
-    if (!(await task.textContent())?.startsWith(label)) {
-      await task.click()
-      await page.getByRole('menuitem', { name: new RegExp(label) }).click()
-    }
+  await expect(tabs.or(title).first()).toBeVisible()
+  if (await tabs.isVisible()) {
+    if (!(await currentStage(page).textContent())?.startsWith(label)) await openTab(page, new RegExp(label))
   } else if ((await title.textContent())?.trim() !== label) {
     await page.locator('.strip-box[title="' + label + '"]').click()
   }
-  await expect(task).toContainText(label)
+  await expect(currentStage(page)).toContainText(label)
 }
 
 test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 마무리 판과 묶음을 만든다', async () => {
@@ -194,8 +192,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
                 const undo = page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true })
                 await undo.click()
                 await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
-                await page.locator('.ws-task').click()
-                await page.getByRole('menuitem', { name: /^손질/ }).click()
+                await openTab(page, /^손질/)
                 await expect(page.locator('.stage-title h1')).toHaveText('손질')
                 await page.locator('.strip-box[title="마무리"]').click()
                 await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
@@ -446,7 +443,7 @@ test('W81 F3: 레이어 소품의 마스크 크기를 바꾸고 그린 마스크
       const record = process.env.AIXEL_F3_RECORD
       if (record) await page.screenshot({ path: join(record, '07-prop-mask.png') })
       await button('레이어에 넣기').click()
-      await expect(page.locator('.ws-task')).toContainText('레이어 편집')
+      await expect(currentStage(page)).toContainText('레이어 편집')
       await expect.poll(stream).toMatchObject({ kind: 'scroll', width: 24, height: 42,
         mask: { hash: expect.any(String), ext: 'png' } })
       const body = await stream()
@@ -537,7 +534,7 @@ FAKE_PLAN=`))
         await button('확대').click()
         await expect(page.getByText('64×64px · 125%', { exact: true })).toBeVisible()
         await button('단계 화면으로').click()
-        await expect(page.locator('.ws-task')).toContainText('다듬기')
+        await expect(currentStage(page)).toContainText('다듬기')
         await button('2D 편집기 열기').click()
         await expect(canvas).toBeVisible()
         await expect(page.getByText('64×64px · 125%', { exact: true })).toBeVisible()
@@ -649,7 +646,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // 1. No motion: the first motion is the one next action.
-      await expect(page.locator('.ws-task')).toContainText('첫 동작 만들기')
+      await expectNewMotion(page)
       await expect(next).toHaveText('걷기 만들기')
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('동작 없음')
       await expect(page.locator('.ws-next')).toHaveCount(1)
@@ -657,18 +654,18 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await shot(page, '1-first-motion')
 
       // 자세만 보내기: the box at the right, the picture in the middle of the 824 left, the timeline where it was.
-      const timeline = await box(page, '.ws-timeline')
       const wide = await box(page, '.ws-canvas-area')
       await page.getByRole('button', { name: '자세만 보내기' }).click()
       const side = page.getByRole('dialog', { name: '확인 칸' })
       await expect(side).toContainText('동작 없음 · 자세만')
       const area = await box(page, '.ws-canvas-area')
-      expect(area.x).toBe(64)
-      expect(area.width).toBe(824)
+      // W82: 도구 48, 그림 1120에서 확인 칸 280을 뺀 840. 새 동작 자리는 시간표가 없다.
+      expect(area.x).toBe(48)
+      expect(area.width).toBe(840)
       expect((await box(page, '.ws-side')).x).toBeGreaterThanOrEqual(888)
-      expect(await box(page, '.ws-timeline')).toEqual(timeline)
+      await expect(page.locator('.ws-timeline')).toHaveCount(0)
       const picture = await box(page, '.ws-canvas-area canvas')
-      expect(Math.abs(picture.x + picture.width / 2 - (64 + 824 / 2))).toBeLessThanOrEqual(2)
+      expect(Math.abs(picture.x + picture.width / 2 - (48 + 840 / 2))).toBeLessThanOrEqual(2)
       await expect(next).toBeDisabled()
       await shot(page, '2-pose-send')
       await side.getByRole('button', { name: '보내기', exact: true }).click()
@@ -684,7 +681,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
       await expect(page.locator('.ws-crumb-menu').nth(1)).toContainText('기준 방향')
-      await expect(page.locator('.ws-task')).toContainText('동작 · 걷기')
+      await expectMotion(page, '걷기')
       // New cuts are not reviewed yet: the picture review comes before 「걷기 확정」.
       await expect(next).toHaveText('Claude에게 검토 요청')
       const draft = (await (await motionStage()).readDraft()).document
@@ -774,16 +771,15 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
 
       // 리뷰 1: a pose edit is read again: confirming waits for the pose task's own steps and 새 동작 is held; undoing it
       // brings the confirmed pose back.
-      await page.locator('.ws-task').click()
-      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /자세 확인/ }).click()
-      await expect(page.locator('.ws-task')).toContainText('자세 확인')
+      await openTab(page, /^자세$/)
+      await expect(currentStage(page)).toHaveText('자세')
       await expect(next).toHaveText('걷기 열기')
       await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
       await page.getByRole('button', { name: '앞으로', exact: true }).click()
       // W81 joint: the 관절 and 부위 are worked out here, by the person's press (a 부위 edit is not cut away by itself).
       await expect(next).toHaveText('관절과 부위 계산', { timeout: 15_000 })
       await page.locator('.ws-task').click()
-      await expect(page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /새 동작 만들기/ })).toBeDisabled()
+      await expect(page.getByRole('menu', { name: '단계' }).getByRole('menuitem', { name: /새 동작 만들기/ })).toBeDisabled()
       await page.keyboard.press('Escape')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect(next).toHaveText('걷기 열기', { timeout: 15_000 })
@@ -804,14 +800,13 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
           return reply
         })
       }, 'export:inspect-character-send')
-      await page.locator('.ws-task').click()
-      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /게임에 보내기/ }).click()
+      await openTab(page, /^보내기/)
       await expect(side).toContainText('옛 기준')
       await side.getByRole('button', { name: '보내기', exact: true }).click()
       await expect(side.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })).toBeVisible()
       await shot(page, '8-old-pose')
       await side.getByRole('button', { name: '동작 먼저 고치기' }).click()
-      await expect(page.locator('.ws-task')).toContainText('동작 · 걷기')
+      await expectMotion(page, '걷기')
     })
 
     // 5. The setting off: the old task screen.
@@ -832,9 +827,12 @@ test('W81 F2: 자세 확인 · 부위 행, 붙는 점 · 도는 점, 몸 틀 겹
   try {
     await open(async (page) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await page.locator('.ws-task').click()
-      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /자세 확인/ }).click()
-      await expect(page.locator('.ws-task')).toContainText('자세 확인')
+      await openTab(page, /^자세$/)
+      await expect(currentStage(page)).toHaveText('자세')
+      // W82: 도구가 가장 많은 자세 단계도 1280×760에서 도구 칸이 넘치지 않는다.
+      await page.setViewportSize({ width: 1280, height: 760 })
+      await expect.poll(() => page.locator('.ws-tools').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
+      await page.setViewportSize({ width: 1280, height: 720 })
       const rows = page.locator('.ws-row')
       await expect(rows).toHaveCount(17)
       await expect(page.locator('.ws-palette')).toHaveCount(0)
@@ -874,8 +872,7 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
     await open(async (page, app) => {
       const next = page.locator('.ws-next')
       const menu = async (name: RegExp) => {
-        await page.locator('.ws-task').click()
-        await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name }).click()
+        await openTab(page, name)
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(next).toHaveText('걷기 만들기')
@@ -888,12 +885,11 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       const pick = JSON.parse(await readFile(join((await motionStage()).dir, 'pick.json'), 'utf8')) as { job?: { skipCutCleanup?: boolean }; skipCutCleanup?: boolean }
       expect(pick.job?.skipCutCleanup ?? pick.skipCutCleanup).toBe(true)
 
-      // The timeline: 구간 above, each cut's picture, 몸 틀 below (hidden until shown).
+      // The timeline: each cut's picture, 몸 틀 below (hidden until shown). W82: 구간이 하나뿐인 걷기는 구간 행 없음.
       const rows = page.locator('.ws-timeline .ws-row')
-      await expect(rows.first()).toContainText('구간')
+      await expect(page.locator('.ws-timeline .wa-span')).toHaveCount(0)
       await expect(rows.last()).toContainText('몸 틀')
-      await expect(page.locator('.ws-timeline .wa-span').first()).toContainText('걷기')
-      await expect(rows.nth(1).locator('img')).toHaveCount(6)
+      await expect(rows.first().locator('img')).toHaveCount(6)
       await page.getByRole('button', { name: '몸 틀 · 숨김' }).click()
       await expect(page.locator('.wa-body-lines')).toBeVisible()
       // Every bone of the cut's pose, each joined to its parent (리뷰 9).
@@ -985,7 +981,7 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
 
       // 관절: the joints on the 모형, picked in the rows and dragged on the canvas.
       await menu(/^관절/)
-      await expect(page.locator('.ws-task')).toContainText('관절')
+      await expect(currentStage(page)).toContainText('관절')
       const jointRows = page.locator('.ws-timeline .ws-row')
       expect(await jointRows.count()).toBeGreaterThan(5)
       // An end point (리뷰 2): picking its row brings it forward, and the drag moves that end alone.
@@ -1017,8 +1013,8 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await expect.poll(() => hashOf(stageOf('05-joints'))).toBe(joints)
 
       // 자세 확인: a part hidden from view only; the part line on the status bar, not over the picture.
-      await menu(/^자세 확인/)
-      await expect(page.locator('.ws-task')).toContainText('자세 확인')
+      await menu(/^자세$/)
+      await expect(currentStage(page)).toHaveText('자세')
       await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
       await expect(page.locator('.ws-info')).toContainText('지금 부위: 오른 아래팔')
       await expect(page.locator('.ed-focus-tag')).toHaveCount(0)
@@ -1037,7 +1033,7 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       expect(await hashOf(stageOf('06-parts'))).toBe(parts)
 
       // 받는 곳: the game the character was made for.
-      await menu(/게임에 보내기/)
+      await menu(/^보내기/)
       await expect(page.getByRole('dialog', { name: '확인 칸' })).toContainText('aixel 보관함 →')
     })
   } finally {
@@ -1100,8 +1096,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
     await open(async (page) => {
       const next = page.locator('.ws-next')
       const menu = async (name: RegExp) => {
-        await page.locator('.ws-task').click()
-        await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name }).click()
+        await openTab(page, name)
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // A walk built on the 관절 and 부위 confirmed now.
@@ -1111,7 +1106,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
 
       // 관절: the 마네킹 is the 모형's body plan, the only one this rig reads.
       await menu(/^관절/)
-      await expect(page.locator('.ws-task')).toContainText('관절')
+      await expect(currentStage(page)).toContainText('관절')
       const mannequin = page.getByRole('combobox', { name: '마네킹' })
       await expect(mannequin).toBeVisible()
       await expect(mannequin.locator('option:checked')).toContainText('마네킹 · ')
@@ -1212,8 +1207,7 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
     await fresh.open(async (page) => {
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await page.locator('.ws-task').click()
-      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /^관절/ }).click()
+      await openTab(page, /^관절/)
       await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
       await page.getByLabel('맞출 곳').fill(FIT_WORDS)
       await next.click()
@@ -1277,7 +1271,7 @@ test('W81jointfix: 관절 없는 캐릭터는 관절과 부위를 스스로 계�
       const state = page.locator('.ws-state')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // 첫 맞춤 works the 관절 and 부위 out from the 모형 by itself, and the 관절 place opens on them.
-      await expect(page.locator('.ws-task')).toContainText('관절', { timeout: 120_000 })
+      await expect(currentStage(page)).toContainText('관절', { timeout: 120_000 })
       await expect(page.locator('.wt-row-name', { hasText: '골반' })).toBeVisible({ timeout: 60_000 })
       await expect(next).toHaveText('자세 확정', { timeout: 60_000 })
       await expect(next).toBeEnabled()
@@ -1312,9 +1306,8 @@ test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도
       const leaveAndOpenWalk = async () => {
         await page.getByRole('button', { name: '라이브러리', exact: true }).click()
         await asset.click()
-        await page.locator('.ws-task').click()
-        await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /^걷기/ }).click()
-        await expect(page.locator('.ws-task')).toContainText('동작 · 걷기')
+        await openTab(page, /^걷기/)
+        await expectMotion(page, '걷기')
         await expect(cuts).toHaveCount(6)
       }
       await asset.click()
@@ -1425,7 +1418,7 @@ test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하�
         .find(({ task }) => task.kind === 'redo')
       const openWalk = async () => {
         await asset.click()
-        await expect(page.locator('.ws-task')).toContainText('동작 · 걷기')
+        await expectMotion(page, '걷기')
         await expect(cuts).toHaveCount(6)
       }
       await asset.click()
@@ -1494,20 +1487,18 @@ for (const laterFails of [false, true]) test(laterFails
     const list = (page: Page) => page.evaluate((target) => window.aixelMotions.list(target), target)
     const walkJob = async (page: Page) => (await list(page)).pick?.jobs.find(({ name }) => name === '걷기')
     const task = async (page: Page, name: RegExp) => {
-      await page.locator('.ws-task').click()
-      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name }).click()
+      await openTab(page, name)
     }
     let before: NonNullable<Awaited<ReturnType<typeof walkJob>>>
     let baseHash: string
     await open(async (page) => {
       const next = page.locator('.ws-next')
-      const walk = page.locator('.ws-task')
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await task(page, /^새 동작 만들기/)
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await expect(next).toHaveText('걷기 만들기')
       await next.click()
-      await expect(walk).toContainText('동작 · 걷기', { timeout: 120_000 })
+      await expectMotion(page, '걷기', 120_000)
       before = (await walkJob(page))!
       const base = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), before.stages[0].stageId)
       baseHash = documentHash((await base.readDraft()).document)
@@ -1529,25 +1520,25 @@ for (const laterFails of [false, true]) test(laterFails
     }
     await open(async (page) => {
       const next = page.locator('.ws-next')
-      const walk = page.locator('.ws-task')
       const dirs = page.locator('.ws-crumb-menu').nth(1)
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       const motions = page.getByRole('button', { name: '동작', exact: true }).first()
-      await expect(walk.or(motions).first()).toBeVisible()
-      if (!(await walk.isVisible())) await motions.click()
-      await expect(walk).toContainText('동작 · 걷기')
+      const tabs = page.locator('.ws-tabs')
+      await expect(tabs.or(motions).first()).toBeVisible()
+      if (!(await tabs.isVisible())) await motions.click()
+      await expectMotion(page, '걷기')
       await dirs.click()
       const menu = page.getByRole('menu', { name: '방향' })
       if (!laterFails) await expect(menu.getByRole('menuitemcheckbox', { name: '왼쪽 위', exact: true })).toBeDisabled()
       await menu.getByRole('menuitemcheckbox', { name: '오른쪽 위 이어서 만들기', exact: true }).click()
-      await expect(walk).toContainText('동작 이어서 만들기')
+      await expectNewMotion(page)
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
       await expect(dirs).toContainText('오른쪽 위')
       await expect(page.locator('.ws-state')).toContainText('남은 방향')
       await expect(next).toHaveText('걷기 이어서 만들기')
       await next.click()
 
-      await expect(walk).toContainText('동작 · 걷기', { timeout: 120_000 })
+      await expectMotion(page, '걷기', 120_000)
       await expect(dirs).toContainText('오른쪽 위')
       await expect(page.locator('.wt-cut')).toHaveCount(6)
       const job = (await walkJob(page))!

@@ -1,9 +1,10 @@
-/* W81 공통 작업 화면 틀. Sizes: contract.ts WORKSPACE_SIZE. */
+/* W81 공통 작업 화면 틀, W82 고침. Sizes: contract.ts WORKSPACE_SIZE. */
 .ws {
   --ws-orange: #fb794d;
+  --ws-right: 112px;
   display: grid;
   grid-template-rows: 40px 48px minmax(0, 1fr) 180px 40px;
-  grid-template-columns: 64px minmax(0, 1fr) 112px;
+  grid-template-columns: 48px minmax(0, 1fr) var(--ws-right);
   grid-template-areas:
     'top top top'
     'bar bar bar'
@@ -17,7 +18,7 @@
   line-height: 1.4;
   word-break: keep-all;
 }
-.ws-no-palette { grid-template-columns: 64px minmax(0, 1fr) 0; }
+.ws-no-timeline { grid-template-rows: 40px 48px minmax(0, 1fr) 0 40px; }
 .ws-top { grid-area: top; min-width: 0; }
 .ws-top > .top { height: 40px; padding: 0 16px; }
 .ws-top .runs-menu { top: 40px; }
@@ -40,7 +41,7 @@
 }
 .ws-state {
   flex: none;
-  width: 180px;
+  width: 170px;
   text-align: right;
   font-size: 12px;
   color: #a3a3a3;
@@ -64,7 +65,8 @@
 .ws-next:disabled { background: #3a3a3a; color: #a3a3a3; cursor: default; }
 .ws-menu-wrap { position: relative; flex: none; }
 .ws-task {
-  width: 168px;
+  flex: none;
+  width: 118px;
   height: 36px;
   display: flex;
   align-items: center;
@@ -105,7 +107,46 @@
   box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
 }
 .ws-top .ws-menu { right: 0; }
-.ws-task-menu { left: 0; width: 300px; }
+.ws-task-menu { left: 0; width: 240px; max-height: 560px; }
+.ws-menu-head { padding: 6px 10px 2px; font-size: 12px; font-weight: 700; color: #d4d4d4; }
+/* 단계 탭: 이름 아래 상태 글자. 지금 단계는 밝은 바탕; 자리는 고정(고를 때 밀리지 않음). */
+.ws-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 40px;
+  padding: 0 2px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+}
+.ws-tab {
+  flex: none;
+  min-width: 36px;
+  height: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a3a3a3;
+  font: inherit;
+  line-height: 1.1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ws-tab:hover:not(:disabled) { background: #1f1f1f; }
+.ws-tab[aria-current='step'] { background: #3a3a3a; color: #fff; cursor: default; }
+.ws-tab:disabled { cursor: default; }
+.ws-tab-name { font-size: 12px; font-weight: 700; }
+.ws-tab-word { font-size: 10px; font-weight: 600; }
+.ws-tab-끝 { color: #6ee7a8; }
+.ws-tab-지금 { color: var(--ws-orange); }
+.ws-tab-남음, .ws-tab-건너뜀 { color: #8f8f8f; }
+.ws-icon-slot { display: inline-flex; flex: none; }
 .ws-menu-group + .ws-menu-group { border-top: 1px solid #262626; margin-top: 4px; padding-top: 4px; }
 .ws-menu-title { padding: 8px 10px 4px; font-size: 12px; color: #a3a3a3; }
 .ws-menu-item {
@@ -137,9 +178,12 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* 자세 단계(부위 도구 5 + 그리기 4 + 고르기 + 접은 색 묶음)가 1280×760의 시간표 옆 452에 들어가는 간격. */
   gap: 2px;
   padding: 6px 0;
 }
+/* 도구 묶음 사이 선. */
+.ws-tool-sep { flex: none; width: 28px; height: 1px; margin: 2px 0; background: #333; }
 .ws-canvas {
   grid-area: canvas;
   position: relative;
@@ -155,6 +199,7 @@
   border-left: 1px solid #262626;
 }
 .ws-no-palette .ws-palette { display: none; }
+.ws-no-timeline .ws-timeline { display: none; }
 .ws-timeline {
   grid-area: timeline;
   min-width: 0;
@@ -243,17 +288,17 @@
 .ws-rows { height: 100%; overflow: auto; position: relative; }
 .ws-rows-head, .ws-row { display: flex; min-width: 100%; width: max-content; }
 .ws-rows-head { position: sticky; top: 0; z-index: 2; height: 40px; background: #0a0a0a; border-bottom: 1px solid #262626; }
-.ws-row { height: 40px; border-bottom: 1px solid #1f1f1f; }
+.ws-row { height: 46px; border-bottom: 1px solid #1f1f1f; box-sizing: border-box; }
 .ws-row[aria-selected='true'] { background: #1c1c1c; }
 .ws-rows-name {
   position: sticky;
   left: 0;
   z-index: 1;
   flex: none;
-  width: 240px;
+  width: 264px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 0 6px;
   background: inherit;
   background-color: #0a0a0a;
@@ -407,7 +452,7 @@
 .ws-crumb-menu[aria-expanded='true'] { background: #262626; }
 .ws-crumb-menu:disabled { color: #8f8f8f; cursor: default; }
 .ws-top .crumb-wrap.ws-menu-wrap .ws-menu { left: 0; right: auto; }
-/* The side box takes 280 of the canvas's 1104: the picture is drawn in the middle of the 824 left. */
+/* The side box takes 280 of the canvas (1120 with the palette): the picture is drawn in the middle of the 840 left. */
 .ws-side-open .ws-canvas-area { right: 280px; }
 .ws-side {
   position: absolute; z-index: 30;
@@ -416,3 +461,16 @@
   background: #171717; box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
 }
 .ws-no-palette.ws-side-open .ws-canvas-area { right: 392px; }
+
+/* W82: 접힌 도구 묶음을 펼친 칸 (도구 열 오른쪽). */
+.ws-tool-fly {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}

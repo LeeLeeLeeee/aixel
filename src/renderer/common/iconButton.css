@@ -1,0 +1,51 @@
+/* W82 아이콘 단추 36 × 36과 툴팁. */
+.ic { flex: none; display: block; }
+.ic-wrap { position: relative; display: inline-flex; flex: none; }
+.ic-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #d4d4d4;
+  cursor: pointer;
+}
+.ic-btn:hover:not(:disabled) { background: #1f1f1f; color: #fff; }
+.ic-btn[aria-pressed='true'] { background: #2e2e2e; color: #fff; }
+.ic-btn:disabled { color: #5c5c5c; cursor: default; }
+.ic-btn:focus-visible { outline: 2px solid #7cb4ff; outline-offset: -2px; }
+/* 모서리 삼각형: a folded group. */
+.ic-folded::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border-left: 5px solid transparent;
+  border-bottom: 5px solid currentColor;
+}
+.ic-tip {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #f5f5f5;
+  color: #111;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 45%);
+}
+.ic-tip-note { color: #555; font-weight: 500; white-space: normal; }
+.ic-tip-right { transform: translateY(-50%); }
+.ic-tip-below { transform: translateX(-50%); }
+.ic-tip-above { transform: translate(-50%, -100%); }

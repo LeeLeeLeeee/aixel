@@ -83,18 +83,18 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await expect(page.locator('.ws')).toBeVisible()
       await expect(page.locator('.ed-hit')).toBeVisible()
 
-      // 칸 크기: 첫째 줄 40, 둘째 줄 48, 그림 1104×412, 시간표 180, 상태줄 40, 도구 64, 팔레트 112.
+      // 칸 크기(W82): 첫째 줄 40, 둘째 줄 48, 그림 1120×412, 시간표 180, 상태줄 40, 도구 48, 팔레트 112, 행 46, 이름 칸 264.
       const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!
       expect((await box('.ws-top')).height).toBe(40)
       expect((await box('.ws-bar')).height).toBe(48)
       const canvas = await box('.ws-canvas')
-      expect([canvas.width, canvas.height]).toEqual([1104, 412])
+      expect([canvas.width, canvas.height]).toEqual([1120, 412])
       expect((await box('.ws-timeline')).height).toBe(180)
       expect((await box('.ws-status')).height).toBe(40)
-      expect((await box('.ws-tools')).width).toBe(64)
+      expect((await box('.ws-tools')).width).toBe(48)
       expect((await box('.ws-palette')).width).toBe(112)
-      expect((await box('.ws-rows-name')).width).toBe(240)
-      expect((await box('.ws-row')).height).toBe(40)
+      expect((await box('.ws-rows-name')).width).toBe(264)
+      expect((await box('.ws-row')).height).toBe(46)
       for (const control of await page.locator('.ws-bar button, .ws-status button, .ws-next').all()) {
         if (await control.isVisible()) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(36)
       }
@@ -104,17 +104,13 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await expect(page.locator('.ws-top').getByRole('button', { name: '설정' })).toBeVisible()
       await expect(page.locator('.ws-top .top-runs')).toBeVisible()
       await expect(page.getByRole('button', { name: '연필' })).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.locator('.ws-tool[aria-pressed="true"] .ws-tool-key')).toHaveText('고름 B')
+      await expect(page.locator('.ws-tools [aria-pressed="true"]')).toHaveCount(1)
       await shot(page, 'w81a-main')
 
-      // 하는 일 ▾: 이 에셋의 단계, 지금 단계에 「지금」.
-      await page.locator('.ws-task').click()
-      const tasks = page.getByRole('menu', { name: '하는 일' })
+      // W82 단계 탭: 이 에셋의 단계, 지금 단계 이름 아래 「지금」, 단계 번호 없음.
+      const tasks = page.getByRole('group', { name: '단계' })
       await expect(tasks.locator('[aria-current="step"]')).toContainText('지금')
-      await expect(tasks).not.toContainText(/\d+ 손질/)
-      await shot(page, 'w81a-task-menu')
-      await page.keyboard.press('Escape')
-      await expect(tasks).toBeHidden()
+      await expect(tasks).not.toContainText(/\d+ ?손질/)
 
       // 보기 메뉴: 격자 끄고 켜기.
       await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()

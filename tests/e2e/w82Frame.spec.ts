@@ -1,0 +1,190 @@
+// W82 I1 공통 틀: 시간 없는 화면은 시간표 없이 그림 1120×592, 단계 탭과 상태 글자, 아이콘 도구와 툴팁(마우스 · 키보드 같은 글),
+// 상태줄 「검사 전」, 시간 있는 화면은 재생 줄 고정 · 행 46 · 레이어만 스크롤, 색 도구 접기, 1280×760에서 잘림 · 넘침 0,
+// 재생할 때 자리 밀림 0. 라이브러리는 임시 폴더. 그림은 AIXEL_E2E_SHOTS가 있으면 남긴다.
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import type { EditChange } from '../../src/core/edits'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { addFrame } from '../../src/core/methods/pixel/frameChanges'
+import { addLayer } from '../../src/core/methods/pixel/docChanges'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+const LIGHT = '#f0c09a'
+
+async function flame(path: string): Promise<void> {
+  const image = blankImage(32, 32)
+  for (let y = 8; y < 30; y++) for (let x = 6; x < 26; x++) {
+    const d = (x - 16) ** 2 / 100 + (y - 22) ** 2 / 64
+    if (d <= 1) setPixel(image, x, y, d > 0.7 ? DARK : y < 18 ? RED : LIGHT)
+  }
+  await writeFile(path, encodePng(image))
+}
+
+/** Words cut short, controls outside the 1280×720 window, buttons under 36: none in the frame's own zones. */
+async function frameFaults(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const faults: string[] = []
+    const name = (el: Element): string => `${el.tagName.toLowerCase()}.${Array.from(el.classList).join('.')} 「${(el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 24)}」`
+    const zones = document.querySelectorAll('.ws-top, .ws-bar, .ws-tools, .ws-status, .ws-rows-head, .ws-rows-name')
+    // Whatever sits in a name cell (264) stays inside it: the head's icons never run into 「컷 1」.
+    for (const cell of Array.from(document.querySelectorAll('.ws-rows-name'))) {
+      const edge = cell.getBoundingClientRect().right
+      for (const el of Array.from(cell.querySelectorAll('button, select, .ws-row-tag, .wt-row-note'))) {
+        if (el.getBoundingClientRect().right > edge + 0.5) faults.push(`이름 칸 밖 ${name(el)}`)
+      }
+    }
+    for (const zone of Array.from(zones)) {
+      for (const el of [zone, ...Array.from(zone.querySelectorAll('*'))]) {
+        const box = el.getBoundingClientRect()
+        if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') continue
+        if (el instanceof HTMLElement && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0
+          && getComputedStyle(el).overflowX !== 'visible' && !el.matches('.ws-rows-head, .ws-rows-name')) faults.push(`잘림 ${name(el)} ${el.scrollWidth}>${el.clientWidth}`)
+        if (el.matches('button, select') && !el.closest('.ws-rows-cells')) {
+          if (box.right > 1280.5 || box.bottom > 720.5 || box.left < -0.5 || box.top < -0.5) faults.push(`창 밖 ${name(el)}`)
+          if (box.height < 35.5) faults.push(`36 미만 ${name(el)} ${box.height}`)
+        }
+      }
+    }
+    return faults
+  })
+}
+
+test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280×760', async () => {
+  test.setTimeout(240_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w82frame-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  if (shots) await mkdir(shots, { recursive: true })
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  }
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const png = join(temp, '불꽃.png')
+    await flame(png)
+    const still = await importPicture(lib, png, { name: '불씨', palette: [DARK, RED, LIGHT] })
+    const moving = await importPicture(lib, png, { name: '불꽃', palette: [DARK, RED, LIGHT] })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, moving.assetId), '04-touch')
+    const save = async (reason: string, make: (doc: PixelDocument) => EditChange[]): Promise<void> => {
+      const doc = (await stage.readDraft()).document
+      await stage.applyEdit({ author: 'tool:test', reason, baseHash: documentHash(doc), changes: make(doc) })
+    }
+    const first = (await stage.readDraft()).document
+    const layerId = first.layers[0].id
+    const cel = first.layers[0].kind === 'pixel' ? first.layers[0].cels[first.frames[0].id] : undefined
+    if (!cel) throw new Error('no picture')
+    for (let i = 0; i < 5; i++) await save(`${i + 2}컷`, (doc) => addFrame(doc, { durationMs: 100 + i * 10, cels: { [layerId]: { image: cel.image, x: cel.x, y: cel.y } } }).changes)
+    for (let i = 0; i < 6; i++) await save(`레이어 ${i + 2}`, (doc) => addLayer(doc, 'pixel', `불티 ${i + 1}`).changes)
+    expect(still.assetId).not.toBe(moving.assetId)
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(10_000)
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.evaluate(() => localStorage.setItem('aixel.editor.popKeysIntro', '1'))
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!
+
+      // ── 시간 없는 화면(한 장 · 레이어 하나): 시간표 없이 그림이 그 자리까지.
+      await button('불씨').click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.ws')).toBeVisible()
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await expect(page.locator('.ws-timeline')).toHaveCount(0)
+      expect((await box('.ws-top')).height).toBe(40)
+      expect((await box('.ws-bar')).height).toBe(48)
+      expect((await box('.ws-tools')).width).toBe(48)
+      expect((await box('.ws-palette')).width).toBe(112)
+      expect((await box('.ws-status')).height).toBe(40)
+      const canvas = await box('.ws-canvas')
+      expect([canvas.width, canvas.height]).toEqual([1120, 592])
+      // 단계 탭: 이름 아래 상태 글자, 지금 단계 하나. 6단계 이하라 묶음 단추 없음.
+      const now = page.locator('.ws-tab[aria-current="step"]')
+      await expect(now).toHaveCount(1)
+      await expect(now.locator('.ws-tab-word')).toHaveText('지금')
+      for (const word of await page.locator('.ws-tab-word').allTextContents()) expect(['끝', '지금', '남음', '건너뜀']).toContain(word)
+      // 상태줄: 검사가 돌기 전에는 「검사 전」, 돈 뒤 「막힘 n · 알림 n」(손질 단계는 열 때 검사가 돈다).
+      await expect(page.locator('.ws-checks-btn')).toHaveText(/^(검사 전|막힘 \d+ · 알림 \d+)$/)
+      // 아이콘 도구: 마우스는 0.4초 뒤, 키보드 초점은 바로 같은 글. Esc로 닫힘.
+      const pencil = page.locator('.ws-tools').getByRole('button', { name: '연필', exact: true })
+      await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+      await expect(pencil.locator('svg')).toHaveCount(1)
+      await expect(pencil).toHaveText('')
+      await pencil.hover()
+      await expect(page.getByRole('tooltip')).toBeHidden()
+      await expect(page.getByRole('tooltip')).toContainText('연필 B', { timeout: 2000 })
+      await shot(page, 'w82frame-still')
+      await page.mouse.move(640, 300)
+      await expect(page.getByRole('tooltip')).toBeHidden()
+      await page.locator('.ws-tools').getByRole('button', { name: '지우개', exact: true }).focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('tooltip')).toContainText('지우개 E')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('tooltip')).toBeHidden()
+      // 되돌리기 · 다시 하기 · 편집 기록은 아이콘.
+      for (const name of ['되돌리기', '다시 하기', '편집 기록']) await expect(page.locator('.ws-status').getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)
+      // 시간표가 없으니 색 도구 묶음은 펼쳐 둠.
+      await expect(page.locator('.ws-tools .ic-folded')).toHaveCount(0)
+      await expect(page.locator('.ws-tools').getByRole('button', { name: '밑바탕 색', exact: true })).toBeVisible()
+      expect(await frameFaults(page)).toEqual([])
+
+      // ── 시간 있는 화면(6컷 · 레이어 7): 재생 줄 고정, 행 46, 레이어만 스크롤.
+      await page.locator('.ws-top').getByRole('button', { name: '라이브러리' }).click()
+      await button('불꽃').click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.ws-timeline')).toBeVisible()
+      expect((await box('.ws-timeline')).height).toBe(180)
+      expect((await box('.ws-canvas')).height).toBe(412)
+      expect((await box('.ws-rows-head')).height).toBe(40)
+      expect((await box('.ws-row')).height).toBe(46)
+      expect((await box('.ws-rows-name')).width).toBe(264)
+      const head = page.locator('.ws-rows-head')
+      for (const name of ['재생', '반복', '앞 컷 겹치기', '뒤 컷 겹치기', '레이어 더하기']) await expect(head.getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)
+      await expect(head.getByRole('button', { name: '컷 더하기', exact: true })).toBeVisible()
+      await expect(page.locator('.ws-row').first().getByRole('button', { name: /· 보임$/ }).locator('svg')).toHaveCount(1)
+      // 앞 컷 겹치기: 첫 컷에서는 막힘(앞 컷 없음), 둘째 컷에서 켜면 툴팁 끝 「· 켜짐」.
+      await page.locator('.wt-cut').nth(1).click()
+      const onion = head.getByRole('button', { name: '앞 컷 겹치기', exact: true })
+      await onion.click()
+      await expect(onion).toHaveAttribute('aria-pressed', 'true')
+      // 색 도구 묶음은 한 단추(모서리 삼각형)로 접히고, 오른쪽 클릭으로 펼침.
+      const folded = page.locator('.ws-tools .ic-folded')
+      await expect(folded).toHaveCount(1)
+      await folded.click({ button: 'right' })
+      const fly = page.getByRole('menu', { name: '색 도구' })
+      for (const name of ['색 바꾸기', '외곽선 그리기', '밑바탕 색']) await expect(fly.getByRole('button', { name, exact: true })).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(fly).toBeHidden()
+      // 행을 내려도 머리 줄은 그 자리.
+      const headY = (await box('.ws-rows-head')).y
+      await page.locator('.ws-rows').evaluate((el) => { el.scrollTop = el.scrollHeight })
+      expect((await box('.ws-rows-head')).y).toBe(headY)
+      await shot(page, 'w82frame-moving')
+      expect(await frameFaults(page)).toEqual([])
+      // 재생해도 둘째 줄 · 머리 줄 자리는 그대로.
+      const before = await Promise.all(['.ws-tabs', '.ws-next', '.ws-state', '.wt-speed'].map(box))
+      await head.getByRole('button', { name: '재생', exact: true }).click()
+      await expect(head.getByRole('button', { name: '멈춤', exact: true })).toBeVisible()
+      expect(await Promise.all(['.ws-tabs', '.ws-next', '.ws-state', '.wt-speed'].map(box))).toEqual(before)
+      await shot(page, 'w82frame-playing')
+      await head.getByRole('button', { name: '멈춤', exact: true }).click()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

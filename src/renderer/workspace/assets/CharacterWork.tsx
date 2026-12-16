@@ -11,7 +11,7 @@ import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
-import { WorkspaceRows } from '../WorkspaceFrame'
+import { characterTaskGroups, DESIGN_TABS, type CharacterTabState } from '../characterTabs'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
@@ -548,7 +548,21 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     }}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
   const sendNext: WorkspaceCommand = { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true), disabledWhy: sendOpen ? '확인 칸에서 보내기' : null }
-  const tasksMenu = [{ tasks: taskRows }, { title: '동작', tasks: motionRows }, { tasks: sendRows }]
+  // W82: 몸과 동작 묶음의 탭(관절·부위 · 자세 · 동작 · 보내기); the motions are in the 묶음 메뉴.
+  const tab = (id: string): CharacterTabState | undefined => {
+    const found = [...taskRows, ...sendRows].find((t) => t.id === id)
+    if (!found) return undefined
+    const { id: _id, label: _label, ...rest } = found
+    return rest
+  }
+  const motionCurrent = motionRows.some((m) => m.current)
+  const motionOpen = motionRows.find((m) => m.id !== 'new' && !m.disabledWhy) ?? motionRows.at(-1)
+  const tasksMenu = characterTaskGroups({
+    ...Object.fromEntries(DESIGN_TABS.map((id) => [id, tab('design')])),
+    touch: tab('pixel'), joints: tab('joints'), pose: tab('pose'), send: tab('send'),
+    motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
+      open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
+  }, [{ title: '동작', tasks: motionRows }])
   const stageId = editorStage
   let slots: CharacterSlots
   /** A request being asked, a run going or a candidate waiting: said on the state line over the last note. */
@@ -597,15 +611,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
         }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}로 그림</option>)}</select>
         {motions.length === 0 ? <button type="button" className="ws-btn" aria-pressed={sendOpen} onClick={() => setSendOpen(true)}>자세만 보내기</button> : null}
       </>,
-      timeline: <WorkspaceRows label="시간표" selectedId="motions" head={null}
-        columns={<span className="wa-bar-text wa-motion-row">동작</span>}
-        rows={[
-          { id: 'motions', name: <span className="wa-motion-row">{motions.length ? `동작 ${motions.length}` : '동작 없음'}</span>,
-            cells: <span className="wa-motion-row">{newNames.map((name) => (
-              <button key={name} type="button" className="ws-btn" aria-pressed={place.name === name} onClick={() => setPlace({ kind: 'new', name })}>+ {name}</button>
-            ))}</span> },
-          { id: 'body', name: <span className="wa-motion-row">몸 틀 <span className="wa-bar-text">참고</span></span> }
-        ]} />
+      // W82: 시간표는 시간 있는 것만. 새 동작 이름은 경로 「동작 ▾」 메뉴에(「새 동작 · 걷기」).
+      timeline: null
     }
   } else if (place.kind === 'pose' || place.kind === 'joints') {
     // W81 joint: 관절 (05, dragged on the canvas or picked in the rows) and 자세 확인 (06) do the pose's whole work here:
@@ -662,7 +669,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       })) }
       const cleaned = shownMotion?.frames.some(({ cleanedCells }) => cleanedCells !== undefined)
         ? [{ id: 'cleanup', name: '자동 정리', cells: Object.fromEntries(shownMotion.frames.map(({ id, cleanedCells }) => [id, <span className="wa-bar-text">{cleanedCells ?? 0}칸</span>])) }] : []
-      return [spans, ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...cleaned, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
+      // W82: 구간이 하나뿐이면 컷마다 같은 이름이라 구간 행을 뺀다(구간이 여럿인 동작만).
+      const several = new Set(frames.map(({ tags }) => tags[0] ?? null)).size > 1
+      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...cleaned, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
     }
     slots = {
       crumbMenus, tasks: tasksMenu, task: `동작 · ${name}`,

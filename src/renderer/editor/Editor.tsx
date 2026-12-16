@@ -53,9 +53,11 @@ import { useGuideTools, useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
 import { WorkspaceFrame } from '../workspace/WorkspaceFrame'
+import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
+import { IconButton, type IconName } from '../common/IconButton'
 import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
-import { placeOf, rememberPlace } from '../workspace/place'
+import { assetViewOf, placeOf, rememberAssetView, rememberPlace } from '../workspace/place'
 import type { CharacterSlots } from '../workspace/assets/types'
 import { BodyLines, JointRows, PartRows, partsPicture, withoutParts } from '../workspace/assets/PartRows'
 import '../workspace/assets/assets.css'
@@ -76,6 +78,12 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint?: string; stages:
   { id: 'guide', label: '울타리', d: 'M4 6 H16 V14 H4 Z M4 4 V16 M16 4 V16 M8 6 V14 M12 6 V14', stages: ['parts'] },
   { id: 'move', label: '픽셀 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '픽셀 옮기기 · 끈 픽셀을 고른 부위로 · 합친 그림 그대로', stages: ['parts'] }
 ]
+
+/** W82 작업 화면 도구 아이콘(캔버스 「아이콘 · 툴팁 글 · 키」 판). */
+const TOOL_ICONS: Record<string, IconName> = {
+  pencil: 'pencil', eraser: 'eraser', picker: 'picker', fill: 'fill', swap: 'swap', select: 'select', finish: 'outline',
+  part: 'cursor', joint: 'joint', anchor: 'attach', pivot: 'pivot', guide: 'fence', move: 'move'
+}
 
 const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint: string }[] = [
   { id: 'pencil', label: TOOL_LABELS.pencil, key: TOOL_KEYS.pencil, d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 1픽셀 선' },
@@ -802,7 +810,9 @@ export function Editor({
   useEffect(() => {
     if (!wsLayout || !view || restored.current) return
     restored.current = true
-    const place = placeOf(target.root, target.assetId, target.stageId ?? null)
+    const found = placeOf(target.root, target.assetId, target.stageId ?? null)
+    const carried = found?.view ? null : assetViewOf(target.root, target.assetId, view.width, view.height)
+    const place = found ? { ...found, view: found.view ?? carried ?? undefined } : carried ? { assetId: target.assetId, stageId: target.stageId ?? null, view: carried } : null
     if (!place) return
     if (place.layerId && view.layers.some((l) => l.id === place.layerId)) setActiveId(place.layerId)
     if (!frameId && !issueCell && place.frameId && place.frameId !== view.frameId && view.frames.some((f) => f.id === place.frameId)) {
@@ -842,11 +852,12 @@ export function Editor({
   }, [wsLayout, zoom])
   placeNow.current = () => {
     if (!wsLayout || !view || !restored.current || restoringCut.current || zoom <= 0) return
+    const shown = { zoom, scrollLeft: scrolled.current.left, scrollTop: scrolled.current.top,
+      selection: selection ? { x: selection.x, y: selection.y, w: selection.width, h: selection.height } : null }
     rememberPlace(target.root, {
-      assetId: target.assetId, stageId: target.stageId ?? null, frameId: view.frameId, layerId: activeId ?? undefined,
-      view: { zoom, scrollLeft: scrolled.current.left, scrollTop: scrolled.current.top,
-        selection: selection ? { x: selection.x, y: selection.y, w: selection.width, h: selection.height } : null }
+      assetId: target.assetId, stageId: target.stageId ?? null, frameId: view.frameId, layerId: activeId ?? undefined, view: shown
     })
+    rememberAssetView(target.root, target.assetId, view.width, view.height, shown)
   }
   useEffect(() => { placeNow.current() }, [wsLayout, view?.frameId, activeId, zoom, selection])
   useEffect(() => () => placeNow.current(), [])
@@ -1624,12 +1635,6 @@ export function Editor({
           </> : null}
           {reasonFor ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
             value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
-          {view.timeline ? <>
-            <ToggleButton label="앞 컷 겹쳐 보기" shortLabel="앞 컷" on={onion && onionCells !== null} set={() => setOnion(!onion)}
-              disabledWhy={onionCells === null ? '첫 컷 · 앞 컷 없음' : undefined} offWord="없음" />
-            <ToggleButton label="뒤 컷 겹쳐 보기" shortLabel="뒤 컷" on={onionNext && nextCells !== null} set={() => setOnionNext(!onionNext)}
-              disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : undefined} offWord="없음" />
-          </> : null}
           {compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} />
             : (showUnderlay || onionShown.length) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
               onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
@@ -1654,25 +1659,34 @@ export function Editor({
         </>}
         state={stateText}
         next={nextStep}
-        tools={<>
-          {wsTools.map((t) => (
-            <button key={t.id} type="button" className="ws-tool" aria-pressed={selectedTool === t.id} aria-label={t.label}
-              disabled={(t.id === 'part' && !!partToolWhy) || (guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id as RigTool))}
-              aria-keyshortcuts={t.key ? t.key.toUpperCase() : undefined} title={t.hint} onClick={() => selectTool(t.id)}>
-              <span>{t.label}</span>
-              <span className={selectedTool === t.id ? 'ws-tool-key ws-tool-on' : 'ws-tool-key'}>{selectedTool === t.id ? '고름 ' : ''}{t.key?.toUpperCase()}</span>
-            </button>
-          ))}
-          <button type="button" className="ws-tool" aria-label="밑바탕 색 (U)" aria-keyshortcuts="U" aria-pressed={useUnderlay} title={underlayHelp ?? undefined} onClick={toggleUnderlay}>
-            <span>밑바탕</span><span className={useUnderlay ? 'ws-tool-key ws-tool-on' : 'ws-tool-key'}>{useUnderlay ? '켬 U' : 'U'}</span>
-          </button>
-        </>}
+        tools={(() => {
+          // W82: 아이콘 + 툴팁(이름 · 키). 그리기 · 고르기 · 색 묶음; 시간표가 있으면 색 묶음을 한 단추로 접는다.
+          const toolOf = (t: (typeof wsTools)[number]): WorkspaceTool => ({
+            id: t.id, icon: TOOL_ICONS[t.id], label: t.label, keyHint: t.key?.toUpperCase(), pressed: selectedTool === t.id,
+            note: t.hint?.split(' · ').slice(1).join(' · ') || null,
+            disabledWhy: t.id === 'part' && partToolWhy ? partToolWhy : guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id as RigTool) ? '울타리를 바꾼 뒤 · 다시 자르기 먼저' : null,
+            run: () => selectTool(t.id)
+          })
+          const group = (ids: readonly string[]): WorkspaceTool[] => wsTools.filter((t) => ids.includes(t.id)).map(toolOf)
+          const rigGroup = group(RIG_TOOLS.map(({ id }) => id))
+          const draw = group(['pencil', 'eraser', 'fill', 'picker'])
+          const pick = group(['select'])
+          const colour = [...group(['swap', 'finish']), { id: 'underlay', icon: 'base' as const, label: '밑바탕 색', keyHint: 'U', toggle: useUnderlay,
+            note: underlayHelp ?? null, run: toggleUnderlay }]
+          return <>
+            {rigGroup.length ? <><ToolGroup tools={rigGroup} /><ToolSep /></> : null}
+            <ToolGroup tools={draw} />
+            {pick.length ? <><ToolSep /><ToolGroup tools={pick} /></> : null}
+            <ToolSep />
+            <ToolGroup tools={colour} fold label="색 도구" />
+          </>
+        })()}
         canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
           {zoom > 0 ? canvasOf(true) : null}
           {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
         </div>}
         palette={fxPanel || partStage ? null : palettePanel}
-        timeline={character?.timeline ?? (partStage && rig ? <PartRows rig={rig} frameId={view.frameId} picked={part} hidden={wsHiddenParts}
+        timeline={character?.timeline !== undefined ? character.timeline : (partStage && rig ? <PartRows rig={rig} frameId={view.frameId} picked={part} hidden={wsHiddenParts}
           onPick={(id) => { setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder}
           onVisible={(id, visible) => setWsHiddenParts((now) => {
             const next = new Set(now)
@@ -1684,12 +1698,25 @@ export function Editor({
             setPickedJoint({ kind: j.kind, name: j.name })
             setFocusedJointId(j.kind === 'pivot' ? j.name : undefined)
           }} />
+          : !view.timeline && view.layers.length < 2 ? null
           : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
+          headAction={<>
+            {view.timeline ? <>
+              <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={onion && onionCells !== null && !wsPlaying} onClick={() => setOnion(!onion)}
+                disabledWhy={onionCells === null ? '첫 컷 · 앞 컷 없음' : null} />
+              <IconButton icon="onion_next" label="뒤 컷 겹치기" tip="above" toggle={onionNext && nextCells !== null && !wsPlaying} onClick={() => setOnionNext(!onionNext)}
+                disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : null} />
+            </> : null}
+            <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} />
+          </>}
+          columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
+            onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
           act={act} onSelectCut={selectCut} onSelectLayer={setActiveId} onChecked={setChecked}
           canCheck={view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
           rowsFor={character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
           playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
         checks={wsChecks}
+        checked={character?.checks !== undefined || !!touch?.checks}
         onChecksOpen={setWsChecksOpen}
         openChecks={character?.openChecks}
         checkDetail={touch && character?.checks === undefined ? checkPanelNode : undefined}

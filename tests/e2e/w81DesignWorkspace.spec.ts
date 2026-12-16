@@ -18,6 +18,7 @@ import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { STYLE_RUN_IPC } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { BLUE, RED, button, cellOf, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, spirit, spiritImage, workDir } from './w74Tasks'
+import { openStage } from './w82Tabs'
 
 const next = (page: Page) => page.locator('.ws-next')
 const state = (page: Page) => page.locator('.ws-state')
@@ -182,8 +183,7 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       const cut = render.document.render!.pictureSet.directions.find(({ id }) => id === 'w')!.frames[0]
       await button(page, '라이브러리').click()
       await button(page, '대상 캐릭터').click()
-      await page.locator('.ws-task').click()
-      await page.getByRole('menuitem', { name: '디자인 고르기', exact: true }).click()
+      await openStage(page, /^시안/)
       await button(page, '3D 렌더').click()
       await expect(page.getByRole('region', { name: '3D 렌더에서 시안 추가' })).toBeVisible()
       await page.getByLabel('3D 렌더', { exact: true }).selectOption(model.meta.assetId)
@@ -207,7 +207,7 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       const info = page.locator('.ws-info')
       await expect(info).toContainText('3D 렌더 「렌더 원본」 1판 · w · 1번째 컷')
       await expect(info).toContainText('먹선 1판')
-      await button(page, '디자인 1판').click()
+      await openStage(page, /^디자인 1판/)
       await expect(info).toContainText('시안 1')
       await expect(info).not.toContainText('렌더 원본')
       await next(page).click()
