@@ -15,7 +15,7 @@ import type { ValueChange } from '../edits'
 import { asArray, asBool, asInt, asRecord, asString, type JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { isHexColor } from '../png'
-import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
+import { isItemHold, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type FinishChange, type KindFinish, type KindPanel, type PoseCell, type RunScope, type WeaponPose } from '../../shared/kinds'
 import { wordJosa } from '../../shared/korean'
 import type { TileBlobRef, TileMotion, TileMotionDirection } from '../../shared/tileKinds'
 import type { CellPoint } from '../../shared/stages'
@@ -47,9 +47,13 @@ function propLight(value: unknown): { color: string; radius: number; at: CellPoi
  */
 export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
   const raw = asRecord(value, 'finish')
-  if (raw.kind === 'item') return {
-    kind: 'item', grip: maybePoint(raw.grip, 'finish.grip'),
-    ...(raw.anchor !== undefined && { anchor: maybePoint(raw.anchor, 'finish.anchor') })
+  if (raw.kind === 'item') {
+    if (raw.hold !== undefined && !isItemHold(raw.hold)) throw new Error('아이템의 쥐는 손과 그리는 순서를 확인해 주세요.')
+    return {
+      kind: 'item', grip: maybePoint(raw.grip, 'finish.grip'),
+      ...(raw.anchor !== undefined && { anchor: maybePoint(raw.anchor, 'finish.anchor') }),
+      ...(raw.hold !== undefined && { hold: raw.hold })
+    }
   }
   if (raw.kind === 'effect') return { kind: 'effect', anchor: point(raw.anchor, 'finish.anchor'), loop: asBool(raw.loop, 'finish.loop') }
   if (raw.kind === 'prop') {
@@ -192,8 +196,11 @@ function boxProblem(doc: PixelDocument, box: EdgeBox): string | null {
 export function finishProblem(doc: PixelDocument, finish: KindFinish, panel: KindPanel): string | null {
   const expected = PANEL_FINISH[panel]
   if (finish.kind !== expected) return expected ? `이 단계에는 ${KIND_NAMES[expected]}의 마무리 값만 넣습니다` : '이 단계에는 마무리 값이 없습니다'
-  if (finish.kind === 'item') return cellProblem(doc, finish.grip, '잡는 점')
-    ?? (finish.anchor ? edgeProblem(doc, finish.anchor, '기준점') : null)
+  if (finish.kind === 'item') {
+    if (finish.hold !== undefined && !isItemHold(finish.hold)) return '아이템의 쥐는 손과 그리는 순서를 확인해 주세요.'
+    return cellProblem(doc, finish.grip, '잡는 점')
+      ?? (finish.anchor ? edgeProblem(doc, finish.anchor, '기준점') : null)
+  }
   if (finish.kind === 'poses') {
     const frames = new Set(doc.frames.map(({ id }) => id))
     for (const pose of WEAPON_POSES) {
@@ -229,7 +236,11 @@ export function finishProblem(doc: PixelDocument, finish: KindFinish, panel: Kin
 export function finishScopeProblem(current: KindFinish | null, next: KindFinish, scope: RunScope): string | null {
   const allowed = scope.finish
   if (!allowed) return '이 실행은 마무리 값을 바꿀 수 없습니다'
-  if (allowed.kind === 'grip') return next.kind === 'item' && (current === null || current.kind === 'item') ? null : '이 실행은 아이템의 점만 바꿀 수 있습니다'
+  if (allowed.kind === 'grip') {
+    if (next.kind !== 'item' || (current && current.kind !== 'item') ||
+        canonicalJson(current?.hold ?? null) !== canonicalJson(next.hold ?? null)) return '이 실행은 아이템의 점만 바꿀 수 있습니다'
+    return null
+  }
   if (next.kind !== 'poses' || current?.kind !== 'poses') return '이 실행은 자세의 점만 바꿀 수 있습니다'
   for (const pose of WEAPON_POSES) {
     const before = current.poses[pose]

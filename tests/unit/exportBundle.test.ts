@@ -209,6 +209,10 @@ describe('rig positions in an export bundle', () => {
       }
     }), 'right')
     expect(motions.attack.hand.frames[0]).toEqual({ at: [0, 2], pose: 'held', layer: 'front' })
+    expect(motions.attack.hand.hands).toEqual({
+      left: [{ at: [4, 2], pose: 'held', layer: 'front' }, null, null],
+      right: [{ at: [0, 2], pose: 'held', layer: 'front' }, null, null]
+    })
   })
 
   it('exports foreleg positions without inventing a hand for a quadruped', async () => {
@@ -379,7 +383,7 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     setPixel(image, 8, 2, DARK)
     const doc: PixelDocument = {
       ...pixelDocument(16, 16, [DARK, RED], await asset.blobs.put(encodePng(image), 'png')),
-      finish: { kind: 'item', grip: { x: 8, y: 12 } }
+      finish: { kind: 'item', grip: { x: 8, y: 12 }, hold: { hand: 'left', layer: 'back' } }
     }
     const stage = new StageStore<PixelDocument>(asset, '05-item')
     await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
@@ -388,6 +392,7 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
     const dir = libraryPaths.export(lib.root, assetId)
     const original = await readFile(join(dir, 'export.json'), 'utf8')
+    expect(JSON.parse(await readFile(join(dir, 'item.json'), 'utf8')).hold).toEqual({ hand: 'left', layer: 'back' })
     const json = JSON.parse(await readFile(join(dir, 'asset.json'), 'utf8'))
     expect(json.palette).toEqual({ file: null, colors: [DARK, RED] })
 

@@ -3,10 +3,12 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { skipPatterns } from '../../shared/checkSettings'
-import { WEAPON_POSES, type KindFinish, type WeaponPose } from '../../shared/kinds'
+import { WEAPON_POSES, type HolderFacing, type HolderPicture, type KindFinish, type WeaponPose } from '../../shared/kinds'
+import { directionPartsStage, type Direction } from '../../shared/rig'
 import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
+import { bundleDirections } from '../exportBundle'
 import { exportRigFields } from '../exportRig'
 import { heldArmOf } from '../stages/heldArm'
 import { readJson, writeJsonAtomic } from '../fsx'
@@ -79,22 +81,60 @@ export async function framePng(asset: AssetHandle, doc: PixelDocument, frameId =
 
 /** The item's holder (들 캐릭터): its name and, when its export stage has a version, that picture and its drawn height. */
 export async function holderPicture(asset: AssetHandle, madeFor: string, includeHand = false): Promise<{
-  name: string; png: Buffer | null; height: number | null; size?: { width: number; height: number }; hand?: CellPoint
+  name: string; png: Buffer | null; height: number | null;
+  base?: HolderPicture; facings?: Partial<Record<HolderFacing, HolderPicture>>
 }> {
   const holder = await openAsset(asset.lib, madeFor)
   const stage = new StageStore<PixelDocument>(holder, await exportStageOf(holder))
-  const latest = (await stage.listVersions()).at(-1)
-  if (latest === undefined) return { name: holder.meta.name, png: null, height: null }
-  const { document } = await stage.readVersion(latest)
+  const latest = await stage.latestVersion()
+  if (!latest) return { name: holder.meta.name, png: null, height: null }
+  const { document } = latest
   const png = await framePng(holder, document)
-  const { data, width, height } = decodePng(png)
-  const rig = includeHand ? document.layers.find((layer) => layer.kind === 'rig-part') : undefined
-  const held = rig ? (await heldArmOf(holder, rig))?.arm : undefined
-  const grip = rig ? (await exportRigFields(document, document.frames.slice(0, 1).map(({ id }) => id), holder.blobs, held)).hand?.frames[0] : null
+  const { data, width } = decodePng(png)
   const rows = new Set<number>()
   for (let i = 3; i < data.length; i += 4) if (data[i]) rows.add(Math.floor(i / 4 / width))
-  return { name: holder.meta.name, png, height: rows.size ? Math.max(...rows) - Math.min(...rows) + 1 : null,
-    size: { width, height }, hand: grip ? point(grip.at) : undefined }
+  const info = { name: holder.meta.name, png, height: rows.size ? Math.max(...rows) - Math.min(...rows) + 1 : null }
+  if (!includeHand) return info
+
+  const picture = async (doc: PixelDocument, frameId: string, bytes: Buffer): Promise<HolderPicture> => {
+    const rig = doc.layers.find(layer => layer.kind === 'rig-part')
+    const held = rig ? (await heldArmOf(holder, rig))?.arm : undefined
+    const { hand } = await exportRigFields(doc, [frameId], holder.blobs, held)
+    const legacy = hand?.frames[0]
+    const left = hand?.hands?.left?.[0]
+    const right = hand?.hands?.right?.[0]
+    return {
+      preview: `data:image/png;base64,${bytes.toString('base64')}`,
+      width: doc.width, height: doc.height,
+      ...(legacy && { hand: { at: point(legacy.at), layer: legacy.layer } }),
+      hands: {
+        ...(left && { left: { at: point(left.at), layer: left.layer } }),
+        ...(right && { right: { at: point(right.at), layer: right.layer } })
+      }
+    }
+  }
+  const base = await picture(document, document.frames[0].id, png)
+  const facings: Partial<Record<HolderFacing, HolderPicture>> = {}
+  const directions = await bundleDirections(holder, latest)
+  const set = directions?.document.directions
+  if (directions && set) {
+    const front: Direction[] = ['s', 'se', 'sw']
+    const back: Direction[] = ['n', 'ne', 'nw']
+    for (const [facing, choices] of [['front', front], ['back', back]] as const) {
+      if (choices.includes(set.base)) {
+        facings[facing] = base
+        continue
+      }
+      const direction = choices.find(dir => set.drawn[dir])
+      if (!direction) continue
+      const parts = await new StageStore<PixelDocument>(holder, directionPartsStage(direction)).latestVersion()
+      const matching = parts?.inputs.some(input => input.stageId === directions.stageId && input.hash === directions.documentHash) ? parts : null
+      const doc = matching?.document ?? directions.document
+      const frameId = matching ? doc.frames[0].id : set.drawn[direction]!
+      facings[facing] = await picture(doc, frameId, await framePng(holder, doc, frameId))
+    }
+  }
+  return { ...info, base, facings }
 }
 
 export async function prepareKindPython(prepared: PreparedStageRun, document: PixelDocument, mode: KindPyMode): Promise<{
@@ -201,8 +241,8 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
     }
     const { item, prop, suggestedCollision, review } = output.result
     if (!check && mode === 'item' && item) {
-      const anchor = base.finish?.kind === 'item' ? base.finish.anchor : undefined
-      document = { ...base, finish: { kind: 'item', grip: item.grip && point(item.grip), ...(anchor !== undefined && { anchor }) } }
+      const previous = base.finish?.kind === 'item' ? base.finish : undefined
+      document = { ...base, finish: { ...previous, kind: 'item', grip: item.grip && point(item.grip) } }
     }
     if (!check && mode === 'prop' && prop) document = { ...base, finish: { kind: 'prop', anchor: point(prop.anchor), collision: prop.collision,
       light: prop.light ? { ...prop.light, at: point(prop.light.at) } : null } }

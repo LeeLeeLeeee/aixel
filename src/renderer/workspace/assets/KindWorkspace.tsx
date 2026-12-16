@@ -1,5 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react'
-import { PROP_LIGHT_COLORS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { PROP_LIGHT_COLORS, type EdgeBox, type HolderFacing, type HoldSide, type ItemHold, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { PropCanvasSize } from '../../../shared/propCanvas'
 import type { CellPoint, StageTarget } from '../../../shared/stages'
 import { clamp, DragHandle } from '../../scene/DragHandle'
@@ -13,6 +13,11 @@ type Finish = Extract<KindFinish, { kind: 'item' | 'prop' }>
 type Size = { width: number; height: number }
 type Tool = 'anchor' | 'collision' | 'light' | 'grip'
 const TOOLS = { anchor: '기준점', collision: '충돌 모양', light: '빛 위치', grip: '잡는 점' }
+const HAND_NAMES = { left: '왼손', right: '오른손' }
+const FACING_NAMES = { front: '정면', back: '뒷면' }
+const LAYER_NAMES = { front: '캐릭터 앞', back: '캐릭터 뒤' }
+const SIDES = ['left', 'right'] as const
+const FACINGS = ['front', 'back'] as const
 const ICONS = { anchor: 'anchor', collision: 'rect', light: 'light', grip: 'hand' } as const
 
 export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditId: string | null) {
@@ -32,7 +37,8 @@ export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditI
   }
 }
 
-export function KindWorkspace({ finish, view, size, src, edit, onSize, propSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+export function KindWorkspace({ target, finish, view, size, src, edit, onSize, propSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+  target: StageTarget
   finish: Finish
   view: KindPanelView
   size: Size
@@ -46,6 +52,12 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, propSize,
   const picture = useRef<HTMLDivElement>(null)
   const [tool, setTool] = useState<Tool>(finish.kind === 'item' && view.held ? 'grip' : 'anchor')
   const [reference, setReference] = useState(false)
+  const { root, assetId, stageId } = target
+  const [facing, setFacing] = useState(() => placeOf(root, assetId, stageId)?.itemFacing)
+  const chooseFacing = (itemFacing: HolderFacing) => {
+    rememberPlace(root, { ...placeOf(root, assetId, stageId), assetId, stageId, itemFacing })
+    setFacing(itemFacing)
+  }
   const [grid, setGrid] = useState(false)
   const [drag, setDrag] = useState<{ base: Finish; value: Finish } | null>(null)
   const shown = drag?.base === finish ? drag.value : finish
@@ -83,7 +95,19 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, propSize,
 
   const holder = view.holder
   const held = shown.kind === 'item' && !!view.held
-  const hand = held ? holder?.hand : undefined
+  const facingChoice = facing && holder?.facings?.[facing] ? facing
+    : FACINGS.find(value => holder?.base && holder.facings?.[value] === holder.base)
+  const referencePicture = (facingChoice && holder?.facings?.[facingChoice]) || holder?.base
+  const sides = SIDES.filter(side => referencePicture?.hands?.[side])
+  const hold = shown.kind === 'item' ? shown.hold : undefined
+  const chosenGrip = hold?.hand ? referencePicture?.hands?.[hold.hand] : referencePicture?.hand
+  const hand = chosenGrip?.at
+  const layer = hold?.layer ?? (hold?.hand ? chosenGrip?.layer : 'front')
+  const saveHold = (side: HoldSide | undefined, depth: ItemHold['layer']) => {
+    if (finish.kind !== 'item') return
+    const { hold: _old, ...item } = finish
+    save({ ...item, ...(side || depth ? { hold: { ...(side && { hand: side }), ...(depth && { layer: depth }) } } : {}) })
+  }
   const light = shown.kind === 'prop' ? shown.light : null
   const savedAnchor = shown.kind === 'item' ? (shown.anchor === undefined ? legacyAnchor : shown.anchor) : null
   const itemAnchor = move(savedAnchor ?? { x: Math.floor(width / 2), y: height }, 0, 0)
@@ -111,6 +135,11 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, propSize,
           <Icon name="person" size={16} /> 손에 쥔 참고
         </button>}
       </div>}
+      {reference && holder?.base && <div className="f3-picture-tabs" role="group" aria-label="캐릭터 방향">
+        {FACINGS.map(value => <button key={value} className="ws-btn" type="button" disabled={!holder.facings?.[value]}
+          aria-pressed={facingChoice === value} onClick={() => chooseFacing(value)}>{FACING_NAMES[value]}</button>)}
+        {!holder.facings?.front && !holder.facings?.back && <span>확정한 정면·뒷면 없음</span>}
+      </div>}
       {shown.kind === 'prop' && view.tileSize && <button type="button" className="ws-btn" aria-pressed={grid}
         onClick={() => setGrid(!grid)}>격자</button>}
     </>}
@@ -136,6 +165,25 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, propSize,
           {holder && <div><dt>들 캐릭터</dt><dd>{holder.name}</dd></div>}
         </>}
       </dl>
+      {reference && held && <>
+        <label>쥐는 손
+          <select className="input" value={hold?.hand ?? ''} disabled={disabled || (!sides.length && !hold?.hand)}
+            onChange={event => saveHold(event.target.value === 'left' || event.target.value === 'right' ? event.target.value : undefined, hold?.layer)}>
+            <option value="">캐릭터 기본값</option>
+            {SIDES.map(side => <option key={side} value={side} disabled={!sides.includes(side)}>{HAND_NAMES[side]}</option>)}
+          </select>
+        </label>
+        {sides.length < 2 && <p className="f3-hold-note">{sides.length
+          ? `이 그림에는 ${HAND_NAMES[sides[0]]} 자리만 있음`
+          : referencePicture?.hand ? '기본 손 자리만 있음' : '이 그림에 확정한 손 자리 없음'}</p>}
+        <label>그리는 순서
+          <select className="input" value={hold?.layer ?? ''} disabled={disabled}
+            onChange={event => saveHold(hold?.hand, event.target.value === 'front' || event.target.value === 'back' ? event.target.value : undefined)}>
+            <option value="">캐릭터 기본값</option>
+            {FACINGS.map(value => <option key={value} value={value}>{LAYER_NAMES[value]}</option>)}
+          </select>
+        </label>
+      </>}
       {shown.kind === 'prop' && <div className="f3-side-actions">
         <button className="ws-btn" type="button" aria-pressed={tool === 'collision'} onClick={() => selectTool('collision')}>충돌 편집</button>
         <button className="ws-btn" type="button" disabled={disabled} onClick={() => {
@@ -149,16 +197,18 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, propSize,
     </section>}
     canvas={reference ? <div className="f3-center f3-holder-preview">
       <span className="f3-preview-label">보기 전용</span>
-      {holder?.preview ? <div className="f3-picture" style={{ '--f3-w': holder.width, '--f3-h': holder.height } as CSSProperties}>
-        <img src={holder.preview} alt={holder.name} draggable={false} />
+      {referencePicture ? <div className="f3-picture" style={{ '--f3-w': referencePicture.width, '--f3-h': referencePicture.height } as CSSProperties}>
+        <img src={referencePicture.preview} alt={holder?.name} draggable={false} style={{ position: 'relative', zIndex: 1 }} />
         {hand && grip && <img className="f3-held-item" src={src} alt="손에 쥔 아이템" draggable={false} style={{
-          left: `${(hand.x - grip.x) * 100 / holder.width}%`,
-          top: `${(hand.y - grip.y) * 100 / holder.height}%`,
-          width: `${width * 100 / holder.width}%`, height: `${height * 100 / holder.height}%`
+          zIndex: layer === 'back' ? 0 : 2,
+          left: `${(hand.x - grip.x) * 100 / referencePicture.width}%`,
+          top: `${(hand.y - grip.y) * 100 / referencePicture.height}%`,
+          width: `${width * 100 / referencePicture.width}%`, height: `${height * 100 / referencePicture.height}%`
         }} />}
         {hand && grip && <span className="f3-mark f3-mark-anchor" title="기준점" style={{
-          left: `${(hand.x - grip.x + itemAnchor.x) * 100 / holder.width}%`,
-          top: `${(hand.y - grip.y + itemAnchor.y) * 100 / holder.height}%`
+          zIndex: 3,
+          left: `${(hand.x - grip.x + itemAnchor.x) * 100 / referencePicture.width}%`,
+          top: `${(hand.y - grip.y + itemAnchor.y) * 100 / referencePicture.height}%`
         }} />}
         {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
       </div> : <p>{holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다'}</p>}

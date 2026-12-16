@@ -18,7 +18,8 @@ const point = z.object({ x: z.number().int(), y: z.number().int() }).strict()
 const cell = point.nullable()
 const pose = z.object({ frameId: z.string().min(1), grip: cell, tip: cell }).strict()
 const value = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('item'), grip: cell, anchor: cell.optional() }).strict(),
+  z.object({ kind: z.literal('item'), grip: cell, anchor: cell.optional(),
+    hold: z.object({ hand: z.enum(['left', 'right']).optional(), layer: z.enum(['front', 'back']).optional() }).strict().optional() }).strict(),
   z.object({ kind: z.literal('poses'), poses: z.object({ held: pose, raised: pose, swing_a: pose, swing_b: pose }).strict() }).strict()
 ])
 const asset = z.string().optional().describe('에셋 ID. 열쇠에 에셋이 하나면 비워도 됩니다')
@@ -110,24 +111,27 @@ export function finishTools({ defineTool, target, assertLive, save, withPictures
         if (documentHash(document) !== args.baseHash || canonicalJson(before) !== canonicalJson(args.before)) {
           throw new Error('그사이 마무리 값이나 작업본이 바뀌었습니다. finish_read로 다시 읽어 주세요.')
         }
-        if (panel === 'item' && args.after.kind === 'item' && (!args.after.grip || !args.after.anchor)) {
+        const after = args.after.kind === 'item' && args.after.hold === undefined && before?.kind === 'item' && before.hold
+          ? { ...args.after, hold: before.hold }
+          : args.after
+        if (panel === 'item' && after.kind === 'item' && (!after.grip || !after.anchor)) {
           throw new Error('잡는 점(grip)과 기준점(anchor)을 모두 넣어 주세요.')
         }
-        const problem = finishProblem(document, args.after, panel) ?? finishScopeProblem(before, args.after, scope)
+        const problem = finishProblem(document, after, panel) ?? finishScopeProblem(before, after, scope)
         if (problem) throw new Error(problem)
         const saved = await save(ctx, async () => {
           const result = await t.stage.saveEdit({
             author: `run:${ctx.key.runId}`, baseHash: args.baseHash, reason: args.reason,
-            changes: [finishEdit(document, args.after)], guard: () => assertLive(ctx)
+            changes: [finishEdit(document, after)], guard: () => assertLive(ctx)
           })
-          const path = itemPointsSubmissionPath(t.stage.dir, args.after)
-          if (path) await writeJsonAtomic(path, args.after)
+          const path = itemPointsSubmissionPath(t.stage.dir, after)
+          if (path) await writeJsonAtomic(path, after)
           return result
         })
         if (!saved) return { text: `마무리 값이 이미 같습니다. 문서 해시: ${args.baseHash}`, images: [] }
         return withPictures(
           [`편집 ID ${saved.bundle.id} · 이유 「${saved.bundle.reason}」`, `새 문서 해시: ${saved.bundle.afterHash}`],
-          '왼쪽은 편집 전, 오른쪽은 편집 뒤입니다.', () => pictures(saved.document, t.ctx, args.after, before)
+          '왼쪽은 편집 전, 오른쪽은 편집 뒤입니다.', () => pictures(saved.document, t.ctx, after, before)
         )
       }
     })
