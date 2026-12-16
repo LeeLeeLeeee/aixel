@@ -1147,11 +1147,11 @@ export function Editor({
   }
 
   const swapCell = recolorCell('swap')
-  const rigCell = (rigTool: Exclude<RigTool, 'guide'>): CellHandler => (kind, cell, pointer) => {
+  const rigCell = (rigTool: Exclude<RigTool, 'guide'>): CellHandler => (kind, cell, pointer, pixels) => {
     if (rigTool === 'part' && partToolWhy) return
-    if (!rig) return swapCell(kind, cell, pointer)
+    if (!rig) return swapCell(kind, cell, pointer, pixels)
     setActiveId(rig.layerId)
-    onRigCell(kind, cell, pointer, rigTool)
+    onRigCell(kind, cell, pointer, rigTool, pixels)
   }
   const pointerHandlers: Record<Tool, CellHandler> = {
     pencil: brushCell('pencil'),
@@ -1168,7 +1168,7 @@ export function Editor({
     guide: guides.onCell
   }
 
-  const onCell: CellHandler = (kind, cell, pointer) => {
+  const onCell: CellHandler = (kind, cell, pointer, pixels) => {
     if (kind === 'down') {
       ignorePress.current = playing || addingLayer
       if (playing) stopPlayback()
@@ -1184,7 +1184,7 @@ export function Editor({
     if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) return
     if (guidesChanged && tool === 'select' && kind === 'down' && selection &&
         cell.x >= selection.x && cell.y >= selection.y && cell.x < selection.x + selection.width && cell.y < selection.y + selection.height) return
-    pointerHandlers[tool](kind, cell, pointer)
+    pointerHandlers[tool](kind, cell, pointer, pixels)
   }
 
   const at = cutIndexOf(view)

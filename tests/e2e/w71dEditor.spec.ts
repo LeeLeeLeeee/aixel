@@ -534,10 +534,14 @@ test('W74 E01a · 전후·자세 비교를 번갈아 열어 같은 칸을 보고
     }))
     const home = await positions()
     const sample = (selector: string) => page.locator(selector).evaluate((element, point) => {
-      const canvas = element as unknown as { width: number; getContext(type: string): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8Array } } }
-      const size = canvas.width / point.width
-      return [...canvas.getContext('2d')!.getImageData((point.x + 0.5) * size, (point.y + 0.5) * size, 1, 1).data]
-    }, { x, y, width: view.width })
+      const canvas = element as HTMLCanvasElement
+      const art = canvas.closest('.ed-art')!.getBoundingClientRect()
+      const clip = canvas.getBoundingClientRect()
+      const x = Math.floor((art.left + (point.x + 0.5) * art.width / point.width) * devicePixelRatio)
+      const y = Math.floor((art.top + (point.y + 0.5) * art.height / point.height) * devicePixelRatio)
+      return [...canvas.getContext('2d')!.getImageData(x - Math.round(clip.left * devicePixelRatio),
+        y - Math.round(clip.top * devicePixelRatio), 1, 1).data]
+    }, { x, y, width: view.width, height: view.height })
     const confirmed = '.ed-before canvas'
     const current = '.ed-art > .ed-layer canvas'
 
@@ -579,6 +583,15 @@ test('W74 E01a · 전후·자세 비교를 번갈아 열어 같은 칸을 보고
     await page.keyboard.up('Space')
     await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(top)
     await expect(line).toHaveAttribute('aria-valuenow', '70')
+    await scroll.evaluate((element, point) => {
+      const art = element.querySelector('.ed-art')!.getBoundingClientRect()
+      const pane = element.getBoundingClientRect()
+      const x = art.left + (point.x + 0.5) * art.width / point.width
+      const y = art.top + (point.y + 0.5) * art.height / point.height
+      if (x < pane.left || x >= pane.right || y < pane.top || y >= pane.bottom) {
+        element.scrollBy(x - pane.left - pane.width / 2, y - pane.top - pane.height / 2)
+      }
+    }, { x, y, width: view.width, height: view.height })
     await expect.poll(() => sample(confirmed)).toEqual(oldPixel)
 
     await overlay.click()

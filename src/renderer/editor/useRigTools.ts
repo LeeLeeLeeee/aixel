@@ -5,6 +5,7 @@ import type { EditorAction, EditorRigJoint, EditorRigPart, EditorView } from '..
 import { cellInGuideSpans, guideSpans, type GuideChoice, type GuideGroup, type GuideShape } from '../../shared/partGuides'
 import { guideHandles, jointIndexAt, type GuideHandle } from './RigHandles'
 import { nextPartAt, partsAt, RANGE_STRENGTH, type RangeMode } from './partRange'
+import type { PixelGeometry } from './pixelCanvas'
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint' | 'guide'
 
@@ -54,7 +55,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
     act({ type: 'rigPoint', partId: p.id, which: 'pivot', before: p.pivot, after: p.anchor, join: true })
   }
 
-  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, tool: Exclude<RigTool, 'guide'>): void => {
+  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, tool: Exclude<RigTool, 'guide'>, pixels: PixelGeometry | null): void => {
     if (!view || !rig) return
     const owner = rig.owners[cell.y * view.width + cell.x] ?? null
     if (tool === 'part') {
@@ -91,7 +92,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
       return act({ type: 'rigMoveCells', to: part.id, cells })
     }
     if (kind === 'down') {
-      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, pickedJoint ?? focusedJointId)
+      const index = jointIndexAt(rig.joints, pointer, { width: view.width, height: view.height, zoom, flip, pixels }, pickedJoint ?? focusedJointId)
       if (index === null) return setNote({ text: '가까운 관절 없음 · 관절 점 가까이 끌기', refused: false })
       setFocusedJointId(undefined)
       return setJointDrag({ ...rig.joints[index] })

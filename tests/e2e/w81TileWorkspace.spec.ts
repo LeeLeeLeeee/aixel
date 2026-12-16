@@ -63,6 +63,8 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     app = await workspace(fixture)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1400, height: 920 })
+    const session = await page.context().newCDPSession(page)
+    await session.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 920, deviceScaleFactor: 1.25, mobile: false })
     await button(page, '여울빛 바닥').click()
     if (!(await page.locator('.ws-task').innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
     await button(page, '사각형 옮기기').click()
@@ -81,12 +83,36 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     await button(page, '3×3 반복').click()
     await button(page, colors[2]).click()
     const repeat = page.getByLabel('재질 3×3 반복')
-    const rgb = (x: number, y: number) => repeat.evaluate((element, point) => {
+    await expect.poll(() => repeat.evaluate((element) => [devicePixelRatio, (element as HTMLCanvasElement).width, element.getBoundingClientRect().width])).toEqual([1.25, 300, 240])
+    const sample = (x: number, y: number) => repeat.evaluate((element, point) => {
       const canvas = element as HTMLCanvasElement
       return Array.from(canvas.getContext('2d')!.getImageData(point.x, point.y, 1, 1).data)
     }, { x, y })
-    await repeat.click({ position: { x: 5 * 20 + 2, y: 5 * 20 + 2 } })
+    const rgb = (x: number, y: number) => sample(Math.floor((x + 0.65) * 6.25), Math.floor((y + 0.65) * 6.25))
+    await repeat.click({ position: { x: 5 * 20 + 1, y: 5 * 20 + 1 } })
     for (const [x, y] of [[4, 4], [20, 20], [36, 36]]) await expect.poll(() => rgb(x, y)).toEqual([96, 96, 96, 255])
+    const edges = [[124, 129], [125, 129], [129, 124], [129, 125]]
+    const readEdges = () => Promise.all(edges.map(([x, y]) => sample(x, y)))
+    const grid = page.locator('.tw-grid')
+    const gridAlpha = () => grid.evaluate((element, edges) => {
+      const ctx = (element as HTMLCanvasElement).getContext('2d')!
+      return edges.map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3])
+    }, edges)
+    await expect.poll(async () => (await gridAlpha()).map((alpha) => alpha > 0)).toEqual([false, true, false, true])
+    if (process.env.AIXEL_GRID_SHOTS) {
+      const box = await repeat.boundingBox()
+      if (!box) throw new Error('재질 반복을 볼 수 없습니다.')
+      const { data } = await session.send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } })
+      await writeFile(join(process.env.AIXEL_GRID_SHOTS, `grid-tile-${process.env.AIXEL_GRID_PHASE ?? 'after'}.png`), Buffer.from(data, 'base64'))
+    }
+    const toggleGrid = async () => {
+      await button(page, '보기').click()
+      await page.getByRole('menuitemcheckbox', { name: '격자', exact: true }).click()
+    }
+    await toggleGrid()
+    await expect.poll(async () => (await readEdges()).map(([red]) => red)).toEqual([160, 96, 160, 96])
+    await expect(grid).toHaveCount(0)
+    await toggleGrid()
     await repeat.click({ position: { x: 2, y: 5 * 6 + 2 } })
     await expect(page.locator('.ws-note')).toContainText('보호 칸')
     await button(page, '가로 쌍 고치기').click()
@@ -95,6 +121,41 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     await button(page, '되돌리기').click()
     await expect.poll(() => rgb(0, 6)).toEqual([160, 160, 160, 255])
     await expect.poll(() => rgb(4, 4)).toEqual([96, 96, 96, 255])
+
+    await button(page, '픽셀 칠하기').click()
+    await session.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1.25, mobile: false })
+    for (let i = 0; i < 19; i++) {
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '확대', exact: true }).click()
+    }
+    const surface = page.locator('.tw-drawing')
+    await expect(surface).toHaveCSS('width', '1152px')
+    await expect.poll(async () => Number(await repeat.getAttribute('width'))).toBeLessThan(1440)
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      const original = CanvasRenderingContext2D.prototype.fillRect
+      document.body.dataset.gridDraws = '0'
+      CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+        if (this.canvas.matches('.tw-grid')) {
+          document.body.dataset.gridDraws = String(Number(document.body.dataset.gridDraws) + 1)
+        }
+        original.call(this, x, y, width, height)
+      }
+    })
+    const start = (await surface.boundingBox())!
+    const end = { x: start.x + 8.5 * 24, y: start.y + 5.5 * 24 }
+    await page.mouse.move(start.x + 5.5 * 24, end.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 4 })
+    await expect.poll(() => repeat.evaluate((node, { x, y }) => {
+      const canvas = node as HTMLCanvasElement
+      const box = canvas.getBoundingClientRect()
+      return Array.from(canvas.getContext('2d')!
+        .getImageData(Math.floor(x * devicePixelRatio) - Math.round(box.x * devicePixelRatio),
+          Math.floor(y * devicePixelRatio) - Math.round(box.y * devicePixelRatio), 1, 1).data)
+    }, end)).toEqual([96, 96, 96, 255])
+    await expect(page.locator('body')).toHaveAttribute('data-grid-draws', '0')
+    await page.mouse.up()
   } finally {
     await app?.close()
     await fixture.dispose()
