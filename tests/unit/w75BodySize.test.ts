@@ -117,9 +117,9 @@ describe('디자인 요청 글과 고르기 줄', () => {
   it('디자인 고르기의 크기 줄', () => {
     const plan = { template: 'seal', templateVersion: 1, label: '물개' }
     expect(designSizeWords({ characterHeight: 48, bodySize: null, bodyPlan: plan }))
-      .toEqual({ name: '캐릭터 키', short: '키 48칸', line: '48칸 · 몸 틀 물개에 맞춤' })
+      .toEqual({ name: '캐릭터 키', short: '키 48px', line: '48px · 몸 틀 물개에 맞춤' })
     expect(designSizeWords({ characterHeight: 48, bodySize: { measure: 'length', times: 1, cells: 48, personHeight: 48 }, bodyPlan: plan }))
-      .toEqual({ name: '몸길이', short: '몸길이 48칸', line: '48칸 · 사람 키 48칸의 1배 · 몸 틀 물개 기준' })
+      .toEqual({ name: '몸길이', short: '몸길이 48px', line: '48px · 사람 키 48px의 1배 · 몸 틀 물개 기준' })
   })
 })
 
@@ -205,7 +205,7 @@ describe('리뷰 고침', () => {
     expect(defaults.characterHeight).toBe(24)
     expect(defaults.bodySize).toEqual({ measure: 'length', times: 0.5, cells: 24, personHeight: 48 })
     expect(promptSize(defaults, false, null, true).size).toBe('몸길이 24px(사람 키 48px의 0.5배)')
-    expect(designSizeWords({ characterHeight: 24, bodySize: defaults.bodySize, bodyPlan: null }).line).toBe('24칸 · 사람 키 48칸의 0.5배 기준')
+    expect(designSizeWords({ characterHeight: 24, bodySize: defaults.bodySize, bodyPlan: null }).line).toBe('24px · 사람 키 48px의 0.5배 기준')
   })
 
   it('두 번째 리뷰 5: 범위 밖 배수면 확정하는 단추 셋이 모두 잠긴다', () => {

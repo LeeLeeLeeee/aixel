@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { listAssetIds, libraryPaths } from '../../src/core/library'
 import { importPictureSet } from '../../src/core/methods/pictureSet/import'
 import { PICTURE_SET_STAGE } from '../../src/core/methods/pictureSet'
@@ -28,7 +29,7 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
   try {
     await writeFile(join(libraryPaths.profiles(fixture.library.root), 'quarter.json'), JSON.stringify({
       schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
-      tileSize: null, palette: null, style: null, characters: [], items: []
+      tileSize: { width: 24, height: 32 }, palette: null, style: null, characters: [], items: []
     }))
     await fixture.run(async (page, app) => {
       await openNewAsset(page)
@@ -47,8 +48,20 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       const height = page.getByLabel('캐릭터 키 (px)', { exact: true })
       await height.fill('99999')
       await expect(make(page)).toBeDisabled()
-      await expect(form).toContainText(/1.{0,4}512/)
+      await expect(form).toContainText(/8.{0,4}512/)
       await height.fill('56')
+      await expect(page.getByLabel('캐릭터 키 (칸)')).toHaveValue('1.75')
+      await page.getByRole('button', { name: '2×2칸', exact: true }).click()
+      const width = page.getByLabel('캔버스 가로 (px)')
+      const widthCells = page.getByLabel('캔버스 가로 (칸)')
+      await expect(width).toHaveValue('48')
+      await width.fill('36')
+      await expect(widthCells).toHaveValue('1.5')
+      await widthCells.fill('2.5')
+      await expect(width).toHaveValue('60')
+      await page.getByLabel('캔버스 세로 (칸)').fill('2.5')
+      await expect(page.getByLabel('캔버스 세로 (px)')).toHaveValue('80')
+      await expect(form.locator('[data-size-grid="game"]')).toBeVisible()
       await expect(make(page)).toBeEnabled()
       expect(await make(page).boundingBox()).toEqual(footer)
       await button(page, '3D').click()
@@ -57,6 +70,8 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await button(page, '픽셀').click()
 
       await button(page, '아이템').click()
+      await expect(form.getByText('캔버스 크기', { exact: true })).toBeVisible()
+      await expect(form.getByText('긴 변 최대 30px · 가로 1.25칸 · 세로 0.9375칸')).toBeVisible()
       const held = page.getByLabel('들 캐릭터')
       await button(page, '손에 듦 (칼, 횃불)').click()
       await expect(held).toBeEnabled()
@@ -128,6 +143,43 @@ test('W75 예시 몸 틀을 새 에셋에서 고르고 바로 만든다', async 
       await fillBatch(page, 3, '', '해변에 있는 물개')
       await expect(page.getByLabel('1번째 이름')).toHaveAttribute('placeholder', '자동: 물개 3')
       await expect(page.getByLabel('3번째 이름')).toHaveAttribute('placeholder', '자동: 물개 4')
+    }, 900)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W82 I4 · 몸 틀에 키 배수가 있어도 직접 입력한 크기로 만든다', async () => {
+  const fixture = await lnFixture('직접 정한 캐릭터 크기')
+  try {
+    const { library } = fixture
+    await writeFile(join(libraryPaths.profiles(library.root), 'side.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'side', name: '옆모습 게임', version: 1, view: 'side', referenceHeight: 48,
+      tileSize: { width: 32, height: 32 }, palette: null, style: null, characters: [], items: []
+    }))
+    const id = await startBodyPlan(library, { example: 'gorilla' }, '큰 고릴라')
+    const { hash } = await actBodyPlan(library, id, { type: 'edit', hash: (await openBodyPlan(library, id)).hash,
+      edit: { type: 'gameSize', size: { measure: 'height', times: 1.5 } } })
+    await actBodyPlan(library, id, { type: 'confirm', hash })
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await page.getByLabel('게임 프로필').selectOption('side')
+      await button(page, '큰 고릴라 1판 (라이브러리)').click()
+      await expect(page.getByRole('group', { name: '게임 크기' })).toContainText('72칸')
+      await request(page).fill('회색 고릴라')
+      await more(page).click()
+      await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
+      await page.getByLabel('캔버스 가로 (px)').fill('64')
+      await page.getByLabel('캔버스 세로 (px)').fill('64')
+      await page.getByLabel('캐릭터 키 (px)').fill('40')
+      await expect(more(page)).toContainText('키 40px · 캔버스 64×64px')
+      await expect(page.getByRole('group', { name: '게임 크기' })).toBeHidden()
+      await make(page).click()
+      await expect.poll(async () => (await listAssetIds(library)).length).toBe(1)
+      const [assetId] = await listAssetIds(library)
+      const { defaults } = await readCharacterSpec(await openAsset(library, assetId))
+      expect(defaults).toMatchObject({ canvas: { width: 64, height: 64 }, characterHeight: 40, personSize: true })
+      expect(defaults.bodySize).toBeUndefined()
     }, 900)
   } finally {
     await fixture.dispose()

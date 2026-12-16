@@ -3,6 +3,7 @@ import {
 } from '../../shared/kinds'
 import { EffectSetTemplateFields } from '../effects/EffectSetTemplateFields'
 import type { StageDefaults } from '../../shared/stages'
+import { lengthInCells } from '../../shared/pixelSize'
 
 /** What the person typed for an item, prop or effect. Numbers stay text until 에셋 만들기 reads them. */
 export interface KindForm {
@@ -97,16 +98,18 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
   if (effectSet) return <EffectSetTemplateFields {...effectSet} />
   const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
   if (kind === 'item') {
+    const maxLongSide = form.itemSize - 2
     return (
       <div className="kind-fields">
-        <div className="field-label">크기</div>
+        <div className="field-label">캔버스 크기</div>
         <div className="pill-row">
           {ITEM_SIZES.map((size) => (
             <button key={size} type="button" className="pill" aria-pressed={form.itemSize === size} onClick={() => set({ itemSize: size })}>
-              {size}×{size}
+              {size}×{size}px
             </button>
           ))}
         </div>
+        <p className="hint">긴 변 최대 {maxLongSide}px{profile?.tileSize ? ` · ${lengthInCells(maxLongSide, profile.tileSize, true)}` : ''}</p>
         <div className="field-label">손에 들기</div>
         <div className="pill-row">
           <button type="button" className="pill" aria-pressed={form.held} onClick={() => set({ held: true })}>손에 듦 (칼, 횃불)</button>

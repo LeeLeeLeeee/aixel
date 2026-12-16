@@ -76,7 +76,7 @@ export function designComparePair(design: StageView['design'], entries: Record<s
   if (!pickedView) return { before, after, missing: '고른 시안 · 게임 크기 계산 중', sizeNote: null }
   const [a, b] = [keptView.gameSize, pickedView.gameSize]
   const sizeNote = a.width === b.width && a.height === b.height ? null
-    : `확정 판은 ${a.width}×${a.height}칸, 고른 시안은 ${b.width}×${b.height}칸이라 다른 칸은 세지 않습니다.`
+    : `확정 판은 ${a.width}×${a.height}px, 고른 시안은 ${b.width}×${b.height}px라 다른 픽셀은 세지 않습니다.`
   return { before, after, missing: null, sizeNote }
 }
 
@@ -102,18 +102,18 @@ const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3
 
 /**
  * 「게임에서 보이는 값」's size row and the card's short words. W75 size: a body measured by its length says its
- * 몸길이 and the person height it is reckoned from; the others keep 「캐릭터 키 48칸 · 몸 틀 X에 맞춤」.
+ * 몸길이 and the person height it is reckoned from; the others keep 「캐릭터 키 48px · 몸 틀 X에 맞춤」.
  */
 export function designSizeWords(view: Pick<DesignPreview, 'characterHeight' | 'bodySize' | 'bodyPlan'>): { name: string; line: string; short: string } {
   const plan = view.bodyPlan ? ` · 몸 틀 ${view.bodyPlan.label}` : ''
   const length = view.bodySize?.measure === 'length' ? view.bodySize : null
   if (length) {
     return {
-      name: '몸길이', short: `몸길이 ${length.cells}칸`,
-      line: `${length.cells}칸 · 사람 키 ${length.personHeight}칸의 ${timesText(length.times)}${plan} 기준`
+      name: '몸길이', short: `몸길이 ${length.cells}px`,
+      line: `${length.cells}px · 사람 키 ${length.personHeight}px의 ${timesText(length.times)}${plan} 기준`
     }
   }
-  return { name: '캐릭터 키', short: `키 ${view.characterHeight}칸`, line: `${view.characterHeight}칸${plan ? `${plan}에 맞춤` : ''}` }
+  return { name: '캐릭터 키', short: `키 ${view.characterHeight}px`, line: `${view.characterHeight}px${plan ? `${plan}에 맞춤` : ''}` }
 }
 
 function errorText(e: unknown): string {
@@ -194,7 +194,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     root, assetId, stageId: stage.def.id, candidates, picked, busy, refreshing, going, runs,
     preview: pickedCandidate ? {
       src: previewDone?.preview ?? null,
-      line: pickedView ? `${pickedView.gameSize.width}×${pickedView.gameSize.height} · ${pickedView.usedColors}색` : pickedEntry?.state === 'failed' ? '계산 실패' : '계산 중',
+      line: pickedView ? `${pickedView.gameSize.width}×${pickedView.gameSize.height}px · ${pickedView.usedColors}색` : pickedEntry?.state === 'failed' ? '계산 실패' : '계산 중',
       failed: pickedEntry?.state === 'failed' ? pickedEntry.error : null,
       fit: fitShares(previewDone),
       retry: () => ask(pickedCandidate.id, grid.logicalSize)
@@ -372,7 +372,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
             </div>
             <div className="design-card-line">
               <span className="hint">{entry?.state === 'done'
-                ? `${entry.view.gameSize.width}×${entry.view.gameSize.height}칸 · ${designSizeWords(entry.view).short} · 팔레트 색 ${entry.view.usedColors}개 사용`
+                ? `${entry.view.gameSize.width}×${entry.view.gameSize.height}px · ${designSizeWords(entry.view).short} · 팔레트 색 ${entry.view.usedColors}개 사용`
                 : null}</span>
               <button type="button" className="btn" disabled={!entry || entry.state === 'busy'} onClick={() => ask(c.id, on ? grid.logicalSize : undefined)}>다시 계산</button>
             </div>
@@ -390,7 +390,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       <h3>게임에서 보이는 값 <span className="hint">{pickedCandidate ? `시안 ${pickedCandidate.number}` : '고른 시안 없음'}</span></h3>
       {pickedView ? (
         <>
-          <div className="task-line"><span className="hint">크기</span><span>{pickedView.sourceSize.width}px 그림 → {pickedView.gameSize.width}×{pickedView.gameSize.height}칸</span></div>
+          <div className="task-line"><span className="hint">크기</span><span>{pickedView.sourceSize.width}px 그림 → {pickedView.gameSize.width}×{pickedView.gameSize.height}px</span></div>
           <div className="task-line"><span className="hint">{designSizeWords(pickedView).name}</span><span>{designSizeWords(pickedView).line}</span></div>
           <div className="task-line"><span className="hint">색</span><span>{pickedView.paletteName ? `${pickedView.paletteName} ` : ''}팔레트 {pickedView.paletteSize}색 가운데 {pickedView.usedColors}색</span></div>
         </>

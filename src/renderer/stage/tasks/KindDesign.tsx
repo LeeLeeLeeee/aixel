@@ -24,16 +24,16 @@ export function isKindDesign(kind: string, method: string, stageId: string): boo
   return KINDS.has(kind) && method === 'pixel' && stageId === DESIGN
 }
 
-/** 「캔버스 32×32 · 긴 변 24칸」, 「48×64 · 바닥선 맨 아래 줄」, 「프레임 64×64 · 첫 컷」; a character's keeps its 키. */
+/** 「캔버스 32×32px · 긴 변 24px」, 「48×64px · 바닥선 맨 아래 줄」, 「프레임 64×64px · 첫 컷」; a character's keeps its 키. */
 export function kindTargetWords(target: PixelizationTargetSize | null, longSide: number | null = null): string {
   if (!target) return '크기 읽을 수 없음'
   switch (target.kind) {
     case 'item': {
       const long = target.longSide ?? longSide
-      return `캔버스 ${target.width}×${target.height} · 긴 변 ${long ? `${long}칸` : '계산 중'}`
+      return `캔버스 ${target.width}×${target.height}px · 긴 변 ${long ? `${long}px` : '계산 중'}`
     }
-    case 'prop': return `${target.width}×${target.height} · 바닥선 맨 아래 줄`
-    case 'effect': return `프레임 ${target.width}×${target.height} · 첫 컷`
+    case 'prop': return `${target.width}×${target.height}px · 바닥선 맨 아래 줄`
+    case 'effect': return `프레임 ${target.width}×${target.height}px · 첫 컷`
     default: return targetWords(target)
   }
 }
@@ -125,6 +125,7 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
       retry: () => setTries((n) => n + 1)
     } : null,
     targetText: (t, source) => kindTargetWords(t, source === 'improved' ? longSideOf(improvedPreview) : longSide),
+    itemLongSide: (source) => source === 'improved' ? longSideOf(improvedPreview) : longSide,
     editTarget: false, takeLabel: `받기 · ${nextLabel} 단계로`,
     takeBlock, take: (runId) => take(runId),
     handedVersion: stage.state === 'confirmed' ? stage.design?.confirmed.at(-1)?.version ?? null : null
