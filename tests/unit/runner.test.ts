@@ -496,7 +496,7 @@ describe('runner: one run, one AI draft', () => {
       requests.push(req)
       return defaultBridge.prepare(req)
     } } })
-    process.env.FAKE_PLAN = JSON.stringify({ loginRequired: true })
+    process.env.FAKE_PLAN = JSON.stringify({ loginRequired: true, expectedEffort: 'medium' })
     const original = request(s, 'claude', await hashOf(s.stage))
     const started = await runner.start(original)
     if (!started.ok) throw new Error(started.error)
@@ -504,10 +504,12 @@ describe('runner: one run, one AI draft', () => {
     expect(failed).toMatchObject({ state: 'failed' })
     expect(failed).not.toHaveProperty('accountOverride')
     expect(failed?.failure?.detail).toContain('Not logged in')
-    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]] })
+    process.env.FAKE_PLAN = JSON.stringify({ expectedEffort: 'medium', edits: [[{ x: 0, y: 0, before: null, after: RED }]] })
     const [retry, duplicate] = await Promise.all([runner.retry(started.run.runId), runner.retry(started.run.runId)])
     if (!retry.ok) throw new Error(retry.error)
-    await runner.settled(retry.run.runId)
+    expect(await runner.settled(retry.run.runId)).toMatchObject({
+      state: 'done', worker: { type: 'cli', choice: { effort: 'medium' } }
+    })
     expect(duplicate.ok).toBe(false)
     expect(requests).toEqual([requests[0], requests[0]])
     expect(await runner.retry(started.run.runId)).toMatchObject({ ok: false })
@@ -697,6 +699,7 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     }
     if (worker === 'app') runRequest.worker = { type: 'app', job: 'script', name: '관절' }
     const { runner } = await makeRunner({ bridge })
+    process.env.FAKE_PLAN = JSON.stringify({ expectedEffort: 'medium' })
     const started = await runner.start(runRequest)
     if (!started.ok) throw new Error(started.error)
     expect(await runner.settled(started.run.runId)).toMatchObject({ state: 'done', decision: 'waiting' })
@@ -764,7 +767,7 @@ describe('runner: stage runs without the aixel server (motion drawing and review
       mcpUrl: async () => { throw new Error('그림 검토는 MCP를 사용하지 않습니다') }, toolPaths: { claude: FAKE, codex: FAKE }
     })
     const imageFile = 'selected-design.png'
-    process.env.FAKE_PLAN = JSON.stringify({ expectedImage: imageFile, message: '벽 실루엣을 확인했습니다' })
+    process.env.FAKE_PLAN = JSON.stringify({ expectedImage: imageFile, expectedEffort: 'medium', message: '벽 실루엣을 확인했습니다' })
     const started = await runner.start({
       target, task: { kind: 'check', question: '벽 조각이 자연스러운가' }, seenDraftHash: picked.draft.documentHash,
       worker: { type: 'cli', choice: { tool, account: null, model: null, effort: null } }

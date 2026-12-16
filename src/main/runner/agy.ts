@@ -19,7 +19,7 @@ const AGY_DESIGN_PROMPT = 'aixel 앱이 비대화형으로 띄운 디자인 실�
 
 /** `agy -p`: edits only inside the run folder (accept-edits), no shell; the stream is read by `createLineReader('agy')`. */
 export function agyArgs(spec: LaunchSpec, unseenRule: string): string[] {
-  const { model, effort } = spec.choice
+  const { model } = spec.choice
   const files = spec.images?.map((file) => basename(file)).join(', ')
   const prompt = spec.pixelization
     ? `aixel 앱의 비대화형 픽셀화 실행입니다. view_file로 시안 ${files}을 먼저 열고 aixel MCP로 초안을 고칩니다. ${unseenRule} 셸, 그림 생성, 파일 쓰기는 쓰지 않습니다.\n\n${spec.prompt}`
@@ -31,8 +31,7 @@ export function agyArgs(spec: LaunchSpec, unseenRule: string): string[] {
     '--disable-slash-commands',
     '--print-timeout', spec.pixelization ? '600s' : PRINT_TIMEOUT,
     ...(spec.pixelization ? ['--settings', join(spec.cwd, '.agents', 'pixelization-settings.json')] : []),
-    '--model', model ?? AGY_DESIGN_MODEL,
-    ...(effort ? ['--effort', effort] : [])
+    '--model', model ?? AGY_DESIGN_MODEL
   ]
 }
 

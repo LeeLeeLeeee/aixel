@@ -36,7 +36,7 @@ import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketc
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
@@ -630,12 +630,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const queuedView = <T extends AnyRunTarget>(request: RunStartRequest<T>, runId: string, number: number, baseHash: string | null, inputs: NonNullable<RunView['inputs']>, warning?: string): RunView<T> => {
+    const { worker } = request
     return {
       runId,
       number,
       target: request.target,
       task: request.task,
-      worker: request.worker,
+      worker: worker.type === 'cli' ? { ...worker, choice: { ...worker.choice, effort: runEffort(worker.choice) } } : worker,
       state: 'queued',
       stopping: false,
       ahead: null,
@@ -700,6 +701,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await load(root)
     const target: RunTarget = { ...request.target, root }
     if (request.worker.type === 'cli' && request.task.kind === 'method') return startMethod({ ...request, target })
+    const { worker, task } = request
+    if (task.kind === 'redo' && isMotionStage(target.stageId) && worker.type === 'cli' && worker.choice.effort == null && worker.choice.tool !== 'agy') {
+      const previous = (await assetRuns(root, target.assetId)).find((run) =>
+        run.target.stageId === target.stageId && run.worker.type === 'cli' && (run.task.kind === 'stage' || run.task.kind === 'redo'))
+      const effort = previous?.worker.type === 'cli' && previous.worker.choice.tool === worker.choice.tool ? previous.worker.choice.effort : null
+      request = { ...request, worker: { type: 'cli', choice: { ...worker.choice, effort: runEffort({ tool: worker.choice.tool, effort }) } } }
+    }
     let prepared: P
     try {
       prepared = await opts.bridge.prepare({ ...request, target })
@@ -906,6 +914,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       // A retried run asks its own AI again; the other one of a 둘 다 request has its own result.
       const { withAgy: _both, ...again } = asset.request
+      if (again.task.kind === 'redo' && isMotionStage(again.target.stageId)) {
+        const choice = previous.view.worker.choice
+        again.worker = { type: 'cli', choice: { ...choice, effort: runEffort(choice) } }
+      }
       return await start(again, inBatch ? batchOf(previous.view) : undefined)
     } finally {
       retrying.delete(runId)
@@ -1126,7 +1138,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
       const read = createLineReader(choice.tool)
-      const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, choice.effort && `깊이 ${choice.effort}`].filter(Boolean).join(' · ')
+      const effort = runEffort(choice)
+      const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
       emit(l)
       splitLines(child.stdout!, (line) => {

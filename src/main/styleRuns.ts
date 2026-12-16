@@ -35,7 +35,7 @@ const errorText = (error: unknown): string => error instanceof Error ? error.mes
 const ok = <T>(value: T): StyleReply<T> => ({ ok: true, value })
 
 function codexChoice(options: PrepareStageOptions): Omit<RunChoice, 'tool'> {
-  return { account: null, model: null, ...options.runDefaults?.codex, effort: 'medium' }
+  return { account: null, model: null, ...options.runDefaults?.codex, effort: null }
 }
 
 async function draw(

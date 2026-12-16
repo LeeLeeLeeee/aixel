@@ -169,8 +169,7 @@ export function usePoseWork(p: {
     return `몸 틀 ${r.value.plan.version}판 받음`
   }, '새 판 받기 실패')
   const sendFit = () => job('모형 맞추기 보내는 중', async () => {
-    // The app's AI runs say their effort: medium unless picked.
-    const r = await sendAiFit({ root, assetId }, { ...runChoice.choice, effort: runChoice.choice.effort ?? 'medium' }, fitAsk?.words)
+    const r = await sendAiFit({ root, assetId }, runChoice.choice, fitAsk?.words)
     if (!r.ok) throw new Error(r.error)
     setFitAsk(null)
     await p.reload(false)

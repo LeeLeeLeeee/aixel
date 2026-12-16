@@ -67,7 +67,7 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
                 <div>
                   <p className="strong">{asset ? `${nav.nameOf(asset.assetId)} · ${labels.get(`${asset.assetId}/${asset.stageId}`) ?? '동작'}` : '몸 그림'}</p>
                   <p className="hint">
-                    실행 {run.number} · {workerLabel(run.worker)} · {queued ? '기다리는 중' : `실행 중 · ${elapsedText(run.startedAt, now)}`}{here ? ' · 지금 보는 화면' : ''}
+                    실행 {run.number} · {workerLabel(run.worker, true)} · {queued ? '기다리는 중' : `실행 중 · ${elapsedText(run.startedAt, now)}`}{here ? ' · 지금 보는 화면' : ''}
                   </p>
                 </div>
                 <button type="button" className="btn btn-sm" disabled={here} onClick={go}>{here ? '보는 중' : '그 화면으로'}</button>
