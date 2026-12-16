@@ -23,7 +23,7 @@ const SIDE = 64
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const state = (page: Page) => page.locator('.ed-state')
 
-async function openEditor(kind: 'scene' | 'paint') {
+async function openEditor(kind: 'scene' | 'paint', square = false) {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-draft-record-'))
   let app: ElectronApplication | undefined
@@ -45,7 +45,13 @@ async function openEditor(kind: 'scene' | 'paint') {
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: scene ? SCENE_STAGES.model : PAINT_EDITOR_STAGE }
     const painted = (color: string) => {
       const image = blankImage(SIDE, SIDE)
-      setPixel(image, 8, 8, color)
+      if (square) {
+        for (let y = 20; y < 44; y++) {
+          for (let x = 20; x < 44; x++) setPixel(image, x, y, '#aa0000')
+        }
+      }
+      const corner = square ? 20 : 8
+      setPixel(image, corner, corner, color)
       return paintDocumentFromPng(encodePng(image), asset.blobs, '등불')
     }
     const paintStore = new StageStore<PaintDocument>(asset, PAINT_EDITOR_STAGE)
@@ -212,6 +218,56 @@ test('failed save reads the changed document while busy and keeps the save error
     await expect(button(page, '되돌리기')).toBeEnabled()
     await expect(state(page)).toHaveText('확정한 판 없음 · 확정 가능')
     await expect(page.locator('.sc-status')).toContainText(error)
+  } finally {
+    await close()
+  }
+})
+
+test('half-turn of an unchanged square still checks for a newer draft', async () => {
+  const { page, paintStore, externalEdit, close } = await openEditor('paint', true)
+  try {
+    const canvas = page.locator('.pe-canvas')
+    const pixel = (at: number) => canvas.evaluate((element: HTMLCanvasElement, n) =>
+      [...element.getContext('2d')!.getImageData(n, n, 1, 1).data], at)
+    const status = page.locator('.pe-status')
+    const changed = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.'
+    await button(page, '이동·변형').click()
+    const halfTurn = async () => {
+      const handle = await button(page, '그림 회전').boundingBox()
+      if (!handle) throw new Error('회전 손잡이가 없습니다.')
+      const x = handle.x + handle.width / 2
+      const y = handle.y + handle.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y + 120)
+      await expect(button(page, '변형 적용')).toBeEnabled()
+    }
+
+    await halfTurn()
+    await externalEdit('읽는 중 바뀐 모서리')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(() => pixel(20)).toEqual([0, 187, 0, 255])
+    await page.mouse.up()
+    await expect(status).toContainText(changed)
+    await expect(button(page, '변형 적용')).toBeDisabled()
+    expect(await pixel(43)).toEqual([170, 0, 0, 255])
+    expect((await paintStore.readDraft()).history.done).toHaveLength(1)
+
+    await externalEdit('단색으로 복원', '#aa0000')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(() => pixel(20)).toEqual([170, 0, 0, 255])
+    await halfTurn()
+    await page.mouse.up()
+    await expect(status).toHaveText('작업본')
+    await expect(button(page, '변형 적용')).toBeDisabled()
+    expect((await paintStore.readDraft()).history.done).toHaveLength(2)
+
+    await halfTurn()
+    await externalEdit('화면을 갱신하기 전에 바뀐 모서리')
+    await page.mouse.up()
+    await expect(status).toContainText(changed)
+    await expect.poll(() => pixel(20)).toEqual([0, 187, 0, 255])
+    expect((await paintStore.readDraft()).history.done).toHaveLength(3)
   } finally {
     await close()
   }

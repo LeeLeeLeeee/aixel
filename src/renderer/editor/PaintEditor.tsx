@@ -37,10 +37,11 @@ const TOOL_ICONS: Record<Tool, string> = {
   pan: 'M7 10 V5.5 a1.2 1.2 0 0 1 2.4 0 V9 V4.5 a1.2 1.2 0 0 1 2.4 0 V9 V5.5 a1.2 1.2 0 0 1 2.4 0 V11 C14.2 15 12.2 17 9.6 17 C7.2 17 5.6 15.6 4.6 13.2 L3.8 11.2 a1.2 1.2 0 0 1 2.2 -1 L7 11'
 }
 const INITIAL: TransformValues = { dx: 0, dy: 0, degrees: 0, scale: 1 }
+const CHANGED_DRAFT = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.'
 
 type Gesture =
   | { kind: 'pan'; origin: PaintPoint; initial: PaintPoint }
-  | { kind: 'transform'; origin: PaintPoint; initial: TransformValues }
+  | { kind: 'transform'; origin: PaintPoint; initial: TransformValues; hash: string }
   | { kind: 'rectangle' | 'lasso'; points: PaintPoint[]; area: HTMLCanvasElement }
   | { kind: 'brush' | 'eraser' | 'mask' | 'unmask'; last: PaintPoint; coverage: HTMLCanvasElement; base: HTMLCanvasElement; result: HTMLCanvasElement; selection: HTMLCanvasElement | null }
 
@@ -102,6 +103,10 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
   const [place] = useState(() => workScreen ? placeOf(target.root, target.assetId, target.stageId) : null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const loadedRef = useRef<Loaded | null>(null)
+  const renderedRef = useRef<Loaded | null>(null)
+  const mounted = useRef(false)
+  const publishedImages = useRef(new Set<ImageBitmap>())
+  const editingImages = useRef<TileImages | null>(null)
   const [activeId, setActiveId] = useState(place?.layerId ?? '')
   const [tool, setTool] = useState<Tool>('brush')
   const [color, setColor] = useState('#ff9159')
@@ -125,24 +130,40 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
   const [overlap, setOverlap] = useState(false)
   const [revision, redraw] = useState(0)
   const drawing = useRef<Gesture | null>(null)
-  const transformStart = useRef(INITIAL)
   const display = useRef<HTMLCanvasElement>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const view = loaded?.view
   const doc = view?.document
   const layer = doc?.layers.find(({ id }) => id === activeId) ?? doc?.layers.at(-1)
+  const resetTransform = useCallback(() => {
+    setValues(INITIAL)
+    setTransformLimit(null)
+  }, [])
+  const closeUnusedImages = useCallback(() => {
+    const current = loadedRef.current
+    // Until React commits the newest snapshot, any published snapshot may still be rendered.
+    if (current !== renderedRef.current) return
+    const kept = new Set(current?.images.values())
+    for (const image of editingImages.current?.values() ?? []) kept.add(image)
+    for (const image of publishedImages.current) {
+      if (kept.has(image)) continue
+      image.close()
+      publishedImages.current.delete(image)
+    }
+  }, [])
   const show = useCallback(async (snapshot: PaintEditorView, isCurrent: () => boolean): Promise<void> => {
-    const prior = loadedRef.current?.images ?? new Map<string, ImageBitmap>()
+    const previous = loadedRef.current
+    const prior = previous?.images ?? new Map<string, ImageBitmap>()
     const next = await load(target, snapshot, prior)
-    if (!isCurrent()) {
+    if (!mounted.current || !isCurrent()) {
       for (const [key, image] of next.images) if (!prior.has(key)) image.close()
       return
     }
-    // A render or an edit awaiting PNG encoding may still use the previous snapshot's bitmaps.
-    // Let the browser reclaim published bitmaps when those references are gone.
+    for (const image of next.images.values()) publishedImages.current.add(image)
     loadedRef.current = next
+    if (previous && previous.view.hash !== snapshot.hash) resetTransform()
     setLoaded(next)
-  }, [target])
+  }, [target, resetTransform])
   const inGesture = useCallback(() => drawing.current !== null, [])
   const { busy, busyRef, error, setError, perform, publish, run, runWords, versionWords, confirmWhy, confirm } = useDraftEditor({
     target, stageId: target.stageId, view, open: window.aixelPaintEditor.open, show, inGesture
@@ -152,9 +173,19 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
   const result = resultRead?.result ?? null
   const comparingRun = !!waitingId && (showResult === waitingId || (workScreen === true && showResult === undefined))
 
-  useEffect(() => () => {
-    loadedRef.current = null
-  }, [])
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      loadedRef.current = null
+      renderedRef.current = null
+      closeUnusedImages()
+    }
+  }, [closeUnusedImages])
+  useLayoutEffect(() => {
+    renderedRef.current = loaded
+    closeUnusedImages()
+  }, [loaded, closeUnusedImages])
 
   useEffect(() => {
     if (!workScreen || !layer) return
@@ -259,11 +290,20 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
     })
   }
 
+  function performWithTiles(source: Loaded, operation: () => Promise<void>) {
+    return perform(async () => {
+      editingImages.current = source.images
+      try { await operation() } finally {
+        editingImages.current = null
+        closeUnusedImages()
+      }
+    })
+  }
+
   const chooseTool = (next: Tool) => {
     if (drawing.current) return
     setTool(next)
-    setValues(INITIAL)
-    setTransformLimit(null)
+    resetTransform()
     setSelectionPreview(null)
     if (next === 'mask' || next === 'unmask') setShowMask(true)
   }
@@ -327,7 +367,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
     const at = point(event)
     const origin = { x: event.clientX, y: event.clientY }
     if (tool === 'pan' || event.button === 1) drawing.current = { kind: 'pan', origin, initial: pan }
-    else if (tool === 'transform') drawing.current = { kind: 'transform', origin, initial: values }
+    else if (tool === 'transform') drawing.current = { kind: 'transform', origin, initial: values, hash: loaded.view.hash }
     else if (tool === 'rectangle' || tool === 'lasso') {
       const area = surface(doc.canvas)
       selectionShape(context(area), [at], tool === 'lasso')
@@ -357,7 +397,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       const x = event.clientX - gesture.origin.x
       const y = event.clientY - gesture.origin.y
       if (gesture.kind === 'pan') setPan({ x: gesture.initial.x + x, y: gesture.initial.y + y })
-      else if (doc) {
+      else if (doc && loadedRef.current?.view.hash === gesture.hash) {
         const dx = gesture.initial.dx + Math.round(x / scale)
         const dy = gesture.initial.dy + Math.round(y / scale)
         setTransformLimit(Math.abs(dx) > doc.canvas.width || Math.abs(dy) > doc.canvas.height ? '이동은 캔버스 크기에서 멈춤' : null)
@@ -379,6 +419,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
     drawing.current = null
     redraw((n) => n + 1)
     if (gesture.kind === 'transform') {
+      if (!transformCurrent(gesture.hash)) return
       if (cancelled) { setValues(gesture.initial); setTransformLimit(null); return }
       const dx = clamp(gesture.initial.dx + Math.round((event.clientX - gesture.origin.x) / scale), -doc.canvas.width, doc.canvas.width)
       const dy = clamp(gesture.initial.dy + Math.round((event.clientY - gesture.origin.y) / scale), -doc.canvas.height, doc.canvas.height)
@@ -391,7 +432,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       setSelectionPreview(gesture.area)
       return
     }
-    void perform(async () => {
+    void performWithTiles(loaded, async () => {
       if (gesture.kind === 'mask' || gesture.kind === 'unmask') {
         binary(gesture.result)
         const originals = doc.redrawMask?.tiles ?? []
@@ -408,7 +449,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
 
   async function saveSelection() {
     if (!selectionPreview || !loaded || !doc) return
-    await perform(async () => {
+    await performWithTiles(loaded, async () => {
       const start = doc.selection ?? []
       const tiles = withUpdatedTiles(start, await tilesFor(selectionPreview, start, loaded))
       if (JSON.stringify(doc.selection) !== JSON.stringify(tiles)) {
@@ -423,11 +464,18 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
     if (next.dx || next.dy || next.degrees || next.scale !== 1) void saveTransform(next)
   }
 
+  function transformCurrent(hash: string): boolean {
+    if (loadedRef.current?.view.hash === hash) return true
+    resetTransform()
+    setError(CHANGED_DRAFT)
+    return false
+  }
+
   async function saveTransform(next: TransformValues) {
-    if (!loaded || !doc || !layer || !transformBase) return
+    if (!loaded || !doc || !layer || !transformBase || !transformCurrent(loaded.view.hash)) return
     const preview = transformed(transformBase, next)
     if (!preview || preview.clipped.length) return
-    await perform(async () => {
+    await performWithTiles(loaded, async () => {
       const tiles = await tilesFor(preview.result, layer.tiles, loaded, layer.id)
       const changes: PaintChange[] = []
       if (tiles.length) changes.push({ type: 'paint-tiles', layerId: layer.id, operation: 'transform', source: preview.source,
@@ -436,8 +484,17 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
         const shifted = await tilesFor(preview.selected, doc.selection, loaded)
         if (shifted.length) changes.push({ type: 'paint-selection', before: doc.selection, after: withUpdatedTiles(doc.selection, shifted) })
       }
-      await edit('이동·변형', loaded.view, changes)
-      setValues(INITIAL)
+      if (changes.length) await edit('이동·변형', loaded.view, changes)
+      else {
+        // A symmetric transform can skip both tile upload and edit, which normally check the hash.
+        const current = await window.aixelPaintEditor.open(target)
+        if (!current.ok) throw new Error(current.error)
+        if (current.value.hash !== loaded.view.hash) {
+          resetTransform()
+          throw new Error(CHANGED_DRAFT)
+        }
+      }
+      resetTransform()
     })
   }
 
@@ -487,10 +544,11 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       aria-label={kind === 'rotation' ? '그림 회전' : '그림 크기 바꾸기'} disabled={busy || !!toolWhy}
       style={paintPosition(box.x + box.width * (kind === 'rotation' ? 0.5 : 1), kind === 'rotation' ? box.y - 24 / scale : box.y + box.height)}
       start={() => {
-        transformStart.current = values
+        if (!view || busyRef.current || !transformCurrent(view.hash)) return null
         const arm = Math.max(16, box.height * scale / 2 + 24)
         const span = Math.max(16, Math.hypot(box.width, box.height) * scale / 2)
         return (dx, dy, commit, keyboard) => {
+          if (!transformCurrent(view.hash)) return
           const ratio = (dx + dy) / Math.SQRT2 / span
           const degrees = keyboard ? dx - dy : Math.atan2(dx, arm - dy) * 180 / Math.PI
           const requested = kind === 'scale' ? Math.round(100 * values.scale * (1 + ratio)) / 100 : Math.round(values.degrees + degrees)
@@ -502,7 +560,10 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
           else setValues(values)
         }
       }}
-      cancel={() => { setValues(transformStart.current); setTransformLimit(null) }}>{kind === 'rotation' ? '↻' : '↘'}</DragHandle>)}
+      cancel={() => {
+        if (loadedRef.current?.view.hash === view?.hash) setValues(values)
+        setTransformLimit(null)
+      }}>{kind === 'rotation' ? '↻' : '↘'}</DragHandle>)}
   </>
 
   const overlayOpacity = compareMode === 'overlay' ? compareOpacity : undefined
@@ -595,7 +656,7 @@ function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps):
       {tool === 'transform' && <div className="pe-fields">
         <p className="dim-text pe-line">↻ 회전 · ↘ 크기</p>
         <div className="pe-actions">
-          <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
+          <button className="ed-btn-sm" type="button" onClick={resetTransform}>변형 취소</button>
           <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform(values)}>변형 적용</button>
         </div>
         <p className="dim-text pe-line">{[applyWhy, transformLimit].filter(Boolean).join(' · ')}</p>
