@@ -82,7 +82,8 @@
 .bk-left { color: var(--ws-orange); font-weight: 700; }
 .bk-order { display: flex; align-items: center; gap: 2px; }
 .bk-order .bk-small { margin-left: 6px; }
-.bk-sec { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid #262626; flex: 1; min-height: 0; }
+.bk-sec { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid #262626; min-height: 0; }
+.bk-sec-grow { flex: 1; }
 .bk-sec-title { font-weight: 700; }
 .bk-small { font-size: 12px; color: #a3a3a3; }
 .bk-line { display: flex; justify-content: space-between; align-items: center; min-height: 24px; gap: 6px; }
@@ -91,7 +92,7 @@
 .bk-ok { color: #34d399; }
 .bk-fill { flex: 1; }
 .bk-wide { width: 100%; flex: none; }
-.bk-add { justify-content: flex-start; border-top: 1px solid #262626; border-radius: 0; margin-top: 2px; }
+.bk-add { justify-content: flex-start; }
 
 .bk-pop {
   position: absolute;

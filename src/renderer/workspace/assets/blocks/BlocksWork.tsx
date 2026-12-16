@@ -469,7 +469,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
         ))}
       </div>
       {candidate ? (
-        <div className="bk-sec">
+        <div className="bk-sec bk-sec-grow">
           <div className="bk-line"><span>덩어리 밖 관절</span><b className={candidate.outside.length ? 'bk-bad' : 'bk-ok'}>{candidate.outside.length}</b></div>
           <div className="bk-line"><span>빈 부위</span><b className={candidate.emptyParts.length ? 'bk-bad' : 'bk-ok'}>{candidate.emptyParts.length}</b></div>
           {candidate.problems.map((text, i) => <div key={i} className="bk-small bk-bad">{text}</div>)}
@@ -487,6 +487,10 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
           <IconButton icon="down" label={`${pickedBlock?.name ?? ''} 목록에서 아래로`} tip="below" disabledWhy={listWhy ?? (pickedIndex >= sheet.items.length - 1 ? '맨 아래' : null)} onClick={() => reorder(1)} />
           <span className="bk-small">순서 {pickedIndex + 1} / {sheet.items.length}</span>
         </div>
+        <button type="button" className="ws-btn ws-btn-quiet bk-wide bk-add" disabled={!!listWhy} title={listWhy ?? '덩어리 더하기 · 무기, 꼬리, 망토'}
+          aria-expanded={!!adding} onClick={() => setAdding(adding ? null : { name: '', parent: pickedBlock?.id ?? sheet.items[0].id })}>
+          <span aria-hidden="true">＋</span> 덩어리 더하기
+        </button>
         {shape ? (
           <div className="bk-sec">
             <div className="bk-sec-title">고른 도형</div>
@@ -514,12 +518,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted }: {
             </> : null}
             {detachedCount ? <div className="bk-line"><span><b className="bk-warn">알림</b> 떨어짐 {detachedCount}픽셀</span></div> : null}
           </div>
-        ) : (
-          <button type="button" className="ws-btn ws-btn-quiet bk-wide bk-add" disabled={!!listWhy} title={listWhy ?? '덩어리 더하기 · 무기, 꼬리, 망토'}
-            aria-expanded={!!adding} onClick={() => setAdding(adding ? null : { name: '', parent: pickedBlock?.id ?? sheet.items[0].id })}>
-            <span aria-hidden="true">＋</span> 덩어리 더하기
-          </button>
-        )}
+        ) : null}
       </>}
     </section>
   )

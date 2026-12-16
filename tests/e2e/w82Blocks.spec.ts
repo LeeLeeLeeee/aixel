@@ -179,8 +179,10 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       let shapes = (await open(page, target)).directions[0].sheet.paint.shapes
       await expect.poll(async () => (shapes = (await open(page, target)).directions[0].sheet.paint.shapes).length).toBe(6)
       const leg = shapes.at(-1)!
+      const addAt = (await page.locator('.bk-add').boundingBox())!.y
       await dragPixels(page, { x: Math.round(leg.center.x), y: Math.round(leg.center.y) }, { x: Math.round(leg.center.x), y: Math.round(leg.center.y) }, 64)
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('사각형 · 왼다리 · 0°')
+      expect((await page.locator('.bk-add').boundingBox())!.y).toBe(addAt)
       const knob = (await page.locator('.bk-handle-rotate').boundingBox())!
       const pic = (await page.locator('.bk-picture').boundingBox())!
       const z = pic.width / 64
@@ -392,6 +394,19 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
         await expect(next).toBeDisabled()
         await expect(next).toHaveAttribute('title', /방향에서 요청/)
       }
+
+      // 덩어리 더하기(기준 방향): 이름과 붙는 덩어리.
+      await dirs.click()
+      await page.getByRole('menu', { name: '방향' }).getByRole('menuitemcheckbox').first().click()
+      await page.getByRole('button', { name: '덩어리 더하기' }).click()
+      const add = page.getByRole('dialog', { name: '덩어리 더하기' })
+      await add.getByRole('textbox', { name: '덩어리 이름' }).fill('무기')
+      await add.getByRole('combobox', { name: '붙는 덩어리' }).selectOption({ label: '오른팔' })
+      await shot(page, '11-add')
+      await add.getByRole('button', { name: '더하기' }).click()
+      await expect(row(page, '무기')).toContainText('남음')
+      await expect.poll(async () => (await open(page, target)).directions[0].sheet.items.at(-1)).toEqual({ id: 'extra_1', name: '무기', parent: 'arm_r' })
+      expect(await frameFaults(page)).toEqual([])
     })
   } finally {
     await copy.fixture.dispose()
