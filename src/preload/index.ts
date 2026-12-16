@@ -56,6 +56,15 @@ const runsApi: AixelRunsApi = {
   }
 }
 
+const blocksApi: import('../shared/blocks').BlockApi = {
+  open: target => ipcRenderer.invoke('blocks:open', target),
+  save: (target, req) => ipcRenderer.invoke('blocks:save', target, req),
+  request: (target, req) => ipcRenderer.invoke('blocks:request', target, req),
+  transfer: (target, req) => ipcRenderer.invoke('blocks:transfer', target, req),
+  accept: (target, req) => ipcRenderer.invoke('blocks:accept', target, req),
+  discard: (target, req) => ipcRenderer.invoke('blocks:discard', target, req)
+}
+contextBridge.exposeInMainWorld('aixelBlocks', blocksApi)
 contextBridge.exposeInMainWorld('aixelRuns', runsApi)
 
 // 그림으로 새 몸 틀 (M28): library body sketch runs on the same queue.

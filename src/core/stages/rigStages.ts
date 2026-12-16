@@ -336,6 +336,7 @@ interface RigCalculation {
   model: MannequinFit | null
   baseDocument: PixelDocument
   previousParts?: PixelDocument
+  blockCut?: import('../../shared/partGuides').GuideCutInput
   guides?: PartGuides
   slotOrder?: string[]
   check?: boolean
@@ -429,6 +430,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
       source = hashJson([source, partGuideHash(guides, files.rig.slots.map(({ name }) => name))])
     }
     await writeRigInputs(dir, files, guides)
+    if (input.blockCut && !check) await writeJsonAtomic(join(dir, 'guides.json'), input.blockCut)
     await writeFile(join(dir, 'base.png'), base)
     if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
     // W75: a check run gets the model too, so 「모형보다 넓은 부위」 is judged again and does not vanish on 다시 검사.

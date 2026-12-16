@@ -157,6 +157,7 @@ export function taskText(task: RunTask): string {
   if (task.kind === 'check') return `읽기만 하고 답합니다. 질문: ${task.question}\n그림을 고치지 않습니다.`
   if (task.kind === 'stage') return '이 단계의 지침대로 작업본을 고칩니다.'
   if (task.kind === 'body') return '부위로 몸 틀 초안을 짓습니다. 부위 작업본은 고치지 않습니다.'
+  if (task.kind === 'blocks') return '덩어리에서 관절과 부위로'
   if (task.kind === 'bodySketch') throw new Error('몸 그림 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'valueCandidates') throw new Error('값 후보 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'motionDraft') return `동작 「${task.name}」의 모형 자세 초안을 씁니다. 그림은 고치지 않습니다.`

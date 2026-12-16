@@ -34,6 +34,7 @@ declare global {
     aixelEditor: AixelEditorApi
     aixelEffectEditor: AixelEffectEditorApi
     aixelPaintEditor: AixelPaintEditorApi
+    aixelBlocks: import('../shared/blocks').BlockApi
     aixelRuns: AixelRunsApi
     aixelStages: AixelStagesApi
     aixelStageSetup: AixelStageSetupApi

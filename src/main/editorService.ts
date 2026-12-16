@@ -14,7 +14,7 @@ import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pi
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
-import { assertAppliedRigGuides, rigGuideHash, setupGuideState, cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, rigLayerAt, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { recutPartFence, assertAppliedRigGuides, rigGuideHash, setupGuideState, cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, rigLayerAt, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
@@ -868,6 +868,11 @@ export class EditorSession {
         const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
         return { changes, reason: action.dither ? `섞기 · ${name(shape?.partId ?? '')} 모양` : action.finish ? `외곽선 그리기 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
+      case 'rigFence':
+        if (kind !== 'parts') throw new Error('부위 작업본에서 울타리를 적용해 주세요.')
+        assertAppliedRigGuides(layer, guideState)
+        return { changes: await recutPartFence(doc, this.ctx, layer.id, action.partId, action.shapes, action.includeHidden),
+          reason: name(action.partId) + ' 울타리로 다시 자르기' }
       case 'rigMoveCells':
         return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells, guideState), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
       case 'rigDuplicateShape': {

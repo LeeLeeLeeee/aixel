@@ -374,6 +374,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
     if (task.kind === 'method') return inputText ? `${stage.def.label} · ${inputText}에서` : stage.def.label
     if (task.kind === 'body') return '몸 틀 작업본 · 부위 확정 판에서'
+    if (task.kind === 'blocks') return '덩어리에서 관절과 부위로'
     if (task.kind === 'bodySketch') return `몸 그림 ${task.count}장 · 몸 설명에서`
     if (task.kind === 'valueCandidates') return `값 후보 ${task.count}개 · 요청 글에서`
     if (task.kind === 'motionDraft') return `동작 「${task.name}」 모형 자세 초안 · 라이브러리에 저장`

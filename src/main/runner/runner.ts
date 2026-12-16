@@ -44,6 +44,7 @@ import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
 import { openAsset, type AssetHandle } from '../../core/asset'
+import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
 import { documentHash, StageStore } from '../../core/stage'
@@ -700,6 +701,20 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const root = resolve(request.target.root)
     await load(root)
     const target: RunTarget = { ...request.target, root }
+    if (request.task.kind === 'blocks') {
+      if (request.worker.type !== 'cli' || target.stageId !== 'mannequin' || !/^[0-9a-f]{64}$/.test(request.task.job)) return refuse('덩어리 요청을 확인해 주세요.')
+      await openTarget(target)
+      const runId = newRunId()
+      const folder = runFolder(target, runId)
+      const view = queuedView({ ...request, target }, runId, await nextNumber(root), null, [])
+      mkdirSync(join(folder, 'work'), { recursive: true })
+      const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft: null, fresh: false, candidateIds: [], owner }, folder)
+      await save(l)
+      runs.set(runId, l)
+      emit(l)
+      pump()
+      return { ok: true, run: view, message: null }
+    }
     if (request.worker.type === 'cli' && request.task.kind === 'method') return startMethod({ ...request, target })
     const { worker, task } = request
     if (task.kind === 'redo' && isMotionStage(target.stageId) && worker.type === 'cli' && worker.choice.effort == null && worker.choice.tool !== 'agy') {
@@ -876,6 +891,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!previous || previous.view.state !== 'failed' || previous.view.worker.type !== 'cli') return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
     const { target: sketch, task: sketchTask } = previous.view
+    if (sketchTask.kind === 'blocks') return refuse('덩어리 나누기에서 다시 요청해 주세요.')
     if (isBodySketchTarget(sketch)) {
       // A sketch keeps every run's pictures: retrying adds a run, it cuts nothing.
       if (sketchTask.kind !== 'bodySketch') return refuse('다시 보낼 몸 그림 요청을 찾지 못했습니다.')
@@ -950,6 +966,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (isValueRequestTarget(target)) return launchValues(l, target)
     if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
     const { view, request, method } = l.record
+    if (request.task.kind === 'blocks' && request.worker.type === 'cli') {
+      const prompt = await launchBlockJob(await openTarget(view.target), request.task.job, l.workDir)
+      if (l.cancelRequested) return finishCanceled(l)
+      const { choice } = request.worker
+      return runCli(l, choice, { prompt, cwd: l.workDir, mcpUrl: '', token: '', write: [l.workDir], commands: [],
+        design: false, standalone: true, blocks: true, choice }, null)
+    }
     const prepared = method ? null : await preparedOf(l)
     if (l.cancelRequested) return finishCanceled(l)
     if (request.worker.type === 'app') {
@@ -1405,6 +1428,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (isValueRequestTarget(target)) return await finishValues(l, answer)
       if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
       const { view, request } = l.record
+      if (request.task.kind === 'blocks') {
+        await finishBlockJob(await openTarget(view.target), request.task.job, view.runId, l.workDir, await opts.bridge.tileWorkspaceOptions?.())
+        if (l.cancelRequested) return await finishCanceled(l)
+        return await finishDone(l, '덩어리 결과를 준비했습니다.', 'accepted')
+      }
       if (l.record.method) return await finishMethod(l, l.record.method, answer)
       if (view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.readDesignOutputs && opts.bridge.appendDesignCandidates && l.prepared) {
         const outputs = await opts.bridge.readDesignOutputs(l.prepared, l.workDir)

@@ -31,6 +31,7 @@ export interface LaunchSpec {
   sketch?: boolean
   /** M33c 값 후보: Codex writes effect value files from the request (no pictures, no aixel tools). */
   values?: boolean
+  blocks?: boolean
   imagesOnly?: boolean
   pixelization?: boolean
   disabledMcpServers?: string[]
@@ -219,7 +220,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.blocks ? HEADLESS_HEAD + '덩어리 나누기 실행입니다. 실행 폴더 안의 그림과 자료를 읽고 result.json만 씁니다.' : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
 
