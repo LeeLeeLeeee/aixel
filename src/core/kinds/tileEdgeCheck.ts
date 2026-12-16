@@ -78,7 +78,9 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
     }
     if (first) firsts.set(piece, first)
     const picture = blankImage(w, h)
+    // A quarter piece is its diamond (as 05 cuts it), not the neighbours' corners in its rectangle.
     if (first) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!tileFacePixel(tileset, x, y)) continue
       const i = (first.y + y) * width + first.x + x
       picture.data.set(placed.data.subarray(i * 4, i * 4 + 4), (y * w + x) * 4)
     }

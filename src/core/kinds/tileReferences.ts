@@ -401,10 +401,10 @@ export function tilesetBoundaryBand(tileset: TilesetSettings, cutIndex?: number)
 }
 
 /** Sample the materials in tile-face coordinates and resolve contacts before the island is shown. */
-export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge?: TileEdgeRun | null): {
+export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge?: TileEdgeRun | null, taken: readonly string[] = []): {
   image: Rgba; original: Rgba; band: Uint8Array; corrections: number[]
 } {
-  if (edge && tileset.layout === 16) return edgeComposed(tileset, upper, lower, edge)
+  if (edge && tileset.layout === 16) return edgeComposed(tileset, upper, lower, edge, taken)
   const { width, height } = tilesetCanvas(tileset)
   const { width: w, height: h } = tilesetTileSize(tileset)
   const quarter = tileset.view === 'quarter'
@@ -458,13 +458,15 @@ export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rg
  */
 /** The most colours the 위·아래·옆 장식 add to an island, so 02's palette (64 at most) has room for them. */
 export const SIDE_COLOURS = 12
+/** 02's palette limit (`writeTileFitInputs`). */
+export const TILE_FIT_COLOURS = 64
 
 /**
  * W83 E2fix: the 장식 blend the material into many shades (over a hundred), more than 02's palette holds. The island
  * keeps every colour the plain pieces have and takes the 장식 as `SIDE_COLOURS` shades: the most used one first, then
  * each time the one farthest from those taken; every 장식 pixel takes the nearest. The same over all 16 pieces.
  */
-function sideColours(pieces: { plain: Uint8ClampedArray; pixels: Uint8ClampedArray }[]): Uint8ClampedArray[] {
+function sideColours(pieces: { plain: Uint8ClampedArray; pixels: Uint8ClampedArray }[], others: readonly string[]): Uint8ClampedArray[] {
   const key = (data: Uint8ClampedArray, i: number): number => (data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]
   const plain = new Set<number>(), uses = new Map<number, number>()
   for (const { plain: base, pixels } of pieces) for (let i = 0; i < pixels.length / 4; i++) {
@@ -472,11 +474,15 @@ function sideColours(pieces: { plain: Uint8ClampedArray; pixels: Uint8ClampedArr
     if (pixels[i * 4 + 3] === 255) { const k = key(pixels, i); uses.set(k, (uses.get(k) ?? 0) + 1) }
   }
   const added = [...uses].filter(([k]) => !plain.has(k)).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([k]) => k)
-  if (added.length <= SIDE_COLOURS) return pieces.map(({ pixels }) => pixels)
+  // W83 E2fix2: the 장식 take only the room the profile, the materials and the plain island leave in 02's palette;
+  // with none they take the plain island's nearest colours.
+  const used = new Set([...plain, ...others.map((c) => parseInt(c.slice(1, 7), 16))])
+  const room = Math.max(0, Math.min(SIDE_COLOURS, TILE_FIT_COLOURS - used.size))
+  if (added.length <= room) return pieces.map(({ pixels }) => pixels)
   const rgb = (k: number): [number, number, number] => [k >> 16, (k >> 8) & 255, k & 255]
   const far = (a: number, b: number): number => { const [p, q] = [rgb(a), rgb(b)]; return (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2 }
-  const taken = [added[0]]
-  while (taken.length < SIDE_COLOURS) {
+  const taken = room ? [added[0]] : [...plain]
+  while (room && taken.length < room) {
     let best = added[0], bestFar = -1
     for (const k of added) {
       const near = Math.min(...taken.map((t) => far(k, t)))
@@ -495,7 +501,7 @@ function sideColours(pieces: { plain: Uint8ClampedArray; pixels: Uint8ClampedArr
   })
 }
 
-function edgeComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge: TileEdgeRun): {
+function edgeComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge: TileEdgeRun, taken: readonly string[]): {
   image: Rgba; original: Rgba; band: Uint8Array; corrections: number[]
 } {
   const { width, height } = tilesetCanvas(tileset)
@@ -510,7 +516,7 @@ function edgeComposed(tileset: TilesetSettings, upper: Rgba, lower: Rgba, edge: 
     const shape = edgeShape(mask, grid, edge.values, edge.brush[String(mask)])
     const plain = edgePiecePixels(shape, grid, upper, lower, edge.values.line, edge.values.dark, { mask, anchor: edge.values.anchor })
     return { plain, pixels: edgeSidePixels(plain, shape, grid, edge.values.side) }
-  }))
+  }), taken)
   for (let mask = 0; mask < 16; mask++) {
     const shape = edgeShape(mask, grid, edge.values, edge.brush[String(mask)])
     const pixels = decorated[mask]

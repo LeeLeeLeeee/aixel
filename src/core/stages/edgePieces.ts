@@ -35,13 +35,13 @@ import { composedIsland } from '../kinds/tileCompose'
 import { edgeCheckCounts } from '../kinds/tileEdgeCheck'
 import { changeEdgeAsk, edgeAskTileset, edgeAskView, edgePrepProblem, edgeResult, liveEdge, readEdgeAskFile, whileAccepting } from '../kinds/tileEdgeAsk'
 import { readEdgeShape, saveEdgeShape } from '../kinds/tileEdgeShape'
-import { tilesetIslandPieces } from '../kinds/tileReferences'
+import { tileFacePixel, tilesetIslandPieces } from '../kinds/tileReferences'
 import { tileStageSpec } from '../kinds/tileRun'
 import { readTestMapFile } from '../kinds/tileTestMap'
 import { CLEAN, DESIGN, PIXEL, readCharacterSpec, stageAsset, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { body, pngUrl } from './pictures'
-import { acceptPixelStage, checkPython, prepareStageRun, previewTilePalette, runPixelStage, tileMaterialPictures, writeTileFitInputs, type PrepareStageOptions } from './runs'
+import { acceptPixelStage, checkPython, edgeIslandColors, edgePaletteProblem, prepareStageRun, previewTilePalette, runPixelStage, tileMaterialPictures, writeTileFitInputs, type PrepareStageOptions } from './runs'
 import { appendCandidates, confirmStage, graphLock, newestInputs, openStage, pickCandidate, readCandidates, versionRef } from './state'
 
 const runProcess = promisify(execFile)
@@ -91,8 +91,12 @@ export async function askEdge(target: Pick<StageTarget, 'root' | 'assetId'>, ban
 async function appShape(ctx: Awaited<ReturnType<typeof stageContext>>, tileset: TilesetSettings, edge: TileEdgeRun): Promise<string> {
   return graphLock(ctx.asset, async () => {
     const inputs = await newestInputs(ctx)
-    const island = await composedIsland(ctx.asset.lib.root, tileset, inputs, undefined, edge)
+    const { defaults: { palette } } = await readCharacterSpec(ctx.asset)
+    const island = await composedIsland(ctx.asset.lib.root, tileset, inputs, undefined, edge, palette)
     if (!island) throw new Error('두 재질의 확정 그림을 읽지 못했습니다.')
+    // Before the request: a palette 02 would refuse (after the 장식 gave way) is said with what to change.
+    const problem = edgePaletteProblem(palette, [...island.materialColors, ...edgeIslandColors(island.image)])
+    if (problem) throw new Error(problem)
     const [added] = await appendCandidates(ctx, [{
       bytes: encodePng(island.image), tool: 'compose', tileJoinCorrections: island.corrections, tileJoinBefore: encodePng(island.original),
       note: `${island.names.upper}와 ${island.names.lower}를 경계 모양대로 합쳤습니다`, inputs
@@ -118,7 +122,9 @@ export async function readEdgeReceived(target: Pick<StageTarget, 'root' | 'asset
   return Array.from({ length: 16 }, (_, piece) => {
     const at = places.find(({ mask }) => mask === piece)
     const out = blankImage(w, h)
+    // A quarter piece is its diamond, as 05 cuts it (마름모 밖은 투명), not the neighbours' corners in its rectangle.
     if (at) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!tileFacePixel(tileset, x, y)) continue
       const from = ((at.y + y) * island.width + at.x + x) * 4
       if (at.x + x < island.width && at.y + y < island.height) out.data.set(island.data.subarray(from, from + 4), (y * w + x) * 4)
     }
@@ -173,7 +179,8 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
   if (tile?.settings.kind !== 'tileset') throw new Error('타일셋이 아닙니다.')
   const inputs = candidate.inputs ?? []
   const edge = file.asked.edge
-  const island = await composedIsland(asset.lib.root, tileset, inputs, undefined, edge)
+  const { defaults: { palette, maxColors } } = await readCharacterSpec(asset)
+  const island = await composedIsland(asset.lib.root, tileset, inputs, undefined, edge, palette)
   if (!island) throw new Error('두 재질의 확정 그림을 읽지 못했습니다.')
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
@@ -181,7 +188,6 @@ async function fitted(asset: AssetHandle, tileset: TilesetSettings, candidateId:
   const dir = await mkdtemp(join(tmpdir(), 'aixel-edge-check-'))
   try {
     // The same materials, island, band and palette as the pixel run after 받기 (runs.writeTileFitInputs), so the two agree.
-    const { defaults: { palette, maxColors } } = await readCharacterSpec(asset)
     const { requiredColors, fixedPalette } = await writeTileFitInputs(dir, tileset, await tileMaterialPictures({ asset, inputs }), island, true, palette)
     await writeFile(join(dir, 'input.png'), await asset.blobs.get({ hash: candidate.blob, ext: 'png' }))
     await writeJsonAtomic(join(dir, 'input.json'), {

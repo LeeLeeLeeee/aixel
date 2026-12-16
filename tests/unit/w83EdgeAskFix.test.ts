@@ -347,4 +347,43 @@ describe('W83 E2fix', () => {
     const input = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8')) as { kindSpec: { tileset: { edge: { band: number; wobble: number } } } }
     expect(input.kindSpec.tileset.edge).toMatchObject({ band: 2, wobble: file.values.wobble })
   }, 240000)
+
+  it.skipIf(!pythonPath)('64색: 장식은 프로필 · 재질 · 테두리가 남긴 자리만 쓰고, 그래도 넘으면 요청 전에 색 수와 고칠 곳', async () => {
+    // 2차 리뷰: a 60-colour profile with two of them in the material and the default 옆뷰 장식 came to 74 colours, and
+    // both the 검사 and 02 refused it after the request.
+    const many = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `#${(from + i * 3).toString(16).padStart(2, '0')}1020`)
+    const { lib, asset } = await tileset('side', 'empty', [...SAND, ...many(58)])
+    await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values: { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }, brush: {} })
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    await takeAppShape(target(asset))
+    const report = await checkEdgeResult(target(asset), base, { pythonPath })
+    expect(report.fitProblems).toEqual([])
+    expect(edgeBlockedPieces(report)).toEqual([])
+    const accepted = await acceptEdgeResult(target(asset), base, { pythonPath })
+    expect(accepted.file.accepted).toMatchObject({ candidateId: base, stopped: null })
+    const { document } = await new StageStore<PixelDocument>(asset, '02-pixel').readDraft()
+    expect(document.palette.length).toBeLessThanOrEqual(64)
+
+    // A profile that alone leaves no room for the 테두리: refused before the request, with what to change.
+    const full = await tileset('side', 'empty', [...SAND, ...many(62, 1)])
+    await expect(askEdge(target(full.asset), 2, '가장자리에 풀')).rejects.toThrow(/64색을 넘습니다: 프로필 팔레트 64색에 .*테두리 굵기를 0으로/)
+    expect((await readEdgeAsk(target(full.asset)))!.file.asked).toBeNull()
+  }, 240000)
+
+  it.skipIf(!pythonPath)('쿼터뷰 받은 조각과 검사 조각은 마름모만: 05 출력과 같은 그림', async () => {
+    // 2차 리뷰: the received screen cut the piece rectangles, so the all-empty piece 0 showed its neighbours' corners.
+    const { asset } = await tileset('quarter', 'empty')
+    const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+    await takeAppShape(target(asset))
+    const report = await checkEdgeResult(target(asset), base, { pythonPath })
+    await acceptEdgeResult(target(asset), base, { pythonPath })
+    const received = (await readEdgeReceived(target(asset)))!.map((url) => decodePng(Buffer.from(url.split(',')[1], 'base64')))
+    const checked = report.pieces.map(({ picture }) => decodePng(Buffer.from(picture.split(',')[1], 'base64')))
+    const tiles = await finish(asset)
+    expect(clearCount(received[0])).toBe(received[0].width * received[0].height)
+    for (let m = 0; m < 16; m++) {
+      expect(Buffer.from(received[m].data).equals(Buffer.from(tiles[m].data)), `받은 조각 ${m}`).toBe(true)
+      expect(Buffer.from(checked[m].data).equals(Buffer.from(tiles[m].data)), `검사 조각 ${m}`).toBe(true)
+    }
+  }, 240000)
 })

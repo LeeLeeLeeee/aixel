@@ -1497,7 +1497,7 @@ async function prepareTilePixelInputs(
   // W83 E2: after 받기 by a 경계 모양 the island and band follow the shape the pieces were received with.
   const edge = tile?.settings.kind === 'tileset' ? await acceptedEdge(prepared.asset) : null
   const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(prepared.asset, prepared.inputs[0])
-    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared), undefined, edge) : null
+    ? await composedIsland(prepared.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(prepared.asset, prepared), undefined, edge, palette) : null
   return writeTileFitInputs(runDir, tile?.settings.kind === 'tileset' ? tile.settings.tileset : null, materials, island, !!edge, palette, !!tile)
 }
 
@@ -1525,8 +1525,23 @@ export async function writeTileFitInputs(
   const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
   const requiredColors = [...new Set([...colorsFromMaterials, ...shapeColors])]
   const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
-  if ((fixedPalette?.length ?? requiredColors.length) > 64 && tile) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
+  if (!tile) return { requiredColors, fixedPalette }
+  const problem = island && byShape ? edgePaletteProblem(palette, requiredColors) : (fixedPalette?.length ?? requiredColors.length) > 64 ? '프로필과 고른 재질의 색을 합치면 64색을 넘습니다.' : null
+  if (problem) throw new Error(problem)
   return { requiredColors, fixedPalette }
+}
+
+/**
+ * W83 E2fix2: 02's palette over a 경계 모양 island: the profile's colours, the materials' and the island's own (테두리,
+ * 장식) together, 64 at most. The 장식 already give way (`tilesetComposed`); what is left over says what to change.
+ */
+export function edgePaletteProblem(palette: readonly string[] | null | undefined, required: readonly string[]): string | null {
+  const own = new Set((palette ?? []).map((c) => c.toLowerCase()))
+  const extra = new Set(required.map((c) => c.toLowerCase()).filter((c) => !own.has(c)))
+  const total = own.size + extra.size
+  if (total <= 64) return null
+  return `색이 64색을 넘습니다: 프로필 팔레트 ${own.size}색에 재질과 테두리 색 ${extra.size}색을 더하면 ${total}색입니다. ` +
+    '프로필 팔레트를 줄이거나, 색이 적은 재질을 고르거나, 경계 모양의 테두리 굵기를 0으로 해 주세요.'
 }
 
 /** W83 E2: the opaque colours of the island the app painted by a 경계 모양, in reading order. */
@@ -1671,7 +1686,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   // W83 E2: 막힌 조각만 다시 요청 redraws an earlier result's painted cells (the 칠한 곳만 다시 path below), not the island.
   const paintedResult = design.edge && prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
   const island = design.band && !paintedResult && settings?.kind === 'tileset'
-    ? await composedIsland(asset.lib.root, settings.tileset, prepared.inputs, undefined, design.edge ? await askedEdge(asset) : null) : null
+    ? await composedIsland(asset.lib.root, settings.tileset, prepared.inputs, undefined, design.edge ? await askedEdge(asset) : null, spec.defaults.palette) : null
   if (design.band && !paintedResult && !island) throw new Error('고른 두 재질 판을 읽지 못해 경계를 다듬을 수 없습니다')
   if (island && settings?.kind === 'tileset') {
     // The joined island and its band, magnified like the guide, as the 칠한 곳만 다시 pair (m54-design 4절 2).
