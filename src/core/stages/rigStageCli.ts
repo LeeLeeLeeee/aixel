@@ -125,7 +125,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
 
   const { setup } = await setupInputs(prepared)
   await mkdir(dir, { recursive: true })
-  const base = encodePng(await body(asset, setup))
+  const base = await body(asset, setup)
   const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = directionsOf(prepared, model)
   const images = []
@@ -138,10 +138,10 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   }
   const setupPath = join(dir, 'reference-02.png')
   images.push(setupPath)
-  await writeFile(setupPath, base)
+  await writeFile(setupPath, encodePng(base))
   const guides: string[] = []
   if (model) {
-    const written = await writeDirectionGuides(dir, model, set.base, selected, setup, 3)
+    const written = await writeDirectionGuides(dir, model, set.base, selected, base, 3)
     images.push(...written.images)
     guides.push(...written.lines)
   }
@@ -202,7 +202,8 @@ export async function completeRigStageCli(
   const { setup } = await setupInputs(prepared)
   const model = await modelBehind(asset, prepared.inputs[0])
   const { set, selected } = directionsOf(prepared, model)
-  const targets = model ? directionTargets(model, set.base, selected, await body(asset, setup)) : {}
+  const base = await body(asset, setup)
+  const targets = model ? directionTargets(model, set.base, selected, base) : {}
   const previous = baseDocument.directions
   const doc = previous ? structuredClone(baseDocument) : pixelDocument(setup.width, setup.height, setup.palette)
   if (!previous) doc.frames = []
@@ -215,7 +216,7 @@ export async function completeRigStageCli(
   const directions: DirectionSet = structuredClone(set)
   const work = join(dir, 'fit')
   await mkdir(work, { recursive: true })
-  await writeFile(join(work, 'base.png'), encodePng(await body(asset, setup)))
+  await writeFile(join(work, 'base.png'), encodePng(base))
   for (const [index, name] of selected.entries()) {
     guard()
     const candidate = join(dir, 'out', `candidate-${index + 1}.png`)

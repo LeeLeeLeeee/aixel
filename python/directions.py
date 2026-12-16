@@ -7,7 +7,7 @@ from PIL import Image
 import quality
 from clean import ACCENT_SHARE, inner_doubles, key, neighbours
 from image_ops import N4, N8
-from pixel import ALPHA, darkest, detect_grid, fits, load_rgba, off_palette, outline_gaps, place, resize_character, to_palette
+from pixel import ALPHA, darkest, detect_grid, drop_specks, fits, load_rgba, off_palette, outline_gaps, place, resize_character, to_palette
 from pixel_components import components
 from rig_io import part_name, run_tool, write_json
 from stage import Skips
@@ -52,7 +52,7 @@ def normalize(source, base, colors, line, target=None):
         source, grid = detect_grid(cropped, height)
         if grid["gridContrast"] <= 0:
             raise ValueError("후보의 픽셀 격자를 읽을 수 없습니다. 칸마다 같은 크기로 다시 그리세요.")
-    mapped = to_palette(source, colors)
+    mapped = drop_specks(to_palette(source, colors))
     _, y0, _, y1 = bounds(mapped)
     mapped_height = y1 - y0
     if abs(mapped_height - height) > 1 or mapped_height >= bottom:

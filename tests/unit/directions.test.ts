@@ -10,12 +10,12 @@ import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/manne
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { InputRef } from '../../src/core/stage'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
-import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { guideImage, guidePng, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
-import { directionTargets, flipNotice, nearSides } from '../../src/core/stages/directionParts'
+import { directionPartsInputs, directionPlacements, directionTargets, flipNotice, nearSides, writeDirectionGuides } from '../../src/core/stages/directionParts'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
 import { assetGameState, sendToGame } from '../../src/core/sendToGame'
@@ -23,9 +23,11 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigMotion'
 import { readPinned, versionRef } from '../../src/core/stages/state'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { posedModel, projectJoints, screenBounds } from '../../src/shared/mannequinModel'
 import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { DIRECTION_WORDS, directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
+import { colorsOf, seedTouch } from '../fixtures/rigCharacter'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
@@ -86,6 +88,60 @@ describe('여러 방향의 바탕 (M10f)', () => {
     for (const target of [targets.s!, targets.n!]) {
       expect(target.bottom).toBeLessThanOrEqual(63)
       expect(target.bottom - target.height).toBeGreaterThanOrEqual(1)
+    }
+  })
+
+  it('윗줄이 모자란 쿼터뷰는 기존 발 줄에서 키를 줄인다', () => {
+    const picture = blankImage(64, 64)
+    for (let y = 1; y <= 30; y++) for (let x = 26; x <= 37; x++) setPixel(picture, x, y, '#c0602e')
+    const fit = initialFit('humanoid', QUARTER, picture)
+    expect(directionTargets(fit, 'se', ['ne'], picture).ne).toMatchObject({ height: 29, bottom: 30 })
+  })
+
+  it('경계에서 잘리던 사족 모형을 방향 그림, 가이드와 부위에 같은 자리로 맞춘다', async () => {
+    const picture = blankImage(64, 64)
+    for (let y = 33; y <= 62; y++) for (let x = 1; x <= 58; x++) setPixel(picture, x, y, '#c0602e')
+    const model = { ...initialFit('quadruped', { azimuth: 270, elevation: 50 }, picture), scale: 26, ground: { x: 32, y: 60 } }
+    const turned = fitFacing(model, 'e', 's')
+    expect(projectJoints(turned, posedModel(turned)).some(({ y }) => y === 68)).toBe(true)
+    const { target, fit } = directionPlacements(model, 'e', ['s'], picture).s!
+    expect(target).toMatchObject({ height: 62, bottom: 63 })
+    const posed = posedModel(fit)
+    const projected = screenBounds(fit, posed)
+    expect(projected.top).toBeCloseTo(target.bottom - target.height)
+    expect(projected.bottom).toBeCloseTo(target.bottom)
+    expect((projected.left + projected.right) / 2).toBeCloseTo(target.cx)
+    expect(projectJoints(fit, posed).every(({ x, y }) => x >= 1 && x <= 62 && y >= 1 && y <= 62)).toBe(true)
+
+    const root = await mkdtemp(join(tmpdir(), 'aixel-direction-bounds-'))
+    try {
+      registerBuiltinMethods()
+      await createLibrary(root)
+      const { asset } = await createCharacter(root, { name: '사족', request: '오른쪽을 보는 사족', gameId: null, partRig: 'quadruped', mannequin: true })
+      await seedTouch(asset, picture)
+      const modelStore = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+      await openStage({ root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+      const draft = await modelStore.readDraft()
+      const found = mannequinLayer(draft.document)!
+      await modelStore.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: model as never }] })
+      const modelVersion = await modelStore.commitVersion('human')
+      const baseStore = new StageStore<PixelDocument>(asset, '06-parts')
+      const baseDoc = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(picture), 'png'))
+      await baseStore.createDraft(baseDoc, 'human', { inputs: [versionRef(asset, modelVersion)], startedFrom: null })
+      const baseVersion = await baseStore.commitVersion('human')
+      const turnedPicture = guideImage(fit, fit.rest, 64, 64, { joints: false })
+      const turnedDoc = pixelDocument(64, 64, colorsOf(turnedPicture), await asset.blobs.put(encodePng(turnedPicture), 'png'))
+      turnedDoc.directions = withFlips({ set: 'top-down', base: 'e', drawn: { s: 'f1' }, flip: {} })
+      const directionStore = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
+      await directionStore.createDraft(turnedDoc, 'human', { inputs: [versionRef(asset, baseVersion)], startedFrom: null })
+      const directionVersion = await directionStore.commitVersion('human')
+
+      const { images } = await writeDirectionGuides(root, model, 'e', ['s'], picture, 1)
+      expect(await readFile(images[0])).toEqual(guidePng(fit, fit.rest, 64, 64, { joints: true, zoom: 4 }))
+      const parts = await directionPartsInputs(asset, [versionRef(asset, directionVersion), versionRef(asset, modelVersion)], 's')
+      expect(parts.fit).toEqual(fit)
+    } finally {
+      await rm(root, { recursive: true, force: true })
     }
   })
 

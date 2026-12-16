@@ -93,6 +93,37 @@ class RigToolsTest(unittest.TestCase):
         with Image.open(self.root / "out/e.png") as image:
             self.assertEqual(image.getbbox()[1::2], (1, 7))
 
+    def test_quarter_direction_keeps_the_saved_foot_row(self):
+        base = Image.new("RGBA", (64, 64))
+        base.paste(COLORS["a"], (26, 1, 38, 31))
+        base.save(self.root / "base.png")
+        saved = Image.new("RGBA", (64, 64))
+        saved.paste(COLORS["a"], (26, 1, 38, 30))
+        saved.save(self.root / "ne.png")
+        self.write("targets.json", {"ne": {"height": 29, "bottom": 30, "cx": 31.5}})
+        run_rig(self, self.root, "direction-check")
+        checks = {check["id"]: check["ok"] for check in self.read("out/checks.json")}
+        for name in ("canvas", "height", "ground"):
+            self.assertTrue(checks[f"ne-{name}"])
+
+        for candidate in (saved, base):
+            candidate.save(self.root / "candidate.png")
+            run_rig(self, self.root, "direction-fit", direction="ne", candidate="candidate.png",
+                    targetHeight=29, targetBottom=30, targetCx=31.5)
+            with Image.open(self.root / "out/ne.png") as image:
+                self.assertEqual(image.tobytes(), saved.tobytes())
+
+    def test_direction_fit_does_not_upscale_body_because_of_a_speck(self):
+        candidate = Image.new("RGBA", (11, 9))
+        candidate.paste(COLORS["a"], (3, 3, 8, 8))
+        candidate.putpixel((5, 1), COLORS["a"])
+        candidate.save(self.root / "candidate.png")
+        run_rig(self, self.root, "direction-fit", direction="e", candidate="candidate.png",
+                targetHeight=6, targetBottom=7, targetCx=5)
+        with Image.open(self.root / "out/e.png") as image:
+            self.assertEqual(image.getbbox(), (2, 2, 7, 7))
+            self.assertEqual(image.getchannel("A").histogram()[255], 25)
+
     def test_direction_fit_explains_painted_overflow(self):
         candidate = Image.new("RGBA", (13, 9))
         candidate.paste(COLORS["a"], (1, 2, 12, 6))
