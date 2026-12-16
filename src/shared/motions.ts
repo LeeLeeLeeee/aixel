@@ -218,6 +218,7 @@ export interface MotionSummary {
   stageId: string
   name: string
   version: number | null
+  hasDraft: boolean
   upstreamChanged: boolean
   /**
    * W81jointfix: the confirmed version was confirmed on an older 기준 그림 or 자세 판 than the newest (and the person did

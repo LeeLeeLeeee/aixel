@@ -40,6 +40,7 @@ import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { quarterBiped } from '../fixtures/quarterBiped'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -1231,5 +1232,150 @@ test('W81jointfix: 관절 없는 캐릭터는 관절과 부위를 스스로 계�
     })
   } finally {
     await copy.fixture.dispose()
+  }
+})
+
+test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도착 뒤에 다시 연다', async () => {
+  test.setTimeout(300_000)
+  const { fixture, assetId, open } = await tallCopy('W82 한 컷 다시 열기')
+  const { root } = fixture.library
+  const gate = join(dirname(root), 'hold-redo')
+  const cli = join(dirname(root), 'bin', 'codex')
+  try {
+    await open(async (page) => {
+      const next = page.locator('.ws-next')
+      const cuts = page.locator('.wt-cut')
+      const asset = page.getByRole('button', { name: '톨', exact: true }).first()
+      const readRuns = () => page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root, assetId })
+      const leaveAndOpenWalk = async () => {
+        await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+        await asset.click()
+        await page.locator('.ws-task').click()
+        await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /^걷기/ }).click()
+        await expect(page.locator('.ws-task')).toContainText('동작 · 걷기')
+        await expect(cuts).toHaveCount(6)
+      }
+      await asset.click()
+      await page.getByRole('button', { name: '✓자동 정리' }).click()
+      await next.click()
+      await expect(cuts).toHaveCount(6, { timeout: 120_000 })
+      const handle = await openAsset(fixture.library, assetId)
+      const stage = new StageStore<PixelDocument>(handle, `motion-${handle.meta.motions['걷기']}`)
+      const cels = async () => drawnLayer((await stage.readDraft()).document)?.cels
+      expect(await stage.latestVersion()).toBeNull()
+
+      await cuts.nth(2).click()
+      await page.getByRole('button', { name: '연필', exact: true }).click()
+      const clean = await cels()
+      const canvas = await box(page, '.ws-canvas-area canvas')
+      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.15)
+      await expect.poll(async () => (await cels())?.c3).not.toEqual(clean?.c3)
+      const painted = await cels()
+
+      // Hold the stand-in worker while the app reopens the unconfirmed walk.
+      await writeFile(gate, '')
+      const script = await readFile(cli, 'utf8')
+      await writeFile(cli, script.replace('#!/bin/sh\n', `#!/bin/sh\nwhile [ -e "${gate}" ]; do sleep 0.1; done\n`))
+      await page.getByRole('button', { name: '편집', exact: true }).click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
+      await page.getByRole('button', { name: '손질한 컷도' }).click()
+      await page.getByRole('textbox', { name: '고칠 곳과 이유' }).fill('컷 3의 손질 다시 그리기')
+      await expect(next).toHaveText('다시 요청 · 1컷')
+      await next.click()
+      try {
+        await expect.poll(async () => (await readRuns()).find(({ task }) => task.kind === 'redo')?.state).toBe('running')
+        await leaveAndOpenWalk()
+        await expect(page.locator('.ws-state')).toHaveText('컷 그리는 중')
+      } finally {
+        await rm(gate, { force: true })
+      }
+
+      await expect.poll(async () => (await readRuns()).find(({ task }) => task.kind === 'redo')?.decision, { timeout: 120_000 }).toBe('waiting')
+      await leaveAndOpenWalk()
+      await expect(cuts.nth(2)).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.wa-candidate img')).toBeVisible()
+      await expect(next).toHaveText('받기')
+      const redo = (await readRuns()).find(({ task }) => task.kind === 'redo')
+      expect(redo?.task).toMatchObject({ redo: { kind: 'cuts', frameIds: ['c3'] } })
+      await next.click()
+      await expect(page.locator('.ws-state')).toContainText('후보를 받음')
+      const taken = await cels()
+      expect(taken?.c3).not.toEqual(painted?.c3)
+      expect(taken).toEqual({ ...painted, c3: taken?.c3 })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W82 동작: 뒤늦게 확정한 방향에서 기존 걷기를 이어 만들고 여섯 컷을 연다', async () => {
+  test.setTimeout(300_000)
+  const { fixture, open } = await tallCopy('W82 방향 이어 만들기')
+  try {
+    const { root } = fixture.library
+    const { assetId, addLateDirections, confirmNe } = await quarterBiped(fixture.library, pythonPath!, { late: true, ne: false })
+    const target = { root, assetId }
+    const list = (page: Page) => page.evaluate((target) => window.aixelMotions.list(target), target)
+    const walkJob = async (page: Page) => (await list(page)).pick?.jobs.find(({ name }) => name === '걷기')
+    const task = async (page: Page, name: RegExp) => {
+      await page.locator('.ws-task').click()
+      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name }).click()
+    }
+    let before: NonNullable<Awaited<ReturnType<typeof walkJob>>>
+    let baseHash: string
+    await open(async (page) => {
+      const next = page.locator('.ws-next')
+      const walk = page.locator('.ws-task')
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      await task(page, /^새 동작 만들기/)
+      await page.getByRole('button', { name: '✓자동 정리' }).click()
+      await expect(next).toHaveText('걷기 만들기')
+      await next.click()
+      await expect(walk).toContainText('동작 · 걷기', { timeout: 120_000 })
+      before = (await walkJob(page))!
+      const base = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), before.stages[0].stageId)
+      baseHash = documentHash((await base.readDraft()).document)
+    })
+
+    await addLateDirections()
+    await confirmNe()
+    await open(async (page) => {
+      const next = page.locator('.ws-next')
+      const walk = page.locator('.ws-task')
+      const dirs = page.locator('.ws-crumb-menu').nth(1)
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      const motions = page.getByRole('button', { name: '동작', exact: true }).first()
+      await expect(walk.or(motions).first()).toBeVisible()
+      if (!(await walk.isVisible())) await motions.click()
+      await expect(walk).toContainText('동작 · 걷기')
+      await dirs.click()
+      const menu = page.getByRole('menu', { name: '방향' })
+      await expect(menu.getByRole('menuitemcheckbox', { name: '왼쪽 위', exact: true })).toBeDisabled()
+      await menu.getByRole('menuitemcheckbox', { name: '오른쪽 위 이어서 만들기', exact: true }).click()
+      await expect(walk).toContainText('동작 이어서 만들기')
+      await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
+      await expect(dirs).toContainText('오른쪽 위')
+      await expect(page.locator('.ws-state')).toContainText('남은 방향')
+      await expect(next).toHaveText('걷기 이어서 만들기')
+      await next.click()
+
+      await expect(walk).toContainText('동작 · 걷기', { timeout: 120_000 })
+      await expect(dirs).toContainText('오른쪽 위')
+      await expect(page.locator('.wt-cut')).toHaveCount(6)
+      const job = (await walkJob(page))!
+      expect(job.motion).toEqual(before.motion)
+      expect(job.skipCutCleanup).toBe(true)
+      expect(job.later).toContain('nw')
+      expect(job.steps?.find(({ dir }) => dir === 'ne')?.state).toBe('built')
+      const base = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), before.stages[0].stageId)
+      expect(documentHash((await base.readDraft()).document)).toBe(baseHash)
+      const turned = job.stages.find(({ dir }) => dir === 'ne')!
+      const stage = new StageStore<PixelDocument>(base.asset, turned.stageId)
+      const draft = await stage.readDraft()
+      expect(draft.origin?.inputs[0]?.stageId).toBe('08-parts-ne')
+      expect(Object.keys(drawnLayer(draft.document)?.cels ?? {})).toHaveLength(6)
+    })
+  } finally {
+    await fixture.dispose()
   }
 })

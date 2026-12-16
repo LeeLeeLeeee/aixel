@@ -44,8 +44,8 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
   let phase = press?.phase ?? ''
   const steps = job.steps?.map((step) => {
     const run = runs.active({ ...target, stageId: step.stageId })
-    if (run && (run.state === 'queued' || run.state === 'running')) {
-      const drawing = run.task.kind === 'stage' && run.task.drawCuts
+    if (run?.task.kind === 'stage' && (run.state === 'queued' || run.state === 'running')) {
+      const drawing = run.task.drawCuts
       const poses = press?.stageId === step.stageId && press.drawn
       const text = run.state === 'queued'
         ? drawing ? '컷 그리기 대기 중' : poses ? '자세 그림 짓기 대기 중' : run.worker.type === 'app' ? '실행 대기 중' : '자세 검토 대기 중'
