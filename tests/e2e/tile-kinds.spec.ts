@@ -12,7 +12,7 @@ import { StageStore } from '../../src/core/stage'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { onboarding, prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { openNewAsset } from './newAsset'
 
@@ -252,7 +252,7 @@ test('W74 T01a · 이끼 낀 돌벽돌의 견본 크기를 바꿔 버리고 다�
   test.skip(!process.env.AIXEL_TEST_PYTHON, '재질 견본을 변환할 Python이 필요합니다')
   test.setTimeout(120_000)
   registerBuiltinMethods()
-  const fixture = await prepareTaskFixture('재질 견본 시험', resolve('../_lead/w69/kit/온보딩'))
+  const fixture = await prepareTaskFixture('재질 견본 시험', onboarding)
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const asset = await openAsset(fixture.library, '1abf9dfa-b2bb-4988-a095-7f17cd89d23d')

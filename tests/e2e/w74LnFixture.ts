@@ -1,11 +1,10 @@
 import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 
-export const onboarding = process.env.AIXEL_W74_ONBOARDING ?? join(homedir(), 'agent-lab/_lead/w69/kit/온보딩')
+export { onboarding } from './taskFixture'
 export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
 export const tab = (page: Page, name: string | RegExp) => page.getByRole('tab', { name, exact: typeof name === 'string' })
 export const rows = (page: Page) => page.locator('tr.asset-row')
@@ -22,10 +21,7 @@ export async function lnFixture(name: string, source?: string) {
   const dir = dirname(fixture.library.root)
   const userData = join(dir, 'user')
   const calls = join(dir, 'cli.jsonl')
-  const settings = async (data: object = {}) => {
-    await mkdir(userData, { recursive: true })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, ...data }))
-  }
+  const settings = (data: object = {}) => writeTestSettings(userData, { agyDraw: false, ...data })
   try {
     await settings()
     const ai = await prepareFakeAi(dir)
