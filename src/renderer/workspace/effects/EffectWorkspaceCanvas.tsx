@@ -53,25 +53,29 @@ function Character({ motion, time, anchor, zoom }: { motion: StageMotion; time: 
     style={{ left: (anchor.x - motion.foot.x) * zoom, top: (anchor.y - motion.foot.y) * zoom, width: motion.width * zoom, height: motion.height * zoom }} />
 }
 
-export function EffectPreviewCanvas({ frames, current, zoom, candidate, keys, seam, character, time }: {
+export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, keys, seam, character, time, ghosts }: {
   frames: EffectFramesView
   current: Cut
   zoom: number
   candidate?: string
+  prior?: string
   keys?: [Cut, Cut]
   seam: boolean
   character?: StageMotion
   time: number
+  ghosts: { preview: string; opacity: number }[]
 }): React.JSX.Element {
   const [wipe, setWipe] = useState(50)
-  useEffect(() => setWipe(50), [candidate])
+  useEffect(() => setWipe(50), [candidate, prior])
   const style = { width: frames.width * zoom, height: frames.height * zoom }
   return <div className="fx-preview">
     {keys && current.blank && candidate ? <figure><div className="fx-preview-art" style={style}><img src={keys[0].preview} alt="" /></div><figcaption>앞 키컷</figcaption></figure> : null}
     <figure>
       <div className="fx-preview-art" style={style}>
         {character ? <Character motion={character} time={time} anchor={frames.anchor} zoom={zoom} /> : null}
+        {ghosts.map((ghost, index) => <img key={index} className="fx-ghost" src={ghost.preview} alt="" style={{ opacity: ghost.opacity / 100 }} />)}
         <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'} />
+        {prior ? <div className="fx-wipe" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }}><img src={prior} alt="이전 판" /></div> : null}
         {candidate && !current.blank ? <div className="fx-wipe" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }}><img src={candidate} alt="후보" /></div> : null}
         {seam ? <img className="fx-ghost" src={frames.frames[0].preview} alt="첫 컷 겹쳐 보기" style={{ opacity: 0.5 }} /> : null}
       </div>
@@ -79,6 +83,8 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, keys, se
         onChange={(event) => setWipe(event.target.valueAsNumber)} /> 작업본</label> : null}
       {current.blank && candidate ? <figcaption>빈 컷</figcaption> : null}
     </figure>
+    {prior ? <label className="fx-compare fx-prior-compare">이전 판 <input type="range" aria-label="이전 판과 작업본 비교" min={0} max={100} value={wipe}
+      onChange={(event) => setWipe(event.target.valueAsNumber)} /> 작업본</label> : null}
     {keys && current.blank && candidate ? <>
       <figure><div className="fx-preview-art" style={style}><img src={candidate} alt="후보" /></div><figcaption>후보</figcaption></figure>
       <figure><div className="fx-preview-art" style={style}><img src={keys[1].preview} alt="" /></div><figcaption>뒤 키컷</figcaption></figure>

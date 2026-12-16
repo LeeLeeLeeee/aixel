@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EditorTarget } from '../../../shared/editor'
-import { effectDuration, type StageCompare } from '../../../shared/effectStage'
+import { effectDuration, type StageCompare, type StageCompareMode } from '../../../shared/effectStage'
 import type { EffectEditorView, ValueEffectCheck, ValueTouchAction } from '../../../shared/effects/editor'
 import { START_SHAPES, STYLE_LABEL, type StartShape } from '../../../shared/effects/params'
 import type { ValueTouchKey } from '../../../shared/effects/touches'
 import type { EffectFile, EffectLayer } from '../../../shared/effects/types'
+import { IconButton } from '../../common/IconButton'
 import { EffectStageHost } from '../../effects/EffectStage'
 import { ValueCandidates } from '../../effects/ValueCandidates'
 import { ValueFields, type ValueFieldsPart } from '../../effects/ValueFields'
@@ -19,7 +20,6 @@ import { EffectSwatches } from './EffectSwatches'
 import { ValueHandleNumbers, ValueHandles } from './ValueHandles'
 import { sameCut, ValueTouchCanvas } from './ValueTouchCanvas'
 import './d4.css'
-import { IconButton } from '../../common/IconButton'
 
 const ADD_LABELS: Partial<Record<StartShape, string>> = { ring: '고리', sparks: '불티', dust: '연기', orb: '빛 번짐' }
 const PARTS: { id: ValueFieldsPart; label: string }[] = [
@@ -45,6 +45,11 @@ export function ValueEffectsWorkspace(p: {
   const [part, setPart] = useState<ValueFieldsPart>('numbers')
   const [previewLayer, setPreviewLayer] = useState<EffectLayer | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [compareMode, setCompareMode] = useState<StageCompareMode>('slide')
+  const [divider, setDivider] = useState(50)
+  const [compareOpacity, setCompareOpacity] = useState(50)
+  const compare = p.compare
+  const compared = compare?.choices.findIndex(({ key }) => key === compare.picked) ?? -1
   const [repeat, setRepeat] = useState(true)
   const [cutId, setCutId] = useState<string | null>(null)
   const [mode, setMode] = useState<'handles' | 'brush' | 'erase'>('handles')
@@ -60,6 +65,7 @@ export function ValueEffectsWorkspace(p: {
   const touchStatus = touchStatuses.find((status) => sameCut(status, key))
   const touch = document.touches?.find((entry) => sameCut(entry, key))
   const touchView = mode !== 'handles' || !!comparingTouch
+  const showingCompare = compare?.picked && !touchView ? compareMode : 'off'
   const selection = (selected?.delayMs ?? 0) + (cut?.timeMs ?? 0)
   const { root, assetId, stageId } = p.target
   const { gameId, profileRevision } = p
@@ -150,7 +156,7 @@ export function ValueEffectsWorkspace(p: {
     const current = layer.id === selected?.id
     const layerCuts = new Set(view.timelines.find(({ layerId }) => layerId === layer.id)?.cuts.map(({ id }) => id))
     const row: TimelineRow = { id: layer.id, name: STYLE_LABEL[layer.style], visible: !layer.hidden,
-      note: `${layer.order < 0 ? '뒤' : '앞'} · ${layer.delayMs}ms`,
+      note: `잠김 · ${layer.order < 0 ? '뒤' : '앞'} · ${layer.delayMs}ms`,
       cells: Object.fromEntries(cuts.map(({ id }, i) => [id, layerCuts.has(id) ? String(i + 1) : ''])) }
     if (!current && !touchStatuses.some(({ layerId }) => layerId === layer.id)) return [row]
     return [row, { id: touchName(layer.id), name: '손질', note: detached.some(({ layerId }) => layerId === layer.id) ? '끊김' : undefined,
@@ -168,6 +174,8 @@ export function ValueEffectsWorkspace(p: {
     run: direction === 'undo' ? p.onUndo : p.onRedo
   })
   const issues = sendChecks?.issues ?? []
+  const paletteIssue = issues.find(({ touch }) => touch?.kind === 'palette' && sameCut(touch, key))
+    ?? issues.find(({ touch }) => touch?.kind === 'palette')
   const checks: WorkspaceCheck[] = [
     ...view.blockers.filter((label) => !issues.some(({ text }) => label === text))
       .map((label, i) => ({ id: `save/${i}`, label, where: '', level: 'block' as const })),
@@ -180,6 +188,28 @@ export function ValueEffectsWorkspace(p: {
     }))
   ]
   if (sendChecks?.error) checks.push({ id: 'send-error', level: 'warn', label: sendChecks.error, where: '' })
+  function openCheck(spot: WorkspaceCheck['spot']) {
+    if (!spot?.layerId || !spot.frameId) return
+    const key = { layerId: spot.layerId, cutId: spot.frameId }
+    if (detached.some((status) => sameCut(status, key))) return openDetached(key)
+    setPanel(null)
+    setFrom(null)
+    pickRow(touchName(key.layerId), key.cutId)
+    setMode('brush')
+    setColorCheck({ key, count: (colorCheck?.count ?? 0) + 1 })
+  }
+
+  function showComparison(mode: StageCompareMode) {
+    setFrom(null)
+    setMode('handles')
+    setCompareMode(mode)
+  }
+
+  function pickComparison(key: string | null) {
+    compare?.onPick(key)
+    if (key) showComparison(compareMode === 'overlay' ? 'overlay' : 'slide')
+  }
+
   return <WorkspaceFrame root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
     task="값 편집" tasks={[{ tasks: [
       { id: 'values', label: '값 편집', status: '지금', current: true },
@@ -190,6 +220,25 @@ export function ValueEffectsWorkspace(p: {
     bar={<>
       <button type="button" className="ws-btn" disabled={!selected} aria-expanded={panel === 'values'} onClick={() => openPanel('values')}>값 메뉴</button>
       <button type="button" className="ws-btn" aria-expanded={panel === 'candidates'} onClick={() => openPanel('candidates')}>값 후보</button>
+      <div className="d4-compare-tools" role="group" aria-label="비교 방식">
+        <IconButton icon="rect" label="비교 끄기" pressed={showingCompare === 'off'} onClick={() => setCompareMode('off')} />
+        <IconButton icon="slide" label="밀어 보기" pressed={showingCompare === 'slide'}
+          disabledWhy={compare?.picked ? null : '견줄 판을 먼저 골라 주세요.'} onClick={() => showComparison('slide')} />
+        <div className="d4-opacity-anchor">
+          <IconButton icon="overlay" label="겹쳐 보기" pressed={showingCompare === 'overlay'}
+            disabledWhy={compare?.picked ? null : '견줄 판을 먼저 골라 주세요.'} onClick={() => showComparison('overlay')} />
+          {showingCompare === 'overlay' ? <label className="d4-compare-opacity">
+            <span>투명도 · {compareOpacity}%</span>
+            <input type="range" aria-label="투명도" min={0} max={100} value={compareOpacity}
+              onChange={(event) => setCompareOpacity(event.currentTarget.valueAsNumber)} />
+          </label> : null}
+        </div>
+        <select className="input input-sm" aria-label="견줄 판" value={compare?.picked ?? ''} disabled={!compare?.choices.length}
+          onChange={(event) => pickComparison(event.currentTarget.value || null)}>
+          <option value="">견줄 판 고르기</option>
+          {compare?.choices.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
       {detached.length ? <select className="input input-sm d4-detached" aria-label="끊긴 손질"
         value={comparingTouch ? JSON.stringify([comparingTouch.layerId, comparingTouch.cutId]) : ''}
         onChange={(event) => {
@@ -205,10 +254,10 @@ export function ValueEffectsWorkspace(p: {
           return <option key={id} value={id}>{layer ? STYLE_LABEL[layer.style] : '지운 레이어'} · {index < 0 ? '이전 컷' : `컷 ${index + 1}`}</option>
         })}
       </select> : null}
-      {selected && !touchView ? <ValueHandleNumbers key={selected.id} layer={previewLayer ?? selected} disabled={busy} onChange={p.onLayer} /> : null}
     </>}
     tools={<>
-      <IconButton icon="cursor" label="값 손잡이" tip="right" pressed={!touchView} onClick={() => { setFrom(null); setMode('handles'); setColorCheck(null) }} />
+      <IconButton icon="cursor" label="값 손잡이" tip="right" pressed={!touchView && showingCompare === 'off'}
+        onClick={() => { setFrom(null); setMode('handles'); setColorCheck(null); setCompareMode('off') }} />
       <IconButton icon="brush" label="손질" tip="right" pressed={mode === 'brush'} disabledWhy={cut ? null : '컷 고르기 먼저'} onClick={() => {
         setPanel(null); setPlaying(false); setMode('brush')
         if (touchStatus?.state === 'detached') setFrom(touchStatus)
@@ -227,7 +276,8 @@ export function ValueEffectsWorkspace(p: {
       : <EffectStageHost root={p.target.root} assetId={p.target.assetId} effect={workingEffect} compare={p.compare}
         preview={gamePreview ?? undefined} onPreview={savePreview}
         workspace={{ time: playback.sceneMs, effectTime: playback.sceneMs,
-          overlay: selected && !selected.hidden && !playing && !p.compare?.picked ? (place) =>
+          comparison: { mode: showingCompare, position: divider, opacity: compareOpacity, onPosition: setDivider },
+          overlay: selected && !selected.hidden && !playing && showingCompare === 'off' ? (place) =>
             <ValueHandles key={`${hash}/${selected.id}`} place={place} layer={previewLayer ?? selected} disabled={busy}
               onPreview={setPreviewLayer} onChange={p.onLayer} /> : undefined }} />}
       {(!layers.length || panel === 'add') && !comparingTouch ? <div className={`d4-menu ${layers.length ? 'd4-menu-bottom' : 'd4-empty-actions'}`} role="group" aria-label="값 레이어 추가">
@@ -248,7 +298,7 @@ export function ValueEffectsWorkspace(p: {
             <button type="button" className="ws-btn" onClick={() => p.onMove(layerIndex, -1)} disabled={layers[layerIndex - 1]?.order === undefined || (layers[layerIndex - 1].order < 0) !== (selected.order < 0)}>위로</button>
             <button type="button" className="ws-btn" onClick={() => p.onMove(layerIndex, 1)} disabled={layers[layerIndex + 1]?.order === undefined || (layers[layerIndex + 1].order < 0) !== (selected.order < 0)}>아래로</button>
             <button type="button" className="ws-btn" onClick={() => p.onCopy(layerIndex)}>복제</button>
-            <button type="button" className="ws-btn" onClick={() => p.onLayers(layers.filter(({ id }) => id !== selected.id), '층 지우기')}>지우기</button>
+            <button type="button" className="ws-btn" onClick={() => p.onLayers(layers.filter(({ id }) => id !== selected.id), '레이어 지우기')}>지우기</button>
             {selected.style === 'stroke' ? <button type="button" className="ws-btn" onClick={p.onDrawPath}>경로 그리기</button> : null}
           </div>
           <div className="d4-actions">
@@ -262,27 +312,49 @@ export function ValueEffectsWorkspace(p: {
       <div className="d4-menu d4-candidates" hidden={panel !== 'candidates'}>
         <button type="button" className="ws-btn" onClick={() => setPanel(null)}>닫기</button>
         <ValueCandidates root={p.target.root} assetId={p.target.assetId} working={document} palettes={palettes}
-          onUse={p.onUse} onCompare={(compare) => { p.onCompare(compare); if (compare) setPanel(null) }} workspace />
+          onUse={p.onUse} onCompare={(next) => {
+            p.onCompare(next)
+            if (next) {
+              setPanel(null)
+              setFrom(null)
+              setMode('handles')
+              setCompareMode((mode) => mode === 'off' ? 'slide' : mode)
+            }
+          }} workspace />
       </div>
       {p.extras ? <div className="d4-menu d4-menu-bottom">{p.extras}</div> : null}
     </>}
-    palette={touchView && !comparingTouch ? <EffectSwatches colors={palettes.game ?? []} color={color} onColor={(next) => { setInk(next); setMode('brush') }} custom /> : null}
+    right="wide"
+    palette={<div className="d4-details">
+      {touchView && !comparingTouch ? <EffectSwatches colors={palettes.game ?? []} color={color}
+        onColor={(next) => { setInk(next); setMode('brush') }} custom /> : null}
+      {selected ? <section className="d4-details-group" aria-label="고른 값 레이어">
+        <h3>{STYLE_LABEL[selected.style]}</h3>
+        {panel === 'values' ? null : <ValueHandleNumbers key={selected.id} layer={previewLayer ?? selected} disabled={busy} onChange={p.onLayer} />}
+        <button type="button" className="ws-btn" disabled={selected.hidden}
+          onClick={() => { setPlaying(false); setPanel(null); showComparison('off') }}>위치 확인</button>
+      </section> : null}
+      {compare && compare.choices.length ? <section className="d4-details-group" aria-label="판 이동">
+        <div className="d4-actions">
+          <IconButton icon="chev_l" label="이전 비교" disabledWhy={compared <= 0 ? '이전 비교 없음' : null}
+            onClick={() => pickComparison(compare.choices[compared - 1].key)} />
+          <IconButton icon="chev_r" label="다음 비교" disabledWhy={compared >= compare.choices.length - 1 ? '다음 비교 없음' : null}
+            onClick={() => pickComparison(compare.choices[compared + 1].key)} />
+          <span>{compared >= 0 ? `${compare.choices[compared].label} · ${compared + 1} / ${compare.choices.length}` : '비교할 판'}</span>
+        </div>
+      </section> : null}
+      {paletteIssue?.touch ? <section className="d4-details-group d4-palette-warning">
+        <p>{paletteIssue.text}</p>
+        <button type="button" className="ws-btn"
+          onClick={() => openCheck({ layerId: paletteIssue.touch?.layerId, frameId: paletteIssue.touch?.cutId })}>색 제안 보기</button>
+      </section> : null}
+    </div>}
     timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns }} rows={rows} selection={{
       rowId: selected ? touchView ? touchName(selected.id) : selected.id : null, cutId: cut?.id ?? null
-    }} headAction={<button type="button" className="ws-btn" aria-expanded={panel === 'add'} onClick={() => openPanel('add')}>+ 레이어</button>}
+    }} headAction={<IconButton icon="layer_add" label="+ 레이어" tip="above" aria-expanded={panel === 'add'} onClick={() => openPanel('add')} />}
       playback={{ ...playback, sceneMs: Math.max(0, playback.sceneMs - (selected?.delayMs ?? 0)) }} onCommand={command} />}
     // W82: 「검사 전」 until the game's check answers for this draft (with no game there is only the save check, always known).
-    checked={profileRevision === null || !!sendChecks} checks={checks} onCheck={({ spot }) => {
-      if (!spot?.layerId || !spot.frameId) return
-      const key = { layerId: spot.layerId, cutId: spot.frameId }
-      if (detached.some((status) => sameCut(status, key))) return openDetached(key)
-      setPanel(null)
-      setFrom(null)
-      const count = (colorCheck?.count ?? 0) + 1
-      pickRow(touchName(key.layerId), key.cutId)
-      setMode('brush')
-      setColorCheck({ key, count })
-    }}
+    checked={profileRevision === null || !!sendChecks} checks={checks} onCheck={({ spot }) => openCheck(spot)}
     undo={commands('undo')} redo={commands('redo')} history={view.versions.length ? <ul>{view.versions.map((version) => <li key={version}>{version}판</li>)}</ul> : undefined}
     note={p.note ?? (touchView ? timeline?.problem : null)}
     info={selected ? `장면 ${Math.floor(playback.sceneMs)}ms · 레이어 경과 ${Math.max(0, Math.floor(playback.sceneMs - selected.delayMs))}ms` : ''}>

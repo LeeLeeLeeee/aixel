@@ -1,13 +1,15 @@
 import { useRef, type PointerEvent } from 'react'
-import { PARAM_SPECS, parameterBounds, type NumSpec } from '../../../shared/effects/params'
+import { PARAM_SPECS, parameterBounds } from '../../../shared/effects/params'
 import type { EffectLayer } from '../../../shared/effects/types'
 import { STAGE_H, STAGE_W } from '../../effects/EffectStage'
 import { ValueNumber } from '../../effects/ValueFields'
 
 const handles = ['startRadius', 'endRadius', 'radius', 'thickness', 'width', 'fromDeg', 'toDeg', 'spreadDeg']
-const position = [
+const numbers = [
   { key: 'offsetX', label: '위치 X', unit: 'px', min: -128, max: 128, step: 1 },
-  { key: 'offsetY', label: '위치 Y', unit: 'px', min: -128, max: 128, step: 1 }
+  { key: 'offsetY', label: '위치 Y', unit: 'px', min: -128, max: 128, step: 1 },
+  { key: 'scale', label: '배율', unit: '배', min: 0.05, max: 4, step: 0.05 },
+  { key: 'delayMs', label: '지연', unit: 'ms', min: 0, max: 6000, step: 1 }
 ] as const
 type Place = { x: number; y: number; scale: number; facing: 'left' | 'right' }
 
@@ -15,7 +17,6 @@ function parameter(layer: EffectLayer, key: string): number {
   return Number(Object.entries(layer.params).find(([name]) => name === key)?.[1])
 }
 
-const geometry = (layer: EffectLayer): NumSpec[] => PARAM_SPECS[layer.style].filter(({ key }) => handles.includes(key))
 const bounded = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, Math.round(value)))
 const withParam = (layer: EffectLayer, key: string, value: number): EffectLayer =>
   ({ ...layer, params: { ...layer.params, [key]: value } } as EffectLayer)
@@ -23,11 +24,12 @@ const withParam = (layer: EffectLayer, key: string, value: number): EffectLayer 
 export function ValueHandleNumbers({ layer, disabled, onChange }: {
   layer: EffectLayer; disabled: boolean; onChange: (next: EffectLayer, reason: string) => void
 }): React.JSX.Element {
-  return <fieldset className="d4-handle-numbers" disabled={disabled} aria-label="손잡이 수치">
-    {geometry(layer).map((spec) => <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} {...parameterBounds(layer, spec)}
+  return <fieldset className="d4-handle-numbers" disabled={disabled} aria-label="레이어 수치">
+    {PARAM_SPECS[layer.style].filter(({ key }) => handles.includes(key) || key === 'speed' || key === 'count').map((spec) => <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} {...parameterBounds(layer, spec)}
       value={parameter(layer, spec.key)} slider={false}
       onValue={(value) => onChange(withParam(layer, spec.key, value), `${spec.label} 바꾸기`)} />)}
-    {position.map(({ key, ...spec }) => <ValueNumber key={key} {...spec} value={layer[key]} slider={false}
+    {numbers.map(({ key, min, max, ...spec }) => <ValueNumber key={key} {...spec} value={layer[key]} slider={false}
+      min={Math.min(min, layer[key])} max={Math.max(max, layer[key])}
       onValue={(value) => onChange({ ...layer, [key]: value }, `${spec.label} 바꾸기`)} />)}
   </fieldset>
 }
@@ -78,7 +80,7 @@ export function ValueHandles({ place, layer, disabled, onPreview, onChange }: {
       const basis = drag.current!.basis
       return { ...basis, offsetX: bounded(basis.offsetX + dx / place.scale, -128, 128), offsetY: bounded(basis.offsetY + dy / place.scale, -128, 128) }
     })}
-    {geometry(layer).map((spec) => {
+    {PARAM_SPECS[layer.style].filter(({ key }) => handles.includes(key) || key === 'speed' || key === 'count').map((spec) => {
       const { key, label, unit } = spec
       const angle = unit === '°'
       const thickness = key === 'thickness' || key === 'width'

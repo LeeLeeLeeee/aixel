@@ -166,6 +166,7 @@ const timesWord = (v: number): string => `${v}×`
 interface WorkspaceStage {
   time: number
   effectTime?: number
+  comparison?: { mode: StageCompareMode; position: number; opacity: number; onPosition(position: number): void }
   overlay?: (place: { x: number; y: number; scale: number; facing: 'left' | 'right' }) => React.ReactNode
 }
 
@@ -202,9 +203,13 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
   }, [preview.target, characters])
 
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [mode, setMode] = useState<StageCompareMode>(workspace ? 'slide' : 'off')
-  const [pos, setPos] = useState(50)
-  const [alpha, setAlpha] = useState(50)
+  const [localMode, setMode] = useState<StageCompareMode>(workspace ? 'slide' : 'off')
+  const [localPos, setPos] = useState(50)
+  const [localAlpha, setAlpha] = useState(50)
+  const comparison = workspace?.comparison
+  const mode = comparison?.mode ?? localMode
+  const pos = comparison?.position ?? localPos
+  const alpha = comparison?.opacity ?? localAlpha
   const other = compare?.effect ?? null
   const comparing = mode !== 'off' && other !== null
   const onCharacters = preview.backdrop === 'character'
@@ -395,7 +400,11 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
           x: preview.facing === 'left' ? STAGE_W - placed.anchor.x : placed.anchor.x,
           y: placed.anchor.y, scale: preview.scale, facing: preview.facing
         })}
-        {comparing && mode === 'slide' ? <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" /> : null}
+        {comparing && mode === 'slide' ? <>
+          <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" />
+          {comparison ? <input type="range" className="d4-compare-divider" aria-label="비교 경계" aria-valuetext={`${pos}%`}
+            min={0} max={100} value={pos} onChange={(event) => comparison.onPosition(event.currentTarget.valueAsNumber)} /> : null}
+        </> : null}
         <span className="chip chip-wait fxs-tag fxs-tag-left" style={{ visibility: comparing ? 'visible' : 'hidden' }}>{compareLabel ?? '판'}</span>
         <span className="chip chip-wait fxs-tag fxs-tag-right" style={{ visibility: comparing ? 'visible' : 'hidden' }}>지금</span>
         {!effect ? <span className="fxs-empty hint">이펙트 없음</span> : null}
@@ -469,7 +478,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
     {canvasBox}
     <div className="d4-stage-options">
       <button type="button" className="ws-btn" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>장면 설정</button>
-      {compare ? <div className="fxs-compare-row" aria-label="판 비교">{comparePick}</div> : null}
+      {compare && !comparison ? <div className="fxs-compare-row" aria-label="판 비교">{comparePick}</div> : null}
       {settingsOpen ? <div className="card d4-stage-settings">
         <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
         <div className="fxs-scene">{sceneFields}</div>
