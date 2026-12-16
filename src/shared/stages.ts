@@ -620,6 +620,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   fixEdgeResult(target: StageTarget, candidateId: string, fix: EdgeFix): Promise<EdgeReply<{ view: TileEdgeAskView }>>
   /** 받기: 디자인 확정 → 픽셀 → 정리 (again: goes on from the step that stopped). */
   acceptEdgeResult(target: StageTarget, candidateId: string): Promise<EdgeReply<{ view: TileEdgeAskView }>>
+  /** The received 16 pieces as 정리 confirmed them (PNG data URLs, piece order), or null before 받기 ends. */
+  readEdgeReceived(target: StageTarget): Promise<EdgeReply<{ pieces: string[] | null }>>
   /** W82 T3: the material's 바탕과 장식 test map with its variants, or null for anything but a material. */
   readBaseMap(target: StageTarget): Promise<BaseMapView | null>
   saveBaseMap(target: StageTarget, map: BaseMapFile): Promise<{ ok: true; map: BaseMapFile } | { ok: false; error: string }>
@@ -745,6 +747,7 @@ export const STAGE_IPC = {
   checkEdgeResult: 'stages:check-edge-result',
   fixEdgeResult: 'stages:fix-edge-result',
   acceptEdgeResult: 'stages:accept-edge-result',
+  readEdgeReceived: 'stages:read-edge-received',
   readBaseMap: 'stages:read-base-map',
   saveBaseMap: 'stages:save-base-map',
   importBaseDeco: 'stages:import-base-deco',

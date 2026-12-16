@@ -28,7 +28,7 @@ import { CodedError } from '../errorCauses'
 import { writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import type { PixelDocument } from '../methods/pixel/document'
-import { decodePng, encodePng, type Rgba } from '../png'
+import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { composedIsland } from '../kinds/tileCompose'
@@ -40,7 +40,7 @@ import { tileStageSpec } from '../kinds/tileRun'
 import { readTestMapFile } from '../kinds/tileTestMap'
 import { CLEAN, DESIGN, PIXEL, readCharacterSpec, stageAsset, stageContext } from './character'
 import { readTileRequest } from './kinds'
-import { pngUrl } from './pictures'
+import { body, pngUrl } from './pictures'
 import { acceptPixelStage, checkPython, prepareStageRun, previewTilePalette, runPixelStage, tileMaterialPictures, writeTileFitInputs, type PrepareStageOptions } from './runs'
 import { appendCandidates, confirmStage, graphLock, newestInputs, openStage, pickCandidate, readCandidates, versionRef } from './state'
 
@@ -98,6 +98,31 @@ async function appShape(ctx: Awaited<ReturnType<typeof stageContext>>, tileset: 
       note: `${island.names.upper}와 ${island.names.lower}를 경계 모양대로 합쳤습니다`, inputs
     }])
     return added.id
+  })
+}
+
+/**
+ * The received 16 pieces as 정리 confirmed them (each piece where it first sits on the island), or null before 받기
+ * ends. The 받은 화면 shows these, not the app's island.
+ */
+export async function readEdgeReceived(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<string[] | null> {
+  const { asset, tileset } = await tilesetFor(target)
+  const file = await readEdgeAskFile(asset, tileset)
+  if (!file?.accepted || file.accepted.stopped) return null
+  const latest = await new StageStore<PixelDocument>(asset, CLEAN).latestVersion()
+  if (!latest) return null
+  const { document } = await new StageStore<PixelDocument>(asset, CLEAN).readVersion(latest.version)
+  const island = await body(asset, document)
+  const { width: w, height: h } = { width: tileset.tileSize, height: tileset.view === 'quarter' ? Math.ceil(tileset.tileSize / 2) : tileset.tileSize }
+  const places = tilesetIslandPieces(tileset)
+  return Array.from({ length: 16 }, (_, piece) => {
+    const at = places.find(({ mask }) => mask === piece)
+    const out = blankImage(w, h)
+    if (at) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const from = ((at.y + y) * island.width + at.x + x) * 4
+      if (at.x + x < island.width && at.y + y < island.height) out.data.set(island.data.subarray(from, from + 4), (y * w + x) * 4)
+    }
+    return pngUrl(encodePng(out))
   })
 }
 

@@ -66,6 +66,8 @@ const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 const mapOpenOf = new Map<string, boolean>()
 // W83 E1: the same for 경계 모양 (between 맵 칠하기 and the stages).
 const edgeOpenOf = new Map<string, boolean>()
+// W83 E2fix: in the 「16조각」 tab, whether a stage screen (디자인 · 픽셀 · 정리) is open instead of the 16조각 request.
+const pieceStageOf = new Map<string, boolean>()
 
 export function TileWorkspace(p: Props): React.JSX.Element {
   const { target, stage, result } = p
@@ -147,6 +149,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [edgeOpen, setEdgeOpen] = useState(edgeOpenOf.get(mapKey) ?? false)
   const openEdge = (open: boolean) => { edgeOpenOf.set(mapKey, open); setEdgeOpen(open); if (open) { mapOpenOf.set(mapKey, false); setMapOpen(false) } }
   const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open); if (open) { edgeOpenOf.set(mapKey, false); setEdgeOpen(false) } }
+  const [pieceStage, setPieceStage] = useState(pieceStageOf.get(mapKey) ?? false)
+  const openPieceStage = (open: boolean) => { pieceStageOf.set(mapKey, open); setPieceStage(open) }
   // W83 E1: a 16-piece tileset has 경계 모양; 끝 once a shape is saved.
   const [edgeOn, setEdgeOn] = useState(settings?.kind === 'tileset' && settings.tileset.layout === 16)
   const [edgeSaved, setEdgeSaved] = useState(false)
@@ -366,10 +370,22 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     open: () => {
       openMap(false)
       openEdge(false)
+      openPieceStage(false)
       const to = edgeAsk ? pieceStages[0] : pieceStages.find(({ state }) => state !== 'confirmed') ?? pieceStages.at(-1)!
       p.onStage(to.def.id)
     }
   } : null
+  // W83 E2fix: in the 「16조각」 tab the stages it joins stay one choice away (their 시안, 기록, 되돌리기 as before), and
+  // the 16조각 request is the first choice when the tileset has one.
+  const pieceSteps = pieceStages.length ? <select className="ws-btn tw-piece-step" aria-label="16조각 단계"
+    value={edgeAsk && !pieceStage && stage.def.candidates ? 'request' : stageId} onChange={(event) => {
+      const to = event.target.value
+      openPieceStage(to !== 'request')
+      p.onStage(to === 'request' ? pieceStages[0].def.id : to)
+    }}>
+    {edgeAsk ? <option value="request">16조각 요청</option> : null}
+    {pieceStages.map(({ def, state }) => <option key={def.id} value={def.id}>{def.label}{state === 'confirmed' ? ' · 끝' : ''}</option>)}
+  </select> : null
   // A tileset asked in words keeps the 16조각 way of before: its shape is not sent yet (알림).
   const wordsEdge = inPieces && !edgeAsk && edgeOn
   const stageTabs = p.stages.flatMap((item) => !piecesTab || !pieceStages.includes(item) ? [stageTab(item)] : item === pieceStages[0] ? [piecesTab] : [])
@@ -389,8 +405,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
       next={firstStage ? { id: 'to-pieces', label: '16조각 요청으로', run: () => { openEdge(false); p.onStage(firstStage.def.id) } } : null} />
   }
-  if (!edgeShown && !mapOpen && edgeAsk && p.edgeRun && stage.def.candidates && p.kind === 'tileset') {
-    return <EdgePiecesScreen key={assetId} target={target} name={p.name} tasks={tasks} run={p.edgeRun} candidates={design}
+  if (!edgeShown && !mapOpen && !pieceStage && edgeAsk && p.edgeRun && stage.def.candidates && p.kind === 'tileset') {
+    return <EdgePiecesScreen key={assetId} target={target} name={p.name} tasks={tasks} run={p.edgeRun} candidates={design} steps={pieceSteps}
       onLibrary={p.onLibrary} onEdge={() => openEdge(true)}
       onReceived={() => { const touch = p.stages[p.stages.indexOf(pieceStages.at(-1)!) + 1]; if (touch) p.onStage(touch.def.id) }} />
   }
@@ -422,6 +438,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) },
       ...(repeatCanvas ? [{ id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) }] : [])]}
     bar={<div className="tw-bar">
+      {inPieces ? pieceSteps : null}
       {p.failed && hasPicture ? <><span className="tw-failed-line" role="alert">{p.failed.title} · {p.failed.reason}</span>
         {p.failed.openError && <button type="button" className="ws-btn" onClick={p.failed.openError}>오류 자세히</button>}</> : null}
       {p.kind === 'material' && cut && !crop && !resultPicture ? <>

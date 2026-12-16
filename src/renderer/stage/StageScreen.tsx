@@ -1777,7 +1777,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const edgeWorker = { type: 'cli' as const, choice: pickedWorker.choice }
     const edgeRun: EdgeRunControl | undefined = kind === 'tileset' && stage.def.candidates ? {
       going, stopping: !!run?.stopping, startedAt: run?.startedAt ?? run?.queuedAt ?? null,
-      failed: failedRun && failure ? { reason: failure.reason, openError: () => openErrorOccurrence(root, failedRun.runId) } : null,
+      failed: failedRun && failure ? { runId: failedRun.runId, reason: failure.reason, openError: () => openErrorOccurrence(root, failedRun.runId) } : null,
       why: p.busy ? '처리하는 중' : going || waiting ? '실행 중' : pickedWorker.why,
       worker: workerLabel(edgeWorker),
       start: async (task, seen) => {

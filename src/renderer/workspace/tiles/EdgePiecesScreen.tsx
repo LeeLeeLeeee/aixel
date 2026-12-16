@@ -5,7 +5,7 @@ import {
   EDGE_ACCEPT_STEP_LABELS, EDGE_ASK_TEXT_MAX, edgeBandChoices, edgeBlockedPieces,
   type EdgeCheckReport, type EdgePieceCheck, type TileEdgeAskView, type TileEdgeRun
 } from '../../../shared/tileEdgeAsk'
-import { edgeAllowedBand, edgePiecePixels, edgeShape, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
+import { AIR_EDGE_PAINT, edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
 import { testMapPiece, testMapPlaces, type TestMapSide } from '../../../shared/tileTestMap'
 import { IconButton } from '../../common/IconButton'
@@ -23,8 +23,8 @@ export interface EdgeRunControl {
   going: boolean
   stopping: boolean
   startedAt: string | null
-  /** The newest 16조각 request run failed: why (and its error record). */
-  failed: { reason: string; openError?: () => void } | null
+  /** The newest 16조각 request run failed: which run, why (and its error record). */
+  failed: { runId: string; reason: string; openError?: () => void } | null
   /** Why a run cannot start (AI 계정 …), or null. */
   why: string | null
   /** The AI that draws (「Codex」). */
@@ -46,6 +46,8 @@ type Props = {
   onEdge(): void
   /** After 받기: 손질. */
   onReceived(): void
+  /** The 16조각 tab's choice of 16조각 요청 · 디자인 · 픽셀 · 정리 (TileWorkspace). */
+  steps?: React.ReactNode
 }
 
 const PURPLE: [number, number, number] = [0x8b, 0x7c, 0xf6]
@@ -59,6 +61,7 @@ function hexRgb(hex: string): [number, number, number] {
 }
 
 function loadPaint(side: TestMapSide): Promise<EdgePaint> {
+  if (side.empty) return Promise.resolve(AIR_EDGE_PAINT)
   if (!side.picture) return Promise.resolve({ color: hexRgb(side.color) })
   return new Promise((resolve) => {
     const image = new Image()
@@ -106,7 +109,7 @@ const elapsed = (from: string | null, now: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-type Phase = 'loading' | 'prep' | 'asking' | 'failed' | 'checking' | 'result' | 'blocked' | 'accepting' | 'stopped' | 'received' | 'changed'
+type Phase = 'loading' | 'prep' | 'asking' | 'failed' | 'checking' | 'checkFailed' | 'result' | 'blocked' | 'accepting' | 'stopped' | 'received' | 'changed'
 
 export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
@@ -121,7 +124,10 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const [text, setText] = useState<string | null>(null)
   const [report, setReport] = useState<EdgeCheckReport | null>(null)
   const [checkError, setCheckError] = useState('')
+  const [checkTick, setCheckTick] = useState(0)
   const [now, setNow] = useState(Date.now())
+  // A failed run of this request the person has gone past (fixed, dropped, asked again …): its popover stays closed.
+  const [dismissed, setDismissed] = useState<string | null>(null)
 
   const reload = async (): Promise<TileEdgeAskView | null> => {
     const [read, view] = await Promise.all([window.aixelStages.readEdgeShape(p.target), window.aixelStages.readEdgeAsk(p.target)])
@@ -166,7 +172,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       setReport(reply.report)
     }, (cause: unknown) => { if (live) setCheckError(cause instanceof Error ? cause.message : String(cause)) })
     return () => { live = false }
-  }, [resultId])
+  }, [resultId, checkTick])
+  const checkAgain = () => { if (resultId) reports.delete(`${key}\n${resultId}`); setCheckTick((n) => n + 1) }
 
   const T = shapeView?.tileSize ?? 32
   const quarter = shapeView?.quarter ?? false
@@ -177,29 +184,62 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const accepted = file?.accepted ?? null
   const chosenBand = band ?? file?.band ?? 2
   const chosenText = text ?? file?.text ?? ''
-  const missing = shapeView ? (['upper', 'lower'] as const).filter((side) => !shapeView[side].picture) : []
+  // 「빈 곳」 below is clear on purpose: not a missing picture.
+  const missing = shapeView ? (['upper', 'lower'] as const).filter((side) => !shapeView[side].picture && !shapeView[side].empty) : []
   const blocked = report ? edgeBlockedPieces(report) : []
   const blocks = blocked.length + (report?.fitProblems.length ?? 0)
 
   const phase: Phase = !ask || !shapeView ? 'loading'
-    : busy === 'accept' ? 'accepting'
+    : busy === 'accept' || ask.accepting ? 'accepting'
     : accepted?.stopped ? 'stopped'
     : p.run.going ? 'asking'
-    : ask.result ? (report ? (blocks ? 'blocked' : 'result') : 'checking')
+    : ask.result ? (report ? (blocks ? 'blocked' : 'result') : checkError ? 'checkFailed' : 'checking')
     : asked && p.run.failed ? 'failed'
     : accepted && ask.edgeChanged ? 'changed'
     : accepted && !asked ? 'received'
     : 'prep'
 
-  // The shape the screen shows: the one the request was sent with while it runs or failed, else the one it would send.
-  const shownEdge: TileEdgeRun | null = !ask ? null : (phase === 'asking' || phase === 'failed') && asked ? asked.edge : { ...ask.edge, band: chosenBand }
+  // A result not received yet is judged against the shape it was asked with (비교, 막힌 조각만 다시 요청), not one
+  // changed since; before a request the screen shows the one it would send.
+  const sentPhase = phase === 'asking' || phase === 'failed' || phase === 'checking' || phase === 'checkFailed' || phase === 'result' || phase === 'blocked'
+  const shownEdge: TileEdgeRun | null = !ask ? null : sentPhase && asked ? asked.edge : { ...ask.edge, band: chosenBand }
+  // 받기 going on in the app (this screen left and opened again meanwhile): read until it ends.
+  useEffect(() => {
+    if (!ask?.accepting || busy === 'accept') return
+    const timer = setInterval(() => { void reload() }, 1500)
+    return () => clearInterval(timer)
+  }, [ask?.accepting, busy])
+  // The received pieces as 정리 confirmed them.
+  const [received, setReceived] = useState<HTMLCanvasElement[] | null>(null)
+  useEffect(() => {
+    setReceived(null)
+    if (phase !== 'received') return
+    let live = true
+    void window.aixelStages.readEdgeReceived(p.target).then(async (reply) => {
+      if (!live || !reply.ok || !reply.pieces) return
+      const pieces = await Promise.all(reply.pieces.map(async (url) => {
+        const image = await loadImage(url)
+        const canvas = document.createElement('canvas')
+        canvas.width = image.naturalWidth
+        canvas.height = image.naturalHeight
+        canvas.getContext('2d')!.drawImage(image, 0, 0)
+        return canvas
+      }))
+      if (live) setReceived(pieces)
+    }, () => undefined)
+    return () => { live = false }
+  }, [phase, accepted?.candidateId])
   const [pictures, setPictures] = useState(true)
   const [bandOn, setBandOn] = useState(true)
   const paintsShown = useMemo(() => pictures && paints ? paints
-    : shapeView ? { upper: { color: hexRgb(shapeView.upper.color) } as EdgePaint, lower: { color: hexRgb(shapeView.lower.color) } as EdgePaint } : null, [pictures, paints, shapeView])
-  const shapePixels = useMemo(() => shownEdge && paintsShown ? Array.from({ length: 16 }, (_, m) => edgePiecePixels(
-    edgeShape(m, grid, shownEdge.values, shownEdge.brush[String(m)]), grid, paintsShown.upper, paintsShown.lower,
-    pictures ? shownEdge.values.line : 0, shownEdge.values.dark, { mask: m, anchor: shownEdge.values.anchor })) : null,
+    : shapeView ? { upper: { color: hexRgb(shapeView.upper.color) } as EdgePaint,
+      lower: shapeView.lower.empty ? AIR_EDGE_PAINT : { color: hexRgb(shapeView.lower.color) } as EdgePaint } : null, [pictures, paints, shapeView])
+  // 옆뷰 over 「빈 곳」: the 위·아래·옆 장식 as the request sends them.
+  const shapePixels = useMemo(() => shownEdge && paintsShown ? Array.from({ length: 16 }, (_, m) => {
+    const shape = edgeShape(m, grid, shownEdge.values, shownEdge.brush[String(m)])
+    return edgeSidePixels(edgePiecePixels(shape, grid, paintsShown.upper, paintsShown.lower,
+      pictures ? shownEdge.values.line : 0, shownEdge.values.dark, { mask: m, anchor: shownEdge.values.anchor }), shape, grid, shownEdge.values.side)
+  }) : null,
   [JSON.stringify(shownEdge), paintsShown, pictures, T, quarter])
   const bands = useMemo(() => shownEdge ? Array.from({ length: 16 }, (_, m) => pieceBand(m, grid, shownEdge)) : null, [JSON.stringify(shownEdge), T, quarter])
   const shapePieces = useMemo(() => shapePixels?.map((pixels) => canvasOf(pixels, grid)) ?? null, [shapePixels])
@@ -296,11 +336,13 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     setAsk(reply.view)
     return null
   }
-  const takeApp = () => act('app', async () => viewReply(await window.aixelStages.takeEdgeAppShape(p.target)))
-  const drop = () => act('drop', async () => resultId ? viewReply(await window.aixelStages.dropEdgeResult(p.target, resultId)) : null)
+  const pass = () => setDismissed(p.run.failed?.runId ?? null)
+  const takeApp = () => act('app', async () => { pass(); return viewReply(await window.aixelStages.takeEdgeAppShape(p.target)) })
+  const drop = () => act('drop', async () => { pass(); return resultId ? viewReply(await window.aixelStages.dropEdgeResult(p.target, resultId)) : null })
   const fix = (kind: 'fill' | 'paint') => act('fix', async () => {
     if (!resultId || !current) return null
     const pixels = [...painted].map(([i, color]) => ({ x: i % T, y: Math.floor(i / T), color }))
+    pass()
     const reply = await window.aixelStages.fixEdgeResult(p.target, resultId, kind === 'fill' ? { kind, piece: current.piece } : { kind, piece: current.piece, pixels })
     setPainted(new Map())
     setPaintMode(false)
@@ -308,6 +350,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   })
   const askPiece = () => act('ask', async () => {
     if (!resultId || !current || !report || !bands || !asked) return null
+    pass()
     const candidate = p.candidates.find(({ id }) => id === resultId)
     if (!candidate) return '결과 시안을 찾을 수 없습니다.'
     const sx = candidate.width / report.width, sy = candidate.height / report.height
@@ -325,8 +368,13 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     return p.run.start({ kind: 'redo', redo: { kind: 'painted', cells, reason: `막힌 조각만 다시 · ${asked.text}` },
       design: { count: 1, fromCandidate: resultId, band: true, edge: true } }, draftHash)
   })
+  // 받기 may end after the person left this screen: only a screen still open goes on to 손질.
+  const open = useRef(true)
+  useEffect(() => () => { open.current = false }, [])
   const accept = (id: string) => act('accept', async () => {
+    pass()
     const reply = await window.aixelStages.acceptEdgeResult(p.target, id)
+    if (!open.current) return null
     await reload()
     if (!reply.ok) return reply.error
     p.onReceived()
@@ -341,7 +389,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     }
     return ''
   }
-  const sheetPieces = (phase === 'result' || phase === 'blocked') && resultPieces ? resultPieces : bandOn ? bandPieces : shapePieces
+  const sheetPieces = (phase === 'result' || phase === 'blocked') && resultPieces ? resultPieces : phase === 'received' && received ? received
+    : bandOn ? bandPieces : shapePieces
   const sheet = <div className="es-sheet" role="group" aria-label="16조각" style={{ width: SHEET_CELL * 4, height: SHEET_CELL * (quarter ? 2 : 4) }}>
     {sheetPieces?.map((piece, m) => <SheetPiece key={m} piece={piece} m={m} quarter={quarter} words={words(m)}
       pressed={phase === 'blocked' && fixing && current?.piece === m}
@@ -353,7 +402,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     return <div key={side} className="ep-side">
       {s.picture ? <img src={s.picture} alt="" /> : <span className="ep-swatch" style={{ background: s.color }} />}
       <span className="tm-side-name">{s.name}</span>
-      <span className={s.picture ? 'ep-ok' : 'ep-bad'}>{s.picture ? '확정' : '그림 없음'}</span>
+      <span className={s.picture || s.empty ? 'ep-ok' : 'ep-bad'}>{s.picture ? '확정' : s.empty ? '투명' : '그림 없음'}</span>
     </div>
   }) : null
   const prepSide = phase === 'prep' || phase === 'asking' || phase === 'failed' || phase === 'changed'
@@ -405,15 +454,17 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     </> : null}
     {phase === 'received' || phase === 'stopped' || phase === 'accepting' ? <>
       <h2>받은 16조각</h2>
-      <p className="tm-dim">{phase === 'received' ? '디자인 · 픽셀 · 정리 끝 · 손질에서 다듬기' : phase === 'accepting' ? '디자인 확정 → 픽셀 → 정리' : '멈춘 단계부터 이어서 함'}</p>
+      <p className="tm-dim">{phase === 'received' ? (received ? '정리에서 확정한 그림 · 손질에서 다듬기' : '정리 그림을 읽는 중') : phase === 'accepting' ? '디자인 확정 → 픽셀 → 정리' : '멈춘 단계부터 이어서 함'}</p>
     </> : null}
   </div>
 
   // ── canvas ──
   const mapPieces = (phase === 'result' || phase === 'blocked') && resultPieces ? (compare === 'overlay' && overlayPieces ? overlayPieces : resultPieces)
-    : bandOn && phase !== 'received' ? bandPieces : shapePieces
+    : phase === 'received' ? received
+    : bandOn ? bandPieces : shapePieces
   const shapeName = asked && phase !== 'prep' && phase !== 'changed' ? '보낸 경계 모양' : '경계 모양'
-  const tag = phase === 'result' || phase === 'blocked' ? (phase === 'blocked' ? `빨강 = 되돌린 뒤에도 남은 오류 · 이 조각이 쓰인 ${current && map ? testMapPlaces(map, current.piece).length : 0}곳` : null)
+  const tag = phase === 'received' ? '받은 16조각 · 정리에서 확정한 그림'
+    : phase === 'result' || phase === 'blocked' ? (phase === 'blocked' ? `빨강 = 되돌린 뒤에도 남은 오류 · 이 조각이 쓰인 ${current && map ? testMapPlaces(map, current.piece).length : 0}곳` : null)
     : missing.length && phase === 'prep' ? `${missing.map((side) => shapeView![side].name).join(' · ')}는 색만 있음 · 그림이 있어야 요청`
     : `${shapeName}${bandOn ? ` · 보라 = 허용 띠 · 경계 양쪽 ${shownEdge?.band ?? chosenBand} px` : ''}`
   const blockedPlaces = map && phase === 'blocked' ? blocked.flatMap(({ piece }) => testMapPlaces(map, piece)) : undefined
@@ -428,6 +479,32 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       {p.run.failed.openError ? <button type="button" className="ws-btn" onClick={p.run.failed.openError}>오류 자세히</button> : null}
     </div>
     <span className="tm-dim">앱이 만든 모양 = 앱이 두 재질을 합성한 결과 · 같은 검사</span>
+  </div> : null
+  // The last request run failed but an earlier result is still there (막힌 조각만 다시 요청 …): the result stays, and the
+  // failure and its ways on are said apart from it.
+  const lastFailure = p.run.failed && p.run.failed.runId !== dismissed ? p.run.failed : null
+  const retryFailedPopover = lastFailure && asked && (phase === 'result' || phase === 'blocked' || phase === 'checking' || phase === 'checkFailed')
+    ? <div className="ep-pop" role="alert">
+      <div className="ep-pop-head"><b className="ep-bad">다시 요청 실패</b><span className="tm-dim">앞 결과는 그대로</span></div>
+      <b>{lastFailure.reason}</b>
+      <div className="ep-pop-actions">
+        <button type="button" className="ws-btn" disabled={locked || !!p.run.why} title={p.run.why ?? undefined} onClick={() => { pass(); void startAsk() }}>다시 요청</button>
+        <button type="button" className="ws-btn" disabled={locked} onClick={takeApp}>앱이 만든 모양으로 계속</button>
+        <button type="button" className="ws-btn" onClick={pass}>앞 결과 보기</button>
+        {lastFailure.openError ? <button type="button" className="ws-btn" onClick={lastFailure.openError}>오류 자세히</button> : null}
+      </div>
+    </div> : null
+  // The 검사 itself failed (the result's grid could not be read …): the result can still be checked again, put away, or
+  // replaced by a new request or the app's own shape.
+  const checkFailedPopover = phase === 'checkFailed' && !retryFailedPopover ? <div className="ep-pop" role="alert">
+    <div className="ep-pop-head"><b className="ep-bad">검사 못 함</b><span className="tm-dim">결과를 받기 전에 검사해야 함</span></div>
+    <b>{checkError}</b>
+    <div className="ep-pop-actions">
+      <button type="button" className="ws-btn" disabled={locked} onClick={checkAgain}>다시 검사</button>
+      <button type="button" className="ws-btn" disabled={locked} onClick={drop}>결과 버리기</button>
+      <button type="button" className="ws-btn" disabled={locked || !!p.run.why} title={p.run.why ?? undefined} onClick={startAsk}>다시 요청</button>
+      {ask?.result?.from === 'ai' ? <button type="button" className="ws-btn" disabled={locked} onClick={takeApp}>앱이 만든 모양으로 계속</button> : null}
+    </div>
   </div> : null
   const stoppedPopover = phase === 'stopped' && accepted?.stopped ? <div className="ep-pop" role="alert">
     <div className="ep-pop-head"><b className="ep-bad">받기 멈춤</b><span className="tm-dim">{EDGE_ACCEPT_STEP_LABELS[accepted.stopped.step]} 단계에서</span></div>
@@ -452,7 +529,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       <div className="es-quarter" aria-label="16조각 크게">
         {mapPieces.map((piece, m) => <img key={m} src={piece.toDataURL()} alt={`조각 ${m}`} style={{ width: T * s, height: grid.height * s }} />)}
       </div>
-      {failedPopover}{stoppedPopover}{blockWindow}
+      {failedPopover}{retryFailedPopover}{checkFailedPopover}{stoppedPopover}{blockWindow}
     </div>
   } else {
     canvas = <div className="es-stage">
@@ -469,7 +546,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
         onZoomArea={(area) => { if (area) setZoomTo('area', area); else setZoomTo(typeof zoom === 'number' ? (zoom === 4 ? 4 : zoom * 2 as 2 | 4) : 1) }}
         onArea={(width, height) => setSpace((now) => now.width === width && now.height === height ? now : { width, height })} />
       {tag && !(compare === 'slide' && (phase === 'result' || phase === 'blocked')) ? <span className={`tm-tag tm-tag-left${missing.length && phase === 'prep' ? ' ep-tag-bad' : ''}`}>{tag}</span> : null}
-      {failedPopover}{stoppedPopover}{blockWindow}
+      {failedPopover}{retryFailedPopover}{checkFailedPopover}{stoppedPopover}{blockWindow}
     </div>
   }
 
@@ -479,7 +556,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const state = phase === 'loading' ? '읽는 중'
     : phase === 'asking' ? `요청 중 · ${elapsed(p.run.startedAt, now)}`
     : phase === 'failed' ? '실패 · 결과 없음'
-    : phase === 'checking' ? (checkError ? '검사 못 함' : '검사하는 중')
+    : phase === 'checking' ? '검사하는 중'
+    : phase === 'checkFailed' ? '검사 못 함 · 결과 받기 전'
     : phase === 'result' ? '결과 · 받기 전'
     : phase === 'blocked' ? `검사 막힘 · ${blocked.length || report?.fitProblems.length}조각`
     : phase === 'accepting' ? '받는 중 · 디자인 → 픽셀 → 정리'
@@ -491,6 +569,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     : phase === 'failed' ? { id: 'again', label: '다시 요청', run: startAsk, disabledWhy: askWhy }
     : phase === 'result' && resultId ? { id: 'accept', label: '받기', run: () => accept(resultId), disabledWhy: locked ? '처리하는 중' : null }
     : phase === 'blocked' ? { id: 'fix', label: '막힌 곳 고치기', run: () => { setFixing(true); setAt(0) }, disabledWhy: blocked.length ? null : report?.fitProblems[0] ?? null }
+    : phase === 'checkFailed' ? { id: 'recheck', label: '다시 검사', run: checkAgain, disabledWhy: locked ? '처리하는 중' : null }
     : phase === 'stopped' && accepted ? { id: 'resume', label: '이어서 하기', run: () => accept(accepted.candidateId), disabledWhy: locked ? '처리하는 중' : null }
     : phase === 'received' ? { id: 'touch', label: '손질로', run: p.onReceived }
     : phase === 'checking' || phase === 'accepting' || phase === 'loading' ? null
@@ -516,6 +595,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     editMenu={[]}
     viewMenu={map ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}
     bar={<div className="tm-bar">
+      {p.steps}
       <select className="ws-btn ep-against" aria-label="비교할 판" disabled={!!noResult} value="shape" title={noResult ?? '경계 모양과 AI 결과'}>
         <option value="shape">{noResult ?? '경계 모양'}</option>
       </select>

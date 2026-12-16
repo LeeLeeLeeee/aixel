@@ -3,7 +3,7 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
 import { readEdgeShape, removeEdgeShape, saveEdgeShape } from '../core/kinds/tileEdgeShape'
-import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
+import { acceptEdgeResult, askEdge, checkEdgeResult, dropEdgeResult, fixEdgeResult, readEdgeAsk, readEdgeReceived, saveEdgePrep, takeAppShape } from '../core/stages/edgePieces'
 import type { EdgeFix } from '../shared/tileEdgeAsk'
 import type { TileEdgeFile } from '../shared/tileEdgeShape'
 import type { TestMapFile } from '../shared/tileTestMap'
@@ -755,6 +755,7 @@ export function registerStageIpc(): void {
     const taken = await runs.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
     if (!taken.ok) throw new Error(taken.error)
   }
+  ipcMain.handle(STAGE_IPC.readEdgeReceived, (_event, target: StageTarget) => edgeReply(async () => ({ pieces: await readEdgeReceived(target) })))
   ipcMain.handle(STAGE_IPC.acceptEdgeResult, (_event, target: StageTarget, id: string) =>
     edgeReply(async () => ({ view: await acceptEdgeResult(target, id, await getStageRunOptions(), edgeGuard(target), edgeRunStage) })))
   handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
