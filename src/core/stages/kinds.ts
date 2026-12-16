@@ -279,7 +279,8 @@ export async function kindPanelView(
   const holder = def.kindPanel === 'item' && item?.held && item.madeFor
     ? await holderPicture(asset, item.madeFor, true).catch(() => null) : null
   return {
-    panel: def.kindPanel, firstRun, finish, ...more,
+    panel: def.kindPanel, firstRun, ...more,
+    finish: finish ?? (document && def.kindPanel === 'item' ? { kind: 'item', grip: null } : null),
     ...(holder && { holder: { name: holder.name, preview: holder.png ? pngUrl(holder.png) : null,
       width: holder.size?.width ?? 0, height: holder.size?.height ?? 0, hand: holder.hand ?? null } }),
     ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
