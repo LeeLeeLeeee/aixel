@@ -3,6 +3,8 @@ import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap } from '../core/kinds/tileTestMap'
 import type { TestMapFile } from '../shared/tileTestMap'
+import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBaseMap'
+import type { BaseMapFile } from '../shared/tileBaseMap'
 import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
@@ -20,7 +22,7 @@ import { changeTileVariant, previewTileTransform, transformTile } from '../core/
 import type { TileTransform } from '../shared/tileKinds'
 import type { ConfirmNote, PictureSetPick } from '../shared/assetInputs'
 import { watch, type FSWatcher } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, extname, join, resolve } from 'node:path'
 import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
@@ -692,6 +694,26 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.saveTestMap, async (_event, target: StageTarget, map: TestMapFile) => {
     try {
       return { ok: true, map: await saveTestMap(target.root, target.assetId, map) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  handleErrorIpc(STAGE_IPC.readBaseMap, '바탕 시험 맵 불러오기', 'read-failed', (_event, target: StageTarget) => readBaseMap(target.root, target.assetId))
+  ipcMain.handle(STAGE_IPC.saveBaseMap, async (_event, target: StageTarget, map: BaseMapFile) => {
+    try {
+      return { ok: true, map: await saveBaseMap(target.root, target.assetId, map) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.importBaseDeco, async (_event, target: StageTarget) => {
+    const picked = await dialog.showOpenDialog({ title: '장식 그림 가져오기', properties: ['openFile'], filters: [{ name: 'PNG', extensions: ['png'] }] })
+    const file = picked.filePaths[0]
+    if (!file) return null
+    try {
+      return { ok: true, ...(await importBaseDeco(target.root, target.assetId, file)), name: basename(file, extname(file)).slice(0, 40) || '장식' }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

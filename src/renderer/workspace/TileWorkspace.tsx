@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { TILESET_FINISH_STAGE, tilesetCanvas, type TileKindSettings } from '../../shared/tileKinds'
+import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, tilesetCanvas, type TileKindSettings } from '../../shared/tileKinds'
 import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageTarget, StageView } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
@@ -15,6 +15,7 @@ import './tileWorkspace.css'
 import { IconButton, type IconName } from '../common/IconButton'
 import { hasTestMap, testMapUpperCount } from '../../shared/tileTestMap'
 import { TestMapScreen } from './tiles/TestMapScreen'
+import { BaseMapScreen } from './tiles/BaseMapScreen'
 
 type Props = {
   target: StageTarget
@@ -129,6 +130,16 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const openMap = (open: boolean) => { mapOpenOf.set(mapKey, open); setMapOpen(open) }
   const [painted, setPainted] = useState(false)
   useEffect(() => {
+    if (p.kind === 'material' && !mapOpen) {
+      let live = true
+      // W82 T3: every material has a 바탕과 장식 map (its variants mixed by ratio); 끝 once it is confirmed.
+      void window.aixelStages.readBaseMap(target).then((data) => {
+        if (!live) return
+        setMapOn(!!data)
+        setPainted(!!data?.map.confirmed)
+      }, () => undefined)
+      return () => { live = false }
+    }
     if (p.kind !== 'tileset' || mapOpen) return
     let live = true
     void window.aixelStages.readTestMap(target).then((data) => {
@@ -285,8 +296,14 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const uses = !stage.def.candidates && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
   const stageTabs = p.stages.map((item) => ({ id: item.def.id, label: item.def.label, current: !mapOpen && item.def.id === stageId,
     status: item.state === 'confirmed' ? '끝' : !mapOpen && item.def.id === stageId ? '지금' : '남음', open: () => { openMap(false); p.onStage(item.def.id) } }))
-  const tasks = [{ tasks: [...(mapOn ? [{ id: 'test-map', label: '길 칠하기', current: mapOpen,
-    status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []), ...stageTabs] }]
+  const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '길 칠하기', current: mapOpen,
+    status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []
+  const tasks = [{ tasks: p.kind === 'material' ? [...stageTabs, ...mapTab] : [...mapTab, ...stageTabs] }]
+  if (mapOn && mapOpen && p.kind === 'material') {
+    return <BaseMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
+      lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
+      onMaterialStage={() => { openMap(false); p.onStage(MATERIAL_FINISH_STAGE) }} />
+  }
   if (mapOn && mapOpen) {
     const first = p.stages[0]
     return <TestMapScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}

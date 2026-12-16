@@ -118,7 +118,10 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     if (!canvas) return
     const ctx = canvas.getContext('2d')!
     ctx.imageSmoothingEnabled = false
+    const started = performance.now()
     drawPieces(ctx, working.current, [0, working.current.cols], [0, working.current.rows])
+    // The whole map drawn again: the most a change can cost (a stroke redraws only its pieces).
+    canvas.setAttribute('data-draw-ms', (performance.now() - started).toFixed(2))
   }
 
   useLayoutEffect(() => {

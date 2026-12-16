@@ -49,13 +49,18 @@ const GRID_MIN_PX = 20
 // The scroll and zoom of each map, kept while the app is open.
 const kept = new Map<string, { zoom: Zoom; area: TestMapArea | null; left: number; top: number }>()
 
-function SizeWindow(p: { map: TestMapCells; tileSize: number; at: { left: number; top: number }; onCancel(): void; onApply(cols: number, rows: number, grow: TestMapGrow): void }): React.JSX.Element {
+/**
+ * 시험 맵 크기. `lost` says what falls outside for a size (the road map's 위 재질 cells by default), `grown` what the new
+ * cells become; the 바탕 map passes its own (고정 칸 · 장식).
+ */
+export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Partial<TestMapCells>; tileSize: number; at: { left: number; top: number }; onCancel(): void
+  onApply(cols: number, rows: number, grow: TestMapGrow): void; lost?(cols: number, rows: number, grow: TestMapGrow): string | null; grown?: string; unit?: string }): React.JSX.Element {
   const [cols, setCols] = useState(String(p.map.cols))
   const [rows, setRows] = useState(String(p.map.rows))
   const [grow, setGrow] = useState<TestMapGrow>('right-down')
   const c = Number(cols), r = Number(rows)
   const problem = testMapSizeProblem(c, r)
-  const lost = problem ? 0 : testMapLost(p.map, c, r, grow)
+  const lost = problem ? null : p.lost ? p.lost(c, r, grow) : p.map.cells && testMapLost(p.map as TestMapCells, c, r, grow) ? `밖으로 나가는 위 재질 ${testMapLost(p.map as TestMapCells, c, r, grow)}칸` : null
   const same = c === p.map.cols && r === p.map.rows
   const px = (value: string) => Number.isFinite(Number(value)) ? String(Number(value) * p.tileSize) : ''
   const fromPx = (value: string) => String(Math.round(Number(value) / p.tileSize))
@@ -72,14 +77,14 @@ function SizeWindow(p: { map: TestMapCells; tileSize: number; at: { left: number
     <strong>시험 맵 크기</strong>
     {field('가로', cols, setCols)}
     {field('세로', rows, setRows)}
-    <div className="tm-size-row"><span>한 칸</span><span className="tm-size-fixed">{p.tileSize} px · 타일셋 설정</span></div>
+    <div className="tm-size-row"><span>한 칸</span><span className="tm-size-fixed">{p.tileSize} px · {p.unit ?? '타일셋'} 설정</span></div>
     <label className="tm-size-row"><span>늘릴 쪽</span>
       <select className="ws-btn" aria-label="늘릴 쪽" value={grow} onChange={(event) => setGrow(event.target.value as TestMapGrow)}>
         {(Object.keys(TEST_MAP_GROW_LABELS) as TestMapGrow[]).map((key) => <option key={key} value={key}>{TEST_MAP_GROW_LABELS[key]}</option>)}
       </select>
     </label>
     <span className={problem || lost ? 'tm-size-warn' : 'tm-size-note'} role={problem || lost ? 'alert' : undefined}>
-      {problem ?? (lost ? `밖으로 나가는 위 재질 ${lost}칸` : `${TEST_MAP_MIN}~${TEST_MAP_MAX}칸 · 늘린 칸은 아래 재질`)}
+      {problem ?? lost ?? `${TEST_MAP_MIN}~${TEST_MAP_MAX}칸 · 늘린 칸은 ${p.grown ?? '아래 재질'}`}
     </span>
     <div className="tm-size-actions">
       <button type="button" className="ws-btn" onClick={p.onCancel}>취소</button>

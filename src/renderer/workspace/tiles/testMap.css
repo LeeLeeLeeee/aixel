@@ -72,3 +72,25 @@
 .tm-mini { position:relative; flex:none; }
 .tm-mini .tm-area { overflow:hidden; }
 .tm-mini .tm-surface { padding:0; }
+/* W82 T3 바탕과 장식 */
+.tm-seg { align-self:flex-start; }
+.tm-right .tm-seg { display:flex; align-self:stretch; }
+.tm-right .tm-seg button { flex:1; padding:0 6px; white-space:nowrap; }
+.tm-variant { display:flex; align-items:center; gap:4px; font-size:13px; color:#a3a3a3; }
+.tm-variant-pick { flex:1; min-width:0; height:44px; display:flex; align-items:center; gap:8px; padding:0 6px; border:1px solid transparent; border-radius:7px; background:transparent; color:#fff; text-align:left; font-size:13px; }
+.tm-variant-pick[aria-pressed="true"] { border-color:#525252; background:#262626; }
+.tm-variant-pick img,.tm-deco-head img,.tm-send-row img { width:32px; height:32px; flex:none; border-radius:4px; image-rendering:pixelated; box-shadow:0 0 0 1px #525252; }
+.tm-variant-pick > span { display:flex; flex-direction:column; min-width:0; }
+.tm-variant-pick b { font-weight:600; white-space:nowrap; }
+.tm-variant-pick em { font-style:normal; color:#ff8a3d; font-size:12px; }
+.tm-variant input,.tm-deco-head input,.tm-right label.tm-row input { width:40px; height:36px; box-sizing:border-box; padding:0 6px; border:1px solid #3a3a3a; border-radius:6px; background:#141414; color:#fff; font-size:13px; text-align:right; }
+.tm-deco-head { display:flex; align-items:center; gap:8px; }
+.tm-deco-head input { flex:1; min-width:0; width:auto; text-align:left; }
+.tm-right label.tm-row { align-items:center; }
+.tm-right label.tm-row input { width:110px; text-align:left; }
+.tm-send { position:absolute; inset:0; overflow:auto; display:grid; grid-template-columns:minmax(0, 600px) minmax(0, 1fr); gap:40px; padding:28px 40px; box-sizing:border-box; font-size:13px; }
+.tm-send section { display:flex; flex-direction:column; gap:6px; align-items:flex-start; }
+.tm-send h2 { margin:10px 0 2px; font-size:15px; }
+.tm-send p { margin:0; }
+.tm-send-base { grid-template-columns:36px 110px 70px 1fr !important; }
+.tm-send-row { display:grid; grid-template-columns:36px 110px 70px 70px 1fr; align-items:center; gap:10px; min-height:40px; width:100%; }
