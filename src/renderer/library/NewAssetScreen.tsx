@@ -636,7 +636,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     .find(({ id }) => id === startCut.direction)?.frames[startCut.frame]?.png : null)
   const currentHeight = typedHeight ?? chosen?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
   // W75 size: a plan with a game size says what it fits and takes this character's multiple.
-  const gameSize = kind === 'character' ? choiceGameSize(body) : null
+  const bodyGameSize = kind === 'character' ? choiceGameSize(body) : null
+  const gameSize = ownHeight && bodyGameSize?.size.measure === 'height' ? null : bodyGameSize
   const times = gameSize ? typedTimes(timesTyped, gameSize.size.measure) : null
   const timesWhy = times !== null && typeof times === 'object' ? times.why : null
   const sizeTimes = typeof times === 'number' ? times : undefined

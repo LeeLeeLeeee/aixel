@@ -9,7 +9,6 @@ import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTas
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
-import { readProfile } from '../library'
 import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
@@ -238,13 +237,15 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   const { asset } = await stageContext({ ...target, stageId: '01-design' })
   const file = await readFile(asset)
   const kind = await readKindPixelization(asset)
-  const character = asset.meta.kind === 'character' ? await readCharacterSpec(asset).catch(() => null) : null
+  const spec = await readCharacterSpec(asset).catch(() => null)
+  const character = asset.meta.kind === 'character' ? spec : null
   const palette = await assetPalette(asset, kind ?? character)
   const defaults = character?.defaults
   const pixelizationDefaults = kind?.targetSize ?? (defaults ? { ...defaults.canvas, characterHeight: defaults.characterHeight } : null)
-  const gameId = asset.meta.profile?.gameId
-  const profile = gameId ? await readProfile(asset.lib, gameId).catch(() => null) : null
-  const pixelSizeGame = profile?.tileSize ? { name: gameLabel(profile), tileSize: profile.tileSize } : null
+  const profile = spec?.profile
+  const pinned = asset.meta.profile
+  const pixelSizeGame = profile?.tileSize && pinned?.gameId === profile.gameId && pinned.version === profile.version
+    ? { name: gameLabel(profile), tileSize: profile.tileSize } : null
   const own = await readAssetStyleSnapshot(asset).then((snapshot) => ({ snapshot }), () => null)
   // 리뷰 12: a 화풍 the request names whose copy cannot be read is 찾을 수 없음 (다시 찾기, 다른 화풍 고르기), not 화풍 없음.
   let style: DesignRedrawView['style'] = own ? null : await unreadableOwnStyle(asset)

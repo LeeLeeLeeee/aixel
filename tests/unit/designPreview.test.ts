@@ -1,12 +1,14 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { libraryPaths } from '../../src/core/library'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { confirmDesignTask, previewDesign } from '../../src/core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw, runDesignPixelization } from '../../src/core/stages/designRedraw'
+import { createKindAsset } from '../../src/core/stages/kinds'
 import { prepareStageRun, probePixelGrid, runPixelStage } from '../../src/core/stages/runs'
 import { StageStore, documentHash } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -40,6 +42,26 @@ async function files(dir: string) {
 }
 
 describe('고른 시안 픽셀 변환', () => {
+  it('아이템 크기는 게임 프로필을 다시 쓰거나 지워도 에셋에 저장된 게임 칸을 쓴다', async () => {
+    const lib = await tempLibrary()
+    const profileFile = join(libraryPaths.profiles(lib.root), 'side.json')
+    const profile = {
+      schemaVersion: 1, gameId: 'side', version: 1, view: 'side', referenceHeight: 48,
+      name: '옆모습 게임', tileSize: { width: 24, height: 32 }, palette: null, style: null, characters: [], items: []
+    }
+    await writeFile(profileFile, JSON.stringify(profile))
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '칼', request: '작은 칼', gameId: profile.gameId,
+      settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    const expected = { name: profile.name, tileSize: profile.tileSize }
+    await writeFile(profileFile, JSON.stringify({ ...profile, version: 2, name: '새 이름', tileSize: { width: 32, height: 32 } }))
+    expect((await readDesignRedraw(target)).pixelSizeGame).toEqual(expected)
+    await rm(profileFile)
+    expect((await readDesignRedraw(target)).pixelSizeGame).toEqual(expected)
+  })
+
   it('확정 전 격자와 미리보기를 계산하고 같은 결과를 픽셀 작업본으로 넘긴다', async () => {
     const { asset, target, design, candidate, pixel, task } = await fixture()
     await pickCandidate(design, candidate.id)

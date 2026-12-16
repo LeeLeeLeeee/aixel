@@ -532,12 +532,15 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
   const fixture = await prepareTaskFixture('F04')
   try {
     const lib = fixture.library
-    await writeFile(join(libraryPaths.profiles(lib.root), 'quarter.json'), JSON.stringify({
+    const profileFile = join(libraryPaths.profiles(lib.root), 'quarter.json')
+    const profile = {
       schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
       tileSize: { width: 24, height: 32 }, palette: null, style: null, characters: [], items: []
-    }))
+    }
+    await writeFile(profileFile, JSON.stringify(profile))
     const style = await inkStyle(lib)
     const asset = await character(lib, '초롱', style, undefined, 'quarter')
+    await writeFile(profileFile, JSON.stringify({ ...profile, version: 2, tileSize: { width: 32, height: 32 } }))
     await character(lib, '횃불', style)
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
@@ -589,12 +592,17 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await openSize.click()
       await expect(tool).toHaveValue('codex')
       await expect(tool.locator('option')).toHaveText(['Claude', 'Codex', 'agy'])
+      await expect(size).toContainText('1칸 24×32px')
       await tool.selectOption('claude')
       await apply.click()
+      await rm(profileFile)
       await reopen()
       await openSize.click()
       await expect(tool).toHaveValue('claude')
       await expect(size).toContainText('1칸 24×32px')
+      await expect(size.locator('[data-size-grid="game"]')).toBeVisible()
+      await size.getByLabel('캔버스 가로 (칸)').fill('1.5')
+      await expect(size.getByLabel('캔버스 가로 (px)')).toHaveValue('36')
       await size.getByLabel('캔버스 가로 (칸)').fill('2')
       await expect(size.getByLabel('캔버스 가로 (px)')).toHaveValue('48')
       await size.getByLabel('캔버스 세로 (px)').fill('48')
