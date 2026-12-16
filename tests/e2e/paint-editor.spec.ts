@@ -235,6 +235,53 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       if (shots) await page.screenshot({ path: join(shots, 'paint-compare-2560.png') })
 
       await page.setViewportSize({ width: 1280, height: 800 })
+      await button('전후 비교 켬').click()
+      await button('이동·변형').click()
+      const oldDraft = await draft.readDraft()
+      const otherImage = blankImage(WIDTH, HEIGHT)
+      setPixel(otherImage, 300, 100, '#ff00ff')
+      const secondTile = (await paintDocumentFromPng(encodePng(otherImage), asset.blobs, '바뀐 레이어')).layers[0].tiles[0]
+      expect(secondTile).toMatchObject({ x: 1, y: 0 })
+      const otherDraft = {
+        ...oldDraft.document,
+        layers: oldDraft.document.layers.map((layer, i) => i !== 0 ? layer : {
+          ...layer, name: '바뀐 레이어', tiles: [...layer.tiles.filter(({ x, y }) => x !== 1 || y !== 0), secondTile]
+        })
+      }
+      expect(oldDraft.document.layers[0].tiles.some(({ x, y }) => x === 1 && y === 0)).toBe(true)
+      await draft.replaceDraft(otherDraft, 'human', oldDraft.origin ?? { inputs: [], startedFrom: null }, oldDraft)
+
+      // Start a refresh, then pause a transform save while the refresh replaces its source tiles.
+      await page.evaluate(() => {
+        const decode = window.createImageBitmap
+        window.createImageBitmap = new Proxy(decode, {
+          apply(original, receiver, args) {
+            window.createImageBitmap = decode
+            document.body.dataset.paintDecoding = 'paused'
+            return new Promise<ImageBitmap>((resolve, reject) => {
+              window.addEventListener('test:resume-paint-decoding', () => {
+                void (Reflect.apply(original, receiver, args) as Promise<ImageBitmap>).then(resolve, reject)
+              }, { once: true })
+            })
+          }
+        })
+        const encode = HTMLCanvasElement.prototype.toBlob
+        HTMLCanvasElement.prototype.toBlob = function (...args: Parameters<HTMLCanvasElement['toBlob']>) {
+          HTMLCanvasElement.prototype.toBlob = encode
+          document.body.dataset.paintEncoding = 'paused'
+          window.addEventListener('test:resume-paint-encoding', () => encode.apply(this, args), { once: true })
+        }
+        window.dispatchEvent(new Event('focus'))
+      })
+      await expect(page.locator('body')).toHaveAttribute('data-paint-decoding', 'paused')
+      await button('그림 회전').press('ArrowRight')
+      await expect(page.locator('body')).toHaveAttribute('data-paint-encoding', 'paused')
+      await page.evaluate(() => window.dispatchEvent(new Event('test:resume-paint-decoding')))
+      await expect(page.getByText('고른 레이어: 바뀐 레이어')).toBeVisible()
+      await page.evaluate(() => window.dispatchEvent(new Event('test:resume-paint-encoding')))
+      await expect(page.getByText('그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.')).toBeVisible()
+      expect(await hash()).toBe(documentHash(otherDraft))
+
       await button('단계 화면으로').click()
       await page.locator('button.strip-box[title="배경 지우기"]').click()
       const erase = button('지울 곳')

@@ -1,10 +1,12 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
 import { tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import { framePng } from '../../src/core/kinds/run'
+import { exportTileFiles } from '../../src/core/kinds/tileExport'
+import { rejectedTileCells } from '../../src/core/kinds/tileProtection'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -12,8 +14,9 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument, reference } from '../../src/core/stages/pictures'
+import { stageArtifactsOf } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
-import { wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
+import { TILE_KIND_BUNDLE_FILES, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 
@@ -116,12 +119,25 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     }
     const hole = { x: boxes[0][0] + 3, y: boxes[0][1] + 12 }
     const otherHole = { x: boxes[0][0] + 4, y: boxes[0][1] + 12 }
+    const joinHole = { x: boxes[0][0] + 7, y: boxes[0][1] + 12 }
+    const outside = { x: 1, y: 1 }
+    const ridge = [2, 3, 4].map((x) => ({ x: boxes[0][0] + x, y: boxes[0][1] + 16 }))
+    const middle = ridge[1]
     setPixel(image, hole.x, hole.y, null)
     setPixel(image, otherHole.x, otherHole.y, null)
+    image.data[(joinHole.y * width + joinHole.x) * 4 + 3] = 128
+    setPixel(image, outside.x, outside.y, colors[1])
+    ridge.forEach(({ x, y }) => setPixel(image, x, y, colors[2]))
     const doc = pixelDocument(width, height, colors, await asset.blobs.put(encodePng(image), 'png'))
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     await touch.createDraft(doc, 'human')
-    const published = await touch.commitVersion('human')
+    const version = await touch.commitVersion('human')
+    // Load an old 04 version with an off-palette ridge cell, which today's confirmation would catch.
+    setPixel(image, middle.x, middle.y, '#505050')
+    const oldDocument = pixelDocument(width, height, colors, await asset.blobs.put(encodePng(image), 'png'))
+    const published = { ...version, document: oldDocument, documentHash: documentHash(oldDocument) }
+    await writeFile(join(touch.dir, 'versions', `v${version.version}.json`), JSON.stringify(published))
+    await touch.replaceDraft(oldDocument, 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
     const finish = new StageStore<PixelDocument>(asset, '05-wall')
     const runFolder = join(asset.dir, 'runs')
     app = await workspace(fixture)
@@ -155,11 +171,15 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     if (!reply.ok || !reply.result?.tileRepair) throw new Error('후보 손질본을 읽지 못했습니다.')
     const { aiHash, tileRepair } = reply.result
     const cut = tileRepair.work.cuts[0].id
-    const protectedCell = { x: 0, y: 0, color: colors[1] }
+    const protectedCell = { ...joinHole, y: joinHole.y + 1, color: colors[1] }
     const refused = await page.evaluate((request) => window.aixelRuns.repairTile(request), {
-      runId, hash: aiHash, action: { kind: 'paint' as const, cut, cells: [protectedCell] }
+      runId, hash: aiHash, action: { kind: 'paint' as const, cut, cells: [{ ...joinHole, color: colors[1] }] }
     })
     expect(refused).toEqual(expect.objectContaining({ ok: false, error: expect.stringContaining('보호 칸') }))
+    const outsideCheck = await page.evaluate((request) => window.aixelRuns.repairTile(request), {
+      runId, hash: aiHash, action: { kind: 'paint' as const, cut, repairProtected: true as const, cells: [protectedCell] }
+    })
+    expect(outsideCheck).toEqual(expect.objectContaining({ ok: false, error: expect.stringContaining('검사에 나온 보호 칸') }))
     await page.locator('.ws-checks-btn').click()
     const checks = page.getByRole('dialog', { name: '검사 목록' })
     await expect(checks).toContainText(/투명|구멍|조각/)
@@ -176,6 +196,21 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await button(page, '구멍 메우기').click()
     await expect(page.getByAltText('손질 전')).toBeVisible()
     await button(page, '견본 방').click()
+    await expect.poll(marks).toBe(true)
+    await button(page, '다시 검사').click()
+    await expect(button(page, '보호 칸 고치기')).toBeEnabled()
+    await expect(button(page, '받기')).toHaveCount(0)
+    await button(page, '보호 칸 고치기').click()
+    await expect(sheet).toHaveAttribute('data-mode', 'protected-repair')
+    const repair = join(runFolder, runId, 'tile-repair.json')
+    const edits = async () => JSON.parse(await readFile(repair, 'utf8')).wallProtectedEdits ?? []
+    for (const [index, point] of [joinHole, outside, middle].entries()) {
+      await expect(sheet).toHaveAttribute('data-mode', 'protected-repair')
+      await sheet.click({ position: { x: point.x * 5 + 2, y: point.y * 5 + 2 } })
+      await expect.poll(async () => (await edits()).length).toBe(index + 1)
+    }
+    await expect(button(page, '보호 칸 고치기')).toHaveCount(0)
+    await button(page, '견본 방').click()
     await expect.poll(marks).toBe(false)
     await button(page, '다시 검사').click()
     await expect(button(page, '받기')).toBeEnabled()
@@ -184,6 +219,13 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     const final = (await finish.readDraft()).document
     const finished = decodePng(await framePng(asset, final, final.frames[0].id))
     expect(pixelAt(finished, otherHole.x, otherHole.y)).toBe(colors[1])
+    expect(pixelAt(finished, joinHole.x, joinHole.y)).toBe(colors[1])
+    expect(pixelAt(finished, outside.x, outside.y)).toBeNull()
+    expect(await edits()).toMatchObject([
+      { frameId: cut, cells: [{ ...joinHole, before: '#80808080', after: colors[1] }] },
+      { frameId: cut, cells: [{ ...outside, before: colors[1], after: null }] },
+      { frameId: cut, cells: [{ ...middle, before: '#505050', after: colors[1] }] }
+    ])
     expect(pixelAt(finished, 0, 0)).toBeNull()
     await button(page, '견본 방').click()
     await expect(room).toBeVisible()
@@ -195,7 +237,30 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await button(page, '견본 방').click()
     await expect(room).not.toHaveAttribute('src', savedRoom!)
 
+    // The finishing workspace automatically rechecks the saved edit.
+    await expect.poll(async () => {
+      const current = (await finish.readDraft()).document
+      const saved = await stageArtifactsOf(asset, '05-wall', current)
+      return saved?.checks.find(({ id }) => id === 'alpha')?.ok
+    }).toBe(true)
+    const checked = (await finish.readDraft()).document
+    const freshPieces = (await stageArtifactsOf(asset, '05-wall', checked))?.kind?.wallPieces
+    if (final.finish?.kind !== 'wall' || !freshPieces) throw new Error('벽 조각을 읽지 못했습니다.')
+    expect(freshPieces.high.hash).not.toBe(final.finish.pieces?.high.hash)
+    expect(pixelAt(decodePng(await framePng(asset, checked)), hole.x, hole.y)).toBe(colors[2])
     expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
+    expect(final.tileMortar?.[cut]).toEqual(expect.arrayContaining(ridge.map(({ x, y }) => y * width + x)))
+    const ends = [ridge[0], ridge[2]]
+    const proposed = ends.map((point) => ({ ...point, before: colors[2], after: colors[1] }))
+    expect(await rejectedTileCells(asset, checked, cut, checked.layers[0].id, proposed, { painted: ends })).toEqual(proposed)
+    await button(page, '되돌리기').click()
+    await expect.poll(draftHash).toBe(documentHash(final))
+    await button(page, '다시 하기').click()
+    await expect.poll(draftHash).toBe(documentHash(checked))
+    const savedVersion = await finish.commitVersion('human')
+    const exported = await exportTileFiles(asset, savedVersion, { kind: 'wall', wall }, final.finish,
+      { resourceRoot: process.cwd(), workRoot: runFolder })
+    expect(exported.files.find(({ path }) => path === TILE_KIND_BUNDLE_FILES.wall.high)?.bytes).toEqual(await asset.blobs.get(freshPieces.high))
   } finally {
     await app?.close()
     await fixture.dispose()

@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from material_geometry import contrast, fits_check as material_fits, seam_scores
-from pixel import ALPHA, block_index, block_mode, off_palette, to_palette
+from pixel import ALPHA, block_index, block_mode, mixed_blocks, off_palette, to_palette
 
 SQUARE_TOL = 0.05     # same as pixel.SQUARE_TOL: x and y block sizes further apart are not one square grid
 MISFIT_CELLS = 2  # a one-cell edge difference is the diagonal's raster staircase, not a misplaced picture
@@ -38,7 +38,8 @@ def material_grid(source, settings, logical_size=None):
         problem = None if lw <= w and lh <= h else f"그림 칸 크기 {lw}×{lh}칸이 원본 견본({w}×{h}px)보다 큽니다. 원본 이하로 골라 주세요."
         logical = np.asarray(Image.fromarray(source).resize((lw, lh), Image.Resampling.BOX)) if problem is None else source
         grid = {"blockSize": [w / lw, h / lh], "squareSearch": False, "fitScore": 1.0, "gridContrast": 0.0,
-                "logicalSize": [logical.shape[1], logical.shape[0]], "ok": problem is None, "problem": problem}
+                "logicalSize": [logical.shape[1], logical.shape[0]], "ok": problem is None, "problem": problem,
+                "code": "grid-size" if problem else None}
         if problem is None:
             grid["notice"] = f"고른 그림 칸 크기 {lw}×{lh}칸으로 견본을 줄였습니다."
         return logical, grid
@@ -49,12 +50,14 @@ def material_grid(source, settings, logical_size=None):
         logical, fit = block_mode(source, sx, 0, sy, 0)
     problem = None
     notice = None
-    best_attempt = None
+    best_attempt = code = None
     grid_contrast = 0.0
     expected = f"{size}px 타일용 {requested}×{requested}칸 격자"
     if sx < 1 or sy < 1:
+        code = "grid-size"
         problem = f"{expected}를 담기에는 견본({w}×{h}px)이 작습니다. 견본을 더 크게 그려 다시 요청하세요."
     elif abs(sx - sy) > min(sx, sy) * SQUARE_TOL:
+        code = "frame-mismatch"
         problem = f"{expected}의 가로세로 비율에 맞지 않습니다. 정사각형 견본으로 다시 요청하세요."
     elif fit < GRID_FIT:
         best_n, best_fit = requested, fit
@@ -76,13 +79,14 @@ def material_grid(source, settings, logical_size=None):
             sx, sy = w / n, h / n
             notice = f"견본이 {n}×{n}칸으로 그려져 그 격자로 읽었습니다."
         else:
+            code = "grid-mixed"
             best_attempt = {"logicalSize": [best_n, best_n], "fitScore": round(best_fit, 4)}
             problem = (f"가장 잘 맞은 격자는 {best_n}×{best_n}칸이고 칸 안 색 일치는 {best_fit:.2%}입니다. "
                        f"픽셀 칸이 또렷하지 않습니다. 픽셀 단계의 「그림 칸 크기」에서 {requested}×{requested}칸을 골라 시안을 "
                        "그 크기로 줄여 다시 실행하거나, 칸이 또렷한 견본으로 다시 요청하세요.")
     grid = {"blockSize": [sx, sy], "squareSearch": notice is not None, "fitScore": round(fit, 4),
             "gridContrast": round(grid_contrast, 4), "logicalSize": [logical.shape[1], logical.shape[0]],
-            "ok": problem is None, "problem": problem}
+            "ok": problem is None, "problem": problem, "code": code}
     if notice:
         grid["notice"] = notice
     if best_attempt:
@@ -215,7 +219,7 @@ def framed_grid(source, settings):
     w, h = sample_canvas(settings)
     source_h, source_w = source.shape[:2]
     bounds = [0, 0, source_w, source_h]
-    problem = None
+    problem = code = None
     foreground = source[..., 3] > 127
     same_ratio = abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL
     # A correctly framed sky can be empty even at the edge of the canvas.
@@ -227,6 +231,7 @@ def framed_grid(source, settings):
             source[~foreground] = 0
         ys, xs = np.nonzero(foreground)
         if not len(xs):
+            code = "frame-mismatch"
             problem = "견본 영역을 찾지 못했습니다. 참조 섬 전체를 그리고 바깥은 투명하거나 한 가지 배경색으로 비워 다시 요청하세요."
         else:
             # Diamond tips may leave a logical column empty; recover the whole known frame.
@@ -237,6 +242,7 @@ def framed_grid(source, settings):
             x1, y1, x2, y2 = bounds
             source = source[y1:y2, x1:x2]
             if abs(source.shape[1] / source.shape[0] - w / h) > (w / h) * .1:
+                code = "frame-mismatch"
                 problem = "찾은 견본 영역의 가로세로 비율이 참조와 다릅니다. 참조 프레임 전체를 빠짐없이 그리고 바깥을 비워 다시 요청하세요."
     sx, sy = source.shape[1] / w, source.shape[0] / h
     if sx == 1 and sy == 1:
@@ -244,8 +250,10 @@ def framed_grid(source, settings):
     else:
         logical, fit = block_mode(source, sx, 0, sy, 0)
     if problem is None and (sx < 1 or sy < 1):
+        code = "grid-size"
         problem = "견본 영역이 필요한 칸 수보다 작습니다. 더 큰 표준 캔버스에 참조 섬 전체를 그려 다시 요청하세요."
     if problem is None and fit < FRAMED_FIT:
+        code = "grid-mixed"
         problem = "견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다. 참조의 칸 배치를 지키고 번짐 없는 픽셀로 다시 요청하세요."
     patch_fit = None
     if problem is None and logical.shape[:2] == (h, w):
@@ -255,10 +263,17 @@ def framed_grid(source, settings):
             clear_background(logical, settings, background)
     ok = problem is None and logical.shape[:2] == (h, w)
     grid = {"blockSize": [sx, sy], "squareSearch": False, "fitScore": round(fit, 4), "gridContrast": 0,
-            "logicalSize": [logical.shape[1], logical.shape[0]], "sourceBounds": bounds, "ok": ok, "problem": problem}
+            "logicalSize": [logical.shape[1], logical.shape[0]], "sourceBounds": bounds, "ok": ok, "problem": problem,
+            "code": code or (None if ok else "grid-size")}
     if patch_fit is not None:
         grid["patchFit"] = round(patch_fit, 4)
     return logical, grid
+
+
+def flat_alpha_holes(alpha, settings):
+    """Empty cells on a top-down or side sample's faces."""
+    from tileset_geometry import sample_mask
+    return int((sample_mask(settings) & (alpha != 255)).sum())
 
 
 def flat_alpha_detail(alpha, settings):
@@ -478,7 +493,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
             if excessive.any():
                 detail = (f"원본 견본의 {', '.join(sides)} 가장자리가 한 칸 넘게 비었습니다(빈 칸 {int(excessive.sum())}개). "
                           "참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.")
-                return None, tileset_alpha_failure(excessive, settings, detail)
+                return None, tileset_alpha_failure(excessive, settings, detail, bounds)
             if np.any(inner & ~painted):
                 continue
         defects = tileset_source_holes(frame.getchannel("A"), mask_image, inner_image)
@@ -487,7 +502,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
             detail = quarter_misfit_detail(logical_alpha, settings) or (
                 f"원본 견본의 면 안에 빈 곳이 있습니다(빈 곳이 있는 칸 {int(defects.sum())}개). "
                 "참조의 면을 불투명하게 채워 디자인을 다시 요청하세요.")
-            return None, tileset_alpha_failure(defects, settings, detail)
+            return None, tileset_alpha_failure(defects, settings, detail, bounds, quarter_misfit_detail(logical_alpha, settings) is not None)
         if not needs_alignment:
             return None, None
         holes = fill_tileset_edge(pixels, frame, mask, painted)
@@ -567,8 +582,41 @@ def quarter_misfit_detail(alpha, settings):
             + MISFIT_ACTION)
 
 
-def tileset_alpha_failure(missing, settings, detail):
-    return {"id": "alpha", "ok": False, "detail": detail, "issues": tileset_alpha_issues(missing, settings)}
+def tileset_alpha_failure(missing, settings, detail, bounds, misfit=False):
+    return {"id": "alpha", "ok": False, "detail": detail, "issues": tileset_alpha_issues(missing, settings),
+            "code": "frame-mismatch" if misfit else "face-empty", "picture": failure_picture(bounds, missing)}
+
+
+def failure_picture(bounds, mask=None):
+    """Store source PNG coordinates; a logical cell points to the centre of its original pixel block."""
+    x, y, right, bottom = map(int, bounds)
+    w, h = right - x, bottom - y
+    cells, count = [], 0
+    if mask is not None:
+        sy, sx = mask.shape
+        ys, xs = np.nonzero(mask)
+        count = len(xs)
+        # Sample the whole mask, including defects beyond its top rows.
+        stride = max(1, math.ceil(count / 256))
+        cells = [{"x": x + min(w - 1, int((cx + .5) * w / sx)), "y": y + min(h - 1, int((cy + .5) * h / sy))}
+                 for cx, cy in zip(xs[::stride], ys[::stride])]
+    return {"bounds": {"x": x, "y": y, "w": w, "h": h}, "cells": cells, "cellCount": count}
+
+
+def grid_failure_picture(source, grid):
+    h, w = source.shape[:2]
+    bounds = grid.get("sourceBounds", [0, 0, w, h])
+    if grid["code"] != "grid-mixed":
+        return failure_picture(bounds)
+    x, y, right, bottom = bounds
+    sx, sy = grid["blockSize"]
+    crop = source[y:bottom, x:right].copy()
+    # The grid's framed read removes a flat margin before inspecting the pixels.
+    if bounds != [0, 0, w, h] and (source[..., 3] > 127).all():
+        foreground, _ = sample_foreground(source)
+        crop[~foreground[y:bottom, x:right]] = 0
+    return failure_picture(bounds, mixed_blocks(crop, sx, sy))
+
 
 
 def tileset_alpha_issues(missing, settings):
@@ -658,18 +706,22 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             logical, grid = tileset_grid(np.asarray(postprocess[0]), settings)
     result = {"grid": grid, "logical": logical, "failure": None}
 
-    def failed(message, cause, checks=(), next_step=None):
-        return {**result, "failure": {"message": message, "cause": cause, "checks": list(checks),
+    def failed(message, cause, checks=(), next_step=None, code=None, picture=None):
+        return {**result, "failure": {"message": message, "cause": cause, "checks": list(checks), "code": code, "picture": picture,
                                       **({"next": next_step} if next_step else {})}}
 
+    original_bounds = grid["sourceBounds"] if not postprocess and tileset else None
     if tileset and not grid["ok"]:
         detail = grid["problem"] or "견본의 칸 수가 참조와 다릅니다. 참조 섬 전체를 그려 디자인을 다시 요청하세요."
-        return failed(detail, "design", [{"id": "grid", "ok": False, "detail": detail}])
+        return failed(detail, "design", [{"id": "grid", "ok": False, "detail": detail}],
+                      code=grid["code"], picture=grid_failure_picture(source, grid) if not postprocess else None)
     if alpha_failure is not None:
-        return failed(alpha_failure["detail"], "design", [alpha_failure])
+        return failed(alpha_failure["detail"], "design", [alpha_failure],
+                      code=alpha_failure["code"], picture=alpha_failure["picture"])
     if material and not grid["ok"]:
         return failed(grid["problem"], "design", [{"id": "grid", "ok": False, "detail": grid["problem"]}],
-                      "픽셀 단계의 「그림 칸 크기」에서 크기를 골라 다시 실행하거나, 디자인 단계에서 다른 시안을 골라 주세요.")
+                      "픽셀 단계의 「그림 칸 크기」에서 크기를 골라 다시 실행하거나, 디자인 단계에서 다른 시안을 골라 주세요.",
+                      grid["code"], grid_failure_picture(source, grid))
     fig = to_palette(logical, colors)
     design = logical
     if postprocess:
@@ -730,14 +782,26 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         {"id": "grid", "ok": grid["ok"], "detail": grid_detail},
     ]
     ok = all(c["ok"] for c in checks)
-    message = cause = None
+    message = cause = code = picture = None
     if not ok:
         first = next(c["detail"] for c in checks if not c["ok"]) if tileset else "검사를 통과하지 못했습니다."
         message = first + ("" if first.endswith(MISFIT_ACTION) else " 디자인을 다시 요청하세요.")
         bad_ids = {c["id"] for c in checks if not c["ok"]}
         # A material or tileset sample has its size from the design's grid: its fits failing is the design's.
         cause = "design" if bad_ids & {"grid", "alpha", "fits"} else "tool"
-    return {**result, "placed": placed, "design": design, "checks": checks, "ok": ok, "message": message, "cause": cause}
+        if tileset and not tile_alpha:
+            from tileset_geometry import alpha_marks
+            if settings["view"] == "quarter":
+                code = "frame-mismatch" if quarter_misfit_detail(placed[..., 3], settings) else "face-empty"
+            else:
+                code = "face-empty" if flat_alpha_holes(placed[..., 3], settings) else "frame-mismatch"
+            if original_bounds:
+                picture = failure_picture(original_bounds, alpha_marks(placed, settings)[0])
+        elif material and "alpha" in bad_ids:
+            h, w = source.shape[:2]
+            code = "face-empty"
+            picture = failure_picture([0, 0, w, h], source[..., 3] == 0)
+    return {**result, "placed": placed, "design": design, "checks": checks, "ok": ok, "message": message, "cause": cause, "code": code, "picture": picture}
 
 
 LABELS = {

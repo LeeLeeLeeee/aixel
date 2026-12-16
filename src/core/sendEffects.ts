@@ -1,3 +1,7 @@
+import type { ErrorPoint } from '../shared/errors'
+import { renderFrame, PREVIEW_KINDS } from './methods/pixel/render'
+import { CodedError } from './errorCauses'
+import { SendCheckError, type SendLocation } from './sendCheckError'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../shared/api'
@@ -34,11 +38,12 @@ async function effectStage(lib: Library, { assetId, version }: EffectSendEntry) 
   return { asset, stage }
 }
 
-async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: number, gameId: string | null) {
+async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: number, gameId: string | null, locate?: (details: SendLocation) => void) {
   const { asset } = stage
   const exporter = kindExporter(asset)
   if (!exporter) throw new Error('이 방식으로 만든 이펙트는 보낼 수 없습니다.')
-  const out = await exporter(asset, await stage.readVersion(version))
+  const saved = await stage.readVersion(version)
+  const out = await exporter(asset, saved)
   const json = out.files.find(({ path }) => path === KIND_BUNDLE_FILES.effect.json)
   const png = out.files.find(({ path }) => path === KIND_BUNDLE_FILES.effect.sheet)
   if (!json || !png) throw new Error('이펙트 시트를 찾을 수 없습니다.')
@@ -49,12 +54,64 @@ async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: num
   const sizeIssue = effectSheetSizeIssue(sheet, profile?.referenceHeight)
   if (sizeIssue) issues.push(sizeIssue)
   if (palette.size) {
-    const { data } = decodePng(Buffer.from(png.bytes))
+    const picturePng = Buffer.from(png.bytes)
+    const { data, width } = decodePng(picturePng)
     const outside = new Set<string>()
+    let cut: number | undefined
+    let cellCount = 0
+    const cells: ErrorPoint[] = []
+    let owners: Int32Array | undefined
     for (let i = 0; i < data.length; i += 4) {
       if (!data[i + 3]) continue
       const color = '#' + ((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]).toString(16).padStart(6, '0')
-      if (!palette.has(color)) outside.add(color)
+      if (!palette.has(color)) {
+        outside.add(color)
+        if (locate) {
+          const x = (i / 4) % width
+          const index = Math.floor(x / sheet.frameWidth)
+          cut ??= index
+          if (cut === index) {
+            const y = Math.floor(i / 4 / width)
+            owners ??= new Int32Array(sheet.frameWidth * sheet.frameHeight)
+            owners[y * sheet.frameWidth + x % sheet.frameWidth] = -1
+            cellCount++
+            if (cells.length < 256) cells.push({ x, y })
+          }
+        }
+      }
+    }
+    if (locate && cut !== undefined && owners) {
+      const doc = saved.document
+      const frameId = doc.frames[cut].id
+      const bounds = { x: cut * sheet.frameWidth, y: 0, w: sheet.frameWidth, h: sheet.frameHeight }
+      const local = cells.map(({ x, y }) => ({ x: x - bounds.x, y }))
+      const ownerByCell = owners
+      await renderFrame(doc, { blobs: asset.blobs }, frameId, PREVIEW_KINDS, true, undefined, (layerIndex, image, dx, dy) => {
+        // The compositor visits back to front. The last opaque pixel owns the cell.
+        for (let y = Math.max(0, dy); y < Math.min(bounds.h, dy + image.height); y++) {
+          for (let x = Math.max(0, dx); x < Math.min(bounds.w, dx + image.width); x++) {
+            const index = y * bounds.w + x
+            if (ownerByCell[index] && image.data[((y - dy) * image.width + x - dx) * 4 + 3]) {
+              ownerByCell[index] = layerIndex + 1
+            }
+          }
+        }
+      })
+      let ownerIndex = 0
+      for (const index of ownerByCell) {
+        if (!index) continue
+        if (index < 0 || (ownerIndex && ownerIndex !== index)) {
+          ownerIndex = 0
+          break
+        }
+        ownerIndex = index
+      }
+      const owner = doc.layers[ownerIndex - 1]
+      locate({
+        target: { layerLabel: owner?.name, cutLabel: `${cut + 1}번째 컷` },
+        location: { spot: { frameId, layerId: owner?.id, cells: local }, picture: { bounds, cells, cellCount, sheetBounds: bounds } },
+        picturePng
+      })
     }
     if (outside.size) issues.push({ level: 'block', text: `팔레트 밖 색 ${outside.size}개가 있습니다. 프레임 그림에서 색을 고쳐 주세요.` })
   }
@@ -69,9 +126,10 @@ const EFFECT_FILE = /^(asset\.json|effect\.json|sheet\.png|layers\/[a-z][a-z0-9-
  * against the PNG sizes as written; the rows say what goes as sheets and as value layers, colours snapped while
  * baking, the id and 4096 checks, and the time a fixed-time layer really shows.
  */
-export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, version: number, gameId: string | null) {
+export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, version: number, gameId: string | null, locate?: (details: SendLocation) => void) {
   const { document } = await stage.readVersion(version)
-  const baked = await bakeLayeredEffectAsset(stage.asset, document, gameId, true)
+  const baked = await bakeLayeredEffectAsset(stage.asset, document, gameId, true, !!locate)
+  if (baked.failure) locate?.(baked.failure)
   const issues: EffectSendRow['issues'] = baked.issues.map((text) => ({ level: 'block', text }))
   if (!issues.length) {
     const sizes = new Map(baked.files.map(({ path, bytes }) => {
@@ -120,7 +178,7 @@ export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, ver
   return { sheet: null, layered, issues }
 }
 
-async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendRow> {
+async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: string | null, locate?: (details: SendLocation) => void): Promise<EffectSendRow> {
   const row: EffectSendRow = {
     ...entry, name: entry.assetId, valueEffect: false, latestVersion: null, newerPublishedVersion: null,
     alreadySent: false, sentBefore: false, sheet: null, issues: []
@@ -144,16 +202,24 @@ async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: strin
       const { issues, layered } = await inspectEffectValues(document, asset, gameId)
       return { ...row, issues, layered }
     }
+    const atStage = locate && ((details: SendLocation) => {
+      const { assetId, version } = entry
+      const versionId = String(version)
+      const stageId = stage.stageId
+      const { frameId, layerId } = details.location?.spot ?? {}
+      locate({ ...details, target: { ...details.target, assetId, stageId, versionId, gameId: gameId ?? undefined },
+        location: { ...details.location, place: { assetId, stageId, versionId, frameId, layerId } } })
+    })
     const pixelStage = new StageStore<PixelDocument>(asset, stage.stageId)
-    if (await effectMethodFor(asset) === 'layers') return { ...row, ...await inspectLayeredEffect(pixelStage, entry.version, gameId) }
-    return { ...row, ...await inspectFrameEffect(pixelStage, entry.version, gameId) }
+    if (await effectMethodFor(asset) === 'layers') return { ...row, ...await inspectLayeredEffect(pixelStage, entry.version, gameId, atStage) }
+    return { ...row, ...await inspectFrameEffect(pixelStage, entry.version, gameId, atStage) }
   } catch (error) {
     row.issues.push({ level: 'block', text: errorText(error) })
     return row
   }
 }
 
-export async function inspectEffects(lib: Library, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]> {
+export async function inspectEffects(lib: Library, entries: EffectSendEntry[], gameId: string | null, locate?: (details: SendLocation) => void): Promise<EffectSendRow[]> {
   const versionsByAsset = new Map<string, Set<number>>()
   const rows: EffectSendRow[] = []
   for (const entry of entries) {
@@ -161,7 +227,7 @@ export async function inspectEffects(lib: Library, entries: EffectSendEntry[], g
     if (versions.has(entry.version)) continue
     versions.add(entry.version)
     versionsByAsset.set(entry.assetId, versions)
-    rows.push(await inspectEffect(lib, entry, gameId))
+    rows.push(await inspectEffect(lib, entry, gameId, locate))
   }
   const pending = new Map<string, number>()
   for (const row of rows) {
@@ -176,12 +242,13 @@ export async function inspectEffects(lib: Library, entries: EffectSendEntry[], g
 }
 
 export async function sendEffect(
-  lib: Library, entry: EffectSendEntry, gameId: string | null, options?: ExportOptions
+  lib: Library, entry: EffectSendEntry, gameId: string | null, options?: ExportOptions, onFailure?: (error: unknown) => void
 ): Promise<EffectSendOutcome> {
   try {
     const { outcome } = await publishEffect(lib, entry, gameId, options)
     return outcome
   } catch (error) {
+    onFailure?.(error)
     return { state: 'failed', error: errorText(error) }
   }
 }
@@ -196,9 +263,10 @@ async function publishEffect(lib: Library, entry: EffectSendEntry, gameId: strin
     let outcome: EffectSendOutcome = { state: 'skipped' }
     if (already === null) {
       if (asset.meta.method === 'pixel') {
-        const row = await inspectEffect(lib, entry, gameId)
+        let details: SendLocation | undefined
+        const row = await inspectEffect(lib, entry, gameId, (location) => { details ??= location })
         const blockers = row.issues.filter(({ level }) => level === 'block')
-        if (blockers.length) throw new Error(blockers.map(({ text }) => text).join(' · '))
+        if (blockers.length) throw new SendCheckError(blockers.map(({ text }) => text).join(' · '), details)
       }
       const { exportJson } = await writeExportBundle(lib, entry.assetId, { ...options, exportGameId: gameId }, entry.version)
       outcome = { state: 'sent', exportVersion: exportJson.exportVersion }
@@ -226,7 +294,7 @@ async function publishEffect(lib: Library, entry: EffectSendEntry, gameId: strin
 }
 
 export async function sendEffectSet(lib: Library, setId: string, entries: EffectSendEntry[], gameId: string | null,
-  options?: ExportOptions): Promise<EffectSendOutcome> {
+  options?: ExportOptions, onFailure?: (error: unknown) => void): Promise<EffectSendOutcome> {
   try {
     const root = libraryPaths.exports(lib.root)
     await mkdir(root, { recursive: true })
@@ -244,9 +312,10 @@ export async function sendEffectSet(lib: Library, setId: string, entries: Effect
         if (old && old.version !== version) throw new Error('묶음에서 같은 이펙트의 판을 하나로 맞춰 주세요.')
         members.set(assetId, { assetId, version })
       }
-      const checks = await inspectEffects(lib, [...members.values()], gameId)
+      let details: SendLocation | undefined
+      const checks = await inspectEffects(lib, [...members.values()], gameId, (location) => { details ??= location })
       const blocked = checks.flatMap(row => row.issues.filter(issue => issue.level === 'block'))
-      if (blocked.length) throw new Error(blocked.map(issue => issue.text).join(' · '))
+      if (blocked.length) throw new SendCheckError(blocked.map(issue => issue.text).join(' · '), details)
       const staging = await mkdtemp(join(root, '.effect-set-'))
       try {
         const files: Record<string, string> = {}
@@ -269,13 +338,16 @@ export async function sendEffectSet(lib: Library, setId: string, entries: Effect
           profile: null, rig: { body: null, weaponPart: false, hasPartRig: false } }
         await writeFile(join(staging, 'export.json'), JSON.stringify(manifest, null, 2) + '\n')
         await publish(staging, final)
-        await recordEffectSetSent(lib, set.setId, exportVersion, set.phases)
+        await recordEffectSetSent(lib, set.setId, exportVersion, set.phases).catch((cause: unknown) => {
+          throw new CodedError(errorText(cause), 'send-state', { cause })
+        })
         return { state: 'sent', exportVersion }
       } finally {
         await rm(staging, { recursive: true, force: true })
       }
     })
   } catch (error) {
+    onFailure?.(error)
     return { state: 'failed', error: errorText(error) }
   }
 }

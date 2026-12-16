@@ -139,7 +139,7 @@ describe('M6a 종류 단계', () => {
 
     const opened = await openStage(target('05-item'))
     expect(opened.draft).not.toBeNull()
-    expect(opened.kindPanel).toMatchObject({ panel: 'item', finish: null, review: [] })
+    expect(opened.kindPanel).toMatchObject({ panel: 'item', finish: { kind: 'item', grip: null }, review: [] })
     expect(opened.checks?.checks.find(({ id }) => id === 'finish-run')).toMatchObject({ ok: false, level: 'block' })
     expect(opened.confirmWhy).toBe('확정을 막는 검사 문제를 고쳐 주세요.')
     expect(opened.checks?.checks.find(({ id }) => id === 'finish-values')).toMatchObject({ ok: false, level: 'block', amount: '없음' })
@@ -262,7 +262,7 @@ describe('M6a 종류 단계', () => {
     // 05 has no editor: 「되돌리기」 on the stage screen takes the finishing edit back to the values and hash before.
     await expect(undoFinish(target('05-item'), hash)).rejects.toThrow('화면을 연 뒤 작업본이 바뀌었습니다')
     const undone = await undoFinish(target('05-item'), set.draft!.documentHash)
-    expect(undone.kindPanel).toMatchObject({ finish: null, lastFinishEdit: null })
+    expect(undone.kindPanel).toMatchObject({ finish: { kind: 'item', grip: null }, lastFinishEdit: null })
     expect(undone.draft?.documentHash).toBe(hash)
     await expect(undoFinish(target('05-item'), hash)).rejects.toThrow('가장 최근 편집이 마무리 값 편집이 아니라')
   })

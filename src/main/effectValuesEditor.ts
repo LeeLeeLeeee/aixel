@@ -1,8 +1,9 @@
+import { handleErrorIpc } from './errorJournal'
 import { ipcMain } from 'electron'
 import { openAsset } from '../core/asset'
 import { openLibrary } from '../core/library'
 import { effectPalettesFor } from '../core/methods/effectValues'
-import { effectCheckProfile } from '../core/methods/effectValues/export'
+import { effectCheckProfile, inspectEffectValues } from '../core/methods/effectValues/export'
 import { prepareValueTouchSheets } from '../core/methods/effectValues/touchBake'
 import { pngUrl } from '../core/stages/pictures'
 import { editValueTouch, readValueTouchReference, readValueTouchSample } from '../core/methods/effectValues/touchEdits'
@@ -55,8 +56,8 @@ const touchReason = {
 } as const
 
 export function registerEffectEditorIpc(): void {
-  ipcMain.handle(EFFECT_EDITOR_IPC.open, (_event, target: EditorTarget) => reply(async () => view(await store(target))))
-  ipcMain.handle(EFFECT_EDITOR_IPC.version, (_event, target: EditorTarget, version: number) => reply(async () => {
+  handleErrorIpc(EFFECT_EDITOR_IPC.open, '값 편집 열기', 'read-failed', (_event, target: EditorTarget) => reply(async () => view(await store(target))))
+  handleErrorIpc(EFFECT_EDITOR_IPC.version, '값 편집 열기', 'read-failed', (_event, target: EditorTarget, version: number) => reply(async () => {
     return (await (await store(target)).readVersion(version)).document
   }))
   ipcMain.handle(EFFECT_EDITOR_IPC.sample, (_event, ...[target, input]: Parameters<AixelEffectEditorApi['sample']>) => reply(async () => {
@@ -66,6 +67,10 @@ export function registerEffectEditorIpc(): void {
       input.gameId === undefined ? null : effectCheckProfile(stage.asset, input.gameId)
     ])
     return readValueTouchSample(document, palettes, input, profile?.colors ?? palettes.game ?? [])
+  }))
+  ipcMain.handle(EFFECT_EDITOR_IPC.checks, (_event, ...[target, { hash, gameId }]: Parameters<AixelEffectEditorApi['checks']>) => reply(async () => {
+    const stage = await store(target)
+    return (await inspectEffectValues(await seenDocument(stage, hash), stage.asset, gameId)).issues
   }))
   ipcMain.handle(EFFECT_EDITOR_IPC.touchPreview, (_event, ...[target, hash]: Parameters<AixelEffectEditorApi['touchPreview']>) => reply(async () => {
     const stage = await store(target)
@@ -77,7 +82,7 @@ export function registerEffectEditorIpc(): void {
     const stage = await store(target)
     return readValueTouchReference(await seenDocument(stage, input.hash), stage.asset.blobs, input)
   }))
-  ipcMain.handle(EFFECT_EDITOR_IPC.act, (_event, target: EditorTarget, action: EffectEditorAction) => reply(async () => {
+  handleErrorIpc(EFFECT_EDITOR_IPC.act, '값 편집 저장', 'ipc-rejected', (_event, target: EditorTarget, action: EffectEditorAction) => reply(async () => {
     const stage = await store(target)
     switch (action.type) {
       case 'edit': {

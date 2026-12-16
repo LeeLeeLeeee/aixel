@@ -27,7 +27,7 @@ import { wordJosa } from '../../shared/korean'
 import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
-import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, type TileKindFinish } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
@@ -50,6 +50,8 @@ export interface KindArtifacts {
   suggestedCollision: EdgeBox | null
   found?: number
   tileSourceHash?: string
+  /** Wall strips produced by rechecking this exact drawing. */
+  wallPieces?: NonNullable<Extract<TileKindFinish, { kind: 'wall' }>['pieces']>
   /** Review pictures with the label the screen shows. */
   review: { label: string; blob: BlobRef }[]
   /** M41 06 움직임: the numbers of the tileset-motion run (contract 4-1) with its mask and cut sheets. */
@@ -279,7 +281,8 @@ export async function kindPanelView(
   const holder = def.kindPanel === 'item' && item?.held && item.madeFor
     ? await holderPicture(asset, item.madeFor, true).catch(() => null) : null
   return {
-    panel: def.kindPanel, firstRun, finish, ...more,
+    panel: def.kindPanel, firstRun, ...more,
+    finish: finish ?? (document && def.kindPanel === 'item' ? { kind: 'item', grip: null } : null),
     ...(holder && { holder: { name: holder.name, preview: holder.png ? pngUrl(holder.png) : null,
       width: holder.size?.width ?? 0, height: holder.size?.height ?? 0, hand: holder.hand ?? null } }),
     ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),

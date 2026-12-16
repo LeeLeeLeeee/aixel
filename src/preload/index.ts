@@ -261,6 +261,7 @@ const effectEditorApi: AixelEffectEditorApi = {
   act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
   version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n),
   sample: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.sample, target, input),
+  checks: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.checks, target, input),
   touchPreview: (target, hash) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchPreview, target, hash),
   touchReference: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchReference, target, input)
 }
@@ -500,3 +501,21 @@ const openApi: AixelOpenApi = {
 }
 
 contextBridge.exposeInMainWorld('aixelOpen', openApi)
+
+import { ERROR_IPC, type AixelErrorsApi } from '../shared/errors'
+
+const errorsApi: AixelErrorsApi = {
+  list: (root) => ipcRenderer.invoke(ERROR_IPC.list, root),
+  group: (root, key) => ipcRenderer.invoke(ERROR_IPC.group, root, key),
+  detail: (root, id) => ipcRenderer.invoke(ERROR_IPC.detail, root, id),
+  crop: (root, id) => ipcRenderer.invoke(ERROR_IPC.crop, root, id),
+  acknowledge: (root, ids) => ipcRenderer.invoke(ERROR_IPC.acknowledge, root, ids),
+  retry: (root, id) => ipcRenderer.invoke(ERROR_IPC.retry, root, id),
+  onChanged: (listener) => {
+    const handler = (): void => listener()
+    ipcRenderer.on(ERROR_IPC.changed, handler)
+    return () => ipcRenderer.removeListener(ERROR_IPC.changed, handler)
+  }
+}
+
+contextBridge.exposeInMainWorld('aixelErrors', errorsApi)

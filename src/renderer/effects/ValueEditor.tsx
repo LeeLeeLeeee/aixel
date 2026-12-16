@@ -9,7 +9,7 @@ import type { EffectFile, EffectLayer } from '../../shared/effects/types'
 import { useStageSettings } from '../common/StageSettings'
 import { ValueEffectsWorkspace } from '../workspace/effects/ValueEffectsWorkspace'
 import type { MethodEditorProps } from '../editor/methodEditors'
-import { EffectSendDialog, EffectSendNext, EffectSendTodo } from './EffectSendDialog'
+import { EffectSendDialog, EffectSendNext, EffectSendTodo, useEffectSendGame } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
 import { ValueCandidates } from './ValueCandidates'
 import { openPathEditor } from './pathNav'
@@ -49,8 +49,8 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   const [path, setPath] = useState<PathRef | null>(null)
   const [revisions, setRevisions] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
-  const [sending, setSending] = useState<{ id: string | null } | null>(null)
-  const [sendGame, setSendGame] = useState<{ id: string | null } | null>(null)
+  const [sending, setSending] = useState(false)
+  const gameCheck = useEffectSendGame(root, view?.profile?.gameId ?? null)
   const [sentVersion, setSentVersion] = useState<number | null>(null)
   const [form, setForm] = useState<'shape' | 'variant' | null>(null)
   const [formName, setFormName] = useState('')
@@ -253,18 +253,18 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   }
   const workspace = !!settings?.workspace && !classic
   const baked = workspace ? layers.filter((layer) => !layer.hidden && view.touchStatuses.some((touch) => touch.layerId === layer.id && touch.state === 'attached')) : []
-  const gameId = sendGame ? sendGame.id : view.profile?.gameId ?? null
+  const gameId = gameCheck.selected
   const sendDialog = sending && latest !== undefined ? <EffectSendDialog root={root} title={document.name} entries={[{ assetId, version: latest }]}
       summary={baked.length ? `컷 그림으로 구워 보내기 · ${baked.map(({ style }) => STYLE_LABEL[style]).join(', ')}` : undefined}
-      defaultGameId={sending.id} onGameChange={(id) => setSendGame({ id })} onClose={() => setSending(null)}
-      onEdit={(editedId) => { setSending(null); if (editedId !== assetId) onOpen(editedId) }} onSent={() => { setSentVersion(latest); void reload() }} /> : null
+      gameCheck={gameCheck} onClose={() => setSending(false)}
+      onEdit={(editedId) => { setSending(false); if (editedId !== assetId) onOpen(editedId) }} onSent={() => { setSentVersion(latest); void reload() }} /> : null
 
-  if (workspace) return <ValueEffectsWorkspace target={target} view={view} gameId={gameId} layers={layers} selected={selected} busy={busy}
+  if (workspace) return <ValueEffectsWorkspace target={target} view={view} gameId={gameId} profileRevision={gameCheck.revision} layers={layers} selected={selected} busy={busy}
     note={error ?? message} compare={compare} onCompare={setCandidateCompare} onBack={onBack} onClassic={() => setClassic(true)}
     onPick={setSelectedId} onAdd={addLayer} onLayer={updateLayer} onLayers={updateLayers} onMove={moveLayer} onCopy={copyLayer}
     onDrawPath={() => { if (selected?.style === 'stroke') drawPath(selected) }}
     onUse={useCandidate} onSeed={changeSeed} onExtra={openExtra} onSave={() => void act({ type: 'save' })}
-    onUndo={undo} onRedo={redo} onSend={() => setSending({ id: gameId })} onTouch={act}
+    onUndo={undo} onRedo={redo} onSend={() => setSending(true)} onTouch={act}
     extras={paths ? pathOptions : form ? extraForm : null} dialog={sendDialog} />
 
   return <main className="page value-editor">
@@ -282,7 +282,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
           onClick={redo}>다시 하기</button>
         <button type="button" className="btn-primary" disabled={busy || !view.dirty || view.blockers.length > 0}
           onClick={() => void act({ type: 'save' })}>판으로 저장</button>
-        <button type="button" className="btn" disabled={busy || latest === undefined} onClick={() => setSending({ id: gameId })}>게임에 보내기</button>
+        <button type="button" className="btn" disabled={busy || latest === undefined} onClick={() => setSending(true)}>게임에 보내기</button>
       </div>
     </header>
     <p className="value-notice hint" role={error ? 'alert' : 'status'}>{error ?? message}</p>

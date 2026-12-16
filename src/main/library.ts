@@ -1,3 +1,5 @@
+import { recordError } from './errorJournal'
+import { errorCodeFor, rawError } from '../core/errorCauses'
 import { app, dialog, type BrowserWindow } from 'electron'
 import { realpath } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -65,11 +67,13 @@ function failure(error: unknown): LibraryResult {
 }
 
 export async function currentLibrary(): Promise<LibraryResult> {
-  const root = await lastLibrary()
-  if (!root) return { ok: false, error: null }
+  let root: string | null = null
   try {
+    root = await lastLibrary()
+    if (!root) return { ok: false, error: null }
     return { ok: true, library: await view(root) }
   } catch (error) {
+    await recordError(root, { operation: 'library:open', operationLabel: '라이브러리 열기', code: errorCodeFor(error, 'read-failed'), raw: rawError(error) })
     return failure(error)
   }
 }
@@ -119,6 +123,7 @@ export async function pickLibrary(win: BrowserWindow): Promise<LibraryResult> {
     await writeJsonAtomic(settingsPath(), { lastLibrary: library.root })
     return { ok: true, library }
   } catch (error) {
+    await recordError(root, { operation: 'library:open', operationLabel: '라이브러리 열기', code: errorCodeFor(error, 'read-failed'), raw: rawError(error) })
     return failure(error)
   }
 }

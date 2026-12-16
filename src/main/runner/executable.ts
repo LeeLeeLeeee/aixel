@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process'
 import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
+import { CodedError } from '../../core/errorCauses'
 import { RUN_TOOL_LABELS, type RunTool } from '../../shared/runs'
 
 const MARK = '__AIXEL_PATH__'
@@ -68,7 +69,7 @@ function searchDirs(envPath: string | undefined, shell: string | null, home: str
   return unique([...(envPath ?? '').split(delimiter), ...(shell ?? '').split(delimiter), ...usualDirs(home)])
 }
 
-export type Located = { path: string } | { problem: string }
+export type Located = { path: string } | { problem: string; code: 'tool-missing' | 'tool-permission' }
 
 /** The configured path, else the first program on the search path; a Korean sentence when there is none. */
 export async function findTool(tool: RunTool, configured: string | null = null): Promise<Located> {
@@ -77,15 +78,15 @@ export async function findTool(tool: RunTool, configured: string | null = null):
   if (path) {
     const problem = fileProblem(path)
     if (problem === null) return { path }
-    if (problem === 'missing') return { problem: `설정한 ${label} 경로에 실행 파일이 없습니다: ${path}` }
-    if (problem === 'folder') return { problem: `설정한 ${label} 경로가 파일이 아니라 폴더입니다: ${path}` }
-    return { problem: `설정한 ${label} 파일에 실행 권한이 없습니다: ${path}` }
+    if (problem === 'missing') return { code: 'tool-missing', problem: `설정한 ${label} 경로에 실행 파일이 없습니다: ${path}` }
+    if (problem === 'folder') return { code: 'tool-permission', problem: `설정한 ${label} 경로가 파일이 아니라 폴더입니다: ${path}` }
+    return { code: 'tool-permission', problem: `설정한 ${label} 파일에 실행 권한이 없습니다: ${path}` }
   }
   const home = homedir()
   const pick = (dirs: string[]): string | undefined => dirs.map((dir) => join(dir, tool)).find((p) => fileProblem(p) === null)
   const found = pick(searchDirs(process.env.PATH, null, home)) ?? pick(searchDirs(process.env.PATH, await loginShellPath(), home))
   if (found) return { path: found }
-  return { problem: `${label}(${tool})를 찾지 못했습니다. 설치했다면 설정에서 실행 파일 경로를 지정해 주세요.` }
+  return { code: 'tool-missing', problem: `${label}(${tool})를 찾지 못했습니다. 설치했다면 설정에서 실행 파일 경로를 지정해 주세요.` }
 }
 
 /** Session variables of a Claude Code that started this app: the run is a new top-level session. */
@@ -158,9 +159,9 @@ export function listAccounts(tool: RunTool, home = homedir(), savedHome?: string
 export function withAccount(tool: RunTool, account: string | null, env: NodeJS.ProcessEnv, home = homedir()): NodeJS.ProcessEnv {
   if (account === null) return env
   const variable = ACCOUNT_ENV[tool]
-  if (!variable) throw new Error(`${RUN_TOOL_LABELS[tool]}는 계정을 고를 수 없습니다`)
+  if (!variable) throw new CodedError(`${RUN_TOOL_LABELS[tool]}는 계정을 고를 수 없습니다`, 'account-unavailable')
   const found = isAbsolute(account) ? { home: account, standard: false } : listAccounts(tool, home).find((a) => a.name === account)
-  if (!found) throw new Error(`${RUN_TOOL_LABELS[tool]} 계정 ${account}을(를) 찾지 못했습니다`)
+  if (!found) throw new CodedError(`${RUN_TOOL_LABELS[tool]} 계정 ${account}을(를) 찾지 못했습니다`, 'account-unavailable')
   const out = { ...env }
   if (found.standard) delete out[variable]
   else out[variable] = found.home
