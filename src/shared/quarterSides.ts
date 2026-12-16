@@ -46,6 +46,12 @@ interface QuarterSideOptions {
   cells: readonly (readonly QuarterSideCell[])[]
 }
 
+const neighbors = [[0, -1], [-1, 0], [1, 0], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]] as const
+
+function raised(cell: QuarterSideCell | undefined): boolean {
+  return !!cell && ((cell.height ?? 0) > 0 || !!cell.stair)
+}
+
 /** Paint flat sides from the composed first cut, before lighting or walls. The caller keeps these sides across cuts. */
 export function paintQuarterSides(top: RgbaImage, { view, tileSize, floorThickness, cells }: QuarterSideOptions): RgbaImage {
   if (view !== 'quarter' || !floorThickness || !cells.some((row) => row.some((cell) => cell.style))) return top
@@ -62,17 +68,40 @@ export function paintQuarterSides(top: RgbaImage, { view, tileSize, floorThickne
     const cell = cells[v]?.[u]
     return cell && { cell, u, v }
   }
+  const isEdge = (x: number, y: number) => {
+    const alpha = y * stride + x * 4 + 3
+    return source[alpha] && !source[alpha + stride]
+  }
+  const nearestEdgeY = (x: number, y: number): number | undefined => {
+    if (x < 0 || x >= width) return
+    if (isEdge(x, y)) return y
+    for (let d = 1; d <= 3; d++) {
+      if (y - d >= 0 && isEdge(x, y - d)) return y - d
+      if (y + d < height && isEdge(x, y + d)) return y + d
+    }
+  }
+  const styleAt = (u: number, v: number) => {
+    const cell = cells[v]?.[u]
+    return cell?.draw !== false && !raised(cell) ? cell?.style : undefined
+  }
   for (let y = height - 1; y >= 0; y--) {
     for (let x = 0; x < width; x++) {
+      if (!isEdge(x, y)) continue
       const j = y * stride + x * 4
-      const alpha = source[j + 3]
-      if (!alpha || source[j + stride + 3]) continue
       const at = cellAt(x + 0.5, y + 0.5) ?? cellAt(x + 0.5, y)
-      if (!at || !at.cell.style || (at.cell.height ?? 0) > 0 || at.cell.stair) continue
-      const next = cellAt(x + 0.5, y + 1.5)
-      if (next && at.cell.draw !== false && next.cell.draw !== false) continue
-      const { drop, color, left, right } = at.cell.style
-      const brightness = x < (at.u - at.v + rows) * tileSize / 2 ? left : right
+      if (!at || raised(at.cell) || raised(cellAt(x + 0.5, y + 1.5)?.cell)) continue
+      let style = styleAt(at.u, at.v)
+      // A curved edge can put solid pixels inside the nominal empty cell.
+      for (const [du, dv] of neighbors) {
+        if (style) break
+        style = styleAt(at.u + du, at.v + dv)
+      }
+      if (!style) continue
+      const { drop, color, left, right } = style
+      const yl = nearestEdgeY(x - 1, y), yr = nearestEdgeY(x + 1, y)
+      const onLeft = yl !== undefined && yr !== undefined && yl !== yr
+        ? yr > yl : x < (at.u - at.v + rows) * tileSize / 2
+      const brightness = onLeft ? left : right
       const tint = color === undefined ? undefined : parseInt(color.slice(1), 16)
       for (let depth = 1; depth <= floorThickness; depth++) {
         const i = j + depth * stride
@@ -82,7 +111,7 @@ export function paintQuarterSides(top: RgbaImage, { view, tileSize, floorThickne
           const channel = depth <= drop || tint === undefined ? source[j + c] : (tint >> (16 - 8 * c)) & 255
           data[i + c] = Math.floor((channel * light + 50) / 100)
         }
-        data[i + 3] = alpha
+        data[i + 3] = source[j + 3]
       }
     }
   }

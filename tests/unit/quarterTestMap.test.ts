@@ -34,7 +34,7 @@ describe('쿼터뷰 경계 모양의 시험 맵', () => {
     expect(pixel(thick, 4, 5)).toEqual([64, 32, 16, 255])
   })
 
-  it('빈 칸의 앞쪽 경계에만 내려 그리고 아래 재질이 있으면 그 경계를 건너뜀', () => {
+  it('윗면의 투명 경계에만 내려 그리고 가장자리 기울기로 밝기를 고름', () => {
     const map = { cols: 3, rows: 3, cells: '111101111' }
     const top = flatImage(24, 12)
     clipQuarterMapTop(top, map, 8)
@@ -45,11 +45,11 @@ describe('쿼터뷰 경계 모양의 시험 맵', () => {
     }
     const shallow = { ...style, drop: 0 }
     const thick = quarterMapWithSides(top, map, 8, 1, true, shallow)
-    expect(pixel(thick, 11, 4)).toEqual([96, 48, 24, 255])
-    expect(pixel(thick, 12, 4)).toEqual([64, 32, 16, 255])
+    expect(pixel(thick, 11, 4)).toEqual([64, 32, 16, 255])
+    expect(pixel(thick, 12, 4)).toEqual([96, 48, 24, 255])
     expect(pixel(thick, 11, 7)).toEqual([0, 0, 0, 0])
     expect(pixel(thick, 12, 7)).toEqual([0, 0, 0, 0])
     const lowerMaterial = quarterMapWithSides(top, map, 8, 1, false, shallow)
-    expect(pixel(lowerMaterial, 11, 4)).toEqual([0, 0, 0, 0])
+    expect(lowerMaterial).toEqual(thick)
   })
 })
