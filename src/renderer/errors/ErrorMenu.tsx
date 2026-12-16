@@ -10,7 +10,8 @@ type Props = {
   leaveForError?: LeaveForError
 }
 
-export function ErrorMenu(props: Props): React.JSX.Element {
+export function ErrorMenu(props: Props): React.JSX.Element | null {
+  if (typeof window === 'undefined' || !window.aixelErrors) return null
   // Top bars can survive a library switch. Keep dialogs and pending responses scoped to their original library.
   return <RootErrors key={props.root ?? ''} {...props} />
 }

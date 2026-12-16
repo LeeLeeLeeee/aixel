@@ -80,7 +80,7 @@ it('Pillow나 NumPy가 없는 Python으로 실패하면 그림 도구 안내를 
   await expect(runRigPython(await tempDir(), 'plan', 'current', { resourceRoot, pythonPath: noPil }))
     .rejects.toThrow(`${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}`)
   const probe = await checkPython(noPil)
-  expect(probe).toEqual({ ok: false, error: `${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` })
+  expect(probe).toEqual({ ok: false, code: 'python-modules', error: `${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` })
   expect(await checkPython(join(bin, 'none'))).toMatchObject({ ok: false, error: expect.stringContaining('Python을 찾지 못했습니다') })
   // Any other failure keeps its own words.
   const broken = join(bin, 'python-broken')

@@ -75,7 +75,7 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
       const pickAt = await first.getByRole('button', { name: '이 시안 고르기' }).boundingBox()
       const actionAt = await action.boundingBox()
       await expect(first).toContainText('계산 끝', { timeout: 60_000 })
-      await expect(first).toContainText(/\d+×\d+칸 · 키 \d+칸 · 팔레트 색 \d+개 사용/)
+      await expect(first).toContainText(/\d+×\d+px · 키 \d+px · 팔레트 색 \d+개 사용/)
       await expect(second).toContainText('실패', { timeout: 60_000 })
       // The card keeps its size whether it counts, shows or failed: nothing moves.
       expect(await first.getByRole('button', { name: '이 시안 고르기' }).boundingBox()).toEqual(pickAt)
