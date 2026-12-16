@@ -74,7 +74,8 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
       <div className="fx-preview-art" style={style}>
         {character ? <Character motion={character} time={time} anchor={frames.anchor} zoom={zoom} /> : null}
         {ghosts.map((ghost, index) => <img key={index} className="fx-ghost" src={ghost.preview} alt="" style={{ opacity: ghost.opacity / 100 }} />)}
-        <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'} />
+        <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'}
+          style={prior ? { clipPath: `inset(0 0 0 ${wipe}%)` } : undefined} />
         {prior ? <div className="fx-wipe" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }}><img src={prior} alt="이전 판" /></div> : null}
         {candidate && !current.blank ? <div className="fx-wipe" style={{ clipPath: `inset(0 ${100 - wipe}% 0 0)` }}><img src={candidate} alt="후보" /></div> : null}
         {seam ? <img className="fx-ghost" src={frames.frames[0].preview} alt="첫 컷 겹쳐 보기" style={{ opacity: 0.5 }} /> : null}

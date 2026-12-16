@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type Page } from '@playwright/test
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PNG } from 'pngjs'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openAsset } from '../../src/core/asset'
@@ -346,7 +347,8 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       const hit = page.locator('.ed-hit')
       await expect(hit).toBeVisible()
       await expect(button('fx.잔광')).toHaveAttribute('aria-pressed', 'true')
-      await hit.click()
+      const hitBox = (await hit.boundingBox())!
+      await hit.click({ position: { x: hitBox.width * 4.5 / 16, y: hitBox.height * 5.5 / 16 } })
       const layerCel = async (id: string) => {
         const layer = (await frames.readDraft()).document.layers.find((layer) => layer.id === id)
         return layer?.kind === 'pixel' || layer?.kind === 'fx' ? layer.cels[cut.id]?.image : undefined
@@ -357,7 +359,33 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
 
       const prior = page.getByLabel('이전 판 비교')
       await prior.selectOption('2')
-      await expect(page.getByRole('slider', { name: '이전 판과 작업본 비교' })).toBeVisible()
+      const divider = page.getByRole('slider', { name: '이전 판과 작업본 비교' })
+      await test.step('이전 판의 투명 칸에 현재 판의 픽셀이 비치지 않는다', async () => {
+        await expect(divider).toBeVisible()
+        const art = page.locator('.fx-preview-art')
+        const sample = async () => {
+          const { width, height, data } = PNG.sync.read(await art.screenshot({ scale: 'css' }))
+          const x = Math.floor(width * 4.5 / 16)
+          const y = Math.floor(height * 5.5 / 16)
+          const colorAt = (column: number) => Array.from(data.subarray((y * width + column) * 4, (y * width + column) * 4 + 3))
+          // The checkerboard repeats every 16 CSS pixels. Sample the same square clear of the painted cell.
+          return { cell: colorAt(x), checker: colorAt(x - 16) }
+        }
+        await divider.fill('0')
+        const working = await sample()
+        expect(working.cell).not.toEqual(working.checker)
+        await divider.fill('50')
+        const previous = await sample()
+        expect.soft(previous.cell).toEqual(previous.checker)
+      })
+      await test.step('이전 판에 없는 새 컷은 비교 없음 상태를 표시한다', async () => {
+        await cuts.nth(2).click()
+        await expect(divider).toBeHidden()
+        await expect.soft(page.getByText('비교할 이전 컷 없음', { exact: true })).toBeVisible({ timeout: 1500 })
+        await expect.soft(prior).toBeHidden({ timeout: 1500 })
+        await cuts.nth(1).click()
+        await expect(divider).toBeVisible()
+      })
       await prior.selectOption('')
       await button('+ 레이어').click()
       await expect(button('fx.이펙트')).toHaveAttribute('aria-pressed', 'true')
@@ -380,6 +408,64 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       expect((await finish.readVersion(1)).inputs).toEqual(expect.arrayContaining([
         expect.objectContaining({ stageId: EFFECT_FRAMES_STAGE, version: 3 })
       ]))
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('99ms 길이를 그대로 두면 저장하지 않고 실제 편집만 저장한다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w82-layer-length-'))
+  try {
+    const lib = await createLibrary(join(temp, 'library'), '레이어 길이 시험')
+    const name = '짧은 문양'
+    const assetId = await layeredEffect(lib, name, (put) => {
+      const doc = magicCircle(put)
+      return { ...doc, layers: doc.layers.map((layer) => {
+        if (layer.id !== 'rune' || layer.body.kind !== 'frames' || !layer.play) return layer
+        return { ...layer, speed: 1.5, play: { ...layer.play, lasts: 'once' },
+          body: { ...layer.body, cuts: layer.body.cuts.slice(0, 3).map((cut) => ({ ...cut, durationMs: 50 })) } }
+      }) }
+    })
+    const store = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-layers')
+    const lasts = async () => (await store.readDraft()).document.layered!.layers.find(({ id }) => id === 'rune')!.play!.lasts
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name, exact: true }).click()
+      const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '원 문양' }) })
+      await row.locator('.wt-row-name').click()
+      const length = page.getByRole('spinbutton', { name: '길이 ms' })
+      const repeat = page.getByRole('region', { name: '고른 레이어 설정' }).getByRole('combobox', { name: /^반복/ })
+      const move = row.locator('.wt-interval-move')
+      const before = await store.readDraft()
+      await expect(length).toHaveValue('99')
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 99ms')
+      await length.click()
+      await expect(length).toBeFocused()
+      await page.getByRole('spinbutton', { name: '시작 지연 ms' }).click()
+      await expect(length).not.toBeFocused()
+      await expect(repeat).toHaveValue('once')
+      expect(await lasts()).toBe('once')
+      await length.fill('100')
+      await length.fill('99')
+      await length.press('Enter')
+      await expect(repeat).toHaveValue('once')
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 99ms')
+      const unchanged = await store.readDraft()
+      expect(unchanged.document).toEqual(before.document)
+      expect(unchanged.history.done).toEqual(before.history.done)
+
+      await length.fill('100')
+      await length.press('Enter')
+      await expect(repeat).toHaveValue('fixed')
+      await expect.poll(lasts).toEqual({ ms: 100 })
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 198ms')
     } finally {
       await app.close()
     }
@@ -555,6 +641,36 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await expect(page.locator('.wt-row-name').getByText('충격파 고리')).toBeVisible()
       await button('+ 레이어').click()
       await button('+ 불티').click()
+      await test.step('같은 값의 입자 수와 속도 손잡이를 각각 끌 수 있다', async () => {
+        const count = page.getByRole('spinbutton', { name: '입자 수 개' })
+        const speed = page.getByRole('spinbutton', { name: '속도 px/s' })
+        const originalCount = await count.inputValue()
+        const originalSpeed = await speed.inputValue()
+        const setNumber = async (input: typeof count, value: string) => {
+          await input.fill(value)
+          await input.press('Enter')
+          await expect(input).toHaveValue(value)
+        }
+        await setNumber(count, '10')
+        await setNumber(speed, '10')
+        const drag = async (label: string) => {
+          const handle = button(label)
+          await handle.hover({ timeout: 3000 })
+          const box = (await handle.boundingBox())!
+          await page.mouse.down()
+          await page.mouse.move(box.x + box.width / 2 + 16, box.y + box.height / 2, { steps: 4 })
+          await page.mouse.up()
+        }
+        await drag('입자 수 손잡이')
+        await expect(count).not.toHaveValue('10')
+        await expect(speed).toHaveValue('10')
+        const draggedCount = await count.inputValue()
+        await drag('속도 손잡이')
+        await expect(speed).not.toHaveValue('10')
+        await expect(count).toHaveValue(draggedCount)
+        await setNumber(count, originalCount)
+        await setNumber(speed, originalSpeed)
+      })
       await page.locator('.wt-row-name').getByText('충격파 고리').click()
       const radius = page.getByRole('spinbutton', { name: '끝 크기 px' })
       await expect(radius).toHaveValue('14')

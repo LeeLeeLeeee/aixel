@@ -202,6 +202,7 @@
   pointer-events: auto;
 }
 .d4-handle[data-handle='position'] { border-radius: 0; background: #a3d7ff; outline-color: #a3d7ff; cursor: move; }
+.d4-handle[data-handle='speed'] { transform: translate(-50%, calc(-50% - 22px)); }
 .d4-handle:active { cursor: grabbing; background: #fff; }
 .d4-handle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .d4-center { position: absolute; inset: 0; display: grid; place-items: center; }

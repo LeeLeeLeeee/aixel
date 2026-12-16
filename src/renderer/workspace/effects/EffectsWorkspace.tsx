@@ -283,12 +283,14 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         onClick={() => { setPlaying(false); setSeam(!seam) }} />
       <label className="fx-opacity">겹친 컷 투명도 <input type="range" min={5} max={95} value={opacity} disabled={!!onionBlocked}
         onChange={(event) => setOpacity(event.target.valueAsNumber)} /> {opacity}%</label>
-      <select className="input input-sm fx-prior-select" aria-label="이전 판 비교" value={previousVersion?.version === priorVersion ? priorVersion ?? '' : ''}
-        disabled={!previousVersion || !previousFrame} title={!previousFrame ? '같은 크기의 이전 판에 이 컷이 없습니다.' : undefined}
-        onChange={(event) => setPriorVersion(event.currentTarget.value ? Number(event.currentTarget.value) : null)}>
-        <option value="">이전 판 비교</option>
-        {previousVersion ? <option value={previousVersion.version}>{previousVersion.version}판과 비교</option> : null}
-      </select>
+      {previousVersion && previousFrame ?
+        <select className="input input-sm fx-prior-select" aria-label="이전 판 비교" value={prior ? previousVersion.version : ''}
+          disabled={play.playing || seam || !!candidate}
+          onChange={(event) => setPriorVersion(event.currentTarget.value ? Number(event.currentTarget.value) : null)}>
+          <option value="">이전 판 비교</option>
+          <option value={previousVersion.version}>{previousVersion.version}판과 비교</option>
+        </select>
+        : current ? <span className="fx-prior-status" role="status">비교할 이전 컷 없음</span> : null}
       {betweenActive && run.betweenRun ? <button type="button" className="ws-btn" disabled={run.busy}
         onClick={() => void run.cancel(run.betweenRun!)}>그만두기</button> : null}
       {betweenWaiting && run.betweenRun ? <>
