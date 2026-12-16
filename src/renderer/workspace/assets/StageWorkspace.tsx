@@ -11,6 +11,7 @@ export type StageWorkspaceProps = Omit<ComponentProps<typeof WorkspaceFrame>, 't
   tools?: ReactNode
   undo?: ComponentProps<typeof WorkspaceFrame>['undo']
   redo?: ComponentProps<typeof WorkspaceFrame>['redo']
+  properties?: ReactNode
   settings?: ReactNode
   settingsLabel?: string
 }
@@ -23,7 +24,7 @@ export function stageWorkspaceTasks(stages: StageView[], current: string, open: 
   })) }]
 }
 
-export function StageWorkspace({ tools, bar, settings, settingsLabel = '설정', undo, redo, canvas, timeline, info = '', ...props }: StageWorkspaceProps) {
+export function StageWorkspace({ tools, bar, settings, settingsLabel = '설정', properties, undo, redo, canvas, timeline, info = '', ...props }: StageWorkspaceProps) {
   const [open, setOpen] = useState(false)
   const unavailable = { run: () => {}, disabledWhy: '이 화면에서 할 수 없습니다' }
   return <WorkspaceFrame {...props} canvas={canvas} timeline={timeline} info={info}
@@ -33,7 +34,7 @@ export function StageWorkspace({ tools, bar, settings, settingsLabel = '설정',
         <button type="button" className="ws-btn" onClick={() => setOpen(false)}>닫기</button></div>
       {settings}
     </div> : undefined)}
-    tools={tools} palette={null}
+    tools={tools} palette={properties ?? null}
     undo={undo ?? { ...unavailable, id: 'undo', label: '되돌리기' }}
     redo={redo ?? { ...unavailable, id: 'redo', label: '다시 하기' }} />
 }

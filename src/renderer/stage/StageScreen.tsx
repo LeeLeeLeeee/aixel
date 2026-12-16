@@ -1892,11 +1892,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       settings, settingsLabel: stage.propCanvas ? '그림판 크기' : sceneRenderStage ? '렌더 설정' : kindFinish ? '마무리 설정' : '설정',
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
+    const propSize = kindPanel?.panel === 'prop' ? stages.find(({ propCanvas }) => !!propCanvas)?.propCanvas?.size : undefined
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame}
         finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
         legacyAnchor={itemAnchor.point}
-        onSize={finishValue.kind === 'prop' && stages.some(({ propCanvas }) => !!propCanvas) ? () => p.onStage('04-touch') : undefined} />
+        propSize={propSize} onSize={propSize ? () => p.onStage('04-touch') : undefined} />
       : scenePlayer ? renderScene(frame)
         : <StageWorkspace key={stage.def.id} {...frame}
           bar={<>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}

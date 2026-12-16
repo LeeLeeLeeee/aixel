@@ -88,13 +88,14 @@ export function useDraftEditor<Target extends EditorTarget, View extends DraftVi
     }
   }
 
-  async function confirm(): Promise<void> {
+  async function confirm(after?: () => void): Promise<void> {
     if (confirmWhy || seenHash === null) return
     await perform(async () => {
       const result = await window.aixelStages.confirmStage({ ...target, stageId }, seenHash)
       if (result.stage) setStage(result.stage)
       if (!result.ok) throw new Error(result.error)
-      await publish()
+      if (after) after()
+      else await publish()
     })
   }
 
