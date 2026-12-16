@@ -14,15 +14,11 @@ from pixel import ALPHA, block_index, block_mode, mixed_blocks, off_palette, to_
 
 SQUARE_TOL = 0.05     # same as pixel.SQUARE_TOL: x and y block sizes further apart are not one square grid
 MISFIT_CELLS = 2  # a one-cell edge difference is the diagonal's raster staircase, not a misplaced picture
-# W82: the reference frame gives the grid of a tileset sample, so its blocks need no search. image_gen draws them
-# at a scale like 2.35 with soft cell edges, so a sample read on that frame matches 0.81-0.94 inside its blocks. Below
-# this its texture flips cells to the other material (W82 review: 0.74-0.76 misread thousands of pixels).
-FRAMED_FIT = .8
-GRID_FIT = .85  # the grid search (material_grid): a lower match is not a pixel grid
-PATCH_TOL = .1  # the variant patch's own painted area may be this much wider or taller than its slot
-PATCH_SMALL = .15  # or this much narrower or shorter (image_gen draws it a little small on a painted background)
+GRID_FIT = .85  # a sample or variant patch matching less inside its blocks is not read (its cells flip material)
+# W82: the variant patch on a painted background, read on its own area (refit_patch).
+PATCH_TOL = .1  # its painted area may be this much wider or taller than its slot
+PATCH_SMALL = .15  # or this much narrower or shorter (image_gen draws it a little small)
 SHARED_COLOURS = .01  # upper tiles with more of their cells in the background's colours: the patch cannot be told apart
-PATCH_GAP = 2  # an empty cell this close to a line between the patch's tiles is a gap line, filled; others stay holes
 BACKGROUND_TOL = 12  # a painted background's colours drift by this much (RGB distance)
 # game-workbench points at its 「현재 후보 다시 검사」 button; aixel has 01 시안 instead.
 MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 디자인 단계에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
@@ -196,10 +192,10 @@ def tileset_grid(source, settings):
                 logical = logical.copy()
                 logical[holes] = cut[1]
                 return logical, grid
-            if not grid["ok"]:
-                # W82: the cut picture's grid did not read; whole, the frame takes the margin in and reads off the
-                # grid, so only a crisp grid (as before W82) is trusted.
-                return framed_grid(source, settings, GRID_FIT)
+            if grid["fitScore"] >= GRID_FIT and grid.get("patchFit", 1) < GRID_FIT:
+                # W82: the island read and only the variant patch did not; read whole failing too, say the patch.
+                whole = framed_grid(source, settings)
+                return whole if whole[1]["ok"] else (logical, grid)
     return framed_grid(source, settings)
 
 
@@ -220,7 +216,7 @@ def painted_frame(cut, settings):
     return logical, grid
 
 
-def framed_grid(source, settings, min_fit=FRAMED_FIT):
+def framed_grid(source, settings):
     from tileset_geometry import sample_canvas, sample_has_transparent_sky, sample_mask
     w, h = sample_canvas(settings)
     source_h, source_w = source.shape[:2]
@@ -258,21 +254,28 @@ def framed_grid(source, settings, min_fit=FRAMED_FIT):
     if problem is None and (sx < 1 or sy < 1):
         code = "grid-size"
         problem = "견본 영역이 필요한 칸 수보다 작습니다. 더 큰 표준 캔버스에 참조 섬 전체를 그려 다시 요청하세요."
-    if problem is None and fit < min_fit:
+    if problem is None and fit < GRID_FIT:
         code = "grid-mixed"
         problem = "견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다. 참조의 칸 배치를 지키고 번짐 없는 픽셀로 다시 요청하세요."
-    patch_fit = None
+    patch_fit, refit = None, False
     if problem is None and logical.shape[:2] == (h, w):
         background = painted_background(logical, settings)
         logical, patch_fit = refit_patch(source, logical, settings, background)
         if background is not None:
             clear_background(logical, settings, background)
+        refit = patch_fit is not None
+        if not refit:
+            patch_fit = frame_patch_fit(source, settings)
+        if patch_fit is not None and patch_fit < GRID_FIT:
+            code = "grid-mixed"
+            problem = "변형 견본을 4×4칸에 맞춰 읽지 못했습니다(칸 안에 색이 섞이거나 칸에서 비켜 그림). 변형 견본을 번짐 없는 픽셀로 칸에 맞춰 다시 요청하세요."
     ok = problem is None and logical.shape[:2] == (h, w)
     grid = {"blockSize": [sx, sy], "squareSearch": False, "fitScore": round(fit, 4), "gridContrast": 0,
             "logicalSize": [logical.shape[1], logical.shape[0]], "sourceBounds": bounds, "ok": ok, "problem": problem,
             "code": code or (None if ok else "grid-size")}
     if patch_fit is not None:
         grid["patchFit"] = round(patch_fit, 4)
+        grid["patchRefit"] = refit
     return logical, grid
 
 
@@ -316,7 +319,7 @@ def flat_alpha_detail(alpha, settings):
 
 def lower_tiles(settings, upper=False):
     """The inner half of the island's tiles that hold only the lower material (47: cells off the island; 16: mask 0),
-    or with `upper` only the upper material (the full mask)."""
+    or with `upper` the whole of those that hold only the upper material (the full mask)."""
     from tileset_geometry import RULES, island_size, mask_at, position, sample_canvas, tile_size
     w, h = sample_canvas(settings)
     tw, th = tile_size(settings)
@@ -327,7 +330,8 @@ def lower_tiles(settings, upper=False):
         for x in range(cols):
             if mask_at(settings["layout"], x, y) == only:
                 px, py = position(settings, x, y)
-                out[py + th // 4:py + th - th // 4, px + tw // 4:px + tw - tw // 4] = True
+                inset_x, inset_y = (0, 0) if upper else (tw // 4, th // 4)
+                out[py + inset_y:py + th - inset_y, px + inset_x:px + tw - inset_x] = True
     return out
 
 
@@ -379,13 +383,13 @@ def clear_background(logical, settings, background):
 
 
 def refit_patch(source, logical, settings, background=None):
-    """W82: the variant patch beside a top-down or side island, read on its own painted area. image_gen draws it as a
-    piece of its own a few pixels off the island's grid (wider, lower); read on the island's frame it spills past its
-    slot. When it lies alone on a cut margin at about its slot's size, it is shrunk into the slot, the cells between its
-    tiles (a gap line) take their neighbours' colour, and nothing else is kept right of the island. Returns
-    (logical, the patch's fit or None when left as read)."""
+    """W82: the variant patch beside a top-down or side island on a painted background (painted_background), read on
+    its own area. image_gen draws it as a piece of its own a little off the island's grid (smaller, lower); read on
+    the island's frame it spills past its slot. When its cells (those not in the background's colours) cover about its
+    slot's size, that area is read into the slot and cleared where it was. On a cut margin the patch is read on the
+    frame as before W82. Returns (logical, the patch's fit or None when left as read)."""
     from tileset_geometry import canvas, patch_positions, sample_canvas, tile_size
-    if settings["view"] == "quarter" or not settings.get("variantPatch"):
+    if settings["view"] == "quarter" or not settings.get("variantPatch") or background is None:
         return logical, None
     w, h = sample_canvas(settings)
     island_w, _ = canvas(settings)
@@ -395,20 +399,17 @@ def refit_patch(source, logical, settings, background=None):
     x1, y1 = max(x for x, _ in slots) + tw, max(y for _, y in slots) + th
     sx, sy = source.shape[1] / w, source.shape[0] / h
     left = round((island_w + tw / 2) * sx)
-    if background is None:
-        painted = source[:, left:, 3] > 127
-    else:
-        # On a painted background the patch is the cells of other colours, found on the logical grid; when the upper
-        # material shares the background's colours its edge cannot be told from the background, and it is not cut.
-        if is_background(logical[upper_tiles(settings)], background).mean() > SHARED_COLOURS:
-            return logical, None
-        cells = ~is_background(logical, background) & (logical[..., 3] != 0)
-        cells[:, :island_w + tw // 2] = False
-        painted = np.zeros(source.shape[:2], dtype=bool)
-        if cells.any():
-            cy, cx = np.nonzero(cells)
-            painted[round(cy.min() * sy):round((cy.max() + 1) * sy), round(cx.min() * sx):round((cx.max() + 1) * sx)] = True
-        painted = painted[:, left:]
+    # The patch is the cells of other colours, found on the logical grid; when the upper material shares the
+    # background's colours its edge cannot be told from the background, and it is not cut.
+    if is_background(logical[upper_tiles(settings)], background).mean() > SHARED_COLOURS:
+        return logical, None
+    cells = ~is_background(logical, background) & (logical[..., 3] != 0)
+    cells[:, :island_w + tw // 2] = False
+    painted = np.zeros(source.shape[:2], dtype=bool)
+    if cells.any():
+        cy, cx = np.nonzero(cells)
+        painted[round(cy.min() * sy):round((cy.max() + 1) * sy), round(cx.min() * sx):round((cx.max() + 1) * sx)] = True
+    painted = painted[:, left:]
     if not painted.any() or painted.all():
         return logical, None
     ys, xs = np.nonzero(painted)
@@ -424,35 +425,28 @@ def refit_patch(source, logical, settings, background=None):
     patch, fit = block_mode(piece, bw / (x1 - x0), 0, bh / (y1 - y0), 0)
     if patch.shape[:2] != (y1 - y0, x1 - x0):
         return logical, None
-    fill_patch_gaps(patch, tw, th)
     out = logical.copy()
-    out[:, island_w:] = 0
+    # Only where the patch was found goes; other paint right of the island stays for the alpha check to say.
+    out[int(ys.min() / sy):int(np.ceil((ys.max() + 1) / sy)), int((left + xs.min()) / sx):int(np.ceil((left + xs.max() + 1) / sx))] = 0
     out[y0:y1, x0:x1] = patch
     return out, fit
 
 
-def fill_patch_gaps(patch, tw, th):
-    """Empty cells on the lines between the patch's tiles (a gap line drawn in the margin colour) take the colour of
-    the nearest painted cell. Empty cells inside a tile stay empty: the alpha check says them."""
-    def near_line(size, tile):
-        lines = np.arange(1, size // tile) * tile
-        if not lines.size:
-            return np.zeros(size, dtype=bool)
-        return np.abs(np.arange(size)[:, None] + .5 - lines[None, :]).min(1) <= PATCH_GAP
-
-    h, w = patch.shape[:2]
-    holes = (patch[..., 3] == 0) & (near_line(h, th)[:, None] | near_line(w, tw)[None, :])
-    painted = patch[..., 3] != 0
-    if not holes.any() or not painted.any():
-        return
-    for y, x in zip(*np.nonzero(holes)):
-        for radius in range(1, max(w, h)):
-            y0, x0 = max(0, y - radius), max(0, x - radius)
-            yy, xx = np.nonzero(painted[y0:y + radius + 1, x0:x + radius + 1])
-            if yy.size:
-                nearest = ((yy + y0 - y) ** 2 + (xx + x0 - x) ** 2).argmin()
-                patch[y, x] = patch[yy[nearest] + y0, xx[nearest] + x0]
-                break
+def frame_patch_fit(source, settings):
+    """How well the variant patch read on the sample's frame matches inside its blocks; None without a patch."""
+    from tileset_geometry import patch_positions, sample_canvas, tile_size
+    if settings["view"] == "quarter" or not settings.get("variantPatch"):
+        return None
+    w, h = sample_canvas(settings)
+    tw, th = tile_size(settings)
+    slots = list(patch_positions(settings))
+    x0, y0 = min(x for x, _ in slots), min(y for _, y in slots)
+    x1, y1 = max(x for x, _ in slots) + tw, max(y for _, y in slots) + th
+    sx, sy = source.shape[1] / w, source.shape[0] / h
+    piece = source[round(y0 * sy):round(y1 * sy), round(x0 * sx):round(x1 * sx)]
+    if not (piece[..., 3] > 127).any():
+        return None
+    return block_mode(piece, sx, 0, sy, 0)[1]
 
 
 def tileset_source_holes(alpha, mask, inner):

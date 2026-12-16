@@ -46,7 +46,7 @@ export function knownErrorCode(value: unknown): ErrorCode | undefined {
 }
 
 export function legacyErrorCode(raw: string, tool?: string): ErrorCode {
-  if (/견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다|픽셀 칸이 또렷하지 않습니다/.test(raw)) return 'grid-mixed'
+  if (/견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다|변형 견본을 4×4칸에 맞춰 읽지 못했습니다|픽셀 칸이 또렷하지 않습니다/.test(raw)) return 'grid-mixed'
   if (/섬이나 견본이 참조 틀과 어긋났습니다|견본 영역의 가로세로 비율이 참조와 다릅니다|참조 틀 밖에 칠한 칸이|변형 견본이 4×4칸 밖으로/.test(raw)) return 'frame-mismatch'
   if (/견본 면에 빈 칸이 (\d+개 )?있|원본 견본의 면 안에 빈 곳|가장자리가 한 칸 넘게 비었습니다/.test(raw)) return 'face-empty'
   if (/견본 영역이 필요한 칸 수보다 작습니다|견본의 칸 수가 참조와 다릅니다/.test(raw)) return 'grid-size'

@@ -54,7 +54,7 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
-import { openSettingsOnArrival } from '../workspace/place'
+import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
 import type { WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
@@ -1684,13 +1684,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
     // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
     // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.
-    // A failure is not said once a newer 시안 was confirmed after the run; a run the person started on an older
-    // version keeps its failure.
+    // A failure is not said once a newer 시안 was confirmed after the run, or the work copy was edited since it was
+    // shown; a run the person started on an older version keeps its failure. It leaves the work copy's own commands
+    // (확정, 다음 단계로) in place: 「다른 시안 고르기」 leads only where there is no work copy.
     const onOld = (run: RunView) => (run.inputs ?? []).some(({ stageId, version }) => {
       const latest = stages.find(({ def }) => def.id === stageId)?.versions.at(-1)
       return !!latest && latest.version !== version && latest.committedAt > run.queuedAt
     })
-    const failedRun = !going && !waiting && stopped?.state === 'failed' && !onOld(stopped) ? stopped : null
+    const failedRun = !going && !waiting && stopped?.state === 'failed' && !onOld(stopped)
+      && !editedSinceFailure(stopped.runId, stage.draft?.documentHash ?? null) ? stopped : null
     const failure = failedRun ? runFailureWords(failedRun) : null
     const designStage = stages.find(({ def }) => def.candidates && def.id !== stage.def.id)
     const designFailed = failure?.cause === 'design' && !!designStage
@@ -1726,7 +1728,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
-    else if (designFailed && designStage) command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
+    else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
