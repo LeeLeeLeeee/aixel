@@ -120,7 +120,7 @@ it('checks only painted pixels against the palette and preserves calculated spar
 it('counts only visible sheet pixels and remaining value layers toward the generated palette', async () => {
   const lib = await tempLibrary()
   const ring = { ...newEffectLayer('ring', TEMPLATES.ring), curves: { opacity: [0, 0.5, 1].map((t) => ({ t, value: 0 })) } }
-  const hidden = { ...newEffectLayer('hidden', TEMPLATES.ring), hidden: true }
+  const hidden = { ...newEffectLayer('hidden', TEMPLATES.ring), hidden: true as const }
   const asset = await createEffectValues(lib, { name: '팔레트 없는 손질', document: { layers: [ring, hidden] } })
   const { document } = await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).readDraft()
   const configured = await editValueTouch(document, {}, asset.blobs, { type: 'set-sampling', layerId: 'ring', sampling })
@@ -134,8 +134,8 @@ it('counts only visible sheet pixels and remaining value layers toward the gener
   const inspection = await inspectEffectValues(touched, asset)
   expect(inspection.issues).toEqual([])
   expect(inspection.colors).toEqual(painted)
-  const sent = await exportEffectValues(touched, { blobs: asset.blobs, stage: { asset, id: EFFECT_VALUES_STAGE } })
-  expect(sent.assetJson.palette?.colors).toEqual(painted)
+  const sent = await exportEffectValues(touched, { blobs: asset.blobs, stage: { asset, id: EFFECT_VALUES_STAGE } }, asset.meta)
+  expect(sent.assetJson).toMatchObject({ palette: { colors: painted } })
   expect(sent.files.some(({ path }) => path === 'layers/ring.png')).toBe(true)
 
   const visible = { ...newEffectLayer('visible', TEMPLATES.ring), order: 2 }
