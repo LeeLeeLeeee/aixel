@@ -45,6 +45,8 @@ export interface TestMapSide {
 export interface TestMapView {
   map: TestMapFile
   tileSize: number
+  /** W83 qmap: diamond cells and pieces (쿼터뷰). */
+  quarter: boolean
   upper: TestMapSide
   lower: TestMapSide
   /** The 16 pieces by number (data URLs), when the tileset's 마무리 has them; null before. */
@@ -232,7 +234,36 @@ export function testMapFileProblem(value: unknown): string | null {
   return null
 }
 
-/** The tilesets whose 시험 맵 this paints: 16 pieces seen from above or the side (not quarter view). */
+/** The tilesets whose 시험 맵 this paints: 16 pieces from any view (W83 qmap: quarter view paints diamond cells). */
 export function hasTestMap(settings: { layout: number; view: string }): boolean {
-  return settings.layout === 16 && settings.view !== 'quarter'
+  return settings.layout === 16
+}
+
+/**
+ * W83 qmap: a quarter-view map's diamonds on screen. Cell (u, v) = (x, y) of the map; its centre, and the piece corner
+ * (x, y) of the half-cell layer, sit at `quarterMapPoint`. The same placement as the room renderer.
+ */
+export function quarterMapPoint(u: number, v: number, rows: number, tileSize: number): { x: number; y: number } {
+  return { x: ((u - v) / 2 + rows / 2) * tileSize, y: (u + v) * tileSize / 4 }
+}
+
+/** The cell coordinates (not floored) under map pixel (x, y) of a quarter-view map: the inverse of `quarterMapPoint`. */
+export function quarterMapCell(x: number, y: number, rows: number, tileSize: number): { u: number; v: number } {
+  const horizontal = x / tileSize - rows / 2, vertical = y * 2 / tileSize
+  return { u: horizontal + vertical, v: vertical - horizontal }
+}
+
+/**
+ * W83 qmap: whether screens and checks go by the map. A quarter-view map counts once something is painted on it; before
+ * that the screens show the 16 pieces (or the 예시 맵) as they did when quarter view had no map.
+ */
+export function testMapInUse(map: TestMapCells, quarter: boolean): boolean {
+  return !quarter || testMapUpperCount(map) > 0
+}
+
+/** The map's picture size in pixels: square cells, or diamonds (and `thickness` px of sides below) in quarter view. */
+export function testMapPixels(map: Pick<TestMapCells, 'cols' | 'rows'>, tileSize: number, quarter = false, thickness = 0): { width: number; height: number } {
+  if (!quarter) return { width: map.cols * tileSize, height: map.rows * tileSize }
+  const width = Math.ceil((map.cols + map.rows) * tileSize / 2)
+  return { width, height: Math.ceil(width / 2) + thickness }
 }

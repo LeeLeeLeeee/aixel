@@ -143,7 +143,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const design = stage.design?.candidates ?? []
   const designPicture = design.find(({ id }) => id === stage.design?.pickedId) ?? design[0]
   const settings = work?.settings ?? p.stages.find(({ kindPanel }) => kindPanel?.tileSettings)?.kindPanel?.tileSettings
-  // W82 T1: a 16-piece tileset (not quarter view) has a 시험 맵; the main process says so with the map itself.
+  // W82 T1: a 16-piece tileset has a 시험 맵 (W83 qmap: quarter view too); the main process says so with the map itself.
   const [mapOn, setMapOn] = useState(settings?.kind === 'tileset' && hasTestMap(settings.tileset))
   const mapKey = `${root}\n${assetId}`
   const [mapOpen, setMapOpen] = useState(mapOpenOf.get(mapKey) ?? false)

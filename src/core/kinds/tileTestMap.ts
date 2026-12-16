@@ -103,16 +103,16 @@ async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: s
 }
 
 /** W83 E1fix: the saved 경계 모양, so 맵 칠하기 draws the same map as 경계 모양; a file that cannot be read = none. */
-async function edgeOf(asset: AssetHandle, tileSize: number): Promise<TestMapEdge | null> {
+async function edgeOf(asset: AssetHandle, tileSize: number, quarter: boolean): Promise<TestMapEdge | null> {
   const path = join(asset.dir, EDGE_SHAPE_FILE)
   if (!(await exists(path))) return null
   const value = await readJson(path).catch(() => null)
-  if (edgeFileProblem(value, { width: tileSize, height: tileSize })) return null
+  if (edgeFileProblem(value, { width: tileSize, height: quarter ? Math.ceil(tileSize / 2) : tileSize })) return null
   const { values, brush } = value as TileEdgeFile
   return { values, brush }
 }
 
-/** Null for an asset with no 시험 맵 (not a 16-piece tileset seen from above or the side). */
+/** Null for an asset with no 시험 맵 (not a 16-piece tileset). */
 export async function readTestMap(root: string, assetId: string): Promise<TestMapView | null> {
   const asset = await openAsset(await openLibrary(root), assetId)
   const request = await readTileRequest(asset)
@@ -123,9 +123,9 @@ export async function readTestMap(root: string, assetId: string): Promise<TestMa
     sideOf(asset, 'upper', tileset.upper.source === 'words'),
     tileset.lower.source === 'empty' ? EMPTY_TEST_MAP_SIDE : sideOf(asset, 'lower', tileset.lower.source === 'words'),
     piecesOf(asset),
-    edgeOf(asset, tileset.tileSize)
+    edgeOf(asset, tileset.tileSize, tileset.view === 'quarter')
   ])
-  return { map, tileSize: tileset.tileSize, upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null, edge }
+  return { map, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null, edge }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision`; the saved file is one revision on. */

@@ -7,7 +7,7 @@ import {
 } from '../../../shared/tileEdgeAsk'
 import { AIR_EDGE_PAINT, edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels, type EdgeGrid, type EdgePaint } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
-import { testMapPiece, testMapPlaces, type TestMapSide } from '../../../shared/tileTestMap'
+import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, type TestMapSide } from '../../../shared/tileTestMap'
 import { IconButton } from '../../common/IconButton'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
@@ -178,7 +178,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const T = shapeView?.tileSize ?? 32
   const quarter = shapeView?.quarter ?? false
   const grid: EdgeGrid = { width: T, height: quarter ? Math.ceil(T / 2) : T, quarter }
-  const map = shapeView?.map ?? null
+  // W83 qmap: a quarter-view map shows once painted (before that, the 16 pieces as before).
+  const map = shapeView?.map && testMapInUse(shapeView.map, quarter) ? shapeView.map : null
   const file = ask?.file
   const asked = file?.asked ?? null
   const accepted = file?.accepted ?? null
@@ -307,7 +308,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const remember = (patch: Partial<{ zoom: Zoom; area: TestMapArea | null; left: number; top: number }>) => {
     kept.set(key, { zoom, area: zoomArea, left: scroll.current.left, top: scroll.current.top, ...kept.get(key), ...patch })
   }
-  const fitScale = map ? Math.max(0.1, Math.min((space.width - 32) / (map.cols * T), (space.height - 32) / (map.rows * T))) : 1
+  const mapSize = map ? testMapPixels(map, T, quarter) : null
+  const fitScale = mapSize ? Math.max(0.1, Math.min((space.width - 32) / mapSize.width, (space.height - 32) / mapSize.height)) : 1
   const scaleFor = (area: TestMapArea) => Math.max(0.1, Math.min((space.width - 32) / area.width, (space.height - 32) / area.height))
   const scale = zoom === 'fit' ? fitScale : zoom === 'area' && zoomArea ? scaleFor(zoomArea) : typeof zoom === 'number' ? zoom : fitScale
   const setZoomTo = (value: Zoom, area: TestMapArea | null = null) => {
@@ -588,6 +590,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   } else {
     canvas = <div className="es-stage">
       <TestMapCanvas map={map} tileSize={T} upperColor={shapeView.upper.color} lowerColor={shapeView.lower.color} pieces={mapPieces} pictures border
+        quarter={quarter} lowerEmpty={quarter && shapeView.lower.empty}
         grid={false} half={false} scale={scale} tool={tool} brush={1} ink={1} editable={false} scroll={scroll.current}
         marks={blockedPlaces} pressed={pressedPlace}
         compare={(phase === 'result' || phase === 'blocked') && compare === 'slide' && beforePieces ? { pieces: beforePieces, before: '경계 모양', after: 'AI 결과' } : null}
@@ -681,7 +684,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       : phase === 'asking' ? '요청 중에는 보낸 값이 잠김' : phase === 'failed' ? p.run.failed?.reason
       : phase === 'blocked' ? '막힘이 남으면 받기 대신 고치기' : phase === 'changed' ? '받은 16조각 그림은 그대로 · 새 모양으로 다시 요청'
       : phase === 'checking' ? '띠 밖은 모양대로 되돌린 뒤 검사' : '')}
-    info={map ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배` : `조각 ${T} × ${grid.height} px`} />
+    info={map ? `${map.cols} × ${map.rows}칸 · ${Number(scale.toFixed(2))}배${quarter ? ' · 쿼터뷰' : ''}` : `조각 ${T} × ${grid.height} px`} />
 }
 
 function Line(p: { name: string; value: string; bad?: boolean; warn?: boolean; note?: boolean }): React.JSX.Element {
