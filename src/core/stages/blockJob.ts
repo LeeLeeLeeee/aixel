@@ -18,6 +18,7 @@ export interface BlockPose {
   model: PixelDocument
   touch: PixelDocument
   joints: PixelDocument
+  existingJoints?: boolean
 }
 export interface BlockJob {
   hash: string
@@ -173,11 +174,24 @@ export async function visibleParts(asset: AssetHandle, doc: PixelDocument) {
   for (const p of rigDrawOrder(layer.parts.map(p => p.id), layer.frames[doc.frames[0].id])) {
     const image = decodePng(await asset.blobs.get(layer.shapes.find(s => s.id === p.shapeId)!.image))
     for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      const px = p.x + x, py = p.y + y
+      if (px < 0 || px >= doc.width || py < 0 || py >= doc.height) continue
       const color = pixelAt(image, x, y)
-      if (color) owner.set((p.y + y) * doc.width + p.x + x, { id: p.partId, color: p.swap[color] ?? color })
+      if (color) owner.set(py * doc.width + px, { id: p.partId, color: p.swap[color] ?? color })
     }
   }
   return owner
+}
+
+// A manual boundary replaces the old AI assignment only inside an unchanged block.
+export async function currentAnswer(asset: AssetHandle, doc: PixelDocument, d: BlockDirection, previous: BlockAnswer) {
+  const owners = await visibleParts(asset, doc)
+  const parts = previous.parts.map(part => {
+    if (d.changedIds.includes(part.blockId)) return part
+    const cells = d.ink.filter(c => d.check.owners[c] === part.blockId && owners.get(c)?.id === part.slotId)
+    return { ...part, spans: spans(cells, d.width) }
+  })
+  return { ...previous, parts }
 }
 
 export async function matchesCandidate(asset: AssetHandle, document: PixelDocument, d: BlockDirection, candidate: BlockCandidate) {
@@ -188,7 +202,7 @@ export async function matchesCandidate(asset: AssetHandle, document: PixelDocume
 }
 
 function initialModel(job: BlockJob) {
-  return job.pose && !job.previous && job.target.direction === job.base.direction ? modelFit(job.pose.model) : undefined
+  return job.pose && !job.pose.existingJoints && !job.previous && job.target.direction === job.base.direction ? modelFit(job.pose.model) : undefined
 }
 
 export async function applyFit(asset: AssetHandle, job: BlockJob, fit: Fit | undefined, options: Partial<RigCalculationOptions>) {

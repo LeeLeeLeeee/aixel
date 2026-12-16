@@ -172,6 +172,19 @@ export async function calculatePoseParts(
           unkept: painted.unkept, unkeptMoves, unkeptPoints, unkeptFx, discardHidden }
       }
       if (keepSlots?.length) painted.document = keepSetup(painted.document, prior.document, keepSlots)
+      if (blockCut) {
+        const old = rigLayer(prior.document)!
+        const next = rigLayer(painted.document)!
+        const used = new Set(old.frames[prior.document.frames[0].id].map(p => p.shapeId))
+        const copies = old.shapes.filter(s => !used.has(s.id) && !keepSlots?.includes(s.partId))
+        for (const copy of copies) {
+          if (!next.parts.some(p => p.id === copy.partId) || next.shapes.some(s => s.id === copy.id)) {
+            throw new Error('복제한 모양을 유지할 수 없습니다. 부위 목록에서 모양을 확인해 주세요.')
+          }
+        }
+        if (copies.length) painted.document = { ...painted.document, layers: painted.document.layers.map(layer =>
+          layer === next ? { ...next, shapes: [...next.shapes, ...copies] } : layer) }
+      }
       if (painted.document !== result.document) result = await calculate({ ...input, check: true, baseDocument: painted.document }, options)
     }
     options.signal?.throwIfAborted()

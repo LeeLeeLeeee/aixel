@@ -25,7 +25,7 @@ import { askPoseRecut, clearBlockRecut, partsBaseline, poseContext, poseStages, 
 import { calculatePoseJoints, calculatePoseParts } from './taskPose'
 import { rigLayer, type RigCalculationOptions } from './rigStages'
 import { readPoseDraft } from './taskInputs'
-import { addBlockSlots, applyFit, applyPivots, matchesCandidate, blockCut, jobFile, transferBrush, type BlockJob, type BlockPose, type BlockResult } from './blockJob'
+import { addBlockSlots, applyFit, applyPivots, currentAnswer, matchesCandidate, blockCut, jobFile, transferBrush, type BlockJob, type BlockPose, type BlockResult } from './blockJob'
 
 interface Runs {
   start(request: RunStartRequest): Promise<RunActResult>
@@ -107,6 +107,11 @@ export function mirrorSheet(sheet: BlockSheet, width: number, pairs: MannequinTe
   } }
 }
 
+function trimPaint(paint: BlockPaint, ids: Set<string>) {
+  paint.shapes = paint.shapes.filter(shape => ids.has(shape.blockId))
+  for (const [c, id] of Object.entries(paint.brush)) if (id && !ids.has(id)) paint.brush[Number(c)] = null
+}
+
 async function load(asset: AssetHandle) {
   const s = await snapshot(asset)
   if (!s.selectedTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
@@ -129,7 +134,10 @@ async function load(asset: AssetHandle) {
       delete book.sheets[legacy]
     }
     const saved = book.sheets[id]
-    const sheet = mirror ? mirrorSheet(mirror.sheet, width, sidePairs(asset)) : { items: book.items, paint: saved?.paint ?? { brush: {}, shapes: [] } }
+    const paint = structuredClone(saved?.paint ?? { brush: {}, shapes: [] })
+    // An archived drawing may return after an extra block was removed.
+    trimPaint(paint, new Set(book.items.map(i => i.id)))
+    const sheet = mirror ? mirrorSheet(mirror.sheet, width, sidePairs(asset)) : { items: book.items, paint }
     const check = checkBlocks(sheet, width, height, ink)
     const d: BlockDirection = { direction, source, frameId, width, height, ink, sheet, check, pictureUrl,
       touched: mirror?.touched ?? saved?.touched ?? false, changedIds: [], mirrorOf: mirror?.direction,
@@ -177,13 +185,15 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
     touch = pixelDocument(d.width, d.height, palette, await asset.blobs.put(encodePng(picture), 'png'))
   }
   const previous = state.book.sheets[key(d)]?.previous
-  const old = previous && d.direction === view.base && (s.joints ?? s.jointVersion)?.document
+  const jointTouch = s.joints?.origin?.pose?.touch ?? s.joints?.origin?.inputs.find(i => i.stageId === view.touch.stageId) ?? s.used
+  const old = jointTouch?.hash === view.touch.hash && d.direction === view.base && (s.joints ?? s.jointVersion)?.document
   const joints = old || (await calculatePoseJoints({ asset, touch, model }, options)).document
   const skeleton = rigLayer(joints)!.skeleton!
-  if (!old && previous) {
+  let prior = (s.parts ?? s.partVersion)?.document
+  if (d.direction !== view.base && previous) {
     const id = directionPartsStage(d.direction)
-    const prior = await readPoseDraft(asset, id) ?? await store(asset, id).latestVersion()
-    const bones = prior && rigLayer(prior.document)?.skeleton?.bones
+    prior = (await readPoseDraft(asset, id) ?? await store(asset, id).latestVersion())?.document
+    const bones = prior && rigLayer(prior)?.skeleton?.bones
     for (const joint of previous.joints) {
       const bone = skeleton.bones.find(b => b.id === joint.boneId)
       if (bone && !d.changedIds.includes(joint.blockId)) bone.pivot = bones?.find(b => b.id === joint.boneId)?.pivot ?? joint.point
@@ -195,7 +205,8 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
     skeleton.slots = skeleton.slots.filter(slot => !extras.has(slot.id))
   }
   addBlockSlots(skeleton, d.sheet.items)
-  return { touch, model: parsePixelDocument(model), joints: parsePixelDocument(joints) }
+  const pose = { touch, model: parsePixelDocument(model), joints: parsePixelDocument(joints), existingJoints: !!old }
+  return { pose, previous: previous && prior ? await currentAnswer(asset, prior, d, previous) : previous }
 }
 
 async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pose: BlockPose, answer: BlockAnswer, candidate: NonNullable<BlockResult['candidate']>,
@@ -337,14 +348,16 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
       if (d !== base && hashJson(sheet.items) !== hashJson(book.items)) throw new Error('기준 방향에서 목록을 고쳐 주세요.')
       book.items = sheet.items
       const ids = new Set(sheet.items.map(i => i.id))
-      for (const [sheetId, entry] of Object.entries(book.sheets)) {
-        if (sheetId === key(d)) continue
-        if (entry.touched && (entry.paint.shapes.some(shape => !ids.has(shape.blockId)) ||
-          Object.values(entry.paint.brush).some(id => id && !ids.has(id)))) {
+      for (const other of view.directions) {
+        if (other === d || other.mirrorOf) continue
+        const entry = book.sheets[key(other)]
+        if (!entry) continue
+        const { paint } = other.sheet
+        if (entry.touched && (paint.shapes.some(shape => !ids.has(shape.blockId)) ||
+          Object.values(paint.brush).some(id => id && !ids.has(id)))) {
           throw new Error('다른 방향에서 직접 칠한 덩어리입니다. 그 방향의 칠과 도형을 먼저 지워 주세요.')
         }
-        entry.paint.shapes = entry.paint.shapes.filter(shape => ids.has(shape.blockId))
-        for (const [c,id] of Object.entries(entry.paint.brush)) if (id && !ids.has(id)) entry.paint.brush[Number(c)] = null
+        if (!entry.touched) trimPaint(entry.paint, ids)
       }
       book.sheets[key(d)] = { ...book.sheets[key(d)], paint: sheet.paint, touched: true, baseHash: hashJson(hashes(base)) }
       return save()
@@ -357,7 +370,7 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
     if (!base.ink.length || !d.ink.length || base.check.empty.length || (!transfer && d.check.empty.length)) throw new Error('비어 있는 곳을 먼저 칠해 주세요.')
     const transfers = transfer ? [d] : view.directions.filter(t => t !== d && (t.state === 'stale' || t.state === 'waiting') && !t.touched)
     const input: BlockJob = { hash: view.hash, base, target: d, transfers,
-      ...(!transfer && { pose: await buildPose(asset,state,d,options), previous: book.sheets[key(d)]?.previous }) }
+      ...(!transfer && await buildPose(asset, state, d, options)) }
     const job = hashJson(input)
     await writeJsonAtomic(jobFile(asset,job), input)
     const result = await runs.start({ target: { ...target, stageId: MANNEQUIN_STAGE }, task: { kind: 'blocks', job },

@@ -6,7 +6,7 @@ import { blocks, mirrorSheet, validateSheet } from '../../src/core/stages/blocks
 import { transferBrush, visibleParts } from '../../src/core/stages/blockJob'
 import { inputDraft } from '../../src/core/stages/state'
 import { partsBaseline, poseContext, snapshot } from '../../src/core/stages/poseTaskWork'
-import { createCharacter, TOUCH, PARTS } from '../../src/core/stages/character'
+import { createCharacter, TOUCH, JOINTS, PARTS } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { saveAssetMeta, openAsset } from '../../src/core/asset'
@@ -14,7 +14,8 @@ import { applyValueChange, isValueChange } from '../../src/core/edits'
 import { withStageLock } from '../../src/core/stageLock'
 import { claudeArgs } from '../../src/main/runner/launch'
 import { modelFit, rigLayer } from '../../src/core/stages/rigStages'
-import { recutPartFence } from '../../src/core/methods/pixel/rigChanges'
+import { calculatePoseJoints } from '../../src/core/stages/taskPose'
+import { duplicateShape, moveCells, recutPartFence } from '../../src/core/methods/pixel/rigChanges'
 import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
 import { StageStore } from '../../src/core/stage'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel } from '../../src/core/png'
@@ -227,7 +228,24 @@ PY`)
   const changed = await save(reopened.hash)
   expect(changed.directions.find(t => t.direction === 's')).toMatchObject({ state: 'stale', touched: true })
   await expect(transfer(changed.hash, false)).rejects.toThrow('덮을지')
-  const reset = await transfer(changed.hash, true)
+  const savedDoc = structuredClone(touch)
+  const layer = touch.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('그림이 없습니다.')
+  const image = decodePng(await asset.blobs.get(layer.cels.f1.image))
+  setPixel(image, 30, 26, '#ff0000')
+  layer.cels.f1.image = await asset.blobs.put(encodePng(image), 'png')
+  await dirs.replaceDraft(touch, 'human', { inputs: [], startedFrom: null }, await dirs.readDraft())
+  await dirs.commitVersion('human')
+  d.sheet.items.pop()
+  const deleted = await save((await blocks(...args, 'open')).hash)
+  expect(deleted.directions.find(t => t.direction === 's')?.state).toBe('waiting')
+  d.sheet.items.push(tail)
+  await save(deleted.hash)
+  await dirs.replaceDraft(savedDoc, 'human', { inputs: [], startedFrom: null }, await dirs.readDraft())
+  await dirs.commitVersion('human')
+  const restored = await blocks(...args, 'open')
+  expect(restored.directions.find(t => t.direction === 's')!.sheet.paint.brush[26 * 64 + 30]).toBe('tail')
+  const reset = await transfer(restored.hash, true)
   expect(reset.directions.find(t => t.direction === 's')).toMatchObject({ state: 'transferred', touched: false })
 }, 30000)
 
@@ -243,6 +261,12 @@ it('한 부위 울타리는 가려진 칸을 선택해서 지우고 다른 부�
   touch.layers.push({ kind: 'rig-part', id: 'parts', name: '부위', visible: true, shapes,
     parts: ids.map(id => ({ id, name: id, anchor: origin, pivot: origin, parent: null })),
     frames: { [touch.frames[0].id]: ids.map((id, z) => ({ partId: id, shapeId: id, x: z, y: 0, z, swap: {} })) } })
+  const outside = structuredClone(touch)
+  const places = rigLayer(outside)!.frames.f1
+  places[0].x = 64
+  places[1].x = -2
+  places[1].y = 1
+  expect((await visibleParts(asset, outside)).size).toBe(0)
   const clip = (hidden: boolean, x: number) => recutPartFence(touch, asset, 'parts', 'behind',
     [{ kind: 'rect', center: { x, y: 0 }, width: 1, height: 1 }], hidden)
   expect(await clip(false, 0)).toEqual([])
@@ -385,4 +409,57 @@ it('이전 칠을 합친 결과가 후보와 다르면 받기를 막고 원래 �
   const second = await wait(runId)
   await expect(blocks(...args, 'accept', { hash: second.hash, runId, candidateHash: second.candidate!.hash })).rejects.toThrow('후보와 달라')
   expect((await snapshot(asset)).parts).toEqual(before)
+}, 30000)
+
+it('첫 덩어리 받기에서 직접 옮긴 관절 끝점을 유지한다', async () => {
+  const { asset, args, touch, view, save, request, wait } = await fixture()
+  const model = await inputDraft(await poseContext(asset, 'mannequin'), [view.touch])
+  const origin = { inputs: [view.touch], startedFrom: view.touch }
+  await new StageStore(asset, 'mannequin').createDraft(model, 'human', origin)
+  const { document } = await calculatePoseJoints({ asset, model, touch }, args[1])
+  const ik = rigLayer(document)!.skeleton!.ik
+  const chain = Object.keys(ik)[0]
+  ik[chain].end.x += 2
+  await new StageStore(asset, JOINTS).createDraft(document, 'human', origin)
+  const runId = (await request((await save((await blocks(...args, 'open')).hash)).hash)).runId!
+  const next = await wait(runId)
+  await blocks(...args, 'accept', { hash: next.hash, runId, candidateHash: next.candidate!.hash })
+  const joints = (await snapshot(asset)).joints!
+  expect(joints.origin?.runId).toBe(runId)
+  expect(rigLayer(joints.document)!.skeleton!.ik[chain].end).toEqual(ik[chain].end)
+}, 30000)
+
+it('바꾼 팔의 복제 모양과 그대로 둔 팔 안에서 옮긴 경계를 함께 유지한다', async () => {
+  const { asset, args, view, d, save, request, wait } = await fixture()
+  const first = (await request((await save(view.hash)).hash)).runId!
+  const next = await wait(first)
+  await blocks(...args, 'accept', { hash: next.hash, runId: first, candidateHash: next.candidate!.hash })
+  const original = (await snapshot(asset)).parts!
+  let doc = original.document
+  const layer = rigLayer(doc)!
+  const parts = next.candidate!.parts
+  const right = parts.find(p => p.blockId === 'arm_r')!
+  const shape = layer.shapes.find(s => s.partId === right.id)!
+  const left = parts.filter(p => p.blockId === 'arm_l').sort((a, b) => b.cells.length - a.cells.length)
+  const cell = left[0].cells[0]
+  const moves = await moveCells(doc, asset, layer.id, doc.frames[0].id, left[1].id,
+    [{ x: cell % 64, y: Math.floor(cell / 64), from: left[0].id }])
+  for (const change of moves) {
+    if (!isValueChange(change)) throw new Error('경계 변경이 없습니다.')
+    doc = applyValueChange(doc, change, 'forward')
+  }
+  const copy = duplicateShape(doc, layer.id, shape.id, 'copy')
+  const clone = copy.changes[0]
+  if (!isValueChange(clone)) throw new Error('복제 모양이 없습니다.')
+  doc = applyValueChange(doc, clone, 'forward')
+  await new StageStore(asset, PARTS).replaceDraft(doc, 'human', original.origin!, original)
+  d.sheet.paint.brush[18 * 64 + 28] = 'torso'
+  const runId = (await request((await save((await blocks(...args, 'open')).hash)).hash)).runId!
+  const second = await wait(runId)
+  expect(second.candidate?.parts.find(p => p.id === left[1].id)?.cells).toContain(cell)
+  await blocks(...args, 'accept', { hash: second.hash, runId, candidateHash: second.candidate!.hash })
+  const after = (await snapshot(asset)).parts!
+  expect(after.origin?.runId).toBe(runId)
+  expect((await visibleParts(asset, after.document)).get(cell)?.id).toBe(left[1].id)
+  expect(rigLayer(after.document)!.shapes.find(s => s.id === copy.shapeId)).toEqual(rigLayer(doc)!.shapes.find(s => s.id === copy.shapeId))
 }, 30000)
