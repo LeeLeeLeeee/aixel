@@ -83,7 +83,7 @@ export function errorInput(row: ErrorOccurrenceSummary): string | undefined {
 
 export function errorRaw(raw: string): string {
   return raw.replace(
-    /"(?:(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^"\r\n]+)"|'(?:(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^'\r\n]+)'|(^|[ \t=(\[,:])(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^\r\n"'<>|,;\])]*[^\s"'<>|,;\])]/gm,
+    /"(?:(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^"\r\n]+)"|'(?:(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^'\r\n]+)'|`+(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^`\r\n]+`+|(^|[ \t=(\[,:])(?:file:\/\/|~?\/|[A-Za-z]:[\\/]|\\\\)[^\r\n"'`<>|,;\])]*[^\s"'`<>|,;\])]/gm,
     (_match, prefix?: string) => `${prefix ?? ''}[경로 가림]`
   )
 }

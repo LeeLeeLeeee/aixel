@@ -4,9 +4,13 @@ import { join } from 'node:path'
 import { createErrorStore } from '../../src/core/errorStore'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { createStyleDraft, publishStyleDraft, putStyleImages, readStyle } from '../../src/core/styles'
 import { ERROR_IPC } from '../../src/shared/errors'
 import type { RunView } from '../../src/shared/runs'
 import { prepareTaskFixture } from './taskFixture'
@@ -41,7 +45,7 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
     if (!picked.draft) throw new Error('시험 시안이 없습니다.')
     await confirmStage(designTarget, picked.draft.documentHash)
 
-    async function fail(number: number, code: 'grid-mixed' | 'frame-mismatch', located = false): Promise<void> {
+    async function fail(number: number, code: 'grid-mixed' | 'frame-mismatch', located?: 'picture' | 'coordinates'): Promise<void> {
       const runId = `private-run-${number}`
       const work = join(root, 'assets', assetId, 'runs', runId, 'work')
       const at = `2026-12-16T09:${number}:00.000Z`
@@ -61,12 +65,12 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
         await writeJsonAtomic(join(work, 'failure.json'), { code, picture: {
           bounds: { x: 9, y: 8, w: 43, h: 29 }, cells: [{ x: 12, y: 10 }, { x: 13, y: 10 }], cellCount: 6
         } })
-        await writeFile(join(work, 'input.png'), encodePng(input))
+        if (located === 'picture') await writeFile(join(work, 'input.png'), encodePng(input))
       }
     }
     for (const number of [11, 15]) await fail(number, 'grid-mixed')
-    await fail(16, 'frame-mismatch')
-    await fail(17, 'frame-mismatch', true)
+    await fail(16, 'frame-mismatch', 'coordinates')
+    await fail(17, 'frame-mismatch', 'picture')
 
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
@@ -85,6 +89,10 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
     await expect(dialog.locator('pre')).not.toContainText('/Users/test')
     await dialog.getByRole('button', { name: '원문 접기' }).click()
     await expect(dialog.locator('pre')).toHaveCount(0)
+    await dialog.getByRole('button', { name: /숲길 · 실행 16/ }).click()
+    await expect(dialog).toContainText('그림 없음 · 위치 기록 있음')
+    await expect(dialog.getByRole('button', { name: '확대해 보기' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: /숲길 · 실행 17/ }).click()
     await dialog.getByRole('button', { name: '확대해 보기' }).click()
     await expect(dialog.locator('h2')).toHaveText('실행 17 · 문제 자리')
     await expect(page.getByRole('dialog')).toHaveCount(1)
@@ -126,12 +134,94 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
     await app.evaluate(({ BrowserWindow }, event) => BrowserWindow.getAllWindows()[0].webContents.send(event), ERROR_IPC.changed)
     await errorButton(page, 2).click()
     await expect(dialog.getByRole('button', { name: new RegExp(frameMismatch) })).toContainText('3건 새 1')
+    await dialog.getByRole('button', { name: '원문 펼치기' }).click()
+    await expect(dialog.locator('pre')).toBeVisible()
     await dialog.getByRole('button', { name: '보이는 발생 1건 확인' }).click()
     await expect.poll(() => page.evaluate(async (library) => (await window.aixelErrors.list(library)).unread, root)).toBe(1)
-    await dialog.getByRole('button', { name: new RegExp(gridMixed) }).click()
+    await expect(dialog.getByRole('button', { name: new RegExp(gridMixed), pressed: true })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '원문 펼치기' })).toBeVisible()
+    await expect(dialog.locator('pre')).toHaveCount(0)
     await dialog.getByRole('button', { name: '시안 다시 요청' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(page.getByRole('dialog', { name: '작업 값·실행' })).toBeVisible()
+    const settings = page.getByRole('dialog', { name: '작업 값·실행' })
+    await expect(settings).toBeVisible()
+    await settings.getByRole('button', { name: '닫기' }).click()
+    await errorButton(page, 1).click()
+    await dialog.getByRole('button', { name: '시안 다시 요청' }).click()
+    await expect(settings).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('I2 · 저장 전 화풍을 지키고 오류가 기록된 소품 판을 연다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('화풍에서 오류 판 열기')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = fixture.library
+    const { asset } = await createKindAsset({ root: lib.root, name: '폭포', request: '작은 폭포', gameId: null,
+      layered: { template: 'empty' }, settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 },
+        tileSize: 16, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false } } })
+    const stageId = '05-prop'
+    const stage = new StageStore<PixelDocument>(asset, stageId)
+    const color = '#4a8fd8'
+    const picture = async (size: number) => {
+      const image = blankImage(size, size)
+      setPixel(image, 0, 0, color)
+      const bytes = encodePng(image)
+      const blob = await asset.blobs.put(bytes, 'png')
+      const document: PixelDocument = {
+        ...pixelDocument(size, size, [color], blob),
+        layered: { version: 1, canvas: { width: size, height: size }, layers: [{
+          id: 'base', base: true, name: '바탕', x: 0, y: 0, phaseMs: 0, speed: 1, blend: 'normal', prompt: '',
+          body: { kind: 'still', width: size, height: size, image: { hash: blob.hash, ext: 'png' } }
+        }] },
+        finish: { kind: 'prop', anchor: { x: 0, y: 0 }, collision: { x: 0, y: 0, width: 1, height: 1 }, light: null }
+      }
+      return { bytes, document }
+    }
+    const first = await picture(4)
+    const origin = { inputs: [], startedFrom: null }
+    const draft = await stage.createDraft(first.document, 'human', origin)
+    await stage.commitVersion('human')
+    const place = { assetId: asset.meta.assetId, stageId, versionId: '1' }
+    await createErrorStore(fixture.userData).record(lib.root, { operation: 'game:send', code: 'send-check',
+      operationLabel: '게임에 보내기', raw: '보내기 검사 실패', target: { assetId: asset.meta.assetId, stageId, assetName: '폭포', stageName: '마무리' },
+      location: { place } })
+    await stage.replaceDraft((await picture(8)).document, 'human', origin, draft)
+    await stage.commitVersion('human')
+    const { draftId } = await createStyleDraft(lib)
+    const representativeImages = await putStyleImages(lib, { draftId }, [{ name: '물빛.png', bytes: first.bytes }])
+    await publishStyleDraft(lib, draftId, { name: '물빛', description: '맑은 물',
+      representativeImages, paletteRef: null, pixelization: { dithering: 'off', edgeMidtones: true, outline: { mode: 'keep' } } })
+
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.getByRole('tab', { name: '화풍' }).click()
+    await page.getByRole('button', { name: '물빛', exact: true }).click()
+    const field = page.getByLabel('화풍 이름')
+    await field.fill('저장 전 물빛')
+    const dialog = errorDialog(page)
+    const openWork = async () => {
+      await errorButton(page, 1).click()
+      await dialog.getByRole('button', { name: '작업 열기' }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+    await openWork()
+    await expect(page.getByText('저장하지 않은 수정이 있습니다.')).toBeVisible()
+    await page.getByRole('button', { name: '계속 고치기' }).click()
+    await expect(field).toHaveValue('저장 전 물빛')
+    await openWork()
+    await page.getByRole('button', { name: '수정 버리고 나가기' }).click()
+    await expect(page.getByRole('heading', { name: '마무리 1판' })).toBeVisible()
+    const archived = page.getByRole('main').locator('img')
+    await expect.poll(() => archived.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(4)
+    await page.getByRole('button', { name: '작업 그림으로 돌아가기' }).click()
+    await expect(page.getByRole('heading', { name: '마무리 1판' })).toHaveCount(0)
+    expect(await readStyle(lib, draftId)).toMatchObject({ name: '물빛', version: 1 })
   } finally {
     await app?.close()
     await fixture.dispose()

@@ -8,7 +8,7 @@ import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanv
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
 import type { WorkspaceCommand } from './contract'
-import { placeOf, rememberPlace, takeSettingsOnArrival } from './place'
+import { onSettingsArrival, placeOf, rememberPlace } from './place'
 import { WorkspaceTimeline } from './timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './timeline/playback'
 import './tileWorkspace.css'
@@ -68,9 +68,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     }
   }, [!!p.candidate])
   const [showSettings, setShowSettings] = useState(false)
-  useEffect(() => {
-    if (takeSettingsOnArrival(root, assetId, stageId)) setShowSettings(true)
-  }, [])
+  useEffect(() => onSettingsArrival(root, assetId, stageId, () => setShowSettings(true)), [root, assetId, stageId])
   const [compare, setCompare] = useState(false)
   const [corrections, setCorrections] = useState(false)
   const [color, setColor] = useState<string | null>(null)

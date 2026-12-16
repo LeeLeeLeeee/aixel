@@ -5,9 +5,12 @@ import type { ErrorCrop, ErrorOccurrence } from '../../shared/errors'
 export interface ErrorDestination {
   assetId: string
   stageId: string | null
+  versionId?: string
   send?: boolean
   picture?: boolean
 }
+
+export type LeaveForError = (open: () => void) => boolean
 
 export interface ErrorArrival {
   root: string
@@ -34,9 +37,10 @@ export function hasErrorDestination(library: LibraryView, destination: ErrorDest
 export function occurrenceDestinations(error: ErrorOccurrence) {
   const assetId = error.location?.place?.assetId ?? error.target.assetId
   const stageId = error.location?.place?.stageId ?? error.target.stageId ?? null
+  const versionId = error.location?.place?.versionId ?? error.target.versionId
   const inputStageId = error.target.inputStageId
   return {
-    place: assetId ? { assetId, stageId } : null,
+    place: assetId ? { assetId, stageId, versionId } : null,
     design: assetId && inputStageId === '01-design' ? { assetId, stageId: inputStageId } : null,
     send: assetId ? { assetId, stageId, send: true } : null
   }

@@ -2,7 +2,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 
 import type { ErrorCode, ErrorCrop, ErrorOccurrence, ErrorOccurrenceSummary } from '../../shared/errors'
 import { openSettingsOnArrival } from '../workspace/place'
 import { ErrorPicture } from './ErrorPicture'
-import { ErrorNavigationContext, occurrenceDestinations } from './errorNavigation'
+import { ErrorNavigationContext, occurrenceDestinations, type ErrorDestination, type LeaveForError } from './errorNavigation'
 import { errorInput, errorPage, errorRaw, errorStage, errorTime, occurrenceRows, ERROR_PAGE_SIZE, type ErrorListing } from './errorView'
 
 const toolNames: Record<string, string> = { codex: '코덱스', claude: '클로드', agy: '에이지와이' }
@@ -36,9 +36,10 @@ type Props = {
   close(): void
   reload(): void
   openSettings(): void
+  leaveForError?: LeaveForError
 }
 
-export function ErrorDialog({ root, listing, readError, initialId, close, reload, openSettings }: Props): React.JSX.Element {
+export function ErrorDialog({ root, listing, readError, initialId, close, reload, openSettings, leaveForError }: Props): React.JSX.Element {
   const modal = useRef<HTMLDialogElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const enlarge = useRef<HTMLButtonElement>(null)
@@ -55,7 +56,7 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
   const [detail, setDetail] = useState<ErrorOccurrence | null>(null)
   const [detailState, setDetailState] = useState<{ id: string; error: boolean } | null>(null)
   const [crop, setCrop] = useState<{ id: string; picture: ErrorCrop | null } | null>(null)
-  const [raw, setRaw] = useState(false)
+  const [rawId, setRawId] = useState<string | null>(null)
   const [zoom, setZoom] = useState(false)
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState('')
@@ -105,6 +106,7 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
   const selected = visible.find(({ id }) => id === chosenId) ?? visible[0]
   const selectedId = selected?.id
   const scopeRoot = group?.scope === 'app' ? null : root
+  useEffect(() => setRawId(null), [scopeRoot, selectedId])
   useEffect(() => {
     if (!selectedId) return
     let live = true
@@ -123,23 +125,31 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
   }, [api, scopeRoot, selectedId, listing])
 
   const occurrence = selected && detail?.id === selected.id ? detail : null
+  const raw = rawId === selectedId
   const picture = crop && crop.id === selectedId ? crop.picture : null
+  const location = occurrence?.location
+  const spot = location?.spot
+  const located = location?.picture || spot?.cells?.length || spot?.frameId || spot?.layerId
   const app = group?.scope === 'app'
   const destinations = occurrence && occurrenceDestinations(occurrence)
   const openPlace = destinations && destinations.place && navigation?.canOpen(destinations.place) ? destinations.place : null
   const jump = root && picture && openPlace && occurrence?.location?.place && navigation &&
     // The tile screen displays the marked run input in its canvas, in the input's coordinate space.
     navigation.canOpen({ ...openPlace, picture: true }) ? openPlace : null
-  const openDestination = (destination: NonNullable<typeof openPlace>, mode?: 'picture' | 'request'): void => {
+  const openDestination = (destination: ErrorDestination, mode?: 'picture' | 'request'): void => {
     const arrival = mode === 'picture' && root && picture && occurrence ? { root, crop: picture, occurrence } : undefined
-    if (!navigation?.open(destination, arrival)) {
+    const open = (): boolean => {
+      if (!navigation?.open(destination, arrival)) return false
+      if (mode === 'request' && root && destination.stageId) openSettingsOnArrival(root, destination.assetId, destination.stageId)
+      return true
+    }
+    if (!(leaveForError ? leaveForError(open) : open())) {
       setMessage('지금은 화면을 열 수 없습니다. 그리던 작업을 먼저 마쳐 주세요.')
       return
     }
-    if (mode === 'request' && root && destination.stageId) openSettingsOnArrival(root, destination.assetId, destination.stageId)
     close()
   }
-  const resetDetail = (): void => { setRaw(false); setZoom(false); setMessage('') }
+  const resetDetail = (): void => { setRawId(null); setZoom(false); setMessage('') }
   const movePage = (next: number): void => { setPage(next); setChosenId(null); resetDetail() }
 
   const acknowledge = async (): Promise<void> => {
@@ -273,11 +283,11 @@ export function ErrorDialog({ root, listing, readError, initialId, close, reload
               <div><strong>문제 자리</strong>
                 <span className="err-muted">{locale.format(picture.cellCount)} 중 {locale.format(picture.cells.length)} 표시</span>
                 <button type="button" className="btn" ref={enlarge} onClick={() => { setMessage(''); setZoom(true) }}>확대해 보기</button></div>
-            </div> : <p className="err-muted">{occurrence.location?.picture && crop?.id !== selectedId
-              ? '문제 자리 읽는 중…' : '그림 없음 · 위치 기록 없음'}</p>}
+            </div> : <p className="err-muted">{location?.picture && crop?.id !== selectedId
+              ? '문제 자리 읽는 중…' : located ? '그림 없음 · 위치 기록 있음' : '그림 없음 · 위치 기록 없음'}</p>}
             {action?.kind === 'login' && <p>쓰던 실행기에 로그인한 뒤 다시 실행해 주세요.</p>}
             {!actionButton && !jump && !designActions && action && <p>{action.label}</p>}
-            <button type="button" className="err-raw-toggle" aria-expanded={raw} onClick={() => setRaw(!raw)}>원문 {raw ? '접기' : '펼치기'}</button>
+            <button type="button" className="err-raw-toggle" aria-expanded={raw} onClick={() => setRawId(raw ? null : occurrence.id)}>원문 {raw ? '접기' : '펼치기'}</button>
             {raw && <><p className="err-muted">인증 정보 · 경로 가림</p><pre>{errorRaw(occurrence.raw) || '기록된 원문이 없습니다.'}</pre></>}
           </section> : null}
         </div>

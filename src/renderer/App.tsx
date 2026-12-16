@@ -32,6 +32,7 @@ import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
 import { RunNavContext, type RunNav } from './common/RunsMenu'
 import { ErrorNavigationContext, hasErrorDestination, type ErrorArrival, type ErrorNavigation } from './errors/errorNavigation'
+import { ErrorVersionScreen } from './errors/ErrorVersionScreen'
 import { PathEditor } from './effects/PathEditor'
 import { onOpenPathEditor, pathEditorBack, type PathOpenRequest } from './effects/pathNav'
 import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
@@ -62,7 +63,7 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival })
+  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   | (MotionOrigin & { old?: boolean })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
@@ -103,10 +104,11 @@ function Screens(): React.JSX.Element {
   const { settings } = useStageSettings()
   const errorNav: ErrorNavigation = {
     canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination, settings?.workspace === true),
-    open: ({ assetId, stageId, send }, errorArrival) => {
+    open: ({ assetId, stageId, send, versionId }, errorArrival) => {
       if (!stageId || pathDirty.current) return false
-      setScreen(!send && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
-        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival })
+      const errorVersionId = send || errorArrival ? undefined : versionId
+      setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
+        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId })
       return true
     },
     arrival: screen.kind === 'stage' && 'errorArrival' in screen ? screen.errorArrival : undefined,
@@ -402,6 +404,12 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
+  if (library && screen.kind === 'stage' && 'errorVersionId' in screen && screen.errorVersionId !== undefined) {
+    const { assetId, stageId, errorVersionId } = screen
+    return <ErrorVersionScreen key={JSON.stringify([library.root, assetId, stageId, errorVersionId])}
+      root={library.root} assetId={assetId} assetName={nameOf(assetId)} stageId={stageId} versionId={errorVersionId}
+      onLibrary={toLibrary} onWork={() => open({ assetId, stageId })} />
+  }
   // W81 F: with 「새 작업 화면」, a character's 자세 확인, its motions and 게임에 보내기 open on the character's work screen.
   const want = workspace && library ? characterWant(screen, library.assets) : null
   if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {

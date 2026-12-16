@@ -64,5 +64,8 @@ describe('오류 표시', () => {
     )
     expect(errorRaw('범위 4/5 · 4×4, 다시 읽기')).toBe('범위 4/5 · 4×4, 다시 읽기')
     expect(errorRaw('open /Users/My Name/input.png, 다시 읽기')).toBe('open [경로 가림], 다시 읽기')
+    expect(errorRaw('입력 파일 `/Users/My Name/source.png`과 `C:\\My Name\\a.png` 확인 · `crop` 실패')).toBe(
+      '입력 파일 [경로 가림]과 [경로 가림] 확인 · `crop` 실패'
+    )
   })
 })

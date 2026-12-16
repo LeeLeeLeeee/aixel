@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ErrorDialog } from './ErrorDialog'
-import { useOpenErrorOccurrence } from './errorNavigation'
+import { useOpenErrorOccurrence, type LeaveForError } from './errorNavigation'
 import { errorListing, type ErrorListing } from './errorView'
 import './errors.css'
 
-export function ErrorMenu({ root, openSettings }: {
+type Props = {
   root: string | null
   openSettings: () => void
-}): React.JSX.Element {
-  // Top bars can survive a library switch. Keep dialogs and pending responses scoped to their original library.
-  return <RootErrors key={root ?? ''} root={root} openSettings={openSettings} />
+  leaveForError?: LeaveForError
 }
 
-function RootErrors({ root, openSettings }: {
-  root: string | null
-  openSettings: () => void
-}): React.JSX.Element {
+export function ErrorMenu(props: Props): React.JSX.Element {
+  // Top bars can survive a library switch. Keep dialogs and pending responses scoped to their original library.
+  return <RootErrors key={props.root ?? ''} {...props} />
+}
+
+function RootErrors({ root, openSettings, leaveForError }: Props): React.JSX.Element {
   const [listing, setListing] = useState<ErrorListing | null>(null)
   const [revision, setRevision] = useState(0)
   const [readError, setReadError] = useState(false)
@@ -48,6 +48,6 @@ function RootErrors({ root, openSettings }: {
       </button> : null}
     </span>
     {open ? <ErrorDialog root={root} listing={listing} readError={readError} initialId={open.id} reload={reload}
-      close={close} openSettings={() => { close(); openSettings() }} /> : null}
+      close={close} openSettings={() => { close(); openSettings() }} leaveForError={leaveForError} /> : null}
   </>
 }
