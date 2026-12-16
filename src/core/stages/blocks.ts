@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { rm } from 'node:fs/promises'
+import { replaceBlocks } from '../blockRecovery'
+import { parsePartGuides } from '../../shared/partGuides'
 import { checkBlocks, type BlockAnswer, type BlockDirection, type BlockItem, type BlockPaint, type BlockRequests,
   type BlockSheet, type BlockTarget, type BlockView } from '../../shared/blocks'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
-import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { MANNEQUIN_STAGE, type MannequinTemplate } from '../../shared/mannequin'
 import { DIRECTIONS, DIRECTIONS_STAGE, DIRECTION_SETS, directionPartsStage, type Direction } from '../../shared/rig'
 import type { RunActResult, RunStartRequest, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -24,7 +25,7 @@ import { askPoseRecut, clearBlockRecut, partsBaseline, poseContext, poseStages, 
 import { calculatePoseJoints, calculatePoseParts } from './taskPose'
 import { rigLayer, type RigCalculationOptions } from './rigStages'
 import { readPoseDraft } from './taskInputs'
-import { addBlockSlots, applyPivots, blockCut, jobFile, transferBrush, type BlockJob, type BlockPose, type BlockResult } from './blockJob'
+import { addBlockSlots, applyFit, applyPivots, matchesCandidate, blockCut, jobFile, transferBrush, type BlockJob, type BlockPose, type BlockResult } from './blockJob'
 
 interface Runs {
   start(request: RunStartRequest): Promise<RunActResult>
@@ -45,7 +46,11 @@ interface Book {
 const stale = '그림이나 덩어리가 바뀌었습니다. 다시 열어 주세요.'
 const invalid = '덩어리 이름과 연결, 도형과 칠한 위치를 확인해 주세요.'
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
-const key = (d: Pick<BlockDirection, 'direction' | 'source' | 'frameId'>) => hashJson([d.direction, d.source, d.frameId])
+const key = (d: Pick<BlockDirection, 'direction' | 'pictureUrl'>) => hashJson([d.direction, d.pictureUrl])
+function sidePairs(asset: AssetHandle) {
+  const plan = assetBodyPlan(asset.meta)
+  return plan ? bodyPlanFor(plan).sidePairs : []
+}
 const hashes = (d: BlockDirection) => Object.fromEntries(d.sheet.items.map(i =>
   [i.id, hashJson([i, d.ink.filter(c => d.check.owners[c] === i.id)])]))
 
@@ -89,9 +94,10 @@ export function validateSheet(sheet: BlockSheet, d: BlockDirection, required: Bl
   }
 }
 
-export function mirrorSheet(sheet: BlockSheet, width: number): BlockSheet {
+export function mirrorSheet(sheet: BlockSheet, width: number, pairs: MannequinTemplate['sidePairs'] = []): BlockSheet {
   const swap = (id: string) => {
-    const other = id.replace(/_([lr])(?=_|$)/, (_, side) => side === 'l' ? '_r' : '_l')
+    const pair = pairs.find(p => p.left === id || p.right === id)
+    const other = pair ? (pair.left === id ? pair.right : pair.left) : id.replace(/_([lr])(?=_|$)/, (_, side) => side === 'l' ? '_r' : '_l')
     return sheet.items.some(i => i.id === other) ? other : id
   }
   const flip = (c: number) => c + width - 1 - 2 * (c % width)
@@ -103,8 +109,8 @@ export function mirrorSheet(sheet: BlockSheet, width: number): BlockSheet {
 
 async function load(asset: AssetHandle) {
   const s = await snapshot(asset)
-  if (!s.touchRef) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
-  const touch = s.touchRef
+  if (!s.selectedTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
+  const touch = s.selectedTouch
   const doc = (await readPinned(asset, touch)).document
   const file = join(asset.dir, 'blocks', 'v1', touch.version + '-' + touch.hash, 'book.json')
   const book: Book = await exists(file) ? await readJson(file) as Book : { items: initialItems(asset), sheets: {} }
@@ -115,10 +121,17 @@ async function load(asset: AssetHandle) {
   function add(direction: Direction, source: InputRef, frameId: string, picture: Rgba, mirror?: BlockDirection) {
     const { width, height } = picture
     const ink = Array.from({ length: width * height }, (_, c) => c).filter(c => picture.data[c * 4 + 3])
-    const saved = book.sheets[key({ direction, source, frameId })]
-    const sheet = mirror ? mirrorSheet(mirror.sheet, width) : { items: book.items, paint: saved?.paint ?? { brush: {}, shapes: [] } }
+    const pictureUrl = pngUrl(encodePng(picture))
+    const id = key({ direction, pictureUrl })
+    const legacy = hashJson([direction, source, frameId])
+    if (!mirror && !book.sheets[id] && book.sheets[legacy]) {
+      book.sheets[id] = book.sheets[legacy]
+      delete book.sheets[legacy]
+    }
+    const saved = book.sheets[id]
+    const sheet = mirror ? mirrorSheet(mirror.sheet, width, sidePairs(asset)) : { items: book.items, paint: saved?.paint ?? { brush: {}, shapes: [] } }
     const check = checkBlocks(sheet, width, height, ink)
-    const d: BlockDirection = { direction, source, frameId, width, height, ink, sheet, check, pictureUrl: pngUrl(encodePng(picture)),
+    const d: BlockDirection = { direction, source, frameId, width, height, ink, sheet, check, pictureUrl,
       touched: mirror?.touched ?? saved?.touched ?? false, changedIds: [], mirrorOf: mirror?.direction,
       state: mirror ? 'mirror' : direction === base ? 'base' : !saved ? 'waiting' :
         saved.baseHash !== hashJson(hashes(directions[0])) ? 'stale' : saved.touched ? 'edited' : 'transferred' }
@@ -145,7 +158,7 @@ async function load(asset: AssetHandle) {
     }
     add(direction, src.source, src.frameId, pic, src)
   }
-  const hash = hashJson([s.sourceHash, other, dirs && versionRef(asset, dirs), book.items, book.sheets])
+  const hash = hashJson([s.sourceHash, touch, { ...s.choices, recut: undefined, guideAttempt: undefined }, other, dirs && versionRef(asset, dirs), book.items, book.sheets])
   const view: BlockView = { hash, base, touch, directions, runId: book.pending?.runId ?? null, candidate: null,
     accepted: !!book.sheets[key(directions[0])]?.previous }
   return { s, doc, file, book, view }
@@ -168,9 +181,12 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
   const joints = old || (await calculatePoseJoints({ asset, touch, model }, options)).document
   const skeleton = rigLayer(joints)!.skeleton!
   if (!old && previous) {
+    const id = directionPartsStage(d.direction)
+    const prior = await readPoseDraft(asset, id) ?? await store(asset, id).latestVersion()
+    const bones = prior && rigLayer(prior.document)?.skeleton?.bones
     for (const joint of previous.joints) {
       const bone = skeleton.bones.find(b => b.id === joint.boneId)
-      if (bone && !d.changedIds.includes(joint.blockId)) bone.pivot = joint.point
+      if (bone && !d.changedIds.includes(joint.blockId)) bone.pivot = bones?.find(b => b.id === joint.boneId)?.pivot ?? joint.point
     }
   }
   if (old && previous && skeleton.slots) {
@@ -182,7 +198,7 @@ async function buildPose(asset: AssetHandle, state: Loaded, d: BlockDirection, o
   return { touch, model: parsePixelDocument(model), joints: parsePixelDocument(joints) }
 }
 
-async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pose: BlockPose, answer: BlockAnswer,
+async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pose: BlockPose, answer: BlockAnswer, candidate: NonNullable<BlockResult['candidate']>,
   req: BlockRequests['accept'], options: Partial<RigCalculationOptions>) {
   const { s, view } = state
   const base = d.direction === view.base
@@ -204,32 +220,66 @@ async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pos
     return false
   }
   if (cut.kind !== 'ready') throw new Error(cut.kind === 'failed' ? cut.error : '덩어리 안에서 부위를 자를 수 없습니다.')
+  if (!await matchesCandidate(asset, cut.result.document, d, candidate)) {
+    throw new Error('이전 부위 편집을 합치면 후보와 달라집니다. 부위의 칠과 배치를 확인해 주세요.')
+  }
+  const guides = old && rigLayer(old)?.guides
+  if (guides) {
+    const layer = rigLayer(cut.result.document)!
+    if (guides.width !== d.width || guides.height !== d.height || guides.direction !== d.direction) {
+      throw new Error('기존 울타리의 크기와 방향을 확인해 주세요.')
+    }
+    layer.guides = parsePartGuides({ ...guides, touch: view.touch }, layer)
+  }
   if (base) await replaceBlockPose(asset, s, pose.model, pose.joints, cut, req.runId, pose.touch, options)
   else {
     const def = (await stageGraph(asset)).stages.find(stage => stage.id === id)
     if (!def || !s.modelVersion) throw new Error('방향 그림과 기준 자세를 먼저 확정해 주세요.')
     const { document, checks, proposals, skipped } = cut.result
     await saveStageArtifacts(stageContextOf(asset, def)!, document, { checks, proposals, skipped })
+    const baseline = await asset.blobs.put(Buffer.from(JSON.stringify(cut.baseline)), 'json')
     await store(asset, id).replaceDraftInLock(document, 'tool:stage',
-      { inputs: [d.source, versionRef(asset, s.modelVersion)], startedFrom: d.source, runId: req.runId }, draft)
+      { directionBaseline: baseline.hash, inputs: [d.source, versionRef(asset, s.modelVersion)], startedFrom: d.source, runId: req.runId }, draft)
     await clearBlockRecut(asset, s)
   }
   return true
 }
 
-async function rollbackOnFailure(asset: AssetHandle, ids: readonly string[], work: () => Promise<void>) {
-  const paths = [...ids.map(id => join(store(asset,id).dir, 'draft.json')), join(asset.dir,'.pose-choices.json')]
-  const before = await Promise.all(paths.map(async p => await exists(p) ? readJson(p) : null))
-  try { await work() }
-  catch (error) {
-    await Promise.all(paths.map((p,i) => before[i] === null ? rm(p,{ force: true }) : writeJsonAtomic(p,before[i])))
-    throw error
-  }
+function applyTransfers(state: Loaded, input: BlockJob, transfers: BlockResult['transfers']) {
+  transfers.forEach((answer, i) => {
+    const dest = input.transfers[i]
+    state.book.sheets[key(dest)] = { ...state.book.sheets[key(dest)], paint: { brush: transferBrush(dest, answer), shapes: [] },
+      baseHash: hashJson(hashes(input.base)), touched: false }
+  })
+  delete state.book.pending
+}
+
+export async function finishTransfer(asset: AssetHandle, job: string, runId: string, input: BlockJob,
+  transfers: BlockResult['transfers'], cancelled: () => boolean) {
+  await graphLock(asset, async () => {
+    const state = await load(asset)
+    const pending = state.book.pending
+    if (pending?.runId !== runId || pending.job !== job || state.view.hash !== input.hash) throw new Error(stale)
+    await refuseHeld(asset.dir, 'edit')
+    if (cancelled()) return
+    applyTransfers(state, input, transfers)
+    await writeJsonAtomic(state.file, state.book)
+  })
 }
 
 export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>, target: BlockTarget,
   method: keyof BlockRequests, req?: BlockRequests[keyof BlockRequests]): Promise<BlockView> {
   const initial = await stageAsset(target)
+  if (method === 'open') {
+    const { book, view } = await load(initial)
+    if (!book.pending || book.pending.hash !== view.hash) return { ...view, runId: null }
+    const { runId } = book.pending
+    const run = (await runs.assetRuns(target.root, target.assetId)).find(r => r.runId === runId)
+    if (run && ['queued', 'running'].includes(run.state)) return view
+    if (run?.state !== 'done') return { ...view, runId: null }
+    const { candidate } = await readJson(jobFile(initial, runId)) as BlockResult
+    return { ...view, candidate }
+  }
   return graphLock(initial, () => withStageLocks(initial.dir, async () => {
     const asset = await stageAsset(target)
     const state = await load(asset)
@@ -240,12 +290,11 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
     }
     const base = view.directions[0]
     if (req && req.hash !== view.hash) throw new Error(stale)
-    if (method !== 'open') await refuseHeld(asset.dir, 'edit')
+    await refuseHeld(asset.dir, 'edit')
     if (book.pending) {
       const { runId, hash, job } = book.pending
       const run = (await runs.assetRuns(target.root, target.assetId)).find(r => r.runId === runId)
       if (run && ['queued','running'].includes(run.state)) {
-        if (method === 'open') return view
         throw new Error('덩어리 실행을 마치거나 중단한 뒤 고쳐 주세요.')
       }
       if (method === 'discard' && req && 'runId' in req && req.runId === runId) {
@@ -257,47 +306,43 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
         const result = await readJson(jobFile(asset,runId)) as BlockResult
         const input = await readJson(jobFile(asset,job)) as BlockJob
         if (hashJson(input) !== job || input.hash !== hash) throw new Error(stale)
-        const { candidate, transfers, answer } = result
-        if (candidate && method === 'open') return { ...view, candidate }
-        if (!candidate) await refuseHeld(asset.dir, 'edit')
+        const { candidate, transfers, answer, fit } = result
+        if (!candidate || !answer || !input.pose || method !== 'accept' || !req || !('candidateHash' in req) || req.runId !== runId ||
+          req.candidateHash !== candidate.hash || candidate.hash !== hashJson([job, answer, transfers, fit, { ...candidate, hash: '' }])) throw new Error(stale)
+        if (candidate.outside.length || candidate.problems.length || candidate.emptyParts.length) throw new Error('받기 전에 덩어리 문제를 고쳐 주세요.')
         const d = input.target
-        const apply = async () => {
-          if (candidate) {
-            if (method !== 'accept' || !req || !('candidateHash' in req) || req.runId !== runId ||
-              req.candidateHash !== candidate.hash || candidate.hash !== hashJson([job, answer, transfers, { ...candidate, hash: '' }])) throw new Error(stale)
-            if (candidate.outside.length || candidate.problems.length || candidate.emptyParts.length) throw new Error('받기 전에 덩어리 문제를 고쳐 주세요.')
-            if (!await receive(asset, state, d, input.pose!, answer!, req, options)) {
-              const recut = (await snapshot(asset)).choices.recut?.ask.sourceHash
-              book.pending = { runId, hash, job, recut }
-              await writeJsonAtomic(file, book)
-              return
-            }
+        await applyFit(asset, input, fit, options)
+        const pose = input.pose
+        await replaceBlocks(asset.dir, d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], file, async () => {
+          if (await receive(asset, state, d, pose, answer, candidate, req, options)) {
             book.sheets[key(d)] = { ...book.sheets[key(d)], hashes: hashes(d), previous: answer }
+            applyTransfers(state, input, transfers)
+          } else {
+            const recut = (await snapshot(asset)).choices.recut?.ask.sourceHash
+            book.pending = { runId, hash, job, recut }
           }
-          transfers.forEach((a,i) => {
-            const dest = input.transfers[i]
-            book.sheets[key(dest)] = { paint: { brush: transferBrush(dest,a), shapes: [] }, baseHash: hashJson(hashes(base)), touched: false }
-          })
-          delete book.pending
-          await writeJsonAtomic(file,book)
-        }
-        await rollbackOnFailure(asset, d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], apply)
+          await writeJsonAtomic(file, book)
+        })
         return book.pending ? { ...view,candidate } : (await load(asset)).view
       }
       delete book.pending
     }
-    if (method === 'open') return { ...view, runId: null }
     if (!req || !('direction' in req)) throw new Error(stale)
     const selected = view.directions.find(d => d.direction === req.direction)
     if (!selected) throw new Error(stale)
     const d = view.directions.find(x => x.direction === selected.mirrorOf) ?? selected
     if (method === 'save' && 'sheet' in req) {
       validateSheet(req.sheet, selected, initialItems(asset))
-      const sheet = selected === d ? req.sheet : mirrorSheet(req.sheet,d.width)
+      const sheet = selected === d ? req.sheet : mirrorSheet(req.sheet, d.width, sidePairs(asset))
       if (d !== base && hashJson(sheet.items) !== hashJson(book.items)) throw new Error('기준 방향에서 목록을 고쳐 주세요.')
       book.items = sheet.items
       const ids = new Set(sheet.items.map(i => i.id))
-      for (const entry of Object.values(book.sheets)) {
+      for (const [sheetId, entry] of Object.entries(book.sheets)) {
+        if (sheetId === key(d)) continue
+        if (entry.touched && (entry.paint.shapes.some(shape => !ids.has(shape.blockId)) ||
+          Object.values(entry.paint.brush).some(id => id && !ids.has(id)))) {
+          throw new Error('다른 방향에서 직접 칠한 덩어리입니다. 그 방향의 칠과 도형을 먼저 지워 주세요.')
+        }
         entry.paint.shapes = entry.paint.shapes.filter(shape => ids.has(shape.blockId))
         for (const [c,id] of Object.entries(entry.paint.brush)) if (id && !ids.has(id)) entry.paint.brush[Number(c)] = null
       }
@@ -310,7 +355,7 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
     const transfer = method === 'transfer'
     if (transfer && (base === d || (d.touched && !('overwrite' in req && req.overwrite === true)))) throw new Error('직접 고친 방향을 덮을지 확인해 주세요.')
     if (!base.ink.length || !d.ink.length || base.check.empty.length || (!transfer && d.check.empty.length)) throw new Error('비어 있는 곳을 먼저 칠해 주세요.')
-    const transfers = transfer ? [d] : view.directions.filter(t => t !== d && t.state === 'stale' && !t.touched)
+    const transfers = transfer ? [d] : view.directions.filter(t => t !== d && (t.state === 'stale' || t.state === 'waiting') && !t.touched)
     const input: BlockJob = { hash: view.hash, base, target: d, transfers,
       ...(!transfer && { pose: await buildPose(asset,state,d,options), previous: book.sheets[key(d)]?.previous }) }
     const job = hashJson(input)

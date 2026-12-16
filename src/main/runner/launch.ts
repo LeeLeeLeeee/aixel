@@ -147,7 +147,8 @@ export function claudeArgs(spec: LaunchSpec): string[] {
     '--permission-mode',
     'dontAsk',
     '--append-system-prompt',
-    spec.textOnly ? TEXT_PROMPT
+    spec.blocks ? 'Read로 작업 폴더의 그림과 JSON을 읽고 Write 또는 Edit로 result.json만 작성합니다. 셸과 MCP는 쓰지 않습니다.'
+      : spec.textOnly ? TEXT_PROMPT
       : spec.pixelization ? `${HEADLESS_HEAD}지시 끝에 적은 시안 파일을 Read로 연 뒤 aixel MCP로 초안을 고칩니다. ${UNSEEN_RULE}`
         : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
     // Before --allowedTools, which takes every following word as another rule.

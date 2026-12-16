@@ -44,6 +44,7 @@ import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
 import { openAsset, type AssetHandle } from '../../core/asset'
+import { finishTransfer } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
@@ -945,7 +946,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
    * earlier one of its kind, so a stage run and a side run of the same stage go on together.
    */
   // W56a: a 기본 동작's after-review (poseNote) neither cuts nor is cut by the motion's build runs.
-  const sideKind = (task: RunTask): string => task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'poseNote' ? task.kind : 'stage'
+  const sideKind = (task: RunTask): string => task.kind === 'blocks' || task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'poseNote' ? task.kind : 'stage'
 
   const sameTarget = (a: AnyRunTarget, b: AnyRunTarget): boolean => {
     if (resolve(a.root) !== resolve(b.root)) return false
@@ -1429,7 +1430,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (!isAssetLive(l)) throw new Error('실행 대상을 알 수 없습니다.')
       const { view, request } = l.record
       if (request.task.kind === 'blocks') {
-        await finishBlockJob(await openTarget(view.target), request.task.job, view.runId, l.workDir, await opts.bridge.tileWorkspaceOptions?.())
+        const asset = await openTarget(view.target)
+        const transfer = await finishBlockJob(asset, request.task.job, view.runId, l.workDir, await opts.bridge.tileWorkspaceOptions?.())
+        if (transfer) await finishTransfer(asset, request.task.job, view.runId, transfer.job, transfer.transfers, () => l.cancelRequested)
         if (l.cancelRequested) return await finishCanceled(l)
         return await finishDone(l, '덩어리 결과를 준비했습니다.', 'accepted')
       }

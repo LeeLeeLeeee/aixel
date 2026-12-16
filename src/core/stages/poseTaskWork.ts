@@ -117,7 +117,7 @@ function withoutGuides(document: PixelDocument): PixelDocument {
 }
 
 export async function partsBaseline(asset: AssetHandle, parts: DraftFile<PixelDocument> | null, version: VersionFile<PixelDocument> | null) {
-  const baseline = await readPoseBaseline(asset, parts ? parts.origin?.pose : version ?? undefined)
+  const baseline = await readPoseBaseline(asset, parts ? parts.origin?.pose ?? { baseline: parts.origin?.directionBaseline } : version ?? undefined)
   // Undoing from a confirmed version can only recover that version, including its edits.
   if (baseline || !parts?.history.done.length || parts.origin?.runId || parts.origin?.startedFrom?.stageId === PARTS) return baseline
   return draftStart(store(asset, PARTS), parts)
@@ -570,11 +570,11 @@ export async function replaceBlockPose(asset: AssetHandle, s: Snapshot, model: P
     ctx, setup, model: modelFit(model), joints: null, check: true, baseDocument: joints
   }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
   await saveStageArtifacts(ctx, joints, { checks: report.checks, proposals: report.proposals, skipped: report.skipped })
-  const touch = s.touchRef!
+  const touch = s.selectedTouch!
   const baseline = await asset.blobs.put(Buffer.from(JSON.stringify(cut.baseline)), 'json')
   const { document, checks, proposals, skipped } = cut.result
   const origins = [
-    poseOrigin({ touch, drafts: [], initialModel: null }),
+    poseOrigin({ touch, drafts: [], initialModel: null, ...(s.keepPrevious && { restoredAgainst: s.touchRef! }) }),
     poseOrigin(dependencies(touch, model)),
     poseOrigin({ ...dependencies(touch, model, joints), baseline: baseline.hash })
   ]

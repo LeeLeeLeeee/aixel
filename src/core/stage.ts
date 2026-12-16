@@ -64,6 +64,7 @@ export interface DraftOrigin {
   candidateId?: string
   pending?: boolean
   pose?: PoseDraftInputs
+  directionBaseline?: string
   kept?: InputRef[]
   inputCopyWarnings?: string[]
   /** W66: the newest 시안 number when the confirmed 시안 was picked again; newer 시안 than this are new again. */
@@ -560,6 +561,7 @@ export class StageStore<D = unknown> {
     const outputChange = previous && this.stageId === this.method.exportStage && this.method.outputChange?.(previous.document, document)
     const n = (last ?? 0) + 1
     const pose = this.stageId === '06-parts' ? draft.origin?.pose : undefined
+    const baseline = pose?.baseline ?? draft.origin?.directionBaseline
     return {
       schemaVersion: 1,
       method: this.method.id,
@@ -579,7 +581,7 @@ export class StageStore<D = unknown> {
       ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
       ...(checksOff?.length ? { checksOff: [...checksOff] } : {}),
       ...(partCut === undefined ? {} : { partCut }),
-      ...(pose?.baseline && { baseline: pose.baseline }),
+      ...(baseline && { baseline }),
       ...(pose?.guideRule !== undefined && { guideRule: pose.guideRule }),
       ...(pose?.appliedGuideHash && { appliedGuideHash: pose.appliedGuideHash })
     }

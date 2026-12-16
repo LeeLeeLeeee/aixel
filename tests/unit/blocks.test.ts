@@ -1,18 +1,23 @@
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { tempLibrary } from './helpers'
 import { blocks, mirrorSheet, validateSheet } from '../../src/core/stages/blocks'
 import { transferBrush, visibleParts } from '../../src/core/stages/blockJob'
-import { snapshot } from '../../src/core/stages/poseTaskWork'
+import { inputDraft } from '../../src/core/stages/state'
+import { partsBaseline, poseContext, snapshot } from '../../src/core/stages/poseTaskWork'
 import { createCharacter, TOUCH, PARTS } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { rigLayer } from '../../src/core/stages/rigStages'
+import { saveAssetMeta, openAsset } from '../../src/core/asset'
+import { applyValueChange, isValueChange } from '../../src/core/edits'
+import { withStageLock } from '../../src/core/stageLock'
+import { claudeArgs } from '../../src/main/runner/launch'
+import { modelFit, rigLayer } from '../../src/core/stages/rigStages'
 import { recutPartFence } from '../../src/core/methods/pixel/rigChanges'
-import { DIRECTIONS_STAGE } from '../../src/shared/rig'
+import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
 import { StageStore } from '../../src/core/stage'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel } from '../../src/core/png'
 import { KeyRing } from '../../src/core/ai/keys'
 import { createRunner } from '../../src/main/runner/runner'
 import { defaultBridge } from '../../src/main/runner/stageBridge'
@@ -32,6 +37,10 @@ it('도형은 목록 순서대로 겹치고 붓과 지우개가 우선한다', (
   expect(fillBlocks(sheet, 3, 3, ink).paint.brush[2]).toBe('arm_l')
   expect(mirrorSheet(sheet, 3).paint.brush[1]).toBe('arm_r')
   expect(mirrorSheet(mirrorSheet(sheet, 3), 3)).toEqual(sheet)
+  const wings = ['wingLeft', 'wingRight'].map(id => ({ id, name: id, parent: null }))
+  const flipped = mirrorSheet({ items: wings, paint: { brush: { 0: 'wingLeft' }, shapes: [] } }, 3,
+    [{ left: 'wingLeft', right: 'wingRight', word: '날개' }])
+  expect(flipped.paint.brush[2]).toBe('wingRight')
 })
 
 async function fixture() {
@@ -39,7 +48,7 @@ async function fixture() {
   const { asset } = await createCharacter(lib.root, { name: '병정', request: '사람', gameId: null, partRig: 'biped', mannequin: true })
   const box = blankImage(64, 64)
   for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(box, x, y, '#c0602e')
-  const touch = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(box), 'png'))
+  const touch = pixelDocument(64, 64, ['#c0602e', '#ff0000'], await asset.blobs.put(encodePng(box), 'png'))
   const stage = new StageStore<typeof touch>(asset, TOUCH)
   await stage.createDraft(touch, 'human')
   await stage.commitVersion('human')
@@ -79,7 +88,13 @@ it('빈 곳과 오래된 저장, 순환 연결, 방향의 중복 배정을 막�
 })
 
 it('빈 작업에서 후보를 받아 자세 검사를 남기고 중복 받기를 막는다', async () => {
-  const { view, d, save, request, wait, asset, runs, args, target } = await fixture()
+  const { view, d, save, request, wait, asset, runs, args, target, script } = await fixture()
+  await script(`python3 - <<'PY'
+import json
+d=json.load(open('proposal.json'))
+d['fit']['ground']['x']=31.5
+json.dump(d,open('result.json','w'))
+PY`)
   const id = (await request((await save(view.hash)).hash)).runId!
   const next = await wait(id)
   expect(runs.get(id)?.message).toContain('준비')
@@ -92,6 +107,8 @@ it('빈 작업에서 후보를 받아 자세 검사를 남기고 중복 받기�
   expect(accepted.directions[0].changedIds).toEqual([])
   await expect(blocks(...args, 'accept', accept)).rejects.toThrow()
   const pose = await snapshot(asset)
+  expect(modelFit(pose.model!.document).ground.x).toBe(31.5)
+  await script('cp proposal.json result.json')
   expect([pose.model, pose.joints, pose.parts].map(p => p?.origin?.runId)).toEqual([id, id, id])
   expect((await visibleParts(asset, pose.parts!.document)).size).toBe(d.ink.length)
   expect((await readCharacterTasks(target)).pose?.status).toBe('review')
@@ -101,6 +118,17 @@ it('빈 작업에서 후보를 받아 자세 검사를 남기고 중복 받기�
   const shape = layer.shapes.find(s => s.partId === left)!
   shape.touched = true
   const placement = layer.frames[edited.frames[0].id].find(p => p.partId === left)!
+  const source = decodePng(await asset.blobs.get(shape.image))
+  const painted = blankImage(source.width + 1, source.height)
+  paste(painted, source, 1, 0)
+  placement.x--
+  const cell = next.candidate!.parts.find(p => p.id === left)!.cells[0]
+  const x = cell % 64 - placement.x, y = Math.floor(cell / 64) - placement.y
+  setPixel(painted, x, y, '#ff0000')
+  placement.swap['#ff0000'] = '#c0602e'
+  shape.image = await asset.blobs.put(encodePng(painted), 'png')
+  layer.guides = { v: 1, touch: next.touch, width: 64, height: 64, direction: d.direction, bodyPlan: null,
+    groups: [{ id: 'left', parts: [left], shapes: [{ kind: 'circle', center: { x: 36, y: 20 }, radius: 4 }] }] }
   await new StageStore(asset, PARTS).replaceDraft(edited, 'human', pose.parts!.origin!, pose.parts!)
   const current = await blocks(...args, 'open')
   d.sheet.paint.brush[18 * 64 + 28] = 'torso'
@@ -113,7 +141,10 @@ it('빈 작업에서 후보를 받아 자세 검사를 남기고 중복 받기�
   const after = (await snapshot(asset)).parts!
   expect(after.origin?.runId).toBe(runId)
   const result = rigLayer(after.document)!
-  expect(result.shapes.find(s => s.id === shape.id)).toEqual(shape)
+  expect(result.guides).toEqual(layer.guides)
+  const savedShape = result.shapes.find(s => s.id === shape.id)!
+  expect(pixelAt(decodePng(await asset.blobs.get(savedShape.image)), x, y)).toBe('#ff0000')
+  expect(savedShape).toEqual(shape)
   expect(result.frames[after.document.frames[0].id].find(p => p.partId === left)).toEqual(placement)
 }, 30000)
 
@@ -161,6 +192,7 @@ it('사람이 손댄 방향은 기준이 바뀌어도 덮어쓰기 전까지 보
   touch.directions = { set: 'top-down', base: 'e', drawn: { s: touch.frames[0].id }, flip: { w: 'e' } }
   await dirs.createDraft(touch, 'human')
   await dirs.commitVersion('human')
+  d.sheet.items.push({ id: 'tail', name: '꼬리', parent: 'torso' })
   const initial = await save((await blocks(...args, 'open')).hash)
   const transfer = async (hash: string, overwrite: boolean) => {
     const run = await blocks(...args, 'transfer', { hash, direction: 's', choice, overwrite })
@@ -176,10 +208,23 @@ PY`)
   const south = moved.directions.find(t => t.direction === 's')!
   expect(south.state).toBe('transferred')
   expect(moved.directions.find(t => t.direction === 'w')?.mirrorOf).toBe('e')
-  south.sheet.paint.brush[26 * 64 + 30] = 'arm_r'
+  const book = join(asset.dir, 'blocks', 'v1', moved.touch.version + '-' + moved.touch.hash, 'book.json')
+  const saved = await readFile(book, 'utf8')
+  expect(JSON.parse(saved).pending).toBeUndefined()
+  await withStageLock(join(asset.dir, '.stage-graph-lock'), () => blocks(...args, 'open'))
+  expect(await readFile(book, 'utf8')).toBe(saved)
+  south.sheet.paint.brush[26 * 64 + 30] = 'tail'
   const edited = await blocks(...args, 'save', { direction: 's', sheet: south.sheet, hash: moved.hash })
   d.sheet.paint.brush[18 * 64 + 28] = 'torso'
-  const changed = await save(edited.hash)
+  const tail = d.sheet.items.pop()!
+  await expect(save(edited.hash)).rejects.toThrow('다른 방향')
+  d.sheet.items.push(tail)
+  touch.directions.flip = {}
+  await dirs.replaceDraft(touch, 'human', { inputs: [], startedFrom: null }, await dirs.readDraft())
+  await dirs.commitVersion('human')
+  const reopened = await blocks(...args, 'open')
+  expect(reopened.directions.find(t => t.direction === 's')!.sheet.paint.brush[26 * 64 + 30]).toBe('tail')
+  const changed = await save(reopened.hash)
   expect(changed.directions.find(t => t.direction === 's')).toMatchObject({ state: 'stale', touched: true })
   await expect(transfer(changed.hash, false)).rejects.toThrow('덮을지')
   const reset = await transfer(changed.hash, true)
@@ -204,7 +249,140 @@ it('한 부위 울타리는 가려진 칸을 선택해서 지우고 다른 부�
   const changes = await clip(true, 0)
   expect(changes).toHaveLength(1)
   expect(changes[0]).toMatchObject({ after: { shapes: [{ id: 'behind' }, shapes[1]] } })
+  if (!isValueChange(changes[0])) throw new Error('부위 변경이 없습니다.')
+  const clipped = rigLayer(applyValueChange(touch, changes[0], 'forward'))!
+  const pixels = decodePng(await asset.blobs.get(clipped.shapes[0].image))
+  expect(pixelAt(pixels, 0, 0)).toBe('#c0602e')
+  expect(pixelAt(pixels, 1, 0)).toBeNull()
   await expect(clip(true, 1)).rejects.toThrow('경계')
   shapes[0].touched = true
   await expect(clip(true, 0)).rejects.toThrow('손으로')
 })
+
+it('Claude는 그림을 파일로 읽고 셸 없이 결과만 쓴다', () => {
+  const args = claudeArgs({ prompt: 'test', cwd: '/work', write: ['/work'], standalone: true, blocks: true,
+    mcpUrl: '', token: '', design: false, commands: [], choice: { tool: 'claude', model: null, account: null, effort: 'medium' } })
+  expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('result.json')
+  expect(args).toContain('Read')
+  expect(args.some(a => a.startsWith('Write('))).toBe(true)
+  expect(args.some(a => a.startsWith('Bash('))).toBe(false)
+})
+
+it('받다가 종료되면 다시 열 때 작업본과 선택, 덩어리를 함께 되돌린다', async () => {
+  const { asset, view, save, args } = await fixture()
+  const saved = await save(view.hash)
+  const path = 'blocks/v1/' + view.touch.version + '-' + view.touch.hash + '/book.json'
+  const book = JSON.parse(await readFile(join(asset.dir, path), 'utf8'))
+  const entries = [{ path, before: book }, { path: '.pose-choices.json', before: null },
+    { path: 'stages/mannequin/draft.json', before: null }, { path: 'stages/05-joints/draft.json', before: null }]
+  await writeFile(join(asset.dir, '.blocks-rollback.json'), JSON.stringify(entries))
+  for (const entry of entries) {
+    const file = join(asset.dir, entry.path)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, '{}')
+  }
+  await openAsset(asset.lib, asset.meta.assetId)
+  expect((await blocks(...args, 'open')).hash).toBe(saved.hash)
+  for (const entry of entries.slice(1)) await expect(readFile(join(asset.dir, entry.path))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('이전 손질을 고르면 최신 그림 후보를 막고 선택한 판을 받은 뒤에도 유지한다', async () => {
+  const { asset, touch, view, save, request, wait, args } = await fixture()
+  const accept = async (hash: string) => {
+    const runId = (await request(hash)).runId!
+    const next = await wait(runId)
+    return { hash: next.hash, runId, candidateHash: next.candidate!.hash }
+  }
+  await blocks(...args, 'accept', await accept((await save(view.hash)).hash))
+  const stage = new StageStore(asset, TOUCH)
+  touch.palette.push('#ffeeee')
+  await stage.replaceDraft(touch, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+  await stage.commitVersion('human')
+  const latest = await blocks(...args, 'open')
+  const stale = await accept((await save(latest.hash)).hash)
+  await writeFile(join(asset.dir, '.pose-choices.json'), JSON.stringify({ previous: latest.touch, previousUsed: view.touch }))
+  await expect(blocks(...args, 'accept', stale)).rejects.toThrow('다시 열어')
+  const selected = await blocks(...args, 'open')
+  expect(selected.touch).toEqual(view.touch)
+  const accepted = await blocks(...args, 'accept', await accept(selected.hash))
+  expect(accepted.touch).toEqual(view.touch)
+  expect((await snapshot(asset)).used).toEqual(view.touch)
+}, 30000)
+
+it('새 방향을 자동으로 옮기고 재요청 때 부위 기준본과 손으로 옮긴 관절을 쓴다', async () => {
+  const { asset, touch, choice, script, args, save, wait, d, runs } = await fixture()
+  asset.meta.directionSet = 'top-down'
+  asset.meta.directionParts = ['s']
+  await saveAssetMeta(asset)
+  const dirs = new StageStore<typeof touch>(asset, DIRECTIONS_STAGE)
+  touch.directions = { set: 'top-down', base: 'e', drawn: { s: touch.frames[0].id }, flip: {} }
+  await dirs.createDraft(touch, 'human')
+  await dirs.commitVersion('human')
+  await script(`python3 - <<'PY'
+import json
+d=json.load(open('proposal.json'))
+a=json.load(open('input.json'))['pictures'][0]
+d['transfers'][0]['blocks']=[dict(blockId=b['id'],spans=b['spans']) for b in a['blocks']]
+json.dump(d,open('result.json','w'))
+PY`)
+  const accept = async (hash: string, direction: 'e' | 's') => {
+    const runId = (await blocks(...args, 'request', { hash, direction, choice })).runId!
+    const next = await wait(runId)
+    expect(runs.get(runId)?.state).toBe('done')
+    expect(next.candidate).toMatchObject({ problems: [], outside: [] })
+    return blocks(...args, 'accept', { hash: next.hash, runId, candidateHash: next.candidate!.hash })
+  }
+  const base = await accept((await save((await blocks(...args, 'open')).hash)).hash, 'e')
+  expect(base.directions.find(t => t.direction === 's')?.state).toBe('transferred')
+  await new StageStore(asset, 'mannequin').commitVersion('human')
+  await script('cp proposal.json result.json')
+  await accept((await blocks(...args, 'open')).hash, 's')
+  const stage = new StageStore<typeof touch>(asset, directionPartsStage('s'))
+  const draft = await stage.readDraft()
+  expect(await partsBaseline(asset, draft, null)).toBeTruthy()
+  const edited = structuredClone(draft.document)
+  const bone = rigLayer(edited)!.skeleton!.bones.find(b => b.partId.startsWith('arm_l'))!
+  const point = { x: bone.pivot.x === 36 ? 35 : 36, y: 20 }
+  bone.pivot = point
+  await stage.replaceDraft(edited, 'human', draft.origin!, draft)
+  const current = await blocks(...args, 'open')
+  d.sheet.paint.brush[18 * 64 + 28] = 'torso'
+  const changed = await blocks(...args, 'save', { hash: current.hash, direction: 's', sheet: d.sheet })
+  const result = await accept(changed.hash, 's')
+  expect(result.runId).toBeNull()
+  expect(rigLayer((await stage.readDraft()).document)!.skeleton!.bones.find(b => b.id === bone.id)?.pivot).toEqual(point)
+}, 40000)
+
+it('일반 모형 실행을 시작해도 덩어리 실행이 취소되지 않는다', async () => {
+  const { asset, runs, target, choice, script, request, view, save } = await fixture()
+  await script('sleep 4')
+  const first = (await request((await save(view.hash)).hash)).runId!
+  try {
+    const modelDoc = await inputDraft(await poseContext(asset, 'mannequin'), [view.touch])
+    await new StageStore(asset, 'mannequin').createDraft(modelDoc, 'human', { inputs: [view.touch], startedFrom: view.touch })
+    const model = await runs.start({ target: { ...target, stageId: 'mannequin' }, task: { kind: 'stage' },
+      worker: { type: 'cli', choice }, seenDraftHash: null })
+    if (!model.ok) throw new Error(model.error)
+    await runs.cancel(model.run.runId)
+    expect(['running', 'queued']).toContain(runs.get(first)?.state)
+  } finally {
+    await runs.cancel(first)
+  }
+}, 15000)
+
+it('이전 칠을 합친 결과가 후보와 다르면 받기를 막고 원래 작업본을 남긴다', async () => {
+  const { asset, args, view, save, request, wait } = await fixture()
+  const first = (await request((await save(view.hash)).hash)).runId!
+  const next = await wait(first)
+  await blocks(...args, 'accept', { hash: next.hash, runId: first, candidateHash: next.candidate!.hash })
+  const original = (await snapshot(asset)).parts!
+  const edited = structuredClone(original.document)
+  const layer = rigLayer(edited)!
+  const placement = layer.frames[edited.frames[0].id][0]
+  placement.swap['#c0602e'] = '#ff0000'
+  const before = await new StageStore(asset, PARTS).replaceDraft(edited, 'human', original.origin!, original)
+  const runId = (await request((await blocks(...args, 'open')).hash)).runId!
+  const second = await wait(runId)
+  await expect(blocks(...args, 'accept', { hash: second.hash, runId, candidateHash: second.candidate!.hash })).rejects.toThrow('후보와 달라')
+  expect((await snapshot(asset)).parts).toEqual(before)
+}, 30000)
