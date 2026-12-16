@@ -5,7 +5,7 @@
 //    경로가 「걷기 ▾ · 기준 방향 ▾」, 시간표에 6컷. 끝 컷을 누르면 바로 칠하고, 되돌리기 · 다시 하기는 작업본 해시로 확인.
 // 3. 라이브러리에 갔다 오면 같은 동작 · 컷 · 배율. 앱을 다시 열어도 같은 동작 · 컷.
 // 4. 「걷기 확정」 뒤 다음 행동은 「게임에 보내기」, 묶음에 걷기 6컷(작업본과 같은 컷 순서와 시간).
-// 5. 자세 확인: 시간표 부위 행, 붙는 점 · 도는 점, 몸 틀 겹치기, 부위 펼치기. 설정을 끄면 옛 일 화면.
+// 5. 자세 확인: 그림에서 고르기, 붙는 점 · 도는 점, 몸 틀 겹치기, 부위 펼치기. 설정을 끄면 옛 일 화면.
 // AIXEL_E2E_SHOTS: 장면을 1280×720으로 찍는다.
 import { expect, test, type Page } from '@playwright/test'
 import { chmod, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -781,7 +781,10 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await openTab(page, /^자세$/)
       await expect(currentStage(page)).toHaveText('자세')
       await expect(next).toHaveText('걷기 열기')
-      await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
+      await openTab(page, /^관절/)
+      await page.getByRole('button', { name: '부위', exact: true }).click()
+      await page.locator('.wa-pick-group', { hasText: '오른팔' }).click()
+      await page.locator('.wa-pick-row b', { hasText: '오른 아래팔' }).click()
       await page.getByRole('button', { name: '앞으로', exact: true }).click()
       // W81 joint: the 관절 and 부위 are worked out here, by the person's press (a 부위 edit is not cut away by itself).
       await expect(next).toHaveText('관절과 부위 계산', { timeout: 15_000 })
@@ -789,6 +792,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.getByRole('menu', { name: '단계' }).getByRole('menuitem', { name: /새 동작 만들기/ })).toBeDisabled()
       await page.keyboard.press('Escape')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
+      await expect(next).toHaveText('자세 확인으로', { timeout: 15_000 })
+      await next.click()
       await expect(next).toHaveText('걷기 열기', { timeout: 15_000 })
 
       // 리뷰 5: a walk on an older 기준 그림 is asked about before sending, as the old send does (the plan is marked here
@@ -840,19 +845,14 @@ test('W81 F2: 자세 확인 · 부위 행, 붙는 점 · 도는 점, 몸 틀 겹
       await page.setViewportSize({ width: 1280, height: 760 })
       await expect.poll(() => page.locator('.ws-tools').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
       await page.setViewportSize({ width: 1280, height: 720 })
-      const rows = page.locator('.ws-row')
-      await expect(rows).toHaveCount(17)
-      await expect(page.locator('.ws-palette')).toHaveCount(0)
-      // A row picks the part to edit; its 붙는 점 moves by the 붙는 점 tool.
-      await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
-      await expect(page.locator('.ws-row[aria-selected="true"] .wt-row-note')).toContainText('편집')
-      await page.getByRole('group', { name: '점 옮기기' }).getByRole('button', { name: /도는 점/ }).click()
+      await expect(page.locator('.ws-timeline, .ws-palette')).toHaveCount(0)
+      await page.getByRole('button', { name: '도는 점', exact: true }).click()
       await expect(page.getByRole('button', { name: '도는 점', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.wa-body-lines')).toBeVisible()
       expect(await page.locator('.wa-body-lines line').count()).toBeGreaterThan(10)
       await page.getByRole('button', { name: /몸 틀 겹치기/ }).click()
       await expect(page.locator('.wa-body-lines')).toHaveCount(0)
-      await page.getByRole('button', { name: /부위 펼치기/ }).click()
+      await page.getByRole('button', { name: /부위 펼쳐 보기/ }).click()
       await expect(page.locator('.ed-rig-layers.is-expanded')).toBeVisible()
       await shot(page, '7-pose')
       for (const control of await page.locator('.ws-bar button').all()) expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(34)
@@ -989,12 +989,12 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       // 관절: the joints on the 모형, picked in the rows and dragged on the canvas.
       await menu(/^관절/)
       await expect(currentStage(page)).toContainText('관절')
-      const jointRows = page.locator('.ws-timeline .ws-row')
-      expect(await jointRows.count()).toBeGreaterThan(5)
+      await expect(page.locator('.ws-timeline')).toHaveCount(0)
+      await page.locator('.wa-pick-group', { hasText: '오른팔' }).click()
       // An end point (리뷰 2): picking its row brings it forward, and the drag moves that end alone.
-      const endRow = jointRows.filter({ hasText: '끝 점' }).first()
+      const endRow = page.locator('.wa-pick-row button[data-kind="end"]').first()
       await endRow.click()
-      await expect(endRow).toHaveAttribute('aria-selected', 'true')
+      await expect(endRow).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
       const skeletonOf = async () => {
         const doc = (await (await stageOf('05-joints')).readDraft()).document
@@ -1019,10 +1019,10 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect.poll(() => hashOf(stageOf('05-joints'))).toBe(joints)
 
-      // 자세 확인: a part hidden from view only; the part line on the status bar, not over the picture.
-      await menu(/^자세$/)
-      await expect(currentStage(page)).toHaveText('자세')
-      await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
+      // 부위 숨김은 화면에만 적용한다.
+      await page.getByRole('button', { name: '부위', exact: true }).click()
+      await page.locator('.wa-pick-group', { hasText: '오른팔' }).click()
+      await page.locator('.wa-pick-row b', { hasText: '오른 아래팔' }).click()
       await expect(page.locator('.ws-info')).toContainText('지금 부위: 오른 아래팔')
       await expect(page.locator('.ed-focus-tag')).toHaveCount(0)
       const parts = await hashOf(stageOf('06-parts'))
@@ -1031,11 +1031,11 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       const posed = await box(page, '.ws-canvas-area canvas')
       const headAt = { x: posed.x + 27.5 * posed.width / 64, y: posed.y + 19.5 * posed.height / 64 }
       await page.mouse.click(headAt.x, headAt.y)
-      await expect(page.locator('.ws-row[aria-selected="true"] .wt-row-name')).toHaveText('머리')
+      await expect(page.locator('.wa-pick-row[data-picked=true] b')).toHaveText('머리')
       await page.getByRole('button', { name: '머리 · 보임' }).click()
       await expect(page.getByRole('button', { name: '머리 · 숨김' })).toBeVisible()
       await page.mouse.click(headAt.x, headAt.y)
-      await expect(page.locator('.ws-row[aria-selected="true"] .wt-row-name')).not.toHaveText('머리')
+      await expect(page.locator('.wa-pick-row[data-picked=true] b')).not.toHaveText('머리')
       await shot(page, '14-part-hidden')
       expect(await hashOf(stageOf('06-parts'))).toBe(parts)
 
@@ -1079,7 +1079,7 @@ async function untilConfirm(page: Page, ready: () => Promise<boolean> = async ()
       asked++
       return false
     }
-    return (await next.textContent()) === '자세 확정' && await next.isEnabled() && await ready()
+    return (await next.textContent()) === '자세 확인으로' && await next.isEnabled() && await ready()
   }, { timeout: 180_000, intervals: [500] }).toBe(true)
   return asked
 }
@@ -1140,8 +1140,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       expect(parts1).not.toBeNull()
 
       // 관절 끌기: one drag is one undo step; the 부위 are worked out again after it.
-      const jointRows = page.locator('.ws-timeline .ws-row')
-      const pivotRow = jointRows.filter({ hasText: '도는 점' }).nth(2)
+      const pivotRow = page.locator('.wa-pick-row button[data-kind="pivot"]').nth(2)
+      await page.locator('.wa-pick-group', { hasText: '몸통' }).click()
       await pivotRow.click()
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
       const joints1 = await draftHash('05-joints')
@@ -1168,6 +1168,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
 
       // 자세 확정: 모형, 관절 and 부위 each a new 판; the walk built on the old ones is said.
       await next.click()
+      await expect(next).toHaveText('자세 확정')
+      await next.click()
       await expect.poll(() => latest('06-parts'), { timeout: 30_000 }).toBe(v.parts + 1)
       expect([await latest(MANNEQUIN_STAGE), await latest('05-joints')]).toEqual([v.model + 1, v.joints + 1])
       await expect(page.locator('.ws-state')).toContainText('옛 관절 쓰는 동작 1', { timeout: 15_000 })
@@ -1179,6 +1181,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       // A confirmed 판 is not changed: a drag after it makes a new draft.
       const versionFile = join((await stageOf('05-joints')).dir, 'versions', `v${v.joints + 1}.json`)
       const kept = await readFile(versionFile, 'utf8')
+      await menu(/^관절/)
+      await page.locator('.wa-pick-group', { hasText: '몸통' }).click()
       await pivotRow.click()
       await drag()
       await expect.poll(() => draftHash('05-joints')).not.toBe(joints1)
@@ -1222,6 +1226,8 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
       await expect(next).toBeEnabled({ timeout: 120_000 })
       await next.click()
       await untilConfirm(page)
+      await next.click()
+      await expect(next).toHaveText('자세 확정')
       await next.click()
       await expect.poll(async () => (await confirmed(fresh))[2].version, { timeout: 30_000 }).toBe(before[2].version + 1)
     })
@@ -1279,19 +1285,19 @@ test('W81jointfix: 관절 없는 캐릭터는 관절과 부위를 스스로 계�
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // 첫 맞춤 works the 관절 and 부위 out from the 모형 by itself, and the 관절 place opens on them.
       await expect(currentStage(page)).toContainText('관절', { timeout: 120_000 })
-      await expect(page.locator('.wt-row-name', { hasText: '골반' })).toBeVisible({ timeout: 60_000 })
-      await expect(next).toHaveText('자세 확정', { timeout: 60_000 })
+      await expect(page.locator('.wa-pick-row b', { hasText: '골반' })).toBeVisible({ timeout: 60_000 })
+      await expect(next).toHaveText('자세 확인으로', { timeout: 60_000 })
       await expect(next).toBeEnabled()
       await shot(page, 'jf1-joints')
 
-      // The AI fit stops without a result: its reason is said, with 「다시 요청」; closing it brings 「자세 확정」 back.
+      // The AI fit stops without a result: its reason is said, with 「다시 요청」; closing it brings 「자세 확인으로」 back.
       await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
       await next.click()
       await expect(state).toContainText('모형 맞추기 실패', { timeout: 60_000 })
       await expect(next).toHaveText('다시 요청')
       await shot(page, 'jf2-fit-failed')
       await page.getByRole('button', { name: '실패 닫기' }).click()
-      await expect(next).toHaveText('자세 확정')
+      await expect(next).toHaveText('자세 확인으로')
     })
   } finally {
     await copy.fixture.dispose()

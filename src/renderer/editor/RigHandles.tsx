@@ -272,7 +272,7 @@ export function guideHandles(shape: GuideShape): { id: GuideHandle; point: Point
   ]
 }
 
-function guidePath(shape: GuideShape): string {
+export function guidePath(shape: GuideShape): string {
   if (shape.kind === 'circle') {
     const { center: { x, y }, radius: r } = shape
     return `M ${x - r} ${y} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z`

@@ -368,7 +368,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   }, [building, load])
 
   // One target object per stage: the editor opens its session again when the target changes.
-  const editorStage = place?.kind === 'motion' ? place.stageId : place?.kind === 'joints' ? JOINTS : PARTS
+  const [pickParts, setPickParts] = useState(false)
+  useEffect(() => { if (place?.kind !== 'joints') setPickParts(false) }, [place?.kind])
+  const editorStage = place?.kind === 'motion' ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS : PARTS
   const target = useMemo(() => ({ root, assetId, stageId: editorStage }), [root, assetId, editorStage])
   const fit = read?.list.pick?.fit ?? null
   const templates = useMemo(() => fit ? templatesFor(fit) : [], [fit])
@@ -397,7 +399,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     }
   }, [firstFit, place?.kind])
   const poseWork = usePoseWork({
-    root, assetId, active: place?.kind === 'joints' || place?.kind === 'pose', autoCalc: place?.kind === 'joints' || firstFit, tools: place?.kind === 'joints' || firstFit,
+    root, assetId, active: place?.kind === 'joints' || place?.kind === 'pose', autoCalc: (place?.kind === 'joints' && !pickParts) || firstFit, tools: (place?.kind === 'joints' && !pickParts) || firstFit,
     tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
     setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
     confirm: (note) => confirmPose(note)
@@ -609,18 +611,27 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     // W81 joint: 관절 (05, dragged on the canvas or picked in the rows) and 자세 확인 (06) do the pose's whole work here:
     // the 관절 and 부위 are worked out again as they change, and 「자세 확정」 confirms 모형, 관절 and 부위 together.
     const joints = place.kind === 'joints'
-    const done: WorkspaceCommand = joints ? { id: 'pose', label: '자세 확인으로', run: () => setPlace({ kind: 'pose' }) }
+    const done: WorkspaceCommand = joints ? { id: 'pose', label: '자세 확인으로', run: () => setPlace({ kind: 'pose' }),
+      disabledWhy: busy ?? (poseReading || editorAhead ? '자세 읽는 중' : null) }
       : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
         : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }
     slots = {
       crumbMenus, tasks: tasksMenu, task: joints ? '관절' : '자세 확인',
-      ...(joints && { tools: ['part', 'joint'] as CharacterSlots['tools'] }),
+      poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
+      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot'],
       state: busy ?? poseWork.state ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
       onDraft: onPoseDraft,
-      bar: poseWork.bar,
+      bar: <>
+        {joints ? <div className="wa-seg wa-pick-switch" role="group" aria-label="관절과 부위">
+          <button type="button" aria-pressed={!pickParts} onClick={() => setPickParts(false)}>관절</button>
+          <button type="button" aria-pressed={pickParts} disabled={!posePrepared || !!busy || !!poseWork.overlay}
+            onClick={() => setPickParts(true)}>부위</button>
+        </div> : null}
+        {poseWork.bar}
+      </>,
       checks: poseWork.checks,
       overlay: poseWork.overlay,
-      next: sendOpen ? sendNext : poseWork.next ?? done,
+      next: sendOpen ? sendNext : joints && posePrepared && poseWork.next?.id === 'confirm' && !poseWork.next.disabledWhy ? done : poseWork.next ?? done,
       side: sendBox
     }
     live = !sendOpen && poseWork.live && !!poseWork.state
@@ -763,7 +774,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   }
   return (
     <Editor
-      key={`${stageId}/${opened}`}
+      key={`${stageId}/${opened}/${slots.poseView ?? ''}`}
       target={target}
       onBack={onLibrary}
       onStage={null}
