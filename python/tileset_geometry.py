@@ -8,6 +8,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+import numpy as np
+
 RULES = json.loads((Path(__file__).resolve().parents[1] / "resources/rules/tilesetRules.json").read_text(encoding="utf-8"))
 ISLAND = RULES["island"]
 
@@ -79,7 +81,6 @@ def patch_positions(s):
 
 
 def tile_mask(s):
-    import numpy as np
     w, h = tile_size(s)
     if s["view"] != "quarter":
         return np.ones((h, w), dtype=bool)
@@ -88,7 +89,6 @@ def tile_mask(s):
 
 
 def sample_mask(s):
-    import numpy as np
     w, h = sample_canvas(s)
     tw, th = tile_size(s)
     cols, rows = island_size(s)
@@ -118,11 +118,37 @@ def fits_check(img, s):
     return {"id": "fits", "ok": img.shape[:2] == (h, w), "detail": f"견본 {w}×{h}px"}
 
 
+def has_empty_lower(s):
+    return (s.get("lower") or {}).get("source") == "empty"
+
+
 def permits_transparent_sky(s):
-    # aixel passes the lower side only when it was described in words (TilePySpec.tileset.lower).
     lower = s.get("lower") or {"source": "asset"}
-    return (s["view"] == "side" and lower["source"] == "words"
+    return has_empty_lower(s) or (s["view"] == "side" and lower["source"] == "words" and not lower.get("opaque")
             and re.search(r"하늘|빈\s*곳|\b(?:sky|empty|transparent)\b", lower["description"], re.IGNORECASE) is not None)
+
+
+def sky_sample_masks(s):
+    """Clear-only pixels and pixels that a solid tile or variant must cover."""
+    width, height = sample_canvas(s)
+    w, h = tile_size(s)
+    clear, covered, solid = (np.zeros((height, width), dtype=bool) for _ in range(3))
+    face = tile_mask(s)
+    lower = 0 if s["layout"] == 16 else None
+    upper = RULES["layouts"][str(s["layout"])][-1]
+    cols, rows = island_size(s)
+    for y in range(rows):
+        for x in range(cols):
+            mask = mask_at(s["layout"], x, y)
+            px, py = position(s, x, y)
+            target = clear if mask == lower else covered
+            target[py:py + h, px:px + w] |= face
+            if mask == upper:
+                solid[py:py + h, px:px + w] |= face
+    for x, y in patch_positions(s):
+        solid[y:y + h, x:x + w] |= face
+    # Rounded diamond placements can share a pixel with the next tile.
+    return clear & ~covered, solid
 
 
 def sample_has_transparent_sky(alpha, s):
@@ -132,14 +158,11 @@ def sample_has_transparent_sky(alpha, s):
     source_h, source_w = alpha.shape
     if source_w < width or source_h < height:
         return False
-    w, h = tile_size(s)
-    cols, rows = island_size(s)
-    lower_only = 0 if s["layout"] == 16 else None
-    # Use the same pixel centers as pixel.block_index when the sample is scaled.
-    xs = [math.ceil(x * w * source_w / width - .5) for x in range(cols + 1)]
-    ys = [math.ceil(y * h * source_h / height - .5) for y in range(rows + 1)]
-    return all((alpha[ys[y]:ys[y + 1], xs[x]:xs[x + 1]] == 0).all()
-               for y in range(rows) for x in range(cols) if mask_at(s["layout"], x, y) == lower_only)
+    clear, _ = sky_sample_masks(s)
+    # Match the logical cell containing each source pixel's center.
+    xs = ((np.arange(source_w) * 2 + 1) * width) // (2 * source_w)
+    ys = ((np.arange(source_h) * 2 + 1) * height) // (2 * source_h)
+    return not alpha[clear[ys[:, None], xs]].any()
 
 
 def sky_cell_alpha(alpha, mask, s):
@@ -147,7 +170,7 @@ def sky_cell_alpha(alpha, mask, s):
     if mask == lower_only:
         return (alpha == 0).all()
     if mask == RULES["layouts"][str(s["layout"])][-1]:
-        return (alpha == 255).all()
+        return (alpha == tile_mask(s) * 255).all()
     return ((alpha == 0) | (alpha == 255)).all()
 
 
@@ -162,15 +185,11 @@ def alpha_marks(img, s):
     if img.shape[:2] != expected.shape:
         return None, detail
     alpha = img[..., 3]
-    if sample_has_transparent_sky(alpha, s):
-        w, h = tile_size(s)
-        cols, rows = island_size(s)
-        marks = (alpha != 0) & ((alpha != 255) | ~expected)
-        full = RULES["layouts"][str(s["layout"])][-1]
-        upper = [position(s, x, y) for y in range(rows) for x in range(cols) if mask_at(s["layout"], x, y) == full]
-        for x, y in [*upper, *patch_positions(s)]:
-            marks[y:y + h, x:x + w] |= alpha[y:y + h, x:x + w] != 255
-        return marks, "아래 하늘은 투명, 위 재질은 불투명"
+    explicit = has_empty_lower(s)
+    if explicit or sample_has_transparent_sky(alpha, s):
+        clear, solid = sky_sample_masks(s)
+        marks = ((alpha != 0) & ((alpha != 255) | ~expected | clear)) | (solid & (alpha != 255))
+        return marks, "빈 곳은 투명, 위 재질은 불투명" if explicit else "아래 하늘은 투명, 위 재질은 불투명"
     return alpha != expected * 255, detail
 
 

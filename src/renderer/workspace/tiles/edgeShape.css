@@ -33,14 +33,23 @@ img.es-sheet-piece { image-rendering:pixelated; }
 .es-win-count { color:#ff8a3d; font-weight:700; margin-right:auto; }
 .es-win-canvas { display:block; image-rendering:pixelated; touch-action:none; }
 .es-win-note { color:#93c5fd; font-size:12px; }
-.es-confirm-back { position:absolute; inset:0; z-index:20; display:grid; place-items:center; background:#0008; }
-.es-confirm { width:468px; display:flex; flex-direction:column; gap:12px; padding:16px; border:1px solid #3a3a3a; border-radius:12px; background:#1a1a1a; font-size:13px; }
+.es-confirm-back { position:absolute; inset:0; z-index:20; display:grid; grid-template-rows:minmax(0, 1fr); place-items:center; background:#0008; }
+.es-confirm { box-sizing:border-box; width:min(468px, calc(100% - 24px)); max-height:calc(100% - 24px); display:flex; flex-direction:column; gap:12px; padding:16px; border:1px solid #3a3a3a; border-radius:12px; background:#1a1a1a; font-size:13px; }
 .es-confirm p { margin:0; }
-.es-confirm-row { display:flex; gap:12px; align-items:center; }
+.es-confirm-list { min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
+.es-confirm-row { flex-shrink:0; display:flex; gap:12px; align-items:center; }
 .es-confirm-row img { width:72px; height:72px; image-rendering:pixelated; box-shadow:0 0 0 1px #525252; }
 .es-confirm-row > span { display:flex; flex-direction:column; gap:2px; color:#a3a3a3; }
 .es-confirm-row b { color:#fff; }
-.es-confirm-actions { display:flex; justify-content:flex-end; gap:8px; }
+.es-confirm-actions { flex-shrink:0; display:flex; justify-content:flex-end; gap:8px; }
 .es-primary { background:#ff7a3d; border-color:#ff7a3d; color:#0a0a0a; font-weight:700; }
 .es-quarter { position:absolute; inset:0; display:grid; grid-template-columns:repeat(4, max-content); gap:12px; place-content:center; }
 .es-quarter img { image-rendering:pixelated; background:repeating-conic-gradient(#292a30 0 25%,#32343b 0 50%) 0 0/12px 12px; }
+
+.es-fold { border-top:1px solid #333; padding:6px 0; }
+.es-fold summary { cursor:pointer; font-size:13px; font-weight:600; }
+.es-direction { display:flex; margin:6px 0 2px; }
+.es-direction button { flex:1; min-height:36px; }
+.es-side-color { flex-wrap:wrap; }
+.es-side-color select { max-width:100%; min-height:36px; }
+.es-color-chip { width:16px; height:16px; border:1px solid #888; }

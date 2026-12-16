@@ -34,7 +34,7 @@ def rng(seed):
 
 
 def band_width(tile_size):
-    return 2 if tile_size <= 16 else max(2, round(tile_size * 3 / 32))
+    return 2 if tile_size <= 16 else max(2, math.floor(tile_size * 3 / 32 + .5))
 
 
 def lock_radius(tile_size):
@@ -157,7 +157,7 @@ def edge_shape(mask, w, h, quarter, values):
 
 
 def edge_band(shape, k):
-    """The 허용 띠: `k` px each side of the boundary (4-neighbour growth, past the piece the same value)."""
+    """Raw band: `k` px each side of the boundary (4-neighbour growth, past the piece the same value)."""
     def grow(mask):
         out = mask.copy()
         for _ in range(k):
@@ -165,3 +165,66 @@ def edge_band(shape, k):
             out = out | pd[:-2, 1:-1] | pd[2:, 1:-1] | pd[1:-1, :-2] | pd[1:-1, 2:]
         return out
     return (grow(shape) & ~shape) | (grow(~shape) & shape)
+
+
+def edge_allowed_band(shape, k):
+    """The final 허용 띠 excludes the shared outer rows and columns."""
+    band = edge_band(shape, k)
+    band[[0, -1], :] = False
+    band[:, [0, -1]] = False
+    return band
+
+
+def edge_side_pixels(pixels, shape, side=None):
+    """Paint side-view RGBA by the same integer rules as TypeScript edgeSidePixels."""
+    if side is None:
+        return pixels
+    h, w = shape.shape
+    out = pixels.copy()
+    color = side["capColor"]
+    cap = None if color is None else [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    dark = (0x64, 0x31, 0x49)
+    shade_depth = (side["drape"] + 24) // 25
+    root_depth = min(shade_depth, band_width(w))
+    far = 11
+
+    def distance(x, y, dx, dy):
+        for d in range(1, 9):
+            x += dx
+            y += dy
+            if not (0 <= x < w and 0 <= y < h):
+                break
+            if not shape[y, x]:
+                return d
+        return far
+
+    for y in range(1, h - 1):
+        for x in range(w):
+            inner = 0 < x < w - 1
+            if not shape[y, x]:
+                root = (x * 37 + 11) % 100
+                if not inner or root >= side["drape"]:
+                    continue
+                for d in range(1, min(y - 1, root_depth) + 1):
+                    if not shape[y - d, x]:
+                        continue
+                    if d <= 1 + root % 3:
+                        out[y, x] = (*dark, 255)
+                    break
+                continue
+            up, down = distance(x, y, 0, -1), distance(x, y, 0, 1)
+            across = min(distance(x, y, -1, 0), distance(x, y, 1, 0)) if inner else far
+            near = min(up, down, across)
+            if near == far:
+                continue
+            u, d, a = (max(0, near + 2 - value) for value in (up, down, across))
+            top = 100 * u if up <= side["cap"] else 0
+            bottom = side["drape"] * d if down <= shade_depth else 0
+            flank = (100 - side["brightness"]) * a if across <= 2 else 0
+            denominator = 100 * (u + d + a)
+            for c in range(3):
+                base = int(pixels[y, x, c])
+                cover = base + (255 - base) // 4 if cap is None else cap[c]
+                out[y, x, c] = (base * (denominator - top - bottom - flank)
+                                + cover * top + dark[c] * bottom) // denominator
+    return out

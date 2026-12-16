@@ -598,7 +598,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** W83 E1: the 16-piece tileset's 경계 모양 with its two materials and map; null for anything else. */
   readEdgeShape(target: StageTarget): Promise<TileEdgeView | null>
   /** Saves the shape when the file is still at `file.revision` (0 before the first save); the reply holds the saved file. */
-  saveEdgeShape(target: StageTarget, file: TileEdgeFile): Promise<{ ok: true; map: TileEdgeFile } | { ok: false; error: string }>
+  saveEdgeShape(target: StageTarget, file: TileEdgeFile, remove?: boolean): Promise<{ ok: true; map: TileEdgeFile } | { ok: false; error: string }>
   /** W82 T3: the material's 바탕과 장식 test map with its variants, or null for anything but a material. */
   readBaseMap(target: StageTarget): Promise<BaseMapView | null>
   saveBaseMap(target: StageTarget, map: BaseMapFile): Promise<{ ok: true; map: BaseMapFile } | { ok: false; error: string }>

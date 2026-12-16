@@ -178,7 +178,7 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
   }
 })
 
-test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 보기, 픽셀로 고치기, 같은 길로 다시 검사', async () => {
+test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 보기, 픽셀로 고치기, 같은 맵으로 다시 검사', async () => {
   test.setTimeout(300_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('조각 손질')
@@ -328,8 +328,8 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 't2-pixel')
 
-    // 같은 길로 다시 검사: before ↔ after on the same map, the changed places counted, 마무리 check answered.
-    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    // 같은 맵으로 다시 검사: before ↔ after on the same map, the changed places counted, 마무리 check answered.
+    await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
     await expect(page.getByRole('img', { name: '고치기 전' })).toBeVisible()
     await expect(page.locator('.ws-palette')).toContainText(`바뀐 자리${count}`)
     await expect(page.locator('.ws-palette')).toContainText('고친 조각1')
@@ -342,11 +342,11 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await expect.poll(savedPixels).toEqual([DOT, UP])
     await page.getByRole('button', { name: '되돌리기' }).click()
     await expect.poll(savedPixels).toEqual([UP, UP])
-    await expect(page.getByRole('button', { name: '같은 길로 다시 검사' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: '같은 맵으로 다시 검사' })).toBeDisabled()
     await page.getByRole('button', { name: '다시 하기' }).click()
     await expect.poll(savedPixels).toEqual([DOT, UP])
-    await expect(page.getByRole('button', { name: '같은 길로 다시 검사' })).toBeEnabled()
-    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    await expect(page.getByRole('button', { name: '같은 맵으로 다시 검사' })).toBeEnabled()
+    await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
     await expect(page.locator('.ws-bar')).toContainText(/막힘 \d+ · 알림 \d+/, { timeout: 90_000 })
     // W82 Tfix2: a fast drag (one pointer move from x 4 to 11) saves every pixel on the line between, and 다시 검사
     // pressed at once checks the draft with that stroke saved.
@@ -357,7 +357,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     await page.mouse.down()
     await page.mouse.move(pixelAt_(11).x, pixelAt_(11).y, { steps: 1 })
     await page.mouse.up()
-    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
     const savedRow = async () => {
       const body = (await finish.readDraft()).document.layers[0]
       if (body.kind !== 'pixel') return null
@@ -378,7 +378,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     }, broken)
     await swapBatch(true)
     await page.getByRole('group', { name: '시험 맵 모드' }).getByRole('button', { name: '픽셀' }).click()
-    await page.getByRole('button', { name: '같은 길로 다시 검사' }).click()
+    await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
     await expect(page.locator('.ws-state')).toHaveText('검사 실패', { timeout: 20_000 })
     await expect(page.locator('.ws-palette')).toContainText('검사 결과를 읽지 못함 · 다시 검사')
     await expect(page.getByRole('button', { name: '마무리로' })).toBeEnabled()

@@ -25,7 +25,7 @@ type Props = {
   onLibrary(): void
   /** Other work going on (a run): the map is shown but not painted. */
   lockedWhy: string | null
-  /** Opens the tileset's 마무리 (after 같은 길로 다시 검사). */
+  /** Opens the tileset's 마무리 (after 같은 맵으로 다시 검사). */
   onFinishStage(): void
 }
 
@@ -142,7 +142,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   useEffect(() => {
     let live = true
     // Saves still on their way (from this screen opened before) land first, then the map is read.
-    line.queue.then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
+    Promise.all([line.queue, mapSavesOf('edge', root, assetId).queue]).then(() => window.aixelStages.readTestMap(p.target)).then((data) => {
       if (!live) return
       if (!data) return setError('이 타일셋에는 시험 맵이 없습니다.')
       // A save that failed after the screen was left keeps the painted map: it is shown, not the one on disk.
@@ -194,7 +194,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const [swapAt, setSwapAt] = useState<{ x: number; y: number } | null>(null)
   const [swaps, setSwaps] = useState<ReadonlyMap<string, number>>(new Map())
   // The pieces as this screen first saw them: a piece differs from them once it is painted, undone or redone here, so
-  // 같은 길로 다시 검사 counts it whichever way it changed.
+  // 같은 맵으로 다시 검사 counts it whichever way it changed.
   const [beforeUrls, setBeforeUrls] = useState<string[] | null>(null)
   const [before, setBefore] = useState<HTMLImageElement[] | null>(null)
   if (finish?.tiles && pieceUrls && !beforeUrls) setBeforeUrls(pieceUrls)
@@ -279,7 +279,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   })
   const sideButton = (value: 0 | 1) => {
     const side = value ? view?.upper : view?.lower
-    return <button type="button" className="tm-side" aria-pressed={ink === value} aria-label={`칠할 재질 · ${side?.name ?? ''}`}
+    return <button type="button" className="tm-side" aria-pressed={ink === value} aria-label={side?.empty ? '빈 곳 칠하기' : `칠할 재질 · ${side?.name ?? ''}`}
       title={`${side?.name ?? ''} · ${value ? '위 재질' : '아래 재질'}${ink === value ? ' · 고름' : ''}`} onClick={() => { setInk(value); if (tool === 'erase' || tool === 'hand' || tool === 'zoom') setTool('brush') }}>
       {side?.picture ? <img src={side.picture} alt="" /> : <span className="tm-swatch" style={{ background: side?.color }} />}
       <span className="tm-side-name">{side?.name ?? ''}</span>
@@ -365,7 +365,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const pieceHistory = (kind: 'undo' | 'redo'): void => {
     if (finish) editPieces({ kind })
   }
-  // 같은 길로 다시 검사: the 마무리 check runs on the painted pieces, and the map shows before ↔ after on the same path.
+  // 같은 맵으로 다시 검사: the 마무리 check runs on the painted pieces, and the map shows before ↔ after on the same path.
   const recheck = async (): Promise<void> => {
     if (!finish) return
     goMode('recheck')
@@ -420,7 +420,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     })}
   </span>
   const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T}
-    upperColor={view.upper.color} lowerColor={view.lower.color} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
+    upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
     grid={gridShown} half={half} scale={scale} tool={tool} brush={brush} ink={ink} editable={!lockedWhy} scroll={scroll.current}
     onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
     onStroke={(next) => { setSwaps(new Map()); save((file) => testMapChanged(file, next)) }}
@@ -472,7 +472,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   </div>
   const recheckRight = <div className="tm-right">
     <h2>다시 검사</h2>
-    <div className="tm-row"><span>칠한 길</span><b>그대로</b></div>
+    <div className="tm-row"><span>칠한 맵</span><b>그대로</b></div>
     <div className="tm-row"><span>고친 조각</span><b>{edited.size}</b></div>
     <div className="tm-row"><span>바뀐 자리</span><b>{editedPlaces.length}</b></div>
     <h2>마무리 검사</h2>
@@ -490,7 +490,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     : mode === 'pixel' && pixelsFailed ? { id: 'retry', label: '다시 시도', run: sendPixels } : null
   const next: WorkspaceCommand | null = retry ?? (mode === 'paint' ? p.next
     : mode === 'recheck' ? { id: 'finish', label: '마무리로', run: p.onFinishStage, disabledWhy: check?.state === 'running' ? '검사 중' : null }
-    : { id: 'recheck', label: '같은 길로 다시 검사', run: () => void recheck(), disabledWhy: edited.size ? null : '고친 조각 없음' })
+    : { id: 'recheck', label: '같은 맵으로 다시 검사', run: () => void recheck(), disabledWhy: edited.size ? null : '고친 조각 없음' })
   const pixelTools = [
     { id: 'pencil', icon: 'pencil' as const, label: '연필', keyHint: 'B', pressed: pxTool === 'pencil', run: () => setPxTool('pencil') },
     { id: 'picker', icon: 'picker' as const, label: '스포이트', keyHint: 'I', pressed: pxTool === 'picker', run: () => setPxTool('picker') }
@@ -542,12 +542,12 @@ export function TestMapScreen(p: Props): React.JSX.Element {
         </select></> : null}
     </div>}
     tools={mode === 'pixel' ? <ToolGroup tools={pixelTools} /> : <>
-      {mode === 'paint' ? <><ToolGroup tools={[tool_('brush', 'brush', '붓', 'B', true), tool_('fill', 'fill', '연결 영역 채우기', 'G', true), tool_('erase', 'eraser', '지우개 · 아래 재질로', 'E', true)]} />
+      {mode === 'paint' ? <><ToolGroup tools={[tool_('brush', 'brush', '붓', 'B', true), tool_('fill', 'fill', '연결 영역 채우기', 'G', true), tool_('erase', 'eraser', view?.lower.empty ? '지우개 · 빈 곳으로' : '지우개 · 아래 재질로', 'E', true)]} />
         <ToolSep /></> : mode === 'place' ? <><ToolGroup tools={[{ id: 'pick', icon: 'cursor', label: '자리 누르기 · 그 조각 고르기', pressed: tool !== 'hand' && tool !== 'zoom', run: () => setTool('brush') }]} /><ToolSep /></> : null}
       <ToolGroup tools={[tool_('hand', 'hand', '손 · 끌어 옮기기', 'H', false), tool_('zoom', 'zoom_in', '확대 · 끌면 그 영역 맞춰 보기', 'Z', false),
         { id: 'fit', icon: 'fit', label: '맞춰 보기', pressed: zoom === 'fit', run: () => setZoomTo('fit') }]} />
     </>}
-    right={mode === 'paint' ? 'list' : 'wide'}
+    right="wide"
     palette={mode === 'paint' ? paintRight : mode === 'recheck' ? recheckRight : pieceRight}
     canvas={canvas}
     checks={null}

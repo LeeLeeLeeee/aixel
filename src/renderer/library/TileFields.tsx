@@ -17,6 +17,7 @@ interface TileForm {
   layout: 16 | 47
   upper: string
   lower: string
+  lowerMode?: 'material' | 'empty'
   upperAsset: AssetOutputChoice | null
   lowerAsset: AssetOutputChoice | null
   height: number
@@ -54,6 +55,7 @@ export function PickCards<T extends string | number>({ label, cards, value, onPi
 }
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
 
 /** `paletteColors`: the new-asset form's picked palette (M26 D3), which the run adds the materials' colours to. */
@@ -65,7 +67,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   let inputWhy: string | null = null
   const choice = (side: 'upper' | 'lower') => {
     const found = form[`${side}Asset`]
-    if (!found) return { source: 'words' as const, description: form[side].trim() }
+    if (!found) return { source: 'words' as const, description: form[side].trim(), ...(side === 'lower' && { opaque: true as const }) }
     const id = found.assetId
     if (found?.output?.shape !== 'picture' || !found.version || (found.output.width !== tileSize || found.output.height !== tileSize)) {
       inputWhy = '한 칸 크기에 맞는 재질 선택 필요'
@@ -78,7 +80,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const settings: TileKindSettings = kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
-      ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
+      ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, view: 'quarter', height: form.height, layout: form.walls, actor: form.actor || null } }
   const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
@@ -93,6 +95,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
   const unavailable = materials.filter((row) => !usable.includes(row))
   const gameView = profileView(profile)
   const view = form.view || gameView
+  const lowerMode = lowerModeOf(form, view)
   const motionWhy = tileMotionSettingsProblem({ tileSize: size, view })
   // W66g 리뷰 8: the material's 「직접」 card keeps what is being typed; only 8–64px is saved, as 「직접 적기」 did.
   const presetSizes = SIZE_STEPS.filter((n) => n !== defaultSize(profile))
@@ -163,7 +166,13 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
           const wrongSize = chosen && !usable.some((item) => item.version?.hash === chosen.version?.hash && item.assetId === chosen.assetId)
           const choices = wrongSize ? [chosen, ...usable] : usable
           return <div key={side}>
-            <label>{label} <span className="hint">· {side === 'upper' ? '땅' : '빈 곳'}</span>
+            {side === 'lower' ? <label>아래쪽
+              <select className="input" aria-label="아래쪽" value={lowerMode} onChange={(e) => onChange({ ...form, lowerMode: e.target.value === 'empty' ? 'empty' : 'material' })}>
+                <option value="material">재질</option><option value="empty">빈 곳</option>
+              </select>
+            </label> : null}
+            {side === 'upper' || lowerMode === 'material' ? <>
+            <label>{side === 'upper' && view === 'side' ? '위 재질 바꾸기' : label}
               <select className="input" aria-label={label} aria-invalid={!!wrongSize} value={chosen ? `${chosen.assetId}/${chosen.version?.version}` : ''} onChange={(e) => {
                 const row = choices.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value)
                 onChange({ ...form, [`${side}Asset`]: row ?? null })
@@ -177,6 +186,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
                 : <input className="input" aria-label={`${label} 설명`} placeholder={side === 'upper' ? '예: 잔디' : '예: 물'} value={form[side]} maxLength={200}
                   onChange={(e) => onChange({ ...form, [side]: e.target.value })} />}
             </div>
+            </> : <p className="hint">내보낸 타일에서 투명하게 표시됩니다.</p>}
           </div>
         })}
       </div>

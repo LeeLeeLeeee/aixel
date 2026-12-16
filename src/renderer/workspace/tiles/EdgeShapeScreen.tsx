@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { StageTarget } from '../../../shared/stages'
 import {
-  brushCount, edgeAnchorPoints, edgeAnchorRange, edgeChangedCount, edgeLocked, edgeLockRadius, edgePiecePixels, edgeShape, EDGE_SEED_MAX,
-  proposedEdge, type EdgeGrid, type EdgePaint, type TileEdgeFile, type TileEdgeKey, type TileEdgeValues
+  brushCount, edgeAnchorPoints, edgeAnchorRange, edgeChangedCount, edgeLocked, edgeLockRadius, edgePiecePixels, edgeShape, edgeSidePixels, AIR_EDGE_PAINT, EDGE_SEED_MAX, EDGE_SIDE_DEFAULTS, EDGE_SIDE_DEPTH,
+  proposedEdge, type EdgeGrid, type EdgePaint, type TileEdgeFile, type TileEdgeKey, type TileEdgeSideValues, type TileEdgeValues
 } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
 import { testMapPiece, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
@@ -12,7 +12,7 @@ import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
 import { mapSavesOf, retryInLine, saveInLine } from './mapSaves'
-import { TestMapCanvas, type TestMapArea } from './TestMapCanvas'
+import { lineCells, TestMapCanvas, type TestMapArea } from './TestMapCanvas'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
 import './testMap.css'
 import './edgeShape.css'
@@ -28,15 +28,32 @@ type Props = {
   lockedWhy: string | null
 }
 
-/** One undo step: the values and every piece's brush as they were. */
-interface Shape { values: TileEdgeValues; brush: Record<string, string> }
+/** One undo step: restore the values, brushes, and whether they had a file. */
+type Shape = Pick<TileEdgeFile, 'values' | 'brush'> & { stored: boolean }
+type ShapeSave = TileEdgeFile & Pick<Shape, 'stored'>
 
 const HISTORY = 50
 // The shape's 되돌리기 · 다시 하기, kept while the app is open (one value changed = one step, one brush drag = one step).
 const histories = new Map<string, { undo: Shape[]; redo: Shape[] }>()
 
+const SIDE_DIRECTIONS = ['위', '아래', '옆'] as const
+
+function initialValues(tileSize: number, data: TileEdgeView | null): TileEdgeValues {
+  const values = proposedEdge(tileSize)
+  if (!data?.side) return values
+  const grass = hexRgb(EDGE_SIDE_DEFAULTS.capColor)
+  const distance = (color: string) => hexRgb(color).reduce((sum, channel, i) => sum + (channel - grass[i]) ** 2, 0)
+  const capColor = data.palette.reduce((best, color) => !best || distance(color) < distance(best) ? color : best, '')
+  return { ...values, side: { ...EDGE_SIDE_DEFAULTS, capColor: capColor || EDGE_SIDE_DEFAULTS.capColor } }
+}
+
 type View = 'map' | 'piece'
 type Tool = 'pick' | 'upper' | 'lower' | 'erase' | 'hand' | 'zoom'
+
+const ANCHOR_TIP = '경계가 조각 변을 지나는 자리 · 위 재질 모서리에서 잰 거리'
+const LINE_TIP = '위 재질 가장자리를 어둡게 칠하는 굵기'
+const DARK_TIP = '테두리를 어둡게 하는 정도'
+const SIDE_TIPS = { cap: '윗면 덮개의 두께', drape: '밑면의 그늘과 아래로 늘어지는 뿌리의 양', brightness: '옆면의 밝기' }
 
 const PERCENT_ROWS: { key: Extract<TileEdgeKey, 'wobble' | 'round' | 'jag'>; name: string; tip: string }[] = [
   { key: 'wobble', name: '구불거림', tip: '경계가 크게 굽이치는 정도' },
@@ -50,6 +67,7 @@ function hexRgb(hex: string): [number, number, number] {
 }
 
 function loadPaint(side: TestMapSide): Promise<EdgePaint> {
+  if (side.empty) return Promise.resolve(AIR_EDGE_PAINT)
   if (!side.picture) return Promise.resolve({ color: hexRgb(side.color) })
   return new Promise((resolve) => {
     const image = new Image()
@@ -66,23 +84,29 @@ function loadPaint(side: TestMapSide): Promise<EdgePaint> {
   })
 }
 
-function pieceCanvas(pixels: Uint8ClampedArray, grid: EdgeGrid): HTMLCanvasElement {
+function pieceCanvas(pixels: Uint8ClampedArray, grid: EdgeGrid, sky?: string): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = grid.width
   canvas.height = grid.height
   const image = new ImageData(grid.width, grid.height)
   image.data.set(pixels)
-  canvas.getContext('2d')!.putImageData(image, 0, 0)
+  const ctx = canvas.getContext('2d')!
+  ctx.putImageData(image, 0, 0)
+  if (sky) {
+    ctx.globalCompositeOperation = 'destination-over'
+    ctx.fillStyle = sky
+    ctx.fillRect(0, 0, grid.width, grid.height)
+  }
   return canvas
 }
 
 /** A value changed by dragging left or right (or the arrow keys); `bar` draws the value as a bar inside the box. */
-function DragNumber(p: { label: string; value: number; min: number; max: number; unit: string; bar?: boolean; disabledWhy: string | null
+function DragNumber(p: { label: string; description: string; value: number; min: number; max: number; unit: string; bar?: boolean; disabledWhy: string | null
   onPreview(value: number | null): void; onCommit(value: number): void }): React.JSX.Element {
   const drag = useRef<{ x: number; from: number; now: number } | null>(null)
   const clamp = (v: number) => Math.max(p.min, Math.min(p.max, Math.round(v)))
   const perPx = Math.max(0.05, (p.max - p.min) / 160)
-  return <div className="es-num" role="slider" tabIndex={0} aria-label={p.label} aria-valuemin={p.min} aria-valuemax={p.max} aria-valuenow={p.value}
+  return <div className="es-num" role="slider" tabIndex={0} aria-label={p.label} aria-description={p.description} aria-valuemin={p.min} aria-valuemax={p.max} aria-valuenow={p.value}
     aria-valuetext={`${p.value}${p.unit}`} aria-disabled={p.disabledWhy ? true : undefined} title={p.disabledWhy ?? `${p.label} · 좌우로 끌거나 ← →`}
     onPointerDown={(event) => {
       if (p.disabledWhy || event.button !== 0) return
@@ -121,7 +145,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const key = `${root}\n${assetId}`
   const [data, setData] = useState<TileEdgeView | null>(null)
   const [error, setError] = useState('')
-  const line = mapSavesOf<TileEdgeFile>('edge', root, assetId)
+  const line = mapSavesOf<ShapeSave>('edge', root, assetId)
   const [shape, setShape] = useState<Shape | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState<string | null>(null)
@@ -132,18 +156,18 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   useEffect(() => {
     let live = true
-    line.queue.then(() => window.aixelStages.readEdgeShape(p.target)).then((read) => {
+    Promise.all([line.queue, mapSavesOf('test', root, assetId).queue]).then(() => window.aixelStages.readEdgeShape(p.target)).then((read) => {
       if (!live) return
       if (!read) return setError('이 타일셋에는 경계 모양이 없습니다.')
-      const fromDisk: Shape = read.file ? { values: read.file.values, brush: read.file.brush } : { values: proposedEdge(read.tileSize), brush: {} }
+      const fromDisk = read.file ? { ...read.file, stored: true } : null
       // A save that failed after the screen was left keeps the changed shape: it is shown, not the one on disk.
       if (line.failed && line.latest) {
         setSaveFailed(line.failed)
-        setShape({ values: line.latest.values, brush: line.latest.brush })
+        setShape(line.latest)
       } else {
         line.saved = read.file?.revision ?? 0
-        line.latest = read.file
-        setShape(fromDisk)
+        line.latest = fromDisk
+        setShape(fromDisk ?? { values: initialValues(read.tileSize, read), brush: {}, stored: false })
       }
       setData(read)
       void Promise.all([loadPaint(read.upper), loadPaint(read.lower)]).then(([upper, lower]) => { if (live) setPaints({ upper, lower }) })
@@ -155,7 +179,9 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const quarter = data?.quarter ?? false
   const grid: EdgeGrid = { width: T, height: quarter ? Math.ceil(T / 2) : T, quarter }
   const map = data?.map ?? null
-  const proposed = proposedEdge(T)
+  const proposed = useMemo(() => initialValues(T, data), [T, data])
+  const sky = !quarter && data?.lower.empty ? data.lower.color : undefined
+  const [direction, setDirection] = useState<(typeof SIDE_DIRECTIONS)[number]>('위')
   const lockedWhy = p.lockedWhy ?? (!shape ? '경계 모양을 읽는 중' : null)
 
   const [view, setView] = useState<View>('map')
@@ -183,15 +209,18 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const brush = shape?.brush ?? {}
   const brushOf = (m: number): string | undefined => (m === picked && draft !== null ? draft : brush[String(m)])
   const paintsShown = useMemo<{ upper: EdgePaint; lower: EdgePaint } | null>(() => pictures && paints ? paints
-    : data ? { upper: { color: hexRgb(data.upper.color) }, lower: { color: hexRgb(data.lower.color) } } : null, [pictures, paints, data])
+    : data ? { upper: { color: hexRgb(data.upper.color) }, lower: data.lower.empty ? AIR_EDGE_PAINT : { color: hexRgb(data.lower.color) } } : null, [pictures, paints, data])
 
   // The 16 pieces as the app makes them: shapes, then pictures (the two materials, 테두리 with pictures on).
   const shapes = useMemo(() => Array.from({ length: 16 }, (_, m) => edgeShape(m, grid, values, brushOf(m))),
     [T, quarter, JSON.stringify(values), brush, draft, picked])
-  const pieces = useMemo(() => paintsShown ? shapes.map((s, m) => pieceCanvas(edgePiecePixels(s, grid, paintsShown.upper, paintsShown.lower,
-    pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor }), grid)) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor])
+  const pieces = useMemo(() => paintsShown ? shapes.map((s, m) => {
+    const rgba = edgePiecePixels(s, grid, paintsShown.upper, paintsShown.lower,
+      pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor })
+    return pieceCanvas(edgeSidePixels(rgba, s, grid, data?.side ? values.side : undefined), grid, sky)
+  }) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor, JSON.stringify(values.side), data?.side, sky])
   const straight = useMemo(() => paintsShown && wipe ? Array.from({ length: 16 }, (_, m) => pieceCanvas(edgePiecePixels(edgeShape(m, grid, null), grid,
-    paintsShown.upper, paintsShown.lower, 0, 0), grid)) : null, [paintsShown, wipe, T, quarter])
+    paintsShown.upper, paintsShown.lower, 0, 0), grid, sky)) : null, [paintsShown, wipe, T, quarter, sky])
   const urls = useMemo(() => pieces?.map((canvas) => canvas.toDataURL()) ?? null, [pieces])
 
   // ── saving and history ──
@@ -199,18 +228,21 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     setSaving(busy)
     setSaveFailed(failed)
   }
-  const send = (file: TileEdgeFile) => window.aixelStages.saveEdgeShape(p.target, file)
+  const send = async ({ stored, ...file }: ShapeSave) => {
+    const reply = await window.aixelStages.saveEdgeShape(p.target, file, !stored)
+    return reply.ok ? { ok: true as const, map: { ...reply.map, stored } } : reply
+  }
   const apply = (next: Shape): void => {
     setShape(next)
-    const file: TileEdgeFile = { schemaVersion: 1, revision: line.saved, values: next.values, brush: next.brush }
+    const file: ShapeSave = { ...next, schemaVersion: 1, revision: line.saved }
     line.latest = file
     saveInLine(line, file, send, saveState)
   }
-  const commit = (next: Shape): void => {
+  const commit = (next: Omit<Shape, 'stored'>): void => {
     if (!shape || lockedWhy) return
     history.undo = [...history.undo, shape].slice(-HISTORY)
     history.redo = []
-    apply(next)
+    apply({ ...next, stored: true })
     redraw((n) => n + 1)
   }
   const step = (from: 'undo' | 'redo'): void => {
@@ -223,7 +255,14 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     apply(back)
     redraw((n) => n + 1)
   }
-  const retrySave = (): void => retryInLine(line, async () => (await window.aixelStages.readEdgeShape(p.target))?.file?.revision ?? 0, send, saveState)
+  const retrySave = (): void => {
+    if (!line.latest) return
+    if (!line.latest.stored) {
+      saveInLine(line, line.latest, send, saveState)
+      return
+    }
+    retryInLine(line, async () => (await window.aixelStages.readEdgeShape(p.target))?.file?.revision ?? 0, send, saveState)
+  }
 
   const brushed = Object.keys(brush).filter((k) => brushCount(brush[k]) > 0).map(Number)
   const change = (patch: Partial<TileEdgeValues>): void => {
@@ -237,28 +276,26 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   // ── the piece brush ──
   const pickedLocked = picked !== null ? edgeLocked(picked, grid, values.anchor) : null
-  const pickedPlain = useMemo(() => picked !== null ? edgeShape(picked, grid, values) : null, [picked, JSON.stringify(values), T, quarter])
   const boundless = picked === 0 || picked === 15
   const brushWhy = lockedWhy ?? (quarter ? '쿼터뷰는 안쪽 모양만 · 붓 없음' : picked === null ? '조각을 고른 뒤' : boundless ? '경계 없는 조각 · 잠김' : null)
   const paintBrush = (x: number, y: number, into: string[]): void => {
-    if (picked === null || !pickedLocked || !pickedPlain || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
+    if (picked === null || !pickedLocked || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
     const half = Math.floor(brushSize / 2)
     for (let dy = 0; dy < brushSize; dy++) for (let dx = 0; dx < brushSize; dx++) {
       const px = x - half + dx, py = y - half + dy
       if (px < 0 || py < 0 || px >= grid.width || py >= grid.height) continue
       const i = py * grid.width + px
       if (pickedLocked[i]) continue
-      const want = tool === 'upper' ? 1 : tool === 'lower' ? 0 : -1
-      into[i] = want < 0 || pickedPlain[i] === want ? '.' : String(want)
+      into[i] = tool === 'upper' ? '1' : tool === 'lower' ? '0' : '.'
     }
   }
-  const finishStroke = (): void => {
-    if (picked === null || draft === null) return
+  const finishStroke = (pixels: string): void => {
+    if (picked === null) return
     const next = { ...brush }
-    if (brushCount(draft)) next[String(picked)] = draft
+    if (brushCount(pixels)) next[String(picked)] = pixels
     else delete next[String(picked)]
     setDraft(null)
-    if (draft !== (brush[String(picked)] ?? '.'.repeat(draft.length))) commit({ values: shape!.values, brush: next })
+    if (pixels !== (brush[String(picked)] ?? '.'.repeat(pixels.length))) commit({ values: shape!.values, brush: next })
   }
   const clearBrush = (): void => {
     if (picked === null || !brush[String(picked)]) return
@@ -322,10 +359,21 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   // ── the work window: the picked piece large over the map ──
   const winScale = Math.max(2, Math.floor(288 / T))
-  const strokeRef = useRef<string[] | null>(null)
+  const strokeRef = useRef<{ into: string[]; x: number; y: number } | null>(null)
   const winAt = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
-    return { x: Math.floor((event.clientX - rect.left) / rect.width * grid.width), y: Math.floor((event.clientY - rect.top) / rect.height * grid.height) }
+    const x = Math.floor((event.clientX - rect.left) / rect.width * grid.width)
+    const y = Math.floor((event.clientY - rect.top) / rect.height * grid.height)
+    return { x: Math.max(-1, Math.min(grid.width, x)), y: Math.max(-1, Math.min(grid.height, y)) }
+  }
+  const extendStroke = (event: React.PointerEvent<HTMLCanvasElement>): string | null => {
+    const stroke = strokeRef.current
+    if (!stroke) return null
+    const { x, y } = winAt(event)
+    for (const cell of lineCells(stroke.x, stroke.y, x, y).slice(1)) paintBrush(cell.x, cell.y, stroke.into)
+    stroke.x = x
+    stroke.y = y
+    return stroke.into.join('')
   }
   const winCanvas = useRef<HTMLCanvasElement | null>(null)
   useEffect(() => {
@@ -369,20 +417,21 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         if (brushWhy || event.button !== 0 || picked === null || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
         event.currentTarget.setPointerCapture(event.pointerId)
         const into = (brush[String(picked)] ?? '.'.repeat(grid.width * grid.height)).split('')
-        strokeRef.current = into
         const { x, y } = winAt(event)
+        strokeRef.current = { into, x, y }
         paintBrush(x, y, into)
         setDraft(into.join(''))
       }}
       onPointerMove={(event) => {
-        const into = strokeRef.current
-        if (!into) return
-        const { x, y } = winAt(event)
-        paintBrush(x, y, into)
-        const next = into.join('')
-        if (next !== draft) setDraft(next)
+        const next = extendStroke(event)
+        if (next !== null && next !== draft) setDraft(next)
       }}
-      onPointerUp={() => { strokeRef.current = null; finishStroke() }} />
+      onPointerUp={(event) => {
+        const next = extendStroke(event)
+        strokeRef.current = null
+        if (next !== null) finishStroke(next)
+      }}
+      onPointerCancel={() => { strokeRef.current = null; setDraft(null) }} />
     <span className="es-win-note">파랑 = 잠김 · 고정점 근처 {Number(lockR.toFixed(1))} px와 바깥 줄</span>
   </div> : null
 
@@ -404,7 +453,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
       <div className="es-anchor-words"><b>{values.anchor} px</b><span>{upperName} 모서리에서 잰 거리</span><span>맞닿는 조각도 같은 모서리에서</span></div>
     </div>
     <div className="es-anchor-range"><span>{anchorLow}</span>
-      <input type="range" aria-label="고정점 px" min={anchorLow} max={anchorHigh} value={values.anchor} disabled={!!lockedWhy}
+      <input type="range" aria-label="고정점 px" aria-description={ANCHOR_TIP} min={anchorLow} max={anchorHigh} value={values.anchor} disabled={!!lockedWhy}
         onChange={(event) => setPreview({ anchor: Number(event.target.value) })}
         onPointerUp={() => { if (preview?.anchor !== undefined) { const a = preview.anchor; setPreview(null); change({ anchor: a }) } }}
         onKeyUp={() => { if (preview?.anchor !== undefined) { const a = preview.anchor; setPreview(null); change({ anchor: a }) } }} />
@@ -416,10 +465,12 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const confirmWindow = confirm && shape ? <div className="es-confirm-back"><section className="es-confirm" role="dialog" aria-modal="true" aria-label="고정점 바꾸기">
     <div className="es-anchor-head"><b>고정점 바꾸기</b><IconButton icon="x" label="닫기" onClick={() => { setConfirm(null); setPreview(null) }} /></div>
     <p>고정점을 <b>{shape.values.anchor} → {confirm.anchor} px</b>로 바꾸면 붓으로 고친 조각이 이웃과 이어지지 않습니다.</p>
-    {brushed.map((m) => <div key={m} className="es-confirm-row">
-      {urls ? <img src={urls[m]} alt="" /> : null}
-      <span><b>붓으로 고친 조각</b><span>맵에서 {uses[m]}곳에 쓰임</span><span>붓질 {brushCount(brush[String(m)])}픽셀이 지워짐</span></span>
-    </div>)}
+    <div className="es-confirm-list">
+      {brushed.map((m) => <div key={m} className="es-confirm-row">
+        {urls ? <img src={urls[m]} alt="" /> : null}
+        <span><b>붓으로 고친 조각</b><span>맵에서 {uses[m]}곳에 쓰임</span><span>붓질 {brushCount(brush[String(m)])}픽셀이 지워짐</span></span>
+      </div>)}
+    </div>
     <p className="tm-dim">바꾼 뒤에도 되돌리기 한 번이면 붓질과 고정점이 함께 돌아옵니다.</p>
     <div className="es-confirm-actions">
       <button type="button" className="ws-btn" autoFocus onClick={() => { setConfirm(null); setPreview(null) }}>취소</button>
@@ -447,30 +498,37 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const changedMark = (k: TileEdgeKey) => <span className="es-changed">{values[k] !== proposed[k] ? '바꿈' : ''}</span>
   const percentRow = ({ key: k, name, tip }: typeof PERCENT_ROWS[number]) => <div key={k} className="es-row">
     <span className="es-row-name" title={tip}>{name}</span>{changedMark(k)}
-    <DragNumber label={name} value={values[k]} min={0} max={100} unit="%" bar disabledWhy={lockedWhy}
+    <DragNumber label={name} description={tip} value={values[k]} min={0} max={100} unit="%" bar disabledWhy={lockedWhy}
       onPreview={(v) => setPreview(v === null ? null : { [k]: v })} onCommit={(v) => change({ [k]: v })} />
   </div>
-  const changed = shape ? edgeChangedCount(values, T) : 0
-  const right = <div className="tm-right es-right">
-    <h2>16조각</h2>
-    {sheet}
-    <p className="tm-dim">{view === 'piece' ? '경계 없는 두 조각은 붓 잠김' : dots && !quarter ? '흰 점 = 고정점 · 16조각 공통' : quarter ? '쿼터뷰 · 안쪽 모양만' : '16조각 공통 값'}</p>
-    <h2>모양 값</h2>
+  const capColor = proposed.side?.capColor ?? EDGE_SIDE_DEFAULTS.capColor
+  const side = values.side ?? { cap: 0, capColor, drape: 0, brightness: 100 }
+  const sideChanged = (Object.keys(side) as (keyof TileEdgeSideValues)[]).filter((key) => data?.side && side[key] !== proposed.side?.[key]).length
+  const changed = shape ? edgeChangedCount(values, T) + sideChanged : 0
+  const changeSide = (patch: Partial<TileEdgeSideValues>) => change({ side: { ...side, ...patch } })
+  const sideNumber = (key: 'cap' | 'drape' | 'brightness', label: string, max: number, unit: string) =>
     <div className="es-row">
-      <span className="es-row-name" title="경계가 조각 변을 지나는 자리 · 위 재질 모서리에서 잰 거리">고정점</span>{changedMark('anchor')}
-      <button type="button" className="es-num es-num-button" aria-label="고정점" aria-expanded={anchorOpen} disabled={!!lockedWhy} title={lockedWhy ?? '고정점 · 누르면 작은 창'}
+      <span className="es-row-name">{label}</span>
+      <DragNumber label={label} description={SIDE_TIPS[key]} value={side[key]} min={0} max={max} unit={unit} bar={unit === '%'} disabledWhy={lockedWhy}
+        onPreview={(v) => setPreview(v === null ? null : { side: { ...side, [key]: v } })}
+        onCommit={(v) => changeSide({ [key]: v })} />
+    </div>
+  const basic = <>
+    <div className="es-row">
+      <span className="es-row-name" title={ANCHOR_TIP}>고정점</span>{changedMark('anchor')}
+      <button type="button" className="es-num es-num-button" aria-label="고정점" aria-description={ANCHOR_TIP} aria-expanded={anchorOpen} disabled={!!lockedWhy} title={lockedWhy ?? '고정점 · 누르면 작은 창'}
         onClick={(event) => setAnchorOpen(!anchorOpen, event.currentTarget.getBoundingClientRect())}><span className="es-num-text">{values.anchor} px</span></button>
     </div>
     {PERCENT_ROWS.map(percentRow)}
     <h2>테두리</h2>
     <div className="es-row">
-      <span className="es-row-name" title="위 재질 가장자리를 어둡게 칠하는 굵기">굵기</span>{changedMark('line')}
-      <DragNumber label="테두리 굵기" value={values.line} min={0} max={2} unit=" px" disabledWhy={lockedWhy}
+      <span className="es-row-name" title={LINE_TIP}>굵기</span>{changedMark('line')}
+      <DragNumber label="테두리 굵기" description={LINE_TIP} value={values.line} min={0} max={2} unit=" px" disabledWhy={lockedWhy}
         onPreview={(v) => setPreview(v === null ? null : { line: v as 0 | 1 | 2 })} onCommit={(v) => change({ line: v as 0 | 1 | 2 })} />
     </div>
     <div className="es-row">
-      <span className="es-row-name" title="테두리를 어둡게 하는 정도">진하기</span>{changedMark('dark')}
-      <DragNumber label="테두리 진하기" value={values.dark} min={0} max={100} unit="%" bar disabledWhy={lockedWhy}
+      <span className="es-row-name" title={DARK_TIP}>진하기</span>{changedMark('dark')}
+      <DragNumber label="테두리 진하기" description={DARK_TIP} value={values.dark} min={0} max={100} unit="%" bar disabledWhy={lockedWhy}
         onPreview={(v) => setPreview(v === null ? null : { dark: v })} onCommit={(v) => change({ dark: v })} />
     </div>
     <div className="es-row">
@@ -481,10 +539,49 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
       </span>
     </div>
     {anchorWindow}
+  </>
+  const right = <div className="tm-right es-right">
+    <h2>16조각</h2>
+    {sheet}
+    <p className="tm-dim">{view === 'piece' ? '경계 없는 두 조각은 붓 잠김' : dots && !quarter ? '흰 점 = 고정점 · 16조각 공통' : quarter ? '쿼터뷰 · 안쪽 모양만' : '16조각 공통 값'}</p>
+    {data?.side ? <>
+      <details className="es-fold"><summary>기본 모양</summary>{basic}</details>
+      <details className="es-fold" open>
+        <summary>위 · 아래 · 옆</summary>
+        <div className="seg es-direction" role="group" aria-label="경계 방향">
+          {SIDE_DIRECTIONS.map((name) => <button key={name} type="button" aria-pressed={direction === name} onClick={() => setDirection(name)}>{name}</button>)}
+        </div>
+        {direction === '위' ? <>
+          <label className="es-row"><input type="checkbox" checked={side.cap > 0} disabled={!!lockedWhy}
+            onChange={(e) => changeSide({ cap: e.target.checked ? EDGE_SIDE_DEFAULTS.cap : 0 })} />윗면 덮개</label>
+          {side.cap > 0 ? <>
+            {sideNumber('cap', '덮개 두께', EDGE_SIDE_DEPTH, ' px')}
+            <label className="es-row es-side-color">덮개 출처
+              <select aria-label="덮개 출처" value={side.capColor === null ? 'material' : 'color'} disabled={!!lockedWhy}
+                onChange={(e) => changeSide({ capColor: e.target.value === 'material' ? null : capColor })}>
+                <option value="color">{data.palette.length ? '팔레트에서 고르기' : '색 직접 고르기'}</option><option value="material">위 재질 따름</option>
+              </select>
+            </label>
+            {side.capColor && (data.palette.length ? <label className="es-row es-side-color">
+              <span className="es-color-chip" style={{ backgroundColor: side.capColor }} aria-hidden="true" />
+              <select aria-label="덮개 색" value={side.capColor} disabled={!!lockedWhy}
+                onChange={(e) => changeSide({ capColor: e.target.value })}>
+                {[...new Set([side.capColor, ...data.palette])].map((color) => <option key={color} value={color}>{color}</option>)}
+              </select>
+            </label> : <input type="color" aria-label="덮개 색" value={side.capColor} disabled={!!lockedWhy}
+              onChange={(e) => changeSide({ capColor: e.target.value })} />)}
+          </> : null}
+        </> : direction === '아래' ? <>
+          <label className="es-row"><input type="checkbox" checked={side.drape > 0} disabled={!!lockedWhy}
+            onChange={(e) => changeSide({ drape: e.target.checked ? EDGE_SIDE_DEFAULTS.drape : 0 })} />밑면 드리움</label>
+          {side.drape > 0 ? sideNumber('drape', '드리움 양', 100, '%') : null}
+        </> : sideNumber('brightness', '옆면 밝기', 100, '%')}
+      </details>
+    </> : <><h2>모양 값</h2>{basic}</>}
   </div>
 
   // ── canvas ──
-  const after = changed || brushed.length ? '경계 모양' : '앱 제시 모양'
+  const after = shape?.stored ? '저장한 모양' : '앱 제시 모양'
   let canvas: React.ReactNode
   if (!data || !shape || !pieces) canvas = <div className="tw-empty" role={error ? 'alert' : undefined}>{error || '경계 모양을 만드는 중'}</div>
   else if (!map) {
@@ -525,7 +622,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   const state = saveFailed ? '저장 못 함 · 다시 시도' : saving ? '저장하는 중' : confirm ? '고정점 바꾸는 중'
     : view === 'piece' && picked !== null ? (boundless ? '고른 조각 · 잠김' : pickedBrush ? '고른 조각 · 붓 고침' : '고른 조각')
-    : changed ? `고친 값 ${changed}` : brushed.length ? `붓 고친 조각 ${brushed.length}` : '앱 제시 모양'
+    : changed ? `고친 값 ${changed}` : brushed.length ? `붓 고친 조각 ${brushed.length}` : after
   const retry: WorkspaceCommand | null = saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null } : null
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task="경계 모양" tasks={p.tasks}

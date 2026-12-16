@@ -77,7 +77,7 @@ export type TilesetLayout = 16 | 47
  * (assetInputs.ts); the version is pinned in the 01 version's inputs and 앞이 바뀜 shows when the material moves.
  */
 export type TilesetMaterialChoice =
-  | { source: 'words'; description: string }
+  | { source: 'words'; description: string; opaque?: true }
   | { source: 'asset'; assetId: string }
 
 export interface TilesetSettings {
@@ -88,7 +88,7 @@ export interface TilesetSettings {
   layout: TilesetLayout
   /** 위 재질(땅) and 아래 재질(빈 곳). Slots are independent. Descriptions must differ. Words are 1–200 characters. */
   upper: TilesetMaterialChoice
-  lower: TilesetMaterialChoice
+  lower: TilesetMaterialChoice | { source: 'empty' }
   /** M41: 'scroll' adds 06-tile-motion after 05. Left out = a still tileset. */
   motion?: 'scroll'
 }
@@ -393,15 +393,15 @@ export function materialSettingsProblem(material: MaterialSettings): string | nu
   return null
 }
 
-function wordsProblem(choice: TilesetMaterialChoice): string | null {
-  if (choice.source === 'asset') return null
+function wordsProblem(choice: TilesetSettings['lower']): string | null {
+  if (choice.source !== 'words') return null
   const length = [...choice.description.trim()].length
   if (length === 0) return '재질을 고르거나 말로 설명해 주세요.'
   if (length > TILESET_WORDS_LIMIT) return `재질 설명은 ${TILESET_WORDS_LIMIT}자까지 적을 수 있습니다.`
   return null
 }
 
-function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boolean {
+function sameMaterial(a: TilesetMaterialChoice, b: TilesetSettings['lower']): boolean {
   if (a.source === 'words' && b.source === 'words') return a.description.trim() === b.description.trim()
   return a.source === 'asset' && b.source === 'asset' && a.assetId === b.assetId
 }
@@ -433,6 +433,7 @@ export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<Til
     const motion = tileMotionSettingsProblem(tileset)
     if (motion) return motion
   }
+  if (tileset.upper.source !== 'asset' && tileset.upper.source !== 'words') return '위 재질을 골라 주세요.'
   const words = wordsProblem(tileset.upper) ?? wordsProblem(tileset.lower)
   if (words) return words
   const sidesKept = kept !== undefined && JSON.stringify([kept.upper, kept.lower]) === JSON.stringify([tileset.upper, tileset.lower])

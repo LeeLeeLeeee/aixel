@@ -37,6 +37,7 @@ export interface TestMapFile extends TestMapCells {
 export interface TestMapSide {
   name: string
   color: string
+  empty?: true
   /** The material's first tile, when it is a material asset with a confirmed version. */
   picture: string | null
 }
