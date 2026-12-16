@@ -4,8 +4,8 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { WEAPON_POSES, WEAPON_POSE_ANGLES, WEAPON_POSE_LABELS, type KindSettings, type PoseCell } from '../../shared/kinds'
 import { MissingFinishValuesError, RUN_TOOL_LABELS, type RunTask } from '../../shared/runs'
-import { openAiDraft } from '../aiDraft'
-import { writeJsonAtomic } from '../fsx'
+import { itemPointsSubmissionPath, openAiDraft } from '../aiDraft'
+import { exists, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { newCutId } from '../methods/pixel/frameChanges'
 import { blankImage, decodePng, encodePng, paste, setPixel } from '../png'
@@ -281,14 +281,14 @@ export async function completeKindStageCli(
 ): Promise<PixelDocument | null> {
   const pointRun = prepared.ctx.id === '05-item' || (prepared.ctx.id === '06-poses' && prepared.aiDraft?.from === 'draft' && !redrawsPoses(prepared))
   if (runId && pointRun && prepared.task.kind !== 'check') {
-    const { document } = await openAiDraft(prepared.asset, prepared.ctx.id, runId).readDraft()
+    const draft = openAiDraft(prepared.asset, prepared.ctx.id, runId)
+    const { document } = await draft.readDraft()
     guard()
     if (prepared.ctx.id === '05-item') {
       const settings = (await readKindRequest(prepared.asset))?.settings
-      const finish = document.finish?.kind === 'item' ? document.finish : null
-      const missing = [!finish?.grip && '잡는 점', !finish?.anchor && '기준점'].filter(Boolean)
-      if (settings?.kind === 'item' && settings.item.held && missing.length) {
-        throw new MissingFinishValuesError(`AI 작업본에 저장되지 않은 값 · ${missing.join(', ')}. 캔버스에서 점을 찍거나 다시 요청해 주세요.`)
+      const submission = itemPointsSubmissionPath(draft.dir, document.finish)
+      if (settings?.kind === 'item' && settings.item.held && (!submission || !await exists(submission))) {
+        throw new MissingFinishValuesError('AI 작업본에 저장되지 않은 값 · 잡는 점, 기준점. 캔버스에서 점을 찍거나 다시 요청해 주세요.')
       }
     }
     await runKindFinishing({ ...prepared, baseDocument: document, task: { kind: 'check', question: '실행 결과 검사' } }, folder, {}, true, guard)

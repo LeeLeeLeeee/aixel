@@ -202,7 +202,7 @@ export async function runKindFinishing(prepared: PreparedStageRun, dir: string, 
     const { item, prop, suggestedCollision, review } = output.result
     if (!check && mode === 'item' && item) {
       const anchor = base.finish?.kind === 'item' ? base.finish.anchor : undefined
-      document = { ...base, finish: { kind: 'item', grip: item.grip && point(item.grip), ...(anchor && { anchor }) } }
+      document = { ...base, finish: { kind: 'item', grip: item.grip && point(item.grip), ...(anchor !== undefined && { anchor }) } }
     }
     if (!check && mode === 'prop' && prop) document = { ...base, finish: { kind: 'prop', anchor: point(prop.anchor), collision: prop.collision,
       light: prop.light ? { ...prop.light, at: point(prop.light.at) } : null } }

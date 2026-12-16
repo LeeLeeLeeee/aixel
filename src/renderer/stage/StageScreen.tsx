@@ -1798,7 +1798,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
 
-    const undoOldAnchor = finishValue?.kind === 'item' && !finishValue.anchor ? itemAnchor.undo : undefined
+    const undoOldAnchor = finishValue?.kind === 'item' && finishValue.anchor === undefined ? itemAnchor.undo : undefined
     const workspaceFinishEditing = finishEditing && undoOldAnchor
       ? { ...finishEditing, undoWhy: busyWhy, onUndo: undoOldAnchor } : finishEditing
     const settings = <>
@@ -1829,7 +1829,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
       ? <KindWorkspace key={stage.def.id} {...frame}
         finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
-        anchor={itemAnchor.point}
+        legacyAnchor={itemAnchor.point}
         onSize={finishValue.kind === 'prop' && stages.some(({ propCanvas }) => !!propCanvas) ? () => p.onStage('04-touch') : undefined} />
       : scenePlayer ? renderScene(frame)
         : <StageWorkspace key={stage.def.id} {...frame}

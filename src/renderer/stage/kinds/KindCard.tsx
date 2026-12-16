@@ -120,8 +120,7 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
     const at = xy ? { x: xy[0], y: xy[1] } : null
     if (next.kind === 'item') {
       if (field.key === 'grip') next.grip = at
-      else if (at) next.anchor = at
-      else delete next.anchor
+      else if (at || text !== field.value) next.anchor = at
     }
     if (next.kind === 'poses') {
       const [pose, which] = field.key.split('.')

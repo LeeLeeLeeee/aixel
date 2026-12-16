@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { WEAPON_POSES, WEAPON_POSE_LABELS, type KindFinish, type KindPanel } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
+import { itemPointsSubmissionPath } from '../aiDraft'
+import { writeJsonAtomic } from '../fsx'
 import { canonicalJson } from '../hash'
 import { finishEdit, finishProblem, finishScopeProblem, readFinish } from '../kinds/finishChanges'
 import type { MethodContext } from '../method'
@@ -16,7 +18,7 @@ const point = z.object({ x: z.number().int(), y: z.number().int() }).strict()
 const cell = point.nullable()
 const pose = z.object({ frameId: z.string().min(1), grip: cell, tip: cell }).strict()
 const value = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('item'), grip: cell, anchor: point.optional() }).strict(),
+  z.object({ kind: z.literal('item'), grip: cell, anchor: cell.optional() }).strict(),
   z.object({ kind: z.literal('poses'), poses: z.object({ held: pose, raised: pose, swing_a: pose, swing_b: pose }).strict() }).strict()
 ])
 const asset = z.string().optional().describe('에셋 ID. 열쇠에 에셋이 하나면 비워도 됩니다')
@@ -113,10 +115,15 @@ export function finishTools({ defineTool, target, assertLive, save, withPictures
         }
         const problem = finishProblem(document, args.after, panel) ?? finishScopeProblem(before, args.after, scope)
         if (problem) throw new Error(problem)
-        const saved = await save(ctx, () => t.stage.saveEdit({
-          author: `run:${ctx.key.runId}`, baseHash: args.baseHash, reason: args.reason,
-          changes: [finishEdit(document, args.after)], guard: () => assertLive(ctx)
-        }))
+        const saved = await save(ctx, async () => {
+          const result = await t.stage.saveEdit({
+            author: `run:${ctx.key.runId}`, baseHash: args.baseHash, reason: args.reason,
+            changes: [finishEdit(document, args.after)], guard: () => assertLive(ctx)
+          })
+          const path = itemPointsSubmissionPath(t.stage.dir, args.after)
+          if (path) await writeJsonAtomic(path, args.after)
+          return result
+        })
         if (!saved) return { text: `마무리 값이 이미 같습니다. 문서 해시: ${args.baseHash}`, images: [] }
         return withPictures(
           [`편집 ID ${saved.bundle.id} · 이유 「${saved.bundle.reason}」`, `새 문서 해시: ${saved.bundle.afterHash}`],

@@ -49,7 +49,7 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
   const raw = asRecord(value, 'finish')
   if (raw.kind === 'item') return {
     kind: 'item', grip: maybePoint(raw.grip, 'finish.grip'),
-    ...(raw.anchor !== undefined && { anchor: point(raw.anchor, 'finish.anchor') })
+    ...(raw.anchor !== undefined && { anchor: maybePoint(raw.anchor, 'finish.anchor') })
   }
   if (raw.kind === 'effect') return { kind: 'effect', anchor: point(raw.anchor, 'finish.anchor'), loop: asBool(raw.loop, 'finish.loop') }
   if (raw.kind === 'prop') {

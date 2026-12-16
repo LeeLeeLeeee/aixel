@@ -29,14 +29,14 @@ export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditI
   }
 }
 
-export function KindWorkspace({ finish, view, size, src, edit, onSize, anchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+export function KindWorkspace({ finish, view, size, src, edit, onSize, legacyAnchor, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
   finish: Finish
   view: KindPanelView
   size: Size
   src: string
   edit: FinishEditing | null
   onSize?: () => void
-  anchor?: CellPoint
+  legacyAnchor?: CellPoint
 }) {
   const { width, height } = size
   const picture = useRef<HTMLDivElement>(null)
@@ -65,12 +65,12 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, anchor, .
         const bounds = picture.current?.getBoundingClientRect()
         if (!bounds?.width || !bounds.height) return null
         return (dx, dy, commit, keyboard) => {
-          if (commit && !dx && !dy) { setDrag(null); return }
           update(keyboard ? dx : dx * width / bounds.width, keyboard ? dy : dy * height / bounds.height, commit)
         }
       }} cancel={() => setDrag(null)}>{symbol}</DragHandle>
-  const finishHandle = (label: string, at: CellPoint, update: (x: number, y: number) => Finish, symbol: string, offset = 0) =>
+  const finishHandle = (label: string, at: CellPoint, update: (x: number, y: number) => Finish, symbol: string, offset = 0, saveOnClick = false) =>
     handle(label, at, (x, y, commit) => {
+      if (commit && !x && !y && !saveOnClick) { setDrag(null); return }
       const value = update(x, y)
       if (commit) save(value)
       else setDrag({ base: finish, value })
@@ -80,8 +80,9 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, anchor, .
   const held = shown.kind === 'item' && !!view.held
   const hand = held ? holder?.hand : undefined
   const light = shown.kind === 'prop' ? shown.light : null
-  const itemAnchor = shown.kind === 'item' && shown.anchor
-    ? shown.anchor : move(anchor ?? { x: Math.floor(width / 2), y: height }, 0, 0)
+  const savedAnchor = shown.kind === 'item' ? (shown.anchor === undefined ? legacyAnchor : shown.anchor) : null
+  const itemAnchor = move(savedAnchor ?? { x: Math.floor(width / 2), y: height }, 0, 0)
+  const unsavedAnchor = shown.kind === 'item' && !savedAnchor
   const displayAnchor = shown.kind === 'prop' ? shown.anchor : itemAnchor
   const toolList: Tool[] = shown.kind === 'prop' ? ['anchor', 'collision', 'light'] : held ? ['anchor', 'grip'] : ['anchor']
   const row = (id: string, label: string, on: boolean, run: () => void, text: string) => ({
@@ -97,7 +98,7 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, anchor, .
 
   return <StageWorkspace {...frame}
     undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: edit.undoWhy, run: edit.onUndo } : undefined}
-    info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : held ? ' · 잡는 점 없음' : ''}`}
+    info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${unsavedAnchor ? ' (저장 전)' : ''}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : held ? ' · 잡는 점 없음' : ''}`}
     bar={<>{toolList.map((key) => <button key={key} type="button" className="ws-btn" aria-pressed={!reference && tool === key}
       onClick={() => { setTool(key); setReference(false) }}>{TOOLS[key]}</button>)}
       {shown.kind === 'prop' && tool === 'light' && <button className="ws-btn" type="button" disabled={disabled}
@@ -136,7 +137,7 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, anchor, .
           }} />
         {shown.kind === 'item' && <>
           {tool === 'anchor'
-            ? finishHandle('기준점 끌기', itemAnchor, (x, y) => ({ ...shown, anchor: move(itemAnchor, x, y) }), '+')
+            ? finishHandle('기준점 끌기', itemAnchor, (x, y) => ({ ...shown, anchor: move(itemAnchor, x, y) }), '+', 0, unsavedAnchor)
             : <span className="f3-mark f3-item-anchor" title="기준점" style={position(itemAnchor)} />}
           {held && grip && (tool === 'grip'
             ? finishHandle('잡는 점 끌기', grip, (x, y) => ({ ...shown, grip: move(grip, x, y, width - 1, height - 1) }), '+', 0.5)
