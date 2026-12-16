@@ -5,17 +5,17 @@
 import { join } from 'node:path'
 import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import {
-  emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapView
+  emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapUnderlayMaterial, type TestMapView
 } from '../../shared/tileTestMap'
 import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { openLibrary } from '../library'
+import { listAssetIds, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { StageStore } from '../stage'
-import { choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
-import { readTileRequest } from '../stages/kinds'
+import { assetOutput, choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
+import { exportStageOf, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { framePng } from './run'
 
@@ -141,4 +141,30 @@ export async function saveTestMap(root: string, assetId: string, next: TestMapFi
     await writeJsonAtomic(mapPath(asset), saved)
     return saved
   })
+}
+
+/**
+ * W84: the library's confirmed materials whose first tile is the tileset's tile size, for 빈 곳 바탕 in 맵 칠하기 and
+ * 경계 모양. Only read to look; nothing is saved. A material that cannot be read is left out.
+ */
+export async function testMapUnderlays(root: string, assetId: string): Promise<TestMapUnderlayMaterial[]> {
+  const lib = await openLibrary(root)
+  const request = await readTileRequest(await openAsset(lib, assetId))
+  if (request?.settings.kind !== 'tileset') return []
+  const size = request.settings.tileset.tileSize
+  const rows = await Promise.all((await listAssetIds(lib)).filter((id) => id !== assetId).map(async (id) => {
+    try {
+      const asset = await openAsset(lib, id)
+      if (asset.meta.kind !== 'material') return null
+      const stageId = await exportStageOf(asset)
+      const version = await new StageStore(asset, stageId).latestVersion()
+      if (!version) return null
+      const output = await assetOutput(asset, stageId, version.document)
+      if (output.shape !== 'picture' || output.width !== size || output.height !== size) return null
+      return { assetId: id, name: asset.meta.name, version: version.version, picture: pngUrl(await asset.blobs.get(output.picture)) }
+    } catch {
+      return null
+    }
+  }))
+  return rows.filter((row) => row !== null).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 }

@@ -1,6 +1,6 @@
 import type { PixelSizeGame } from './pixelSize'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
-import type { TestMapFile, TestMapView } from './tileTestMap'
+import type { TestMapFile, TestMapUnderlayMaterial, TestMapView } from './tileTestMap'
 import type { TileEdgeFile } from './tileEdgeShape'
 import type { TileEdgeView } from './tileEdgeView'
 import type { BaseMapFile, BaseMapView } from './tileBaseMap'
@@ -602,6 +602,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   readTestMap(target: StageTarget): Promise<TestMapView | null>
   /** Saves the map when the file is still at `map.revision`; the reply holds the saved file. */
   saveTestMap(target: StageTarget, map: TestMapFile): Promise<{ ok: true; map: TestMapFile } | { ok: false; error: string }>
+  /** W84: confirmed materials of the tileset's tile size, to lay under its 빈 곳 (보기 설정, not saved). */
+  listTestMapUnderlays(target: StageTarget): Promise<TestMapUnderlayMaterial[]>
   /** W83 E1: the 16-piece tileset's 경계 모양 with its two materials and map; null for anything else. */
   readEdgeShape(target: StageTarget): Promise<TileEdgeView | null>
   /** Saves the shape when the file is still at `file.revision` (0 before the first save); the reply holds the saved file. */
@@ -739,6 +741,7 @@ export const STAGE_IPC = {
   editTileWorkspace: 'stages:edit-tile-workspace',
   readTestMap: 'stages:read-test-map',
   saveTestMap: 'stages:save-test-map',
+  listTestMapUnderlays: 'stages:list-test-map-underlays',
   readEdgeShape: 'stages:read-edge-shape',
   saveEdgeShape: 'stages:save-edge-shape',
   readEdgeAsk: 'stages:read-edge-ask',

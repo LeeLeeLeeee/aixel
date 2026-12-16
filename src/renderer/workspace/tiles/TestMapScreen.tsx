@@ -15,6 +15,7 @@ import { TestMapCanvas, type TestMapArea, type TestMapTool } from './TestMapCanv
 import { PiecePixels } from './PiecePixels'
 import { PieceSheet } from './PieceSheet'
 import { failureWords, mapSavesOf, retryInLine, saveInLine, untilSaved } from './mapSaves'
+import { useUnderlay } from './underlay'
 import './testMap.css'
 
 type Props = {
@@ -245,6 +246,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
   const T = view?.tileSize ?? 32
   const quarter = view?.quarter ?? false
   const size = map ? testMapPixels(map, T, quarter) : null
+  const { underlay, picker: underPicker } = useUnderlay(p.target, T, !!view?.lower.empty)
   // Saves run one after another on the asset's save line, each from the revision the last one gave back.
   const save = (next: (file: TestMapFile) => TestMapFile | null): void => {
     const current = line.latest
@@ -451,7 +453,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     })}
   </span>
   const mapCanvas = (extra: Partial<React.ComponentProps<typeof TestMapCanvas>>) => map && view ? <TestMapCanvas map={map} tileSize={T} quarter={quarter}
-    upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
+    upperColor={view.upper.color} lowerColor={view.lower.color} lowerEmpty={view.lower.empty} underlay={underlay} edge={view.edge} pieces={images} pictures={pictures && !!images} border={border}
     grid={gridShown} half={half} scale={scale} tool={tool} brush={brush} ink={ink} editable={!lockedWhy} scroll={scroll.current}
     onScroll={(left, top) => { scroll.current = { left, top }; remember({ left, top }) }}
     onStroke={(next) => { setSwaps(new Map()); save((file) => testMapChanged(file, next)) }}
@@ -485,6 +487,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     <h2>칠할 재질</h2>
     {sideButton(1)}
     {sideButton(0)}
+    {underPicker}
     <p className="tm-dim">지우면 {view?.lower.name ?? '아래 재질'}로</p>
     <h2>층</h2>
     {layerRow('경계', '자동', border, setBorder, true)}

@@ -1,10 +1,11 @@
-import { AIR_EDGE_PAINT, edgePiecePixels, edgeShape, edgeSidePixels } from '../../../shared/tileEdgeShape'
+import { AIR_EDGE_PAINT, edgePiecePixels, edgeShape, edgeSidePixels, type EdgePaint } from '../../../shared/tileEdgeShape'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { QuarterSides } from '../../../shared/quarterSides'
 import {
   quarterMapCell, quarterMapPoint, testMapBrush, testMapFill, testMapPiece, testMapPixels, testMapShape, testMapWith, type TestMapCells, type TestMapEdge
 } from '../../../shared/tileTestMap'
 import { clipQuarterMapTop, quarterMapPainter, quarterMapWithSides } from './quarterTestMap'
+import type { Underlay } from './underlay'
 
 export type TestMapTool = 'brush' | 'fill' | 'erase' | 'hand' | 'zoom' | 'pick'
 
@@ -17,6 +18,8 @@ type Props = {
   upperColor: string
   lowerColor: string
   lowerEmpty?: boolean
+  /** W84: what the 빈 곳 shows when `lowerEmpty` (보기 설정); none = the 빈 곳 colour (`lowerColor`). */
+  underlay?: Underlay
   /** W83 qmap: diamond cells (쿼터뷰); pieces are tileSize × ceil(tileSize / 2). */
   quarter?: boolean
   /** Quarter view: the floor's sides below the map (게임 두께), drawn by the shared `paintQuarterSides`. */
@@ -67,7 +70,7 @@ function hexRgb(hex: string): [number, number, number] {
 }
 
 /** The 16 pieces drawn in two colours from their shape (python `tile_shape`), one small canvas each. */
-function colourPieces(size: number, upper: string, lower: string, edge?: TestMapEdge | null, quarter?: { lowerEmpty: boolean }): HTMLCanvasElement[] {
+function colourPieces(size: number, upper: string, lower: string, edge: TestMapEdge | null | undefined, quarter: boolean, lowerEmpty: boolean): HTMLCanvasElement[] {
   const up = hexRgb(upper), low = hexRgb(lower)
   return Array.from({ length: 16 }, (_, mask) => {
     const canvas = document.createElement('canvas')
@@ -79,7 +82,7 @@ function colourPieces(size: number, upper: string, lower: string, edge?: TestMap
       // Diamond pieces: off the face transparent, an empty lower side transparent (the sky shows behind).
       const grid = { width: size, height: canvas.height, quarter: true }
       const shape = edgeShape(mask, grid, edge?.values ?? null, edge?.brush[String(mask)])
-      image.data.set(edgePiecePixels(shape, grid, { color: up }, quarter.lowerEmpty ? AIR_EDGE_PAINT : { color: low }, 0, 0))
+      image.data.set(edgePiecePixels(shape, grid, { color: up }, lowerEmpty ? AIR_EDGE_PAINT : { color: low }, 0, 0))
       ctx.putImageData(image, 0, 0)
       return canvas
     }
@@ -89,11 +92,25 @@ function colourPieces(size: number, upper: string, lower: string, edge?: TestMap
       const base = edgePiecePixels(shape, grid, { color: up }, AIR_EDGE_PAINT, 0, 0)
       image.data.set(edgeSidePixels(base, shape, grid, edge.values.side))
     } else {
-      for (let i = 0; i < shape.length; i++) image.data.set([...(shape[i] ? up : low), 255], i * 4)
+      // An empty lower side stays see-through: the 빈 곳 바탕 shows there.
+      for (let i = 0; i < shape.length; i++) if (shape[i] || !lowerEmpty) image.data.set([...(shape[i] ? up : low), 255], i * 4)
     }
     ctx.putImageData(image, 0, 0)
     return canvas
   })
+}
+
+/** W84: one diamond piece (tileSize × half) wholly of the material, spread over the face like a pure piece. */
+function underDiamond(size: number, paint: EdgePaint): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = Math.ceil(size / 2)
+  const grid = { width: size, height: canvas.height, quarter: true }
+  const ctx = canvas.getContext('2d')!
+  const image = ctx.createImageData(canvas.width, canvas.height)
+  image.data.set(edgePiecePixels(new Uint8Array(canvas.width * canvas.height).fill(1), grid, paint, paint, 0, 0))
+  ctx.putImageData(image, 0, 0)
+  return canvas
 }
 
 /** The cells on the straight line from one cell to another, both ends included (Bresenham). */
@@ -131,6 +148,10 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const wiping = useRef(false)
 
   if (!stroke.current) working.current = p.map
+  const under: Underlay = p.underlay ?? { kind: 'color' }
+  const underTile = p.lowerEmpty && under.kind === 'material' ? under : null
+  /** Quarter view: the material spread over every diamond piece, as its pure piece would be (마름모 투영). */
+  const underPainter = useRef<ReturnType<typeof quarterMapPainter> | null>(null)
   /** Quarter view: the whole map at once (diamonds overlap, and an empty lower side leaves see-through pixels). */
   const drawQuarter = (ctx: CanvasRenderingContext2D, map: TestMapCells, paint: ReturnType<typeof quarterMapPainter>, withSides: boolean, swaps?: ReadonlyMap<string, number>, blocks = false): void => {
     const { width, height } = testMapPixels(map, T, true)
@@ -139,41 +160,58 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     top.height = height
     const tctx = top.getContext('2d')!
     let rgba: ImageData
+    // W84: a material laid under the 빈 곳 is drawn first, so the pieces' see-through pixels show it.
+    if (underTile && underPainter.current) underPainter.current(tctx, map)
     if (!blocks) {
       paint(tctx, map, swaps)
       rgba = tctx.getImageData(0, 0, width, height)
       clipQuarterMapTop(rgba, map, T)
     } else {
-      // 경계 층 off: the cells themselves as colour diamonds, by pixel centre.
-      rgba = tctx.createImageData(width, height)
+      // 경계 층 off: the cells themselves as colour diamonds, by pixel centre; an empty lower cell shows what is under it.
+      rgba = underTile ? tctx.getImageData(0, 0, width, height) : tctx.createImageData(width, height)
       const up = hexRgb(p.upperColor), low = hexRgb(p.lowerColor)
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const { u, v } = quarterMapCell(x + 0.5, y + 0.5, map.rows, T)
         const cx = Math.floor(u), cy = Math.floor(v)
         if (cx < 0 || cy < 0 || cx >= map.cols || cy >= map.rows) continue
-        rgba.data.set([...(map.cells[cy * map.cols + cx] === '1' ? up : low), 255], (y * width + x) * 4)
+        const upper = map.cells[cy * map.cols + cx] === '1'
+        if (upper || !p.lowerEmpty) rgba.data.set([...(upper ? up : low), 255], (y * width + x) * 4)
       }
+      if (underTile) clipQuarterMapTop(rgba, map, T)
     }
-    const shown = withSides && p.sides ? quarterMapWithSides(rgba, map, T, p.sides.thickness, !!p.lowerEmpty, p.sides.style) : rgba
+    // A material under the 빈 곳 is ground: its cells get sides too, in the colour of the pixels above them.
+    const shown = withSides && p.sides ? quarterMapWithSides(rgba, map, T, p.sides.thickness, !!p.lowerEmpty && !underTile, p.sides.style) : rgba
     const image = ctx.createImageData(shown.width, shown.height)
     image.data.set(shown.data)
     ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
     ctx.putImageData(image, 0, 0)
+  }
+  /**
+   * Top-down 빈 곳 under one piece (or cell): cleared, then the material's first tile repeated from the map's corner, so
+   * it lines up with the game cells. The checker and the colour are the drawing's background (see-through here).
+   */
+  const underAt = (ctx: CanvasRenderingContext2D, px: number, py: number): void => {
+    ctx.clearRect(px, py, T, T)
+    if (!underTile) return
+    ctx.fillStyle = ctx.createPattern(underTile.tile, 'repeat')!
+    ctx.fillRect(px, py, T, T)
   }
   const drawPieces = (ctx: CanvasRenderingContext2D, map: TestMapCells, xs: [number, number], ys: [number, number]): void => {
     for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++) {
       if (x < 0 || y < 0 || x > map.cols || y > map.rows) continue
       if (!p.border) continue
       const px = (x - 0.5) * T, py = (y - 0.5) * T
-      if (p.lowerEmpty) {
-        ctx.fillStyle = p.lowerColor
-        ctx.fillRect(px, py, T, T)
-      }
+      if (p.lowerEmpty) underAt(ctx, px, py)
       ctx.drawImage(sources.current[p.swaps?.get(`${x},${y}`) ?? testMapPiece(map, x, y)], px, py, T, T)
     }
     if (!p.border) {
       for (let y = Math.max(0, ys[0] - 1); y <= Math.min(map.rows - 1, ys[1]); y++) for (let x = Math.max(0, xs[0] - 1); x <= Math.min(map.cols - 1, xs[1]); x++) {
-        ctx.fillStyle = map.cells[y * map.cols + x] === '1' ? p.upperColor : p.lowerColor
+        const upper = map.cells[y * map.cols + x] === '1'
+        if (!upper && p.lowerEmpty) {
+          underAt(ctx, x * T, y * T)
+          continue
+        }
+        ctx.fillStyle = upper ? p.upperColor : p.lowerColor
         ctx.fillRect(x * T, y * T, T, T)
       }
     }
@@ -191,19 +229,17 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   }
 
   useLayoutEffect(() => {
-    sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor, p.edge, quarter ? { lowerEmpty: !!p.lowerEmpty } : undefined)
+    sources.current = p.pictures && p.pieces ? p.pieces : colourPieces(T, p.upperColor, p.lowerColor, p.edge, quarter, !!p.lowerEmpty)
     paintQuarter.current = quarter ? quarterMapPainter(T, sources.current) : null
+    underPainter.current = quarter && underTile ? quarterMapPainter(T, Array<CanvasImageSource>(16).fill(underDiamond(T, underTile.paint))) : null
     drawAll()
     const old = before.current
     if (old && p.compare && quarter) drawQuarter(old.getContext('2d')!, p.map, quarterMapPainter(T, p.compare.pieces), false)
     else if (old && p.compare) {
       const ctx = old.getContext('2d')!
       ctx.imageSmoothingEnabled = false
-      if (p.lowerEmpty) {
-        ctx.fillStyle = p.lowerColor
-        ctx.fillRect(0, 0, W, H)
-      }
       for (let y = 0; y <= p.map.rows; y++) for (let x = 0; x <= p.map.cols; x++) {
+        if (p.lowerEmpty) underAt(ctx, (x - 0.5) * T, (y - 0.5) * T)
         ctx.drawImage(p.compare.pieces[testMapPiece(p.map, x, y)], (x - 0.5) * T, (y - 0.5) * T, T, T)
       }
     }
@@ -212,7 +248,7 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
       cancelAnimationFrame(paintFrame.current)
       paintFrame.current = null
     }
-  }, [p.map, T, W, H, p.upperColor, p.lowerColor, p.lowerEmpty, p.edge, p.pieces, p.pictures, p.border, p.swaps, p.compare, quarter, p.sides])
+  }, [p.map, T, W, H, p.upperColor, p.lowerColor, p.lowerEmpty, p.edge, p.pieces, p.pictures, p.border, p.swaps, p.compare, quarter, p.sides, underTile?.tile])
 
   // Lines and marks at screen resolution, so a line stays one pixel at any scale.
   const shownW = Math.round(W * p.scale), shownH = Math.round(H * p.scale)
@@ -350,7 +386,8 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
   const painting = p.editable && (p.tool === 'brush' || p.tool === 'erase' || p.tool === 'fill')
   return <div ref={area} className={`tm-area tm-tool-${p.tool}`} onScroll={(event) => p.onScroll(event.currentTarget.scrollLeft, event.currentTarget.scrollTop)}>
     <div className="tm-surface">
-      <div className="tm-drawing" style={{ width: shownW, height: shownH, backgroundColor: quarter && p.lowerEmpty ? p.lowerColor : undefined }}
+      <div className={p.lowerEmpty && under.kind === 'checker' ? 'tm-drawing tm-under-checker' : 'tm-drawing'} data-underlay={p.lowerEmpty ? under.kind : undefined}
+        style={{ width: shownW, height: shownH, backgroundColor: p.lowerEmpty && under.kind === 'color' ? p.lowerColor : undefined }}
         onPointerDown={(event) => {
           if (event.button !== 0) return
           event.currentTarget.setPointerCapture(event.pointerId)

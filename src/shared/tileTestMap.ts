@@ -60,6 +60,15 @@ export interface TestMapView {
 
 export type TestMapEdge = { values: TileEdgeValues; brush: Record<string, string> }
 
+/** W84: a confirmed material (one tile of the tileset's size) that can be laid under the 빈 곳 of a 시험 맵, to look only. */
+export interface TestMapUnderlayMaterial {
+  assetId: string
+  name: string
+  version: number
+  /** The material's first tile (data URL). */
+  picture: string
+}
+
 export type TestMapGrow = 'right-down' | 'left-down' | 'right-up' | 'left-up'
 export const TEST_MAP_GROW_LABELS: Readonly<Record<TestMapGrow, string>> = {
   'right-down': '오른쪽 · 아래', 'left-down': '왼쪽 · 아래', 'right-up': '오른쪽 · 위', 'left-up': '왼쪽 · 위'

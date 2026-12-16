@@ -17,6 +17,7 @@ import { QuarterMapPreview } from './QuarterMapPreview'
 import { quarterTestMap } from './quarterTestMap'
 import { lineCells, TestMapCanvas, type TestMapArea } from './TestMapCanvas'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
+import { useUnderlay } from './underlay'
 import { useQuarterSides } from './useQuarterSides'
 import './testMap.css'
 import './edgeShape.css'
@@ -88,7 +89,7 @@ function loadPaint(side: TestMapSide): Promise<EdgePaint> {
   })
 }
 
-function pieceCanvas(pixels: Uint8ClampedArray, grid: EdgeGrid, sky?: string): HTMLCanvasElement {
+function pieceCanvas(pixels: Uint8ClampedArray, grid: EdgeGrid): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = grid.width
   canvas.height = grid.height
@@ -96,11 +97,18 @@ function pieceCanvas(pixels: Uint8ClampedArray, grid: EdgeGrid, sky?: string): H
   image.data.set(pixels)
   const ctx = canvas.getContext('2d')!
   ctx.putImageData(image, 0, 0)
-  if (sky) {
-    ctx.globalCompositeOperation = 'destination-over'
-    ctx.fillStyle = sky
-    ctx.fillRect(0, 0, grid.width, grid.height)
-  }
+  return canvas
+}
+
+/** A copy of a piece with the sky behind its see-through pixels. */
+function skyBehind(piece: HTMLCanvasElement, sky: string): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = piece.width
+  canvas.height = piece.height
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(piece, 0, 0)
   return canvas
 }
 
@@ -194,6 +202,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const quarterStyle = useMemo(() => ({ ...quarterSides.value, ...sidesPreview }), [quarterSides.value, sidesPreview])
   const proposed = useMemo(() => initialValues(T, data), [T, data])
   const sky = !quarter && data?.lower.empty ? data.lower.color : undefined
+  const { underlay, picker: underPicker } = useUnderlay(p.target, T, !!data?.lower.empty && mapShown)
   const [direction, setDirection] = useState<(typeof SIDE_DIRECTIONS)[number]>('위')
   const lockedWhy = p.lockedWhy ?? (!shape ? '경계 모양을 읽는 중' : null)
 
@@ -227,18 +236,20 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   // The 16 pieces as the app makes them: shapes, then pictures (the two materials, 테두리 with pictures on).
   const shapes = useMemo(() => Array.from({ length: 16 }, (_, m) => edgeShape(m, grid, values, brushOf(m))),
     [T, quarter, JSON.stringify(values), brush, draft, picked])
-  const pieces = useMemo(() => paintsShown ? shapes.map((s, m) => {
+  // W84: the map gets the pieces see-through (its 빈 곳 바탕 shows there); the 16장 and the work window keep the sky.
+  const mapPieces = useMemo(() => paintsShown ? shapes.map((s, m) => {
     const rgba = edgePiecePixels(s, grid, paintsShown.upper, paintsShown.lower,
       pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor })
-    return pieceCanvas(edgeSidePixels(rgba, s, grid, data?.side ? values.side : undefined), grid, sky)
-  }) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor, JSON.stringify(values.side), data?.side, sky])
+    return pieceCanvas(edgeSidePixels(rgba, s, grid, data?.side ? values.side : undefined), grid)
+  }) : null, [shapes, paintsShown, pictures, values.line, values.dark, values.anchor, JSON.stringify(values.side), data?.side])
+  const pieces = useMemo(() => sky && mapPieces ? mapPieces.map((piece) => skyBehind(piece, sky)) : mapPieces, [mapPieces, sky])
   const samplePieces = useMemo(() => {
     if (!exampleMap || !paintsShown || data?.lower.empty) return pieces
     return shapes.map((s, m) => pieceCanvas(edgePiecePixels(s, grid, paintsShown.upper, AIR_EDGE_PAINT,
       pictures ? values.line : 0, values.dark, { mask: m, anchor: values.anchor }), grid))
   }, [exampleMap, paintsShown, data?.lower.empty, pieces, shapes, T, pictures, values.line, values.dark, values.anchor])
   const straight = useMemo(() => paintsShown && wipe ? Array.from({ length: 16 }, (_, m) => pieceCanvas(edgePiecePixels(edgeShape(m, grid, null), grid,
-    paintsShown.upper, paintsShown.lower, 0, 0), grid, sky)) : null, [paintsShown, wipe, T, quarter, sky])
+    paintsShown.upper, paintsShown.lower, 0, 0), grid)) : null, [paintsShown, wipe, T, quarter])
   const urls = useMemo(() => pieces?.map((canvas) => canvas.toDataURL()) ?? null, [pieces])
 
   // ── saving and history ──
@@ -649,7 +660,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   // ── canvas ──
   const after = shape?.stored ? '저장한 모양' : '앱 제시 모양'
   // W83 qmap: the painted quarter map's 밀어 보기 is 두께 0 ↔ 게임 두께, the same pieces without and with sides.
-  const thicknessCompare = useMemo(() => pieces && floorThickness ? { pieces, before: '두께 0 px', after: `게임 두께 ${floorThickness} px` } : null, [pieces, floorThickness])
+  const thicknessCompare = useMemo(() => mapPieces && floorThickness ? { pieces: mapPieces, before: '두께 0 px', after: `게임 두께 ${floorThickness} px` } : null, [mapPieces, floorThickness])
   let canvas: React.ReactNode
   if (!data || !shape || !pieces) canvas = <div className="tw-empty" role={error ? 'alert' : undefined}>{error || '경계 모양을 만드는 중'}</div>
   else if (exampleMap && view === 'map') {
@@ -662,8 +673,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     </div>
   } else {
     canvas = <div className="es-stage">
-      <TestMapCanvas map={map} tileSize={T} upperColor={data.upper.color} lowerColor={data.lower.color} pieces={pieces} pictures border
-        quarter={quarter} lowerEmpty={quarter && data.lower.empty} sides={thickCompare ? { thickness: floorThickness!, style: quarterStyle } : null}
+      <TestMapCanvas map={map} tileSize={T} upperColor={data.upper.color} lowerColor={data.lower.color} pieces={mapPieces} pictures border
+        quarter={quarter} lowerEmpty={data.lower.empty} underlay={underlay} sides={thickCompare ? { thickness: floorThickness!, style: quarterStyle } : null}
         grid={false} half={false} scale={scale} tool={view === 'map' ? (tool === 'hand' || tool === 'zoom' ? tool : 'pick') : tool === 'hand' || tool === 'zoom' ? tool : 'pick'}
         brush={1} ink={1} editable={false} scroll={scroll.current} dots={mapDots} marks={view === 'piece' ? places : undefined}
         compare={thickCompare ? (view === 'map' ? thicknessCompare : null) : wipe && straight && view === 'map' ? { pieces: straight, before: '직선 경계', after } : null}
@@ -711,6 +722,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
         {[1, 2, 3].map((n) => <option key={n} value={n}>붓 {n} px</option>)}
       </select> : null}
       <span className="tm-sep" />
+      {underPicker}
       {view === 'map' && map && !quarter ? <IconButton icon="slide" label="밀어 보기 · 직선 경계와" toggle={wipe} onClick={() => setWipe(!wipe)} /> : null}
       {view === 'map' || quarter ? <IconButton icon="image" label="그림 입혀 보기" toggle={pictures} disabledWhy={paints ? null : '재질 그림을 읽는 중'} onClick={() => setPictures(!pictures)} /> : null}
       {!quarter ? <IconButton icon="anchor" label="고정점 보기" toggle={dots} onClick={() => setDots(!dots)} /> : null}
