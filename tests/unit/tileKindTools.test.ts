@@ -179,6 +179,38 @@ it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 �
   expect(pixelAt(decodePng(await framePng(asset, after, cut)), 6, 8)).toBe(dark)
 })
 
+it('W82 Tkind: 재질 마무리에 고른 변형의 복사본을 줄눈과 함께 끝에 더하고, 네 장에서 멈추고, 되돌립니다', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '변형 재질', request: '변형 재질', gameId: null, settings: material })
+  const doc = pixelDocument(16, 16, COLORS.slice(0, 3), await asset.blobs.put(stone(), 'png'))
+  const first = doc.frames[0].id
+  doc.finish = { kind: 'material', route: 'drafts', swatch: null }
+  doc.tileMortar = { [first]: [3, 4] }
+  const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '05-material' }
+  const store = new StageStore<PixelDocument>(asset, target.stageId)
+  await store.createDraft(doc, 'human')
+  const edit = async (change: Parameters<typeof editTileWorkspace>[2]) =>
+    editTileWorkspace(target, documentHash((await store.readDraft()).document), change)
+  await edit({ kind: 'add-variant', cut: first })
+  const added = (await store.readDraft()).document
+  expect(added.frames).toHaveLength(2)
+  const copy = added.frames[1].id
+  expect(await framePng(asset, added, copy)).toEqual(await framePng(asset, added, first))
+  expect(added.tileMortar).toEqual({ [first]: [3, 4], [copy]: [3, 4] })
+  await edit({ kind: 'add-variant', cut: copy })
+  await edit({ kind: 'add-variant', cut: first })
+  await expect(edit({ kind: 'add-variant', cut: first })).rejects.toThrow('4장까지')
+  expect((await store.readDraft()).document.frames).toHaveLength(4)
+  await edit({ kind: 'undo' })
+  await edit({ kind: 'undo' })
+  await edit({ kind: 'undo' })
+  expect(documentHash((await store.readDraft()).document)).toBe(documentHash(doc))
+  // Only a material's 마무리 gets variants.
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  await touch.createDraft(doc, 'human')
+  await expect(editTileWorkspace({ ...target, stageId: '04-touch' }, documentHash(doc), { kind: 'add-variant', cut: first })).rejects.toThrow('재질 마무리')
+})
+
 it('잘린 벽 레이어 밖의 보호 칸을 연달아 고쳐도 다른 칸의 알파를 보존합니다', async () => {
   const { root } = await tempLibrary()
   const wall = { view: 'quarter', tileSize: 16, height: 1, layout: 6, actor: null } as const

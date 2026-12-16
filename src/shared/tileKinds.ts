@@ -66,6 +66,9 @@ export interface MaterialSettings {
   variants: number
 }
 
+/** A material's variants at most (material.json `variants`, 1–4). */
+export const MATERIAL_VARIANT_LIMIT = 4
+
 export type TilesetLayout = 16 | 47
 
 /**

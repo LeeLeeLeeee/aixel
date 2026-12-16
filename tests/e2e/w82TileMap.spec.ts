@@ -457,7 +457,7 @@ test('W82 T3: 바탕과 장식 · 변형 네 장과 비율, 무늬 찍기와 고
     await page.getByRole('button', { name: '찍을 무늬 · 변형 4' }).click()
     await page.getByRole('button', { name: '고른 무늬 원본 고치기' }).click()
     await expect(currentStage(page)).toHaveText('마무리')
-    await expect(page.getByRole('group', { name: '변형' }).getByRole('button', { name: '변형 4' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('변형', { exact: true }).locator('option:checked')).toHaveText('변형 4')
     await expect(page.locator('.ws-tab').filter({ hasText: '바탕과 장식' })).toContainText('끝')
   } finally {
     await app?.close()

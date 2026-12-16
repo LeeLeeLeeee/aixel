@@ -1,6 +1,6 @@
 import { checkIsOff } from '../../shared/checkSettings'
 import type { StageCheck, StageTarget } from '../../shared/stages'
-import { WALL_FINISH_STAGE, type TileKindSettings } from '../../shared/tileKinds'
+import { MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, WALL_FINISH_STAGE, type TileKindSettings } from '../../shared/tileKinds'
 import type { TileWorkspaceCrop, TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import type { EditChange, ValueChange } from '../edits'
@@ -16,6 +16,7 @@ import { PIXEL, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
 import { wallRoomPreview } from './wallRoom'
+import { duplicateFrame } from '../methods/pixel/frameChanges'
 import { graphLock, readDraft, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
 
 type Context = Awaited<ReturnType<typeof stageContext>>
@@ -207,6 +208,18 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
       if (edit.kind === 'undo') await stage.undoEdit({ id, baseHash: hash, author: bundle.author })
       else await stage.redo({ id, baseHash: hash })
       return
+    }
+    if (edit.kind === 'add-variant') {
+      const doc = draft.document
+      if (ctx.id !== MATERIAL_FINISH_STAGE || doc.finish?.kind !== 'material') throw new Error('재질 마무리에서 변형을 더합니다.')
+      if (doc.frames.length >= MATERIAL_VARIANT_LIMIT) throw new Error(`변형은 ${MATERIAL_VARIANT_LIMIT}장까지입니다.`)
+      if (!doc.frames.some(({ id }) => id === edit.cut)) throw new Error('복사할 변형을 골라 주세요.')
+      // The copy goes last and keeps the edges (줄눈) of the variant it came from, so the seams stay locked.
+      const copy = duplicateFrame(doc, edit.cut, doc.frames.length)
+      const changes: EditChange[] = [...copy.changes]
+      const mortar = doc.tileMortar?.[edit.cut]
+      if (mortar) changes.push({ type: 'value', path: ['tileMortar'], before: doc.tileMortar ?? null, after: { ...doc.tileMortar, [copy.frameId]: mortar } })
+      await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: '재질 변형 더하기', changes })
     }
     if (edit.kind === 'crop') {
       const changes = await cropMaterial(ctx, draft.document, edit)
