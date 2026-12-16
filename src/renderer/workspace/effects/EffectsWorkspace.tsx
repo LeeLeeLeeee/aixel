@@ -15,6 +15,7 @@ import type { TimelineColumn, TimelineCommand } from '../timeline/types'
 import { EffectPreviewCanvas, EffectWorkspaceCanvas } from './EffectWorkspaceCanvas'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
 import './effectsWorkspace.css'
+import { IconButton } from '../../common/IconButton'
 
 type Cut = EffectFramesView['frames'][number]
 type Interval = { left: Cut; right: Cut; targets: Cut[] }
@@ -265,10 +266,10 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         onClick={() => { setPlaying(false); setSeam(!seam) }}>이음새 보기</button>
     </>}
     tools={<>
-      <button type="button" className="ws-btn" aria-pressed={tool === 'pen'} onClick={() => setTool('pen')}>연필</button>
-      <button type="button" className="ws-btn" aria-pressed={tool === 'erase'} onClick={() => setTool('erase')}>지우개</button>
-      <button type="button" className="ws-btn" aria-label="확대" onClick={() => zoomBy(1)}>＋</button>
-      <button type="button" className="ws-btn" aria-label="축소" onClick={() => zoomBy(-1)}>－</button>
+      <IconButton icon="pencil" label="연필" tip="right" pressed={tool === 'pen'} onClick={() => setTool('pen')} />
+      <IconButton icon="eraser" label="지우개" tip="right" pressed={tool === 'erase'} onClick={() => setTool('erase')} />
+      <IconButton icon="zoom_in" label="확대" tip="right" onClick={() => zoomBy(1)} />
+      <IconButton icon="zoom_out" label="축소" tip="right" onClick={() => zoomBy(-1)} />
     </>}
     canvas={frames && shown ? play.playing || seam || candidate || !view || view.frameId !== shown.id || view.docHash !== hash ?
       <EffectPreviewCanvas frames={frames} current={shown} zoom={scale} candidate={candidate} keys={keys} seam={seam && !play.playing} character={motion} time={sceneMs} />

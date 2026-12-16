@@ -79,6 +79,9 @@ export const ICONS = {
   up: "<path d=\"M12 19V5M6 11l6-6 6 6\"/>",
   wand: "<path d=\"M4 20L15 9\"/><path d=\"M13 7l4 4\"/><path d=\"M18 2v3M21.5 5.5h-3M19.5 9.5l-1.5-1.5\"/>",
   x: "<path d=\"M6 6l12 12M18 6L6 18\"/>",
+  zoom_out: "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"M15.5 15.5L21 21M8 10.5h5\"/>",
+  unmask: "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M12 3a9 9 0 0 1 0 18z\" fill=\"currentColor\" stroke=\"none\" opacity=\".55\"/><path d=\"M6 18L18 6\"/>",
+  stack: "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"1.5\"/><path d=\"M3 12h18\"/>",
   zoom_in: "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"M15.5 15.5L21 21M8 10.5h5M10.5 8v5\"/>",
 } as const
 

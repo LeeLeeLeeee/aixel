@@ -11,7 +11,7 @@ import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
-import { characterTaskGroups, DESIGN_TABS, type CharacterTabState } from '../characterTabs'
+import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
@@ -494,24 +494,26 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       const stageId = firstStage(id)
       return stageId ? [{ id, label: id === 'design' ? '디자인 고르기' : '픽셀 손질', status: taskStatus(id), open: () => onOld(stageId) }] : []
     }),
-    { id: 'joints', label: '관절', status: poseConfirmed ? taskStatus('pose') : place.kind === 'joints' ? '지금' : '', current: place.kind === 'joints',
+    { id: 'joints', label: '관절', status: poseConfirmed ? taskStatus('pose') : place.kind === 'joints' ? '지금' : '', current: place.kind === 'joints' && !sendOpen,
       open: () => { setSendOpen(false); setPlace({ kind: 'joints' }) }, disabledWhy: jointsPrepared ? null : '모형 맞추기 먼저' },
-    { id: 'pose', label: '자세 확인', status: poseConfirmed ? taskStatus('pose') : '지금', current: place.kind === 'pose',
+    { id: 'pose', label: '자세 확인', status: poseConfirmed ? taskStatus('pose') : '지금', current: place.kind === 'pose' && !sendOpen,
       open: () => { setSendOpen(false); setPlace({ kind: 'pose' }) }, disabledWhy: posePrepared ? null : '모형 맞추기 먼저' }
   ]
   const motionRows: WorkspaceTask[] = [
     ...motions.map((m) => ({ id: m.stageId, label: m.name, status: m.version ? `끝 · ${m.version}판` : '작업본',
       current: pathBase?.stageId === m.stageId && !sendOpen, open: () => openMotion(m.stageId) })),
     { id: 'new', label: motions.length ? '새 동작 만들기' : '첫 동작 만들기', status: motions.length ? '' : '지금',
-      current: place.kind === 'new' && !pathBase, open: () => { setSendOpen(false); setPlace({ kind: 'new', name: newNames[0] ?? '걷기' }) },
+      current: place.kind === 'new' && !pathBase && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'new', name: newNames[0] ?? '걷기' }) },
       disabledWhy: poseConfirmed ? (newNames.length ? null : '기본 동작 모두 만듦') : '자세 확정 먼저' }
   ]
+  // W82 리뷰: with the send box open only 「보내기」 is the current tab, so a press on the place's own tab closes the box.
   const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => setSendOpen(true) }]
 
   // ── 경로의 고르기 ──
   const motionMenu: WorkspaceCommand[] = [
     ...motions.map((m) => ({ id: m.stageId, label: m.name, on: pathBase?.stageId === m.stageId, run: () => openMotion(m.stageId) })),
-    ...newNames.map((name) => ({ id: `new-${name}`, label: `새 동작 · ${name}`, disabledWhy: poseConfirmed ? null : '자세 확정 먼저',
+    ...newNames.map((name) => ({ id: `new-${name}`, label: `새 동작 · ${name}`, on: place.kind === 'new' && !pathBase && place.name === name,
+      disabledWhy: poseConfirmed ? null : '자세 확정 먼저',
       run: () => { setSendOpen(false); setPlace({ kind: 'new', name }) } }))
   ]
   const dirMenu: WorkspaceCommand[] = directions.map((d) => {
@@ -532,7 +534,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       }
     }
   })
-  const motionLabel = pathBase?.name ?? (place.kind === 'new' ? (motions.length ? '새 동작' : '동작 없음')
+  // W82 리뷰: the motion being made is chosen in this menu (and its direction in 「방향 ▾」), not in the bar, so its name and
+  // cuts are here (「동작 없음 · 걷기 · 6컷 · 반복」); the bar keeps room for the editor's own values at 1280.
+  const newTemplate = place.kind === 'new' ? template(place.name) : undefined
+  const newCuts = newTemplate ? templateMotion(newTemplate, defaultValues(newTemplate, !!list.pick?.weapon), basisOf(fit!)).cuts.length : 0
+  const newWords = newTemplate ? ` · ${newCuts}컷${newTemplate.loop ? ' · 반복' : ''}` : ''
+  const motionLabel = pathBase?.name ?? (place.kind === 'new' ? `${motions.length ? '새 동작' : '동작 없음'} · ${place.name}${newWords}`
     : place.kind === 'pose' || place.kind === 'joints' ? (motions.length ? '자세' : '동작 없음') : '동작')
   const crumbMenus = [
     { id: 'motion', label: motionLabel, menuLabel: '동작', items: motionMenu, disabledWhy: motionMenu.length ? null : '동작 없음' },
@@ -558,7 +565,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   const motionCurrent = motionRows.some((m) => m.current)
   const motionOpen = motionRows.find((m) => m.id !== 'new' && !m.disabledWhy) ?? motionRows.at(-1)
   const tasksMenu = characterTaskGroups({
-    ...Object.fromEntries(DESIGN_TABS.map((id) => [id, tab('design')])),
+    ...designTabs(tab('design'), root, assetId),
     touch: tab('pixel'), joints: tab('joints'), pose: tab('pose'), send: tab('send'),
     motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
@@ -568,8 +575,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   /** A request being asked, a run going or a candidate waiting: said on the state line over the last note. */
   let live = false
   if (place.kind === 'new') {
-    const t = template(place.name)
-    const cuts = t ? templateMotion(t, defaultValues(t, !!list.pick?.weapon), basisOf(fit!)).cuts.length : 0
+    const t = newTemplate
     const makeWhy = poseReading ? '자세 읽는 중' : !poseConfirmed ? '자세 확정 먼저' : !t ? '이 몸에 맞는 기본 동작 없음' : going ? `「${going.name}」 만드는 중` : busy ?? runChoice.why
     // 리뷰 6: a press of this name that stopped goes on from where it stopped, not as a new motion.
     const left = continuing
@@ -586,20 +592,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       onDraft: onPoseDraft,
       tools: ['part', 'pencil'],
       bar: <>
-        {!pathBase && <div className="wa-seg" role="group" aria-label="만들 동작">
-          {FIRST.filter((name) => template(name)).map((name) => (
-            <button key={name} type="button" aria-pressed={place.name === name} disabled={motions.some((m) => m.name === name)}
-              title={motions.some((m) => m.name === name) ? '이미 만든 동작' : undefined} onClick={() => setPlace({ kind: 'new', name })}>
-              {place.name === name ? '✓' : ''}{name}
-            </button>
-          ))}
-        </div>}
-        {!pathBase && <div className="wa-seg" role="group" aria-label="방향">
-          {directions.map((d) => (
-            <button key={d.dir ?? 'base'} type="button" aria-pressed={d.dir === dir} onClick={() => setDir(d.dir)}>{d.dir === dir ? '✓' : ''}{d.label}</button>
-          ))}
-        </div>}
-        {!pathBase && <span className="wa-bar-text">{cuts}컷{t?.loop ? ' · 반복' : ''}</span>}
         {/* 리뷰 6: 「이어서 만들기」 goes on with the setting the press started with: shown, not changed here. */}
         {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="처음 만들 때의 설정 그대로">
           {left.skipCutCleanup ? '' : '✓'}자동 정리</button>
@@ -609,7 +601,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
           const tool = runChoice.tools.find((x) => x === e.target.value)
           if (tool) runChoice.setTool(tool)
         }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}로 그림</option>)}</select>
-        {motions.length === 0 ? <button type="button" className="ws-btn" aria-pressed={sendOpen} onClick={() => setSendOpen(true)}>자세만 보내기</button> : null}
       </>,
       // W82: 시간표는 시간 있는 것만. 새 동작 이름은 경로 「동작 ▾」 메뉴에(「새 동작 · 걷기」).
       timeline: null

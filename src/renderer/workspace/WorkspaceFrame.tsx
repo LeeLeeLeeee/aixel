@@ -190,7 +190,7 @@ export function WorkspaceFrame(p: {
 }
 
 function WsCommand({ command, icon }: { command: WorkspaceCommand; icon: 'undo' | 'redo' }): React.JSX.Element {
-  return <IconButton icon={icon} label={command.label} keyHint={command.key ?? (icon === 'undo' ? '⌘Z' : '⇧⌘Z')} tip="above"
+  return <IconButton icon={icon} label={command.label} keyHint={command.key} tip="above"
     disabledWhy={command.disabledWhy} onClick={command.run} />
 }
 

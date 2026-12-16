@@ -26,6 +26,15 @@ describe('W82 단계 탭', () => {
     expect(groups.at(-1)).toMatchObject({ title: '앞선 판', menuOnly: true })
   })
 
+  it('경계: 단계 6개는 묶음 단추 없음, 7개부터 묶음 단추(결정 4 「7단계 이상」)', () => {
+    const steps = (n: number) => Array.from({ length: n }, (_, i) => task(`s${i}`, '', i === 0))
+    expect(stageTabs([{ title: '앞', tasks: steps(3) }, { title: '뒤', tasks: steps(3).map((t) => ({ ...t, id: `b${t.id}`, current: false })) }]).grouped).toBe(false)
+    const seven = stageTabs([{ title: '앞', tasks: steps(4) }, { title: '뒤', tasks: steps(3).map((t) => ({ ...t, id: `b${t.id}`, current: false })) }])
+    expect(seven.steps).toHaveLength(7)
+    expect(seven.grouped).toBe(true)
+    expect(seven.tabs.map(({ id }) => id)).toEqual(['s0', 's1', 's2', 's3'])
+  })
+
   it('캐릭터는 어느 화면에서나 같은 두 묶음, 모르는 단계는 남음으로 남고 열리지 않음', () => {
     const groups = characterTaskGroups({ pose: { status: '지금', current: true, open: () => undefined } })
     expect(groups.map(({ title }) => title)).toEqual(['그림 만들기', '몸과 동작'])

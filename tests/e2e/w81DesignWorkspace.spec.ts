@@ -197,7 +197,7 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       await openStage(page, /^시안/)
       await button(page, '3D 렌더').click()
       await expect(page.getByRole('region', { name: '3D 렌더에서 시안 추가' })).toBeVisible()
-      await page.getByLabel('3D 렌더', { exact: true }).selectOption(model.meta.assetId)
+      await page.getByRole('region', { name: '3D 렌더에서 시안 추가' }).getByLabel('3D 렌더', { exact: true }).selectOption(model.meta.assetId)
       await page.getByLabel('렌더 방향').selectOption('w')
       await expect(page.getByAltText('고른 3D 렌더 컷')).toBeVisible()
       await button(page, '렌더를 시안으로 추가').click()

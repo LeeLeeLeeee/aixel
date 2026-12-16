@@ -14,9 +14,13 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }): Re
 /** Where the tip opens: beside the left tool column, or under/over a bar. */
 export type TipSide = 'right' | 'below' | 'above'
 
-/** The tip's words: 「이름 키」, then 「· 켜짐」 for a switch. The name is also the button's accessible name. */
-export function tipText(label: string, keyHint?: string, toggle?: boolean): string {
-  return [label + (keyHint ? ` ${keyHint}` : ''), toggle === undefined ? null : toggle ? '켜짐' : '꺼짐'].filter(Boolean).join(' · ')
+/**
+ * The tip's words: 「이름 키」, then 「· 켜짐」 for a switch or 「· 지금 도구」 for the picked tool, so the state is in words and
+ * not only in the button's colour. The name is also the button's accessible name.
+ */
+export function tipText(label: string, keyHint?: string, toggle?: boolean, pressed?: boolean): string {
+  const state = toggle !== undefined ? (toggle ? '켜짐' : '꺼짐') : pressed ? '지금 도구' : null
+  return [label + (keyHint ? ` ${keyHint}` : ''), state].filter(Boolean).join(' · ')
 }
 
 const MOUSE_DELAY = 400
@@ -90,19 +94,23 @@ export interface IconButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLBut
   size?: number
 }
 
-/** 아이콘 단추 36 × 36. 상태·막힌 이유·다음 행동은 글자로 두고, 도구와 보기 켜기만 이 단추로. */
+/**
+ * 아이콘 단추 36 × 36. 상태·막힌 이유·다음 행동은 글자로 두고, 도구와 보기 켜기만 이 단추로. An off button is
+ * aria-disabled, not disabled: it keeps its Tab stop, so the keyboard reaches its reason as the mouse does; a press does nothing.
+ */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { icon, label, keyHint, toggle, pressed, disabledWhy, note, tip = 'below', folded, size = 20, className, disabled, ...rest }, ref
+  { icon, label, keyHint, toggle, pressed, disabledWhy, note, tip = 'below', folded, size = 20, className, disabled, onClick, ...rest }, ref
 ) {
   const off = disabled || !!disabledWhy
-  const { anchor, handlers, tip: tipNode, describedBy } = useTip(tipText(label, keyHint, toggle), tip, disabledWhy || note)
+  const { anchor, handlers, tip: tipNode, describedBy } = useTip(tipText(label, keyHint, toggle, pressed), tip, disabledWhy || note)
   return (
     <span className="ic-wrap" ref={(node) => { anchor.current = node }} onPointerEnter={handlers.onPointerEnter}
       onPointerLeave={handlers.onPointerLeave} onPointerDown={handlers.onPointerDown}>
       <button ref={ref} type="button" {...rest} className={['ic-btn', folded ? 'ic-folded' : '', className].filter(Boolean).join(' ')}
         aria-label={label} aria-pressed={toggle ?? pressed} aria-describedby={describedBy}
         aria-keyshortcuts={keyHint && /^[A-Z0-9#]$/.test(keyHint) ? keyHint : undefined}
-        disabled={off} onFocus={handlers.onFocus} onBlur={handlers.onBlur}>
+        aria-disabled={off || undefined} onFocus={handlers.onFocus} onBlur={handlers.onBlur}
+        onClick={(event) => { if (!off) onClick?.(event) }}>
         <Icon name={icon} size={size} />
       </button>
       {tipNode}

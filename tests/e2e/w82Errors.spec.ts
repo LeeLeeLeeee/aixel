@@ -14,6 +14,7 @@ import { createStyleDraft, publishStyleDraft, putStyleImages, readStyle } from '
 import { ERROR_IPC } from '../../src/shared/errors'
 import type { RunView } from '../../src/shared/runs'
 import { prepareTaskFixture } from './taskFixture'
+import { currentStage } from './w82Tabs'
 
 const frameMismatch = '견본이 참조 틀과 어긋났습니다'
 const gridMixed = '견본의 칸 경계를 읽지 못했습니다'
@@ -112,7 +113,7 @@ test('I2 · 숲길 두 원인, 원문, 문제 픽셀, 화면 이동과 발생 �
     await dialog.getByRole('button', { name: '그 자리 열기' }).click()
     const arrival = page.getByRole('region', { name: '실행 입력의 문제 자리' })
     await expect(arrival).toBeVisible()
-    await expect(page.locator('.ws-task')).toContainText('픽셀')
+    await expect(currentStage(page)).toContainText('픽셀')
     await expect(arrival.locator('canvas')).toHaveCSS('width', `${43 * 4}px`)
     await arrival.getByRole('button', { name: '작업 그림으로 돌아가기' }).click()
     await expect(arrival).toHaveCount(0)

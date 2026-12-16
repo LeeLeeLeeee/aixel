@@ -11,6 +11,28 @@ export type CharacterTabState = Omit<WorkspaceTask, 'id' | 'label'>
 /** The design steps a screen past them shows: all 끝, each opening the design screen. */
 export const DESIGN_TABS: readonly CharacterTab[] = ['design', 'features', 'improve', 'pixelize']
 
+const designStepKey = (root: string, assetId: string): string => `aixel.designStep:${root}:${assetId}`
+
+/**
+ * The design tabs on a screen past them (손질, 몸과 동작): each opens the design screen at its own step. The step is left
+ * for the design screen to take when it opens (takeDesignStep).
+ */
+export function designTabs(design: CharacterTabState | undefined, root: string, assetId: string, status?: string): Partial<Record<CharacterTab, CharacterTabState>> {
+  if (!design) return {}
+  return Object.fromEntries(DESIGN_TABS.map((tab) => [tab, {
+    ...design, status: status ?? design.status,
+    open: design.open ? () => { sessionStorage.setItem(designStepKey(root, assetId), tab); design.open?.() } : undefined
+  }]))
+}
+
+/** The step a design tab elsewhere asked for, once. */
+export function takeDesignStep(root: string, assetId: string): CharacterTab | null {
+  const key = designStepKey(root, assetId)
+  const tab = sessionStorage.getItem(key) as CharacterTab | null
+  sessionStorage.removeItem(key)
+  return tab && DESIGN_TABS.includes(tab) ? tab : null
+}
+
 /**
  * 결정 4: 캐릭터는 단계가 7개 이상이라 묶음 단추 둘(그림 만들기 / 몸과 동작). Every screen of a character gives the same
  * tabs in the same places; a tab the screen knows nothing of is shown 남음 and is not opened from there. `extra` groups

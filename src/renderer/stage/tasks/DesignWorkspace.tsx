@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { RunView } from '../../../shared/runs'
 import type { DesignCandidate, StageView } from '../../../shared/stages'
-import { characterTaskGroups, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
+import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
 import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
 import { isEnded } from '../words'
@@ -11,6 +11,7 @@ import type { StepPicture } from './DesignPixelize'
 import { PixelEngineField, PixelSizeDialog } from '../../common/PixelSize'
 import { DesignRenderPicker } from './DesignRenderPicker'
 import './designWorkspace.css'
+import { IconButton } from '../../common/IconButton'
 
 type Step = '시안 고르기' | '남길 특징' | '이미지 개선' | '픽셀화'
 type Compare = '나란히' | '번갈아 보기' | '밀어 보기' | '겹쳐 보기'
@@ -93,6 +94,13 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     sessionStorage.setItem(key, next === '시안 고르기' ? 'design' : 'flow')
     if (next !== '시안 고르기') model.setView(next)
   }
+  // A design tab on another screen (손질, 몸과 동작) opens this screen at its step.
+  useEffect(() => {
+    const asked = takeDesignStep(p.root, p.assetId)
+    const at = asked ? STEPS.find((label) => STEP_TABS[label] === asked) : undefined
+    if (at && (at === '시안 고르기' || picked)) open(at)
+    // Once, when the screen opens.
+  }, [])
   const designRuns = p.runs.filter((r) => r.target.stageId === stage.def.id && (r.task.kind === 'stage' || r.task.kind === 'redo'))
   const active = designRuns.filter((r) => !isEnded(r))
   const latest = designRuns.reduce<RunView | null>((before, run) => !before || run.number > before.number ? run : before, null)
@@ -297,11 +305,11 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {p.settings}{flow.useSeg}</section> : undefined}
         bar={bar} state={state} next={next}
         tools={<>
-          <button className="ws-btn dw-tool" type="button" aria-pressed={showSettings} onClick={() => setShowSettings(!showSettings)}>설정</button>
-          {step === '시안 고르기' || step === '픽셀화' ? <button className="ws-btn dw-tool" type="button"
-            aria-pressed={renderPicker} disabled={locked} onClick={() => setRenderPicker(!renderPicker)}>3D 렌더</button> : null}
-          {step === '픽셀화' && pixel.shown && !pixel.staleWhy && prior === null ? <button type="button" className="ws-btn dw-tool"
-            aria-pressed={showDraft} onClick={() => setShowDraft(!showDraft)}>초안</button> : null}
+          <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />
+          {step === '시안 고르기' || step === '픽셀화' ? <IconButton icon="blocks" label="3D 렌더" tip="right" toggle={renderPicker}
+            disabledWhy={locked ? '작업 중' : null} onClick={() => setRenderPicker(!renderPicker)} /> : null}
+          {step === '픽셀화' && pixel.shown && !pixel.staleWhy && prior === null ? <IconButton icon="image" label="초안" tip="right"
+            toggle={showDraft} onClick={() => setShowDraft(!showDraft)} /> : null}
         </>}
         canvas={<div className="dw-canvas">
           {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? <aside className="dw-features">{flow.features}</aside> : null}

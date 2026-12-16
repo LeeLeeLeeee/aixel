@@ -14,9 +14,9 @@
   color: #d4d4d4;
   cursor: pointer;
 }
-.ic-btn:hover:not(:disabled) { background: #1f1f1f; color: #fff; }
+.ic-btn:hover:not([aria-disabled="true"]) { background: #1f1f1f; color: #fff; }
 .ic-btn[aria-pressed='true'] { background: #2e2e2e; color: #fff; }
-.ic-btn:disabled { color: #5c5c5c; cursor: default; }
+.ic-btn[aria-disabled="true"] { color: #5c5c5c; cursor: default; }
 .ic-btn:focus-visible { outline: 2px solid #7cb4ff; outline-offset: -2px; }
 /* 모서리 삼각형: a folded group. */
 .ic-folded::after {

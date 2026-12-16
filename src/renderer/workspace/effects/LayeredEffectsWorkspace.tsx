@@ -18,6 +18,7 @@ import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import { EffectPixelCanvas } from './EffectPixelCanvas'
 import { EffectSwatches } from './EffectSwatches'
 import './d4.css'
+import { IconButton } from '../../common/IconButton'
 
 type Run = LayerPictureRun & { current: boolean }
 const kinds = Object.keys(KIND_LABELS) as LoopLayerKind[]
@@ -256,11 +257,12 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       </select> : null}
     </>}
     tools={<>
-      <button type="button" className="ws-btn" aria-pressed={!inPaint} onClick={() => setInPaint(false)}>미리 보기</button>
-      <button type="button" className="ws-btn" aria-pressed={inPaint && !erase} disabled={!canPaint}
-        onClick={() => { setCandidate(null); setPlaying(false); setInPaint(true); setErase(false) }}>연필</button>
-      <button type="button" className="ws-btn" aria-pressed={inPaint && erase} disabled={!canPaint || (part === 'pattern' && !!picture)}
-        onClick={() => { setCandidate(null); setPlaying(false); setInPaint(true); setErase(true) }}>지우개</button>
+      <IconButton icon="eye" label="미리 보기" tip="right" pressed={!inPaint} onClick={() => setInPaint(false)} />
+      <IconButton icon="pencil" label="연필" tip="right" pressed={inPaint && !erase} disabledWhy={canPaint ? null : '그림 크기 없음'}
+        onClick={() => { setCandidate(null); setPlaying(false); setInPaint(true); setErase(false) }} />
+      <IconButton icon="eraser" label="지우개" tip="right" pressed={inPaint && erase}
+        disabledWhy={!canPaint ? '그림 크기 없음' : part === 'pattern' && !!picture ? '무늬 그림은 지울 수 없음' : null}
+        onClick={() => { setCandidate(null); setPlaying(false); setInPaint(true); setErase(true) }} />
     </>}
     canvas={<>
       {inPaint && !playing && canPaint ? <div className="d4-paint-plane">

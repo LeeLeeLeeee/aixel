@@ -124,7 +124,7 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       await expect(pencil).toHaveText('')
       await pencil.hover()
       await expect(page.getByRole('tooltip')).toBeHidden()
-      await expect(page.getByRole('tooltip')).toContainText('연필 B', { timeout: 2000 })
+      await expect(page.getByRole('tooltip')).toContainText('연필 B · 지금 도구', { timeout: 2000 })
       await shot(page, 'w82frame-still')
       await page.mouse.move(640, 300)
       await expect(page.getByRole('tooltip')).toBeHidden()
@@ -155,9 +155,18 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       for (const name of ['재생', '반복', '앞 컷 겹치기', '뒤 컷 겹치기', '레이어 더하기']) await expect(head.getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)
       await expect(head.getByRole('button', { name: '컷 더하기', exact: true })).toBeVisible()
       await expect(page.locator('.ws-row').first().getByRole('button', { name: /· 보임$/ }).locator('svg')).toHaveCount(1)
-      // 앞 컷 겹치기: 첫 컷에서는 막힘(앞 컷 없음), 둘째 컷에서 켜면 툴팁 끝 「· 켜짐」.
-      await page.locator('.wt-cut').nth(1).click()
+      // 앞 컷 겹치기: 첫 컷에서는 막힘(앞 컷 없음). 막힌 단추도 Tab으로 가면 이유가 바로 보이고, 눌러도 켜지지 않는다.
       const onion = head.getByRole('button', { name: '앞 컷 겹치기', exact: true })
+      await expect(onion).toHaveAttribute('aria-disabled', 'true')
+      await head.getByRole('button', { name: '반복', exact: true }).focus()
+      await page.keyboard.press('Tab')
+      await expect(onion).toBeFocused()
+      await expect(page.getByRole('tooltip')).toContainText('첫 컷 · 앞 컷 없음')
+      await page.keyboard.press('Enter')
+      await expect(onion).toHaveAttribute('aria-pressed', 'false')
+      await page.keyboard.press('Escape')
+      // 둘째 컷에서 켜면 툴팁 끝 「· 켜짐」.
+      await page.locator('.wt-cut').nth(1).click()
       await onion.click()
       await expect(onion).toHaveAttribute('aria-pressed', 'true')
       // 색 도구 묶음은 한 단추(모서리 삼각형)로 접히고, 오른쪽 클릭으로 펼침.

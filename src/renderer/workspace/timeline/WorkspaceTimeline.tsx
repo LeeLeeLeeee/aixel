@@ -136,7 +136,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
 function PlaybackControls({ playback, action }: { playback: TimelinePlayback; action?: React.ReactNode }): React.JSX.Element {
   return (
     <div className="wt-controls">
-      <IconButton className="wt-play" icon={playback.playing ? 'stop' : 'play'} label={playback.playing ? '멈춤' : '재생'} keyHint="스페이스"
+      <IconButton className="wt-play" icon={playback.playing ? 'stop' : 'play'} label={playback.playing ? '멈춤' : '재생'}
         tip="above" disabledWhy={playback.canPlay ? null : '재생할 컷 없음'} pressed={playback.playing} onClick={playback.toggle} />
       <select className="wt-speed" aria-label="재생 속도" value={playback.speed} onChange={(event) => {
         const speed = Number(event.target.value)

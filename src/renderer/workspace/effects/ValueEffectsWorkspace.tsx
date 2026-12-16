@@ -19,6 +19,7 @@ import { EffectSwatches } from './EffectSwatches'
 import { ValueHandleNumbers, ValueHandles } from './ValueHandles'
 import { sameCut, ValueTouchCanvas } from './ValueTouchCanvas'
 import './d4.css'
+import { IconButton } from '../../common/IconButton'
 
 const ADD_LABELS: Partial<Record<StartShape, string>> = { ring: '고리', sparks: '불티', dust: '연기', orb: '빛 번짐' }
 const PARTS: { id: ValueFieldsPart; label: string }[] = [
@@ -207,15 +208,16 @@ export function ValueEffectsWorkspace(p: {
       {selected && !touchView ? <ValueHandleNumbers key={selected.id} layer={previewLayer ?? selected} disabled={busy} onChange={p.onLayer} /> : null}
     </>}
     tools={<>
-      <button type="button" className="ws-btn" aria-pressed={!touchView} onClick={() => { setFrom(null); setMode('handles'); setColorCheck(null) }}>값 손잡이</button>
-      <button type="button" className="ws-btn" aria-pressed={mode === 'brush'} disabled={!cut} onClick={() => {
+      <IconButton icon="cursor" label="값 손잡이" tip="right" pressed={!touchView} onClick={() => { setFrom(null); setMode('handles'); setColorCheck(null) }} />
+      <IconButton icon="brush" label="손질" tip="right" pressed={mode === 'brush'} disabledWhy={cut ? null : '컷 고르기 먼저'} onClick={() => {
         setPanel(null); setPlaying(false); setMode('brush')
         if (touchStatus?.state === 'detached') setFrom(touchStatus)
-      }}>손질</button>
-      <button type="button" className="ws-btn" aria-pressed={mode === 'erase'} disabled={!cut || !!comparingTouch} onClick={() => {
+      }} />
+      <IconButton icon="eraser" label="지우개" tip="right" pressed={mode === 'erase'}
+        disabledWhy={!cut ? '컷 고르기 먼저' : comparingTouch ? '비교 중' : null} onClick={() => {
         setPanel(null); setPlaying(false); setMode('erase')
         if (touchStatus?.state === 'detached') setFrom(touchStatus)
-      }}>지우개</button>
+      }} />
     </>}
     canvas={<>
       {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={gameId} profileRevision={profileRevision} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
@@ -269,7 +271,8 @@ export function ValueEffectsWorkspace(p: {
       rowId: selected ? touchView ? touchName(selected.id) : selected.id : null, cutId: cut?.id ?? null
     }} headAction={<button type="button" className="ws-btn" aria-expanded={panel === 'add'} onClick={() => openPanel('add')}>+ 레이어</button>}
       playback={{ ...playback, sceneMs: Math.max(0, playback.sceneMs - (selected?.delayMs ?? 0)) }} onCommand={command} />}
-    checks={checks} onCheck={({ spot }) => {
+    // W82: 「검사 전」 until the game's check answers for this draft (with no game there is only the save check, always known).
+    checked={profileRevision === null || !!sendChecks} checks={checks} onCheck={({ spot }) => {
       if (!spot?.layerId || !spot.frameId) return
       const key = { layerId: spot.layerId, cutId: spot.frameId }
       if (detached.some((status) => sameCut(status, key))) return openDetached(key)

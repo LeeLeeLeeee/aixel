@@ -811,8 +811,11 @@ export function Editor({
     if (!wsLayout || !view || restored.current) return
     restored.current = true
     const found = placeOf(target.root, target.assetId, target.stageId ?? null)
-    const carried = found?.view ? null : assetViewOf(target.root, target.assetId, view.width, view.height)
-    const place = found ? { ...found, view: found.view ?? carried ?? undefined } : carried ? { assetId: target.assetId, stageId: target.stageId ?? null, view: carried } : null
+    // W82: the zoom and scroll last used on this asset (a picture of the same size, any 단계) come first; the 단계's own
+    // saved view keeps its selection and is used when nothing was carried.
+    const carried = assetViewOf(target.root, target.assetId, view.width, view.height)
+    const shownView = carried ? { ...carried, selection: found?.view?.selection } : found?.view
+    const place = found ? { ...found, view: shownView } : carried ? { assetId: target.assetId, stageId: target.stageId ?? null, view: carried } : null
     if (!place) return
     if (place.layerId && view.layers.some((l) => l.id === place.layerId)) setActiveId(place.layerId)
     if (!frameId && !issueCell && place.frameId && place.frameId !== view.frameId && view.frames.some((f) => f.id === place.frameId)) {
@@ -1698,7 +1701,8 @@ export function Editor({
             setPickedJoint({ kind: j.kind, name: j.name })
             setFocusedJointId(j.kind === 'pivot' ? j.name : undefined)
           }} />
-          : !view.timeline && view.layers.length < 2 ? null
+          // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
+          : !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible) ? null
           : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
           headAction={<>
             {view.timeline ? <>
@@ -1723,7 +1727,7 @@ export function Editor({
         onCheck={onWsCheck}
         checkActions={character?.checkActions ?? (recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
         undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: view.canUndo ? null : '되돌릴 것 없음' }}
-        redo={{ id: 'redo', label: '다시 하기', run: redo, disabledWhy: view.canRedo ? null : '다시 할 것 없음' }}
+        redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: view.canRedo ? null : '다시 할 것 없음' }}
         history={<HistoryPanel rows={view.history} />}
         note={note ? <span className={note.refused ? 'ed-msg-refused' : undefined} title={note.text}>{note.refused ? `거절함 · ${note.text}` : note.text}</span> : hint}
         // W81 F2b: the part line (지금 부위 …) is said here, not over the picture.

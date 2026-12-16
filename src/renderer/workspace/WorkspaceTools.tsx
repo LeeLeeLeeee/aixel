@@ -51,7 +51,9 @@ export function ToolGroup({ tools, fold = false, label }: { tools: WorkspaceTool
     }
   }, [open])
   if (!folded) return <>{tools.map((tool) => <ToolButton key={tool.id} tool={tool} />)}</>
-  const shown = tools.find((tool) => tool.pressed) ?? tools[0]
+  // The picked tool, else the first one that works. An off tool on top still opens the group: the button is only
+  // aria-disabled, so holding it, a right click or → spreads the rest (밑바탕 색 while 색 바꾸기 is locked).
+  const shown = tools.find((tool) => tool.pressed) ?? tools.find((tool) => !tool.disabledWhy) ?? tools[0]
   const spread = (): void => {
     const box = anchor.current?.getBoundingClientRect()
     if (box) setOpen({ x: box.right + 6, y: box.top })

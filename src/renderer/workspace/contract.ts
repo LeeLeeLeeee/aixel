@@ -141,7 +141,7 @@ export interface WorkspaceView {
   selection?: { x: number; y: number; w: number; h: number } | null
 }
 
-/** A row of the timeline's long row list (46 high). Its name cell is 240 wide; `cells` fill the rest. */
+/** A row of the timeline's long row list (46 high). Its name cell is 264 wide; `cells` fill the rest. */
 export interface WorkspaceRow {
   id: string
   name: React.ReactNode

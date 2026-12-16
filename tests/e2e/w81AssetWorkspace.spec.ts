@@ -650,12 +650,19 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(next).toHaveText('걷기 만들기')
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('동작 없음')
       await expect(page.locator('.ws-next')).toHaveCount(1)
-      await expect(page.getByRole('group', { name: '만들 동작' }).getByRole('button', { name: '✓걷기' })).toHaveAttribute('aria-pressed', 'true')
+      // W82: 만들 동작과 방향은 경로 메뉴에서 고르고, 고른 이름이 경로에 보인다.
+      await expect(page.locator('.ws-crumb-menu').first()).toHaveText(/동작 없음 · 걷기/)
+      await expect(page.getByRole('group', { name: '만들 동작' })).toHaveCount(0)
+      // 1280×760에서 둘째 줄 도구 값이 넘치지 않는다(가려져 못 누르는 단추 없음).
+      await page.setViewportSize({ width: 1280, height: 760 })
+      await expect.poll(() => page.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      await page.setViewportSize({ width: 1280, height: 720 })
       await shot(page, '1-first-motion')
 
       // 자세만 보내기: the box at the right, the picture in the middle of the 824 left, the timeline where it was.
       const wide = await box(page, '.ws-canvas-area')
-      await page.getByRole('button', { name: '자세만 보내기' }).click()
+      // W82: 자세만 보내기는 「보내기」 탭에서(둘째 줄이 1280에 들어가도록 같은 일의 단추는 하나만).
+      await openTab(page, /^보내기/)
       const side = page.getByRole('dialog', { name: '확인 칸' })
       await expect(side).toContainText('동작 없음 · 자세만')
       const area = await box(page, '.ws-canvas-area')
