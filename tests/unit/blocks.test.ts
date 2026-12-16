@@ -57,8 +57,10 @@ async function fixture() {
   const codex = join(lib.root, 'mock-codex')
   const script = async (cmd: string) => writeFile(codex, '#!/bin/sh\ncat >/dev/null\n' + cmd + '\necho \'{"type":"turn.completed"}\'\n', { mode: 0o755 })
   await script('cp proposal.json result.json')
-  const runs = createRunner({ bridge: defaultBridge, keys: new KeyRing(), mcpUrl: async () => '', toolPaths: { codex } })
-  const args = [runs, { pythonPath: process.env.AIXEL_TEST_PYTHON }, target] as const
+  const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
+  const bridge = { ...defaultBridge, tileWorkspaceOptions: async () => options }
+  const runs = createRunner({ bridge, keys: new KeyRing(), mcpUrl: async () => '', toolPaths: { codex } })
+  const args = [runs, options, target] as const
   const view = await blocks(...args, 'open')
   const d = view.directions[0]
   const choice = { tool: 'codex', effort: 'medium', model: null, account: null } as const
@@ -90,7 +92,7 @@ it('빈 곳과 오래된 저장, 순환 연결, 방향의 중복 배정을 막�
 
 it('빈 작업에서 후보를 받아 자세 검사를 남기고 중복 받기를 막는다', async () => {
   const { view, d, save, request, wait, asset, runs, args, target, script } = await fixture()
-  await script(`python3 - <<'PY'
+  await script(`"$AIXEL_TEST_PYTHON" - <<'PY'
 import json
 d=json.load(open('proposal.json'))
 d['fit']['ground']['x']=31.5
@@ -171,7 +173,7 @@ it('중단과 실패는 작업본을 남기지 않고 잘못된 관절과 빈 �
   const second = (await request(hash)).runId!
   expect((await wait(second)).runId).toBeNull()
   expect(runs.get(second)?.state).toBe('failed')
-  await script(`python3 - <<'PY'
+  await script(`"$AIXEL_TEST_PYTHON" - <<'PY'
 import json
 d=json.load(open('proposal.json'))
 d['answer']['joints'][0]['point']['x']=-1
@@ -199,7 +201,7 @@ it('사람이 손댄 방향은 기준이 바뀌어도 덮어쓰기 전까지 보
     const run = await blocks(...args, 'transfer', { hash, direction: 's', choice, overwrite })
     return wait(run.runId!)
   }
-  await script(`python3 - <<'PY'
+  await script(`"$AIXEL_TEST_PYTHON" - <<'PY'
 import json
 a=json.load(open('input.json'))['pictures'][0]
 blocks=[dict(blockId=b['id'],spans=b['spans']) for b in a['blocks']]
@@ -345,7 +347,7 @@ it('새 방향을 자동으로 옮기고 재요청 때 부위 기준본과 손�
   touch.directions = { set: 'top-down', base: 'e', drawn: { s: touch.frames[0].id }, flip: {} }
   await dirs.createDraft(touch, 'human')
   await dirs.commitVersion('human')
-  await script(`python3 - <<'PY'
+  await script(`"$AIXEL_TEST_PYTHON" - <<'PY'
 import json
 d=json.load(open('proposal.json'))
 a=json.load(open('input.json'))['pictures'][0]
