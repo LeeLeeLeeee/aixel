@@ -16,6 +16,7 @@ import type { CharacterTodosView } from './characterTodos'
  * screens (M2-screens) only read them. Explained in docs/contracts/m2-runs-stages.md.
  */
 
+import type { QuarterSides, TilesetQuarterSidesView } from './quarterSides'
 import type { TileMotion, TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
@@ -611,6 +612,9 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   putTileMotionPattern(target: StageTarget, draftHash: string, png: string): Promise<StageResult>
   /** M41: Codex pattern candidates (M37 흐르는 그림 무늬 요청). */
   requestTileMotionPattern(target: StageTarget, draftHash: string, prompt: string): Promise<LayerPictureResult>
+  readTilesetQuarterSides(target: { root: string; assetId: string }): Promise<TilesetQuarterSidesView>
+  /** null clears the style; the thickness always comes from the linked game. */
+  setTilesetQuarterSides(target: { root: string; assetId: string }, value: QuarterSides | null): Promise<{ ok: true } | { ok: false; error: string }>
   /** M41: turns 「움직임: 흐르는 물」 on or off in a tileset's request (adds or takes away 06). */
   setTilesetMotion(target: { root: string; assetId: string }, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
@@ -693,6 +697,8 @@ export const STAGE_IPC = {
   putTileMotionPattern: 'stages:put-tile-motion-pattern',
   requestTileMotionPattern: 'stages:request-tile-motion-pattern',
   setTilesetMotion: 'stages:set-tileset-motion',
+  readTilesetQuarterSides: 'stages:read-tileset-quarter-sides',
+  setTilesetQuarterSides: 'stages:set-tileset-quarter-sides',
   addTileVariant: 'stages:add-tile-variant',
   removeTileVariant: 'stages:remove-tile-variant',
   probePixelGrid: 'stages:probe-pixel-grid',

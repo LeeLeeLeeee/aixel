@@ -4,6 +4,8 @@ import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
+import { parseQuarterSides } from '../shared/quarterSides'
+import { TILE_KIND_BUNDLE_FILES, tilesetQuarterSides } from '../shared/tileKinds'
 import { openAsset, type AssetHandle } from './asset'
 import {
   alreadySent, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, samePublishedBundle,
@@ -64,6 +66,22 @@ export async function publishedEffectVersion(stage: StageStore): Promise<number 
   return null
 }
 
+async function samePublishedQuarterSides(asset: AssetHandle): Promise<boolean> {
+  const settings = (await readTileRequest(asset))?.settings
+  if (settings?.kind !== 'tileset' || settings.tileset.view !== 'quarter') return true
+  const published = await readPublishedBundle(asset)
+  if (!published) return false
+  try {
+    const bytes = await publishedFile(published, TILE_KIND_BUNDLE_FILES.tileset.json)
+    const { quarterSides } = asRecord(JSON.parse(bytes.toString()), 'tileset.json')
+    const previous = parseQuarterSides(quarterSides)
+    if (quarterSides !== undefined && !previous) return false
+    return JSON.stringify(previous) === JSON.stringify(tilesetQuarterSides(settings.tileset))
+  } catch {
+    return false
+  }
+}
+
 /** A replaced effect bundle, new motions or changed finish settings can make a confirmed version sendable again. */
 export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
   const { lib, meta } = stage.asset
@@ -77,6 +95,7 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   // M41: turning motion off or on moves the send between 05 and 06; a version whose bundle another stage replaced goes again.
   if (meta.kind === 'tileset' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
+  if (meta.kind === 'tileset' && !await samePublishedQuarterSides(stage.asset)) return null
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)

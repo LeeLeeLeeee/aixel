@@ -5,6 +5,7 @@
  */
 
 import { join } from 'node:path'
+import { drawingProfile } from '../profile'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng, holderPicture } from '../kinds/run'
 import { effectCutHasDrawing, effectCutMark, hasPixels } from '../kinds/effectBetween'
@@ -161,7 +162,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
-    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
+    const file = { schemaVersion: 1, request, settings, defaults, fit, profile: drawingProfile(profile), references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
     // M38 3-2: the one 레이어 편집 stage has no input, so its first draft is made here.
     if (layered && settings.kind === 'effect') {
