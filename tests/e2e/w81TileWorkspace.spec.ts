@@ -80,7 +80,7 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     await page.mouse.up()
     await expect.poll(async () => (await store.readDraft()).document.materialCrop).toEqual({ x: 2, y: 1 })
     await button(page, '픽셀 칠하기').click()
-    await button(page, '3×3 반복').click()
+    await page.getByLabel('반복 보기').selectOption('3')
     await button(page, colors[2]).click()
     const repeat = page.getByLabel('재질 3×3 반복')
     await expect.poll(() => repeat.evaluate((element) => [devicePixelRatio, (element as HTMLCanvasElement).width, element.getBoundingClientRect().width])).toEqual([1.25, 300, 240])
@@ -256,7 +256,7 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     expect(await draftHash()).toBe(before)
     expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
     await button(page, '구멍 메우기').click()
-    await expect(page.getByAltText('손질 전')).toBeVisible()
+    await expect(page.getByRole('img', { name: '메우기 전' })).toBeVisible()
     await button(page, '견본 방').click()
     await expect.poll(marks).toBe(true)
     await button(page, '다시 검사').click()
@@ -389,8 +389,8 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
       if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
       if (step === '마무리') {
         await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
-        // W82: 조각은 오른쪽 목록에, 견본 방 쓰임은 조각마다 글자로.
-        await expect(page.locator('.tw-list-item .tw-list-words').first()).toContainText('쓰임')
+        // W82 Tkind: 조각은 견본 방 옆 격자에, 견본 방 쓰임은 조각마다(title)와 격자 아래 줄에.
+        await expect(button(page, '조각 1')).toHaveAttribute('title', /방에서 \d+곳/)
         const room = page.getByLabel('쿼터뷰 견본 방')
         const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
         await expect.poll(() => room.evaluate((element, { x, y }) => {
@@ -401,7 +401,7 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
         await button(page, '조각 2').click()
         await room.click({ position: { x: (isolated.x + 0.5) * scale, y: (isolated.y + 0.5) * scale } })
         await expect(button(page, '조각 1')).toHaveAttribute('aria-pressed', 'true')
-        await expect(button(page, '조각 1').locator('.tw-list-words')).toContainText('지금')
+        await expect(page.locator('.tw-piece-line')).toContainText('조각 1 · 방에서')
         await button(page, '타일 보기').click()
         const tile = button(page, '조각 47')
         await tile.click()
@@ -487,11 +487,11 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
     const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
     await button(page, '칸 배치').click()
     for (const [index, n] of [49, 50].entries()) {
-      const use = button(page, `조각 ${n}`).locator('.tw-list-words')
-      await expect(use).toContainText('쓰임 0곳')
+      const use = button(page, `조각 ${n}`)
+      await expect(use).toHaveAttribute('title', /방에서 0곳/)
       await button(page, `조각 ${n}`).click()
       await room.click({ position: { x: (8 + index * 16) * scale, y: 8 * scale } })
-      await expect(use).toContainText('쓰임 1곳')
+      await expect(use).toHaveAttribute('title', /방에서 1곳/)
     }
   } finally {
     await app?.close()
@@ -531,8 +531,8 @@ test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다�
 
     // The pixel run fails: its reason and the ways on are said where the picture would be.
     const failed = page.locator('.tw-failed')
-    await expect(page.locator('.ws-state')).toHaveText('실행 실패', { timeout: 60_000 })
-    await expect(failed).toContainText('실패')
+    await expect(page.locator('.ws-state')).toHaveText('결과 없음 · 마지막 실행 실패', { timeout: 60_000 })
+    await expect(failed).toContainText('마지막 실행이 멈춘 까닭')
     await expect(failed).toContainText('변형 견본이 4×4칸 밖으로')
     await expect(failed.getByRole('button', { name: '시안 다시 요청' })).toBeVisible()
     await expect(failed).toContainText('재질 조합')

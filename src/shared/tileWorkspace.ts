@@ -30,6 +30,8 @@ export interface TileWorkspaceView {
   crop: TileWorkspaceCrop | null
   room: string | null
   placements: TileWorkspacePlacement[]
+  /** W82 T2: a tileset's cut of each sheet index (16 or 47), from its 마무리 values; left out before them. */
+  tiles?: string[]
   undo: boolean
   redo: boolean
 }
@@ -41,4 +43,6 @@ export interface TileInk extends CellPoint {
 export type TileWorkspaceEdit =
   | { kind: 'paint'; cut: string; cells: TileInk[]; seam?: 'horizontal' | 'vertical'; repairProtected?: true }
   | { kind: 'crop'; cut: string; x: number; y: number }
+  /** W82 Tkind: a material's 마무리 gets one more variant, a copy of `cut` (up to four, as the bundle allows). */
+  | { kind: 'add-variant'; cut: string }
   | { kind: 'undo' | 'redo' }

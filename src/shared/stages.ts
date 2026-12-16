@@ -1,5 +1,7 @@
 import type { PixelSizeGame } from './pixelSize'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
+import type { TestMapFile, TestMapView } from './tileTestMap'
+import type { BaseMapFile, BaseMapView } from './tileBaseMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
@@ -587,6 +589,15 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   readTileWorkspace(target: StageTarget): Promise<TileWorkspaceView | null>
   editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit): Promise<StageResult>
+  /** W82 T1: the tileset's 시험 맵 with its two materials and, once 마무리 has them, its 16 pieces. */
+  readTestMap(target: StageTarget): Promise<TestMapView | null>
+  /** Saves the map when the file is still at `map.revision`; the reply holds the saved file. */
+  saveTestMap(target: StageTarget, map: TestMapFile): Promise<{ ok: true; map: TestMapFile } | { ok: false; error: string }>
+  /** W82 T3: the material's 바탕과 장식 test map with its variants, or null for anything but a material. */
+  readBaseMap(target: StageTarget): Promise<BaseMapView | null>
+  saveBaseMap(target: StageTarget, map: BaseMapFile): Promise<{ ok: true; map: BaseMapFile } | { ok: false; error: string }>
+  /** Asks for a PNG and keeps it as a decoration picture; null when the window is closed. */
+  importBaseDeco(target: StageTarget): Promise<{ ok: true; picture: { hash: string; ext: 'png' }; url: string; name: string } | { ok: false; error: string } | null>
   layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint): Promise<StageResult>
@@ -689,6 +700,11 @@ export const STAGE_IPC = {
   transformTile: 'stages:transform-tile',
   readTileWorkspace: 'stages:tile-workspace',
   editTileWorkspace: 'stages:edit-tile-workspace',
+  readTestMap: 'stages:read-test-map',
+  saveTestMap: 'stages:save-test-map',
+  readBaseMap: 'stages:read-base-map',
+  saveBaseMap: 'stages:save-base-map',
+  importBaseDeco: 'stages:import-base-deco',
   requestLayerPictures: 'stages:request-layer-pictures',
   layerPictureHistory: 'stages:layer-picture-history',
   putLayerImage: 'stages:put-layer-image',

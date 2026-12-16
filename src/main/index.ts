@@ -34,6 +34,11 @@ process.on('uncaughtException', (error) => {
   }
 })
 
+// W82 Tfix2: a window whose page holds the close until its saves are sent cancels a quit; once those saves are sent it
+// closes itself, and the quit goes on.
+let quitting = false
+app.on('before-quit', () => { quitting = true })
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -55,6 +60,9 @@ function createWindow(): BrowserWindow {
     win.setIgnoreMouseEvents(true)
     win.showInactive()
   }
+  let quitHeld = false
+  win.webContents.on('will-prevent-unload', () => { if (quitting) quitHeld = true })
+  win.on('closed', () => { if (quitHeld) app.quit() })
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   return win

@@ -26,6 +26,10 @@ export function TileCanvas(p: {
   check?: StageCheck | null
   corrections?: number[]
   region: CellPoint[]
+  /** W82 Tkind: every part of this cut outlined (where a picked tileset piece is used in the room). */
+  marked?: string | null
+  /** W82 Tkind: one part of the picture outlined (a wall piece on the sheet). */
+  outline?: { x: number; y: number; width: number; height: number } | null
   scroll?: { left: number; top: number }
   onScroll?: (left: number, top: number) => void
   onSelect(cut: string): void
@@ -119,6 +123,12 @@ export function TileCanvas(p: {
         ctx.strokeRect(part.x + 0.25, part.y + 0.25, part.picture.width - 0.5, part.picture.height - 0.5)
       }
     }
+    ctx.strokeStyle = '#ff7a3d'
+    ctx.lineWidth = 1
+    for (const part of p.marked ? p.parts : []) {
+      if (part.cut === p.marked) ctx.strokeRect(part.x + 0.5, part.y + 0.5, part.picture.width - 1, part.picture.height - 1)
+    }
+    if (p.outline) ctx.strokeRect(p.outline.x + 0.5, p.outline.y + 0.5, p.outline.width - 1, p.outline.height - 1)
     if (p.crop) {
       const { x, y } = moved ?? p.crop
       ctx.strokeStyle = '#ffae55'
