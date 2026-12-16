@@ -103,7 +103,10 @@ export function redactError(raw: string): string {
   return raw
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/\b(?:Bearer|Basic)\s+[\w.+/=-]+/gi, '***')
-    .replace(/((?:api[-_ ]?key|[\w.-]*token|password|secret|authorization|cookie|비밀번호|인증[ _-]?키)["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;}]+)/giu, '$1***')
+    .replace(/(["'](?:set-cookie|cookie)["'][ \t]*:[ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/gi,
+      (_match, header: string) => header + (_match[header.length] === '"' ? '"***"' : "'***'"))
+    .replace(/(\b(?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*/gi, '$1***')
+    .replace(/((?:(?:[\w.-]*[_-])?(?:api[-_ ]?key|token|password|secret)(?:[_-][\w.-]+)?|[\w.-]*token|authorization|비밀번호|인증[ _-]?키)["']?[ \t]*[:=][ \t]*|cookie["']?[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;}]+)/giu, '$1***')
     .replace(/(--(?:api[-_]?key|[\w.-]*token|password|secret)\s+)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, '$1***')
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '***')
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1***@')

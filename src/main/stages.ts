@@ -764,7 +764,7 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(RIG_CHAIN_IPC.behind, async (_event, target: AssetTarget): Promise<RigChainStage[]> =>
     rigChainBehind(target.root, target.assetId).catch(() => []))
-  ipcMain.handle(RIG_CHAIN_IPC.run, async (_event, request: RigChainRequest): Promise<RigChainRunResult> => {
+  handleErrorIpc(RIG_CHAIN_IPC.run, '뒤 단계 이어서 다시 만들기', 'ipc-rejected', async (_event, request: RigChainRequest): Promise<RigChainRunResult> => {
     try {
       for (const stageId of [MANNEQUIN_STAGE, '05-joints', '06-parts']) {
         if (runs?.active({ root: request.root, assetId: request.assetId, stageId })) throw new Error('모형, 관절, 부위 단계의 실행 결과를 처리한 뒤 이어서 만들어 주세요.')

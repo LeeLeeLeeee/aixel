@@ -38,14 +38,14 @@ export function registerRunIpc(): void {
       return { ok: false, error: errorText(error) }
     }
   }, contextOfRun)
-  handleErrorIpc(RUN_IPC.tileRepair, '실행 결과 저장', 'ipc-rejected', (_e, request: RunTileRepairRequest) => runs.repairTile(request))
+  handleErrorIpc(RUN_IPC.tileRepair, '실행 결과 저장', 'ipc-rejected', (_e, request: RunTileRepairRequest) => runs.repairTile(request), ({ runId }) => contextOfRun(runId))
   ipcMain.handle(RUN_IPC.cleanupPreview, (_e, request: RunCleanupPreviewRequest) => runs.previewCleanup(request))
   handleErrorIpc(RUN_IPC.accept, '실행 결과 저장', 'ipc-rejected', async (_e, request: RunAcceptRequest): Promise<RunAcceptResult> => {
     const accepted = await runs.accept(request)
     if (!accepted.ok) return accepted
     const stage = await openStage(accepted.run.target).catch(() => null)
     return { ...accepted, stage }
-  })
+  }, ({ runId }) => contextOfRun(runId))
   ipcMain.handle(RUN_IPC.discard, (_e, runId: string) => runs.discard(runId))
   ipcMain.handle(RUN_IPC.queue, (_e, root: string) => runs.queue(root))
   ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))

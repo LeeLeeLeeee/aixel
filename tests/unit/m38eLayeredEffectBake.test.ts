@@ -65,6 +65,25 @@ describe('M38 E3 레이어 이펙트 굽기', () => {
     })
   })
 
+  it('정지 레이어의 팔레트 문제에 첫 컷의 시트 영역을 돌려준다', () => {
+    const { put, sources } = pictures()
+    const doc = explosion(put)
+    const bad = solid(48, 48, colors[1])
+    bad.data.set([0, 1, 2, 255], (4 * 48 + 3) * 4)
+    const image = put(bad)
+    const layers = doc.layers.map((layer): LoopLayer => layer.id === 'blast'
+      ? { ...layer, body: { kind: 'still', width: 48, height: 48, image } }
+      : layer)
+    const baked = bakeLayeredEffect({ ...doc, layers }, sources, colors, META, false, { locate: true })
+    expect(baked.failure).toMatchObject({
+      target: { cutLabel: '1번째 컷' },
+      location: {
+        spot: { layerId: 'blast', cells: [{ x: 3, y: 4 }] },
+        picture: { sheetBounds: { x: 0, y: 0, w: 48, h: 48 }, cellCount: 1 }
+      }
+    })
+  })
+
   it('레이어 상자가 기준점을 비켜 가면 sheet.anchor가 칸 밖으로 나가고, 값 층은 기준점까지의 거리만큼 옮겨 보냅니다', () => {
     const { put, sources } = pictures()
     const doc = explosion(put)

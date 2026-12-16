@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
@@ -78,6 +78,26 @@ describe('오류 기록', () => {
     expect(await store.list(null)).toMatchObject({ unread: 0 })
   })
 
+  it('복합 환경 변수 값과 쿠키 헤더 전체를 저장하기 전에 가린다', async () => {
+    const app = await tempDir()
+    const store = createErrorStore(app)
+    const raw = [
+      'AWS_SECRET_ACCESS_KEY=EXAMPLE_VALUE_123456',
+      'Cookie: session=example-one; sessionid=example-two',
+      '{"cookie": "session=example-three; sessionid=example-four", "status": 401}',
+      'Set-Cookie: session=example-five; Domain=example.test',
+      'request failed'
+    ].join('\n')
+    const masked = [
+      'AWS_SECRET_ACCESS_KEY=***', 'Cookie: ***', '{"cookie": "***", "status": 401}',
+      'Set-Cookie: ***', 'request failed'
+    ].join('\n')
+    await store.record(null, { id: 'headers', operation: 'run', operationLabel: '실행', code: 'unknown', raw })
+    const path = join(app, 'errors', 'occurrences', 'app', 'headers.json')
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ raw: masked })
+    expect(await store.detail(null, 'headers')).toMatchObject({ raw: masked })
+  })
+
   it('실행의 구조화된 좌표를 읽고 PNG를 자르며 원본 밖의 참조는 읽지 않는다', async () => {
     const { root } = await tempLibrary()
     const work = join(root, 'assets', pixelAsset, 'runs', 'located', 'work')
@@ -93,6 +113,17 @@ describe('오류 기록', () => {
     await writeFile(join(work, 'input.png'), encodePng(input))
     const store = createErrorStore(await tempDir())
     expect((await store.detail(root, 'located'))?.location?.picture?.cells).toEqual([{ x: 2, y: 1 }])
+    const other = join(work, '..', '..', 'other')
+    await writeJsonAtomic(join(other, 'run.json'), { view: {
+      runId: 'other', state: 'failed', endedAt: '2026-12-15T09:00:00.000Z',
+      failure: { reason: '다른 실행 실패', code: 'grid-mixed' }
+    } })
+    await symlink(work, join(other, 'work'), 'dir')
+    const otherDetail = await store.detail(root, 'other')
+    expect(otherDetail?.id).toBe('other')
+    expect(otherDetail?.location?.picture).toBeUndefined()
+    expect(await store.crop(root, 'other')).toBeNull()
+
     const crop = await store.crop(root, 'located')
     expect(crop).toMatchObject({ bounds: { x: 1, y: 1, w: 2, h: 2 }, cells: [{ x: 1, y: 0 }], cellCount: 2 })
     expect(decodePng(pngData(crop!.png))).toMatchObject({ width: 2, height: 2 })

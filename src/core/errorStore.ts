@@ -108,7 +108,8 @@ async function failedRuns(root: string, scope: string): Promise<Entry[]> {
     if (!ids.length) continue
     const meta = parent.assetId ? await json(join(parent.folder, 'meta.json')) : {}
     for (const id of ids) {
-      const folder = join(runs, id)
+      const folder = await contained(root, relative(root, join(runs, id)))
+      if (!folder) continue
       const { view } = await json(join(folder, 'run.json'))
       const run = record(view)
       const failure = record(run.failure)
@@ -130,7 +131,7 @@ async function failedRuns(root: string, scope: string): Promise<Entry[]> {
       const operation = ['run', string(meta.kind) ?? parent.kind, stageId, string(task.kind), string(record(task.redo).kind), string(record(task.rig).job)].filter(Boolean).join(':')
       all.push({
         id, at, operation, operationLabel: stageName ?? (parent.kind === 'body-sketch' ? '몸 그림' : parent.kind === 'value-request' ? '값 후보' : '실행'),
-        code, raw: redactError(raw), scope, work: await contained(root, relative(root, join(folder, 'work'))), legacy: !explicit,
+        code, raw: redactError(raw), scope, work: await contained(folder, 'work'), legacy: !explicit,
         retry: worker.type === 'cli' && typeof runTarget.root === 'string' && resolve(runTarget.root) === root,
         target: {
           assetId, assetName: string(meta.name), stageId, stageName, runId: id, runNumber: number(run.number),

@@ -58,8 +58,8 @@ type RasterFailure = (layer: LoopLayer, image: Rgba | null, points: ErrorPoint[]
 function rasterLocation(layer: LoopLayer, image: Rgba | null, cells: ErrorPoint[], cellCount: number,
   cut: number | undefined, taus: number[], columns: number): SendLocation {
   const tau = cut !== undefined && layer.body.kind === 'frames'
-    ? layer.body.cuts.slice(0, cut).reduce((sum, frame) => sum + frame.durationMs, 0) : -1
-  const sheetIndex = taus.indexOf(tau)
+    ? layer.body.cuts.slice(0, cut).reduce((sum, frame) => sum + frame.durationMs, 0) : 0
+  const sheetIndex = cut === undefined ? -1 : taus.indexOf(tau)
   const width = image?.width
   const height = image?.height
   const sheetBounds = width && height && sheetIndex >= 0 && columns > 0

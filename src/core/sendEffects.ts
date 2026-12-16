@@ -60,6 +60,7 @@ async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: num
     let cut: number | undefined
     let cellCount = 0
     const cells: ErrorPoint[] = []
+    let owners: Int32Array | undefined
     for (let i = 0; i < data.length; i += 4) {
       if (!data[i + 3]) continue
       const color = '#' + ((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]).toString(16).padStart(6, '0')
@@ -70,28 +71,42 @@ async function inspectFrameEffect(stage: StageStore<PixelDocument>, version: num
           const index = Math.floor(x / sheet.frameWidth)
           cut ??= index
           if (cut === index) {
+            const y = Math.floor(i / 4 / width)
+            owners ??= new Int32Array(sheet.frameWidth * sheet.frameHeight)
+            owners[y * sheet.frameWidth + x % sheet.frameWidth] = -1
             cellCount++
-            if (cells.length < 256) cells.push({ x, y: Math.floor(i / 4 / width) })
+            if (cells.length < 256) cells.push({ x, y })
           }
         }
       }
     }
-    if (locate && cut !== undefined) {
+    if (locate && cut !== undefined && owners) {
       const doc = saved.document
       const frameId = doc.frames[cut].id
       const bounds = { x: cut * sheet.frameWidth, y: 0, w: sheet.frameWidth, h: sheet.frameHeight }
       const local = cells.map(({ x, y }) => ({ x: x - bounds.x, y }))
-      const first = local[0]
-      const ordered = [...doc.layers].reverse()
-      let owner: PixelDocument['layers'][number] | undefined
-      for (const layer of ordered) {
-        if (!layer.visible) continue
-        const raster = await renderFrame({ ...doc, layers: [layer] }, { blobs: asset.blobs }, frameId, PREVIEW_KINDS).catch(() => null)
-        if (raster?.data[(first.y * bounds.w + first.x) * 4 + 3]) {
-          owner = layer
+      const ownerByCell = owners
+      await renderFrame(doc, { blobs: asset.blobs }, frameId, PREVIEW_KINDS, true, undefined, (layerIndex, image, dx, dy) => {
+        // The compositor visits back to front. The last opaque pixel owns the cell.
+        for (let y = Math.max(0, dy); y < Math.min(bounds.h, dy + image.height); y++) {
+          for (let x = Math.max(0, dx); x < Math.min(bounds.w, dx + image.width); x++) {
+            const index = y * bounds.w + x
+            if (ownerByCell[index] && image.data[((y - dy) * image.width + x - dx) * 4 + 3]) {
+              ownerByCell[index] = layerIndex + 1
+            }
+          }
+        }
+      })
+      let ownerIndex = 0
+      for (const index of ownerByCell) {
+        if (!index) continue
+        if (index < 0 || (ownerIndex && ownerIndex !== index)) {
+          ownerIndex = 0
           break
         }
+        ownerIndex = index
       }
+      const owner = doc.layers[ownerIndex - 1]
       locate({
         target: { layerLabel: owner?.name, cutLabel: `${cut + 1}번째 컷` },
         location: { spot: { frameId, layerId: owner?.id, cells: local }, picture: { bounds, cells, cellCount, sheetBounds: bounds } },
