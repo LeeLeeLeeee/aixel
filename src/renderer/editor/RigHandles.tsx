@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { EditorAction, EditorRig, EditorRigJoint, EditorRigPart } from '../../shared/editor'
 import { guideSpans, type GuideShape } from '../../shared/partGuides'
 import type { useGuideTools } from './useRigTools'
 import { canvasPoint, POSE_CHANGE_TINT, tintedCanvas } from './Canvas'
 import { cellsCanvas } from './paint'
+import { pixelCell, PixelGeometryContext, pixelPosition, type PixelGeometry } from './pixelCanvas'
 import './rigMarks.css'
 
 type Point = { x: number; y: number }
@@ -36,7 +37,9 @@ export function RigHandles(props: Props): React.JSX.Element {
   const savingTurn = useRef(false)
   const [preview, setPreview] = useState<Drag | null>(null)
   const width = props.width * zoom, height = props.height * zoom
-  const pixel = (p: Point): Point => ({ x: (flip ? props.width - 1 - p.x : p.x) * zoom + zoom / 2, y: p.y * zoom + zoom / 2 })
+  const geometry = useContext(PixelGeometryContext)
+  const pixel = (p: Point): Point => geometry ? pixelPosition(geometry, p.x + 0.5, p.y + 0.5, props.width, props.height, flip)
+    : ({ x: (flip ? props.width - 1 - p.x : p.x) * zoom + zoom / 2, y: p.y * zoom + zoom / 2 })
   const chosen = part.turnBones.find((item) => item.id === props.bone) ?? part.turnBones[0]
   const pivot = pixel(chosen?.pivot ?? part.pivot)
   const bone = chosen?.id ?? null
@@ -57,11 +60,14 @@ export function RigHandles(props: Props): React.JSX.Element {
 
   const cellAt = (e: React.PointerEvent, offset: Point): Point => {
     const rect = ref.current!.getBoundingClientRect()
-    const rawX = Math.floor((e.clientX - rect.left - offset.x) / zoom)
-    const rawY = Math.floor((e.clientY - rect.top - offset.y) / zoom)
-    const x = Math.max(0, Math.min(props.width - 1, flip ? props.width - 1 - rawX : rawX))
-    const y = Math.max(0, Math.min(props.height - 1, rawY))
-    if (rawX < 0 || rawY < 0 || rawX >= props.width || rawY >= props.height) props.onNote('그림 가장자리에서 멈춤')
+    const clientX = e.clientX - offset.x
+    const clientY = e.clientY - offset.y
+    const raw = geometry ? pixelCell({ clientX, clientY }, rect, props.width, props.height, window.devicePixelRatio, flip)
+      : { x: flip ? props.width - 1 - Math.floor((clientX - rect.left) / zoom) : Math.floor((clientX - rect.left) / zoom),
+        y: Math.floor((clientY - rect.top) / zoom) }
+    const x = Math.max(0, Math.min(props.width - 1, raw.x))
+    const y = Math.max(0, Math.min(props.height - 1, raw.y))
+    if (x !== raw.x || y !== raw.y) props.onNote('그림 가장자리에서 멈춤')
     return { x, y }
   }
   const angleAt = (e: React.PointerEvent): number => {
@@ -156,9 +162,10 @@ export function RigHandles(props: Props): React.JSX.Element {
   </div>
 }
 
-type JointGeometry = { width: number; zoom: number; flip: boolean }
+type JointGeometry = { width: number; height: number; zoom: number; flip: boolean; pixels: PixelGeometry | null }
 
-function jointPixel(point: Point, { width, zoom, flip }: JointGeometry): Point {
+function jointPixel(point: Point, { width, height, zoom, flip, pixels }: JointGeometry): Point {
+  if (pixels) return pixelPosition(pixels, point.x + 0.5, point.y + 0.5, width, height, flip)
   const x = flip ? width - 1 - point.x : point.x
   return { x: (x + 0.5) * zoom, y: (point.y + 0.5) * zoom }
 }
@@ -188,19 +195,20 @@ export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, 
  * joint's name (「왼 무릎」) by the point nearest the mouse. It takes no clicks: the joint tool drags through the canvas.
  */
 export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; focusedJointId?: string; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
-  const { width, zoom, flip, focusedJointId } = props
+  const { width, height, zoom, flip, focusedJointId } = props
+  const pixels = useContext(PixelGeometryContext)
   const ref = useRef<HTMLDivElement>(null)
   const pointer = useRef<{ clientX: number; clientY: number } | null>(null)
   const [near, setNear] = useState<number | null>(null)
   const joints = props.joints.map((j) => (props.drag && props.drag.kind === j.kind && props.drag.name === j.name ? { ...j, x: props.drag.x, y: props.drag.y } : j))
-  const px = (j: Point): Point => jointPixel(j, props)
+  const px = (j: Point): Point => jointPixel(j, { width, height, zoom, flip, pixels })
 
   useLayoutEffect(() => {
     const hit = ref.current?.parentElement?.querySelector<HTMLDivElement>('.ed-hit')
     if (!hit) return
     const update = (): void => {
       const last = pointer.current
-      setNear(last ? jointIndexAt(props.joints, canvasPoint(last, hit), { width, zoom, flip }, focusedJointId) : null)
+      setNear(last ? jointIndexAt(props.joints, canvasPoint(last, hit), { width, height, zoom, flip, pixels }, focusedJointId) : null)
     }
     const move = (e: PointerEvent): void => {
       pointer.current = { clientX: e.clientX, clientY: e.clientY }
@@ -214,7 +222,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
     hit.addEventListener('pointermove', move)
     hit.addEventListener('pointerleave', leave)
     return () => { hit.removeEventListener('pointermove', move); hit.removeEventListener('pointerleave', leave) }
-  }, [props.joints, width, zoom, flip, focusedJointId])
+  }, [props.joints, width, height, zoom, flip, focusedJointId, pixels])
 
   const pivots = new Map(joints.filter((j) => j.kind === 'pivot').map((j) => [j.name, px(j)]))
   const gap = 5
