@@ -128,10 +128,10 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   if (!task) return <div className="app task-screen">{frame}<p className="note page">이 일을 읽지 못했습니다.</p></div>
   // Keyed by task: 옛 판 열람, a failed 확정 and the message belong to the task they happened on.
   return <TaskView key={`${taskId}|${restartTick}`} {...p} task={task} frame={frame} runs={runs} labels={labels}
-    workspace={!p.classic && view.graph.method === 'pixel'} styleLine={styleLine} dialogs={dialog} />
+    styleLine={styleLine} dialogs={dialog} />
 }
 
-function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string>; workspace: boolean; styleLine: React.ReactNode; dialogs: React.ReactNode }): React.JSX.Element {
+function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string>; styleLine: React.ReactNode; dialogs: React.ReactNode }): React.JSX.Element {
   const { root, assetId, view, taskId, task, frame, runs, labels } = p
   const [message, setMessage] = useState<string | null>(p.note)
   useEffect(() => setMessage(p.note), [p.note])
@@ -289,15 +289,14 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   if (taskId === 'design' && representative && !viewingOld && !recordPicture) {
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-        {p.workspace ? null : frame}
-        <DesignTask workspace={p.workspace ? {
+        <DesignTask workspace={{
           assetName: p.assetName, onLibrary: p.onLibrary, onClassic: () => p.onClassic?.(p.stageId),
           settings: p.styleLine, dialogs: p.dialogs, note: failed ?? message,
           taskLinks: view.tasks.filter(({ id }) => id !== taskId).map((other) => ({
             id: other.id, label: TASK_NAMES[other.id], status: taskLatest(other) ? '끝' : '남음', open: () => p.onStage(taskEntryStage(other, view.stages))
           }))
-        } : undefined} root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
-          setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} head={head} action={action} records={records} side={side}
+        }} root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
+          setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} side={side}
           onPixel={() => {
             const pixel = view.tasks.find(({ id }) => id === 'pixel')
             if (pixel) p.onStage(taskEntryStage(pixel, view.stages))
@@ -308,8 +307,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   if (taskId === 'pixel' && !viewingOld && !recordPicture) {
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-        {p.workspace ? null : frame}
-        <PixelTask workspace={p.workspace ? {
+        <PixelTask workspace={{
           assetName: p.assetName, onLibrary: p.onLibrary, state: words.chip.text, note: failed ?? message,
           tasks: view.tasks.map((other) => ({
             id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
@@ -320,11 +318,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
             run: () => p.onStage(taskEntryStage(nextTask, view.stages)) }
             : nextStage ? { id: nextStage.def.id, label: nextStage.def.label, run: () => p.onClassic?.(nextStage.def.id) }
               : finished ? { id: 'send', label: '게임에 보내기', run: p.onSend, disabledWhy: finished.send.lockedWhy } : null
-        } : undefined} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
+        }} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setPixelStartedAt={setPixelStartedAt} setFailed={setFailed} reload={p.reload}
           // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
           onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
-          head={head} checks={checks.node} records={records} side={side} action={action} />
+          checks={checks.node} records={records} />
       </div>
     )
   }

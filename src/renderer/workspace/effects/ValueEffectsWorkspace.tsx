@@ -284,7 +284,7 @@ export function ValueEffectsWorkspace(p: {
           <button key={style} type="button" className="ws-btn" disabled={busy} onClick={() => {
             setMode('handles'); setCutId(null); p.onAdd(style); setPanel(null)
           }}>+ {ADD_LABELS[style] ?? STYLE_LABEL[style]}</button>)}
-        {layers.length ? <button type="button" className="ws-btn" disabled={busy} onClick={() => { p.onAdd('stroke'); setPanel(null) }}>+ 경로 선</button> : null}
+        <button type="button" className="ws-btn" disabled={busy} onClick={() => { p.onAdd('stroke'); setPanel(null) }}>+ 경로 선</button>
       </div> : null}
       {panel === 'values' && selected ? <div className="d4-menu d4-value-menu" role="group" aria-label="값 메뉴">
         <div className="d4-actions">

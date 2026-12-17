@@ -45,6 +45,7 @@ type Props = {
   message: string | null
   onLibrary(): void
   onStage(id: string): void
+  onClassic?: () => void
   onPick(id: string): void
   onEdit(view: StageView): void
   onRegion?: (cut: string, layer: string, cells: CellPoint[], reason: string) => void
@@ -499,7 +500,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }
   if (!edgeShown && !mapOpen && !pieceStage && edgeAsk && p.edgeRun && stage.def.candidates && p.kind === 'tileset') {
     return <EdgePiecesScreen key={assetId} target={target} name={p.name} tasks={tasks} run={p.edgeRun} candidates={design} steps={pieceSteps}
-      onLibrary={p.onLibrary} onEdge={() => openEdge(true)}
+      onLibrary={p.onLibrary} onClassic={p.onClassic} onEdge={() => openEdge(true)}
       onReceived={() => { const touch = p.stages[p.stages.indexOf(pieceStages.at(-1)!) + 1]; if (touch) p.onStage(touch.def.id) }} />
   }
   if (mapOn && mapOpen && p.kind === 'material') {
@@ -554,7 +555,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     next={p.next}
     editMenu={[{ id: 'setup', label: '작업 값·실행', run: () => setShowSettings(true) }]}
     viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) },
-      ...(repeatCanvas ? [{ id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) }] : [])]}
+      ...(repeatCanvas ? [{ id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) }] : []),
+      ...(p.onClassic ? [{ id: 'classic', label: '단계 화면', run: p.onClassic }] : [])]}
     bar={<div className="tw-bar">
       {inPieces ? pieceSteps : null}
       {p.failed && hasPicture ? <><span className="tw-failed-line" role="alert">{p.failed.title} · {p.failed.reason}</span>

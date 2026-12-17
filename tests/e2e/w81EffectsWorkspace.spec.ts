@@ -925,6 +925,44 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
   }
 })
 
+test('빈 값 이펙트에 첫 경로 선을 그려 저장한다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w87-first-path-'))
+  try {
+    const lib = await createLibrary(join(temp, 'library'), '첫 경로 시험')
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await openNewAsset(page)
+      await button('이펙트').click()
+      await button('값으로 만들기').click()
+      await page.getByRole('textbox', { name: '이름', exact: true }).fill('첫 베기')
+      await button('빈 편집기').click()
+      await button('+ 경로 선').click()
+      await button('경로 그리기').click()
+      await button('이펙트 모양').click()
+      await page.getByLabel('경로 이름').fill('첫 경로')
+      await page.getByRole('button', { name: /^점 잇기/ }).click()
+      const canvas = page.getByTestId('path-canvas')
+      const box = (await canvas.boundingBox())!
+      await canvas.click({ position: { x: box.width * 0.35, y: box.height * 0.55 } })
+      await canvas.click({ position: { x: box.width * 0.65, y: box.height * 0.45 } })
+      await page.getByRole('button', { name: /^저장하고 .*붙이기$/ }).click()
+      await expect(page.getByRole('region', { name: '고른 값 레이어' })).toContainText('경로 선')
+      await button('라이브러리').click()
+      await button('첫 베기').click()
+      await expect(page.getByRole('region', { name: '고른 값 레이어' })).toContainText('경로 선')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
 test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 손질을 붙여 보낸다', async () => {
   test.setTimeout(90_000)
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w81-value-touch-'))

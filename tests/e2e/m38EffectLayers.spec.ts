@@ -7,6 +7,7 @@ import { openAsset } from '../../src/core/asset'
 import { createLibrary, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { openNewAsset } from './newAsset'
+import { openStage } from './w82Tabs'
 
 // M38 E2: 새 이펙트 → 레이어로 만들기 → 템플릿에서 → 마법진. 만들면 바로 레이어 편집(캐릭터 무대)으로 가고, 목록에는
 // 옮길 수 없는 캐릭터 줄이 앞 레이어와 뒤 레이어 사이에 있습니다. 정한 시간을 바꾸면 실제 시간 글과 반복 막대가 바뀌고,
@@ -50,6 +51,8 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
 
     const before = new Set(await listAssetIds(lib))
     await make.click()
+    await expect(page.locator('.ws-tab').first()).toBeVisible()
+    await openStage(page, '단계 화면으로 열기')
     await expect(page.locator('.stage-title h1')).toHaveText('레이어 편집')
     await expect(page.locator('.strip-box')).toHaveText([/레이어 편집/])
     const made = (await listAssetIds(lib)).filter((id) => !before.has(id))

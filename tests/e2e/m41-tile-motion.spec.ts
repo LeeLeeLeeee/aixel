@@ -103,6 +103,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await button('그만두기').click()
 
     await button('강가 풀밭').click()
+    await toStageScreen(page)
     const setting = page.locator('.tile-motion-setting')
     await setting.getByRole('button', { name: '흐르는 물', exact: true }).click()
     await expect(page.locator('.strip-box[title="움직임"]')).toBeVisible()
@@ -149,7 +150,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
 
     // 모양 고치기: the mask opens in the 2D editor and 「움직임에 넣기」 brings it back to 06, which bakes again.
     await card.getByRole('button', { name: '모양 고치기' }).click()
-    await expect(page.getByText('움직임 · 움직이는 곳')).toBeVisible()
+    await expect(page.getByRole('banner').getByText(/움직이는 곳/)).toBeVisible()
     await shot('m41-06-mask-editor')
     await button('움직임에 넣기').click()
     await expect(card).toBeVisible()
@@ -204,6 +205,7 @@ async function configureFourCuts(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('강가 풀밭').click()
+  await toStageScreen(page)
   await page.locator('.tile-motion-setting').getByRole('button', { name: '흐르는 물', exact: true }).click()
   await toStageScreen(page, '움직임')
   await button('실행').click()

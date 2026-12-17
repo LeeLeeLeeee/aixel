@@ -61,7 +61,13 @@ export async function openTaskSend(page: Page, rowName = '기준 그림'): Promi
 export async function toStageScreen(page: Page, label?: string): Promise<void> {
   const task = page.locator('.task-screen')
   const title = page.locator('.stage-title h1')
-  await expect(task.or(title).first()).toBeVisible()
+  const view = page.getByRole('button', { name: '보기', exact: true })
+  await expect(task.or(title).or(view).first()).toBeVisible()
+  if (!(await task.count()) && !(await title.count())) {
+    await view.click()
+    await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+    await expect(title).toBeVisible()
+  }
   // A stage screen the address opened (자세 확인, other kinds): its strip leads by address, so a task stage turns
   // into the task screen there.
   if (label && !(await task.count()) && (await title.textContent()) !== label) {

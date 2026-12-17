@@ -11,9 +11,9 @@ import { usePaintedPreview } from '../../common/images'
 import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, pixelClashAction, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
-import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
+import { TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPick } from './PixelUpstream'
-import { SideBySideToggle, sideBySideWhy, StyleImagesColumn, useDesignRedrawView } from './DesignRedraw'
+import { sideBySideWhy, StyleImagesColumn, useDesignRedrawView } from './DesignRedraw'
 
 import { characterTaskGroups, designTabs } from '../../workspace/characterTabs'
 import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
@@ -107,12 +107,9 @@ export function PixelTask(p: {
   reload: () => void
   onEditor: (stageId: string, method: string) => void
   onClassic?: (stageId: string) => void
-  head: React.ReactNode
   checks: React.ReactNode
   records: React.ReactNode
-  side: React.ReactNode
-  action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
-  workspace?: {
+  workspace: {
     assetName: string
     onLibrary: () => void
     tasks: WorkspaceTask[]
@@ -195,7 +192,7 @@ export function PixelTask(p: {
   // until one is changed).
   const runMerge = aiClash ? review.result?.merge : undefined
   const runPicture = usePaintedPreview(runMerge?.picture ?? null, review.result && runMerge
-    ? runMergePaints(review.result, (cell) => p.workspace && all ? 'ai' : clashPick.choices.get(overlapCellKey(cell)) ?? 'mine', onCut(runMerge.frameId)) : [])
+    ? runMergePaints(review.result, (cell) => all ? 'ai' : clashPick.choices.get(overlapCellKey(cell)) ?? 'mine', onCut(runMerge.frameId)) : [])
   const onClash = async (action: PixelClashAction): Promise<void> => {
     if (!aiClash || !touchRun) {
       await act(action)
@@ -230,18 +227,18 @@ export function PixelTask(p: {
   const touchOnly = upstream || clash ? null : touchOnlyPicture(task, view.stages)
   const requestPicture = aiClash ? review.result?.beforePreview : null
   const currentPicture = runMerge?.picture ?? clash?.beforePreview ?? null
-  const before = p.workspace && base === 'request' && requestPicture ? { name: '요청 당시', src: requestPicture }
-    : p.workspace && aiClash ? { name: '지금 작업본', src: currentPicture }
+  const before = base === 'request' && requestPicture ? { name: '요청 당시', src: requestPicture }
+    : aiClash ? { name: '지금 작업본', src: currentPicture }
     : upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
   const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
-    : clash ? { name: aiClash ? (p.workspace && runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
+    : clash ? { name: aiClash ? (runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
       : touchOnly ?? { name: '최종 작업본', src: pixel?.finalPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   useEffect(() => {
     setBase('current')
     setAll(false)
-    if (p.workspace && touchRun && compare.mode === null) compare.pick('wipe')
+    if (touchRun && compare.mode === null) compare.pick('wipe')
   }, [touchRun?.runId])
   const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]
 
@@ -345,106 +342,73 @@ export function PixelTask(p: {
             }} />
         ) : null
 
-  if (p.workspace) {
-    const command = (label: string, run: () => void, disabledWhy?: string | null): WorkspaceCommand => ({ id: label, label, run, disabledWhy })
-    const idle = () => undefined
-    const clashCommand = (label: string, selection: typeof clashPick.choices | 'ai' | 'discard') =>
-      command(label, () => {
-        if (!clash) return
-        const action = pixelClashAction(clash, selection)
-        if (action) void onClash(action)
-      }, busy || review.reading ? '결과를 읽는 중' : selection === 'discard' ? null : clash?.blockedWhy)
-    const editCommand = command('직접 칠하기', () => void edit(),
-      busy ? '작업 중' : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
-    const confirmCommand = command('픽셀 손질 확정', () => void confirm(),
-      busy ? '작업 중' : task.confirmWhy ?? (!task.confirmHash || !pixel ? '확정할 손질 그림 없음' : null))
-    const next = clash ? clashCommand(p.workspace && all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
-      : upstream || toTouch || waitingRun ? null
-        : fromDesign ? command('픽셀 원본 만들기', () => void act({ kind: 'fromDesign' }), busy ? '원본 만드는 중' : fromDesign.lockedWhy)
-          : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand)
-    const checks = pixel?.checks?.checks.filter((check) => !check.ok).map((check) => ({
-      id: check.id, level: check.level === 'block' ? 'block' as const : 'warn' as const, label: check.label, where: ''
-    })) ?? []
-    const panel = clash ? <><PixelClash clash={clash} busy={busy || all} {...clashPick} />
-      {!runMerge ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} /> : null}</>
-      : upstream || toTouch || waitingRun ? <div className="dw-side">{buttons}{prepareNote}</div>
-        : showCleanup ? <>{prepareNote}{cleanup}</> : null
-    const pickBase = (value: 'current' | 'request'): void => {
-      setBase(value)
-      if (compare.mode === null) compare.pick('wipe')
-    }
-    return (
-      <div className="dw" data-workspace-touch="">
-        <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
-          task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
-          viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
-          bar={<>
-            <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
-              onChange={(event) => {
-                const mode = event.currentTarget.value
-                if (mode === 'wipe' || mode === 'overlay' || mode === 'split' || mode === '1x') compare.pick(mode)
-                else if (compare.mode) compare.pick(compare.mode)
-              }}>
-              <option value="">비교 끔</option><option value="wipe">밀어 보기</option><option value="overlay">겹쳐 보기</option>
-              <option value="split">나란히</option><option value="1x">1배 나란히</option>
-            </select>
-            {requestPicture ? <select className="ws-btn" aria-label="비교 기준" value={base}
-              onChange={(event) => pickBase(event.currentTarget.value === 'request' ? 'request' : 'current')}>
-              <option value="current">지금 작업본</option><option value="request">요청 당시</option>
-            </select> : null}
-            {runMerge && clash?.overlaps.length ? <select className="ws-btn" aria-label="받은 뒤 그림" value={all ? 'all' : 'picks'}
-              onChange={(event) => setAll(event.currentTarget.value === 'all')}>
-              <option value="picks">고른 대로 받은 뒤</option><option value="all">모두 덮어쓴 뒤</option>
-            </select> : null}
-            {clash && runMerge ? <button type="button" className="ws-btn" disabled={busy} onClick={clashCommand('버리기', 'discard').run}>결과 버리기</button> : null}
-            {p.workspace.cancel ? <button type="button" className="ws-btn" disabled={!!p.workspace.cancel.disabledWhy}
-              onClick={p.workspace.cancel.run}>{p.workspace.cancel.label}</button> : null}
-          </>}
-          tools={<>
-            <IconButton icon="brush" label="직접 칠하기" tip="right" disabledWhy={editCommand.disabledWhy} onClick={editCommand.run} />
-            {cleanup ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
-            <IconButton icon="side" label="대표 그림과 나란히" tip="right" toggle={sideBySide && !sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)}
-              disabledWhy={sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)} onClick={() => setSideBySide(!sideBySide)} />
-          </>}
-          canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={compare} before={before.src} after={after.src}
-            beforeName={before.name} afterName={after.name} diff={diff} marks={marks} /></div>}
-          side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
-          checks={checks} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
-          undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
-          note={actionError ?? review.error ?? text ?? p.workspace.note}
-          info={workStyle?.name ?? ''} />
-      </div>
-    )
+  const command = (label: string, run: () => void, disabledWhy?: string | null): WorkspaceCommand => ({ id: label, label, run, disabledWhy })
+  const idle = () => undefined
+  const clashCommand = (label: string, selection: typeof clashPick.choices | 'ai' | 'discard') =>
+    command(label, () => {
+      if (!clash) return
+      const action = pixelClashAction(clash, selection)
+      if (action) void onClash(action)
+    }, busy || review.reading ? '결과를 읽는 중' : selection === 'discard' ? null : clash?.blockedWhy)
+  const editCommand = command('직접 칠하기', () => void edit(),
+    busy ? '작업 중' : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
+  const confirmCommand = command('픽셀 손질 확정', () => void confirm(),
+    busy ? '작업 중' : task.confirmWhy ?? (!task.confirmHash || !pixel ? '확정할 손질 그림 없음' : null))
+  const next = clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
+    : upstream || toTouch || waitingRun ? null
+      : fromDesign ? command('픽셀 원본 만들기', () => void act({ kind: 'fromDesign' }), busy ? '원본 만드는 중' : fromDesign.lockedWhy)
+        : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand)
+  const checks = pixel?.checks?.checks.filter((check) => !check.ok).map((check) => ({
+    id: check.id, level: check.level === 'block' ? 'block' as const : 'warn' as const, label: check.label, where: ''
+  })) ?? []
+  const panel = clash ? <><PixelClash clash={clash} busy={busy || all} {...clashPick} />
+    {!runMerge ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} /> : null}</>
+    : upstream || toTouch || waitingRun ? <div className="dw-side">{buttons}{prepareNote}</div>
+      : showCleanup ? <>{prepareNote}{cleanup}</> : null
+  const pickBase = (value: 'current' | 'request'): void => {
+    setBase(value)
+    if (compare.mode === null) compare.pick('wipe')
   }
   return (
-    <div className="task-body">
-      <main className="task-main">
-        <div className="redraw-head-row">
-          <div className="redraw-head-main">{p.head}</div>
-          <SideBySideToggle style={workStyle} on={sideBySide} setOn={setSideBySide} unreadable={workRecord?.styleUnreadable ?? false} />
-        </div>
-        <div className="redraw-pixel-row">
-          <div className="task-picture">
-            <TaskPicture compare={compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={marks} />
-          </div>
-          {/* Its place is kept even before the 판 is read or with no 화풍, so the picture never moves. */}
-          <StyleImagesColumn style={workStyle} on={showStyle} />
-        </div>
-        <TaskCompareBar compare={compare} missing={before.src && after.src ? null : '비교할 그림 없음'}
-          line={before.src && after.src ? taskCompareLine(compare.mode, before.name, after.name, diff?.length ?? null) : '비교할 그림 없음'} />
-        {p.checks}
-        {p.records}
-      </main>
-      <aside className="task-side">
-        {p.action(buttons, text)}
-        {editWaits && !upstream && !clash ? <p className="hint">{editWaits}</p> : null}
-        {actionError ? <p className="hint hint-warn" role="alert">{actionError}</p> : null}
-        {review.error ? <p className="hint hint-warn" role="alert">{review.error}</p> : null}
-        {prepareNote}
-        {clash ? <PixelClash clash={clash} busy={busy} {...clashPick} /> : null}
-        {cleanup}
-        {p.side}
-      </aside>
+    <div className="dw" data-workspace-touch="">
+      <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
+        task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
+        viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
+        bar={<>
+          <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
+            onChange={(event) => {
+              const mode = event.currentTarget.value
+              if (mode === 'wipe' || mode === 'overlay' || mode === 'split' || mode === '1x') compare.pick(mode)
+              else if (compare.mode) compare.pick(compare.mode)
+            }}>
+            <option value="">비교 끔</option><option value="wipe">밀어 보기</option><option value="overlay">겹쳐 보기</option>
+            <option value="split">나란히</option><option value="1x">1배 나란히</option>
+          </select>
+          {requestPicture ? <select className="ws-btn" aria-label="비교 기준" value={base}
+            onChange={(event) => pickBase(event.currentTarget.value === 'request' ? 'request' : 'current')}>
+            <option value="current">지금 작업본</option><option value="request">요청 당시</option>
+          </select> : null}
+          {runMerge && clash?.overlaps.length ? <select className="ws-btn" aria-label="받은 뒤 그림" value={all ? 'all' : 'picks'}
+            onChange={(event) => setAll(event.currentTarget.value === 'all')}>
+            <option value="picks">고른 대로 받은 뒤</option><option value="all">모두 덮어쓴 뒤</option>
+          </select> : null}
+          {clash && runMerge ? <button type="button" className="ws-btn" disabled={busy} onClick={clashCommand('버리기', 'discard').run}>결과 버리기</button> : null}
+          {p.workspace.cancel ? <button type="button" className="ws-btn" disabled={!!p.workspace.cancel.disabledWhy}
+            onClick={p.workspace.cancel.run}>{p.workspace.cancel.label}</button> : null}
+        </>}
+        tools={<>
+          <IconButton icon="brush" label="직접 칠하기" tip="right" disabledWhy={editCommand.disabledWhy} onClick={editCommand.run} />
+          {cleanup ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
+          <IconButton icon="side" label="대표 그림과 나란히" tip="right" toggle={sideBySide && !sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)}
+            disabledWhy={sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)} onClick={() => setSideBySide(!sideBySide)} />
+        </>}
+        canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={compare} before={before.src} after={after.src}
+          beforeName={before.name} afterName={after.name} diff={diff} marks={marks} /></div>}
+        side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
+        checks={checks} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
+        undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
+        note={actionError ?? review.error ?? text ?? p.workspace.note}
+        info={workStyle?.name ?? ''} />
     </div>
   )
 }

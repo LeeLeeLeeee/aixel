@@ -156,7 +156,8 @@ test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비�
     await expect(save).toBeDisabled()
     await expect(ratio).toHaveAttribute('aria-invalid', 'true')
     await button(page, '안 씀').click()
-    await ratio.press('Enter')
+    await expect(ratio).toHaveValue('0')
+    await save.click()
     await expect.poll(async () => (await finishOf(store)).finish.weights?.upper).toEqual([3, 1, 0])
     await expect(added).toHaveAttribute('title', '위 변형 2 · 비율 0')
 

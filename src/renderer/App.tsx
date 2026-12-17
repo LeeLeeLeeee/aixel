@@ -496,6 +496,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch })}
+        onWorkspace={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, fromSet: screen.fromSet, fromBatch })}
         taskBack={returnStage ? {
           stageId: returnStage,
           onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })

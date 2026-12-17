@@ -69,7 +69,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       expect(firstScreen[1]!.x).toBeGreaterThan(firstScreen[0]!.x + firstScreen[0]!.width)
       await shot(page, 'm33c-set')
       await travel.getByRole('button', { name: '편집', exact: true }).click()
-      await expect(page.getByRole('heading', { name: '불덩이 몸통', exact: true })).toBeVisible()
+      await expect(page.locator('.ws .crumb').getByText('불덩이 몸통', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 템플릿 「불덩이」에서 시작')
 
