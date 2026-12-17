@@ -1,15 +1,13 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
-import { CompareView, type CompareMode } from '../stage/Picture'
 import { isEnded } from '../stage/words'
 import { checksStale } from '../stage/useStageChecks'
 import type { RunView } from '../../shared/runs'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
-import { cellsCanvas } from './paint'
 
 const TOUCH = '04-touch'
 
@@ -73,50 +71,18 @@ export function useEditorRecheck(stage: StageView | null, runs: RunView[], targe
   }
 }
 
-/** Other characters of the library, to see the size side by side at 1×. */
-export function useOtherCharacters(target: EditorTarget, allKinds = false): AssetRow[] {
+/** Other assets in the library, to see the size side by side at 1×. */
+export function useOtherCharacters(target: EditorTarget): AssetRow[] {
   const [rows, setRows] = useState<AssetRow[]>([])
   useEffect(() => {
     let current = true
     void window.aixel.currentLibrary().then((r) => {
       if (!current || !r.ok || r.library.root !== target.root) return
-      const assets = r.library.assets.filter((a) => a.assetId !== target.assetId && a.preview && a.previewSize &&
-        (allKinds || a.kindLabel === '캐릭터'))
-      setRows(allKinds ? assets : assets.slice(0, 3))
+      setRows(r.library.assets.filter((a) => a.assetId !== target.assetId && a.preview && a.previewSize))
     }, () => undefined)
     return () => { current = false }
-  }, [target, allKinds])
+  }, [target])
   return rows
-}
-
-export function OthersRow({ rows, width, height, cells }: {
-  rows: AssetRow[]
-  width: number
-  height: number
-  cells: (string | null)[]
-}): React.JSX.Element {
-  const [mode, setMode] = useState<CompareMode>('split')
-  const [opacity, setOpacity] = useState(50)
-  const current = useMemo(() => mode === 'overlay' && rows.length ? cellsCanvas(width, height, cells).toDataURL() : null,
-    [mode, rows.length, width, height, cells])
-  return (
-    <div className="ed-others">
-      <div className="ed-preview-compare">
-        <span className="dim-text">같은 라이브러리의 다른 캐릭터</span>
-        {rows.length > 0 ? <CompareView pair mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" /> : null}
-      </div>
-      {rows.length === 0 ? <span className="dim-text">미리 볼 그림 있는 다른 캐릭터 없음</span> : null}
-      {rows.map((row) => (
-        <figure key={row.assetId}>
-          <span className="ed-preview-box ed-other-box" style={{ background: '#0b0f15' }}>
-            {row.preview && row.previewSize ? <img src={row.preview} alt="" width={row.previewSize.width} height={row.previewSize.height} /> : null}
-            {current ? <img className="ed-preview-upper" src={current} alt="" width={width} height={height} style={{ opacity: opacity / 100 }} /> : null}
-          </span>
-          <figcaption>{row.name}</figcaption>
-        </figure>
-      ))}
-    </div>
-  )
 }
 
 export interface NumberedCheck {

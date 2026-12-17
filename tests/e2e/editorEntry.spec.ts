@@ -21,10 +21,11 @@ import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
 import { guideSpans } from '../../src/shared/partGuides'
 import { DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGES, withFlips } from '../../src/shared/rig'
-import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
+import { toStageScreen, toTaskScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { holdMotion } from './editorMotionFixture'
+import { openStage } from './w82Tabs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
@@ -62,7 +63,10 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('병정').click()
-      await toTaskScreen(page, '자세 확인')
+      await expect(page.locator('.ws-tab, .ws-task, .task-screen').first()).toBeVisible()
+      if (await page.locator('.task-screen').count()) await toTaskScreen(page, '자세 확인')
+      else await openStage(page, /^자세 확인$/)
+      await expect(page.getByRole('heading', { name: '자세 확인', exact: true })).toBeVisible()
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
       const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ })
@@ -71,10 +75,10 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await button('전후 비교 선').press('ArrowRight')
 
       await button('편집기로 · 가려진 픽셀 칠하기').click()
-      await expect(page.getByRole('heading', { name: '고른 부위 · 머리' })).toBeVisible()
+      await expect(button('머리 고름')).toBeVisible()
       await expect(page.getByRole('button', { name: /^연필/ })).toHaveAttribute('aria-pressed', 'true')
-      await page.locator('.ed-view-more').getByRole('button', { name: '더 보기' }).click()
-      await expect(page.getByRole('button', { name: /^가려진 곳 보기/ })).toHaveAttribute('aria-pressed', 'true')
+      await button('보기').click()
+      await expect(page.getByRole('menuitemcheckbox', { name: '가려진 곳 보기', exact: true })).toHaveAttribute('aria-checked', 'true')
       await button('자세 확인으로 돌아가기').click()
       await expect(head).toHaveAttribute('aria-pressed', 'true')
       await expect(button('밀어 보기 · 켬')).toBeVisible()
@@ -165,8 +169,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       const joints = await new StageStore<PixelDocument>(asset, JOINTS).readVersion(1)
       const parts = await new StageStore<PixelDocument>(asset, PARTS).readVersion(1)
       expect(parts.inputs).toContainEqual(versionRef(asset, joints))
-      await openTaskMotion(page)
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('자세 확인 1판 기준')
+      await expect(page.locator('.task-card').filter({ hasText: '동작 만들기' })).toContainText('자세 확인 1판 기준')
     } finally {
       await app.close()
     }
@@ -298,14 +301,19 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const tools = page.getByRole('navigation', { name: '도구' })
       await button('병정').click()
-      await toTaskScreen(page, '자세 확인')
+      await expect(page.locator('.ws-tab, .ws-task, .task-screen').first()).toBeVisible()
+      if (await page.locator('.task-screen').count()) await toTaskScreen(page, '자세 확인')
+      else await openStage(page, /^자세 확인$/)
+      await expect(page.getByRole('heading', { name: '자세 확인', exact: true })).toBeVisible()
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
       await page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ }).click()
       await button('편집기로 · 가려진 픽셀 칠하기').click()
+      await button('보기').click()
       for (const name of ['그대로', '실루엣', '흑백']) {
-        expect.soft((await page.locator('.ed-viewbar').getByRole('button', { name, exact: true }).boundingBox())?.height).toBe(36)
+        await expect(page.getByRole('menuitemcheckbox', { name, exact: true })).toBeVisible()
       }
+      await page.keyboard.press('Escape')
       await tools.getByRole('button', { name: '울타리', exact: true }).click()
       const panel = page.getByRole('region', { name: '울타리' })
       await expect(panel.getByText('머리', { exact: true })).toBeVisible()
@@ -350,7 +358,8 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
       expect.soft(await listOffset()).toBe(listTop)
       await panel.getByRole('button', { name: '사각형', exact: true }).click()
-      await page.getByRole('button', { name: '좌우 뒤집어 보기 끔' }).click()
+      await button('보기').click()
+      await page.getByRole('menuitemcheckbox', { name: '좌우 뒤집어 보기', exact: true }).click()
       const beforeZoom = (await canvas.boundingBox())!.width
       await canvas.evaluate((hit) => hit.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: -1 })))
       await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(beforeZoom)
@@ -402,7 +411,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await page.keyboard.press('ControlOrMeta+z')
       await expect(panel.getByRole('button', { name: '3 · 사각형' })).toHaveCount(0)
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
-      await button('자세 확인으로 돌아가기').click()
+      await page.getByRole('button', { name: /^(자세 확인으로 돌아가기|돌아가서 다시 자르기)$/ }).click()
       await button('울타리 그리기').click()
       await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
@@ -465,7 +474,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect(panel.getByRole('button', { name: '머리 · 도형 2' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '몸통 · 도형 1' })).toBeVisible()
 
-      await button('자세 확인으로 돌아가기').click()
+      await page.getByRole('button', { name: /^(자세 확인으로 돌아가기|돌아가서 다시 자르기)$/ }).click()
       const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
       const directions = structuredClone(touch.document)
       directions.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: directions.frames[0].id }, flip: {} })

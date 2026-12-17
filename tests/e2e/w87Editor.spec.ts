@@ -208,26 +208,9 @@ test('W87 관절 고르기, 모형 겹치기, 움직이기와 되돌리기', asy
       await page.getByRole('button', { name: '부위', exact: true }).click()
       await expect(page.locator('.wa-picks')).toBeVisible()
 
-      const setWorkspace = async (enabled: boolean) => {
-        await page.getByRole('button', { name: '설정', exact: true }).click()
-        const settings = page.getByRole('dialog', { name: '설정', exact: true })
-        await settings.getByRole('checkbox', { name: /새 작업 화면/ }).setChecked(enabled)
-        await settings.getByRole('button', { name: '저장', exact: true }).click()
-        await expect(settings.getByText('저장됨', { exact: true })).toBeVisible()
-        await settings.getByRole('button', { name: '닫기', exact: true }).click()
-      }
-      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
-      await setWorkspace(false)
-      await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await page.getByText('단계 화면으로 열기', { exact: false }).click()
-      await page.locator('.task-stages button[data-stage="05-joints"]').click()
-      await setWorkspace(true)
-      const stageTitle = page.locator('.stage-title h1')
-      await expect(stageTitle).toContainText('관절')
-      await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+      await page.getByRole('group', { name: '관절과 부위' }).getByRole('button', { name: '관절', exact: true }).click()
       await expect(timeline).toBeVisible()
-      await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
-      await expect(stageTitle).toContainText('관절')
+      await expect(hip).toBeVisible()
     })
   } finally {
     await fixture.dispose()

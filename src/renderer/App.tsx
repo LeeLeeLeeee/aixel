@@ -374,7 +374,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
     if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }} workScreen={!fromClassic}
       onOpenStage={screen.method === 'paint' ? (id) => setScreen({ kind: 'stage', assetId, stageId: id, note: null }) : undefined}
-      onBack={toLibrary} onStage={returnToOrigin ?? (() => setScreen({ kind: 'stage', assetId, stageId, note: null }))} />
+      onBack={toLibrary} onStage={returnToOrigin ?? (() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: fromClassic, fromTask }))} />
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({
       kind: 'motion', assetId, stageId: motionStageId, frameIds,
@@ -399,7 +399,6 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
         layerExitGuard={layerExitGuard}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
-        workspace
         // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.
         onOpenStage={(next) => setScreen({ kind: 'stage', assetId, stageId: next, note: null,
           ...(back?.kind === 'stage' ? { fromSet: back.fromSet, fromBatch: 'fromBatch' in back && back.fromBatch === true } : {}) })}

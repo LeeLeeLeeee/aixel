@@ -1,11 +1,8 @@
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultLayerOpacity, parseLayerOpacity, withLayerOpacity, type LayerOpacity } from '../../src/renderer/editor/layerOpacity'
+import { defaultLayerOpacity, parseLayerOpacity, withLayerOpacity } from '../../src/renderer/editor/layerOpacity'
 import { colorSeenAt, colorShownAt, drawComposite } from '../../src/renderer/editor/paint'
 import { checksStale } from '../../src/renderer/stage/useStageChecks'
 import type { StageView } from '../../src/shared/stages'
-import { LayersPanel } from '../../src/renderer/editor/Panels'
 import type { EditorLayer, EditorView } from '../../src/shared/editor'
 
 const layer = (id: string, kind: EditorLayer['kind'], extra: Partial<EditorLayer> = {}): EditorLayer => ({
@@ -53,37 +50,6 @@ describe('W70b 레이어 투명도: each layer drawn at its own view opacity in 
     expect(withLayerOpacity(values, body, 100)).toEqual({})
     expect(parseLayerOpacity('{"body":30,"x":"a","y":140}')).toEqual({ body: 30 })
     expect(parseLayerOpacity('not json')).toEqual({})
-  })
-})
-
-describe('W70b 레이어 투명도: the layer list', () => {
-  const opacity = (values: Record<string, number>): LayerOpacity => ({ of: (l) => values[l.id] ?? defaultLayerOpacity(l.kind), set: vi.fn() })
-  const panel = (values: Record<string, number>, fadeAbove = false, wholeFade = false): string => {
-    const layers = [layer('ref', 'reference'), layer('body', 'pixel')]
-    return renderToStaticMarkup(createElement(LayersPanel, {
-      view: view(layers), activeId: 'body', onActive: vi.fn(), onVisible: vi.fn(), onMove: vi.fn(), onRename: vi.fn(), onAdd: vi.fn(),
-      onAddReference: vi.fn(), onDeleteReference: vi.fn(), opacity: opacity(values), fadeAbove, wholeFade
-    }))
-  }
-
-  it('shows each faded layer\'s value and says only the view changes', () => {
-    const markup = panel({ body: 40 })
-    expect(markup).toContain('보임 45%')
-    expect(markup).toContain('보임 40% · 고치는 중')
-    expect(markup).toContain('aria-label="보기 불투명도"')
-    expect(markup).toContain('보기만 옅게 · 결과 그림은 그대로 · 칠하는 동안은 칠하는 픽셀만 진하게')
-  })
-
-  it('says how 가려진 곳 보기 meets the values when it is on', () => {
-    expect(panel({})).not.toContain('¼')
-    expect(panel({}, true)).toContain('가려진 곳 보기 · 위 레이어는 각자 값의 ¼')
-  })
-
-  it('says the layer values wait while 위 그림 옅게 fades the whole work', () => {
-    const markup = panel({ body: 40 }, true, true)
-    expect(markup).toContain('보기만 옅게 · 결과 그림은 그대로 · 「위 그림 옅게」를 켠 동안은 그 막대만 씀')
-    expect(markup).not.toContain('¼')
-    expect(markup).not.toContain('칠하는 동안')
   })
 })
 

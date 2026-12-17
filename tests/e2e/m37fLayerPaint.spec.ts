@@ -10,8 +10,7 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { toStageScreen } from './stageScreen'
-import { prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 
 // M37f: 레이어 편집의 [직접 그리기]로 빈 물보라 레이어 한 컷을 2D 편집기에서 칠해 [레이어에 넣기] → 레이어 편집 미리
 // 보기에 보임 → 위쪽 줄 [되돌리기]로 빈 레이어로 돌아감.
@@ -54,13 +53,12 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     await waterfall(lib)
 
-    await writeClassicSettings(join(temp, 'user-data'))
+    await writeTestSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
-      await page.locator('.strip-box[title="레이어 편집"]').click()
       const editor = page.getByTestId('layer-editor')
       await expect(editor).toBeVisible()
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
@@ -72,11 +70,11 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await editor.getByRole('button', { name: '직접 그리기', exact: true }).click()
       const put = page.getByRole('button', { name: '레이어에 넣기', exact: true })
       await expect(put).toBeVisible()
-      await expect(page.locator('.ed-title')).toContainText('레이어 편집 · 물보라 컷')
+      await expect(page.getByRole('banner').getByText('물보라 컷', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: SPRAY, exact: true }).click()
       const box = await page.locator('.ed-hit').boundingBox()
       if (!box) throw new Error('no editor canvas')
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const zoom = Number((await page.locator('.ws-info').last().innerText()).match(/(\d+)배/)?.[1])
       for (const [x, y] of [[2, 2], [3, 2], [2, 3]]) await page.mouse.click(box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom)
       await shot(page, 'm37f-paint-editor')
       await put.click()
@@ -113,12 +111,11 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
     const asset = await waterfall(fixture.library)
     const store = new StageStore<PixelDocument & { layered: LayeredDoc }>(asset, '04-layers')
     const savedSpray = async () => (await store.readDraft()).document.layered.layers.find((row) => row.id === 'spray')
-    await writeClassicSettings(fixture.userData)
+    await writeTestSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
-    await toStageScreen(page, '레이어 편집')
     const editor = page.getByTestId('layer-editor')
     const layer = page.getByTestId('layer-row-spray')
     const pick = layer.locator('.layer-pick')
@@ -132,9 +129,9 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
 
     const draw = async () => {
       await editor.getByRole('button', { name: '직접 그리기', exact: true }).click()
-      await expect(page.locator('.ed-title')).toContainText('물보라 컷')
+      await expect(page.getByRole('banner').getByText('물보라 컷', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: SPRAY, exact: true }).click()
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const zoom = Number((await page.locator('.ws-info').last().innerText()).match(/(\d+)배/)?.[1])
       await page.locator('.ed-hit').click({ position: { x: 2.5 * zoom, y: 2.5 * zoom } })
     }
     await draw()

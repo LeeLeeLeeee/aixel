@@ -77,7 +77,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
     const userData = join(temp, 'electron')
     await mkdir(userData, { recursive: true })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
@@ -98,6 +98,8 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
       await button('호박빛 등불').click()
       await page.getByRole('button', { name: /다듬기/ }).click()
+      await button('보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
       await button('2D 편집기 열기').click()
       const canvas = page.locator('.pe-canvas')
       await expect(canvas).toBeVisible()
@@ -283,7 +285,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       expect(await hash()).toBe(documentHash(otherDraft))
 
       await button('단계 화면으로').click()
-      await page.locator('button.strip-box[title="배경 지우기"]').click()
+      await page.locator('button.strip-box[title="배경 지우기"], button.strip-box[title="배경 지우기 · 보는 중"]').click()
       const erase = button('지울 곳')
       const keep = button('남길 곳')
       await expect(erase.locator('.stage-picked')).toBeVisible()
@@ -357,7 +359,9 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       expect((await store('04-fit').readDraft()).document.layout).toMatchObject({ kind: 'prop', anchor: [beforeAnchor - 1, anchorY] })
       await page.getByRole('button', { name: '라이브러리' }).first().click()
       await button('키 큰 등불').click()
-      await page.locator('.strip-box[title="크기 맞춤"]').click()
+      await page.getByRole('button', { name: /크기 맞춤/ }).click()
+      await button('보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
       await button('부딪히는 영역').click()
       await button('부딪히는 영역 옮기기').scrollIntoViewIfNeeded()
       const narrowCollision = await readout.innerText()
