@@ -441,10 +441,11 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       const made = await name.inputValue()
       await next.click()
       await expectMotion(page, made, 120_000, { timeline: false })
-      await expect(state).toHaveText('Codex 자세 검토 거절')
-      await expect(page.locator('.wa-bar-note')).toHaveText(REFUSED)
+      // W89 a1: 거절은 「검사에서 멈춤」, 까닭은 맨 아래 한 줄.
+      await expect(state).toHaveText('검사에서 멈춤')
+      await expect(page.locator('.ws-note')).toHaveText(`Codex 자세 검토 거절 · ${REFUSED}`)
       await page.getByRole('button', { name: /^막힘 1/ }).click()
-      await expect(page.getByText(`자세 검토 거절 · ${REFUSED}`)).toBeVisible()
+      await expect(page.locator('.ws-check-label').getByText(`자세 검토 거절 · ${REFUSED}`)).toBeVisible()
       await page.keyboard.press('Escape')
       const past = page.getByRole('button', { name: '그래도 만들기', exact: true })
       await expect(past).toBeEnabled()
@@ -468,7 +469,9 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await shot(page, 'w87-motion-back-going')
       await next.click()
       await ai.go()
-      await expect(next).toHaveText(`${made} 이어서 만들기`, { timeout: 60_000 })
+      // W89 a1: 그만둔 만들기는 「그만둠」, 큰 단추는 같은 일을 다시 보내는 「다시 요청」.
+      await expect(next).toHaveText('다시 요청', { timeout: 60_000 })
+      await expect(state).toHaveText('그만둠')
       await expectNewMotion(page)
       await expect(name).toHaveCount(0)
 
@@ -482,14 +485,25 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await trying.wait()
       await crumb(page).click()
       await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: `만들다 멈춘 동작 · ${made}` }).click()
-      await expect(next).toHaveText(`${made} 이어서 만들기`)
+      await expect(next).toHaveText('다시 요청')
       await expect(next).toHaveAttribute('title', '시험 중')
       await trying.resume()
       await expect(next).toBeEnabled({ timeout: 180_000 })
 
       // 미완성 동작도 원본 목록의 재개 항목과 별도로 작업본을 열어 컷을 요청할 수 있다.
+      // W89 a1: 동작을 여러 번 열어도 일반 단계 읽기 오류(「파일을 읽을 수 없습니다」)가 늘지 않는다.
+      const readErrors = async () => (await page.evaluate((library) => window.aixelErrors.list(library), root)).groups
+        .filter(({ code }) => code === 'read-failed').reduce((n, { count }) => n + count, 0)
+      const errorsBefore = await readErrors()
+      for (let i = 0; i < 3; i++) {
+        await pickMenu(page, made)
+        await expectMotion(page, made)
+        await leave()
+        await asset.click()
+      }
       await pickMenu(page, made)
       await expectMotion(page, made)
+      expect(await readErrors()).toBe(errorsBefore)
       await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
@@ -497,7 +511,9 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
       await expect(next).toHaveText('다시 요청 · 1컷')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()
-      await expect(next).toHaveText(/^이어서 만들기 · \d+컷$/)
+      // W89 a1: 그만둔 컷 그리기는 이 동작에서도 「그만둠」 · 「다시 요청」(남은 컷을 다시 보냄).
+      await expect(next).toHaveText('다시 요청')
+      await expect(state).toHaveText('그만둠')
     })
   } finally {
     await fixture.dispose()

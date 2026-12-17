@@ -894,11 +894,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W89 a1: the last drawing on this draft failed or was stopped: said by its word, 「다시 요청」 asks the same again.
     const ended = motionRun || waitingRun || !shownView ? null : motionRunEnd(stageRuns, shownView.draftHash)
     const endedRedo = ended?.run.task.kind === 'redo' && ended.run.task.redo.kind === 'cuts' ? ended.run.task.redo : null
+    // Each asks again what it asked: a cut request its cuts (moot once the motion is built again), a build the build or its empty cuts.
     const again: WorkspaceCommand | null = !ended || !shownView ? null
+      : endedRedo ? needsFrames ? null : { id: 'again', label: '다시 요청', disabledWhy: rescueWhy,
+        run: () => setAsk({ frameIds: endedRedo.frameIds.filter((id) => shownView.frames.some((f) => f.id === id)), reason: endedRedo.reason, overwrite: false }) }
       : needsFrames ? { id: 'again', label: '다시 요청', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
         run: () => void motionAct('만들기 보내는 중', () => startStage(shownView)) }
-      : endedRedo ? { id: 'again', label: '다시 요청', disabledWhy: rescueWhy,
-        run: () => setAsk({ frameIds: endedRedo.frameIds.filter((id) => shownView.frames.some((f) => f.id === id)), reason: endedRedo.reason, overwrite: false }) }
       : retryCuts.length ? { id: 'again', label: '다시 요청', disabledWhy: rescueWhy ?? runChoice.why,
         run: () => void motionAct('이어서 만드는 중', () => startStage(shownView, retryCuts)) }
       : null
@@ -989,7 +990,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           value={confirmReason} onChange={(e) => setConfirmReason(e.target.value)} /> : null}
       </>
     }
-    live = !sendOpen && (!!ask || !!motionRun || !!waitingRun || !!otherResult || !!(ended && again))
+    live = !sendOpen && (!!ask || !!motionRun || !!waitingRun)
     if (sendOpen) slots.next = sendNext
     else if (ask) {
       slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0), disabledWhy: askWhy }
@@ -1006,6 +1007,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.state = RUN_END_WORDS[fitWarnings.length ? 'checkStopped' : 'waiting']
       slots.note = fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
     } else if (otherResult) {
+      // A run's end is said over the last note, as a candidate waiting is.
+      live = true
       slots.next = { id: 'take', label: '받기', run: () => openResult(otherResult), disabledWhy: busy }
       slots.state = RUN_END_WORDS[otherResult.checkStopped ? 'checkStopped' : 'waiting']
       slots.note = [directions.find((d) => d.dir === otherResult.dir)?.label ?? '기준 방향', otherResult.checkStopped ? '크기·잘림 확인' : '컷 받기 전',
@@ -1023,6 +1026,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.state = RUN_END_WORDS.checkStopped
       slots.note = `${RUN_TOOL_LABELS[rejection.tool]} 자세 검토 거절 · ${rejection.note}`
     } else if (ended && again) {
+      live = true
       slots.next = again
       slots.state = RUN_END_WORDS[ended.end]
       slots.note = runEndWhy(ended.run)

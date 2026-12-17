@@ -74,12 +74,13 @@ export async function buildMotionSource(page: Page, clip: string): Promise<void>
 
 export async function reviewBuiltMotion(page: Page, name: string): Promise<string | null> {
   const next = page.locator('.ws-next')
-  await expect(next).toHaveText(/에게 검토 요청$|^동작 만들기$|^이어서 만들기 · /, { timeout: 60_000 })
+  // W89 a1: a failed or stopped drawing is said 「실행 실패」/「그만둠」 with 「다시 요청」.
+  await expect(next).toHaveText(/에게 검토 요청$|^동작 만들기$|^이어서 만들기 · |^다시 요청$/, { timeout: 60_000 })
   if (await next.textContent() === '동작 만들기') {
     await next.click()
-    await expect(next).toHaveText(/에게 검토 요청$|^이어서 만들기 · /, { timeout: 90_000 })
+    await expect(next).toHaveText(/에게 검토 요청$|^이어서 만들기 · |^다시 요청$/, { timeout: 90_000 })
   }
-  if ((await next.innerText()).startsWith('이어서 만들기')) return page.locator('.ws-state').innerText()
+  if (/^(?:이어서 만들기|다시 요청)/.test(await next.innerText())) return page.locator('.ws-state').innerText()
   await expect(page.locator('.ws-timeline')).toBeVisible()
   await next.click()
   const confirm = page.getByRole('button', { name: `${name} 확정`, exact: true })
