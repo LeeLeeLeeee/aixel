@@ -1,8 +1,10 @@
 import { useEffect, useId, useState } from 'react'
+import { IMAGE_MODERATION_REASON } from '../../../shared/errors'
 import type { RunView } from '../../../shared/runs'
 import type { DesignCandidate, StageView } from '../../../shared/stages'
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
 import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
+import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
 import { isEnded } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
@@ -167,14 +169,19 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     canvas = pair({ name: title, src: oldPixel ? ('result' in oldPixel ? oldPixel.result : oldPixel.src) : version?.preview ?? null, pixel: !!oldPixel })
   } else if (step === '시안 고르기') {
     const requestLabel = request.first ? '시안 요청' : '시안 다시 요청'
+    const failure = latest?.failure
+    const failed = latest?.state === 'failed'
+    const canceled = latest?.state === 'canceled'
+    const filtered = failed && (failure?.imageModeration || failure?.code === 'image-moderation')
     next = running ? action('요청 중', idle, '시안 요청 중')
       : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, request.why ?? (p.busy ? '작업 중' : null))
+        : failed || canceled ? action('다시 요청', showRequest, p.busy ? '작업 중' : null)
         : candidates.length ? action('남길 특징으로', () => open('남길 특징'), picked ? null : '시안을 골라 주세요')
           : action(requestLabel, showRequest, request.why && p.busy ? request.why : null)
     state = running ? active.some((run) => run.stopping) ? '그만두는 중' : '시안 요청 중'
-      : latest?.state === 'failed' ? '시안 요청 실패' : latest?.state === 'canceled' ? (latest.lateResultRefused ? '늦은 결과 거절' : '요청 그만둠')
+      : failed ? RUN_END_WORDS.failed : canceled ? RUN_END_WORDS.canceled
         : picked ? `시안 ${picked.number} 고름` : candidates.length ? `시안 ${candidates.length}장` : '시안 없음'
-    detail = latest?.failure?.reason ?? latest?.cancelReason ?? detail
+    detail = filtered ? IMAGE_MODERATION_REASON : failure?.reason ?? latest?.cancelReason ?? detail
     bar = (
       <>
         {makingRequest ? (
@@ -182,6 +189,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             value={request.first || request.restart ? stage.designRequest ?? '' : request.reason} readOnly={request.first || request.restart}
             onChange={(event) => request.setReason(event.currentTarget.value)} />
         ) : <button type="button" className="ws-btn" onClick={showRequest}>{candidates.length ? requestLabel : '요청 내용'}</button>}
+        {!makingRequest && !running && (failed || canceled) && picked ? <button type="button" className="ws-btn"
+          onClick={() => open('남길 특징')}>남길 특징으로</button> : null}
         {makingRequest ? (
           <>
             {!request.first ? <label><input type="checkbox" checked={request.restart} disabled={!picked}

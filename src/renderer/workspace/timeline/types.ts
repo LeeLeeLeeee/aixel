@@ -5,6 +5,7 @@ export interface TimelineColumn {
   label: string
   durationMs?: number
   keyCut?: boolean
+  candidate?: boolean
   blocked?: boolean
   note?: string
   durationEdit?: { minMs: number; maxMs: number; gestureMinMs?: number }

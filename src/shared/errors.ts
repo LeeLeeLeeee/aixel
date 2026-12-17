@@ -11,10 +11,38 @@ export const ERROR_IPC = {
 export const ERROR_CODES = [
   'unknown', 'grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted', 'variants-short', 'painted-size',
   'tool-missing', 'tool-permission', 'login-required', 'account-unavailable', 'python-runtime', 'python-modules',
-  'timeout', 'run-lost', 'result-missing', 'pose-refused', 'no-owner', 'empty-group', 'version-changed',
+  'timeout', 'run-lost', 'result-missing', 'image-moderation', 'pose-refused', 'no-owner', 'empty-group', 'version-changed',
   'disk-full', 'write-denied', 'read-failed', 'send-publish', 'send-state', 'send-check', 'ipc-rejected'
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
+
+export const IMAGE_MODERATION_REASON = '그림 생성 필터에 막힘'
+const moderationCodes = ['moderation_blocked', 'content_policy_violation', 'safety_filter_blocked']
+const moderationCodeText = `(?:${moderationCodes.join('|')})`
+const moderationCode = new RegExp(`^${moderationCodeText}$`, 'i')
+const moderationSignal = new RegExp(
+  `^(?:error:\\s*${moderationCodeText}|${moderationCodeText}\\s*[:=]\\s*(?:true|image (?:generation |request )?(?:blocked|rejected)))\\.?$`, 'i'
+)
+
+function moderationError(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return ['code', 'error_code', 'type'].some((key) => typeof row[key] === 'string' && moderationCode.test(row[key])) ||
+    moderationCodes.some((key) => row[key] === true) ||
+    ['error', 'response', 'item', 'codex_error_info'].some((key) => moderationError(row[key]))
+}
+
+export function imageModerationBlocked(raw: string): boolean {
+  return raw.split('\n').some((line) => {
+    const message = line.trim()
+    if (!message.startsWith('{')) return moderationSignal.test(message)
+    try {
+      return moderationError(JSON.parse(message))
+    } catch {
+      return false
+    }
+  })
+}
 
 export interface ErrorPoint { x: number; y: number }
 export interface ErrorBounds extends ErrorPoint { w: number; h: number }

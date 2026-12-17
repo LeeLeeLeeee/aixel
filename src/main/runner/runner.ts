@@ -1,6 +1,6 @@
 import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
+import { imageModerationBlocked, type ErrorCode } from '../../shared/errors'
 import { checkSuperseded } from '../../shared/checkSuperseded'
-import type { ErrorCode } from '../../shared/errors'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
 // (`src/core/aiDraft.ts`), the CLI gets a one-time key bound to that copy, and when it ends the person takes the
@@ -159,6 +159,7 @@ interface Live<P, S> {
     end: (NonNullable<LineEvent['end']> & { forced?: true }) | null
     lastError: string | null
     lastStderr: string | null
+    imageModeration: string | null
     spawnError: string | null
   }
   tool: ToolState
@@ -413,7 +414,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       workDir: join(folder, 'work'),
       prepared: null,
       process: { token: null, child: null, abort: null, killTimer: null },
-      output: { lines: [], bytes: 0, end: null, lastError: null, lastStderr: null, spawnError: null },
+      output: { lines: [], bytes: 0, end: null, lastError: null, lastStderr: null, imageModeration: null, spawnError: null },
       tool: { looking: null },
       cancelRequested: false,
       scriptResult: null,
@@ -1170,7 +1171,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       splitLines(child.stdout!, (line) => {
         writeOutput(l, line)
         let changed = false
-        for (const e of read(line)) {
+        const events = read(line)
+        if (spec.design && !output.imageModeration && events.some(({ error, end }) => error !== undefined || end?.ok === false) &&
+            imageModerationBlocked(line)) output.imageModeration = line
+        for (const e of events) {
           if (e.session) agy?.sessions.add(e.session)
           if (e.end && !output.end?.forced) {
             output.end = e.end
@@ -1198,6 +1202,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         writeOutput(l, `[stderr] ${line}`)
         const stderr = line.trim()
         if (stderr) output.lastStderr = oneLine(line, 300)
+        if (spec.design && !output.imageModeration && imageModerationBlocked(stderr)) output.imageModeration = stderr
         const stop = tool.stopOnStderr
         if (output.end?.forced || !stop?.pattern.test(stderr)) return
         output.end = { ok: false, message: stop.detail, forced: true }
@@ -1308,9 +1313,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)): Promise<void> => {
     if (ended(l.record.view.state)) return
     if (l.cancelRequested) return finishCanceled(l)
+    const { end, lastError, lastStderr, imageModeration } = l.output
+    const filtered = isAssetLive(l) && l.record.view.target.stageId === '01-design' && l.record.request.task.kind !== 'check' &&
+      (!!imageModeration || [detail, end?.message, lastError, lastStderr].some((raw) => !!raw && imageModerationBlocked(raw)))
     await cutKey(l)
     await dropAiDraft(l)
-    await close(l, { state: 'failed', failure: { reason, detail, code, ...(code === 'pose-refused' ? { kind: code } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
+    await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
+      ...(code === 'pose-refused' ? { kind: code } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
   const finishCanceled = async (l: Live<P, S>, late = false): Promise<void> => {
@@ -1453,7 +1462,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           return await finishFailed(l, '실행 결과를 정리하지 못했습니다.', missing, 'result-missing')
         }
         const prepared = l.prepared
-        const verifyDesignInputs = opts.bridge.verifyDesignInputs
+        const verifyStageInputs = opts.bridge.verifyStageInputs
         const added = await opts.bridge.appendDesignCandidates(
           view.target,
           outputs.map((o) => {
@@ -1463,7 +1472,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           () => {
             if (l.cancelRequested) throw new Error('취소한 실행의 시안은 받지 않습니다')
           },
-          verifyDesignInputs && (() => verifyDesignInputs(prepared))
+          verifyStageInputs && (() => verifyStageInputs(prepared))
         )
         l.record.candidateIds = added.map((c) => c.id)
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }

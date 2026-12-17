@@ -32,7 +32,7 @@ import { directionsLink } from '../exportBundle'
 import { withTaskGraphLock } from './taskCommit'
 import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
-import { directionInputChange } from './directionParts'
+import { directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
@@ -962,6 +962,25 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? await pinnedDocument(setupRef) : null) : null
+  let directionBase = ctx.id === DIRECTIONS_STAGE ? subject?.directions?.base : undefined
+  let directionInputBases: StageView['directionInputBases']
+  if (ctx.id === DIRECTIONS_STAGE) {
+    const set = ctx.asset.meta.directionSet
+    const side = (await readCharacterSpec(ctx.asset)).defaults.view === 'side'
+    const baseFor = async (ref: InputRef | undefined) => {
+      const model = set === 'quarter' ? null : await modelBehind(ctx.asset, ref).catch(() => null)
+      return initialDirectionSet(set, model, side).base
+    }
+    const parts = new StageStore<PixelDocument>(ctx.asset, ctx.def.inputs[0])
+    const bases: NonNullable<StageView['directionInputBases']> = {}
+    await Promise.all((await parts.listVersions()).map(async (version) => {
+      const record = await parts.readVersion(version).catch(() => null)
+      if (record) bases[version] = await baseFor(versionRef(ctx.asset, record))
+    }))
+    directionInputBases = bases
+    const input = (ready ? origin?.inputs ?? newest : newest)[0]
+    directionBase ??= (input && bases[input.version]) ?? await baseFor(input)
+  }
   const fit = ctx.id === MANNEQUIN_STAGE && subject ? mannequinLayer(subject)?.layer.mannequin : null
   const modelEditId = fit ? ready?.history.done.at(-1) : null
   const model = fit && subject ? {
@@ -998,6 +1017,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
+    ...(directionBase ? { directionBase, directionInputBases } : {}),
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     ...(partPicture ? { partGuide: partPicture.guide } : {}),
     ...(partEdits ? { partEdits } : {}),

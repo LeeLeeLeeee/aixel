@@ -87,9 +87,11 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
     }))
     const rowLog = join(temp, 'rows.json')
+    const failRun = join(temp, 'fail-codex')
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh',
       'printf \'%s\\n\' "$@" | grep -Fxq \'model_reasoning_effort="medium"\' || exit 1',
+      'if [ -f "$W89_FAIL_RUN" ]; then exit 1; fi',
       'mkdir -p out',
       '"$AIXEL_TEST_PYTHON" - <<\'PYTHON\'',
       'import json, os',
@@ -109,7 +111,7 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     ].join('\n') + '\n', { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${user}`],
-      env: { ...process.env, AIXEL_LIBRARY: root, W82_CUT_ROWS: rowLog, PATH: `${bin}:${process.env.PATH ?? ''}` }
+      env: { ...process.env, AIXEL_LIBRARY: root, W82_CUT_ROWS: rowLog, W89_FAIL_RUN: failRun, PATH: `${bin}:${process.env.PATH ?? ''}` }
     })
     try {
       const page = await app.firstWindow()
@@ -230,7 +232,25 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       const cel = (doc: PixelDocument, id: string) => doc.layers[0].kind === 'pixel' ? doc.layers[0].cels[id] : undefined
       for (const { id } of [left, third, right]) expect(cel(accepted, id)).toEqual(cel(before, id))
       expect(cel(accepted, second.id)?.image).toBeDefined()
+      await writeFile(failRun, '')
+      const generic = await page.evaluate(async (target) => {
+        const read = await window.aixelStages.readStage(target)
+        if (!read.ok || !read.stage.draft) throw new Error('작업본이 없습니다.')
+        const worker = { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: 'medium' as const } }
+        return window.aixelRuns.startRun({ target, worker, seenDraftHash: read.stage.draft.documentHash, task: { kind: 'stage' } })
+      }, target)
+      if (!generic.ok) throw new Error(generic.error)
+      const frameRuns = () => page.evaluate(async (target) => (await window.aixelRuns.assetRuns(target.root, target.assetId))
+        .filter((run) => run.target.stageId === target.stageId), target)
+      await expect.poll(async () => (await frameRuns()).find((run) => run.runId === generic.run.runId)?.state).toBe('failed')
+      await rm(failRun)
       await request('컷 2 · 다시 그리기')
+      await writeFile(failRun, '')
+      expect(await page.evaluate(({ root, runId }) => window.aixelErrors.retry(root, runId),
+        { root, runId: generic.run.runId })).toEqual({ ok: true })
+      await expect.poll(async () => (await frameRuns())[0]).toMatchObject({ state: 'failed', task: { kind: 'stage' } })
+      await rm(failRun)
+      await expect(button('후보 받기')).toBeEnabled()
       await expect(page.getByRole('slider', { name: '후보와 작업본 비교' })).toBeVisible()
       await button('후보 버리기').click()
       await expect(button('후보 받기')).toBeHidden()

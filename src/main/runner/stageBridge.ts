@@ -86,7 +86,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   motionFitWarnings?(stage: StageStore<PixelDocument>, runId: string): Promise<string[]>
   /** 01: the pictures the run left, checked for count and size. */
   readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>
-  verifyDesignInputs?(prepared: P): Promise<void>
+  verifyStageInputs?(prepared: P): Promise<void>
   /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */
   appendDesignCandidates?(
     target: RunTarget,

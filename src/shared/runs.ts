@@ -182,6 +182,7 @@ export interface RunProgress {
 
 export interface RunFailure {
   code?: ErrorCode
+  imageModeration?: true
   /** One plain Korean sentence: why it stopped. */
   reason: string
   /** The CLI's own last error line, if any. */
@@ -335,6 +336,7 @@ export interface RunResult {
   beforePreview: string | null
   afterPreview: string | null
   effectPreviews?: Record<string, string>
+  effectRestart?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string }
   drawnFitWarnings?: string[]
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }

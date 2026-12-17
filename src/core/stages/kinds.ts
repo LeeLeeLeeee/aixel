@@ -304,7 +304,7 @@ export async function kindPanelView(
 }
 
 /** M33b: the cuts of an effect's 04 프레임 with their times (pictures with the effect layers, as the game shows them). */
-async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean): Promise<EffectFramesView> {
+export async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean): Promise<EffectFramesView> {
   const anchor = document.finish?.kind === 'effect' ? document.finish.anchor : { x: Math.floor(document.width / 2), y: document.height }
   const cuts = (doc: PixelDocument) =>
     Promise.all(doc.frames.map(async ({ id, durationMs }) => {
