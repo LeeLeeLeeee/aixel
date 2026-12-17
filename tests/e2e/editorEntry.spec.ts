@@ -16,15 +16,14 @@ import { openMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { EditorSession } from '../../src/main/editorService'
-import { EDITOR_IPC } from '../../src/shared/api'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
-import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
 import { guideSpans } from '../../src/shared/partGuides'
 import { DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGES, withFlips } from '../../src/shared/rig'
-import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
+import { toStageScreen, toTaskScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { holdMotion } from './editorMotionFixture'
+import { expectMotion, openStage } from './w82Tabs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
@@ -44,7 +43,7 @@ async function soldier(root: string): Promise<string> {
 async function launch(temp: string, root: string) {
   const userData = join(temp, 'user')
   await mkdir(userData)
-  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath }))
+  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
   return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
 }
 
@@ -62,7 +61,10 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('병정').click()
-      await toTaskScreen(page, '자세 확인')
+      await expect(page.locator('.ws-tab, .ws-task, .task-screen').first()).toBeVisible()
+      if (await page.locator('.task-screen').count()) await toTaskScreen(page, '자세 확인')
+      else await openStage(page, /^자세 확인$/)
+      await expect(page.getByRole('heading', { name: '자세 확인', exact: true })).toBeVisible()
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
       const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ })
@@ -71,10 +73,10 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await button('전후 비교 선').press('ArrowRight')
 
       await button('편집기로 · 가려진 픽셀 칠하기').click()
-      await expect(page.getByRole('heading', { name: '고른 부위 · 머리' })).toBeVisible()
+      await expect(button('머리 고름')).toBeVisible()
       await expect(page.getByRole('button', { name: /^연필/ })).toHaveAttribute('aria-pressed', 'true')
-      await page.locator('.ed-view-more').getByRole('button', { name: '더 보기' }).click()
-      await expect(page.getByRole('button', { name: /^가려진 곳 보기/ })).toHaveAttribute('aria-pressed', 'true')
+      await button('보기').click()
+      await expect(page.getByRole('menuitemcheckbox', { name: '가려진 곳 보기', exact: true })).toHaveAttribute('aria-checked', 'true')
       await button('자세 확인으로 돌아가기').click()
       await expect(head).toHaveAttribute('aria-pressed', 'true')
       await expect(button('밀어 보기 · 켬')).toBeVisible()
@@ -165,8 +167,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       const joints = await new StageStore<PixelDocument>(asset, JOINTS).readVersion(1)
       const parts = await new StageStore<PixelDocument>(asset, PARTS).readVersion(1)
       expect(parts.inputs).toContainEqual(versionRef(asset, joints))
-      await openTaskMotion(page)
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('자세 확인 1판 기준')
+      await expect(page.locator('.task-card').filter({ hasText: '동작 만들기' })).toContainText('자세 확인 1판 기준')
     } finally {
       await app.close()
     }
@@ -175,7 +176,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
   }
 })
 
-test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최신 그림을 보여 준다', async () => {
+test('동작 컷의 순서와 픽셀을 저장하고 다시 열면 편집한 컷과 최신 그림이 보인다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the two cuts are built by the hold script')
   test.setTimeout(90_000)
   registerBuiltinMethods()
@@ -183,28 +184,25 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const target = await holdMotion(temp, lib, pythonPath!)
-    const { assetId, stageId } = target
     const [first, second] = (await openMotion(target)).frames
     const app = await launch(temp, lib.root)
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
-      page.setDefaultTimeout(6000)
-      const preview = page.getByRole('region', { name: '동작 미리보기' })
-      const edit = button('편집기에서 손질')
-      const back = button('동작으로 돌아가기')
-      const currentCut = page.locator('.ed-tl-cut-title')
+      const cut = (id: string) => page.locator(`[data-cut-id="${id}"] .wt-cut`)
+      const order = () => page.locator('.wt-cut').evaluateAll((cuts) => cuts.map((node) => node.closest('[data-cut-id]')?.getAttribute('data-cut-id')))
       await button('인형').click()
-      await page.getByRole('button', { name: /^(동작$|동작 만들기 · 선택|동작 화면 열기$)/ }).first().click()
-      await button('흔들기').click()
-      await button('컷 2 보기').click()
-      await preview.getByRole('button', { name: '밀어 보기', exact: true }).click()
-      await button('전후 비교 선').press('ArrowRight')
-      await edit.click()
-      await expect(currentCut).toHaveText('편집 중인 컷 · 2')
-      await button('← 앞으로').click()
-      await expect(currentCut).toHaveText('편집 중인 컷 · 1')
+      const motionButton = button('동작').first()
+      await expect(motionButton).toBeVisible()
+      await motionButton.click()
+      await expectMotion(page, '흔들기')
+      await cut(second.id).click()
+      await button('편집').click()
+      await page.getByRole('menuitem', { name: '컷을 앞으로 옮기기', exact: true }).click()
+      await expect.poll(order).toEqual([second.id, first.id])
+      await expect(cut(second.id)).toHaveAttribute('aria-pressed', 'true')
+      await button('연필').click()
       await button('#c0602e').click()
       const canvas = (await page.locator('.ed-hit').boundingBox())!
       const zoom = canvas.width / 16
@@ -213,65 +211,24 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
       const saved = (await openMotion(target)).frames
       expect(saved.map(({ id }) => id)).toEqual([second.id, first.id])
 
-      const failed = await pauseIpc(app, MOTIONS_IPC.open, { error: '동작 읽기 시험 오류' })
-      await back.click()
-      await failed.wait()
-      await expect(preview).toBeHidden()
-      await expect(edit).toBeHidden()
-      await failed.resume()
-      await expect(page.getByText(/동작 읽기 시험 오류/)).toBeVisible()
-      await expect(preview).toBeHidden()
-      await button('다시 읽기').click()
-      await expect(button('컷 1 보기')).toHaveAttribute('aria-pressed', 'true')
-      await expect(button('컷 1 보기').locator('img')).toHaveAttribute('src', saved[0].preview)
-      await expect(preview.locator('.pic-line')).toHaveAttribute('style', /left: 52%/)
-      await edit.click()
-      await expect(currentCut).toHaveText('편집 중인 컷 · 1')
-      await back.click()
-      await expect(edit).toBeEnabled()
-
-      // Delay a snapshot of the saved draft. A later read sees a real edit on disk.
-      const old = await pauseIpc(app, MOTIONS_IPC.open)
-      const focus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')))
-      await focus()
-      await old.wait()
-      const editor = await EditorSession.open(lib.root, assetId, stageId)
+      await button('라이브러리').click()
+      const editor = await EditorSession.open(lib.root, target.assetId, target.stageId)
       const layer = (await editor.view()).layers.find(({ kind }) => kind === 'pixel')!
       await editor.act({ type: 'cells', frameId: second.id, layerId: layer.id, cells: [
         { x: 2, y: 1, before: null, after: '#c0602e' }
       ] })
       const edited = (await openMotion(target)).frames[0]
       expect(edited.preview).not.toBe(saved[0].preview)
-      const issueCell = { frameId: first.id, x: 5, y: 8, partId: null }
-      await app.evaluate(({ ipcMain }, { channel, cell }) => {
-        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<MotionView>> })._invokeHandlers
-        const original = handlers.get(channel)
-        if (!original) throw new Error(`Missing IPC handler: ${channel}`)
-        ipcMain.removeHandler(channel)
-        ipcMain.handle(channel, async (...args) => {
-          const view = await original(...args)
-          return { ...view, plan: { ...view.plan, kind: 'rig' }, rigFailures: [{ text: '시험 검사 (5, 8)', cell, check: 'plan' }] }
-        })
-      }, { channel: MOTIONS_IPC.open, cell: issueCell satisfies RigMotionIssueCell })
-      await focus()
-      await expect(button('컷 1 보기').locator('img')).toHaveAttribute('src', edited.preview)
-      await old.resume()
-      const check = page.getByRole('region', { name: '동작 검사' })
-      const issue = check.getByRole('button', { name: '이 칸을 편집기에서 열기' })
-      await check.locator('summary').click()
-      await check.getByRole('button', { name: '시험 검사 (5, 8)', exact: true }).click()
-      const rebuild = await pauseIpc(app, EDITOR_IPC.open, { before: true })
-      await preview.locator('summary').click()
-      await button('고친 점을 모든 컷에 적용').click()
-      await rebuild.wait()
-      await expect(edit).toBeDisabled()
-      await expect(issue).toBeDisabled()
-      await rebuild.resume()
-      await expect(issue).toBeEnabled()
-      await expect(button('컷 1 보기').locator('img')).toHaveAttribute('src', edited.preview)
-      await issue.click()
-      await expect(currentCut).toHaveText('편집 중인 컷 · 2')
-      await expect(page.getByText('검사 픽셀 (5, 8)', { exact: true })).toBeVisible()
+      await button('인형').click()
+      if (!(await page.locator('.ws-timeline').count())) await motionButton.click()
+      await expectMotion(page, '흔들기')
+      await expect(cut(second.id)).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(order).toEqual([second.id, first.id])
+      await expect.poll(() => page.locator('canvas.ed-layer').evaluate((canvas: HTMLCanvasElement) => {
+        const x = Math.floor(canvas.width * 2.5 / 16)
+        const y = Math.floor(canvas.height * 1.5 / 16)
+        return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data)
+      })).toEqual([192, 96, 46, 255])
     } finally {
       await app.close()
     }
@@ -298,14 +255,19 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const tools = page.getByRole('navigation', { name: '도구' })
       await button('병정').click()
-      await toTaskScreen(page, '자세 확인')
+      await expect(page.locator('.ws-tab, .ws-task, .task-screen').first()).toBeVisible()
+      if (await page.locator('.task-screen').count()) await toTaskScreen(page, '자세 확인')
+      else await openStage(page, /^자세 확인$/)
+      await expect(page.getByRole('heading', { name: '자세 확인', exact: true })).toBeVisible()
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
       await page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ }).click()
       await button('편집기로 · 가려진 픽셀 칠하기').click()
+      await button('보기').click()
       for (const name of ['그대로', '실루엣', '흑백']) {
-        expect.soft((await page.locator('.ed-viewbar').getByRole('button', { name, exact: true }).boundingBox())?.height).toBe(36)
+        await expect(page.getByRole('menuitemcheckbox', { name, exact: true })).toBeVisible()
       }
+      await page.keyboard.press('Escape')
       await tools.getByRole('button', { name: '울타리', exact: true }).click()
       const panel = page.getByRole('region', { name: '울타리' })
       await expect(panel.getByText('머리', { exact: true })).toBeVisible()
@@ -350,7 +312,8 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
       expect.soft(await listOffset()).toBe(listTop)
       await panel.getByRole('button', { name: '사각형', exact: true }).click()
-      await page.getByRole('button', { name: '좌우 뒤집어 보기 끔' }).click()
+      await button('보기').click()
+      await page.getByRole('menuitemcheckbox', { name: '좌우 뒤집어 보기', exact: true }).click()
       const beforeZoom = (await canvas.boundingBox())!.width
       await canvas.evaluate((hit) => hit.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: -1 })))
       await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(beforeZoom)
@@ -402,7 +365,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await page.keyboard.press('ControlOrMeta+z')
       await expect(panel.getByRole('button', { name: '3 · 사각형' })).toHaveCount(0)
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
-      await button('자세 확인으로 돌아가기').click()
+      await page.getByRole('button', { name: /^(자세 확인으로 돌아가기|돌아가서 다시 자르기)$/ }).click()
       await button('울타리 그리기').click()
       await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
@@ -465,7 +428,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect(panel.getByRole('button', { name: '머리 · 도형 2' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '몸통 · 도형 1' })).toBeVisible()
 
-      await button('자세 확인으로 돌아가기').click()
+      await page.getByRole('button', { name: /^(자세 확인으로 돌아가기|돌아가서 다시 자르기)$/ }).click()
       const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
       const directions = structuredClone(touch.document)
       directions.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: directions.frames[0].id }, flip: {} })

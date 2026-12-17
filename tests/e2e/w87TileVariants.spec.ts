@@ -17,7 +17,6 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { changeTileVariant } from '../../src/core/stages/tileEdits'
 import { STAGE_IPC } from '../../src/shared/stages'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
-import { toStageScreen } from './stageScreen'
 import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
 
@@ -76,10 +75,9 @@ async function finishOf(store: StageStore<PixelDocument>) {
   return { ...draft, finish, documentHash: documentHash(draft.document) }
 }
 
-async function showTileset(page: Page, classic = false) {
+async function showTileset(page: Page) {
   await page.setViewportSize({ width: 1280, height: 760 })
   await button(page, '잔디길').click()
-  if (classic) return toStageScreen(page, '마무리')
   await expect(currentStage(page)).toBeVisible()
   if (!(await currentStage(page).innerText()).includes('마무리')) await openWorkspaceStage(page, /^마무리/)
 }
@@ -114,6 +112,11 @@ test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비�
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await showTileset(page)
+
+    await button(page, '보기').click()
+    await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+    await button(page, '타일 작업으로 돌아가기').click()
+    await expect(currentStage(page)).toContainText('마무리')
 
     const grid = page.getByRole('group', { name: '조각 격자' })
     const upper = page.getByRole('group', { name: '위 재질' })
@@ -156,7 +159,8 @@ test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비�
     await expect(save).toBeDisabled()
     await expect(ratio).toHaveAttribute('aria-invalid', 'true')
     await button(page, '안 씀').click()
-    await ratio.press('Enter')
+    await expect(ratio).toHaveValue('0')
+    await save.click()
     await expect.poll(async () => (await finishOf(store)).finish.weights?.upper).toEqual([3, 1, 0])
     await expect(added).toHaveAttribute('title', '위 변형 2 · 비율 0')
 
@@ -332,8 +336,8 @@ test('W87 TileVar · 변형 추가·삭제 응답을 기다리는 동안 바꾼 
   }
 })
 
-for (const [result, classic] of [['kept', false], ['lost', false], ['kept', true], ['lost', true]] as const) {
-  test(`W87 TileVar · 새 재질로 다시 만들기 (${result}${classic ? ' classic' : ''})`, async () => {
+for (const result of ['kept', 'lost'] as const) {
+  test(`W87 TileVar · 새 재질로 다시 만들기 (${result})`, async () => {
     registerBuiltinMethods()
     const fixture = await prepareTaskFixture('타일셋 다시 만들기 시험')
     let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -345,29 +349,20 @@ for (const [result, classic] of [['kept', false], ['lost', false], ['kept', true
           changes: [finishEdit(draft.document, { ...draft.finish, weights: { upper: [3], lower: [2] } })] })
       } else await changeTileVariant(target, 'upper', draft.documentHash)
       await updateMaterial()
-      await writeTestSettings(fixture.userData, { agyDraw: false, workspaceOptOut: classic })
+      await writeTestSettings(fixture.userData, { agyDraw: false })
       app = await electron.launch(fixture.launch)
       const page = await app.firstWindow()
-      await showTileset(page, classic)
-      if (!classic) await showSettings(page)
+      await showTileset(page)
+      await showSettings(page)
       await button(page, '타일셋까지 다시 만들기').click()
       await button(page, '작업본을 바꾸고 계속').click()
-      if (classic) {
-        if (result === 'lost') {
-          await expect(page.getByText('변형 장수 변경 · 이전 비율을 옮기지 못함', { exact: true })).toBeVisible({ timeout: 60_000 })
-          await expect(button(page, '비율 정하기')).toBeVisible()
-        } else {
-          await expect(page.getByText('새 재질로 만든 마무리 작업본 준비됨 · 변형 비율 옮김', { exact: true })).toBeVisible({ timeout: 60_000 })
-        }
-      } else {
-        const notice = page.locator('.tw-rebuild-note')
-        await expect(notice).toContainText(result === 'kept' ? '변형 비율 옮김' : '이전 비율을 옮기지 못함', { timeout: 60_000 })
-        await expect(notice).toBeInViewport({ ratio: 1 })
-        await expect(page.getByRole('dialog')).toHaveCount(0)
-        if (result === 'lost') {
-          await button(page, '비율 정하기').click()
-          await expect(page.getByRole('textbox', { name: '직접 입력 비율' })).toBeFocused()
-        }
+      const notice = page.locator('.tw-rebuild-note')
+      await expect(notice).toContainText(result === 'kept' ? '변형 비율 옮김' : '이전 비율을 옮기지 못함', { timeout: 60_000 })
+      await expect(notice).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      if (result === 'lost') {
+        await button(page, '비율 정하기').click()
+        await expect(page.getByRole('textbox', { name: '직접 입력 비율' })).toBeFocused()
       }
       const saved = await finishOf(store)
       if (result === 'kept') expect(saved.finish.weights).toEqual({ upper: [3], lower: [2] })

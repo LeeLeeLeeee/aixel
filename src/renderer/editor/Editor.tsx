@@ -1,6 +1,6 @@
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
-import { isLayerPaintStage, LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
   floodFill,
@@ -18,35 +18,35 @@ import {
   type Rect
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorView } from '../../shared/editor'
+import { partLabel } from '../../core/methods/pixel/rigNames'
+import { shapeCopyName } from '../../shared/rig'
 import { DitherPanel } from './DitherDialog'
 import { FinishPanel, type EffectPreview } from './FinishDialog'
-import { GuidePanel, RigPanel } from './RigPanel'
+import { GuidePanel, RampRow } from './RigPanel'
+import { TurnRow, useTurnPreview } from './TurnPreview'
 import { GuideProblemPixels } from '../common/GuideProblemPixels'
 import { GuideOverlay, JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
-import { useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
 import { CANVAS_BACKGROUNDS, CANVAS_BACKGROUND_KEY, canvasBackground } from './canvasDisplay'
-import { CompareView, type CompareMode } from '../stage/Picture'
-import { OpacityControl } from '../common/OpacityControl'
+import type { CompareMode } from '../stage/Picture'
 import { shortcutKey } from '../common/shortcutKey'
 import { resolveEditorKey, TOOL_KEYS, TOOL_LABELS, type DrawingTool, type Popup } from './editorKeys'
 import { ShortcutDialog } from './ShortcutDialog'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { ErrorDetail, errorDetailOf } from './ErrorDetail'
 import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
-import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
+import { HistoryPanel, PalettePanel, type PaletteNote } from './Panels'
 import { useLayerOpacity } from './layerOpacity'
-import { drawButtons, drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID, type DrawAsk, type DrawButton } from './drawnCuts'
-import { partRangeView, partsAt, pointedOutline, strokeOwner } from './partRange'
+import { drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID } from './drawnCuts'
+import { partRangeView, partsAt, pointedOutline, RANGE_STRENGTH, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
-import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
+import { CheckPanel, numbered, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { turnCheck } from '../stage/CheckSettings'
-import { usePopClose } from '../stage/usePopClose'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
-import { index as cutIndexOf, playRange, TagEditor, tagsAt, Timeline, type TagDraft } from './Timeline'
+import { index as cutIndexOf, TagEditor, tagsAt, type TagDraft } from './Timeline'
 import { useAssetRuns, type Crumb } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import { GUIDE_SHAPES, useGuideTools, useRigTools, type RigTool } from './useRigTools'
@@ -68,7 +68,6 @@ import './editor.css'
 
 type Tool = DrawingTool | RigTool
 type CellHandler = ComponentProps<typeof Canvas>['onCell']
-type Drawer = 'timeline' | 'preview' | 'history' | 'checks' | null
 const seenUnderlays = new Set<string>()
 
 /** Part tools, shown only for an asset that moves by parts; which ones depends on the stage. */
@@ -115,15 +114,10 @@ const POP_HINT = 'P 팔레트, T 도구'
 /** W70b 30번: the wash of the cut before and after under the picture. */
 const ONION_BEFORE = '#ff5a5a'
 const ONION_AFTER = '#4aa3ff'
-/** 24번: the first editor opened on this computer says once what P and T do. */
-const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
-
 interface Note {
   text: string
   refused: boolean
   scope?: 'swap' | 'finish' | 'dither' | 'underlay'
-  /** M19: 되돌리기 beside the note (a check just turned off). */
-  undo?: () => void
   /** W77 Z4: a failure's original error, folded under 「자세한 오류」. */
   detail?: string
 }
@@ -132,10 +126,8 @@ function firstEditable(view: EditorView): string | null {
   return [...view.layers].reverse().find((l) => l.lockedWhy === null)?.id ?? null
 }
 
-const CANVAS_TOP = 44
-
-function fitZoom(width: number, height: number, box: HTMLElement, inset: number, top = CANVAS_TOP): number {
-  const z = Math.floor(Math.min((box.clientWidth - 48) / width, (box.clientHeight - top - inset - 48) / height))
+function fitZoom(width: number, height: number, box: HTMLElement): number {
+  const z = Math.floor(Math.min((box.clientWidth - 48) / width, (box.clientHeight - 48) / height))
   return Math.max(1, Math.min(32, z))
 }
 
@@ -147,6 +139,10 @@ function cellKey(c: { x: number; y: number }): string {
   return `${c.x},${c.y}`
 }
 
+export interface MotionCutEditor {
+  rebuildRequestedCuts(frameIds: string[], draftHash: string): Promise<string>
+}
+
 export function Editor({
   target,
   onBack,
@@ -156,17 +152,18 @@ export function Editor({
   start,
   onLayerPainted,
   layerExitGuard,
-  workspace = false,
   onOpenStage,
+  motionCutEditor,
   character
 }: {
   target: EditorTarget
-  /** Draw in the common work screen (setting 「새 작업 화면」). */
+  /** Kept for the character motion caller during its migration. */
   workspace?: boolean
   /** W81 「하는 일 ▾」: open another stage of this asset. */
   onOpenStage?: (stageId: string) => void
   /** W81 F: a character's 자세 확인 and motion cuts in the work screen (path choices, tasks, next action, send box). */
   character?: CharacterSlots
+  motionCutEditor?: React.Ref<MotionCutEditor>
   onBack: () => void
   onStage: ((request?: EditorStageReturn) => void) | null
   /** M37f: a layer picture (`layerpaint-…` stage) was put into the layer; the app goes back to 레이어 편집 with these words. */
@@ -198,22 +195,14 @@ export function Editor({
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
   const [fxPreview, setFxPreview] = useState<EffectPreview | null>(null)
   const currentFrameId = useRef<string | null>(null)
-  /** U4-1: the one drawer open over the bottom of the canvas; all folded when the editor opens. */
-  const [drawer, setDrawer] = useState<Drawer>(null)
-  const [drawerH, setDrawerH] = useState(0)
-  const fitSize = useRef('')
-  const drawerRef = useRef<HTMLDivElement>(null)
-  /** M18b: the place in the play range of the cut the bottom bar's 「재생」 shows on the canvas, or null when stopped. */
-  const [playAt, setPlayAt] = useState<number | null>(null)
   const [wsPlaying, setWsPlaying] = useState(false)
   const [wsPlayFrame, setWsPlayFrame] = useState<string | null>(null)
   const [wsPlayTag, setWsPlayTag] = useState<string | null>(null)
   const [wsTagEdit, setWsTagEdit] = useState<{ name: string | null; draft: TagDraft } | null>(null)
-  const playing = playAt !== null || wsPlaying
+  const playing = wsPlaying
   const stopPlayback = useCallback(() => {
     setWsPlaying(false)
     setWsPlayFrame(null)
-    setPlayAt(null)
   }, [])
   /** M18b 「그 칸 보기」: the check whose cells the canvas was last brought to, and the area it scrolled to. */
   const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
@@ -232,21 +221,20 @@ export function Editor({
   const [wsSpotMark, setWsSpotMark] = useState<{ id: string; frameId: string; cells: { x: number; y: number }[]; label: string } | null>(null)
   /** W81 F2b 자세 확인: parts hidden from view (보기만; the picture and its parts stay as they are). */
   const [wsHiddenParts, setWsHiddenParts] = useState<ReadonlySet<string>>(new Set())
+  const [partPopup, setPartPopup] = useState<'range' | 'shapes' | 'palette' | 'turn' | null>(null)
+  const [hoverPart, setHoverPart] = useState<string | null>(null)
+  const [focusPart, setFocusPart] = useState<string | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
   const [swapAt, setSwapAt] = useState<Point | null>(null)
-  /** Show the shortcut tip over the picture the first time the editor opens. */
-  const [popIntro, setPopIntro] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [useUnderlay, setUseUnderlay] = useState(false)
   const [underlayView, setUnderlayView] = useState(false)
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
-  const [hoverPart, setHoverPart] = useState<string | null>(null)
   const [pointerCell, setPointerCell] = useState<Point | null>(null)
-  const [focusPart, setFocusPart] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
   const [grid, setGrid] = useState(true)
@@ -263,9 +251,6 @@ export function Editor({
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
   const [onionOpacity, setOnionOpacity] = useState(50)
   const [showHidden, setShowHidden] = useState(initialShowHidden === true)
-  const [viewMore, setViewMore] = useState(false)
-  const viewMoreRef = useRef<HTMLDivElement>(null)
-  usePopClose(viewMore, viewMoreRef, () => setViewMore(false), true)
   const [onion, setOnion] = useState(false)
   const [onionNext, setOnionNext] = useState(false)
   /** Ignore the rest of a press that started during playback or a layer save. */
@@ -280,7 +265,6 @@ export function Editor({
   const [modelShown, setModelShown] = useState(false)
   const [modelOpacity, setModelOpacity] = useState(50)
   /** W71 4-3: the cuts a 「다시 그리기」 button put in the send box; `seq` opens it again on each press. */
-  const [drawAsk, setDrawAsk] = useState<(DrawAsk & { seq: number }) | null>(null)
   const [fittedZoom, setFittedZoom] = useState(0)
   const [manualZoom, setManualZoom] = useState<number | null>(null)
   const autoFit = manualZoom === null
@@ -304,7 +288,7 @@ export function Editor({
   const layerOpacity = useLayerOpacity(target.root, target.assetId)
   const touch = useTouchStage(target, view?.docHash ?? null, checksRevision)
   const runs = useAssetRuns(target.root, target.assetId)
-  const others = useOtherCharacters(target, workspace)
+  const others = useOtherCharacters(target)
   const [checkId, setCheckId] = useState<string | null>(null)
   // 정리 제안: the one being walked through, cells skipped, and cells taken whose save has not come back in 04 yet.
   const [proposalId, setProposalId] = useState<string | null>(null)
@@ -388,6 +372,34 @@ export function Editor({
     send(call, settled)
   }, [send, target, closeEffects])
 
+  useImperativeHandle(motionCutEditor, () => ({
+    rebuildRequestedCuts(frameIds, draftHash) {
+      const prepare = queue.current.then(async () => {
+        if (!mounted.current) throw new Error('동작 편집 화면을 다시 열어 주세요.')
+        const { openEditor, editorAct } = window.aixelEditor
+        const opened = await openEditor(target)
+        if (!mounted.current) throw new Error('동작 편집 화면을 다시 열어 주세요.')
+        if (!opened.ok) throw new Error(opened.error)
+        if (opened.view.docHash !== draftHash) {
+          accept(opened)
+          throw new Error('보고 있던 작업본이 바뀌었습니다. 다시 보고 실행해 주세요.')
+        }
+        const rig = opened.view.rig
+        if (!rig) return draftHash
+        const dirty = rig.rebuildCuts.filter((id) => frameIds.includes(id))
+        if (!dirty.length) return draftHash
+        if (rig.rebuildWhy) throw new Error(rig.rebuildWhy)
+        const result = await editorAct(target, { type: 'rigRebuildAll', frameIds: dirty, expectedHash: draftHash })
+        accept(result)
+        if (!result.ok) throw new Error(result.error)
+        if (!mounted.current) throw new Error('동작 편집 화면을 다시 열어 주세요.')
+        return result.view.docHash
+      })
+      queue.current = prepare.then(() => undefined, () => undefined)
+      return prepare
+    }
+  }), [accept, target])
+
   useEffect(() => {
     let closed = false
     let highlightTimer: number | undefined
@@ -402,12 +414,6 @@ export function Editor({
       const nextTool = requested && initialTool ? initialTool : stage === 'joints' ? 'joint' : stage === 'parts' ? 'part' : 'pencil'
       setTool(nextTool === 'guide' && !opened.rig?.guidesEditable ? 'part'
         : opened.rig?.guidesChanged && GUIDE_LOCKED_TOOLS.has(nextTool) ? 'guide' : nextTool)
-      // 2판 2-8: a picture of several cuts opens with its timeline out, so the cuts are in sight from the start.
-      if (opened.timeline && opened.frames.length > 1) setDrawer((open) => open ?? 'timeline')
-      if (!localStorage.getItem(POP_INTRO_KEY)) {
-        localStorage.setItem(POP_INTRO_KEY, '1')
-        setPopIntro(true)
-      }
       const underlay = opened.layers.findLast((layer) =>
         layer.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === opened.frameId)
         && (layer.name === 'AI 결과' || layer.name.startsWith('AI 결과 · 실행 ')
@@ -432,7 +438,7 @@ export function Editor({
 
   const width = view?.width
   const height = view?.height
-  const wsLayout = workspace && !!view
+  const ready = !!view
   const layerPaint = parseLayerPaintStage(target.stageId)
   const scratchOpen = layerPaint !== null
   const requestLayerExit: LayerExitGuard = useCallback((leave) => {
@@ -445,11 +451,11 @@ export function Editor({
     layerExitGuard.current = requestLayerExit
     return () => { layerExitGuard.current = null }
   }, [layerExitGuard, requestLayerExit, scratchOpen])
-  const compareAsset = wsLayout && wsCompareTarget ? others.find(({ assetId }) => assetId === wsCompareTarget) : undefined
+  const compareAsset = wsCompareTarget ? others.find(({ assetId }) => assetId === wsCompareTarget) : undefined
   const otherCompare = compareAsset?.preview && compareAsset.previewSize
     ? { name: compareAsset.name, src: compareAsset.preview, ...compareAsset.previewSize } : null
-  const comparing = compare || !!otherCompare || (wsLayout && wsPoseReadOnly && poseCompare !== null)
-  editingLocked.current = putting || (wsLayout && comparing)
+  const comparing = compare || !!otherCompare || (wsPoseReadOnly && poseCompare !== null)
+  editingLocked.current = putting || comparing
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
   useEffect(() => {
@@ -457,27 +463,13 @@ export function Editor({
   }, [draftHash, onDraft])
   useLayoutEffect(() => {
     const area = stageRef.current
-    const panel = drawerRef.current
-    if (!area || !width || !height) return
-    const update = (): void => {
-      const inset = drawer && panel ? panel.offsetHeight : 0
-      setDrawerH(inset)
-      if (!autoFit) return
-      const fit = fitZoom(width, height, area, inset, wsLayout ? 0 : CANVAS_TOP)
-      // 2판 2-8: a drawer opening or folding keeps the zoom; it only shrinks when the picture would hide behind the
-      // drawer. A new window size fits again.
-      const size = `${area.clientWidth}x${area.clientHeight}:${width}x${height}`
-      const resized = fitSize.current !== size
-      fitSize.current = size
-      setFittedZoom((now) => resized || now <= 0 ? fit : Math.min(now, fit))
-    }
+    if (!area || !width || !height || !autoFit) return
+    const update = (): void => setFittedZoom(fitZoom(width, height, area))
     update()
-    if (!drawer && !autoFit) return
     const watch = new ResizeObserver(update)
-    if (drawer && panel) watch.observe(panel)
-    if (autoFit) watch.observe(area)
+    watch.observe(area)
     return () => watch.disconnect()
-  }, [width, height, drawer, autoFit, wsLayout])
+  }, [width, height, autoFit])
   // Pick the front-most layer that can be drawn and the first palette colour.
   useEffect(() => {
     if (!view) return
@@ -493,7 +485,7 @@ export function Editor({
     ? { ...view, rig: { ...rig, owners: shownRig.owners } } : view
   const { part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view: rigView, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts })
-  const poseView = character?.poseView ?? (wsLayout && rig?.stage === 'joints' ? 'joints' : undefined)
+  const poseView = character?.poseView ?? (rig?.stage === 'joints' ? 'joints' : undefined)
   const fittedModel = useJointModel(target, poseView === 'joints', width, height)
   useEffect(() => {
     if (poseView !== 'parts' && poseView !== 'pose') return
@@ -551,16 +543,7 @@ export function Editor({
   }, [view, composite])
   const checks = numbered(touch)
   const chosen = checks.find((c) => c.check.id === checkId) ?? null
-  // M18b: the bottom bar plays the same cuts the timeline's 1× preview would, on the canvas itself.
-  const range = useMemo(() => (view ? playRange(view) : null), [view])
-  const played = wsPlaying ? view?.frames.find((frame) => frame.id === (wsPlayFrame ?? view.frameId)) ?? null
-    : playAt !== null && range ? (range.frames[playAt % range.frames.length] ?? null) : null
-  useEffect(() => {
-    if (playAt === null || !range || range.frames.length === 0) return
-    const last = playAt % range.frames.length === range.frames.length - 1
-    const timer = setTimeout(() => setPlayAt(last && range.once ? null : (playAt + 1) % range.frames.length), range.frames[playAt % range.frames.length].durationMs)
-    return () => clearTimeout(timer)
-  }, [playAt, range])
+  const played = wsPlaying ? view?.frames.find((frame) => frame.id === (wsPlayFrame ?? view.frameId)) ?? null : null
   // Moving to another cut (‹ ›, the timeline) stops the play.
   const editingCut = view?.frameId
   useEffect(stopPlayback, [editingCut, stopPlayback])
@@ -579,19 +562,17 @@ export function Editor({
     : touch?.proposals.reduce((count, p) => count + (p.changedCellCount ?? 0), 0) ?? 0
   const proposalLeft = matching.filter((c) => !skipped.has(cellKey(c)))
   const proposalCell = proposalLeft[0] ?? null
-  // W81: in the work screen the check list (or its 「검사 설정」) stands for the checks drawer.
-  const checksOpen = drawer === 'checks' || (wsLayout && wsChecksOpen)
   const marks = (() => {
     // A picked check or proposal marks its cells only while the checks drawer is open (U4-1).
-    if (proposal && checksOpen) {
+    if (proposal && wsChecksOpen) {
       return proposalLeft.map((c, i) => ({ cell: { x: c.x, y: c.y }, label: i === 0 ? `제안 · 남은 ${proposalLeft.length}픽셀` : null }))
     }
     if (issueCell && issueCell.frameId === view?.frameId) {
       return [{ cell: issueCell, label: `검사 픽셀 (${issueCell.x}, ${issueCell.y})` }]
     }
-    if (wsSpotMark && checksOpen) return wsSpotMark.frameId === view?.frameId
+    if (wsSpotMark && wsChecksOpen) return wsSpotMark.frameId === view?.frameId
       ? wsSpotMark.cells.map((cell, i) => ({ cell, label: i === 0 ? wsSpotMark.label : null })) : []
-    if (!chosen || !checksOpen) return []
+    if (!chosen || !wsChecksOpen) return []
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
   const touchRun = touch ? stageRun(touch, runs) : null
@@ -617,21 +598,6 @@ export function Editor({
   useEffect(() => {
     if (drawLayerId && rigActive && !poseTool) setActiveId(drawLayerId)
   }, [drawLayerId, rigActive, poseTool])
-  const [rebuilding, setRebuilding] = useState(false)
-  /** W71 4-3: a 「다시 그리기」 button: the moved cuts' pose pictures built first, then the send box opened with its cuts. */
-  const askDraw = (button: DrawButton): void => {
-    if (!view || !rig || rebuilding) return
-    const open = (): void => setDrawAsk((now) => ({ ...button.ask, seq: (now?.seq ?? 0) + 1 }))
-    if (!button.rebuild) return open()
-    // 리뷰 5: the box opens only once the pose pictures are built and saved, so the AI never gets an old one.
-    const action: EditorAction = button.rebuild === 'cut' ? { type: 'rigPose', frameId: view.frameId, rot: rig.pose?.rot ?? {} } : { type: 'rigRebuildAll' }
-    setRebuilding(true)
-    send(async () => {
-      const result = await window.aixelEditor.editorAct(target, action)
-      if (result.ok) open()
-      return result
-    }, () => setRebuilding(false))
-  }
   const finishInput = useMemo(() => {
     if (!finishOpen || !view || !paintLayer) return null
     const grid = paintRig && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, paintLayer)
@@ -643,7 +609,6 @@ export function Editor({
   const preview = dither || finishOpen ? fxPreview : null
   const showEffectResult = preview?.mode === 'result'
   const resultEdits = showEffectResult && preview.edits.length ? preview.edits : null
-  const hasEffectChanges = preview?.mode === 'lit' || !!resultEdits
   const shownEdits = useMemo(() => {
     if (!view) return layers
     if (resultEdits && fxLayer) {
@@ -678,7 +643,6 @@ export function Editor({
   const rigHiddenWhy = rig && !(poseShown && poseChangeCells) && (canvasShown?.layers ?? layers).get(rig.layerId)?.visible === false
     ? view?.drawn ? '겹쳐 보기 켜기 먼저' : '부위 레이어 숨김' : null
   const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계용' : null) : null
-  const hiddenHelp = hiddenWhy
   const hiddenView = showHidden && !hiddenWhy
   // W81 F2b 리뷰 5: with parts hidden from view, the range, outlines and picking see the rig as it is shown.
   const shownPart = part && shownRig?.parts.includes(part) ? part : null
@@ -695,9 +659,9 @@ export function Editor({
       rig: shownRig, chosen: rigActive ? shownPart : null, rigActive, inspected: shownRig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
       cellsOf: (p) => (resultEdits && fxPart === p ? withEdits({ width: view.width, height: view.height, cells: p.cells }, resultEdits).cells : p.cells),
       picture: resultEdits || shownRig !== rig ? compositeCells(view, shown) : composite,
-      mode: poseView === 'pose' && RIG_TOOLS.some(t => t.id === tool) ? 'none' : rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
+      mode: rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
     })
-  }, [view, rig, poseView, shownRig, shownPart, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
+  }, [view, rig, hoverPart, focusPart, shownRig, shownPart, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, resultEdits, fxPart, shown, composite])
   // W70b 리뷰2 5: the pointer moves only the white rim, and only when the part under it changes; the range above is
   // made again when the parts, the picture or the settings change.
   const pointedId = pointedParts?.[0]?.id ?? null
@@ -707,7 +671,8 @@ export function Editor({
     return rim.length ? [...partRange.outlines, ...rim] : partRange.outlines
   }, [shownRig, partRange, pointedId])
   const focus = partRange?.focus ?? null
-  const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 없음')
+  const turn = useTurnPreview(target, partPopup === 'turn' ? part?.id ?? null : null,
+    part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig?.turnWhy ?? null)
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
   const references = view ? view.drawOrder.flatMap((id) => {
@@ -726,7 +691,7 @@ export function Editor({
     : comparing ? '비교 끄기 먼저'
       : look !== 'plain' ? '그대로 보기에서만' : undefined
   const showUnderlay = underlayView && !underlayViewWhy
-  const wsPlayedId = wsLayout && wsPlaying ? played?.id : undefined
+  const wsPlayedId = wsPlaying ? played?.id : undefined
   const canvasUnderlay = wsPlayedId ? underlayView && !compare && look === 'plain' && !!view?.layers.some((layer) =>
     layer.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === wsPlayedId)) : showUnderlay
   const toggleUnderlay = (): void => {
@@ -817,7 +782,7 @@ export function Editor({
   const finishBlocker = finishBlockerOf(paintLayer, paintRig)
 
   const selectTool = (id: Tool | 'finish'): void => {
-    if ((wsLayout && comparing) || (poseView && character?.tools && !character.tools.includes(id))) return
+    if (comparing || (poseView && character?.tools && !character.tools.includes(id))) return
     if (fence.kind) fence.clear()
     if (guidesChanged && GUIDE_LOCKED_TOOLS.has(id)) return setNote({ text: GUIDE_LOCK, refused: true })
     if (id === 'guide' && !rig?.guidesEditable) return
@@ -859,7 +824,7 @@ export function Editor({
   const scrolled = useRef({ left: 0, top: 0 })
   const placeNow = useRef<() => void>(() => undefined)
   useEffect(() => {
-    if (!wsLayout || !view || restored.current) return
+    if (!view || restored.current) return
     restored.current = true
     const found = placeOf(target.root, target.assetId, target.stageId ?? null)
     // W82: the zoom and scroll last used on this asset (a picture of the same size, any 단계) come first; the 단계's own
@@ -878,18 +843,18 @@ export function Editor({
     placeScroll.current = { left: place.view.scrollLeft, top: place.view.scrollTop }
     const sel = place.view.selection
     if (sel && sel.x + sel.w <= view.width && sel.y + sel.h <= view.height) select({ x: sel.x, y: sel.y, width: sel.w, height: sel.h })
-  }, [wsLayout, view, target, frameId, issueCell, act, select])
+  }, [view, target, frameId, issueCell, act, select])
   useLayoutEffect(() => {
     const box = stageRef.current?.querySelector<HTMLElement>('.ed-scroll')
     const want = placeScroll.current
-    if (!wsLayout || !box || !want || zoom <= 0) return
+    if (!box || !want || zoom <= 0) return
     placeScroll.current = null
     box.scrollLeft = want.left
     box.scrollTop = want.top
   })
   useEffect(() => {
     const area = stageRef.current
-    if (!wsLayout || !area) return
+    if (!area) return
     let timer = 0
     const keep = (e: Event): void => {
       const box = e.target as HTMLElement
@@ -903,9 +868,9 @@ export function Editor({
       window.clearTimeout(timer)
       area.removeEventListener('scroll', keep, true)
     }
-  }, [wsLayout, zoom])
+  }, [ready, zoom])
   placeNow.current = () => {
-    if (!wsLayout || !view || !restored.current || restoringCut.current || zoom <= 0) return
+    if (!view || !restored.current || restoringCut.current || zoom <= 0) return
     const shown = { zoom, scrollLeft: scrolled.current.left, scrollTop: scrolled.current.top,
       selection: selection ? { x: selection.x, y: selection.y, w: selection.width, h: selection.height } : null }
     rememberPlace(target.root, {
@@ -913,16 +878,16 @@ export function Editor({
     })
     rememberAssetView(target.root, target.assetId, view.width, view.height, shown)
   }
-  useEffect(() => { placeNow.current() }, [wsLayout, view?.frameId, activeId, zoom, selection])
+  useEffect(() => { placeNow.current() }, [view?.frameId, activeId, zoom, selection])
   useEffect(() => () => placeNow.current(), [])
   /** 「하는 일 ▾」: this asset's stages. */
   const [stageList, setStageList] = useState<StageView[]>([])
   useEffect(() => {
-    if (!wsLayout) return
+    if (!ready) return
     let live = true
     void window.aixelStages.listStages({ root: target.root, assetId: target.assetId }).then((r) => { if (live && r.ok) setStageList(r.stages) }, () => undefined)
     return () => { live = false }
-  }, [wsLayout, target.root, target.assetId, view?.docHash])
+  }, [ready, target.root, target.assetId, view?.docHash])
   const [wsCell, setWsCell] = useState<Point | null>(null)
 
   /** U4-4: with 색 바꾸기 chosen, the cells a click under the mouse would change, shown before the click. */
@@ -934,9 +899,6 @@ export function Editor({
     if (from === null) return null
     return { from, edits: replaceColor(g, from, colorSource, selection ?? undefined) }
   })()
-  const swapIdle = !swapAt ? '바꿀 색의 픽셀에 마우스 올리기'
-    : paintLayer?.kind === 'rig-part' ? '부위 모양은 연필, 지우개, 외곽선 그리기로'
-    : paintLayer?.lockedWhy ?? (paintLayer && !paintLayer.visible ? '숨긴 레이어' : '투명 픽셀 · 바꿀 색 없음')
   const openDither = (): void => {
     if (addingLayer || guidesChanged || comparing || !selection) return
     if (paintLayer && !paintLayer.visible) return setNote({ text: '숨긴 레이어', refused: true })
@@ -953,7 +915,6 @@ export function Editor({
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
    * space above the open drawer; the canvas then scrolls them to the middle of that space.
    */
-  /** M19 「이 검사 끄기」 in the check drawer; 되돌리기 beside the note turns it back on. */
   const turnCheckRow = async (key: string, on: boolean): Promise<void> => {
     setCheckBusy(true)
     const r = await turnCheck({ root: target.root, assetId: target.assetId }, key, on).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
@@ -966,7 +927,7 @@ export function Editor({
       setCheckId(null)
       setProposalId(null)
     }
-    setNote({ text: `${label} 끔`, refused: false, undo: () => void turnCheckRow(key, true) })
+    setNote({ text: `${label} 끔`, refused: false })
   }
   const checkSpot = (check: StageCheck): WorkspaceCheck['spot'] => {
     if (check.cells.length) return { frameId: check.frameId ?? undefined, cells: check.cells }
@@ -1006,7 +967,7 @@ export function Editor({
     const [y, height] = side(Math.min(...ys), Math.max(...ys), view.height)
     const area = { x, y, width, height }
     const box = stageRef.current
-    const room = box ? { w: box.clientWidth - 48, h: box.clientHeight - CANVAS_TOP - drawerH - 48 } : { w: 600, h: 300 }
+    const room = box ? { w: box.clientWidth - 48, h: box.clientHeight - 48 } : { w: 600, h: 300 }
     const close = Math.max(1, Math.floor(Math.min(room.w / width, room.h / height)))
     // Larger up to 24 times, but never so large that the area no longer fits: a cell at the picture's edge would stay
     // off screen.
@@ -1016,8 +977,6 @@ export function Editor({
   const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target)) }
   const openShortcuts = (): void => {
     setPop(null)
-    setPopIntro(false)
-    setViewMore(false)
     setShortcutsOpen(true)
   }
 
@@ -1036,6 +995,13 @@ export function Editor({
         return
       }
       if (!e.repeat) stopKey.current = null
+      if (e.key === 'Escape' && partPopup) {
+        setPartPopup(null)
+        setHoverPart(null)
+        setFocusPart(null)
+        e.preventDefault()
+        return
+      }
       if (e.key === 'Escape' && guides.cancel()) {
         e.preventDefault()
         return
@@ -1056,8 +1022,7 @@ export function Editor({
           if (!e.repeat) toggleUnderlay()
           return
         case 'togglePopup':
-          setPopIntro(false)
-          if (e.repeat) return
+                if (e.repeat) return
           return setPop(pop?.kind === action.popup ? null : { kind: action.popup, x: pointer.current.x, y: pointer.current.y })
         case 'showShortcuts':
           if (view && !e.repeat) openShortcuts()
@@ -1072,7 +1037,7 @@ export function Editor({
           stopPlayback()
           return setNote({ text: '재생 멈춤 · 다시 눌러 고치기', refused: false })
         case 'compareWarning':
-          return setNote({ text: wsLayout ? '비교 중 · 고치기 잠김' : '비교 중 · 고치기 잠김 · 「전후 비교」 끄기', refused: true })
+          return setNote({ text: '비교 중 · 고치기 잠김', refused: true })
         case 'undo': return undo()
         case 'redo': return redo()
         case 'copy': return void copy()
@@ -1194,6 +1159,7 @@ export function Editor({
     const from = drawLayerId ? paintLayer
       : [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
     setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
+    if (rig?.stage === 'parts') setPartPopup('palette')
   }
 
   const brushCell = (brush: 'pencil' | 'eraser'): CellHandler => (kind, cell) => {
@@ -1285,7 +1251,7 @@ export function Editor({
   }
 
   const onCell: CellHandler = (kind, cell, pointer, pixels) => {
-    if (putting || layerExit || (wsLayout && comparing)) return
+    if (putting || layerExit || comparing) return
     if (kind === 'down') {
       ignorePress.current = playing || addingLayer
       if (playing) stopPlayback()
@@ -1328,7 +1294,6 @@ export function Editor({
       // W70b 20번: said before the first refused stroke.
       ? '부위 단계 · 가려진 픽셀만 칠함' : POP_HINT)}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
-  const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const points = (() => {
     if (!rig || compare || played || rigHiddenWhy) return []
     if (rig.stage === 'joints') {
@@ -1363,12 +1328,6 @@ export function Editor({
     { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : comparing ? '비교 끄기 먼저' : paintLayer?.lockedWhy ?? null, run: openDither }
   ]
   const regionActions = allRegionActions.map((action) => guidesChanged && action.id !== 'copy' ? { ...action, why: GUIDE_LOCK } : action)
-  const toggles = [
-    { label: '좌우 뒤집어 보기', shortLabel: '좌우 뒤집기', on: flip, set: () => setFlip(!flip) },
-    { label: '격자', on: grid, set: () => setGrid(!grid) },
-    { label: '전후 비교', on: compare, set: () => setCompare(!compare), disabledWhy: view.compare ? undefined : '확정한 판 없음' }
-  ]
-
   const fxTarget = fxPart ? `${fxPart.name} 모양` : `${fxLayer?.name ?? ''} 레이어`
   const fxPanel = dither ? (
     <DitherPanel grid={dither.grid} rect={dither.rect} palette={view.palette} editable={dither.editable} target={fxTarget}
@@ -1396,35 +1355,8 @@ export function Editor({
     />
   ) : null
   const selectedTool = fxPanel ? null : tool
-  const rigFirst = rigTools.length > 0 && rig?.stage === 'joints'
-  const rigButtons = rigTools.map((t) => (
-    <button
-      key={t.id}
-      type="button"
-      aria-pressed={selectedTool === t.id}
-      className="ed-tool"
-      style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
-      disabled={(t.id === 'part' && !!partToolWhy) || (guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id))}
-      aria-label={t.id === 'part' && partToolWhy ? `${t.label} · ${partToolWhy}` : undefined}
-      title={t.id === 'part' ? partToolWhy ?? undefined : guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id) ? GUIDE_LOCK : undefined}
-      onClick={() => selectTool(t.id)}
-    >
-      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
-        <path d={t.d} />
-      </svg>
-      <span>{t.label}</span>
-    </button>
-  ))
   const swapPreview: CanvasPreview | null = swapView ? { cells: swapView.edits.map((c) => ({ x: c.x, y: c.y, color: c.after })) } : null
   const cutAt = cutIndexOf(view)
-  const drawerButton = (id: Exclude<Drawer, null>, title: string, text: string): React.JSX.Element => (
-    <button type="button" className="ed-bar-btn" aria-expanded={drawer === id} aria-pressed={drawer === id} onClick={() => setDrawer(drawer === id ? null : id)}>
-      <strong>{title}</strong>
-      <span className="dim-text">{text}</span>
-      <span className="ed-bar-fold">{drawer === id ? '▾ 접기' : '▸ 펼치기'}</span>
-    </button>
-  )
-
   const checkPanel = (compact = false): React.JSX.Element => (
     <CheckPanel
       stage={touch}
@@ -1463,7 +1395,7 @@ export function Editor({
       onSkip={() => proposalCell && setSkipped(new Set(skipped).add(cellKey(proposalCell)))}
     />
   )
-  const canvasOf = (ws: boolean): React.JSX.Element => (
+  const canvasOf = (): React.JSX.Element => (
               <Canvas
                 view={canvasShown?.view ?? view}
                 layers={canvasShown?.layers ?? shown}
@@ -1482,7 +1414,7 @@ export function Editor({
                 outlines={showUnderlay || played || compare ? null : rangeOutlines}
                 pointerTag={played ? null : pointedParts?.[0]?.name}
                 partLine={showUnderlay || played ? null : partRange?.line}
-                noTag={ws}
+                noTag
                 points={guideTool ? [] : points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
@@ -1492,7 +1424,7 @@ export function Editor({
                 underlayView={canvasUnderlay}
                 underlayOpacity={canvasUnderlay ? underlayOpacity : undefined}
                 underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
-                selection={played || (ws && comparing) ? null : shownSel}
+                selection={played || comparing ? null : shownSel}
                 marks={compare || played ? [] : marks}
                 playCells={played?.cells ?? null}
                 playFrameId={wsPlayedId}
@@ -1501,16 +1433,9 @@ export function Editor({
                 paintSource={useUnderlay ? underlaySource : null}
                 onion={onionShown.length && !showUnderlay && !compare ? onionShown : null}
                 onionOpacity={onionShown.length && !showUnderlay && !compare ? onionOpacity : undefined}
-                compareControls={ws ? null : compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode}
-                  opacity={compareOpacity} setOpacity={setCompareOpacity} />
-                  : !played && (showUnderlay || onionShown.length) ? <><OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
-                    onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} />
-                    {!showUnderlay ? <span className="ed-onion-key">{onion && onionCells ? <span style={{ color: ONION_BEFORE }}>앞 컷 빨강</span> : null}
-                      {onion && onionCells && onionNext && nextCells ? ' · ' : null}{onionNext && nextCells ? <span style={{ color: ONION_AFTER }}>뒤 컷 파랑</span> : null}</span> : null}</> : null}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
-                inset={drawer ? drawerH : 0}
-                overlay={played || (ws && comparing) ? null : <>
-                  {ws && jointModel && fittedModel.picture ? <img className="ed-ws-model" src={fittedModel.picture} alt=""
+                overlay={played || comparing ? null : <>
+                  {jointModel && fittedModel.picture ? <img className="ed-ws-model" src={fittedModel.picture} alt=""
                     width={view.width * zoom} height={view.height * zoom} style={{ transform: flip ? 'scaleX(-1)' : undefined }} /> : null}
                   {guideEnabled ? <GuideOverlay guides={guides} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {guideProblemCells?.length ? (
@@ -1520,9 +1445,9 @@ export function Editor({
                     </svg>
                   ) : null}
                   {fence.kind ? <FenceOverlay shapes={fence.drawn} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
-                  {ws && wsBody && !fence.kind && rig?.stage === 'parts' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
-                  {ws && character?.body && rig?.stage === 'motion' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} posed /> : null}
-                  {ws ? character?.overlay?.({ frameId: view.frameId, width: view.width, height: view.height, zoom, flip }) : null}
+                  {wsBody && !fence.kind && rig?.stage === 'parts' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
+                  {character?.body && rig?.stage === 'motion' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} posed /> : null}
+                  {character?.overlay?.({ frameId: view.frameId, width: view.width, height: view.height, zoom, flip })}
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} pickedJoint={pickedJoint ?? undefined} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {poseView !== 'parts' && rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && !guideTool && rigTools.some((t) => t.id === tool) ? <RigHandles
@@ -1532,7 +1457,7 @@ export function Editor({
                     onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {!guideTool && selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {!guideTool && rig && rigLayers ? <RigLayers parts={shownRig?.parts ?? rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
-                    blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen} pinned={ws && wsSpread}
+                    blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen} pinned={wsSpread}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
                 </>}
@@ -1541,7 +1466,7 @@ export function Editor({
                 onWheelZoom={(d) => setManualZoom((current) => Math.max(1, Math.min(48, (current ?? zoom) + d)))}
                 onHover={(cell) => {
                   setPasteAt(cell)
-                  if (ws) setWsCell((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
+                  setWsCell((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
                   if (rig) setPointerCell((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
                   if (tool === 'swap') setSwapAt((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
                 }}
@@ -1568,832 +1493,518 @@ export function Editor({
             }}
           />
   )
-  if (wsLayout) {
-    const frame = view.frames[cutAt]
-    const nextStep: WorkspaceCommand | null = layerPaint && onStage
-      ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
-      : reasonFor
-      ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), disabledWhy: !reason.trim() ? '확정 까닭 먼저' : null }
-      : fence.kind && part ? { id: 'fence', label: '울타리로 다시 자르기',
-        disabledWhy: cutting ? '자르는 중' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : !fence.shapes.length ? '울타리 그리기 먼저' : null,
-        run: () => {
-          setCutting(true)
-          send(async () => {
-            const result = await window.aixelEditor.editorAct(target, {
-              type: 'rigFence', partId: part.id, shapes: fence.shapes, includeHidden: fence.includeHidden,
-              ...(wsHiddenParts.size && { hiddenPartIds: [...wsHiddenParts] })
-            })
-            if (!result.ok) return { ...result, error: part.name + ' · ' + result.error }
-            fence.clear()
-            setNote({ text: part.name + ' 울타리 적용함', refused: false })
-            return result
-          }, () => setCutting(false))
-        } }
-      : character?.onRecutGuides && (guidesChanged || retryGuideCut) ? { id: 'recut', label: '울타리로 다시 자르기', run: () => {
-        const recut = character.onRecutGuides!
-        guides.cancel()
-        void queue.current.then(recut)
-      } }
-      : character?.next !== undefined ? character.next
-        : onStage && rig?.guidesEditable && (guidesChanged || retryGuideCut)
-          ? { id: 'recut-guides', label: '돌아가서 다시 자르기', run: () => returnFromGuides(true) }
-        : onStage ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
-          : view.commitWhy && character?.afterCommit ? character.afterCommit
-            : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: view.commitWhy }
-    const stateText = layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
-    // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
-    const partStage = rig?.stage === 'parts'
-    const partList = (partStage && !character) || poseView === 'parts'
-    const poseControls = poseView === 'pose' || (partStage && !poseView && !character?.timeline)
-    const wsTools = [...rigTools.map((t) => ({ ...t, key: undefined as string | undefined })), ...TOOLS.map((t) => ({ ...t, key: t.key as string | undefined }))]
-      .filter((t) => !character?.tools || character.tools.includes(t.id))
-      .filter((t) => !partStage || t.id !== 'finish')
-    const partOrder = (p: NonNullable<typeof part>, delta: 1 | -1): void => {
-      if (p.frameOrder === null) return
-      act({ type: 'rigReorder', frameId: view.frameId, partId: p.id, to: p.frameOrder + delta, scope: orderScope })
-    }
-    const taskRows: WorkspaceTask[] = stageList.map((stage) => {
-      const current = stage.def.id === target.stageId
-      const status = stage.state === 'confirmed' ? `끝 · ${stage.versions.length}판` : stage.state === 'upstream-changed' ? '앞이 바뀜'
-        : stage.state === 'empty' ? '남음' : current ? '지금' : '작업본'
-      const open = current || !onOpenStage ? undefined : () => onOpenStage(stage.def.id)
-      return { id: stage.def.id, label: plainStage(stage.def.label), status, current, open: scratchOpen && open ? () => requestLayerExit(open) : open }
-    })
-    const ownChecks: WorkspaceCheck[] | null = touch ? checks.filter(({ check }) => !check.ok).map(({ check }) => {
-      const spot = checkSpot(check)
-      const frameId = spot?.frameId ?? check.frameId
-      return {
-        id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
-        where: [frameId ? `컷 ${view.frames.findIndex((f) => f.id === frameId) + 1}` : null, check.amount].filter(Boolean).join(' · '),
-        spot
-      }
-    }) : null
-    // A motion supplies its own check list. The joint editor also shows the stage’s pixel proposals.
-    const useOwnChecks = character?.checks === undefined || poseView === 'joints'
-    const wsChecks = useOwnChecks && ownChecks ? [...ownChecks, ...(character?.checks ?? []).filter((c) => !ownChecks.some(({ id }) => id === c.id))]
-      : character?.checks ?? ownChecks
-    const onWsCheck = (c: WorkspaceCheck): void => {
-      const own = useOwnChecks ? checks.find(({ check }) => check.id === c.id)?.check : undefined
-      if (own) {
-        setWsSpotMark(null)
-        showCell(c.id)
-        setWsProposalOpen(!!own.proposalId)
-        return
-      }
-      setWsProposalOpen(false)
-      const frameId = c.spot?.frameId ?? view.frameId
-      const cells = c.spot?.cells ?? []
-      setWsSpotMark(cells.length ? { id: c.id, frameId, cells, label: c.label } : null)
-      if (cells.length) showArea(c.id, frameId, cells)
-      else if (frameId !== view.frameId) selectCut(frameId)
-    }
-    const zoomTo = (z: number): void => setManualZoom(Math.max(1, Math.min(48, z)))
-    const viewMenu: WorkspaceCommand[] = [
-      ...([['plain', '그대로'], ['shape', '실루엣'], ['grey', '흑백']] as const).map(([id, label]) => ({ id: `look-${id}`, label, on: look === id, run: () => setLook(id) })),
-      ...toggles.filter((o) => o.label !== '전후 비교').map((o) => ({ id: o.label, label: o.label, on: o.on, run: o.set })),
-      { id: 'preview-1x', label: '1배 미리 보기', on: wsPreview, run: () => setWsPreview(!wsPreview) },
-      { id: 'compare-target', label: '다른 대상과 견주기', on: wsCompareTarget !== null && wsCompareTarget !== 'confirmed', run: () => {
-        selectComparison(wsCompareTarget === null || wsCompareTarget === 'confirmed' ? '' : null)
-      }, disabledWhy: view.compare || others.length ? null : '견줄 그림 없음' },
-      { id: 'compare-confirmed', label: '전후 비교', on: compare, disabledWhy: view.compare ? null : '확정한 판 없음', run: () => {
-        selectComparison(compare ? null : 'confirmed')
-      } },
-      ...(!layerPaint ? [{ id: 'underlay', label: '위 그림 옅게', on: showUnderlay, run: () => setUnderlayView(!underlayView), disabledWhy: underlayViewWhy ?? null }] : []),
-      { id: 'hidden', label: '가려진 곳 보기', on: hiddenView, run: () => setShowHidden(!showHidden), disabledWhy: hiddenWhy ?? null },
-      ...Object.entries(CANVAS_BACKGROUNDS).map(([value, label]) => ({ id: `bg-${value}`, label: `배경 ${label}`, on: background === value, run: () => {
-        const next = canvasBackground(value)
-        setBackground(next)
-        localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
-      } })),
-      { id: 'zoom-in', label: '크게 보기', run: () => zoomTo(zoom + 1), disabledWhy: zoom >= 48 ? '가장 큼' : null },
-      { id: 'zoom-out', label: '작게 보기', run: () => zoomTo(zoom - 1), disabledWhy: zoom <= 1 ? '가장 작음' : null },
-      { id: 'zoom-fit', label: '화면에 맞추기', run: () => setManualZoom(null) },
-      ...(view.drawn ? [{ id: 'model', label: '모형 보기', on: modelShown, run: () => setModelShown(!modelShown), disabledWhy: view.drawn.modelWhy }] : [])
-    ]
-    // The layer list's commands (LayersPanel): the picked layer is the timeline's picked row.
-    const layerAt = active ? view.layers.indexOf(active) : -1
-    const pickWhy = active ? null : '레이어 고르기 먼저'
-    const layerCommands: WorkspaceCommand[] = [
-      { id: 'layer-front', label: '고른 레이어 앞으로', disabledWhy: pickWhy ?? (layerAt === view.layers.length - 1 ? '맨 앞' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: 1 }) },
-      { id: 'layer-back', label: '고른 레이어 뒤로', disabledWhy: pickWhy ?? (layerAt === 0 ? '맨 뒤' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: -1 }) },
-      { id: 'layer-rename', label: '고른 레이어 이름 바꾸기', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'rename', layerId: active.id, name: active.name }) },
-      { id: 'layer-opacity', label: '고른 레이어 보기 투명도', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'opacity', layerId: active.id, name: active.name }) },
-      { id: 'layer-fx', label: '이펙트 레이어 더하기', run: () => act({ type: 'addLayer', kind: 'fx', name: 'fx.이펙트' }) },
-      { id: 'reference-delete', label: '고른 밑바탕 지우기', disabledWhy: pickWhy ?? active?.referenceDeleteWhy ?? null, run: () => active && act({ type: 'deleteReference', layerId: active.id }) }
-    ]
-    const dialogLayer = wsLayerDialog ? view.layers.find((l) => l.id === wsLayerDialog.layerId) ?? null : null
-    const partWhy = part ? null : '부위 고르기 먼저'
-    const rigCommands: WorkspaceCommand[] = rig && (rig.stage === 'parts' || rig.stage === 'motion') ? [
-      ...(rig.stage === 'parts' ? [part && !joined(part)
-        ? { id: 'pivot-join', label: '도는 점 합치기', run: () => joinPivot(part) }
-        : { id: 'pivot-split', label: '도는 점 나누기', disabledWhy: partWhy, run: () => part && splitPivot(part.id) }] : []),
-      { id: 'order-all', label: '순서 바꾸기는 모든 컷에', on: orderScope === 'all', run: () => setOrderScope(orderScope === 'all' ? 'frame' : 'all') },
-      { id: 'order-reset', label: '이 컷 부위 순서 되돌리기', disabledWhy: view.frames.find((f) => f.id === view.frameId)?.rigOrderChanged ? null : '바꾼 순서 없음',
-        run: () => act({ type: 'rigResetOrder', frameId: view.frameId }) }
-    ] : []
-    const editMenu: WorkspaceCommand[] = [
-      { id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' },
-      { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' },
-      ...rigCommands,
-      ...(partStage ? [] : layerPaint ? layerCommands.filter(({ id }) => id === 'layer-fx') : layerCommands),
-      { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
-      ...(!layerPaint ? [
-        { id: 'reference', label: '참고 그림 넣기', run: () => send(() => window.aixelEditor.editorAddReference(target)) }
-      ] : []),
-      { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
-    ]
-    const selectCut = (frameId: string): void => {
-      stopPlayback()
-      if (frameId === view.frameId) return
-      setLive(null)
-      switchingCut.current = frameId
-      act({ type: 'selectFrame', frameId }, () => { if (switchingCut.current === frameId) switchingCut.current = null })
-    }
-    const blockedCuts = new Set(checks.flatMap(({ check }) => !check.ok && check.level === 'block' && check.frameId ? [check.frameId] : []))
-    if (view.timeline) {
-      const frameId = view.frameId
-      const structureWhy = view.cutsWhy ?? null
-      const checkedFrames = view.frames.filter(({ id }) => checked.includes(id))
-      editMenu.push(
-        { id: 'cut-add', label: '빈 컷 추가', disabledWhy: structureWhy, run: () => act({ type: 'addFrame', after: frameId }) },
-        { id: 'cut-copy', label: '컷 복제', disabledWhy: structureWhy, run: () => act({ type: 'duplicateFrame', frameId }) },
-        { id: 'cut-prev', label: '컷을 앞으로 옮기기', disabledWhy: structureWhy ?? (cutAt === 0 ? '첫 컷' : null),
-          run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt - 1 }) },
-        { id: 'cut-next', label: '컷을 뒤로 옮기기', disabledWhy: structureWhy ?? (cutAt === view.frames.length - 1 ? '끝 컷' : null),
-          run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt + 1 }) },
-        { id: 'cut-delete', label: '컷 삭제', disabledWhy: structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 못 지움' : null),
-          run: () => act({ type: 'deleteFrame', frameId }) },
-        { id: 'cut-restore', label: '이 컷 되돌리기', disabledWhy: view.restoreWhy, run: () => act({ type: 'restoreFrame', frameId }) },
-        { id: 'tag-add', label: '컷 구간 이름 붙이기', disabledWhy: view.tagsWhy, run: () => setWsTagEdit({
-          name: null, draft: { name: '', from: checkedFrames[0]?.id ?? frameId, to: checkedFrames.at(-1)?.id ?? frameId, loop: true }
-        }) }
-      )
-      // W81 F2b: on a character's motion the request is asked on the second line; no picked cut means the shown one.
-      const askCuts = character?.onRedoCuts
-      if (askCuts) editMenu.push({
-        id: 'cut-request', label: '고른 컷만 다시 요청',
-        disabledWhy: (checked.length ? checked : [frameId]).includes(view.frames[0].id) ? view.firstCutWhy : null,
-        run: () => askCuts(checked.length ? view.frames.flatMap(({ id }) => checked.includes(id) ? [id] : []) : [frameId])
-      })
-      else if (onRedoCuts) editMenu.push({
-        id: 'cut-request', label: '고른 컷만 다시 요청',
-        disabledWhy: checked.length === 0 ? '컷 머리에서 고르기 먼저'
-          : checked.includes(view.frames[0].id) ? view.firstCutWhy : null,
-        run: () => onRedoCuts(checked)
-      })
-      const held = tagsAt(view)
-      for (const tag of held) {
-        editMenu.push({
-          id: `tag-edit-${tag.name}`, label: `구간 「${tag.name}」 편집`, disabledWhy: view.tagsWhy,
-          run: () => setWsTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
-        })
-        if (held.length > 1) viewMenu.push({
-          id: `tag-play-${tag.name}`, label: `재생 구간 「${tag.name}」`, on: tag.name === (held.find(({ name }) => name === wsPlayTag) ?? held[0]).name,
-          run: () => { stopPlayback(); setWsPlayTag(tag.name) }
-        })
-      }
-    }
-    const selectComparison = (id: string | null): void => {
-      setWsCompareTarget(id)
-      setCompare(id === 'confirmed')
-      setPoseCompare(null)
-      setWsPoseReadOnly(false)
-      stopPlayback()
-      closeEffects()
-      deselect()
-    }
-    const picked = jointDrag ?? rig?.joints.find((j) => j.name === pickedJoint?.name && j.kind === pickedJoint.kind) ?? null
-    const pickJoint = (joint: EditorRigJoint): void => {
-      setPickedJoint({ kind: joint.kind, name: joint.name })
-      setFocusedJointId(joint.kind === 'pivot' ? joint.name : undefined)
-      setPointView(true)
-    }
-    const confirmedCompare = compare && view.compare
-      ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
-      : null
-    const previewComparison = otherCompare ?? confirmedCompare
-    return (
-      <WorkspaceFrame
-        root={target.root}
-        crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,
-          disabledWhy: putting ? '처리하는 중' : null },
-          ...(layerPaint ? [{ label: view.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? view.stageLabel }] : [])]}
-        crumbMenus={character?.crumbMenus}
-        side={character?.side}
-        editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
-        viewMenu={viewMenu}
-        task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
-        tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
-        bar={<>
-          {!previewComparison ? <>
-          {fence.kind ? <>
-            <div className="wa-seg wa-pick-switch" role="group" aria-label="자를 범위">
-              <button type="button" aria-pressed={!fence.includeHidden} onClick={() => fence.setHidden(false)}>보이는 픽셀만</button>
-              <button type="button" aria-pressed={fence.includeHidden} onClick={() => fence.setHidden(true)}>가려진 픽셀까지</button>
-            </div>
-            <IconButton icon="trash" label="마지막 울타리 지우기" tip="below" onClick={fence.remove} disabledWhy={!fence.shapes.length ? '울타리 없음' : null} />
-            <IconButton icon="x" label="울타리 닫기" tip="below" onClick={() => { fence.clear(); setNote(null) }} />
-          </> : character?.bar}
-          {layerPaint && onStage ? <>
-            <button className="ws-btn" type="button" aria-pressed={showUnderlay} disabled={!!underlayViewWhy}
-              title={underlayViewWhy} onClick={() => setUnderlayView(!underlayView)}>위 그림 옅게</button>
-            <EditorOpacity label="보기 투명도" value={underlayOpacity} onChange={setUnderlayOpacity} disabled={!showUnderlay} />
-            <button className="ws-btn ws-btn-quiet" type="button" disabled={putting} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
-          </> : null}
-          {poseView === 'joints' && fittedModel.model ? <>
-            {!character?.bar ? <select className="ws-input ed-ws-model-select" aria-label="마네킹" value={jointModel ? 'model' : ''}
-              onChange={(event) => setJointModel(event.currentTarget.value === 'model')}>
-              <option value="">모형 없음</option>
-              <option value="model">{fittedModel.model.plan.name}</option>
-            </select> : null}
-            <IconButton icon="overlay" label="모형 겹치기" tip="below" toggle={jointModel}
-              disabledWhy={fittedModel.picture ? null : '모형 읽는 중'} onClick={() => setJointModel(!jointModel)} />
-          </> : null}
-          {poseView === 'pose' ? <IconButton icon="eye" label="숨긴 부위 모두 보이기" tip="below"
-            disabledWhy={wsHiddenParts.size ? null : '숨긴 부위 없음'} onClick={() => setWsHiddenParts(new Set())} /> : null}
-          {(poseView || poseControls) && !fence.kind ? <IconButton icon="skeleton" label="몸 틀 겹치기" tip="below"
-            toggle={poseView === 'joints' ? pointView : wsBody}
-            onClick={() => poseView === 'joints' ? setPointView(!pointView) : setWsBody(!wsBody)} /> : null}
-          {poseView === 'parts' && !fence.kind ? <IconButton icon="attach" label="붙는 점 보기" tip="below"
-            toggle={wsPoints} onClick={() => setWsPoints(!wsPoints)} /> : null}
-          {partStage && !character?.timeline ? <IconButton icon="explode" label="부위 펼쳐 보기" tip="below"
-            toggle={wsSpread} keyHint="⌥" onClick={() => setWsSpread(!wsSpread)} /> : null}
-          {poseControls ? <IconButton icon="split" label={part && !joined(part) ? '도는 점 합치기' : '도는 점 나누기'} tip="below"
-            disabledWhy={part ? null : '부위 고르기 먼저'} onClick={() => part && (joined(part) ? splitPivot(part.id) : joinPivot(part))} /> : null}
-          {reasonFor ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
-            value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
-          {!layerPaint && (showUnderlay || onionShown.length) ? <EditorOpacity label="보기 투명도" value={showUnderlay ? underlayOpacity : onionOpacity}
-            onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
-          </> : null}
-          {wsCompareTarget !== null ? <select className="ws-input ed-ws-compare-select" aria-label="견줄 것" value={wsCompareTarget}
-            onChange={(event) => selectComparison(event.currentTarget.value)}>
-            <option value="">견줄 것 없음</option>
-            {view.compare ? <optgroup label="같은 에셋"><option value="confirmed">{view.compare.label}</option></optgroup> : null}
-            {others.length ? <optgroup label="다른 에셋">{others.map((item) => <option key={item.assetId} value={item.assetId}>
-              {item.name} · {item.previewSize?.width} × {item.previewSize?.height}
-            </option>)}</optgroup> : null}
-          </select> : null}
-          {previewComparison ? <PreviewModes mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
-          {tool === 'swap' && swapView && !comparing ? <span className="ws-bar-note">{swapView.edits.length.toLocaleString()}픽셀 바뀜</span> : null}
-          {view.drawn && !previewComparison ? <>
-            <span className="wa-sep" aria-hidden="true" />
-            <div className="wa-seg" role="group" aria-label="자세 그림 비교">
-              {([['wipe', '자세 그림 밀어 보기'], ['overlay', '자세 그림 겹쳐 보기']] as const).map(([mode, label]) => (
-                <button key={mode} type="button" aria-pressed={activePoseCompare === mode} onClick={() => {
-                  const next = activePoseCompare === mode ? null : mode
-                  setCompare(false)
-                  setPoseCompare(next)
-                  setWsPoseReadOnly(next !== null)
-                  closeEffects()
-                }}>{activePoseCompare === mode ? '✓' : ''}{label}</button>
-              ))}
-            </div>
-            {activePoseCompare ? <EditorOpacity label="자세 그림 투명도" value={poseOpacity} onChange={setPoseOpacity} disabled={activePoseCompare !== 'overlay'} /> : null}
-            {modelShown && view.drawn.model ? <EditorOpacity label="모형 투명도" value={modelOpacity} onChange={setModelOpacity} /> : null}
-          </> : null}
-          {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view}
-            layer={active} selection={selection} checked={checked} ask={drawAsk} onStarted={(text) => setNote({ text, refused: false })} /> : null}
-          {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
-            onStarted={(text) => setNote({ text, refused: false })} />) : null}
-          {runText ? <span className="ws-bar-note">{runText}</span> : null}
-        </>}
-        state={stateText}
-        next={nextStep && comparing ? { ...nextStep, disabledWhy: '비교 끄기 먼저' } : nextStep}
-        tools={(() => {
-          // W82: 아이콘 + 툴팁(이름 · 키). 그리기 · 고르기 · 색 묶음; 시간표가 있으면 색 묶음을 한 단추로 접는다.
-          const toolOf = (t: (typeof wsTools)[number]): WorkspaceTool => ({
-            id: t.id, icon: TOOL_ICONS[t.id], label: t.label, keyHint: t.key?.toUpperCase(), pressed: !comparing && selectedTool === t.id,
-            note: t.hint?.split(' · ').slice(1).join(' · ') || null,
-            disabledWhy: comparing ? '비교 끄기 먼저' : putting ? '넣는 중' : t.id === 'part' && partToolWhy ? partToolWhy : guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id as RigTool) ? '울타리를 바꾼 뒤 · 다시 자르기 먼저' : null,
-            run: () => selectTool(t.id)
+  const frame = view.frames[cutAt]
+  const nextStep: WorkspaceCommand | null = layerPaint && onStage
+    ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
+    : reasonFor
+    ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), disabledWhy: !reason.trim() ? '확정 까닭 먼저' : null }
+    : fence.kind && part ? { id: 'fence', label: '울타리로 다시 자르기',
+      disabledWhy: cutting ? '자르는 중' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : !fence.shapes.length ? '울타리 그리기 먼저' : null,
+      run: () => {
+        setCutting(true)
+        send(async () => {
+          const result = await window.aixelEditor.editorAct(target, {
+            type: 'rigFence', partId: part.id, shapes: fence.shapes, includeHidden: fence.includeHidden,
+            ...(wsHiddenParts.size && { hiddenPartIds: [...wsHiddenParts] })
           })
-          const group = (ids: readonly string[]): WorkspaceTool[] => wsTools.filter((t) => ids.includes(t.id)).map(toolOf)
-          const rigGroup = group(RIG_TOOLS.map(({ id }) => id))
-          if (poseView) return <>
-            <ToolGroup tools={rigGroup.map((t) => ({ ...t, pressed: !fence.kind && t.pressed,
-              label: t.id === 'move' ? '부위 칠하기' : t.label }))} />
-            {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker', 'select'])} /></> : null}
-            {poseView === 'parts' ? <><ToolSep /><ToolGroup tools={(['capsule', 'circle', 'rect'] as const).map((kind) => ({
-              id: kind, icon: kind, label: '울타리 ' + GUIDE_SHAPES[kind], pressed: fence.kind === kind,
-              disabledWhy: guidesChanged ? GUIDE_LOCK : !part?.placed ? '부위 고르기 먼저' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : null,
-              run: () => { setNote(null); fence.setKind(kind) }
-            }))} /></> : null}
-          </>
-          const draw = group(['pencil', 'eraser', 'fill', 'picker'])
-          const pick = group(['select'])
-          const colour = [...group(['swap', 'finish']), { id: 'underlay', icon: 'base' as const, label: '밑바탕 색', keyHint: 'U', toggle: useUnderlay,
-            note: underlayHelp ?? null, disabledWhy: comparing ? '비교 끄기 먼저' : null, run: toggleUnderlay }]
-          return <>
-            {rigGroup.length ? <><ToolGroup tools={rigGroup} /><ToolSep /></> : null}
-            <ToolGroup tools={draw} />
-            {pick.length ? <><ToolSep /><ToolGroup tools={pick} /></> : null}
-            <ToolSep />
-            <ToolGroup tools={colour} fold label="색 도구" />
-          </>
-        })()}
-        canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
-          {previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
-            : zoom > 0 ? canvasOf(true) : null}
-          {wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
-          {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
-          {guideTool && !fence.kind && !character && !comparing ? <div className="ed-ws-guide ws-pop">
-            <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} />
-          </div> : null}
-          {wsChecksOpen && wsProposalOpen ? <div className="ws-pop ws-pop-history ed-ws-proposal" role="dialog" aria-label="픽셀 정리 제안" data-ws-menu>
-            <div className="ws-pop-body">{checkPanel(true)}</div>
-            <div className="ws-pop-foot"><button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsProposalOpen(false)}>닫기</button></div>
-          </div> : null}
-        </div>}
-        right={partList ? 'wide' : undefined}
-        palette={partList && rig && shownRig ? <PartRows rig={rig} owners={shownRig.owners} fencing={!!fence.kind} picked={part} hidden={wsHiddenParts}
-          onPick={(id) => { setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder}
-          onVisible={(id, visible) => setWsHiddenParts((now) => {
-            const next = new Set(now)
-            if (visible) next.delete(id)
-            else next.add(id)
-            return next
-          })} />
-          : fxPanel || partStage || poseView === 'joints' ? null : palettePanel}
-        timeline={poseView === 'joints' && rig ? <JointTimeline joints={rig.joints} picked={picked} frameId={view.frameId} docHash={view.docHash} onPick={pickJoint} />
-          : character?.timeline !== undefined ? character.timeline : (poseView || partList ? null
-          // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
-          : !layerPaint && !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible) ? null
-          : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
-          headAction={<>
-            {view.timeline ? <>
-              <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={onion && onionCells !== null && !wsPlaying} onClick={() => setOnion(!onion)}
-                disabledWhy={onionCells === null ? '첫 컷 · 앞 컷 없음' : null} />
-              <IconButton icon="onion_next" label="뒤 컷 겹치기" tip="above" toggle={onionNext && nextCells !== null && !wsPlaying} onClick={() => setOnionNext(!onionNext)}
-                disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : null} />
-            </> : null}
-            <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} />
-          </>}
-          columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
-            onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
-          act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={layerPaint ? (id) => { if (layers.get(id)?.kind !== 'reference') setActiveId(id) } : setActiveId} onChecked={setChecked}
-          canCheck={!comparing && view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
-          rowsFor={layerPaint ? (rows) => rows.map((row) => layers.get(row.id)?.kind === 'reference'
-            ? { ...row, name: `밑바탕 · ${row.name}`, visible: undefined } : row) : character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
-          playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
-        checks={wsChecks}
-        checked={character?.checks !== undefined || !!touch?.checks}
-        onChecksOpen={setChecksOpen}
-        openChecks={character?.openChecks}
-        checkDetail={touch && useOwnChecks ? checkPanel() : undefined}
-        onCheck={onWsCheck}
-        checkActions={character?.checkActions ?? (recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
-        undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' }}
-        redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' }}
-        history={<HistoryPanel rows={view.history} />}
-        note={note ? <span className={note.refused ? 'ed-msg-refused' : undefined} title={note.text}>{note.refused ? `거절함 · ${note.text}` : note.text}</span> : fence.kind ? '울타리 ' + GUIDE_SHAPES[fence.kind] + ' · 끌어서 그리고 손잡이로 조절' : hint}
-        // W81 F2b: the part line (지금 부위 …) is said here, not over the picture.
-        info={[partRange?.line && !played ? partRange.line : null, `${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
-          view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
-      >
-        {layerExitDialog}
-        {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}
-          onClose={() => setWsTagEdit(null)}
-          onSave={(draft) => {
-            const next = { name: draft.name, from: draft.from, to: draft.to, repeat: draft.loop ? 0 : 1 }
-            act(wsTagEdit.name === null ? { type: 'addTag', ...next } : { type: 'editTag', name: wsTagEdit.name, next })
-            setWsTagEdit(null)
-          }}
-          onDelete={() => {
-            if (wsTagEdit.name !== null) act({ type: 'deleteTag', name: wsTagEdit.name })
-            setWsTagEdit(null)
-          }} /> : null}
-        {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
-        {wsLayerDialog && dialogLayer ? (
-          <div className="ws-dialog" role="dialog" aria-label={wsLayerDialog.kind === 'rename' ? '레이어 이름 바꾸기' : '레이어 보기 투명도'}>
-            {wsLayerDialog.kind === 'rename' ? (
-              <form onSubmit={(e) => {
-                e.preventDefault()
-                const name = wsLayerDialog.name.trim()
-                if (name && name !== dialogLayer.name) act({ type: 'renameLayer', layerId: dialogLayer.id, name })
-                setWsLayerDialog(null)
-              }}>
-                <input className="ws-input" aria-label="레이어 이름" autoFocus value={wsLayerDialog.name}
-                  onChange={(e) => setWsLayerDialog({ ...wsLayerDialog, name: e.target.value })} />
-                <button type="submit" className="ws-btn">저장</button>
-                <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsLayerDialog(null)}>닫기</button>
-              </form>
-            ) : (
-              <div className="ws-dialog-row">
-                <span>{dialogLayer.name}</span>
-                <EditorOpacity label="보기 투명도" value={layerOpacity.of(dialogLayer)} onChange={(next) => layerOpacity.set(dialogLayer, next)} />
-                <span className="ws-bar-note">보기만 옅게 · 결과 그림은 그대로</span>
-                <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsLayerDialog(null)}>닫기</button>
-              </div>
-            )}
-          </div>
-        ) : null}
-        {pop ? (
-          <CursorPop at={pop} label={pop.kind === 'palette' ? '마우스 옆 팔레트' : '마우스 옆 도구'} onClose={() => setPop(null)}>
-            {pop.kind === 'palette' ? (
-              <PalettePop palette={view.palette} color={paintColor} onPick={(hex) => { setColor(hex); setPalNote({ kind: 'none' }); setPop(null) }} />
-            ) : (
-              <ToolPop tools={TOOLS} tool={tool} onPick={(id) => { const t = TOOLS.find((x) => x.id === id); if (t) selectTool(t.id); setPop(null) }} />
-            )}
-          </CursorPop>
-        ) : null}
-      </WorkspaceFrame>
-    )
+          if (!result.ok) return { ...result, error: part.name + ' · ' + result.error }
+          fence.clear()
+          setNote({ text: part.name + ' 울타리 적용함', refused: false })
+          return result
+        }, () => setCutting(false))
+      } }
+    : character?.onRecutGuides && (guidesChanged || retryGuideCut) ? { id: 'recut', label: '울타리로 다시 자르기', run: () => {
+      const recut = character.onRecutGuides!
+      guides.cancel()
+      void queue.current.then(recut)
+    } }
+    : character?.next !== undefined ? character.next
+      : onStage && rig?.guidesEditable && (guidesChanged || retryGuideCut)
+        ? { id: 'recut-guides', label: '돌아가서 다시 자르기', run: () => returnFromGuides(true) }
+      : onStage ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
+        : view.commitWhy && character?.afterCommit ? character.afterCommit
+          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: view.commitWhy }
+  const stateText = layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
+  // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
+  const partStage = rig?.stage === 'parts'
+  const partList = (partStage && !character) || poseView === 'parts'
+  const poseControls = poseView === 'pose' || (partStage && !poseView && !character?.timeline)
+  const wsTools = [...rigTools.map((t) => ({ ...t, key: undefined as string | undefined })), ...TOOLS.map((t) => ({ ...t, key: t.key as string | undefined }))]
+    .filter((t) => !character?.tools || character.tools.includes(t.id))
+    .filter((t) => !partStage || t.id !== 'finish')
+  const partOrder = (p: NonNullable<typeof part>, delta: 1 | -1): void => {
+    if (p.frameOrder === null) return
+    act({ type: 'rigReorder', frameId: view.frameId, partId: p.id, to: p.frameOrder + delta, scope: orderScope })
   }
+  const partRows = rig && shownRig ? <PartRows rig={rig} owners={shownRig.owners} fencing={!!fence.kind} picked={part} hidden={wsHiddenParts}
+    onPick={(id) => { setHoverPart(null); setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder} onHover={setHoverPart} onFocus={setFocusPart}
+    onVisible={(id, visible) => setWsHiddenParts((now) => {
+      const next = new Set(now)
+      if (visible) next.delete(id)
+      else next.add(id)
+      return next
+    })} /> : null
+  const taskRows: WorkspaceTask[] = stageList.map((stage) => {
+    const current = stage.def.id === target.stageId
+    const status = stage.state === 'confirmed' ? `끝 · ${stage.versions.length}판` : stage.state === 'upstream-changed' ? '앞이 바뀜'
+      : stage.state === 'empty' ? '남음' : current ? '지금' : '작업본'
+    const open = current || !onOpenStage ? undefined : () => onOpenStage(stage.def.id)
+    return { id: stage.def.id, label: plainStage(stage.def.label), status, current, open: scratchOpen && open ? () => requestLayerExit(open) : open }
+  })
+  const ownChecks: WorkspaceCheck[] | null = touch ? checks.filter(({ check }) => !check.ok).map(({ check }) => {
+    const spot = checkSpot(check)
+    const frameId = spot?.frameId ?? check.frameId
+    return {
+      id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
+      text: character?.legacyRig ? check.text : undefined,
+      where: [frameId ? `컷 ${view.frames.findIndex((f) => f.id === frameId) + 1}` : null, check.amount].filter(Boolean).join(' · '),
+      spot
+    }
+  }) : null
+  // A motion supplies its own check list. The joint editor also shows the stage’s pixel proposals.
+  const useOwnChecks = character?.checks === undefined || poseView === 'joints'
+  const wsChecks = useOwnChecks && ownChecks ? [...ownChecks, ...(character?.checks ?? []).filter((c) => !ownChecks.some(({ id }) => id === c.id))]
+    : character?.checks ?? ownChecks
+  const onWsCheck = (c: WorkspaceCheck): void => {
+    const own = useOwnChecks ? checks.find(({ check }) => check.id === c.id)?.check : undefined
+    if (own) {
+      setWsSpotMark(null)
+      showCell(c.id)
+      setWsProposalOpen(!!own.proposalId)
+      return
+    }
+    setWsProposalOpen(false)
+    const frameId = c.spot?.frameId ?? view.frameId
+    const cells = c.spot?.cells ?? []
+    setWsSpotMark(cells.length ? { id: c.id, frameId, cells, label: c.label } : null)
+    if (cells.length) showArea(c.id, frameId, cells)
+    else if (frameId !== view.frameId) selectCut(frameId)
+  }
+  const zoomTo = (z: number): void => setManualZoom(Math.max(1, Math.min(48, z)))
+  const viewMenu: WorkspaceCommand[] = [
+    ...(character?.legacyRig && partStage && onOpenStage ? [{ id: 'stage', label: '단계 화면', run: () => onOpenStage('06-parts') }] : []),
+    ...([['plain', '그대로'], ['shape', '실루엣'], ['grey', '흑백']] as const).map(([id, label]) => ({ id: `look-${id}`, label, on: look === id, run: () => setLook(id) })),
+    { id: 'flip', label: '좌우 뒤집어 보기', on: flip, run: () => setFlip(!flip) },
+    { id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) },
+    { id: 'preview-1x', label: '1배 미리 보기', on: wsPreview, run: () => setWsPreview(!wsPreview) },
+    ...(partStage ? [{ id: 'part-turn', label: '±15° 돌려 보기', on: partPopup === 'turn',
+      disabledWhy: !part ? '부위 고르기 먼저' : rig.turnWhy, run: () => togglePartPopup('turn') }] : []),
+    { id: 'compare-target', label: '다른 대상과 견주기', on: wsCompareTarget !== null && wsCompareTarget !== 'confirmed', run: () => {
+      selectComparison(wsCompareTarget === null || wsCompareTarget === 'confirmed' ? '' : null)
+    }, disabledWhy: view.compare || others.length ? null : '견줄 그림 없음' },
+    { id: 'compare-confirmed', label: '전후 비교', on: compare, disabledWhy: view.compare ? null : '확정한 판 없음', run: () => {
+      selectComparison(compare ? null : 'confirmed')
+    } },
+    ...(!layerPaint ? [{ id: 'underlay', label: '위 그림 옅게', on: showUnderlay, run: () => setUnderlayView(!underlayView), disabledWhy: underlayViewWhy ?? null }] : []),
+    { id: 'hidden', label: '가려진 곳 보기', on: hiddenView, run: () => setShowHidden(!showHidden), disabledWhy: hiddenWhy ?? null },
+    ...Object.entries(CANVAS_BACKGROUNDS).map(([value, label]) => ({ id: `bg-${value}`, label: `배경 ${label}`, on: background === value, run: () => {
+      const next = canvasBackground(value)
+      setBackground(next)
+      localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
+    } })),
+    { id: 'zoom-in', label: '크게 보기', run: () => zoomTo(zoom + 1), disabledWhy: zoom >= 48 ? '가장 큼' : null },
+    { id: 'zoom-out', label: '작게 보기', run: () => zoomTo(zoom - 1), disabledWhy: zoom <= 1 ? '가장 작음' : null },
+    { id: 'zoom-fit', label: '화면에 맞추기', run: () => setManualZoom(null) },
+    ...(view.drawn ? [{ id: 'model', label: '모형 보기', on: modelShown, run: () => setModelShown(!modelShown), disabledWhy: view.drawn.modelWhy }] : [])
+  ]
+  // The timeline's selected row is the layer used by these commands.
+  const layerAt = active ? view.layers.indexOf(active) : -1
+  const pickWhy = active ? null : '레이어 고르기 먼저'
+  const layerCommands: WorkspaceCommand[] = [
+    { id: 'layer-front', label: '고른 레이어 앞으로', disabledWhy: pickWhy ?? (layerAt === view.layers.length - 1 ? '맨 앞' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: 1 }) },
+    { id: 'layer-back', label: '고른 레이어 뒤로', disabledWhy: pickWhy ?? (layerAt === 0 ? '맨 뒤' : null), run: () => active && act({ type: 'moveLayer', layerId: active.id, delta: -1 }) },
+    { id: 'layer-rename', label: '고른 레이어 이름 바꾸기', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'rename', layerId: active.id, name: active.name }) },
+    { id: 'layer-opacity', label: '고른 레이어 보기 투명도', disabledWhy: pickWhy, run: () => active && setWsLayerDialog({ kind: 'opacity', layerId: active.id, name: active.name }) },
+    { id: 'layer-fx', label: '이펙트 레이어 더하기', run: () => act({ type: 'addLayer', kind: 'fx', name: 'fx.이펙트' }) },
+    { id: 'reference-delete', label: '고른 밑바탕 지우기', disabledWhy: pickWhy ?? active?.referenceDeleteWhy ?? null, run: () => active && act({ type: 'deleteReference', layerId: active.id }) }
+  ]
+  const dialogLayer = wsLayerDialog ? view.layers.find((l) => l.id === wsLayerDialog.layerId) ?? null : null
+  const partWhy = part ? null : '부위 고르기 먼저'
+  const rigCommands: WorkspaceCommand[] = rig && (rig.stage === 'parts' || rig.stage === 'motion') ? [
+    ...(rig.stage === 'parts' ? [part && !joined(part)
+      ? { id: 'pivot-join', label: '도는 점 합치기', run: () => joinPivot(part) }
+      : { id: 'pivot-split', label: '도는 점 나누기', disabledWhy: partWhy, run: () => part && splitPivot(part.id) }] : []),
+    { id: 'order-all', label: '순서 바꾸기는 모든 컷에', on: orderScope === 'all', run: () => setOrderScope(orderScope === 'all' ? 'frame' : 'all') },
+    { id: 'order-reset', label: '이 컷 부위 순서 되돌리기', disabledWhy: view.frames.find((f) => f.id === view.frameId)?.rigOrderChanged ? null : '바꾼 순서 없음',
+      run: () => act({ type: 'rigResetOrder', frameId: view.frameId }) }
+  ] : []
+  const editMenu: WorkspaceCommand[] = [
+    { id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' },
+    { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' },
+    ...rigCommands,
+    ...(partStage ? [] : layerPaint ? layerCommands.filter(({ id }) => id === 'layer-fx') : layerCommands),
+    { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
+    ...(!layerPaint ? [
+      { id: 'reference', label: '참고 그림 넣기', run: () => send(() => window.aixelEditor.editorAddReference(target)) }
+    ] : []),
+    { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
+  ]
+  const selectCut = (frameId: string): void => {
+    stopPlayback()
+    if (frameId === view.frameId) return
+    setLive(null)
+    switchingCut.current = frameId
+    act({ type: 'selectFrame', frameId }, () => { if (switchingCut.current === frameId) switchingCut.current = null })
+  }
+  const blockedCuts = new Set(checks.flatMap(({ check }) => !check.ok && check.level === 'block' && check.frameId ? [check.frameId] : []))
+  if (view.timeline) {
+    const frameId = view.frameId
+    const structureWhy = view.cutsWhy ?? null
+    const checkedFrames = view.frames.filter(({ id }) => checked.includes(id))
+    editMenu.push(
+      { id: 'cut-add', label: '빈 컷 추가', disabledWhy: structureWhy, run: () => act({ type: 'addFrame', after: frameId }) },
+      { id: 'cut-copy', label: '컷 복제', disabledWhy: structureWhy, run: () => act({ type: 'duplicateFrame', frameId }) },
+      { id: 'cut-prev', label: '컷을 앞으로 옮기기', disabledWhy: structureWhy ?? (cutAt === 0 ? '첫 컷' : null),
+        run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt - 1 }) },
+      { id: 'cut-next', label: '컷을 뒤로 옮기기', disabledWhy: structureWhy ?? (cutAt === view.frames.length - 1 ? '끝 컷' : null),
+        run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt + 1 }) },
+      { id: 'cut-delete', label: '컷 삭제', disabledWhy: structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 못 지움' : null),
+        run: () => act({ type: 'deleteFrame', frameId }) },
+      { id: 'cut-restore', label: '이 컷 되돌리기', disabledWhy: view.restoreWhy, run: () => act({ type: 'restoreFrame', frameId }) },
+      { id: 'tag-add', label: '컷 구간 이름 붙이기', disabledWhy: view.tagsWhy, run: () => setWsTagEdit({
+        name: null, draft: { name: '', from: checkedFrames[0]?.id ?? frameId, to: checkedFrames.at(-1)?.id ?? frameId, loop: true }
+      }) }
+    )
+    if (rig?.stage === 'motion' && !view.drawn) {
+      const rebuildWhy = rig.rebuildWhy ?? (!rigActive ? '리그 레이어 고르기 먼저' : null)
+      editMenu.push(
+        { id: 'cut-rebuild', label: '이 자세로 다시 만들기',
+          disabledWhy: rebuildWhy ?? (!rig.rebuildCuts.includes(frameId) ? '이 컷은 다시 만들 것 없음' : null),
+          run: () => act({ type: 'rigPose', frameId, rot: rig.pose?.rot ?? {} }) },
+        { id: 'cuts-rebuild', label: '남은 컷 모두 다시 만들기' + (rig.rebuildCuts.length ? ` · ${rig.rebuildCuts.length}컷` : ''),
+          disabledWhy: rebuildWhy ?? (!rig.rebuildCuts.length ? '다시 만들 컷 없음' : null),
+          run: () => act({ type: 'rigRebuildAll' }) }
+      )
+    }
+    // W81 F2b: on a character's motion the request is asked on the second line; no picked cut means the shown one.
+    const askCuts = character?.onRedoCuts
+    if (askCuts) editMenu.push({
+      id: 'cut-request', label: '고른 컷만 다시 요청',
+      disabledWhy: (checked.length ? checked : [frameId]).includes(view.frames[0].id) ? view.firstCutWhy : null,
+      run: () => askCuts(checked.length ? view.frames.flatMap(({ id }) => checked.includes(id) ? [id] : []) : [frameId])
+    })
+    else if (onRedoCuts) editMenu.push({
+      id: 'cut-request', label: '고른 컷만 다시 요청',
+      disabledWhy: checked.length === 0 ? '컷 머리에서 고르기 먼저'
+        : checked.includes(view.frames[0].id) ? view.firstCutWhy : null,
+      run: () => onRedoCuts(checked)
+    })
+    const held = tagsAt(view)
+    for (const tag of held) {
+      editMenu.push({
+        id: `tag-edit-${tag.name}`, label: `구간 「${tag.name}」 편집`, disabledWhy: view.tagsWhy,
+        run: () => setWsTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
+      })
+      if (held.length > 1) viewMenu.push({
+        id: `tag-play-${tag.name}`, label: `재생 구간 「${tag.name}」`, on: tag.name === (held.find(({ name }) => name === wsPlayTag) ?? held[0]).name,
+        run: () => { stopPlayback(); setWsPlayTag(tag.name) }
+      })
+    }
+  }
+  const selectComparison = (id: string | null): void => {
+    setWsCompareTarget(id)
+    setCompare(id === 'confirmed')
+    setPoseCompare(null)
+    setWsPoseReadOnly(false)
+    stopPlayback()
+    closeEffects()
+    deselect()
+  }
+  const picked = jointDrag ?? rig?.joints.find((j) => j.name === pickedJoint?.name && j.kind === pickedJoint.kind) ?? null
+  const pickJoint = (joint: EditorRigJoint): void => {
+    setPickedJoint({ kind: joint.kind, name: joint.name })
+    setFocusedJointId(joint.kind === 'pivot' ? joint.name : undefined)
+    setPointView(true)
+  }
+  const fixRig = (): void => {
+    selectTool(poseView === 'joints' ? 'joint' : 'part')
+  }
+  const togglePartPopup = (which: typeof partPopup): void => {
+    setHoverPart(null)
+    setFocusPart(null)
+    setPartPopup(partPopup === which ? null : which)
+  }
+  const confirmedCompare = compare && view.compare
+    ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
+    : null
+  const previewComparison = otherCompare ?? confirmedCompare
   return (
-    <div className="app ed-app">
-      <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack} crumbs={[libraryCrumb]}>
-        {onStage && isLayerPaintStage(target.stageId) ? (
-          <>
-            <span className="ed-state">{tilePaint ? '움직임' : '레이어'}에 넣기 전</span>
-            <button type="button" className="ed-commit" disabled={putting} onClick={() => void finishLayer(true)}>{putLabel}</button>
-            <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
-          </>
-        ) : onStage && rig?.guidesEditable ? (
-          <>
-            <span className="ed-state ed-state-short">{view.stateText}</span>
-            <span className="ed-state ed-guide-state" role="status">{guidesChanged ? '울타리 바뀜' : rig.appliedGuideHash ? '울타리 적용됨' : ''}</span>
-            {guideProblemCells?.length ? <span className="ed-state ed-state-short" role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
-            {guidesChanged || retryGuideCut ? <button type="button" className="ed-commit" onClick={() => returnFromGuides(true)}>돌아가서 다시 자르기</button> : null}
-            <button type="button" className="ed-commit ed-commit-quiet" onClick={() => returnFromGuides()}>{returnLabel}</button>
-          </>
-        ) : onStage ? (
-          <>
-            {runText && touchRun && isEnded(touchRun) ? (
-              <button type="button" className="ed-run-link" onClick={() => onStage()}>
-                {runText}
-              </button>
-            ) : (
-              <span className="ed-run-text">{runText ?? ''}</span>
-            )}
-            {target.stageId?.startsWith('motion-') ? (
-              <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view} layer={active} selection={selection}
-                checked={checked} ask={drawAsk} onStarted={(text) => setNote({ text, refused: false })} back={{ label: returnLabel, go: () => onStage() }} />
-            ) : (
-              <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
-                onStarted={(text) => setNote({ text, refused: false })} />
-            )}
-            <span className="ed-state ed-state-short">{view.stateText}</span>
-            <button type="button" className={fxPanel ? 'ed-commit ed-commit-quiet' : 'ed-commit'} onClick={() => onStage()}>
-              {returnLabel}
-            </button>
-          </>
-        ) : (
-          <>
-            {reasonFor ? (
-              // M51: as on the motion screen, a 「아니요」 review is confirmed past with a written reason.
-              <>
-                <span className="ed-state">그림 검토 · {reasonFor}</span>
-                <input className="ed-reason" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
-                  value={reason} onChange={(e) => setReason(e.target.value)} />
-                <button type="button" className="ed-commit" disabled={!reason.trim() || guidesChanged} onClick={() => commit(reason)}>까닭 적고 확정</button>
-              </>
-            ) : (
-              <>
-                <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
-                <button type="button" className="ed-commit" disabled={view.commitWhy !== null || guidesChanged} onClick={() => commit()}>
-                  판 확정
-                </button>
-              </>
-            )}
-          </>
-        )}
-        <button type="button" className="ed-btn-sm" aria-haspopup="dialog" onClick={openShortcuts}>단축키</button>
-      </EditorHeader>
-      {layerExitDialog}
-      {shortcutsOpen ? (
-        <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')}
-          onClose={() => setShortcutsOpen(false)} />
-      ) : null}
-      <div className="ed-body">
-        <nav className={rig?.guidesEditable ? 'ed-tools ed-tools-guides' : 'ed-tools'} aria-label="도구">
-          {/* 2판 2-9: on 05 관절 the person came to move joints, so the 관절 tool is the first in the bar. */}
-          {rigFirst ? (
-            <>
-              <span className="ed-tools-label">부위 도구</span>
-              {rigButtons}
-              <div aria-hidden="true" className="ed-tools-sep" />
-            </>
-          ) : null}
-          <span className="ed-tools-label">도구</span>
-          {TOOLS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              aria-pressed={selectedTool === t.id}
-              className="ed-tool"
-              aria-label={t.label}
-              aria-keyshortcuts={t.key ? t.key.toUpperCase() : undefined}
-              style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
-              disabled={guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id)}
-              title={guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id) ? GUIDE_LOCK : undefined}
-              onClick={() => selectTool(t.id)}
-            >
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
-                <path d={t.d} />
-              </svg>
-              <span>{t.label}</span>
-              {t.key ? <span aria-hidden="true" className="ed-tool-key">{t.key.toUpperCase()}</span> : null}
-            </button>
-          ))}
-          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-keyshortcuts="U"
-            aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={useUnderlay} onClick={toggleUnderlay}>
-            <span>밑바탕 색 (U)</span>
-            {underlayHelp ? <span id="ed-underlay-help" className="ed-underlay-help">{underlayHelp}</span> : null}
-          </button>
-          {rigTools.length > 0 && !rigFirst ? (
-            <>
-              <div aria-hidden="true" className="ed-tools-sep" />
-              <span className="ed-tools-label">부위 도구</span>
-              {rigButtons}
-            </>
-          ) : null}
-        </nav>
-        <section className="ed-center">
-          <div className="ed-viewbar">
-            <div className="ed-seg" role="group" aria-label="보기">
-              {(
-                [
-                  ['plain', '그대로'],
-                  ['shape', '실루엣'],
-                  ['grey', '흑백']
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={look === id}
-                  style={{ background: look === id ? '#404040' : 'transparent', color: look === id ? '#ffffff' : '#a3a3a3' }}
-                  onClick={() => setLook(id)}
-                >
-                  {label}
-                  <span className="ed-picked" aria-hidden="true">선택</span>
-                </button>
-              ))}
-            </div>
-            {toggles.map((o) => (
-              <ToggleButton key={o.label} {...o} />
+    <WorkspaceFrame
+      root={target.root}
+      crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,
+        disabledWhy: putting ? '처리하는 중' : null },
+        ...(layerPaint ? [{ label: view.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? view.stageLabel }] : [])]}
+      crumbMenus={character?.crumbMenus}
+      side={character?.side}
+      editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
+      viewMenu={viewMenu}
+      task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
+      tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
+      bar={<>
+        {!previewComparison ? <>
+        {fence.kind ? <>
+          <div className="wa-seg wa-pick-switch" role="group" aria-label="자를 범위">
+            <button type="button" aria-pressed={!fence.includeHidden} onClick={() => fence.setHidden(false)}>보이는 픽셀만</button>
+            <button type="button" aria-pressed={fence.includeHidden} onClick={() => fence.setHidden(true)}>가려진 픽셀까지</button>
+          </div>
+          <IconButton icon="trash" label="마지막 울타리 지우기" tip="below" onClick={fence.remove} disabledWhy={!fence.shapes.length ? '울타리 없음' : null} />
+          <IconButton icon="x" label="울타리 닫기" tip="below" onClick={() => { fence.clear(); setNote(null) }} />
+        </> : character?.bar}
+        {character?.legacyRig ? <button type="button" className="ws-btn" disabled={comparing}
+          onClick={fixRig}>직접 고치기</button> : null}
+        {partStage ? <>
+          <button type="button" className="ws-btn" aria-haspopup="dialog" aria-expanded={partPopup === 'range'}
+            onClick={() => togglePartPopup('range')}>부위 범위</button>
+          <button type="button" className="ws-btn" aria-haspopup="dialog" aria-expanded={partPopup === 'shapes'}
+            disabled={!part || comparing} onClick={() => togglePartPopup('shapes')}>모양</button>
+          <button type="button" className="ws-btn" aria-haspopup="dialog" aria-expanded={partPopup === 'palette'}
+            disabled={comparing} onClick={() => togglePartPopup('palette')}>팔레트</button>
+        </> : null}
+        {rig?.stage === 'motion' && rigActive && poseTool && part && part.turnBones.length > 0 ? (
+          <select className="ws-input ed-ws-bone-select" aria-label="돌릴 관절" disabled={comparing}
+            value={part.turnBones.find(({ id }) => id === boneId)?.id ?? part.turnBones[0].id}
+            onChange={(event) => setBoneId(event.currentTarget.value)}>
+            {part.turnBones.map(({ id }) => <option key={id} value={id}>{partLabel(id, rig.partNames)} · {rig.pose?.rot[id] ?? 0}°</option>)}
+          </select>
+        ) : null}
+        {layerPaint && onStage ? <>
+          <button className="ws-btn" type="button" aria-pressed={showUnderlay} disabled={!!underlayViewWhy}
+            title={underlayViewWhy} onClick={() => setUnderlayView(!underlayView)}>위 그림 옅게</button>
+          <EditorOpacity label="보기 투명도" value={underlayOpacity} onChange={setUnderlayOpacity} disabled={!showUnderlay} />
+          <button className="ws-btn ws-btn-quiet" type="button" disabled={putting} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
+        </> : null}
+        {poseView === 'joints' && fittedModel.model ? <>
+          {!character?.bar ? <select className="ws-input ed-ws-model-select" aria-label="마네킹" value={jointModel ? 'model' : ''}
+            onChange={(event) => setJointModel(event.currentTarget.value === 'model')}>
+            <option value="">모형 없음</option>
+            <option value="model">{fittedModel.model.plan.name}</option>
+          </select> : null}
+          <IconButton icon="overlay" label="모형 겹치기" tip="below" toggle={jointModel}
+            disabledWhy={fittedModel.picture ? null : '모형 읽는 중'} onClick={() => setJointModel(!jointModel)} />
+        </> : null}
+        {poseView === 'pose' ? <IconButton icon="eye" label="숨긴 부위 모두 보이기" tip="below"
+          disabledWhy={wsHiddenParts.size ? null : '숨긴 부위 없음'} onClick={() => setWsHiddenParts(new Set())} /> : null}
+        {(poseView || poseControls) && !fence.kind ? <IconButton icon="skeleton" label="몸 틀 겹치기" tip="below"
+          toggle={poseView === 'joints' ? pointView : wsBody}
+          onClick={() => poseView === 'joints' ? setPointView(!pointView) : setWsBody(!wsBody)} /> : null}
+        {poseView === 'parts' && !fence.kind ? <IconButton icon="attach" label="붙는 점 보기" tip="below"
+          toggle={wsPoints} onClick={() => setWsPoints(!wsPoints)} /> : null}
+        {partStage && !character?.timeline ? <IconButton icon="explode" label="부위 펼쳐 보기" tip="below"
+          toggle={wsSpread} keyHint="⌥" onClick={() => setWsSpread(!wsSpread)} /> : null}
+        {poseControls ? <IconButton icon="split" label={part && !joined(part) ? '도는 점 합치기' : '도는 점 나누기'} tip="below"
+          disabledWhy={part ? null : '부위 고르기 먼저'} onClick={() => part && (joined(part) ? splitPivot(part.id) : joinPivot(part))} /> : null}
+        {reasonFor ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
+          value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
+        {!layerPaint && (showUnderlay || onionShown.length) ? <EditorOpacity label="보기 투명도" value={showUnderlay ? underlayOpacity : onionOpacity}
+          onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
+        </> : null}
+        {wsCompareTarget !== null ? <select className="ws-input ed-ws-compare-select" aria-label="견줄 것" value={wsCompareTarget}
+          onChange={(event) => selectComparison(event.currentTarget.value)}>
+          <option value="">견줄 것 없음</option>
+          {view.compare ? <optgroup label="같은 에셋"><option value="confirmed">{view.compare.label}</option></optgroup> : null}
+          {others.length ? <optgroup label="다른 에셋">{others.map((item) => <option key={item.assetId} value={item.assetId}>
+            {item.name} · {item.previewSize?.width} × {item.previewSize?.height}
+          </option>)}</optgroup> : null}
+        </select> : null}
+        {previewComparison ? <PreviewModes mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
+        {tool === 'swap' && swapView && !comparing ? <span className="ws-bar-note">{swapView.edits.length.toLocaleString()}픽셀 바뀜</span> : null}
+        {view.drawn && !previewComparison ? <>
+          <span className="wa-sep" aria-hidden="true" />
+          <div className="wa-seg" role="group" aria-label="자세 그림 비교">
+            {([['wipe', '자세 그림 밀어 보기'], ['overlay', '자세 그림 겹쳐 보기']] as const).map(([mode, label]) => (
+              <button key={mode} type="button" aria-pressed={activePoseCompare === mode} onClick={() => {
+                const next = activePoseCompare === mode ? null : mode
+                setCompare(false)
+                setPoseCompare(next)
+                setWsPoseReadOnly(next !== null)
+                closeEffects()
+              }}>{activePoseCompare === mode ? '✓' : ''}{label}</button>
             ))}
-            <ToggleButton label="위 그림 옅게" on={showUnderlay} set={() => setUnderlayView(!underlayView)}
-              disabledWhy={underlayViewWhy} offWord="끔" />
-            {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '붙는 점 보기'} shortLabel={rig.stage === 'joints' ? '관절' : '붙는 점'} on={pointView && !rigHiddenWhy} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
-            {view.timeline ? (
-              <ToggleButton
-                label="앞 컷 겹쳐 보기"
-                shortLabel="앞 컷 겹치기"
-                on={onion && onionCells !== null}
-                set={() => setOnion(!onion)}
-                disabledWhy={onionCells === null ? '첫 컷 · 앞 컷 없음' : undefined}
-                offWord="없음"
-              />
-            ) : null}
-            {view.timeline ? (
-              <ToggleButton
-                label="뒤 컷 겹쳐 보기"
-                shortLabel="뒤 컷 겹치기"
-                on={onionNext && nextCells !== null}
-                set={() => setOnionNext(!onionNext)}
-                disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : undefined}
-                offWord="없음"
-              />
-            ) : null}
-            <div className="ed-view-more" ref={viewMoreRef}>
-              <button type="button" className="ed-toggle" aria-expanded={viewMore} onClick={() => setViewMore(!viewMore)}>더 보기</button>
-              {viewMore ? (
-                <div className="ed-view-more-panel">
-                  <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setShowHidden(!showHidden)} disabledWhy={hiddenWhy ?? undefined} offWord="끔" />
-                  {hiddenHelp ? <span className="dim-text">{hiddenHelp}</span> : null}
-                </div>
-              ) : null}
-            </div>
-            <select className="ed-toggle ed-background" aria-label="캔버스 배경" value={background} onChange={(e) => {
-              const next = canvasBackground(e.target.value)
-              setBackground(next)
-              localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
+          </div>
+          {activePoseCompare ? <EditorOpacity label="자세 그림 투명도" value={poseOpacity} onChange={setPoseOpacity} disabled={activePoseCompare !== 'overlay'} /> : null}
+          {modelShown && view.drawn.model ? <EditorOpacity label="모형 투명도" value={modelOpacity} onChange={setModelOpacity} /> : null}
+        </> : null}
+        {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view}
+          layer={active} selection={selection} checked={checked} ask={null} onStarted={(text) => setNote({ text, refused: false })} /> : null}
+        {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
+          onStarted={(text) => setNote({ text, refused: false })} />) : null}
+        {runText ? <span className="ws-bar-note">{runText}</span> : null}
+      </>}
+      state={stateText}
+      next={nextStep && comparing ? { ...nextStep, disabledWhy: '비교 끄기 먼저' } : nextStep}
+      tools={(() => {
+        // W82: 아이콘 + 툴팁(이름 · 키). 그리기 · 고르기 · 색 묶음; 시간표가 있으면 색 묶음을 한 단추로 접는다.
+        const toolOf = (t: (typeof wsTools)[number]): WorkspaceTool => ({
+          id: t.id, icon: TOOL_ICONS[t.id], label: t.label, keyHint: t.key?.toUpperCase(), pressed: !comparing && selectedTool === t.id,
+          note: t.hint?.split(' · ').slice(1).join(' · ') || null,
+          disabledWhy: comparing ? '비교 끄기 먼저' : putting ? '넣는 중' : t.id === 'part' && partToolWhy ? partToolWhy : guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id as RigTool) ? '울타리를 바꾼 뒤 · 다시 자르기 먼저' : null,
+          run: () => selectTool(t.id)
+        })
+        const group = (ids: readonly string[]): WorkspaceTool[] => wsTools.filter((t) => ids.includes(t.id)).map(toolOf)
+        const rigGroup = group(RIG_TOOLS.map(({ id }) => id))
+        if (poseView) return <>
+          <ToolGroup tools={rigGroup.map((t) => ({ ...t, pressed: !fence.kind && t.pressed,
+            label: t.id === 'move' ? '부위 칠하기' : t.label }))} />
+          {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker', 'select'])} /></> : null}
+          {poseView === 'parts' ? <><ToolSep /><ToolGroup tools={(['capsule', 'circle', 'rect'] as const).map((kind) => ({
+            id: kind, icon: kind, label: '울타리 ' + GUIDE_SHAPES[kind], pressed: fence.kind === kind,
+            disabledWhy: guidesChanged ? GUIDE_LOCK : !part?.placed ? '부위 고르기 먼저' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : null,
+            run: () => { setNote(null); fence.setKind(kind) }
+          }))} /></> : null}
+        </>
+        const draw = group(['pencil', 'eraser', 'fill', 'picker'])
+        const pick = group(['select'])
+        const colour = [...group(['swap', 'finish']), { id: 'underlay', icon: 'base' as const, label: '밑바탕 색', keyHint: 'U', toggle: useUnderlay,
+          note: underlayHelp ?? null, disabledWhy: comparing ? '비교 끄기 먼저' : null, run: toggleUnderlay }]
+        return <>
+          {rigGroup.length ? <><ToolGroup tools={rigGroup} /><ToolSep /></> : null}
+          <ToolGroup tools={draw} />
+          {pick.length ? <><ToolSep /><ToolGroup tools={pick} /></> : null}
+          <ToolSep />
+          <ToolGroup tools={colour} fold label="색 도구" />
+        </>
+      })()}
+      canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
+        {previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
+          : zoom > 0 ? canvasOf() : null}
+        {wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
+        {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
+        {guideTool && !fence.kind && !character && !comparing ? <div className="ed-ws-guide ws-pop">
+          <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} />
+        </div> : null}
+        {wsChecksOpen && wsProposalOpen ? <div className="ws-pop ws-pop-history ed-ws-proposal" role="dialog" aria-label="픽셀 정리 제안" data-ws-menu>
+          <div className="ws-pop-body">{checkPanel(true)}</div>
+          <div className="ws-pop-foot"><button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsProposalOpen(false)}>닫기</button></div>
+        </div> : null}
+      </div>}
+      right={partList ? 'wide' : undefined}
+      palette={partList ? partRows : fxPanel || partStage || poseView === 'joints' ? null : palettePanel}
+      timeline={poseView === 'joints' && rig ? <JointTimeline joints={rig.joints} picked={picked} frameId={view.frameId} docHash={view.docHash} onPick={pickJoint} />
+        : character?.timeline !== undefined ? character.timeline : (poseView || partList ? null
+        // A still picture with one shown layer has nothing for the timeline; a hidden one keeps its row to show it again.
+        : !layerPaint && !view.timeline && view.layers.length < 2 && view.layers.every((l) => l.visible) ? null
+        : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
+        headAction={<>
+          {view.timeline ? <>
+            <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={onion && onionCells !== null && !wsPlaying} onClick={() => setOnion(!onion)}
+              disabledWhy={onionCells === null ? '첫 컷 · 앞 컷 없음' : null} />
+            <IconButton icon="onion_next" label="뒤 컷 겹치기" tip="above" toggle={onionNext && nextCells !== null && !wsPlaying} onClick={() => setOnionNext(!onionNext)}
+              disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : null} />
+          </> : null}
+          <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} />
+        </>}
+        columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
+          onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
+        act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={layerPaint ? (id) => { if (layers.get(id)?.kind !== 'reference') setActiveId(id) } : setActiveId} onChecked={setChecked}
+        canCheck={!comparing && view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
+        rowsFor={layerPaint ? (rows) => rows.map((row) => layers.get(row.id)?.kind === 'reference'
+          ? { ...row, name: `밑바탕 · ${row.name}`, visible: undefined } : row) : character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
+        playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
+      checks={wsChecks}
+      checked={character?.checks !== undefined || !!touch?.checks}
+      onChecksOpen={setChecksOpen}
+      openChecks={character?.openChecks}
+      checkDetail={touch && useOwnChecks ? checkPanel() : undefined}
+      onCheck={onWsCheck}
+      onFixCheck={character?.legacyRig && !comparing ? fixRig : undefined}
+      checkActions={character?.checkActions ?? (recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
+      undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' }}
+      redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' }}
+      history={<HistoryPanel rows={view.history} />}
+      note={note ? <span className={note.refused ? 'ed-msg-refused' : undefined} title={note.text}>{note.refused ? `거절함 · ${note.text}` : note.text}</span> : fence.kind ? '울타리 ' + GUIDE_SHAPES[fence.kind] + ' · 끌어서 그리고 손잡이로 조절' : hint}
+      // W81 F2b: the part line (지금 부위 …) is said here, not over the picture.
+      info={[partRange?.line && !played ? partRange.line : null, `${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
+        view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
+    >
+      {layerExitDialog}
+      {partPopup === 'range' && partStage ? <div className="ws-dialog ed-part-popup" role="dialog" aria-label="부위 범위">
+        <div className="wa-seg" role="group" aria-label="부위 색">
+          {([['none', '끔'], ['part', '고른 부위'], ['all', '부위 색 모두 보기']] as const).map(([mode, label]) => (
+            <button key={mode} type="button" aria-pressed={rangeMode === mode} onClick={() => setRange(mode)}>{label}</button>
+          ))}
+        </div>
+        <div className="wa-seg" role="group" aria-label={rangeMode === 'all' ? '부위 색 진하기' : '다른 부위 진하기'}>
+          <button type="button" disabled={rangeMode === 'none'} aria-pressed={rangeStrength === RANGE_STRENGTH}
+            onClick={() => setRangeStrength(RANGE_STRENGTH)}>옅게</button>
+          <button type="button" disabled={rangeMode === 'none'} aria-pressed={rangeStrength === 100}
+            onClick={() => setRangeStrength(100)}>진하게</button>
+        </div>
+        {!partList ? partRows : null}
+        <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
+      </div> : null}
+      {partPopup === 'shapes' && partStage && part ? <div className="ws-dialog ed-part-popup" role="dialog" aria-label="모양">
+        <strong>{part.name}</strong>
+        <ul className="ed-part-shapes">
+          {part.shapes.map((shape) => <li key={shape.id} className="ws-dialog-row">
+            <span>{shape.id}{shape.angle ? ` ${shape.angle}` : ''}{shape.id === part.placed?.shapeId ? ' · 이 컷' : ''}{shape.touched ? ' · 손수정' : ''}{shape.usedIn ? ` · ${shape.usedIn}` : ''}</span>
+            <button type="button" className="ws-btn" disabled={comparing || !rigActive} onClick={() => act({
+              type: 'rigDuplicateShape', shapeId: shape.id, name: shapeCopyName(shape, part.id, part.shapes.map(({ id }) => id))
+            })}>복제</button>
+            <button type="button" className="ws-btn" disabled={comparing || !rigActive || !!shape.deleteWhy}
+              title={shape.deleteWhy ?? undefined} onClick={() => act({ type: 'rigDeleteShape', shapeId: shape.id })}>지우기</button>
+          </li>)}
+        </ul>
+        {rig.ramps.filter(({ name }) => !part.ramps.length || part.ramps.includes(name)).map((ramp) => (
+          <fieldset key={ramp.name} className="ed-rig-lock" disabled={comparing || !rigActive}>
+            <RampRow ramp={ramp} paintColor={paintColor} act={act} />
+          </fieldset>
+        ))}
+        <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
+      </div> : null}
+      {partPopup === 'palette' && partStage && !comparing ? <div className="ws-dialog ed-part-popup ed-part-palette" role="dialog" aria-label="팔레트">
+        {palettePanel}
+        <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
+      </div> : null}
+      {partPopup === 'turn' && partStage && part ? <div className="ws-dialog ed-part-popup" role="dialog" aria-label="±15° 돌려 보기">
+        <TurnRow state={turn} boxW={88} label={part.name} />
+        <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
+      </div> : null}
+      {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}
+        onClose={() => setWsTagEdit(null)}
+        onSave={(draft) => {
+          const next = { name: draft.name, from: draft.from, to: draft.to, repeat: draft.loop ? 0 : 1 }
+          act(wsTagEdit.name === null ? { type: 'addTag', ...next } : { type: 'editTag', name: wsTagEdit.name, next })
+          setWsTagEdit(null)
+        }}
+        onDelete={() => {
+          if (wsTagEdit.name !== null) act({ type: 'deleteTag', name: wsTagEdit.name })
+          setWsTagEdit(null)
+        }} /> : null}
+      {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
+      {wsLayerDialog && dialogLayer ? (
+        <div className="ws-dialog" role="dialog" aria-label={wsLayerDialog.kind === 'rename' ? '레이어 이름 바꾸기' : '레이어 보기 투명도'}>
+          {wsLayerDialog.kind === 'rename' ? (
+            <form onSubmit={(e) => {
+              e.preventDefault()
+              const name = wsLayerDialog.name.trim()
+              if (name && name !== dialogLayer.name) act({ type: 'renameLayer', layerId: dialogLayer.id, name })
+              setWsLayerDialog(null)
             }}>
-              {Object.entries(CANVAS_BACKGROUNDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <div className="ed-zoom">
-              <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setManualZoom(Math.max(1, zoom - 1))}>
-                −
-              </button>
-              <span>{zoom}배</span>
-              <button type="button" aria-label="크게 보기" disabled={zoom >= 48} onClick={() => setManualZoom(Math.min(48, zoom + 1))}>
-                +
-              </button>
+              <input className="ws-input" aria-label="레이어 이름" autoFocus value={wsLayerDialog.name}
+                onChange={(e) => setWsLayerDialog({ ...wsLayerDialog, name: e.target.value })} />
+              <button type="submit" className="ws-btn">저장</button>
+              <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsLayerDialog(null)}>닫기</button>
+            </form>
+          ) : (
+            <div className="ws-dialog-row">
+              <span>{dialogLayer.name}</span>
+              <EditorOpacity label="보기 투명도" value={layerOpacity.of(dialogLayer)} onChange={(next) => layerOpacity.set(dialogLayer, next)} />
+              <span className="ws-bar-note">보기만 옅게 · 결과 그림은 그대로</span>
+              <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setWsLayerDialog(null)}>닫기</button>
             </div>
-          </div>
-          <div className="ed-canvas-area" ref={stageRef}>
-            {zoom > 0 ? canvasOf(false) : null}
-            {played ? (
-              <span className="ed-cut-chip" role="status">
-                재생 중 · 컷 {view.frames.findIndex((f) => f.id === played.id) + 1} · {played.durationMs}ms
-              </span>
-            ) : view.timeline ? (
-              <span className="ed-cut-chip">
-                컷 {cutAt + 1}{view.frames[cutAt]?.rigOrderChanged ? ' · 순서 바꿈' : ''} · {view.frames[cutAt]?.durationMs}ms
-              </span>
-            ) : null}
-            {fxPanel ? (
-              <span className={hasEffectChanges ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
-                {hasEffectChanges ? '미리 보기' : '미리 보기 · 바뀔 픽셀 없음'}
-              </span>
-            ) : tool === 'swap' && !compare ? (
-              <span className="ed-swap-chip" role="status">
-                {swapView ? (
-                  <>
-                    <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: swapView.from }} />
-                    <span aria-hidden="true">→</span>
-                    <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: useUnderlay ? 'transparent' : paintColor ?? 'transparent' }} />
-                    <strong>{swapView.edits.length.toLocaleString()}픽셀</strong>
-                    <span className="dim-text">{selection ? '사각형 선택 안' : '레이어 전체'}{useUnderlay ? ' · 밑바탕 색으로' : ''}</span>
-                  </>
-                ) : <span className="dim-text">{swapIdle}</span>}
-              </span>
-            ) : drawer === 'checks' && spot && spot.checkId === checkId ? <span className="ed-drawer-note">검사 픽셀 확대</span> : null}
-            {popIntro ? (
-              <div className="ed-pop-intro" role="status">
-                <span><kbd>P</kbd> 마우스 옆에 팔레트 · <kbd>T</kbd> 마우스 옆에 도구 · <kbd>?</kbd> 단축키 전체 보기</span>
-                <button type="button" className="ed-btn-sm" onClick={() => setPopIntro(false)}>닫기</button>
-              </div>
-            ) : null}
-            <div className="ed-drawer" ref={drawerRef} hidden={drawer === null}>
-              <div hidden={drawer !== 'timeline'}>
-                {view.timeline ? (
-                  <Timeline
-                    view={view}
-                    checked={checked}
-                    onChecked={setChecked}
-                    act={(action) => {
-                      if (action.type === 'selectFrame') setLive(null)
-                      act(action)
-                    }}
-                    onNote={(text, refused) => setNote({ text, refused })}
-                    onRedoCuts={onRedoCuts ?? null}
-                    aiCuts={aiCuts}
-                  />
-                ) : null}
-              </div>
-              <div hidden={drawer !== 'preview'}>
-                {!view.timeline ? (
-                  <OneXPreview view={view} cells={composite}>
-                    {!rig ? (
-                      <OthersRow rows={others} width={view.width} height={view.height} cells={composite} />
-                    ) : null}
-                  </OneXPreview>
-                ) : null}
-              </div>
-              <div hidden={drawer !== 'history'}>
-                <HistoryPanel rows={view.history} />
-              </div>
-              <div hidden={drawer !== 'checks'}>
-                {touch ? checkPanel() : null}
-              </div>
-            </div>
-          </div>
-          <div className="ed-status">
-            <span className="ed-hint" title={hint || undefined}>{hint}</span>
-            <span className={note?.refused ? 'ed-msg ed-msg-refused' : 'ed-msg'} title={note?.text}>
-              {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
-            </span>
-            <ErrorDetail detail={note?.detail} className="ed-msg-detail" />
-            {note?.undo ? <button type="button" className="ed-status-undo" disabled={checkBusy} onClick={note.undo}>되돌리기</button> : null}
-          </div>
-          <div className="ed-bar">
-            {view.timeline ? (
-              <>
-                {drawerButton('timeline', '타임라인', `컷 ${cutAt + 1}/${view.frames.length}${view.frames.length > 1 ? ' · , . 키로 넘김' : ''}`)}
-                {/* 2판 2-8: the one set of cut buttons; the timeline has none of its own. */}
-                <>
-                  <button type="button" className="ed-btn-sm ed-bar-step" aria-label="이전 컷 보기" aria-keyshortcuts="," title="이전 컷 (,)" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt - 1 + view.frames.length) % view.frames.length].id })}>‹</button>
-                  {view.frames.length > 1 && range ? (
-                    <button type="button" className="ed-btn-sm ed-bar-play" aria-pressed={playAt !== null}
-                      title={`${range.label} · 1배 재생`}
-                      onClick={() => setPlayAt(playAt !== null ? null : Math.max(0, range.frames.findIndex((f) => f.id === view.frameId)))}>
-                      {playAt !== null ? '멈춤' : '재생'}
-                    </button>
-                  ) : null}
-                  <button type="button" className="ed-btn-sm ed-bar-step" aria-label="다음 컷 보기" aria-keyshortcuts="." title="다음 컷 (.)" onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt + 1) % view.frames.length].id })}>›</button>
-                </>
-              </>
-            ) : drawerButton('preview', '1배 미리 보기', rig ? '고른 부위 돌려 보기' : '다른 캐릭터와 나란히')}
-            <div className="ed-history-btns">
-              <button type="button" className="ed-btn-sm" aria-label="되돌리기" aria-keyshortcuts="Meta+Z" disabled={!view.canUndo} onClick={undo}>
-                되돌리기 <span className="dim-text">⌘Z</span>
-              </button>
-              <button type="button" className="ed-btn-sm" aria-label="다시 하기" aria-keyshortcuts="Meta+Shift+Z" disabled={!view.canRedo} onClick={redo}>
-                다시 하기
-              </button>
-            </div>
-            {drawerButton('history', '편집 기록', `수정 ${view.history.length}건`)}
-            {touch ? drawerButton('checks', '검사', checkWords(touch).bar) : null}
-          </div>
-        </section>
-        <aside className="ed-side">
-          {fxPanel ?? (<>
-          {palettePanel}
-          {view.directionsText ? (
-            <section className="ed-side-sec">
-              <p className="dim-text ed-layer-why">방향 · {view.directionsText}</p>
-            </section>
-          ) : null}
-          {view.drawn ? (
-            <section className="ed-side-sec">
-              <div className="ed-side-head">
-                <h2>자세 그림 비교</h2>
-                <span className="dim-text ed-pose-status" role="status">{activePoseCompare === 'wipe' ? '밀어 보기 중' : activePoseCompare === 'overlay' ? '겹쳐 보기 중' : '비교 끔'}</span>
-              </div>
-              <div className="ed-pose-compare">
-                <CompareView pair mode={activePoseCompare}
-                  setMode={(mode) => {
-                    setCompare(false)
-                    setPoseCompare(activePoseCompare === mode ? null : mode)
-                  }}
-                  opacity={poseOpacity} setOpacity={setPoseOpacity} opacityLabel="자세 그림" />
-                <button type="button" className="ed-btn-sm" aria-pressed={modelShown} disabled={view.drawn.modelWhy !== null} title={view.drawn.modelWhy ?? undefined} onClick={() => setModelShown(!modelShown)}>모형 보기</button>
-              </div>
-              <OpacityControl label="모형" value={modelOpacity} onChange={setModelOpacity} visible={modelShown && view.drawn.model !== null} />
-              <p className="dim-text ed-layer-why">{compare ? '확정한 판과 비교 중' : view.drawn.modelWhy ?? view.drawn.model?.note}</p>
-            </section>
-          ) : null}
-          {guideTool ? <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} /> : null}
-          <LayersPanel
-            compact={rig !== null}
-            view={view}
-            opacity={layerOpacity}
-            fadeAbove={hiddenView && !rigActive}
-            wholeFade={showUnderlay}
-            activeId={activeId}
-            editId={poseTool ? undefined : drawLayerId ?? undefined}
-            onActive={setActiveId}
-            onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}
-            onMove={(layer, delta) => act({ type: 'moveLayer', layerId: layer.id, delta })}
-            onRename={(layer, name) => act({ type: 'renameLayer', layerId: layer.id, name })}
-            onAdd={(kind) => act({ type: 'addLayer', kind, name: kind === 'fx' ? 'fx.이펙트' : '새 레이어' })}
-            onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
-            onDeleteReference={(layer) => act({ type: 'deleteReference', layerId: layer.id })}
-          />
-          {rig && !guideTool ? (
-            <RigPanel
-              rig={rig}
-              range={{ mode: rangeMode, setMode: setRange, strength: rangeStrength, setStrength: setRangeStrength }}
-              points={part ? { joined: joined(part), onSplit: () => splitPivot(part.id), onJoin: () => joinPivot(part) } : null}
-              frameId={view.frameId}
-              selected={part}
-              onHoverPart={setHoverPart}
-              onFocusPart={setFocusPart}
-              onSelect={(id) => {
-                setPartId(id)
-                setActiveId(rig.layerId)
-              }}
-              bone={part?.turnBones.some((bone) => bone.id === boneId) ? boneId : part?.turnBones[0]?.id ?? null}
-              onBone={(id) => {
-                const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id))
-                if (!owner) return
-                setPartId(owner.id)
-                setBoneId(id)
-                setActiveId(rig.layerId)
-                selectTool('part')
-              }}
-              rigActive={rigActive}
-              turn={turn}
-              paintColor={paintColor}
-              scope={orderScope}
-              onScope={setOrderScope}
-              orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
-              act={act}
-              onNote={(text) => setNote({ text, refused: false })}
-              draw={view.drawn && rig.stage === 'motion' ? { ...drawButtons(view, view.drawn, rig, rebuilding), poseChanged, onDraw: askDraw } : null}
-            />
-          ) : null}
-          </>)}
-        </aside>
-      </div>
+          )}
+        </div>
+      ) : null}
       {pop ? (
         <CursorPop at={pop} label={pop.kind === 'palette' ? '마우스 옆 팔레트' : '마우스 옆 도구'} onClose={() => setPop(null)}>
           {pop.kind === 'palette' ? (
-            <PalettePop
-              palette={view.palette}
-              color={paintColor}
-              onPick={(hex) => {
-                setColor(hex)
-                setPalNote({ kind: 'none' })
-                setPop(null)
-              }}
-            />
+            <PalettePop palette={view.palette} color={paintColor} onPick={(hex) => { setColor(hex); setPalNote({ kind: 'none' }); setPop(null) }} />
           ) : (
-            <ToolPop
-              tools={[...TOOLS, ...rigTools].filter((t) => (t.id !== 'part' || !partToolWhy) && (!guidesChanged || !GUIDE_LOCKED_TOOLS.has(t.id)))}
-              tool={tool}
-              onPick={(id) => {
-                const t = [...TOOLS, ...rigTools].find((x) => x.id === id)
-                if (t) selectTool(t.id)
-                setPop(null)
-              }}
-            />
+            <ToolPop tools={TOOLS} tool={tool} onPick={(id) => { const t = TOOLS.find((x) => x.id === id); if (t) selectTool(t.id); setPop(null) }} />
           )}
         </CursorPop>
       ) : null}
-    </div>
+    </WorkspaceFrame>
   )
 }
 

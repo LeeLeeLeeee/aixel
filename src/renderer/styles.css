@@ -700,8 +700,7 @@ input.step-chips-type {
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
 .new-effect-name-status { min-block-size: 1lh; }
-/* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row.
-   (`.pick-cards` is the motion screen's, in motion.css.) */
+/* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row. */
 .material-grid { display: block; }
 .material-grid > * + * { margin-top: 16px; }
 .material-pair { display: flex; gap: 32px; }

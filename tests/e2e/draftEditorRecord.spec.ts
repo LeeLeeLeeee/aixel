@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,7 +62,7 @@ async function openEditor(kind: 'scene' | 'paint', square = false) {
       await design.commitVersion('human')
       await openStage(target)
     }
-    await writeClassicSettings(join(temp, 'electron'))
+    await writeTestSettings(join(temp, 'electron'))
     app = await electron.launch({
       args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })

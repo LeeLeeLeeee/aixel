@@ -59,7 +59,7 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
     const bin = join(temp, 'bin')
     await mkdir(bin)
     const plan = { body: { choices: { label: '꼬리 생쥐' }, reason: '시험 초안', waitMs: 6000 } }
@@ -198,7 +198,7 @@ test('U7 06 가려진 곳 부위: 이펙트 부위는 고를 수 없음', async 
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDesign: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     try {
       const page = await app.firstWindow()

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
 
 type TaskName = '디자인 고르기' | '픽셀 손질' | '자세 확인'
 type TaskCardName = TaskName | '동작 만들기 · 선택' | '게임에 보내기'
@@ -14,12 +15,24 @@ function taskCard(page: Page, name: TaskCardName) {
 }
 
 export async function waitForTaskScreen(page: Page, name: TaskName): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
-  await expect(taskCard(page, name)).toHaveAttribute('aria-current', 'page')
+  if (name === '디자인 고르기') return expect(page.locator('[data-workspace-design]')).toBeVisible()
+  if (name === '픽셀 손질') return expect(page.locator('[data-workspace-touch]')).toBeVisible()
+  const pose = currentStage(page).filter({ hasText: /^자세$/ })
+  const heading = page.getByRole('heading', { level: 1, name, exact: true })
+  await expect(pose.or(heading)).toBeVisible()
+  if (await heading.isVisible()) await expect(taskCard(page, name)).toHaveAttribute('aria-current', 'page')
 }
 
 export async function toTaskScreen(page: Page, name: TaskName): Promise<void> {
-  await taskCard(page, name).click()
+  const workspace = page.locator('.ws')
+  await expect(workspace.or(page.locator('.task-strip')).first()).toBeVisible()
+  if (await workspace.isVisible()) {
+    const step = name === '디자인 고르기' ? '시안' : name === '픽셀 손질' ? '손질' : '자세'
+    await expect(page.locator('.ws-tab, .ws-task').first()).toBeVisible()
+    if (!(await currentStage(page).filter({ hasText: new RegExp(`^${step}$`) }).isVisible())) await openStage(page, new RegExp(`^${step}$`))
+  } else {
+    await taskCard(page, name).click()
+  }
   await waitForTaskScreen(page, name)
 }
 
@@ -30,52 +43,105 @@ export async function backToTaskScreen(page: Page, name: TaskName): Promise<void
 
 export async function openTaskMotion(page: Page, motionName?: string): Promise<void> {
   const card = taskCard(page, '동작 만들기 · 선택')
-  await card.click()
-  await expect(card).toHaveAttribute('aria-current', 'page')
-  const list = page.getByRole('navigation', { name: '동작 목록', exact: true })
-  await expect(list).toBeVisible()
+  const stageTitle = page.locator('.stage-title h1')
+  await expect(card.or(stageTitle).or(page.locator('.ws-tab, .ws-task').first()).first()).toBeVisible()
+  if (await card.isVisible()) await card.click()
+  else if (await stageTitle.isVisible()) {
+    await page.getByRole('button', { name: '동작', exact: true }).click()
+  } else {
+    await openStage(page, /^동작$/)
+  }
+  await expect(currentStage(page)).toHaveText('동작')
   if (!motionName) return
-  const name = motionName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const motion = list.getByRole('button', { name: new RegExp(`^${name}(?: · |$)`) })
-  await motion.click()
-  await expect(motion).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${name}(?: \\d+판)?$`) })).toBeVisible()
+  const menu = page.locator('.ws-crumb-menu').first()
+  await menu.click()
+  await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: motionName, exact: true }).click()
+  await expectMotion(page, motionName)
+}
+
+export async function buildMotionSource(page: Page, clip: string): Promise<void> {
+  await page.locator('.ws-crumb-menu').first().click()
+  const source = new RegExp(`^(새 동작|내 동작) · ${clip}( · |$)`)
+  await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: source }).first().click()
+  await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(clip)
+  const cleanup = page.getByRole('button', { name: /^✓?자동 정리$/ })
+  if (await cleanup.getAttribute('aria-pressed') === 'true') await cleanup.click()
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText(`${clip} 만들기`)
+  await next.click()
+  await expectMotion(page, clip, 180_000, { timeline: false })
+}
+
+export async function reviewBuiltMotion(page: Page, name: string): Promise<string | null> {
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText(/에게 검토 요청$|^동작 만들기$|^이어서 만들기 · /, { timeout: 60_000 })
+  if (await next.textContent() === '동작 만들기') {
+    await next.click()
+    await expect(next).toHaveText(/에게 검토 요청$|^이어서 만들기 · /, { timeout: 90_000 })
+  }
+  if ((await next.innerText()).startsWith('이어서 만들기')) return page.locator('.ws-state').innerText()
+  await expect(page.locator('.ws-timeline')).toBeVisible()
+  await next.click()
+  const confirm = page.getByRole('button', { name: `${name} 확정`, exact: true })
+  const blocked = page.getByRole('button', { name: '막힌 곳 보기', exact: true })
+  await expect(confirm.or(blocked)).toBeVisible({ timeout: 90_000 })
+  if (await blocked.isVisible()) return page.locator('.ws-state').innerText()
+  await confirm.click()
+  await expect(next).toHaveText('게임에 보내기', { timeout: 30_000 })
+  return null
+}
+
+export async function sendBuiltMotion(page: Page): Promise<void> {
+  await page.locator('.ws-next').click()
+  const side = page.getByRole('dialog', { name: '확인 칸' })
+  await side.getByRole('button', { name: '보내기', exact: true }).click()
+  await expect(side).toContainText(/\d+번째 묶음/)
+  await side.getByRole('button', { name: '닫기', exact: true }).click()
 }
 
 export async function openTaskSend(page: Page, rowName = '기준 그림'): Promise<void> {
-  const card = taskCard(page, '게임에 보내기')
-  await card.click()
+  await expect(page.locator('.ws').or(page.locator('.task-strip')).first()).toBeVisible()
+  if (await page.locator('.task-strip').isVisible()) await taskCard(page, '게임에 보내기').click()
+  else {
+    if (!(await page.locator('[data-workspace-touch]').isVisible())) await toTaskScreen(page, '픽셀 손질')
+    await openStage(page, /^보내기$/)
+  }
   await expect(page.getByRole('heading', { level: 1, name: '게임에 보내기', exact: true })).toBeVisible()
-  await expect(card).toHaveAttribute('aria-current', 'page')
   const plan = page.getByRole('table', { name: '보낼 판', exact: true })
   const row = plan.getByRole('button', { name: `${rowName} 비교 보기`, exact: true })
   await row.click()
   await expect(row).toHaveAttribute('aria-pressed', 'true')
 }
 
-/**
- * W74: a character's 디자인 고르기 and 픽셀 손질 open on the task screen. Checks of the stage screens go there the way a
- * person does: 「더 보기 · 단계 화면으로 열기」 and the stage's button; from there on the stage screen stays one (strip,
- * editor). `label`: the stage to end on (its strip name, 「픽셀」); without it, the stage the address already holds.
- */
+/** Opens the explicit stage screen and optionally moves to another stage in its strip. */
 export async function toStageScreen(page: Page, label?: string): Promise<void> {
-  const task = page.locator('.task-screen')
   const title = page.locator('.stage-title h1')
-  await expect(task.or(title).first()).toBeVisible()
-  // A stage screen the address opened (자세 확인, other kinds): its strip leads by address, so a task stage turns
-  // into the task screen there.
-  if (label && !(await task.count()) && (await title.textContent()) !== label) {
-    await page.locator(`.strip-box[title="${label}"]`).click()
-    await expect(task.or(title.getByText(label, { exact: true })).first()).toBeVisible()
-  }
-  if (await task.count()) {
-    const stageId = await task.getAttribute('data-stage')
-    await task.locator('summary', { hasText: '단계 화면으로 열기' }).click()
-    const stages = task.locator('.task-stages button')
-    const here = label ? stages.filter({ hasText: new RegExp(`^${label} 단계 화면$`) }) : task.locator(`.task-stages button[data-stage="${stageId}"]`)
-    await ((await here.count()) ? here : stages.first()).click()
+  const view = page.getByRole('button', { name: '보기', exact: true })
+  const task = page.locator('.task-screen')
+  const summary = task.locator('summary', { hasText: '단계 화면으로 열기' })
+  await expect(title.or(view).or(task).first()).toBeVisible()
+  if (!(await title.isVisible())) {
+    if (await page.locator('.ed-canvas-area').isVisible()) await toTaskScreen(page, '픽셀 손질')
+    await expect(view.or(summary).first()).toBeVisible()
+    if (await view.isVisible()) {
+      await view.click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+    } else {
+      const stageId = await task.getAttribute('data-stage')
+      await summary.click()
+      const stages = task.locator('.task-stages button')
+      const here = task.locator(`.task-stages button[data-stage="${stageId}"]`)
+      await ((await here.count()) ? here : stages.first()).click()
+    }
   }
   await expect(title).toBeVisible()
-  if (label && (await title.textContent()) !== label) await page.locator(`.strip-box[title="${label}"]`).click()
-  if (label) await expect(title).toHaveText(label)
+  if (label && (await title.textContent()) !== label) {
+    await page.locator(`.strip-box[title="${label}"]`).click()
+    await expect(title.and(page.getByRole('heading', { name: label, exact: true })).or(summary)).toBeVisible()
+    if (await summary.isVisible()) {
+      await summary.click()
+      await task.getByRole('button', { name: `${label} 단계 화면`, exact: true }).click()
+    }
+    await expect(title).toHaveText(label)
+  }
 }

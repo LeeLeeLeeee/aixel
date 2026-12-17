@@ -1,7 +1,7 @@
 // M19b 검사 켜고 끄기 화면: 에셋 줄 「검사」 펼침, 편집기의 검사 설정과 되돌리기, 꺼 둔 검사 끝 줄, 확정 안내와 판 기록,
 // 새 에셋 기본. 라이브러리는 임시 폴더. AIXEL_E2E_BEFORE=1이면 이 기능이 없는 빌드에서 같은 장면만 찍고 끝냅니다(전후 캡처).
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -65,7 +65,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -141,45 +141,45 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await summary.click()
       await expect(checksCard.getByText('색 덩어리', { exact: true })).toBeVisible()
 
-      // 2. In the editor, the checklist controls advisory rules and supports undo.
+      // 2. In the editor, advisory rules can be turned off and back on.
       await page.getByRole('button', { name: '직접 고치기' }).first().click()
       await expect(page.locator('.ed-hit')).toBeVisible()
-      await page.getByRole('button', { name: /^검사/ }).click()
-      const drawer = page.locator('.ed-drawer')
-      await expect(drawer).toBeVisible()
+      const openChecks = page.locator('.ws-checks-btn')
+      const list = page.getByRole('dialog', { name: '검사 목록', exact: true })
+      const drawer = page.getByRole('dialog', { name: '검사 설정', exact: true })
+      const openDrawer = async () => {
+        await openChecks.click()
+        await expect(list).toBeVisible()
+        await list.getByRole('button', { name: '검사 설정', exact: true }).click()
+      }
+      const message = page.locator('.ws-note [title]')
+      await openDrawer()
       await expect(drawer.getByRole('button', { name: /이 검사 끄기/ })).toHaveCount(0)
       await shot(page, 'editor-checks')
       const settings = drawer.locator('.ed-check-settings')
       const openSettings = settings.getByRole('button', { name: '검사 설정', exact: true })
       const clusters = settings.getByRole('checkbox', { name: '색 덩어리', exact: true })
-      await expect(clusters).toHaveCount(0)
+      await expect(clusters).toBeHidden()
       await openSettings.click()
       await expect(settings.getByRole('checkbox', { name: '바닥 닿음' })).toHaveCount(0)
       await expect(clusters).toBeChecked()
       await clusters.click()
       await expect(clusters).not.toBeChecked()
-      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리 끔')
+      await expect(message).toHaveText('색 덩어리 끔')
       await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toHaveCount(0)
       await expect(drawer.locator('.ed-check-off')).toContainText('꺼 둔 검사 1개 · 색 덩어리')
       await shot(page, 'editor-check-off')
-      await page.keyboard.press('Escape')
-      await page.locator('.ed-status').getByRole('button', { name: '되돌리기' }).click()
-      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리 다시 켬')
+      await clusters.click()
+      await expect(clusters).toBeChecked()
+      await expect(message).toHaveText('색 덩어리 다시 켬')
       await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toBeVisible()
       await expect(drawer.locator('.ed-check-off')).toHaveCount(0)
-      await openSettings.click()
-      await expect(clusters).toBeChecked()
-      await clusters.click()
-      await expect(clusters).not.toBeChecked()
-      await expect(drawer.locator('.ed-check-off')).toContainText('색 덩어리')
-      await clusters.click()
-      await expect(clusters).toBeChecked()
-      await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toBeVisible()
       // Off again, to confirm v2 with it off.
       await clusters.click()
       await expect(clusters).not.toBeChecked()
-      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리 끔')
-      await page.getByRole('button', { name: '단계 화면으로' }).first().click()
+      await expect(message).toHaveText('색 덩어리 끔')
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
 
       // 3 (second half). The confirm line names what this version records; the version list shows it after.
       await expect(page.getByText('꺼 둔 검사 1개(색 덩어리)', { exact: false }).first()).toBeVisible()

@@ -89,7 +89,7 @@ export function configureStageRuns(service: StageRuns): void {
 
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
 const defaultSettings: StageSettings = {
-  pythonPath: 'python3', agyDraw: true, defaultTool: 'codex', workspace: true,
+  pythonPath: 'python3', agyDraw: true, defaultTool: 'codex',
   runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null }, agy: { model: null } }
 }
 let pythonProbe: { path: string; result: ReturnType<typeof checkPython> } | undefined
@@ -120,14 +120,12 @@ function settingsView(settings: StageSettings): StageSettingsView {
 export async function getSettings(): Promise<StageSettings> {
   const file = settingsPath()
   if (!(await exists(file))) return { ...defaultSettings }
-  const saved = await readJson(file) as Partial<StageSettings> & { workspaceOptOut?: boolean }
+  const saved = await readJson(file) as Partial<StageSettings>
   return {
     pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
     // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
     agyDraw: saved.agyDraw !== false,
     defaultTool: saved.defaultTool && RUN_TOOLS.includes(saved.defaultTool) ? saved.defaultTool : defaultSettings.defaultTool,
-    // The old serializer wrote workspace: false even when the checkbox was untouched.
-    workspace: saved.workspaceOptOut !== true,
     runDefaults: readRunDefaults(saved.runDefaults)
   }
 }
@@ -156,9 +154,8 @@ function withRun(root: string, stage: StageView): StageView {
 const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
-async function listScreenStages(target: AssetTarget) {
-  const workspace = await getSettings().then((settings) => settings.workspace, () => false)
-  return listStagesReadOnly(target, workspace)
+function listScreenStages(target: AssetTarget) {
+  return listStagesReadOnly(target, true)
 }
 
 function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
@@ -1017,13 +1014,11 @@ export function registerStageIpc(): void {
       pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
       agyDraw: settings.agyDraw === true,
       defaultTool: settings.defaultTool && RUN_TOOLS.includes(settings.defaultTool) ? settings.defaultTool : defaultSettings.defaultTool,
-      workspace: settings.workspace !== false,
       runDefaults: readRunDefaults(settings.runDefaults)
     }
     const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model) ?? modelProblem(saved.runDefaults.agy?.model ?? null)
     if (why) throw new Error(why)
-    const { workspace, ...preferences } = saved
-    await writeJsonAtomic(settingsPath(), { ...preferences, ...(!workspace ? { workspaceOptOut: true } : {}) })
+    await writeJsonAtomic(settingsPath(), saved)
     void probePython(saved.pythonPath)
     return settingsView(saved)
   })

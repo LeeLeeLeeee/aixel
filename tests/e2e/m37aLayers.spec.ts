@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Locator } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -86,7 +86,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
     }, finish.draft!.documentHash)
     await new StageStore<PixelDocument>(asset, finishTarget.stageId).commitVersion('human')
 
-    await writeClassicSettings(join(temp, 'user-data'))
+    await writeTestSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

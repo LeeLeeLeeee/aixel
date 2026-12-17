@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { StageTarget, TilesetMaterialUpdate, TilesetRebuild, TilesetRebuildPaletteChoice } from '../../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
-import { TILESET_WEIGHTS_ID } from '../TileCard'
+import { REBUILD_WEIGHTS_LOST } from '../../workspace/tiles/TilesetVariants'
 import { TilePaletteDialog } from './TilePaletteDialog'
 
 export function TilesetRebuildCard({ target, updates, why, onOpen, onReady }: {
@@ -46,10 +46,6 @@ export function TilesetRebuildCard({ target, updates, why, onOpen, onReady }: {
     }
   }
 
-  const editWeights = (): void => {
-    if (target.stageId === TILESET_FINISH_STAGE) document.getElementById(TILESET_WEIGHTS_ID)?.focus()
-    else onOpen(TILESET_FINISH_STAGE, '변형 장수 변경 · 이전 비율을 옮기지 못함')
-  }
 
   return (
     <section className="card">
@@ -78,7 +74,7 @@ export function TilesetRebuildCard({ target, updates, why, onOpen, onReady }: {
       <p className="hint why-slot">{busy ? '' : why ?? ''}</p>
       {weightsLost && <div className="run-actions">
         <span role="status">변형 장수 변경 · 이전 비율을 옮기지 못함</span>
-        <button type="button" className="btn btn-sm" onClick={editWeights}>비율 정하기</button>
+        <button type="button" className="btn btn-sm" onClick={() => onOpen(TILESET_FINISH_STAGE, REBUILD_WEIGHTS_LOST)}>비율 정하기</button>
       </div>}
       {error && <p role="alert">{error}</p>}
     </section>

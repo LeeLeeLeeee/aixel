@@ -311,7 +311,7 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
   )
 }
 
-function RampRow({ ramp, paintColor, act }: { ramp: { name: string; colors: string[] }; paintColor: string | null; act: (a: EditorAction) => void }): React.JSX.Element {
+export function RampRow({ ramp, paintColor, act }: { ramp: { name: string; colors: string[] }; paintColor: string | null; act: (a: EditorAction) => void }): React.JSX.Element {
   const [step, setStep] = useState<number | null>(null)
   const current = step !== null ? ramp.colors[step] : null
   const why = step === null ? '바꿀 단계 먼저' : !paintColor ? '색 고르기 먼저' : paintColor === current ? '이 단계 색과 같음' : null

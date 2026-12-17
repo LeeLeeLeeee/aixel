@@ -89,7 +89,7 @@ test('L01 라이브러리 탭, 폴더 취소, 검색과 상태 거르기', async
 test('L02 에셋 이름과 줄을 열고 돌아오면 단계와 줄 위치가 같다', async () => {
   const fixture = await lnFixture('목록 진입', onboarding)
   try {
-    await fixture.settings({ workspaceOptOut: true })
+    await fixture.settings()
     await fixture.run(async (page) => {
       await expect(rows(page)).toHaveCount(9)
       await expect(row(page, '녹 병정')).toContainText('내 차례')
@@ -217,7 +217,7 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
   try {
     const noPillow = join(fixture.dir, 'python-no-pillow')
     await writeFile(noPillow, '#!/bin/sh\necho "ModuleNotFoundError: No module named \'PIL\'" >&2\nexit 1\n', { mode: 0o755 })
-    await fixture.settings({ pythonPath: noPillow, workspaceOptOut: true })
+    await fixture.settings({ pythonPath: noPillow })
     const python = process.env.AIXEL_TEST_PYTHON
     if (!python) throw new Error('AIXEL_TEST_PYTHON에 Pillow와 NumPy가 있는 Python 경로가 필요합니다')
     await fixture.run(async (page) => {
@@ -282,7 +282,7 @@ async function createEdgeProp(lib: Fixture['library']) {
 test('L06 그림 검사 전체와 개별 토글, 잠금 이유와 다음 에셋 기본값', async () => {
   const fixture = await lnFixture('검사 설정', onboarding)
   try {
-    await fixture.settings({ workspaceOptOut: true })
+    await fixture.settings()
     const prop = await onboardingAsset(fixture, '벽 횃불')
     await createEdgeProp(fixture.library)
     await fixture.run(async (page) => {
@@ -516,7 +516,7 @@ test('팔레트를 쓰는 게임을 구분하고 편집기를 연 채 다시 읽
 test('L09 기준을 바꾸면 이전 미리보기가 잠기고 오래된 미사용 그림만 지운다', async () => {
   const fixture = await lnFixture('오래된 그림 정리', onboarding)
   try {
-    await fixture.settings({ workspaceOptOut: true })
+    await fixture.settings()
     const tol = await onboardingAsset(fixture, '톨')
     const image = blankImage(9, 7)
     setPixel(image, 4, 3, '#abc901')

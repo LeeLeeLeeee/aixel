@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -57,7 +57,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     const source = await importPictureSet(lib, png, { kind: 'character', name: '시작 그림' })
     await new StageStore(source, PICTURE_SET_STAGE).commitVersion('human')
 
-    await writeClassicSettings(join(temp, 'user-data'))
+    await writeTestSettings(join(temp, 'user-data'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -154,7 +154,7 @@ for (const failure of ['list', 'linked'] as const) {
         await writeFile(join(dir, `${palette.paletteId}.json`), '{')
       }
 
-      await writeClassicSettings(join(temp, 'user-data'))
+      await writeTestSettings(join(temp, 'user-data'))
       app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
       const page = await app.firstWindow()
       await openNewAsset(page)

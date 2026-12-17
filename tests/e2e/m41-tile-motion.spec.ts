@@ -83,7 +83,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
 
     const userData = join(folder, 'user-data')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const bin = await fakeCodex(folder)
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` } })
     const page = await app.firstWindow()
@@ -103,6 +103,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await button('그만두기').click()
 
     await button('강가 풀밭').click()
+    await toStageScreen(page)
     const setting = page.locator('.tile-motion-setting')
     await setting.getByRole('button', { name: '흐르는 물', exact: true }).click()
     await expect(page.locator('.strip-box[title="움직임"]')).toBeVisible()
@@ -149,7 +150,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
 
     // 모양 고치기: the mask opens in the 2D editor and 「움직임에 넣기」 brings it back to 06, which bakes again.
     await card.getByRole('button', { name: '모양 고치기' }).click()
-    await expect(page.getByText('움직임 · 움직이는 곳')).toBeVisible()
+    await expect(page.getByRole('banner').getByText(/움직이는 곳/)).toBeVisible()
     await shot('m41-06-mask-editor')
     await button('움직임에 넣기').click()
     await expect(card).toBeVisible()
@@ -183,14 +184,14 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
   }
 })
 
-async function motionFixture(workspaceOptOut = true) {
+async function motionFixture() {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('물 타일 움직임 시험')
   try {
     const folder = resolve(fixture.userData, '..')
     const { asset } = await riverside(fixture.library, folder)
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut, pythonPath, agyDraw: false }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const bin = await fakeCodex(folder)
     const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH}` } }
     return { ...fixture, launch, store: new StageStore<PixelDocument>(asset, '06-tile-motion') }
@@ -204,6 +205,7 @@ async function configureFourCuts(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('강가 풀밭').click()
+  await toStageScreen(page)
   await page.locator('.tile-motion-setting').getByRole('button', { name: '흐르는 물', exact: true }).click()
   await toStageScreen(page, '움직임')
   await button('실행').click()
@@ -310,7 +312,7 @@ test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 
 })
 
 test('W87 · 새 타일의 물 움직임을 확정하고 재열어 네 미리 보기에서 멈춘 컷 유지', async () => {
-  const fixture = await motionFixture(false)
+  const fixture = await motionFixture()
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     app = await electron.launch(fixture.launch)

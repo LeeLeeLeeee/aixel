@@ -23,7 +23,7 @@ import type { PropSettings } from '../../src/shared/kinds'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { AixelStagesApi } from '../../src/shared/stages'
 import { backToTaskScreen, openTaskSend, toStageScreen, waitForTaskScreen } from './stageScreen'
-import { onboarding, prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { onboarding, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
 
@@ -190,7 +190,7 @@ async function propAtFinish(lib: Library, temp: string, options?: { name: string
 const named = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const w74Settings = async (userData: string, python = pythonPath) => {
   await mkdir(userData)
-  await writeJsonAtomic(join(userData, 'stage-settings.json'), { workspaceOptOut: true, pythonPath: python, agyDraw: false })
+  await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: python, agyDraw: false })
 }
 const openedRuns = (page: Page, asset: AssetHandle) => page.evaluate(({ root, id }) => {
   const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
@@ -333,7 +333,6 @@ test('W74 O04 · 소품 묶음을 보내고 폴더 경로와 목록 줄 위치 �
     const neighbor = await propAtFinish(fixture.library, dir, { name: '다른 통', gameId: 'q' })
     await confirmDraft(fixture.library.root, neighbor.meta.assetId, '05-prop')
     await w74Settings(fixture.userData)
-    await writeClassicSettings(fixture.userData)
     const running = app = await electron.launch(fixture.launch)
     await running.evaluate(({ shell }) => {
       const state = globalThis as unknown as { w74Opened: string[] }
@@ -392,7 +391,6 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
     await pixel.commitVersion('human')
 
     await w74Settings(fixture.userData)
-    await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     const todo = page.getByRole('region', { name: '할 일', exact: true })
@@ -560,7 +558,6 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     const fox = await foxes(lib)
     const finishProp = await propAtFinish(lib, dir)
     await w74Settings(fixture.userData)
-    await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     await app.evaluate(({ shell }) => { shell.openPath = async () => '' })
     const page = await app.firstWindow()

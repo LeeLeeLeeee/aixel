@@ -124,7 +124,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const [skipped, setSkipped] = useState(false)
   const [sourceChoice, setSourceChoice] = useState<{ key: string | null; value: 'improved' | 'design' | null } | null>(null)
   const { settings, error: settingsError } = useStageSettings()
-  const sourceKey = settings?.workspace && picked ? `aixel.designWorkspace.source:${root}:${assetId}:${picked}` : null
+  const sourceKey = picked ? `aixel.designWorkspace.source:${root}:${assetId}:${picked}` : null
   const sourcePick = sourceChoice?.key === sourceKey ? sourceChoice.value : sourceKey ? sessionStorage.getItem(sourceKey) : null
   const setSourcePick = (value: 'improved' | 'design' | null): void => {
     if (sourceKey) {
@@ -142,7 +142,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     localStorage.setItem(pxToolKey, tool)
     setPxTool(tool)
   }
-  const sizeKey = settings?.workspace && picked ? `aixel.designWorkspace.size:${root}:${assetId}:${picked}` : null
+  const sizeKey = picked ? `aixel.designWorkspace.size:${root}:${assetId}:${picked}` : null
   const [temporaryTarget, setTemporaryTarget] = useState<PixelizationSize | null>(null)
   const [rememberedTarget, setRememberedTarget] = useState<{ key: string; value: PixelizationSize } | null>(null)
   const storedSize = sizeKey ? sessionStorage.getItem(sizeKey)?.split('×').map(Number) : undefined

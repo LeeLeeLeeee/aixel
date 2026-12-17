@@ -31,7 +31,7 @@ export function ValueEffectsWorkspace(p: {
   target: EditorTarget; view: EffectEditorView; gameId: string | null; layers: EffectLayer[]; selected?: EffectLayer; busy: boolean; note: string | null
   profileRevision: number | null
   compare: StageCompare | null; onCompare: (compare: StageCompare | null) => void
-  onBack: () => void; onClassic: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
+  onBack: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
   onLayer: (layer: EffectLayer, reason: string) => void; onLayers: (layers: EffectLayer[], reason: string) => void
   onMove: (index: number, by: -1 | 1) => void; onCopy: (index: number) => void; onDrawPath: () => void
   onUse: (file: EffectFile) => void; onSeed: () => void; onExtra: (extra: 'shape' | 'variant') => void
@@ -212,8 +212,7 @@ export function ValueEffectsWorkspace(p: {
 
   return <WorkspaceFrame root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
     task="값 편집" tasks={[{ tasks: [
-      { id: 'values', label: '값 편집', status: '지금', current: true },
-      { id: 'classic', label: '기존 값 편집기로 열기', status: '', open: p.onClassic }
+      { id: 'values', label: '값 편집', status: '지금', current: true }
     ] }]}
     state={comparingTouch ? '끊긴 손질 비교' : touchView ? '표본 컷 손질' : view.dirty ? '고친 것 있음' : latest ? `${latest}판` : '확정 판 없음'}
     next={next}
@@ -285,7 +284,7 @@ export function ValueEffectsWorkspace(p: {
           <button key={style} type="button" className="ws-btn" disabled={busy} onClick={() => {
             setMode('handles'); setCutId(null); p.onAdd(style); setPanel(null)
           }}>+ {ADD_LABELS[style] ?? STYLE_LABEL[style]}</button>)}
-        {layers.length ? <button type="button" className="ws-btn" disabled={busy} onClick={() => { p.onAdd('stroke'); setPanel(null) }}>+ 경로 선</button> : null}
+        <button type="button" className="ws-btn" disabled={busy} onClick={() => { p.onAdd('stroke'); setPanel(null) }}>+ 경로 선</button>
       </div> : null}
       {panel === 'values' && selected ? <div className="d4-menu d4-value-menu" role="group" aria-label="값 메뉴">
         <div className="d4-actions">

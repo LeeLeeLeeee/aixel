@@ -15,7 +15,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { OpenRequest } from '../../src/shared/openRequest'
 import { toStageScreen } from './stageScreen'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 
 const ELECTRON = createRequire(__filename)('electron') as unknown as string
 const APP = join(__dirname, '..', '..')
@@ -98,7 +98,7 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const { root, assetId } = await library(temp, 'A')
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_LIBRARY: '' } })
     const page = await app.firstWindow()
     const request: OpenRequest = { library: root, screen: 'motions', assetId, motion: '걷기' }
@@ -119,9 +119,9 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
     await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
 
     expect(await handOff(userData, request)).toBe(0)
-    await expect(page.locator('.motion-page')).toBeVisible()
+    await expect(page.getByRole('main', { name: '첫 맞춤' })).toBeVisible()
     await expect(openNote).toContainText('「걷기」 동작 없음')
-    await expect(page.getByLabel('새 동작 이름')).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'AI에게 모형 맞추기' })).toBeEnabled()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

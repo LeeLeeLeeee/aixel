@@ -32,10 +32,6 @@ export async function launchTaskApp(userData: string, root: string, env: Record<
   return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...base, AIXEL_LIBRARY: root, ...env } })
 }
 
-export function launchClassicTaskApp(userData: string, root: string, env: Record<string, string> = {}, settings: object = {}): Promise<ElectronApplication> {
-  return launchTaskApp(userData, root, env, { ...settings, workspaceOptOut: true })
-}
-
 export async function openPage(app: ElectronApplication, width = 1440, height = 900): Promise<Page> {
   const page = await app.firstWindow()
   await page.setViewportSize({ width, height })
@@ -43,10 +39,6 @@ export async function openPage(app: ElectronApplication, width = 1440, height = 
 }
 
 export const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
-export const taskHead = (page: Page) => page.locator('.task-head h1')
-export const taskCard = (page: Page, name: string) => page.locator('.task-card', { has: page.locator('.task-card-name', { hasText: new RegExp(`^${name}`) }) })
-export const action = (page: Page) => page.getByRole('region', { name: '지금 할 일' })
-
 export async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.AIXEL_E2E_SHOTS
   if (dir) await page.screenshot({ path: join(dir, `w74t-${name}.png`) })
@@ -81,16 +73,16 @@ export async function spirit(root: string, name = '정령') {
   return { asset, image, target: (stageId: string) => ({ root, assetId: asset.meta.assetId, stageId }) }
 }
 
-/** The pixel task is ready: its candidates are worked out. */
+export const touchWorkspace = (page: Page) => page.locator('[data-workspace-touch]')
+
+/** Open the cleanup panel once the candidates have been computed. */
 export async function pixelReady(page: Page): Promise<void> {
-  await expect(taskHead(page)).toHaveText('픽셀 손질')
-  await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
+  const toggle = touchWorkspace(page).getByRole('button', { name: '정리 후보', exact: true })
+  await expect(toggle).toBeVisible({ timeout: 60_000 })
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
+  await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible()
 }
 
-/** 픽셀 손질 opens on its one picture (W74 리드 결정, fix9); the line under it compares, and counts cells, once 밀어 보기 is on. */
 export async function compareOn(page: Page): Promise<void> {
-  const wipe = page.getByRole('group', { name: '비교', exact: true }).getByRole('button', { name: /^밀어 보기 · / })
-  await expect(wipe).toBeVisible({ timeout: 30_000 })
-  if ((await wipe.innerText()).trim() === '밀어 보기 · 끔') await wipe.click()
-  await expect(wipe).toHaveText('밀어 보기 · 켬')
+  await touchWorkspace(page).getByRole('combobox', { name: '비교 방식' }).selectOption('wipe')
 }

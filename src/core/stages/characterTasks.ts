@@ -123,7 +123,10 @@ export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): 
 async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksWithGuides> {
   const graph = await stageGraph(asset)
   const ids = await characterTaskIds(asset)
-  if (!ids.length) return { graph, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
+  // PNG imports can already have joints and parts even though they have no model-based pose task.
+  if (!ids.length && !(asset.meta.kind === 'character' && asset.meta.method === 'pixel' && asset.meta.partRig && !asset.meta.mannequin)) {
+    return { graph, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
+  }
   const { stages } = await listStagesFromAsset(target, asset, graph, true)
   const touch = stages.find(({ def }) => def.id === TOUCH)
   const pixelCtx = touch && stageContextOf(asset, touch.def)

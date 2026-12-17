@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { previewPath, readPreview } from '../../src/core/effectPreview'
+import type { ExportJson } from '../../src/core/exportBundle'
+import { sha256 } from '../../src/core/hash'
+import type { LayeredEffectJson } from '../../src/shared/layered/types'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
@@ -25,7 +28,7 @@ import { EFFECT_STAGE_IPC } from '../../src/shared/effectStage'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
-import { pauseIpc, writeClassicSettings } from './taskFixture'
+import { pauseIpc } from './taskFixture'
 
 async function captureWorkspace(page: Page, name: string): Promise<void> {
   const shots = process.env.W82_I7B_SHOTS
@@ -45,22 +48,15 @@ async function sendEffect(page: Page, name: string): Promise<void> {
   await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
 }
 
-async function expectClassicBundle(temp: string, root: string, name: string, assetId: string): Promise<void> {
-  const classic = join(temp, 'classic')
-  const user = join(temp, 'classic-user')
-  await writeClassicSettings(user)
-  const app = await electron.launch({
-    args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: classic }
-  })
-  try {
-    const page = await app.firstWindow()
-    await page.getByRole('button', { name, exact: true }).click()
-    await sendEffect(page, name)
-    const manifest = async (library: string) => JSON.parse(await readFile(join(libraryPaths.export(library, assetId), 'export.json'), 'utf8'))
-    expect((await manifest(classic)).files).toEqual((await manifest(root)).files)
-  } finally {
-    await app.close()
-  }
+async function readEffectBundle(bundle: string, assetId: string, name: string, profile: ExportJson['profile']): Promise<LayeredEffectJson> {
+  const manifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')) as ExportJson
+  const effect = JSON.parse(await readFile(join(bundle, 'effect.json'), 'utf8')) as LayeredEffectJson
+  expect(manifest).toMatchObject({ assetId, kind: 'effect', name, exportVersion: 1, profile })
+  expect(effect).toMatchObject({ version: 2, name })
+  const sheets = effect.layers.flatMap((row) => row.style === 'sheet' ? [row.sheet.file] : [])
+  expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'effect.json', ...sheets].sort())
+  for (const [file, hash] of Object.entries(manifest.files)) expect(sha256(await readFile(join(bundle, file)))).toBe(hash)
+  return effect
 }
 
 test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 다시 그린 후보를 비교하고, 한 번만 마무리한다', async () => {
@@ -914,12 +910,55 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       await page.getByLabel('그림 요청 기록').selectOption('')
       await button('판으로 확정').click()
       await expect(button('게임에 보내기')).toBeEnabled()
-      await cp(lib.root, join(temp, 'classic'), { recursive: true })
       await sendEffect(page, name)
+      const effect = await readEffectBundle(libraryPaths.export(lib.root, assetId), assetId, name, null)
+      const rune = effect.layers.find(({ id }) => id === saved.id)
+      expect(rune).toMatchObject({
+        style: 'sheet', delayMs: saved.play!.delayMs, lasts: saved.play!.lasts,
+        sheet: { frameCount: afterPaint.cuts.length }
+      })
+      expect(Math.sign(rune!.order)).toBe(saved.play!.behind ? -1 : 1)
     } finally {
       await app.close()
     }
-    await expectClassicBundle(temp, lib.root, name, assetId)
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('빈 값 이펙트에 첫 경로 선을 그려 저장한다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w87-first-path-'))
+  try {
+    const lib = await createLibrary(join(temp, 'library'), '첫 경로 시험')
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await openNewAsset(page)
+      await button('이펙트').click()
+      await button('값으로 만들기').click()
+      await page.getByRole('textbox', { name: '이름', exact: true }).fill('첫 베기')
+      await button('빈 편집기').click()
+      await button('+ 경로 선').click()
+      await button('경로 그리기').click()
+      await button('이펙트 모양').click()
+      await page.getByLabel('경로 이름').fill('첫 경로')
+      await page.getByRole('button', { name: /^점 잇기/ }).click()
+      const canvas = page.getByTestId('path-canvas')
+      const box = (await canvas.boundingBox())!
+      await canvas.click({ position: { x: box.width * 0.35, y: box.height * 0.55 } })
+      await canvas.click({ position: { x: box.width * 0.65, y: box.height * 0.45 } })
+      await page.getByRole('button', { name: /^저장하고 .*붙이기$/ }).click()
+      await expect(page.getByRole('region', { name: '고른 값 레이어' })).toContainText('경로 선')
+      await button('라이브러리').click()
+      await button('첫 베기').click()
+      await expect(page.getByRole('region', { name: '고른 값 레이어' })).toContainText('경로 선')
+    } finally {
+      await app.close()
+    }
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
@@ -944,7 +983,6 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
     const user = join(temp, 'user')
     await mkdir(user)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
-    let sentAssetId = ''
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1280, height: 760 })
@@ -1160,7 +1198,6 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await button('되돌리기').click()
       await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeVisible()
       await expect(button('게임에 보내기')).toBeEnabled()
-      await cp(lib.root, join(temp, 'classic'), { recursive: true })
       await button('게임에 보내기').click()
       await expect(game).toHaveValue('w81-d4-alt')
       await game.selectOption('w81-d4')
@@ -1169,15 +1206,13 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
       const [assetId] = await readdir(join(lib.root, 'exports'))
-      sentAssetId = assetId
       const bundle = libraryPaths.export(lib.root, assetId)
-      const output = JSON.parse(await readFile(join(bundle, 'effect.json'), 'utf8'))
-      expect(output.layers.map(({ style }: { style: string }) => style)).toEqual(['sheet', 'sparks'])
+      const output = await readEffectBundle(bundle, assetId, name, { gameId: 'w81-d4', version: 1 })
+      expect(output.layers.map(({ style }) => style)).toEqual(['sheet', 'sparks'])
       if (process.env.W81_D4_BUNDLE) await cp(bundle, process.env.W81_D4_BUNDLE, { recursive: true })
     } finally {
       await app.close()
     }
-    await expectClassicBundle(temp, lib.root, name, sentAssetId)
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

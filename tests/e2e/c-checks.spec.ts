@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { hashJson } from '../../src/core/hash'
@@ -26,7 +26,7 @@ import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { partLabel } from '../../src/shared/partNames'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
-import { toStageScreen } from './stageScreen'
+import { openTaskMotion, toStageScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
@@ -156,7 +156,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const bin = join(temp, 'local-bin')
     await mkdir(bin)
     await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
@@ -191,7 +191,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
       }
       if (check === '가장자리') await test.step('배경 지우기에서 가장자리 알림을 끄고 크기 맞춤에서는 유지한다', async () => {
         await btn(PROP_NAME).click()
-        await page.locator('button.strip-box[title="배경 지우기"]').click()
+        await toStageScreen(page, '배경 지우기')
         const edgeRow = page.locator('.check-row').filter({ hasText: '그림 확인' })
         await expect(edgeRow).toBeVisible()
         await expect(btn('그림 확인 이 검사 끄기')).toHaveCount(0)
@@ -376,45 +376,67 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         expect(await assetRuns()).toContainEqual(expect.objectContaining({
           task: expect.objectContaining({ rig: { job: 'draw-hidden', parts: [otherId] } })
         }))
+
+        await expect.poll(async () => (await assetRuns()).at(0)?.state).toBe('failed')
+        await summary.click()
+        const lookEnabled = page.getByRole('checkbox', { name: /^부위 검토/ })
+        if (!await lookEnabled.isVisible()) await rules.click()
+        await expect(lookEnabled).not.toBeChecked()
+        await lookEnabled.click()
+        await expect(lookEnabled).toBeChecked()
+        await summary.click()
+        if (await folded.isVisible()) await folded.click()
+        await expect(lookRow).toBeVisible()
+        if (await lookRow.getAttribute('aria-pressed') !== 'true') await lookRow.click()
+        const reason = '관절 겹침은 이 자세에서 허용합니다'
+        await page.getByLabel('지적을 넘어가는 까닭').fill(reason)
+        await btn('까닭 적고 넘기기').click()
+        await expect(lookRow).toHaveCount(0)
+        await expect(page.locator('.check-row').filter({ hasText: '넘어간 지적' })).toHaveCount(1)
+        expect(JSON.parse(await readFile(join(parts.dir, 'look-accepted.json'), 'utf8'))).toEqual([
+          { part: partId, kind: '관절 겹침', reason }
+        ])
       })
 
       if (motionOnly) await test.step('동작에서 몸 중심 알림을 숨기고 확정한 판에 설정을 남긴다', async () => {
-        const openMotion = async () => {
-          await btn('동작').click()
-          await page.getByRole('navigation', { name: '동작 목록' })
-            .getByRole('button', { name: new RegExp(`^${MOTION_NAME}`) }).click()
-        }
-        const notice = page.locator('.motion-rig-issues summary', { hasText: PLAN_PROBLEM })
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox
+        })
+        const openMotion = (name = MOTION_NAME) => openTaskMotion(page, name)
+        const checks = page.getByRole('dialog', { name: '검사 목록', exact: true })
+        const openChecks = () => page.locator('.ws-checks-btn').click()
+        const notice = checks.getByRole('button', { name: /시험 움직임의 몸 중심/ })
+        const confirm = btn(`${MOTION_NAME} 확정`)
         const todoHasNotice = () => page.evaluate(async ({ target, problem }) => {
           const { aixelStages } = globalThis as unknown as { aixelStages: AixelStagesApi }
           return (await aixelStages.characterTodos(target)).rows.some((row) => row.problem.includes(problem))
         }, { target: assetTarget, problem: PLAN_PROBLEM })
         await openMotion()
+        await openChecks()
         await expect(notice).toBeVisible()
         expect(await todoHasNotice()).toBe(true)
         if (check === '알림') {
           await expect(notice).toContainText('컷 2')
           await notice.click()
-          const issue = btn(/시험 움직임의 몸 중심/)
-          await issue.click()
-          await expect(issue).toHaveAttribute('aria-pressed', 'true')
-          await expect(page.locator('.zoom-card')).toContainText('고른 곳 확대 · 컷 2')
-          await expect(btn('이 칸을 편집기에서 열기')).toBeEnabled()
-          await btn('동작 확정').click()
+          await expect(page.locator('.wt-cut').nth(1)).toHaveAttribute('aria-pressed', 'true')
+          await expect(page.locator('.ws-info')).toContainText('컷 2')
+          await page.keyboard.press('Escape')
+          await confirm.click()
           await expect.poll(() => motion.latestVersion()).toMatchObject({ version: 1, inputs: [source] })
           expect((await motion.latestVersion())?.document.frames).toHaveLength(6)
           return
         }
 
-        await btn(CHARACTER_NAME).click()
         await toStageScreen(page)
         await partsStage.click()
         await turnOff(/^몸 중심을 받칠 발/)
         await openMotion()
-        const confirm = btn('동작 확정')
         await expect(confirm).toBeEnabled()
+        await openChecks()
+        await expect(checks).toBeVisible()
         await expect(notice).toHaveCount(0)
         expect(await todoHasNotice()).toBe(false)
+        await page.keyboard.press('Escape')
         await confirm.click()
         await expect.poll(async () => motion.latestVersion()).toMatchObject({ checksOff: ['plan.weight'], inputs: [source] })
 
@@ -429,11 +451,12 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
           await btn(CHARACTER_NAME).click()
           await toStageScreen(page)
           await partsStage.click()
-          await openMotion()
-          const sourceChoice = page.locator('.motion-banner').filter({ has: btn('새 기준 고르기') })
-          await expect(sourceChoice.getByRole('strong')).toContainText('2판')
-          await expect(sourceChoice.getByRole('button', { name: '옛 기준 그대로 쓰기' })).toBeEnabled()
-          await expect(sourceChoice.getByRole('button', { name: '새 기준 고르기' })).toBeEnabled()
+          await openTaskMotion(page)
+          await page.locator('.ws-crumb-menu').first().click()
+          await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: `${MOTION_NAME} · 옛 기준`, exact: true }).click()
+          await expect(page.getByRole('toolbar', { name: '단계와 도구 값' })).toContainText('새 기준 2판')
+          await expect(btn('옛 기준 그대로 쓰기')).toBeEnabled()
+          await expect(btn('새 기준 고르기')).toBeEnabled()
           expect((await motion.latestVersion())?.inputs).toEqual([source])
         }
       })

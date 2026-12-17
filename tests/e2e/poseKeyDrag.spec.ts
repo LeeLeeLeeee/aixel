@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -55,7 +55,7 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
       .find((entry) => entry.doc.template === 'fish' && entry.doc.name === '헤엄')!.doc
     const { id: swimId } = await addLibraryMotion(lib, 'swim', { ...swim, name: '물결 동작' }, false)
 
-    await writeClassicSettings(join(temp, 'electron'))
+    await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -132,7 +132,7 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
     }
     const { id } = await addLibraryMotion(lib, 'ring', motion, false)
     const savedAngle = async () => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).keys.c1.pose[angleKey]
-    await writeClassicSettings(join(temp, 'electron'))
+    await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -212,7 +212,7 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
     }
     const { id } = await addLibraryMotion(lib, 'angles', motion, false)
     const savedAngle = async (cut: string) => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).keys[cut].pose[angleKey] ?? 0
-    await writeClassicSettings(join(temp, 'electron'))
+    await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

@@ -13,7 +13,7 @@ import { createCharacter, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
-import { toStageScreen } from './stageScreen'
+import { buildMotionSource, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen } from './stageScreen'
 
 // M11f 끝난 상태를 앱에서: 사람이 네발에서 몸 틀을 시작해 꼬리 마디와 날개(막 포함)를 더하고, 사슬과 좌우 접기 조절값을
 // 만들고, 잘못된 사슬은 글로 거절받고, 되돌리기와 다시 하기를 쓰고 확정한다. 그 틀로 만든 캐릭터는 모형 → 05 → 06을
@@ -43,7 +43,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
     }))
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     // The test uses the generated pose sheet for drawing and fixed replies for review.
     const bin = join(temp, 'bin')
     await mkdir(bin)
@@ -327,7 +327,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
           await expect(hit).toBeVisible()
           const box = await hit.boundingBox()
           if (!box) throw new Error('관절 편집기의 그림이 보이지 않습니다.')
-          const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+          const zoom = box.width / joints.width
           await page.mouse.move(box.x + (pivot.x + 0.5) * zoom, box.y + (pivot.y + 0.5) * zoom)
           const jointName = page.locator('.ed-joint-name')
           await expect(jointName).toHaveText('왼 날개 막 뿌리')
@@ -338,18 +338,18 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
           const parts = new StageStore<PixelDocument>(asset, '06-parts')
           await button('직접 고치기').click()
           const handle = page.locator('.ed-rig-handle-anchor')
-          await expect(handle).toBeVisible()
           const original = (await parts.readDraft()).document
           const rig = original.layers.find((layer) => layer.kind === 'rig-part')
           if (!rig || rig.kind !== 'rig-part') throw new Error('no rig layer')
-          expect(rig.parts.some(({ id }) => id === 'wing_l_web')).toBe(true)
-          await expect(page.locator('.ed-rig-row').filter({ has: page.getByText(/^(왼 날개 막|wing l web)$/) })).toHaveCount(1)
-          const part = rig.parts[0]
-          await page.locator('.ed-rig-row').filter({ has: page.getByText(part.name, { exact: true }) }).click()
-          await expect(handle).toHaveAttribute('aria-label', `${part.name} 붙는 점 끌기`)
+          const part = rig.parts.find(({ id }) => id === 'wing_l_web')
+          if (!part) throw new Error('왼 날개 막 부위를 찾을 수 없습니다.')
+          const wingGroup = page.locator('.wa-pick-group').filter({ has: page.getByText('왼팔', { exact: true }) })
+          if (await wingGroup.getAttribute('aria-expanded') === 'false') await wingGroup.click()
+          await page.locator('.wa-pick-row button[aria-pressed]').getByText('왼 날개 막', { exact: true }).click()
+          await expect(handle).toHaveAttribute('aria-label', '왼 날개 막 붙는 점 끌기')
           const bounds = await handle.boundingBox()
           if (!bounds) throw new Error('no anchor handle')
-          const zoom = Number((await page.locator('.ed-zoom span').innerText()).replace('배', ''))
+          const zoom = (await page.locator('.ed-hit').boundingBox())!.width / original.width
           const dx = part.anchor.x < original.width - 1 ? 1 : -1
           await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
           await page.mouse.down()
@@ -359,7 +359,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
             const layer = (await parts.readDraft()).document.layers.find((item) => item.kind === 'rig-part')
             return layer?.kind === 'rig-part' ? layer.parts.find((item) => item.id === part.id)?.anchor : null
           }).toEqual({ x: part.anchor.x + dx, y: part.anchor.y })
-          await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
+          await page.keyboard.press('ControlOrMeta+z')
           await expect.poll(async () => documentHash((await parts.readDraft()).document)).toBe(documentHash(original))
           await button('단계 화면으로').click()
         }
@@ -396,73 +396,28 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
           await note()
         }
         await button('용 시험').click()
-        await button('동작').first().click()
-        const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-        const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true })
+        await openTaskMotion(page)
         let openedCut = false
         for (const clip of made) {
           const title = `동작/${clip}`
           try {
-            if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
-            await expect(pickTab).toHaveAttribute('aria-expanded', 'true')
-            await picker.getByRole('option', { name: new RegExp(`^${clip}\\s+(기본 동작 이 몸의 동작|내 동작)`) }).click()
-            await picker.getByLabel('만들 동작 이름').fill(clip)
-            await picker.getByRole('checkbox', { name: '자동 정리 안 함' }).check()
-            await button('이 캐릭터에 만들기').click()
-            if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
-            const job = picker.locator('.pick-job', { has: page.locator('strong').getByText(clip, { exact: true }) })
-            await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 완료|멈춤|남은 방향 있음)$/, { timeout: 90_000 })
-            await job.getByRole('button', { name: /^기준 방향 · / }).click()
-            const plan = page.getByRole('heading', { name: '컷 계획' })
-            const edit = button('편집기에서 손질')
-            await expect(plan.or(edit).first()).toBeVisible({ timeout: 60_000 })
+            await buildMotionSource(page, clip)
             await shot(page, `09-plan-${clip}`)
-            const blocks = await page.getByRole('list', { name: '계획 검사에서 막힌 곳' }).locator('li').allTextContents()
-            if (blocks.length) {
-              evidence[title] = `계획 검사에서 막힘 · ${blocks.join(' | ')}`
-              continue
-            }
-            if (!(await edit.isVisible())) {
-              await button('동작 만들기').click()
-              await expect(button('받기')).toBeEnabled({ timeout: 20000 })
-              await button('받기').click()
-            }
-            await expect(edit).toBeVisible()
             if (!openedCut) {
-              await edit.click()
-              const back = button('동작으로 돌아가기')
-              await expect(back).toBeVisible()
-              await expect(page.getByText('편집 중인 컷 · 1', { exact: true })).toBeVisible()
-              await expect(page.locator('.ed-tl-cut-head').getByText('그림', { exact: true })).toBeVisible()
+              const cut = page.getByRole('checkbox', { name: '컷 1 고르기', exact: true })
+              await expect(cut).toBeVisible()
+              await page.locator('.wt-cut').first().click()
+              await expect(page.locator('.ed-hit')).toBeVisible()
+              await expect(button('연필')).toBeEnabled()
               openedCut = true
-              await back.click()
             }
-            const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
-            if (await short.count()) {
-              const more = short.getByRole('button', { name: '더 보기' })
-              await more.click()
-              const attach = short.getByRole('button', { name: '모양 붙여 다시 만들기', exact: true })
-              if (await attach.isEnabled()) {
-                await attach.click()
-                await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })
-              }
-              await more.click()
-            }
-            const review = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
-            const issues = review.locator('.hint-warn + .motion-rig-issues li')
-            await review.getByRole('button', { name: /에게 검토 요청$/ }).click()
-            const confirm = button('동작 확정')
-            await expect.poll(async () => await confirm.isEnabled() || await issues.count() > 0, { timeout: 20_000 }).toBe(true)
+            const blocks = await reviewBuiltMotion(page, clip)
             await shot(page, `10-built-${clip}`)
-            const rigFailures = await issues.allTextContents()
-            if (rigFailures.length) {
-              evidence[title] = `그림 검사에서 막힘 · ${rigFailures.length}건\n${rigFailures.join('\n')}`
+            if (blocks) {
+              evidence[title] = `그림 검사에서 막힘 · ${blocks}`
               continue
             }
-            await confirm.click()
-            await expect(page.locator('.motion-status')).toContainText('1판을 확정했습니다.')
-            await button('게임에 보내기').click()
-            await expect(page.locator('.motion-status')).toContainText('내보내기 폴더에 썼습니다.')
+            await sendBuiltMotion(page)
             evidence[title] = '동작 v1 확정 · 묶음 보냄'
           } catch (error) {
             evidence[title] = `흐름 중단 · ${String(error)}\n${await page.locator('body').innerText()}`
@@ -472,7 +427,7 @@ FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${
           }
         }
         expect(openedCut, JSON.stringify(evidence, null, 2)).toBe(true)
-        await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+        await button('라이브러리').click()
       }
 
       // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.

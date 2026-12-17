@@ -2,7 +2,7 @@
 // 1. 새 동작 자리: 경로 「동작 ▾」의 원본 목록, 둘째 줄 보폭 · 빠르기 · 컷 수 · 기본값(기본 동작만) · 이름, 시간표는 원본의 컷,
 //    그림 위 모형 안내와 끌기 손잡이, 「이 컷만 시험」(시험 중 표시는 그 컷에 고정, 결과는 그 컷 자리), 고친 이름으로 만들기.
 // 2. 수습: 기준 그림이 새 판이 되면 「새 기준 고르기」 · 「옛 기준 그대로 쓰기」(다시 열어도 같은 질문이 남지 않음),
-//    옛 편집기의 「고른 컷만 다시 요청」은 새 화면의 컷 재요청으로 열린다.
+//    「고른 컷만 다시 요청」은 지정한 컷만 보낸다.
 // 3. 리뷰 반영: 자세 검토 거절, 만드는 중 나갔다 오기, 그만두기, 같은 이름 원본, 여러 동작 새 기준 만들기.
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, rm, writeFile } from 'node:fs/promises'
@@ -100,7 +100,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       // 잡는 팔(팔 둘인 몸): 지금 고른 팔에 표시.
       await expect(menu.getByRole('menuitemcheckbox', { name: /^잡는 팔 · / })).toHaveCount(4)
       await expect(menu.getByRole('menuitem', { name: '동작 편집기에서 열기' })).toBeEnabled()
-      await expect(menu.getByRole('menuitem', { name: '동작 직접 설계하기' })).toBeEnabled()
+      await expect(menu.getByRole('menuitem', { name: '동작 직접 설계하기' })).toHaveCount(0)
       await page.keyboard.press('Escape')
       // 라이브러리의 동작(내 동작 · 다른 몸 틀): 기본 동작의 값은 흐리고, 다른 몸 틀이면 상태는 움직일 부위와 빠진 부위(코드 값)만.
       const options = (await page.evaluate((target) => window.aixelMotions.list(target), { root: fixture.library.root, assetId })).pick?.options ?? []
@@ -216,7 +216,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
   }
 })
 
-test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛 기준 그대로 쓰기, 옛 편집기의 컷 재요청은 새 화면으로', async () => {
+test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛 기준 그대로 쓰기, 고른 컷만 다시 요청', async () => {
   test.setTimeout(600_000)
   const { fixture, assetId, open } = await tallCopy('W87 동작 수습')
   try {
@@ -238,14 +238,23 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       const view = () => page.evaluate((t) => window.aixelMotions.open(t), target)
       const first = await view()
 
-      // 옛 편집기(동작 직접 설계 → 옛 동작 화면 → 편집기에서 손질)의 「고른 컷만 다시 요청」은 새 화면의 컷 재요청으로 열린다.
-      await crumb(page).click()
-      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 직접 설계하기' }).click()
-      await expect(page.locator('.ws')).toHaveCount(0)
-      const list = page.getByRole('navigation', { name: '동작 목록', exact: true })
-      await list.getByRole('button', { name: /^걷기(?: · |$)/ }).click()
-      const touch = page.getByRole('button', { name: '편집기에서 손질', exact: true })
-      await touch.click()
+      // 관절 위치를 바꾸면 이 자세를 쓰는 컷들이 다시 지어야 할 컷으로 표시된다.
+      const move = await page.evaluate(async (t) => {
+        const opened = await window.aixelEditor.openEditor(t)
+        if (!opened.ok) throw new Error(opened.error)
+        const part = opened.view.rig?.parts.find(({ id }) => id === 'torso')
+        if (!part) throw new Error('몸통 부위가 없습니다.')
+        const before = part.pivot
+        return window.aixelEditor.editorAct(t, { type: 'rigPoint', partId: part.id, which: 'pivot', before, after: { x: before.x + 1, y: before.y } })
+      }, target)
+      if (!move.ok) throw new Error(move.error)
+      const dirty = move.view.rig?.rebuildCuts ?? []
+      expect(dirty).toContain(first.frames[2].id)
+      await leave()
+      await asset.click()
+      await expectMotion(page, '걷기')
+
+      // 동작 만들기를 마친 뒤 시간표에서 고른 컷만 보낸다.
       await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
@@ -260,11 +269,33 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await ai.hold()
       await next.click()
       await expect(state).toHaveText('컷 그리는 중', { timeout: 60_000 })
+      const rebuilt = await page.evaluate((t) => window.aixelEditor.openEditor(t), target)
+      if (!rebuilt.ok) throw new Error(rebuilt.error)
+      expect(rebuilt.view.docHash).not.toBe(move.view.docHash)
+      expect(rebuilt.view.rig?.rebuildCuts).toEqual(dirty.filter((id) => id !== first.frames[2].id))
+
+      // 실행 목록에서 들어온 뒤 다른 동작을 고르면 실행 중인 동작으로 돌아갈 수 있다.
+      const runButton = page.locator('.top-runs > button')
+      const runList = page.getByRole('list', { name: '도는 실행', exact: true })
+      await runButton.click()
+      await expect(runList.getByRole('button', { name: '보는 중' })).toBeDisabled()
+      await runButton.click()
+      await pickMenu(page, '새 동작 · 대기')
+      await expectNewMotion(page)
+      await runButton.click()
+      await runList.getByRole('button', { name: '그 화면으로' }).click()
+      await expectMotion(page, '걷기')
+      await pickMenu(page, '새 동작 · 대기')
+      await expectNewMotion(page)
+      await runButton.click()
+      await runList.getByRole('button', { name: '그 화면으로' }).click()
+      await expectMotion(page, '걷기')
       await shot(page, 'w87-motion-run-cancel')
       await page.getByRole('button', { name: '취소', exact: true }).click()
       await ai.go()
       const runs = () => page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target)
       await expect.poll(async () => (await runs()).find(({ task }) => task.kind === 'redo')?.state).toBe('canceled')
+      expect((await runs()).find(({ task }) => task.kind === 'redo')?.task).toMatchObject({ redo: { kind: 'cuts', frameIds: [first.frames[2].id] } })
       await expect(page.getByRole('button', { name: '취소', exact: true })).toHaveCount(0)
 
       // 부위(기준 그림)를 새 판으로: 열면 「새 기준 고르기」, 둘째 줄 「옛 기준 그대로 쓰기」, 그리기 도구는 꺼짐.
@@ -456,11 +487,9 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await trying.resume()
       await expect(next).toBeEnabled({ timeout: 180_000 })
 
-      // 미완성 동작의 컷을 옛 편집기에서 다시 요청하면 이어 만들기가 아니라 그 동작의 컷 요청이 바로 열린다.
-      await crumb(page).click()
-      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 직접 설계하기' }).click()
-      await page.getByRole('navigation', { name: '동작 목록', exact: true }).getByRole('button', { name: new RegExp(`^${escaped(made)}(?: · |$)`) }).click()
-      await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
+      // 미완성 동작도 원본 목록의 재개 항목과 별도로 작업본을 열어 컷을 요청할 수 있다.
+      await pickMenu(page, made)
+      await expectMotion(page, made)
       await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()

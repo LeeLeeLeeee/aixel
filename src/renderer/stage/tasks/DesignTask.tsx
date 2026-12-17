@@ -433,16 +433,12 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   }
 }
 
-/** The design task's columns; the frame gives 「지금 할 일」 (with these buttons), the records and the todo list. */
 export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
-  head: React.ReactNode
-  action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
-  records: React.ReactNode
   side: React.ReactNode
-  workspace?: Pick<DesignWorkspaceProps, 'assetName' | 'onLibrary' | 'onClassic' | 'settings' | 'taskLinks' | 'dialogs' | 'note'>
+  workspace: Pick<DesignWorkspaceProps, 'assetName' | 'onLibrary' | 'onClassic' | 'settings' | 'taskLinks' | 'dialogs' | 'note'>
 }): React.JSX.Element {
   const d = useDesignTask(p)
-  if (p.workspace) return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
+  return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
     flow={d.improve} busy={d.locked} onPick={(id) => void d.choose(id)} handoff={p.onPixel}
     request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }), reason: d.form.reason,
       setReason: (reason) => d.setForm({ ...d.form, reason }), restart: d.form.kind === 'restart',
@@ -450,27 +446,4 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
       worker: d.pick, send: () => void d.send(), why: d.sendWhy }}
     confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),
       run: () => void d.confirm() }} settings={<>{p.workspace.settings}{d.summary}{p.side}</>} />
-  return (
-    <div className="task-body">
-      <main className="task-main">
-        {p.head}
-        {d.status}
-        {d.grid}
-        {d.work}
-        {d.compare}
-        {p.records}
-      </main>
-      <aside className="task-side">
-        {/* 확정 and 게임에서 보이는 값 keep their places (W74 자리 고정): 남길 특징, 이미지 개선 and 픽셀화 come under them. */}
-        {p.action(d.buttons, d.text)}
-        {d.summary}
-        {d.features}
-        {d.improveCard}
-        {d.pixelizeCard}
-        {d.batch}
-        {d.request}
-        {p.side}
-      </aside>
-    </div>
-  )
 }

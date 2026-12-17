@@ -4,10 +4,8 @@ import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { onboarding } from './w74LnFixture'
-
-const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 // The stand-in Codex draws each cut from its pose picture, then passes the pose review (as in pickMotion.spec.ts).
 const drawPoseSheet = `dir="$PWD"
@@ -53,11 +51,7 @@ export async function tallCopy(name: string) {
     await chmod(join(bin, tool), 0o755)
     await mkdir(join(dir, `${tool}-account`), { recursive: true })
   }
-  const settings = async (workspace: boolean) => {
-    await mkdir(fixture.userData, { recursive: true })
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false, ...(!workspace ? { workspaceOptOut: true } : {}) }))
-  }
-  await settings(true)
+  await writeTestSettings(fixture.userData, { agyDraw: false })
   const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH ?? ''}`, CODEX_HOME: join(dir, 'codex-account'), CLAUDE_CONFIG_DIR: join(dir, 'claude-account'), QUIET_WINDOW: '1' } }
   const open = async (work: (page: Page, app: ElectronApplication) => Promise<void>) => {
     const app = await electron.launch(launch)
@@ -71,5 +65,5 @@ export async function tallCopy(name: string) {
       await app.close()
     }
   }
-  return { fixture, assetId, settings, open }
+  return { fixture, assetId, open }
 }

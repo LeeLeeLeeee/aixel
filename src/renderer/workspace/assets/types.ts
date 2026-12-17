@@ -19,6 +19,7 @@ export interface CharacterSlots {
   crumbMenus: WorkspaceCrumbMenu[]
   task: string
   poseView?: 'joints' | 'parts' | 'pose'
+  legacyRig?: boolean
   tasks: WorkspaceTaskGroup[]
   /** Replaces the editor's next action; undefined keeps the editor's (판 확정 under `commitLabel`). */
   next?: WorkspaceCommand | null

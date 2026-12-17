@@ -11,7 +11,7 @@ import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/p
 import { hiddenCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
+import { createCharacter, DESIGN, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { preparePose } from '../../src/core/stages/poseTaskWork'
 import { rigLayer } from '../../src/core/stages/rigStages'
@@ -19,6 +19,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
+import { expectNewMotion } from './w82Tabs'
 import { colorsOf } from '../fixtures/rigCharacter'
 
 // W74 2차 B6p: 자세 확인 on the task screen. 첫 진입 → 모형 편집기에 갔다가 「자세 확인으로 돌아가기」 → 처음 모형 그대로
@@ -30,26 +31,25 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
   test.setTimeout(180_000)
   const f = await lnFixture('녹 병정 자세 검사', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
+    const asset = await openAsset(f.library, 'b5a4151c-9944-4dde-be3b-ee7cdc84c614')
+    const design = new StageStore<PixelDocument>(asset, DESIGN)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
     await f.run(async (page) => {
       await button(page, '녹 병정').click()
       await toTaskScreen(page, '디자인 고르기')
-      const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
-      const stripTop = () => strip.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
-      const designTop = await stripTop()
-      await button(page, '이 시안 고르기').first().click()
-      const design = button(page, /^시안 \d+(로|으로) 확정 · 게임 크기 미리보기$/)
-      await expect(design).toBeEnabled({ timeout: 60_000 })
-      await design.click()
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 2판', { timeout: 60_000 })
+      await button(page, '시안 1').click()
+      await button(page, '보기').click()
+      const confirmDesign = page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true })
+      await expect(confirmDesign).toBeEnabled({ timeout: 60_000 })
+      await confirmDesign.click()
+      await expect.poll(async () => (await design.latestVersion())?.version, { timeout: 60_000 }).toBe(2)
       await toTaskScreen(page, '픽셀 손질')
-      expect(await stripTop()).toBe(designTop)
       const pixel = button(page, '픽셀 손질 확정')
       await expect(pixel).toBeEnabled({ timeout: 60_000 })
       await pixel.click()
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+      await expect.poll(async () => (await touch.latestVersion())?.version).toBe(1)
       await toTaskScreen(page, '자세 확인')
-      expect(await stripTop()).toBe(designTop)
       await button(page, 'AI로 모형 맞추기').click()
       const aiCard = page.getByRole('region', { name: 'AI로 모형 맞추기' })
       await expect(aiCard.getByRole('button', { name: '보내기', exact: true })).toBeVisible()
@@ -115,7 +115,7 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
   test.setTimeout(240_000)
   const f = await lnFixture('자세 확인 시험')
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     await f.ai.setPlan({ exitCode: 1 })
     const asset = await withFirstPose(f.library.root, '병정')
     await f.run(async (page) => {
@@ -190,13 +190,6 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
       const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(1)
       expect(parts.inputs).toEqual(expect.arrayContaining([expect.objectContaining({ stageId: JOINTS, version: joints.version })]))
       expect(joints.inputs).toEqual(expect.arrayContaining([expect.objectContaining({ stageId: MANNEQUIN_STAGE, version: model.version })]))
-      const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
-      const stripTop = () => strip.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
-      const poseTop = await stripTop()
-      await openTaskMotion(page)
-      await expect(page.getByRole('region', { name: '기본 동작' })).toBeVisible()
-      expect(await stripTop()).toBe(poseTop)
-      await toTaskScreen(page, '자세 확인')
       await toStageScreen(page, '모형')
       const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId),
         { root: f.library.root, assetId: asset.meta.assetId })
@@ -208,6 +201,8 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
       if ((await oldNow.innerText()).includes('끝 코드 1')) {
         test.info().annotations.push({ type: '앱 흠', description: '자세 확정 뒤 옛 모형 단계의 할 일에 이전 AI 실패가 남습니다.' })
       }
+      await openTaskMotion(page)
+      await expectNewMotion(page)
     })
   } finally {
     await f.dispose()
@@ -219,7 +214,7 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
   test.setTimeout(180_000)
   const f = await lnFixture('몸별 자세 시험')
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     const bodies = [
       { name: '병정', rig: 'biped', part: '왼 위팔', joint: '왼 팔꿈치' },
       { name: '생쥐', rig: 'quadruped', part: '왼 앞다리 위', joint: '왼 앞 무릎' }
@@ -421,18 +416,16 @@ async function legacyQuadruped(lib: Library, temp: string): Promise<AssetHandle>
 test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름', async () => {
   const f = await lnFixture('네발 리그 이름')
   try {
-    await f.settings({ workspaceOptOut: true })
+    await f.settings()
     const asset = await legacyQuadruped(f.library, join(f.userData, '..'))
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
     await f.run(async (page) => {
       const named = (name: string) => button(page, name)
       await named('네발 시험').click()
 
-      // 1. 관절 단계 편집기: 뼈 선, 마우스를 올린 점의 이름, 관절 도구로 끌기는 그대로.
-      await page.getByRole('button', { name: /관절/ }).first().click()
-      // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1:visible')).toContainText('편집기')
+      // 1. 옛 PNG 자료의 저장된 관절도 새 작업 화면에서 고친다.
+      await page.locator('.strip').getByTitle('관절', { exact: true }).click()
+      await named('직접 고치기').click()
       const hit = page.locator('.ed-hit')
       const tools = page.getByRole('navigation', { name: '도구' })
       const jointTool = tools.getByRole('button', { name: '관절', exact: true })
@@ -440,24 +433,27 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await expect(jointTool).toHaveAttribute('aria-pressed', 'true')
       const box = await hit.boundingBox()
       if (!box) throw new Error('no canvas')
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const zoom = box.width / W
       const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
       const savedPivot = async (id: string) => {
         const rig = (await joints.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
         return rig?.skeleton?.bones.find((bone) => bone.id === id)?.pivot
       }
       await expect(page.locator('.ed-joint-stroke line')).toHaveCount(12)
-      const background = page.locator('.ed-background')
+      const viewOption = async (name: string) => {
+        await named('보기').click()
+        await page.getByRole('menuitemcheckbox', { name, exact: true }).click()
+      }
       const floor = page.locator('.ed-ground')
-      await named('격자 켬').click()
+      await viewOption('격자')
       const acrossSpine = async (column: number): Promise<number[]> => {
         const [x, y] = at(column, 10)
         const clip = { x: Math.floor(x), y: Math.floor(y) - 3, width: 1, height: 7 }
         const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
         return Array.from(data.filter((_, i) => i % 4 === 0))
       }
-      for (const paper of ['white', 'black', 'checker']) {
-        await background.selectOption(paper)
+      for (const paper of ['흰색', '검은색', '체크 무늬']) {
+        await viewOption(`배경 ${paper}`)
         const darkArt = await acrossSpine(13)
         const lightArt = await acrossSpine(18)
         expect(darkArt[0]).toBe(0)
@@ -465,10 +461,10 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         expect.soft(Math.max(...darkArt), `${paper} 배경 · 검은 그림 위 연결선`).toBeGreaterThan(150)
         // A 1.5px stroke can straddle two screenshot rows and leave each partly white.
         expect.soft(Math.min(...lightArt), `${paper} 배경 · 흰 그림 위 연결선`).toBeLessThan(128)
-        if (paper === 'white') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
+        if (paper === '흰색') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
       }
       await expect(floor).toHaveCSS('background-color', /rgba?\(255, 255, 255/)
-      await named('격자 끔').click()
+      await viewOption('격자')
       await page.mouse.move(...at(19, 17))
       await expect(page.locator('.ed-joint-name')).toHaveText('왼 앞 무릎')
       await page.mouse.move(...at(8, 13))
@@ -479,7 +475,7 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await page.mouse.move(...at(20, 17), { steps: 4 })
       await page.mouse.up()
       await expect.poll(() => savedPivot('fl_l_lo')).toEqual({ x: 20, y: 17 })
-      const undo = page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' })
+      const undo = named('되돌리기')
       await undo.click()
       await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
 
@@ -495,17 +491,18 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await expect(page.locator('.ed-joint-name')).toHaveText('목')
       await undo.click()
       await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
-      await named('단계 화면으로').click()
+      expect(JSON.parse(await readFile(join(asset.dir, 'meta.json'), 'utf8')).mannequin).toBeUndefined()
 
-      // 2. 부위 검사 결과는 부위 이름으로.
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
-      // U2 folds the 「보면 좋은 것」 groups of 할 일; open the two whose lines name parts.
-      for (const title of ['그림 밖 관절', '부위 배정']) await page.locator('.character-todos summary').filter({ hasText: title }).first().click()
-      const offPicture = page.getByText('그림 밖 관절 · 그림 밖 관절:').first()
-      await offPicture.scrollIntoViewIfNeeded()
-      await expect(page.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)')).toBeVisible()
-      await expect(page.getByText('잘못 배정 의심: 왼 앞다리 위 3픽셀, 왼 뒷다리 정강이 2픽셀')).toBeVisible()
-      expect(await page.locator('main, .app').first().innerText()).not.toMatch(/\b(?:fl|hl)_l_/)
+      // 2. 관절 작업 화면에서 저장된 부위 검사로 옮겨 사람이 읽는 이름과 손질 행동을 확인한다.
+      await page.getByRole('group', { name: '관절과 부위' }).getByRole('button', { name: '부위', exact: true }).click()
+      await page.locator('.ws-checks-btn').click()
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      await expect(checks.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)', { exact: true })).toBeVisible()
+      await expect(checks.getByText('잘못 배정 의심: 왼 앞다리 위 3픽셀, 왼 뒷다리 정강이 2픽셀', { exact: true })).toBeVisible()
+      expect(await page.locator('.ws').innerText()).not.toMatch(/\b(?:fl|hl)_l_/)
+      await checks.getByRole('button', { name: '편집기에서 손질' }).click()
+      await expect(checks).toHaveCount(0)
+      await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
     })
   } finally {
     await f.dispose()
@@ -518,7 +515,7 @@ test('R04 · 톨에서 옮기지 못한 가려진 칸을 보고 취소하거나 
   const f = await lnFixture('톨 부위 다시 자르기', onboarding)
   try {
     const options = { pythonPath }
-    await f.settings({ ...options, workspaceOptOut: true })
+    await f.settings({ ...options })
     const assetId = '00723f12-9a8b-412b-bc1b-18983ca3c78c'
     const target = { root: f.library.root, assetId, taskId: 'pose' } as const
     const asset = await openAsset(f.library, assetId)
@@ -567,26 +564,28 @@ test('R04 · 톨에서 옮기지 못한 가려진 칸을 보고 취소하거나 
     await f.run(async (page) => {
       await button(page, '톨').click()
       await toTaskScreen(page, '자세 확인')
-      const now = page.getByRole('region', { name: '지금 할 일' })
-      const warning = page.getByRole('region', { name: '다시 자르기 전 물음' })
-      const action = (name: string) => now.getByRole('button', { name, exact: true })
-      const seeConflict = async () => {
-        await action('관절과 부위 준비').click()
-        await expect(warning).toContainText('칠한 가려진 픽셀 1개', { timeout: 60_000 })
-        await action('유지하며 자르기').click()
-        await expect(warning).toContainText('가려진 픽셀 1개', { timeout: 60_000 })
-        await expect(action('관절과 부위 준비')).toHaveCount(0)
-        await expectHitHeight(action('새로 자르기 · 가려진 픽셀 1개 버림'))
-        await expectHitHeight(action('취소 · 직전 결과 유지'))
+      const state = page.locator('.ws-state')
+      const next = page.locator('.ws-next')
+      const fresh = button(page, '새로 자르기 · 가려진 픽셀 1개 버림')
+      const cancel = next.and(button(page, '취소 · 직전 결과 유지'))
+      const seeConflict = async (calculate: string) => {
+        await expect(next).toHaveText(calculate)
+        await next.click()
+        await expect(state).toContainText('칠한 가려진 픽셀 1개', { timeout: 60_000 })
+        await expect(next).toHaveText('유지하며 자르기')
+        await next.click()
+        await expect(state).toContainText('가려진 픽셀 1개', { timeout: 60_000 })
+        await expectHitHeight(fresh)
+        await expectHitHeight(cancel)
       }
-      await seeConflict()
-      await action('취소 · 직전 결과 유지').click()
-      await expect(warning).toHaveCount(0)
+      await seeConflict('관절과 부위 계산')
+      await cancel.click()
+      await expect(fresh).toHaveCount(0)
       expect((await parts.readDraft()).document).toEqual(before.document)
-      await seeConflict()
-      await action('새로 자르기 · 가려진 픽셀 1개 버림').click()
-      await expect(warning).toHaveCount(0)
-      await expect(action('자세 확인 확정')).toBeVisible()
+      await seeConflict('다시 계산')
+      await fresh.click()
+      await expect(fresh).toHaveCount(0)
+      await expect(next).toHaveText('자세 확정')
       const after = await parts.readDraft()
       expect(after.document.palette).not.toContain(color)
       expect(documentHash(after.document)).not.toBe(documentHash(before.document))

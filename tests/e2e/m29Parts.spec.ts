@@ -2,7 +2,7 @@
 // 늘 거절), 그 부위만 바뀌었으니 다른 부위의 검토 지적은 「이 부위만 다시」와 「넘기기」를 그대로 쓸 수 있다(전에는 모든 지적이
 // 「지난 결과」). 라이브러리와 AI 대역은 임시 폴더에 둔다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -95,7 +95,11 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
     const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
     const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
     const parts = new StageStore<PixelDocument>(asset, '06-parts')
-    await parts.createDraft({ ...base, layers: [layer] } as PixelDocument, 'tool:test')
+    const swatch = blankImage(1, 1)
+    setPixel(swatch, 0, 0, '#c1612f')
+    const reference = { id: 'swatch', name: '참고 색', kind: 'reference' as const, visible: true,
+      image: await asset.blobs.put(encodePng(swatch), 'png'), x: 1, y: 2 }
+    await parts.createDraft({ ...base, layers: [reference, layer], ramps: [{ name: '다리 그늘', colors: [RED, LIGHT] }] } as PixelDocument, 'tool:test')
     // 부위 검토 결과를 앱이 쓰는 모양 그대로: 왼 앞다리 위와 머리에 지적 하나씩.
     const problem = (part: string) => ({ part, kind: '빠진 곳', pose: 'rest', severity: 'visible', note: `${part} 끝이 비었습니다`, both: true })
     await writeJsonAtomic(join(parts.dir, 'look.json'), {
@@ -107,7 +111,7 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
     const bin = join(temp, 'bin')
     await mkdir(bin)
     await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: [bin, process.env.PATH].join(delimiter) }
@@ -119,13 +123,55 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await button('네발 시험').click()
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
+      await page.locator('.strip').getByTitle('부위', { exact: true }).click()
+      await expect(page.locator('.ed-hit')).toBeVisible()
 
-      // ① 부위 편집기에서 왼 앞다리 위의 모양을 복제한다.
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('편집기')
-      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
-      const shapes = page.locator('.ed-rig-facts .ed-rig-shape')
+      // ① 자세의 부위 목록에서 왼 앞다리 위를 골라 모양을 복제한다.
+      await button('부위 범위').click()
+      const range = page.getByRole('dialog', { name: '부위 범위' })
+      await range.locator('.wa-pick-group').filter({ hasText: '왼앞다리' }).click()
+      await range.locator('.wa-pick-row').getByRole('button', { name: /^왼 앞다리 위(?: |$)/ }).filter({ has: page.locator('b') }).click()
+      await range.getByRole('button', { name: '닫기', exact: true }).click()
+      await button('팔레트').click()
+      const palette = page.getByRole('dialog', { name: '팔레트' })
+      await palette.getByRole('button', { name: '색 추가', exact: true }).click()
+      const hex = palette.getByRole('textbox', { name: '색 값' })
+      await hex.fill('#947463')
+      await palette.getByRole('button', { name: '넣기', exact: true }).click()
+      await palette.getByRole('button', { name: '#947463' }).click()
+      await palette.getByRole('button', { name: '이 색 고치기', exact: true }).click()
+      await hex.fill('#876e53')
+      await palette.getByRole('button', { name: '바꾸기', exact: true }).click()
+      await expect(palette.getByRole('button', { name: '#876e53' })).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(async () => (await parts.readDraft()).document.palette).toEqual([DARK, RED, LIGHT, '#876e53'])
+      await palette.getByRole('button', { name: '닫기', exact: true }).click()
+      await button('스포이트').click()
+      const canvas = page.locator('.ed-hit')
+      const box = await canvas.boundingBox()
+      if (!box) throw new Error('캔버스가 보이지 않습니다')
+      await canvas.click({ position: { x: 1.5 * box.width / W, y: 2.5 * box.height / H } })
+      await expect(palette).toContainText('#c1612f')
+      await palette.getByRole('button', { name: '가장 가까운 색 쓰기' }).click()
+      await expect(palette.getByRole('button', { name: RED })).toHaveAttribute('aria-pressed', 'true')
+      await palette.getByRole('button', { name: '#876e53' }).click()
+      await palette.getByRole('button', { name: '닫기', exact: true }).click()
+      await button('보기').click()
+      await page.getByRole('menuitemcheckbox', { name: '±15° 돌려 보기', exact: true }).click()
+      const turn = page.getByRole('dialog', { name: '±15° 돌려 보기' })
+      await expect(turn.locator('.ed-preview-box')).toHaveCount(3, { timeout: 15_000 })
+      await expect(turn.locator('figcaption')).toHaveText([/ −15°$/, '0° · 지금', / \+15°$/])
+      await turn.getByRole('button', { name: '닫기', exact: true }).click()
+      await button('모양').click()
+      const shapeDialog = page.getByRole('dialog', { name: '모양', exact: true })
+      await shapeDialog.getByRole('button', { name: `다리 그늘 1단계 ${RED}` }).click()
+      await shapeDialog.getByRole('button', { name: '고른 색으로' }).click()
+      await expect.poll(async () => (await parts.readDraft()).document.ramps).toEqual([{ name: '다리 그늘', colors: ['#876e53', LIGHT] }])
+      const shapes = shapeDialog.getByRole('listitem')
+      await expect(shapes).toHaveCount(1)
+      await expect(shapes.first().getByRole('button', { name: '지우기', exact: true })).toBeDisabled()
+      await shapes.first().getByRole('button', { name: '복제', exact: true }).click()
+      await expect(shapes).toHaveCount(2)
+      await shapes.nth(1).getByRole('button', { name: '지우기', exact: true }).click()
       await expect(shapes).toHaveCount(1)
       await shapes.first().getByRole('button', { name: '복제', exact: true }).click()
       await expect(shapes).toHaveCount(2)
@@ -134,9 +180,14 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
       await shot(page, 'm29-1-shape-copied')
       await expect.poll(async () => {
         const rig = (await parts.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
-        return rig?.kind === 'rig-part' ? rig.shapes.map((s) => s.id).filter((id) => id.startsWith('fl_l_up.')) : []
-      }).toEqual(['fl_l_up.base', 'fl_l_up.base_copy'])
-      await button('단계 화면으로').click()
+        return rig?.kind === 'rig-part' ? rig.shapes.filter(({ id }) => id.startsWith('fl_l_up.')).map(({ id, image }) => ({ id, image })) : []
+      }).toEqual([
+        { id: 'fl_l_up.base', image: layer.shapes.find(({ id }) => id === 'fl_l_up.base')?.image },
+        { id: 'fl_l_up.base_copy', image: layer.shapes.find(({ id }) => id === 'fl_l_up.base')?.image }
+      ])
+      await page.getByRole('dialog', { name: '모양', exact: true }).getByRole('button', { name: '닫기', exact: true }).click()
+      await button('보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
 
       // ③ 바뀐 부위(왼 앞다리 위)의 지적만 지난 결과, 머리 지적은 이 부위만 다시와 넘기기를 그대로 쓴다.
       const folded = page.locator('.checks-folded').getByRole('button', { name: '펼치기' })

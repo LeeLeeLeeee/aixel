@@ -52,8 +52,6 @@ export interface StageSettings {
   pythonPath: string
   agyDraw: boolean
   defaultTool?: RunTool
-  /** W81: editors open in the new work screen unless the user switches it off. */
-  workspace?: boolean
   runDefaults: Record<AccountTool, RunDefaults> & { agy?: Pick<RunDefaults, 'model'> }
 }
 

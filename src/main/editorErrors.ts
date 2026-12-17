@@ -96,7 +96,11 @@ export function editorError(cause: unknown, opening: boolean): ErrorText {
   const usedBy = /^모양을 지울 수 없습니다: 이 모양을 쓰는 컷이 있습니다\(컷 ([\d, ]+)\)$/.exec(detail)
   if (usedBy) return summary(`${usedBy[1]}번 컷에서 쓰는 모양 · 컷의 모양을 바꾼 뒤 지우기`)
   const matched = editErrors.find(([pattern]) => pattern.test(detail))
-  if (matched) return summary(matched[1])
+  if (matched) {
+    const coordinates = /^(픽셀 |칸 |캔버스 밖 칸:|모양 그림 밖 칸입니다)/.test(detail)
+      ? detail.match(/\(-?\d+,\s*-?\d+\)/g)?.join(', ') : null
+    return summary(coordinates ? `${matched[1]} · ${coordinates}` : matched[1])
+  }
   const blocked = /^확정을 막는 검사 문제가 있어 확정하지 않았습니다\((\d+)개\)/.exec(detail)
   if (blocked) return summary(`검사 문제 ${blocked[1]}개 · 고친 뒤 다시 확정`)
   if (detail === POSE_LAYER_ON_WHY) return summary('자세 그림은 참고용 · 「겹쳐 보기」나 「밀어 보기」')

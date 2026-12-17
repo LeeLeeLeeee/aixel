@@ -6,7 +6,7 @@ import type { CharacterTodo } from '../shared/characterTodos'
 import type { LibraryResult, LibraryView } from '../shared/api'
 import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
-import { StageSettingsProvider, useStageSettings } from './common/StageSettings'
+import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type EditorStageReturn, type LayerExitGuard, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
@@ -18,7 +18,6 @@ import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
 import { Library, type LibTab, type OpenTarget, type SketchCharacterFields } from './library/Library'
 import { allPictures, type DesignSelection } from './library/InputFields'
-import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
 import { PoseGuideReturnContext, type PoseGuideReturn } from './stage/tasks/PoseTask'
 import { motionButtonFor } from './stage/stageModel'
@@ -66,7 +65,7 @@ type Screen =
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
   | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
-  | (MotionOrigin & { old?: boolean; making?: MotionMaking })
+  | (MotionOrigin & { making?: MotionMaking; runVisit?: number })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
@@ -86,6 +85,8 @@ export function App(): React.JSX.Element {
 function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
+  const [workPlace, setWorkPlace] = useState<{ entry: Screen; current: RunNav['current'] } | null>(null)
+  const onWorkPlace = useCallback((current: RunNav['current']) => setWorkPlace({ entry: screen, current }), [screen])
   const layerExitGuard = useRef<LayerExitGuard | null>(null)
   const navigate = useCallback((open: () => void): boolean => {
     if (layerExitGuard.current) return layerExitGuard.current(open)
@@ -94,10 +95,13 @@ function Screens(): React.JSX.Element {
   }, [])
   // U2 (27): the top bar's run list opens a run's stage, or its motion on the motion screen.
   const runNav: RunNav = {
-    open: ({ target: { assetId, stageId } }) => navigate(() => setScreen(isMotionStage(stageId) ? { kind: 'motion', assetId, stageId } : { kind: 'stage', assetId, stageId, note: null })),
+    open: ({ target: { assetId, stageId } }) => navigate(() => setScreen((current) => isMotionStage(stageId)
+      ? { kind: 'motion', assetId, stageId, runVisit: current.kind === 'motion' ? (current.runVisit ?? 0) + 1 : 1 }
+      : { kind: 'stage', assetId, stageId, note: null })),
     openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
-    current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
+    current: workPlace?.entry === screen ? workPlace.current
+      : screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
   }
   // M33e: 값 편집기, 프레임 요청 칸, 묶음 날아감 칸이 `openPathEditor`로 경로 그리기를 엽니다.
   useEffect(() => onOpenPathEditor((request) => {
@@ -114,9 +118,8 @@ function Screens(): React.JSX.Element {
   const [openNote, setOpenNote] = useState<string | null>(null)
   /** The path editor's unsaved drawing lives only in its state: an open request asks before it goes (M36a review). */
   const pathDirty = useRef(false)
-  const { settings } = useStageSettings()
   const errorNav: ErrorNavigation = {
-    canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination, settings?.workspace === true),
+    canOpen: (destination) => result?.ok === true && hasErrorDestination(result.library, destination),
     open: ({ assetId, stageId, send, versionId }, errorArrival) => {
       if (!stageId || pathDirty.current) return false
       const errorVersionId = send || errorArrival ? undefined : versionId
@@ -159,7 +162,7 @@ function Screens(): React.JSX.Element {
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
-          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
+          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
         </ErrorNavigationContext.Provider>
         {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
           <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
@@ -209,17 +212,16 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGuard }: {
+function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
   setScreen: (screen: Screen) => void
+  onWorkPlace: (current: RunNav['current']) => void
   pathDirty: { current: boolean }
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
-  // W81: 「새 작업 화면」 in 설정 draws the editor in the common work screen.
-  const workspace = useStageSettings().settings?.workspace === true
   const library = result?.ok ? result.library : null
   const root = library?.root ?? null
   const refresh = useProfileRefresh(root)
@@ -265,16 +267,16 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
       else setScreen({ kind: 'editor', assetId: t.assetId, stageId: null })
     })
   }
-  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, back?: MotionOrigin, fromTask?: string, fromBatch?: boolean): void => {
+  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, fromTask?: string, fromBatch?: boolean): void => {
     const start = todoEditorStart(focus)
     const stage: StageOrigin & { fromBatch?: boolean } = {
       kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic, fromTask: classic ? fromTask : undefined, fromBatch
     }
     if (start) {
-      const returnTo = back ?? (fromBatch ? stage : undefined)
+      const returnTo: MotionOrigin | StageOrigin | undefined = isMotionStage(stageId)
+        ? { kind: 'motion', assetId, stageId } : fromBatch ? stage : undefined
       setScreen(returnTo ? editorFrom(returnTo, stageId, { start }) : { kind: 'editor', assetId, stageId, start, classic, fromTask: stage.fromTask })
     } else if (isMotionStage(stageId)) {
-      // A repeat click is a new request to open and focus the motion's controls.
       setScreen({ kind: 'motion', assetId, stageId, todoFocus: { ...focus } })
     } else {
       setScreen(stage)
@@ -377,9 +379,9 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
-    if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }} workScreen={workspace && !fromClassic}
+    if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }} workScreen={!fromClassic}
       onOpenStage={screen.method === 'paint' ? (id) => setScreen({ kind: 'stage', assetId, stageId: id, note: null }) : undefined}
-      onBack={toLibrary} onStage={returnToOrigin ?? (() => setScreen({ kind: 'stage', assetId, stageId, note: null }))} />
+      onBack={toLibrary} onStage={returnToOrigin ?? (() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: fromClassic, fromTask }))} />
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({
       kind: 'motion', assetId, stageId: motionStageId, frameIds,
@@ -404,7 +406,6 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
         layerExitGuard={layerExitGuard}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
-        workspace={workspace}
         // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.
         onOpenStage={(next) => setScreen({ kind: 'stage', assetId, stageId: next, note: null,
           ...(back?.kind === 'stage' ? { fromSet: back.fromSet, fromBatch: 'fromBatch' in back && back.fromBatch === true } : {}) })}
@@ -428,17 +429,17 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
       root={library.root} assetId={assetId} assetName={nameOf(assetId)} stageId={stageId} versionId={errorVersionId}
       onLibrary={toLibrary} onWork={() => open({ assetId, stageId })} />
   }
-  // W81 F: with 「새 작업 화면」, a character's 자세 확인, its motions and 게임에 보내기 open on the character's work screen.
-  const want = workspace && library ? characterWant(screen, library.assets) : null
+  const want = library ? characterWant(screen, library.assets) : null
   if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
-    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}`} root={library.root} assetId={assetId} want={want}
+    const runVisit = screen.kind === 'motion' ? screen.runVisit ?? 0 : 0
+    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
+      onWorkPlace={onWorkPlace}
       onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
       onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
-      onOldMotion={(stageId) => setScreen({ kind: 'motion', assetId, stageId, old: true })}
       onRecut={() => {
         let pending = true
         const cut: PoseGuideReturn = {
@@ -457,35 +458,6 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
   // Keep the originating screen's cut, part and comparison state while the editor is open.
   const origin = screen.kind === 'editor' ? screen.back : screen
-  if (library && origin?.kind === 'motion') {
-    const screen = origin
-    const { assetId, stageId, frameIds } = screen
-    return <><Activity key={screen.redo ?? 0} mode={editor ? 'hidden' : 'visible'}>
-      <MotionScreen
-        key={assetId}
-        root={library.root}
-        assetId={assetId}
-        assetName={nameOf(assetId)}
-        isCharacter={library.assets.find((asset) => asset.assetId === assetId)?.kind === 'character'}
-        stageId={stageId}
-        frameIds={frameIds}
-        todoFocus={screen.todoFocus}
-        onTodo={(todo) => openTodo(assetId, todo, undefined, screen)}
-        onLibrary={toLibrary}
-        // p2b 3: back to the stage the library row would open (the last confirmed stage, 부위 for a finished character), not 손질.
-        onBase={() => open({ assetId, stageId: null })}
-        // W81 F2 리뷰 7: inside the old motion screen (opened from the work screen) its own moves stay on it.
-        onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId, ...('old' in screen && screen.old ? { old: true } : {}) })}
-        onEditor={(stageId, start) => setScreen(editorFrom(screen, stageId, { start }))}
-        // W74: the motion screen sends a person to a stage's own controls, so a task stage opens as its stage screen.
-        // 리뷰 6: with a way back to the task of that stage.
-        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: true, fromTask: stageId })}
-        onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
-        onTask={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
-        onSend={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, send: true })}
-      />
-    </Activity>{editor}</>
-  }
   if (library && origin?.kind === 'stage') {
     const screen = origin
     const { assetId } = screen
@@ -501,12 +473,13 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
         note={screen.note}
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
-        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, undefined, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
+        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
         onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch })}
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch })}
+        onWorkspace={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, fromSet: screen.fromSet, fromBatch })}
         taskBack={returnStage ? {
           stageId: returnStage,
           onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
@@ -540,13 +513,12 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
 
 /** W81 F: what the character's work screen opens for this screen, or null for the screen as it is. */
 function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
-  if (screen.kind !== 'stage' && screen.kind !== 'motion') return null
-  if (screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
-  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, ...(screen.frameIds?.length && { frameIds: screen.frameIds }) }
+  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, todoFocus: screen.todoFocus }
+  if (screen.kind !== 'stage' || screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
-  if (screen.send) return { kind: 'send' }
+  if (screen.send) return null
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : null

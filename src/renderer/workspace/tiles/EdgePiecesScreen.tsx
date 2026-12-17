@@ -44,6 +44,7 @@ type Props = {
   /** 디자인 시안 (the result's size for 「막힌 조각만 다시 요청」). */
   candidates: DesignCandidate[]
   onLibrary(): void
+  onClassic?: () => void
   /** 「경계 모양 고치기」. */
   onEdge(): void
   /** After 받기: 손질. */
@@ -668,7 +669,10 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task="16조각" tasks={p.tasks} state={state} next={next}
     editMenu={[]}
-    viewMenu={map ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}
+    viewMenu={[
+      ...(map ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []),
+      ...(p.onClassic ? [{ id: 'classic', label: '단계 화면', run: p.onClassic }] : [])
+    ]}
     bar={<div className="tm-bar">
       {p.steps}
       <select className="ws-btn ep-against" aria-label="비교할 판" disabled={!!noResult} value="shape" title={noResult ?? '경계 모양과 AI 결과'}>

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,7 +59,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     await touch.createDraft(pixelDocument(80, 104, ['#6b625a', '#4a8fd8', '#e8f4ff', '#ffffff'], await asset.blobs.put(encodePng(rock), 'png')), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
 
-    await writeClassicSettings(join(temp, 'user'))
+    await writeTestSettings(join(temp, 'user'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

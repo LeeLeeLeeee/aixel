@@ -34,7 +34,6 @@ import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans
 import { KindCard } from './kinds/KindCard'
 import { Candidates, CompareControls, PastRuns, VersionStrip, type CompareWith } from './tasks/TaskPieces'
 import { CharacterTaskScreen, useCharacterTasks } from './tasks/CharacterTaskScreen'
-import { EffectFramesCard } from './kinds/EffectFramesCard'
 import { SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_SEND_WHY, type SceneSetView } from '../../shared/sceneEditor'
 import { useScenePreview } from '../scene/useScenePreview'
@@ -95,7 +94,6 @@ import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
 import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
 import { settingByKey } from '../../shared/checkSettings'
-import { useStageSettings } from '../common/StageSettings'
 import { EffectsWorkspace } from '../workspace/effects/EffectsWorkspace'
 
 export interface StageScreenProps {
@@ -122,6 +120,7 @@ export interface StageScreenProps {
   /** W74: open the stage screen even where a character task screen would show (「단계 화면으로 열기」, 1차 sending). */
   classic?: boolean
   onClassic?: (stageId: string) => void
+  onWorkspace?: (stageId: string, note?: string) => void
   /** B7: 게임에 보내기 of a character with tasks; `onSend` opens it, the asset's name in the top line comes back. */
   sending?: boolean
   onSend?: () => void
@@ -185,7 +184,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
   const tasks = useCharacterTasks(props.root, props.assetId, !props.classic || !!taskBack)
   if (props.classic) {
     const task = taskBack && tasks.read.state === 'read' ? taskScreenFor(tasks.read.view, taskBack.stageId) : null
-    return <StagesScreen {...stageProps} taskBack={task && taskBack ? { label: taskReturnLabel(task), onClick: taskBack.onClick } : undefined} />
+    return <StagesScreen {...stageProps} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
   }
   if (tasks.read.state === 'reading') {
     return (
@@ -209,7 +208,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
     refreshing={tasks.refreshing} onSend={onSend} />
 }
 
-type StagesScreenProps = Omit<StageScreenProps, 'taskBack'> & { taskBack?: { label: string; onClick: () => void } }
+type StagesScreenProps = Omit<StageScreenProps, 'taskBack'> & { taskBack?: { label?: string; onClick: () => void } }
 
 function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const { root, assetId, stageId } = props
@@ -221,9 +220,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [relist, setRelist] = useState(0)
   const runs = useAssetRuns(root, assetId)
-  const { settings, error: settingsError } = useStageSettings()
-  const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic &&
-    !settingsError && (settings === null || settings.workspace)
+  const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic
 
   useEffect(() => {
     let live = true
@@ -288,12 +285,12 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       </div>
     )
   }
-  if (!props.classic && settings?.workspace && stage.kindPanel?.layered?.kind === 'effect') {
+  if (!props.classic && stage.kindPanel?.layered?.kind === 'effect') {
     return <LayeredEffectsWorkspace key={assetId} {...props} stage={stage} view={stage.kindPanel.layered} applyStage={applyStage} />
   }
   const effectFrames = stages.find(({ def }) => def.id === EFFECT_FRAMES_STAGE)
   const effectFinish = stages.find(({ def }) => def.id === EFFECT_FINISH_STAGE)
-  if (!props.classic && settings?.workspace && graph.kind === 'effect' && graph.method === 'pixel' && effectFrames && effectFinish &&
+  if (!props.classic && graph.kind === 'effect' && graph.method === 'pixel' && effectFrames && effectFinish &&
       (stageId === EFFECT_FRAMES_STAGE || stageId === EFFECT_FINISH_STAGE)) {
     return <EffectsWorkspace key={assetId} {...props} framesStage={effectFrames} finishStage={effectFinish} runs={runs}
       applyStage={applyStage} />
@@ -303,7 +300,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       {...props}
       key={`${assetId}/${stage.def.id}`}
       graph={graph}
-      workspace={!props.classic && !!settings?.workspace}
+      workspace={!props.classic}
       onGraphChanged={() => setRelist((n) => n + 1)}
       stage={stage}
       stages={stages}
@@ -357,9 +354,8 @@ const NO_MOVES = new Set<string>()
 
 export function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
-  const workspaceOn = useStageSettings().settings?.workspace === true
   const kind = graph.kind
-  const tileWorkspaceOn = workspaceOn && (kind === 'material' || kind === 'tileset' || kind === 'wall')
+  const tileWorkspaceOn = kind === 'material' || kind === 'tileset' || kind === 'wall'
   const situation = stageSituation(stage, graph, stages, runs, labels)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
@@ -968,7 +964,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     checks.checkSaved(r.stage.draft.documentHash)
   } })
   const { edit: finishEditing, picking, pickedCells, pickOnPicture } = finish
-  const itemAnchor = useItemAnchor(target, workspaceOn && !p.classic && stage.kindPanel?.panel === 'item',
+  const itemAnchor = useItemAnchor(target, !p.classic && stage.kindPanel?.panel === 'item',
     stage.kindPanel?.lastFinishEditId ?? null)
   const editTile = async (job: (hash: string) => Promise<StageResult>): Promise<void> => {
     if (!stage.draft || rigBusyWhy) return
@@ -1725,7 +1721,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupAiStatus = cleanupReview?.ai.status === 'unavailable' ? 'AI 판단 실패'
     : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
-  if (tileWorkspaceOn) {
+  if (tileWorkspaceOn && !p.classic) {
     const tileMotion = stage.kindPanel?.tileMotion
     // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
     const coverPlan = kind === 'material' ? coverPlanOf(root, assetId) : null
@@ -1817,6 +1813,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
+      onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
         ...(kind === 'wall' && run?.worker.type === 'app' && result.tileChecks?.some(({ id, ok }) => id === 'alpha' && !ok) && {
@@ -1868,12 +1865,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             void window.aixelEditor.openLayerPaint(target, draftHash, TILE_MOTION_PAINT, part)
               .then((reply) => reply.ok ? p.onEditor(reply.stageId, graph.method) : p.setMessage(reply.error))
           }} /> : kind !== 'tileset' && stage.kindPanel?.tileSettings ? <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []}
-          selected={activeTile?.id} draftHash={draftHash} why={rigBusyWhy ?? finishEditing?.why ?? null} startWhy={sendWhy}
-          onSelect={selectTile} onEdge={selectEdge} onFound={(variants) => void send({ kind: 'stage', material: { variants } })}
-          onSave={(finish) => finishEditing?.onSave(finish)}
-          onVariant={(side, cut) => void editTile((hash) => cut ? window.aixelStages.removeTileVariant(target, side, cut, hash) : window.aixelStages.addTileVariant(target, side, hash))}
-          onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
-          onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, draftHash ?? '')} /> : null}
+          selected={activeTile?.id} startWhy={sendWhy} onSelect={selectTile} onEdge={selectEdge}
+          onFound={(variants) => void send({ kind: 'stage', material: { variants } })} /> : null}
       </>} />{paletteDialog}</>
   }
 
@@ -1882,7 +1875,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop'
   const propLayers = kindPanel?.layered?.kind === 'prop' ? kindPanel.layered : null
   const paintWork = paintRefine || (traits.paint && !!stage.methodScript)
-  if (workspaceOn && !p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
+  if (!p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
     const openEditor = (id = stage.def.id) => p.onEditor(id, graph.method, undefined, undefined, true)
     const busyWhy = p.busy ? '처리하는 중' : null
     const canReview = !stage.heldWhy && !upstreamShown
@@ -2007,7 +2000,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-actions">
         {graph.kind === 'character' && graph.method === 'pixel' && stage.def.id === '01-design'
           ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} /> : null}
-        {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label}</button> : null}
+        {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? (tileWorkspaceOn ? '타일 작업으로 돌아가기' : '작업 화면으로 돌아가기')}</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
         {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}
@@ -2036,7 +2029,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
-        <main className={kindDesignOn ? 'stage-main stage-main-design' : 'stage-main'}>
+        <main className="stage-main">
           {stage.kindPanel?.layered ? <>
           <div className="stage-title">
             <h1>{stage.def.label}</h1>
@@ -2124,7 +2117,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             draftChanges={draftChanges}
           />
           {/* 리뷰 4: under the 확정 판 list, so picking a 시안 moves nothing above. */}
-          {kindDesignOn ? <>{kindDesign.improve.status}{kindDesign.improve.work}</> : null}
           </>}
         </main>
         {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
@@ -2152,13 +2144,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               rig.clearPass()
             }} /> : <TilesetRebuildCard key={assetId} target={target}
               updates={stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
-              why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onStage} />}
-          {/* 프레임 이펙트: 시간 막대와 이음새를 검사보다 위에 두어 1440×900 첫 화면에 들어오게 합니다. */}
-          {stage.kindPanel?.effectFrames ? (
-            <EffectFramesCard target={target} view={stage.kindPanel.effectFrames}
-              why={!stage.draft ? '작업본 없음' : rigBusyWhy ?? (p.busy ? '처리하는 중입니다…' : null)}
-              onDurations={(durations) => void editTile((hash) => window.aixelStages.setCutDurations(target, durations, hash))} />
-          ) : null}
+              why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onWorkspace ?? p.onStage} />}
+          {stage.def.id === EFFECT_FRAMES_STAGE && p.onWorkspace ? <button type="button" className="btn"
+            onClick={() => p.onWorkspace?.(EFFECT_FRAMES_STAGE)}>프레임 작업 화면 열기</button> : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
           {stage.propCanvas ? (
             <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={stage.draft?.documentHash ?? null}
@@ -2181,17 +2169,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 void window.aixelEditor.openLayerPaint(target, hash, TILE_MOTION_PAINT, part)
                   .then((reply) => reply.ok ? p.onEditor(reply.stageId, graph.method) : p.setMessage(reply.error))
               }} />
-          ) : stage.kindPanel?.tileSettings ? (
-            <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []} selected={activeTile?.id} draftHash={stage.draft?.documentHash}
-              why={rigBusyWhy ?? finishEditing?.why ?? null} startWhy={sendWhy}
-              onSelect={selectTile} onEdge={selectEdge}
-              onFound={(variants) => void send({ kind: 'stage', material: { variants } })}
-              onSave={(finish) => finishEditing?.onSave(finish)}
-              onVariant={(side, cut) => void editTile(async (hash) => cut
-                ? window.aixelStages.removeTileVariant(target, side, cut, hash)
-                : window.aixelStages.addTileVariant(target, side, hash))}
-              onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
-              onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, stage.draft?.documentHash ?? '')} />
+          ) : kind !== 'tileset' && stage.kindPanel?.tileSettings ? (
+            <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []}
+              selected={activeTile?.id} startWhy={sendWhy} onSelect={selectTile} onEdge={selectEdge}
+              onFound={(variants) => void send({ kind: 'stage', material: { variants } })} />
           ) : stage.kindPanel && stage.kindPanel.panel !== 'layers' ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
           {rig.cards}
           {aiJoints && !step?.edit && !going && !waiting ? (
@@ -2215,7 +2196,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} onSettings={() => setChecksOpen(true)} />
           ) : null}
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={scene ? sceneCheckWords(checks.zoom.text) : checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
-          {kindDesignOn ? <>{kindDesign.improve.features}{kindDesign.improve.improveCard}{kindDesign.improve.pixelizeCard}{kindDesign.useCard}</> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {modelWhy && modelStage ? (
             <div className="run-actions">

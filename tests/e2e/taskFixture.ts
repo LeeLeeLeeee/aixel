@@ -46,10 +46,6 @@ export async function writeTestSettings(userData: string, settings: object = {})
   await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON, ...settings }))
 }
 
-export function writeClassicSettings(userData: string): Promise<void> {
-  return writeTestSettings(userData, { workspaceOptOut: true })
-}
-
 /** Pass the onboarding library as `source` to exercise a private copy. */
 export async function prepareTaskFixture(name: string, source?: string) {
   test.skip(source === onboarding && !existsSync(libraryPaths.info(onboarding)),
