@@ -14,7 +14,7 @@ import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { findRigLayer, rigGuideHash } from '../../src/core/methods/pixel/rigChanges'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { versionRef } from '../../src/core/stages/state'
 import { guideColor } from '../../src/shared/mannequinModel'
 
@@ -83,7 +83,7 @@ const seen = (page: Page, x: number, y: number): Promise<number[]> => page.locat
 const near = (got: number[], want: number[]): boolean => got.length === want.length && got.every((c, i) => Math.abs(c - want[i]) <= 2)
 
 /** The 네발 picture as a library with a 06 부위 draft, in a temp folder. */
-async function partsLibrary(temp: string) {
+async function partsLibrary(temp: string, mannequin = false) {
   const lib = await createLibrary(join(temp, 'lib'), '시험')
   const png = join(temp, 'base.png')
   const picture = blankImage(W, H)
@@ -94,7 +94,7 @@ async function partsLibrary(temp: string) {
   await writeFile(png, encodePng(picture))
   const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette: [DARK, RED, LIGHT] })
   const meta = join(lib.root, 'assets', assetId, 'meta.json')
-  await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
+  await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped', ...(mannequin ? { mannequin: true } : {}) }))
   const asset = await openAsset(lib, assetId)
   const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
   const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
@@ -250,11 +250,24 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
   }
 })
 
+async function openPartEditor(page: Page) {
+  await page.getByRole('button', { name: '네발 시험', exact: true }).click()
+  await page.getByRole('group', { name: '단계', exact: true }).getByRole('button', { name: /^자세(?: |$)/ }).click()
+  const canvas = page.locator('.ed-hit')
+  await expect(canvas).toBeVisible()
+  await page.getByRole('button', { name: '부위 고르기', exact: true }).click()
+  const box = await canvas.boundingBox()
+  if (!box) throw new Error('편집 칸이 보이지 않습니다')
+  const zoom = box.width / W
+  const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+  return { at, zoom }
+}
+
 test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바깥 픽셀을 채운다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w76-guide-fill-'))
   try {
-    const { lib, layer, parts } = await partsLibrary(temp)
+    const { lib, layer, parts } = await partsLibrary(temp, true)
     const draft = await parts.readDraft()
     const touchStore = new StageStore<PixelDocument>(parts.asset, '04-touch')
     const touch = versionRef(parts.asset, await touchStore.commitVersion('human'))
@@ -266,6 +279,8 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
     await parts.replaceDraft({ ...draft.document, layers: [guided] }, 'human', { inputs: [touch], startedFrom: null, pose }, draft)
     const placement = async () => findRigLayer((await parts.readDraft()).document)!.frames.f1.find(({ partId }) => partId === 'hl_l_thigh')!
     expect((await placement()).x).toBe(7)
+    const readHash = async () => documentHash((await parts.readDraft()).document)
+    const originalHash = await readHash()
 
     await writeTestSettings(join(temp, 'user'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -274,26 +289,22 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
-      await button('네발 시험').click()
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 뒷다리 허벅지', { exact: true }) }).click()
+      const { at } = await openPartEditor(page)
+      await page.mouse.click(...at(7, 14))
+      await expect(page.locator('.ws-info')).toContainText('왼 뒷다리 허벅지')
       await expect.soft(page.getByText(/고른 부위는 제 색에 둘레 선/)).toHaveCount(0, { timeout: 1000 })
-      await button(RED).click()
+      await page.keyboard.press('p')
+      await page.getByRole('group', { name: '마우스 옆 팔레트' }).getByRole('button', { name: RED, exact: true }).click()
       await button('사각형 선택').click()
-      const hit = page.locator('.ed-hit')
-      const box = (await hit.boundingBox())!
-      const zoom = box.width / W
-      const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
       await page.mouse.click(...at(6, 11))
       await page.getByRole('button', { name: /^색 채우기/ }).click()
-      await expect(page.locator('.ed-msg')).toContainText('1픽셀 채움')
+      await expect(page.locator('.ws-note')).toContainText('1픽셀 채움')
       await expect.poll(async () => (await placement()).x).toBe(6)
       const saved = findRigLayer((await parts.readDraft()).document)!
       const shape = saved.shapes.find(({ id }) => id === saved.frames.f1.find(({ partId }) => partId === 'hl_l_thigh')?.shapeId)!
       expect(pixelAt(decodePng(await parts.asset.blobs.get(shape.image)), 0, 0)).toBe(RED)
       await page.keyboard.press('ControlOrMeta+z')
-      await expect.poll(async () => (await placement()).x).toBe(7)
+      await expect.poll(readHash).toBe(originalHash)
 
       await page.keyboard.press('Escape')
       await page.mouse.move(...at(6, 11))
@@ -301,9 +312,8 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
       await page.mouse.move(...at(6, 12))
       await page.mouse.up()
       await page.getByRole('button', { name: /^색 채우기/ }).click()
-      await expect(page.locator('.ed-msg')).toContainText('울타리 안의 가려진 픽셀만 편집 가능')
-      await expect(page.locator('.ed-msg-detail pre')).toContainText('(6, 12)')
-      expect((await placement()).x).toBe(7)
+      await expect(page.locator('.ws-note')).toContainText('거절함 · 울타리 안의 가려진 픽셀만 편집 가능')
+      expect(await readHash()).toBe(originalHash)
     } finally {
       await app.close()
     }
@@ -317,7 +327,8 @@ test('W70b 붙는 점 하나로: 같은 칸이면 손잡이 하나로 함께, �
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w70b-joined-'))
   try {
-    const { lib, parts } = await partsLibrary(temp)
+    const { lib, parts } = await partsLibrary(temp, true)
+    await new StageStore<PixelDocument>(parts.asset, '04-touch').commitVersion('human')
     const points = async (id: string) => {
       const rig = (await parts.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
       const part = rig?.kind === 'rig-part' ? rig.parts.find((p) => p.id === id) : undefined
@@ -334,17 +345,14 @@ test('W70b 붙는 점 하나로: 같은 칸이면 손잡이 하나로 함께, �
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
-      await button('네발 시험').click()
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1:visible')).toContainText('편집기')
-      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
+      const { at, zoom } = await openPartEditor(page)
+      await page.mouse.click(...at(19, 15))
+      await expect(page.locator('.ws-info')).toContainText('왼 앞다리 위')
       const handles = page.locator('.ed-rig-handles:not(.ed-rig-reference *)').first()
       const anchor = handles.getByRole('button', { name: '왼 앞다리 위 붙는 점 끌기' })
       const pivot = handles.getByRole('button', { name: '왼 앞다리 위 도는 점 끌기' })
       await expect(anchor).toBeVisible()
       await expect(pivot).toHaveCount(0)
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
       const drag = async (handle: typeof anchor, dx: number, dy: number): Promise<void> => {
         const box = await handle.boundingBox()
         if (!box) throw new Error('손잡이가 보이지 않습니다')
@@ -364,8 +372,6 @@ test('W70b 붙는 점 하나로: 같은 칸이면 손잡이 하나로 함께, �
       await expect(pivot).toBeVisible()
       await drag(pivot, 1, 0)
       await expect.poll(() => points('fl_l_up')).toEqual({ anchor: moved, pivot: { x: moved.x + 1, y: moved.y } })
-      await expect(page.locator('.ed-rig-facts dt', { hasText: '도는 점' })).toBeVisible()
-
       // 도는 점 합치기: 다시 같은 칸, 손잡이 하나.
       await button('도는 점 합치기').click()
       await expect.poll(() => points('fl_l_up')).toEqual({ anchor: moved, pivot: moved })

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { hashJson } from '../../src/core/hash'
@@ -376,6 +376,26 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         expect(await assetRuns()).toContainEqual(expect.objectContaining({
           task: expect.objectContaining({ rig: { job: 'draw-hidden', parts: [otherId] } })
         }))
+
+        await expect.poll(async () => (await assetRuns()).at(0)?.state).toBe('failed')
+        await summary.click()
+        const lookEnabled = page.getByRole('checkbox', { name: /^부위 검토/ })
+        if (!await lookEnabled.isVisible()) await rules.click()
+        await expect(lookEnabled).not.toBeChecked()
+        await lookEnabled.click()
+        await expect(lookEnabled).toBeChecked()
+        await summary.click()
+        if (await folded.isVisible()) await folded.click()
+        await expect(lookRow).toBeVisible()
+        if (await lookRow.getAttribute('aria-pressed') !== 'true') await lookRow.click()
+        const reason = '관절 겹침은 이 자세에서 허용합니다'
+        await page.getByLabel('지적을 넘어가는 까닭').fill(reason)
+        await btn('까닭 적고 넘기기').click()
+        await expect(lookRow).toHaveCount(0)
+        await expect(page.locator('.check-row').filter({ hasText: '넘어간 지적' })).toHaveCount(1)
+        expect(JSON.parse(await readFile(join(parts.dir, 'look-accepted.json'), 'utf8'))).toEqual([
+          { part: partId, kind: '관절 겹침', reason }
+        ])
       })
 
       if (motionOnly) await test.step('동작에서 몸 중심 알림을 숨기고 확정한 판에 설정을 남긴다', async () => {
