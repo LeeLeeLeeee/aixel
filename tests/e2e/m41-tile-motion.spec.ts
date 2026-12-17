@@ -19,6 +19,7 @@ import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { prepareTaskFixture } from './taskFixture'
 import { toStageScreen } from './stageScreen'
+import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON runs 02, 03 and the tile scripts')
@@ -182,14 +183,14 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
   }
 })
 
-async function motionFixture() {
+async function motionFixture(workspaceOptOut = true) {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('물 타일 움직임 시험')
   try {
     const folder = resolve(fixture.userData, '..')
     const { asset } = await riverside(fixture.library, folder)
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut, pythonPath, agyDraw: false }))
     const bin = await fakeCodex(folder)
     const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH}` } }
     return { ...fixture, launch, store: new StageStore<PixelDocument>(asset, '06-tile-motion') }
@@ -302,6 +303,84 @@ test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 
     await expect(cut).not.toHaveText(selected)
     await button('멈춤').click()
     await expect(button('재생')).toBeVisible()
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W87 · 새 타일의 물 움직임을 확정하고 재열어 네 미리 보기에서 멈춘 컷 유지', async () => {
+  const fixture = await motionFixture(false)
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 760 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const settings = page.getByRole('dialog', { name: '작업 값·실행' })
+    const settingsOpen = async () => {
+      await button('편집').click()
+      await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+    }
+    await button('강가 풀밭').click()
+    await expect(currentStage(page)).toBeVisible()
+    if ((await currentStage(page).innerText()) !== '마무리') await openWorkspaceStage(page, '마무리')
+    await settingsOpen()
+    await settings.locator('.tile-motion-setting').getByRole('button', { name: '흐르는 물', exact: true }).click()
+    await settings.getByRole('button', { name: '움직임 열기', exact: true }).click()
+    await expect(currentStage(page)).toHaveText('움직임')
+    const next = page.locator('button.ws-next')
+    await expect(next).toHaveText('실행')
+    await next.click()
+    await expect(next).toHaveText('받기', { timeout: 60_000 })
+    await next.click()
+    await settingsOpen()
+    const card = settings.locator('.tile-motion-card')
+    const motionButton = (name: string) => card.getByRole('button', { name, exact: true })
+    await motionButton('Codex에 무늬 요청').click()
+    await expect(motionButton('후보 1 쓰기')).toBeEnabled({ timeout: 30_000 })
+    await motionButton('후보 1 쓰기').click()
+    await expect(card).toContainText('출처: Codex 요청')
+    await motionButton('→').click()
+    await motionButton('4컷').click()
+    const time = card.getByRole('textbox', { name: '한 바퀴 시간' })
+    await time.fill('1200')
+    await time.press('Enter')
+    await expect(card).toContainText('컷당 300ms')
+    await expect(card.locator('.chip')).toHaveText('굽기 맞음')
+    const reason = settings.locator('#tile-confirm-reason')
+    if (await reason.count()) await reason.fill('경계를 미리 보기에서 확인함')
+    await settings.getByRole('button', { name: '닫기', exact: true }).click()
+    await expect(next).toHaveText(/^1판으로 확정/)
+    await next.click()
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+    expect((await fixture.store.readVersion(1)).document.finish).toMatchObject({
+      kind: 'tileset', motion: { cuts: 4, loopMs: 1200, direction: 'right', patternFrom: 'codex' }
+    })
+
+    await button('라이브러리').click()
+    await button('강가 풀밭').click()
+    await expect(currentStage(page)).toBeVisible()
+    if ((await currentStage(page).innerText()) !== '움직임') await openWorkspaceStage(page, '움직임')
+    await settingsOpen()
+    await expect(motionButton('→')).toHaveAttribute('aria-pressed', 'true')
+    await expect(motionButton('4컷')).toHaveAttribute('aria-pressed', 'true')
+    await expect(time).toHaveValue('1200')
+    await motionButton('멈춤').click()
+    await motionButton('컷 ▶').click()
+    const cut = card.getByText(/^컷 [1-4]\/4$/)
+    const selected = await cut.innerText()
+    for (const [mode, images] of [
+      ['섬', ['섬 움직임']],
+      ['꺾인 강', ['꺾인 강 움직임']],
+      ['움직이는 곳 겹쳐 보기', ['첫 컷 조각 시트', '움직이는 곳']],
+      ['판 비교', ['확정한 움직임 1판', '지금 작업본']]
+    ] as const) {
+      await motionButton(mode).click()
+      await expect(motionButton(mode)).toHaveAttribute('aria-pressed', 'true')
+      for (const name of images) await expect(card.getByRole('img', { name, exact: true })).toBeVisible()
+      await expect(cut).toHaveText(selected)
+    }
   } finally {
     await app?.close()
     await fixture.dispose()
