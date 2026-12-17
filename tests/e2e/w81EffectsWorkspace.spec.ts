@@ -7,6 +7,8 @@ import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { readPreview } from '../../src/core/effectPreview'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createMotion } from '../../src/core/stages/motions'
 import { colors, layeredEffect, magicCircle } from '../fixtures/layeredEffects'
 import { openNewAsset } from './newAsset'
 import { createLibrary, libraryPaths } from '../../src/core/library'
@@ -332,6 +334,135 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       await button('게임에 보내기').click()
       await expect(page.getByText('6컷 · 한 바퀴 720ms', { exact: true })).toBeVisible()
       await expect(page.getByLabel('검사 기준 게임')).toHaveValue('z-linked')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+// W85 (옛 m33bStage 「캐릭터 위」 무대): 이음새를 켠 채 첫 컷 겹침만 끄고, 「캐릭터 참고」 줄을 고르면 위 줄에서 공격자 · 시작 컷 ·
+// 보는 쪽을 골라 preview.json에 남긴다. 재생 속도에 0.25배. 누르고 재생해도 자리는 그대로.
+test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 공격자 · 시작 컷 · 보는 쪽을 골라 남긴다', async () => {
+  test.setTimeout(90_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w85-fx-stage-'))
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `${name}.png`) })
+  }
+  try {
+    const root = join(temp, 'library')
+    const lib = await createLibrary(root, '캐릭터 참고 시험')
+    const name = '푸른 불꽃'
+    const { asset } = await createKindAsset({ root, name, request: '불꽃이 번진다', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 4, durationMs: 100, loop: true } } })
+    const spark = blankImage(16, 16)
+    for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) setPixel(spark, x, y, '#7ab8ff')
+    const first = new StageStore<PixelDocument>(asset, '02-pixel')
+    await first.createDraft(pixelDocument(16, 16, ['#7ab8ff', '#ffffff'], await asset.blobs.put(encodePng(spark), 'png')), 'human')
+    await first.commitVersion('human')
+
+    // 캐릭터 「인형」: 동작 「휘두르기」 세 컷, 컷마다 한 칸씩 옆으로.
+    const hero = blankImage(16, 16)
+    for (let y = 4; y < 14; y++) for (let x = 5; x < 11; x++) setPixel(hero, x, y, '#333344')
+    const png = join(temp, 'hero.png')
+    await writeFile(png, encodePng(hero))
+    const { assetId: heroId } = await importPicture(lib, png, { name: '인형', palette: ['#333344', '#cc3333'] })
+    const heroAsset = await openAsset(lib, heroId)
+    await new StageStore<PixelDocument>(heroAsset, '04-touch').commitVersion('human')
+    const { stageId } = await createMotion({ root, assetId: heroId }, { name: '휘두르기', description: '휘두릅니다', frameCount: 3, loop: false })
+    const base = (await new StageStore<PixelDocument>(heroAsset, '04-touch').latestVersion())!.document
+    const cut1 = base.frames[0].id
+    await new StageStore<PixelDocument>(heroAsset, stageId).createDraft({
+      ...base,
+      frames: [{ id: cut1, durationMs: 120 }, { id: 'm2', durationMs: 120 }, { id: 'm3', durationMs: 160 }],
+      layers: base.layers.map((l) => 'cels' in l ? { ...l, cels: { ...l.cels, m2: { ...l.cels[cut1], x: 1 }, m3: { ...l.cels[cut1], x: 2 } } } : l)
+    }, 'human')
+
+    const user = join(temp, 'user')
+    await mkdir(user)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 760 })
+      const button = (label: string) => page.getByRole('button', { name: label, exact: true })
+      const open = async () => {
+        await button(name).click()
+        const legacyFrames = page.locator('.strip-box[title="프레임"]')
+        await expect(page.locator('.ws').or(legacyFrames).first()).toBeVisible()
+        if (await legacyFrames.isVisible()) await legacyFrames.click()
+        await expect(page.locator('.wt-cut')).toHaveCount(4)
+      }
+      await open()
+      const places = () => Promise.all(['.ws-canvas', '.ws-rows', '.ws-tools', '.wt-speed'].map((sel) => page.locator(sel).first().boundingBox()))
+
+      // 이음새: 첫 컷 겹침은 이음새를 볼 때만 고를 수 있고, 꺼도 이음새 순서(3 · 4 · 1 · 2)는 그대로.
+      const ghost = page.getByRole('img', { name: '첫 컷 겹쳐 보기' })
+      const ghostButton = button('첫 컷 겹쳐 보기')
+      await expect(ghostButton).toHaveAttribute('aria-disabled', 'true')
+      const before = await places()
+      await button('이음새 보기').click()
+      await expect(ghost).toBeVisible()
+      await expect(ghostButton).toHaveAttribute('aria-pressed', 'true')
+      await ghostButton.click()
+      await expect(ghost).toHaveCount(0)
+      await expect(ghostButton).toHaveAttribute('aria-pressed', 'false')
+      await expect(button('이음새 보기')).toHaveAttribute('aria-pressed', 'true')
+      await shot(page, 'w85-seam-ghost-off')
+      expect(await places()).toEqual(before)
+      await ghostButton.click()
+      await expect(ghost).toBeVisible()
+      await button('이음새 보기').click()
+      await expect(ghost).toHaveCount(0)
+      await expect(ghostButton).toHaveAttribute('aria-disabled', 'true')
+
+      // 캐릭터 참고: 줄을 고르면 위 줄에 공격자 · 시작 컷 · 보는 쪽.
+      const row = page.locator('.ws-row', { has: page.locator('.wt-row-name', { hasText: '캐릭터 참고' }) })
+      const note = row.locator('.wt-row-note')
+      await expect(note).toHaveAttribute('title', '인형 · 시작 컷 1 · 오른쪽')
+      await expect(page.getByLabel('공격자')).toHaveCount(0)
+      await row.locator('.wt-row-name').click()
+      const attacker = page.getByLabel('공격자')
+      await expect(attacker).toHaveValue(`${heroId}/${stageId}`)
+      await expect(attacker.locator('option')).toHaveText(['인형 · 휘두르기'])
+      const character = page.getByRole('img', { name: '캐릭터 참고' })
+      await expect(character).toBeVisible()
+      const startSrc = await character.getAttribute('src')
+      const start = page.getByLabel('시작 컷')
+      await expect(start.locator('option')).toHaveText(['시작 컷 1', '시작 컷 2', '시작 컷 3'])
+      await start.selectOption('2')
+      await expect(note).toHaveAttribute('title', '인형 · 시작 컷 2 · 오른쪽')
+      await expect.poll(() => character.getAttribute('src')).not.toBe(startSrc)
+      const facing = page.getByRole('group', { name: '보는 쪽' })
+      await facing.getByRole('button', { name: '왼쪽', exact: true }).click()
+      await expect(facing.getByRole('button', { name: '왼쪽', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(note).toHaveAttribute('title', '인형 · 시작 컷 2 · 왼쪽')
+      await expect(character).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
+      const speed = page.getByLabel('재생 속도')
+      await speed.selectOption('0.25')
+      await expect(speed).toHaveValue('0.25')
+      await shot(page, 'w85-character-reference')
+      await expectFits(page, '.ws-bar-tools')
+      expect(await places()).toEqual(before)
+
+      // 0.25배: 100ms 컷 하나가 400ms.
+      await page.clock.install()
+      await button('재생').click()
+      await expect(page.locator('.ws-state')).toHaveText('재생 중 · 컷 1')
+      await page.clock.runFor(300)
+      await expect(page.locator('.ws-state')).toHaveText('재생 중 · 컷 1')
+      await page.clock.runFor(150)
+      await expect(page.locator('.ws-state')).toHaveText('재생 중 · 컷 2')
+      expect(await places()).toEqual(before)
+      await button('멈춤').click()
+
+      // 고른 값은 옛 무대와 같은 preview.json에 남고, 다시 열어도 그대로.
+      await expect.poll(async () => readPreview(root, asset.meta.assetId))
+        .toMatchObject({ attacker: { assetId: heroId, motion: stageId }, startCut: 2, facing: 'left' })
+      await page.reload()
+      await open()
+      await expect(note).toHaveAttribute('title', '인형 · 시작 컷 2 · 왼쪽')
     } finally {
       await app.close()
     }

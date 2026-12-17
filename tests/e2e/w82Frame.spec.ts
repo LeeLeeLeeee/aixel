@@ -308,6 +308,25 @@ test('W82 I1: 자세 화면의 붙는 점과 도는 점 도구', async () => {
         await tool.click()
         await expect(tool).toHaveAttribute('aria-pressed', 'true')
       }
+
+      // W85 (옛 u4aEditorWords 「붙는 점 보기」): 관절 화면의 「부위」에서 붙는 점·도는 점을 켜고 끔, 자리는 그대로.
+      await openStage(page, /^관절/)
+      await page.getByRole('button', { name: '부위', exact: true }).click()
+      const pointView = page.locator('.ws-bar').getByRole('button', { name: '붙는 점 보기', exact: true })
+      await expect(pointView).toHaveAttribute('aria-pressed', 'true')
+      await page.locator('.wa-pick-row b').first().click()
+      const points = page.locator('.ed-point')
+      await expect(points.first()).toBeVisible()
+      await expect(page.locator('.ed-point-strong')).not.toHaveCount(0)
+      if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w85-part-points.png') })
+      const places = () => Promise.all(['.ws-bar', '.ws-canvas', '.ws-tools'].map(async (sel) => page.locator(sel).first().boundingBox()))
+      const before = await places()
+      await pointView.click()
+      await expect(pointView).toHaveAttribute('aria-pressed', 'false')
+      await expect(points).toHaveCount(0)
+      expect(await places()).toEqual(before)
+      await pointView.click()
+      await expect(points.first()).toBeVisible()
     })
   } finally {
     await fixture.dispose()

@@ -27,3 +27,8 @@
 .fx-between fieldset { display: grid; gap: 8px; max-height: 210px; overflow: auto; }
 .fx-between textarea { display: block; width: 100%; min-height: 56px; color: inherit; background: #262626; }
 .fx-dialog-actions { display: flex; justify-content: end; gap: 8px; }
+/* W85 캐릭터 참고: 공격자 · 시작 컷 · 보는 쪽, on the bar while the reference row is picked. */
+.fx-ref-select { max-width: 160px; }
+.fx-facing { display: inline-flex; flex: none; height: 36px; border: 1px solid #404040; border-radius: 6px; overflow: hidden; }
+.fx-facing button { height: 34px; padding: 0 10px; border: 0; background: transparent; color: #a3a3a3; font: inherit; font-weight: 600; cursor: pointer; }
+.fx-facing button[aria-pressed='true'] { background: #404040; color: #fff; }
