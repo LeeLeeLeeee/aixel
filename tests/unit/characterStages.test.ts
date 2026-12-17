@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { blit } from '../../src/core/methods/paint/runPixels'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { addLayer, addPaletteColor, setLayerVisible } from '../../src/core/methods/pixel/docChanges'
 import { type PixelDocument } from '../../src/core/methods/pixel/document'
@@ -330,6 +331,36 @@ describe('픽셀 캐릭터 단계', () => {
     expect(pixelAt(resulting, 30, 40)).toBe('#226644')
     expect(pixelAt(resulting, 31, 40)).toBe(RED)
     expect((await readdir(out)).sort()).toEqual(['candidate-1.json', 'candidate-1.png', 'candidate-1.prompt.txt'])
+  })
+
+  it('16조각 부분 재요청은 실제 AI 그림의 크기를 맞추고 칠한 칸에만 합친다', async () => {
+    const { target } = await newCharacter()
+    const stage = target(DESIGN)
+    const original = blankImage(416, 416)
+    setPixel(original, 300, 65, '#ffffff')
+    setPixel(original, 301, 65, '#ffffff')
+    const candidate = await makeDesign(stage, undefined, undefined, encodePng(original))
+    const prepared = await prepareStageRun(setup(stage, await openStage(stage), {
+      kind: 'redo', redo: { kind: 'painted', reason: '눈 덮개의 경계를 수정', cells: [{ x: 300, y: 65 }] },
+      design: { fromCandidate: candidate.id, count: 1 }
+    }, codex))
+    const dir = await tempDir()
+    await prepareDesignRun(prepared, dir)
+    const file = join(dir, 'out', 'candidate-1.png')
+    const edge = { ...prepared, design: { ...prepared.design!, edge: true } }
+    await writeFile(file, encodePng(blankImage(416, 415)))
+    await expect(readDesignOutputs(edge, dir)).rejects.toMatchObject({ errorCode: 'painted-size' })
+
+    // 20261217035120-671b7048, source crop around the first marked cell.
+    const crop = decodePng(await readFile(join('tests', 'fixtures', 'w83-ai-fit', 'w85-snow', 'retry-crop.png')))
+    const raw = blankImage(1254, 1254)
+    blit(crop, raw, { x: 895, y: 187 })
+    await writeFile(file, encodePng(raw))
+    await expect(readDesignOutputs(prepared, dir)).rejects.toMatchObject({ errorCode: 'painted-size' })
+    expect(await readDesignOutputs(edge, dir)).toMatchObject([{ file, fromCandidate: candidate.id }])
+    const merged = decodePng(await readFile(file))
+    original.data.set([233, 228, 222, 250], (65 * original.width + 300) * 4)
+    expect(merged).toEqual(original)
   })
 
   it.skipIf(!pythonPath).each([

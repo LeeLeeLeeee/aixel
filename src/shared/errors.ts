@@ -9,7 +9,7 @@ export const ERROR_IPC = {
 } as const
 
 export const ERROR_CODES = [
-  'unknown', 'grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted', 'variants-short',
+  'unknown', 'grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted', 'variants-short', 'painted-size',
   'tool-missing', 'tool-permission', 'login-required', 'account-unavailable', 'python-runtime', 'python-modules',
   'timeout', 'run-lost', 'result-missing', 'pose-refused', 'no-owner', 'empty-group', 'version-changed',
   'disk-full', 'write-denied', 'read-failed', 'send-publish', 'send-state', 'send-check', 'ipc-rejected'

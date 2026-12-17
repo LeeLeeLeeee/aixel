@@ -28,6 +28,7 @@ export interface EdgePieceCount {
   piece: number
   uses: number | null
   empty: number
+  closed: number
   offPalette: number
   seams: number
   restored: number
@@ -65,7 +66,7 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
     const at = places.filter(({ mask }) => mask === piece)
     const first = at[0]
     const errors = new Set<number>(), putBack = new Set<number>()
-    const count = { empty: 0, offPalette: 0, restored: 0, changed: 0, band: 0 }
+    const count = { empty: 0, closed: 0, offPalette: 0, restored: 0, changed: 0, band: 0 }
     const toFill: number[] = []
     for (const { x: tx, y: ty } of at) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = (ty + y) * width + tx + x
@@ -79,6 +80,7 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
         ((!bandHoles || !band[i]) && placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255)
       const off = placed.data[i * 4 + 3] === 255 && !allowed.has(hex(placed.data, i))
       if (empty) count.empty++
+      if (bandHoles?.[i] && shape.data[i * 4 + 3] === 0) count.closed++
       if (off) count.offPalette++
       if (empty || off) { errors.add(local); toFill.push(i) }
     }
@@ -131,6 +133,37 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
     }
   }
   return { pieces, pairs, seamPixels, fill }
+}
+
+/** Restore missing material and reopen transparent regions by removing their added boundary pixels. */
+export function edgeFillPixels({ shape, placed, band, holes }: Pick<EdgeCheckInput, 'shape' | 'placed' | 'band' | 'holes'>,
+  pixels: readonly number[]): number[] {
+  const fill = new Set<number>()
+  const clear: number[] = []
+  const seen = new Set<number>()
+  for (const i of pixels) {
+    if (holes?.[i] && shape.data[i * 4 + 3] === 0) {
+      if (!seen.has(i)) clear.push(i)
+      seen.add(i)
+    } else {
+      fill.add(i)
+    }
+  }
+  const { width, height } = shape
+  // The hole can span pieces. Follow it and the added paint within the shape's original transparent area.
+  for (const i of clear) {
+    const x = i % width
+    const neighbours = [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, i - width, i + width]
+    for (const next of neighbours) {
+      if (next < 0 || next >= width * height || seen.has(next) || shape.data[next * 4 + 3] !== 0) continue
+      const added = band[next] && placed.data[next * 4 + 3] === 255
+      if (!holes?.[next] && !added) continue
+      if (added) fill.add(next)
+      seen.add(next)
+      clear.push(next)
+    }
+  }
+  return [...fill]
 }
 
 /**

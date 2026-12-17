@@ -3,7 +3,8 @@ import { cp, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
-import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
+import { edgeCheckCounts, edgeFillPixels } from '../../src/core/kinds/tileEdgeCheck'
+import { blit, resize } from '../../src/core/methods/paint/runPixels'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import type { TilesetSettings, TileView } from '../../src/shared/tileKinds'
 import { tempDir } from './helpers'
@@ -13,10 +14,19 @@ const python = process.env.AIXEL_TEST_PYTHON!
 
 // Codex results before in-app repairs. W83 side: 20261216124636-daa44cba, quarter: 20261216125522-fb27f63a.
 // W84 top-down: 20261217005135-690909fc, reduced to the fit's 416×416 logical grid.
-async function fixture(view: TileView) {
+async function fixture(view: TileView | 'w85-snow' | 'w85-quarter-cover') {
   const dir = await tempDir()
   await cp(join('tests', 'fixtures', 'w83-ai-fit', view), dir, { recursive: true })
   return dir
+}
+
+async function croppedFixture(name: 'w85-snow' | 'w85-quarter-cover', at: { x: number; y: number }, size?: { width: number; height: number }) {
+  const dir = await fixture(name)
+  const reference = decodePng(await readFile(join(dir, 'island-base.png')))
+  const input = size ? resize(reference, size.width, size.height, true) : reference
+  blit(decodePng(await readFile(join(dir, 'crop.png'))), input, at)
+  await writeFile(join(dir, 'input.png'), encodePng(input))
+  return { dir, input }
 }
 
 async function inspect(dir: string) {
@@ -82,6 +92,37 @@ it('실제 탑다운 풀밭 덮개에서 열린 경계를 보존하고 Python과
   expect(band.reduce((n, pixel, i) =>
     n + Number(pixel === 1 && shape.data[i * 4 + 3] === 255 && placed.data[i * 4 + 3] === 0), 0)).toBe(257)
 })
+
+it('옆뷰 눈 덮개의 닫힌 빈 곳을 허용 띠에서 열면 Python과 TS 검사 모두 통과한다', async () => {
+  // 20261217034732-9b07c8d3, a crop of the fitted AI output on the logical grid.
+  const { dir } = await croppedFixture('w85-snow', { x: 137, y: 137 })
+  const before = await check(dir)
+  expect(before.report.checks.find(({ id }) => id === 'alpha')).toMatchObject({ ok: false, detail: expect.stringContaining('639개') })
+  expect(before.empty).toBe(639)
+  expect(before.holes?.reduce((n, p, i) => n + Number(p === 1 && !before.band[i]), 0)).toBe(628)
+  expect(before.counts.pieces.reduce((n, piece) => n + piece.closed, 0)).toBeGreaterThan(628)
+  const repair = edgeFillPixels(before, [...before.counts.fill.values()].flat())
+  expect(repair.length).toBeGreaterThan(0)
+  for (const i of repair) before.placed.data.set(before.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
+  await writeFile(join(dir, 'input.png'), encodePng(before.placed))
+  const after = await check(dir)
+  expect(after.report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
+  expect(after.empty).toBe(0)
+  expect(after.counts.seamPixels).toBe(0)
+}, 20_000)
+
+it('쿼터뷰 덮개의 빈 아래는 통과하고 덮개 안쪽에 뚫린 원본 구멍은 막는다', async () => {
+  // 20261217035637-e961d14b, a source-resolution crop around the rejected pixel.
+  const { dir, input } = await croppedFixture('w85-quarter-cover', { x: 1328, y: 534 }, { width: 1774, height: 887 })
+  const fit = await check(dir)
+  expect(fit.report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
+  expect(fit.empty).toBe(0)
+  const interior = (350 * input.width + 700) * 4 + 3
+  expect(input.data[interior]).toBe(255)
+  input.data[interior] = 0
+  await writeFile(join(dir, 'input.png'), encodePng(input))
+  expect(await inspect(dir)).toMatchObject({ ok: false, message: expect.stringContaining('원본 견본의 면 안에 빈 곳') })
+}, 20_000)
 
 it('띠 밖의 투명 픽셀이 갇히면 픽셀과 조각 검사에서 같은 구멍을 잡는다', async () => {
   const dir = await fixture('top-down')

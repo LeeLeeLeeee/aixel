@@ -32,7 +32,7 @@ import { blankImage, decodePng, encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { composedIsland } from '../kinds/tileCompose'
-import { edgeCheckCounts } from '../kinds/tileEdgeCheck'
+import { edgeCheckCounts, edgeFillPixels } from '../kinds/tileEdgeCheck'
 import { changeEdgeAsk, edgeAskTileset, edgeAskView, edgePrepProblem, edgeResult, liveEdge, readEdgeAskFile, whileAccepting } from '../kinds/tileEdgeAsk'
 import { readEdgeShape, saveEdgeShape } from '../kinds/tileEdgeShape'
 import { tileFacePixel, tilesetIslandPieces } from '../kinds/tileReferences'
@@ -275,24 +275,6 @@ export async function checkEdgeResult(target: Pick<StageTarget, 'root' | 'assetI
   }
 }
 
-/** A moved contour can enclose a hole where the app's shape was clear. Use the nearest painted shape pixel there. */
-function holeFillPixel(shape: Rgba, pixel: number): number {
-  const { width, height, data } = shape
-  const x = pixel % width, y = Math.floor(pixel / width)
-  for (let distance = 1; distance < width + height; distance++) {
-    for (let row = Math.max(0, y - distance); row <= Math.min(height - 1, y + distance); row++) {
-      const dx = distance - Math.abs(row - y)
-      for (const col of [x - dx, x + dx]) {
-        if (col < 0 || col >= width) continue
-        const at = row * width + col
-        if (data[at * 4 + 3] === 255) return at
-      }
-    }
-  }
-  return pixel
-}
-
-
 /**
  * 「어긋난 N픽셀을 모양대로 채우기」 (the piece's blocked pixels take the shape's) or 「픽셀로 고치기」 (pixels painted on
  * the piece, at every place it has on the island): a new 시안 from the checked result, which becomes the result.
@@ -306,12 +288,9 @@ export async function fixEdgeResult(target: Pick<StageTarget, 'root' | 'assetId'
   let note: string
   if (fix.kind === 'fill') {
     const counts = edgeCheckCounts({ tileset, shape: fit.shape, band: fit.band, placed: fit.placed, restored: fit.restored, holes: fit.holes, allowed: fit.allowed, uses: fit.uses })
-    const pixels = [...new Set(counts.fill.get(fix.piece) ?? [])]
-    if (!pixels.length) throw new Error('이 조각에는 채울 픽셀이 없습니다.')
-    for (const i of pixels) {
-      const from = fit.holes?.[i] && fit.shape.data[i * 4 + 3] === 0 ? holeFillPixel(fit.shape, i) : i
-      picture.data.set(fit.shape.data.subarray(from * 4, from * 4 + 4), i * 4)
-    }
+    const pixels = edgeFillPixels(fit, counts.fill.get(fix.piece) ?? [])
+    if (!pixels.length) return edgeAskView(asset, tileset, await readCandidates(asset))
+    for (const i of pixels) picture.data.set(fit.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
     note = `어긋난 ${pixels.length}픽셀을 모양대로 채웠습니다`
   } else {
     const size = tileset.tileSize

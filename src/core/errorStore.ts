@@ -123,7 +123,9 @@ async function failedRuns(root: string, scope: string): Promise<Entry[]> {
       const account = tool ? string(choice.account) : undefined
       const raw = [failure.reason, failure.detail].filter((part) => typeof part === 'string' && part).join('\n')
       const explicit = knownErrorCode(failure.code)
-      const code = explicit ?? (failure.kind === 'pose-refused' ? 'pose-refused' : legacyErrorCode(raw, tool))
+      const legacy = legacyErrorCode(raw, tool)
+      const code = explicit === 'unknown' && legacy === 'painted-size' ? legacy
+        : explicit ?? (failure.kind === 'pose-refused' ? 'pose-refused' : legacy)
       const stageId = parent.assetId ? safe(runTarget.stageId) : undefined
       const assetId = safe(parent.assetId ?? record(runTarget.valueRequest).assetId)
       const stageName = string(worker.name) ?? ({ '01-design': '디자인', '02-pixel': '픽셀', '03-clean': '정리', '05-joints': '관절', '06-parts': '부위' } as Record<string, string>)[stageId ?? '']

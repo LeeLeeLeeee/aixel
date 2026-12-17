@@ -131,8 +131,10 @@ export interface EdgePieceCheck {
   piece: number
   /** The piece on the test map: how many cells use it (0 = 「안 쓰임」); null when the tileset has no map (쿼터뷰). */
   uses: number | null
-  /** Band pixels with nothing drawn (빈 픽셀). */
+  /** Missing material and newly enclosed transparent pixels. */
   empty: number
+  /** The subset of empty pixels that should stay transparent and open to the outside. */
+  closed: number
   /** Pixels outside the palette. */
   offPalette: number
   /** Seam pixels that differ from a neighbour it can touch. */

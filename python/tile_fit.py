@@ -488,10 +488,11 @@ def exterior_transparency(alpha):
     return np.asarray(outside)[1:-1, 1:-1] == 128
 
 
-def tileset_source_holes(alpha, mask, inner, repairable=None):
+def tileset_source_holes(alpha, mask, inner, repairable=None, cover_shape=None):
     """Find cutouts at source resolution, then map them to logical cells for the tile diagnostics."""
     expected = np.asarray(mask.resize(alpha.size, Image.Resampling.NEAREST)) > 0
-    missing = expected & (np.asarray(alpha) == 0)
+    transparent = np.asarray(alpha) == 0
+    missing = expected & transparent
     if repairable is not None:
         missing &= ~repairable
     if not missing.any():
@@ -499,7 +500,15 @@ def tileset_source_holes(alpha, mask, inner, repairable=None):
     # A cut into the interior is a defect even if the channel reaches the transparent margin.
     interior = np.asarray(inner.resize(alpha.size, Image.Resampling.NEAREST)) > 0
     # Enclosed holes also count in the edge band where an open contour may be adjusted.
-    defects = missing & (interior | ~exterior_transparency(alpha))
+    enclosed = transparent & ~exterior_transparency(alpha)
+    if cover_shape is not None and (missing & enclosed).any():
+        # Transparency that reaches the reference's clear lower area follows the cover contour.
+        clear_lower = np.asarray(cover_shape.resize(alpha.size, Image.Resampling.NEAREST)) == 0
+        for group in connected_components(enclosed):
+            cells = tuple(zip(*group))
+            if clear_lower[cells].any():
+                enclosed[cells] = False
+    defects = missing & (interior | enclosed)
     if not defects.any():
         return None
     w, h = mask.size
@@ -538,7 +547,8 @@ def fill_tileset_edge(pixels, frame, mask, painted):
     return holes
 
 
-def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment, logical_alpha, restore_outside=None):
+def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment, logical_alpha,
+                            restore_outside=None, cover_shape=None):
     """Check the quarter-view face, and normalize nonstandard frames with edge-only differences. logical_alpha is the
     sample read on the reference grid, for telling a misplaced picture from a hole."""
     from tileset_geometry import has_empty_lower, sample_canvas, sample_mask, sky_sample_masks
@@ -565,6 +575,10 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
     # the face may be clear, so it is neither a hole nor a cut edge. A hole in the upper material is still one.
     empty = has_empty_lower(settings)
     mask = face & sky_sample_masks(settings)[1] if empty else face
+    cover_image = None
+    if cover_shape is not None:
+        mask &= cover_shape
+        cover_image = Image.fromarray(cover_shape.astype(np.uint8) * 255)
     mask_image = Image.fromarray(mask.astype(np.uint8) * 255)
     one_cell_inner = np.asarray(mask_image.filter(ImageFilter.MinFilter(3))) > 0
     one_cell_budget = math.ceil(math.hypot(w / 2, h / 2))
@@ -612,7 +626,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
             inner_missing = np.any(inner & required & ~painted)
             if inner_missing and editable is None:
                 continue
-        defects = tileset_source_holes(alpha, mask_image, inner_image, repairable)
+        defects = tileset_source_holes(alpha, mask_image, inner_image, repairable, cover_image)
         if defects is not None:
             # The holes are counted at the source's resolution: a few pixels in a cell vanish on the logical grid.
             misfit = quarter_misfit_detail(logical_alpha, settings)
@@ -831,13 +845,13 @@ def empty_lower_band(placed, island, band):
 
     alpha = placed[..., 3]
     enclosed = (alpha == 0) & ~exterior_transparency(Image.fromarray(alpha))
-    # The reference can already enclose intentionally empty space. A region that still reaches
-    # that space outside the band is part of the original contour.
+    # Keep regions already enclosed by the reference, including ones joined to empty space outside the band.
     reference_alpha = island[..., 3]
-    protected_empty = empty_side & ~band & ~exterior_transparency(Image.fromarray(reference_alpha))
+    reference_enclosed = empty_side & ~exterior_transparency(Image.fromarray(reference_alpha))
+    protected_empty = reference_enclosed & ~band
     for group in connected_components(enclosed):
         cells = tuple(zip(*group))
-        if protected_empty[cells].any():
+        if protected_empty[cells].any() or reference_enclosed[cells].all():
             enclosed[cells] = False
     return cleared, enclosed
 
@@ -871,9 +885,12 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
     if tileset and settings["view"] == "quarter" and grid["ok"]:
         from tileset_geometry import alpha_check, has_empty_lower
         needs_alignment = not alpha_check(logical, settings)["ok"]
-        restore_outside = ~keep[1] if quarter_edge and logical.shape == keep[0].shape and not has_empty_lower(settings) else None
+        has_reference = quarter_edge and logical.shape == keep[0].shape
+        cover = has_reference and has_empty_lower(settings)
+        cover_shape = keep[0][..., 3] == 255 if cover else None
+        restore_outside = ~keep[1] if has_reference and not cover else None
         postprocess, alpha_failure = inspect_tileset_diamond(
-            source, settings, grid["sourceBounds"], needs_alignment, logical[..., 3], restore_outside)
+            source, settings, grid["sourceBounds"], needs_alignment, logical[..., 3], restore_outside, cover_shape)
         if postprocess:
             logical, grid = tileset_grid(np.asarray(postprocess[0]), settings)
     result = {"grid": grid, "logical": logical, "paletteSource": logical, "failure": None}

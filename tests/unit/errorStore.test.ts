@@ -39,6 +39,17 @@ describe('오류 기록', () => {
     expect(await readFile(path)).toEqual(original)
   })
 
+  it('이미 기록된 부분 재요청 크기 오류에 실행과 같은 이름을 표시한다', async () => {
+    const { root } = await tempLibrary()
+    const reason = '칠한 곳만 다시 그린 시안의 크기는 원본과 같아야 합니다'
+    await writeJsonAtomic(join(root, 'assets', pixelAsset, 'runs', 'painted', 'run.json'), { view: {
+      runId: 'painted', state: 'failed', endedAt: '2026-12-17T09:00:00.000Z',
+      failure: { code: 'unknown', reason: '실행 결과를 정리하지 못했습니다.', detail: reason }
+    } })
+    const store = createErrorStore(await tempDir())
+    expect(await store.detail(root, 'painted')).toMatchObject({ code: 'painted-size', label: reason })
+  })
+
   it('도구·계정과 시도 ID로 묶고 라이브러리마다 발생 확인을 기억한다', async () => {
     const first = await tempLibrary()
     const second = await tempLibrary()
