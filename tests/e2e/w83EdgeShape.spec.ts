@@ -447,6 +447,12 @@ test('W83 E1: 쿼터뷰 타일셋도 경계 모양 탭이 열리고 안쪽 모�
 test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 저장하고 다시 열기', async () => {
   const fixture = await lnFixture('옆뷰 빈 곳')
   const { library } = fixture
+  // W84 덮개 (가): a cover described in words is made as a material first; this test paints a cover of a confirmed one.
+  const soil = await pictureMaterial(library.root, '갈색 흙', 'upper', texture([0x8a, 0x5a, 0x30], 4))
+  const coverAsset = async () => {
+    const assets = await Promise.all((await listAssetIds(library)).map((id) => openAsset(library, id)))
+    return assets.find(({ meta }) => meta.name === '흙 발판')!
+  }
   const map = (page: Page) => page.getByRole('img', { name: '시험 맵', exact: true })
   // W84: 빈 곳은 맵 그림에서 비고, 그 뒤에 고른 바탕(기본 체커)이 보인다.
   const sky = [0, 0, 0, 0]
@@ -462,16 +468,16 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
     await openNewAsset(page)
     const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
+    await form.getByRole('button', { name: '32px', exact: true }).click()
     await form.getByLabel('타일 구성').selectOption('16')
     return form
   }
   const make = async (form: Awaited<ReturnType<typeof startForm>>, name: string) => {
-    await form.getByLabel('위 재질 설명').fill('갈색 흙')
+    await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: `갈색 흙 · ${soil.version.version}판` })
     await form.locator('#new-request').fill('갈색 흙과 빈 곳')
     await form.locator('.new-more > summary').click()
     await form.locator('#new-name').fill(name)
-    await form.locator('#new-tool').selectOption('codex')
-    await form.getByRole('button', { name: '에셋 만들기 · Codex', exact: true }).click()
+    await form.getByRole('button', { name: '에셋 만들기', exact: true }).click()
   }
   const edgeValues = { cap: 5, capColor: null, drape: 36, brightness: 66 }
   try {
@@ -488,8 +494,7 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
       await expect(form.getByLabel('아래 재질 설명')).toHaveCount(0)
       await make(form, '흙 발판')
       await showMap(page)
-      const [id] = await listAssetIds(library)
-      const asset = await openAsset(library, id)
+      const asset = await coverAsset()
       expect((await readTileRequest(asset))?.settings).toMatchObject({ tileset: { view: 'side', lower: { source: 'empty' } } })
       await expect(page.getByRole('button', { name: '붓', exact: true })).toBeEnabled()
       const paint = async (x: number, y: number) => {
@@ -558,8 +563,7 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
       await expect(page.getByRole('slider', { name: '드리움 양' })).toHaveAttribute('aria-valuenow', '36')
       await directions.getByRole('button', { name: '옆', exact: true }).click()
       await expect(page.getByRole('slider', { name: '옆면 밝기' })).toHaveAttribute('aria-valuenow', '66')
-      const [id] = await listAssetIds(library)
-      const asset = await openAsset(library, id)
+      const asset = await coverAsset()
       await expect.poll(async () => (await readShape(asset.dir))?.values.side).toEqual(edgeValues)
 
       await backToLibrary(page)

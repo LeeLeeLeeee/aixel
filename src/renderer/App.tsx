@@ -492,6 +492,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         } : undefined}
         sending={screen.send}
         onSend={() => setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true, fromBatch })}
+        onOpenAsset={(target) => {
+          readLibrary()
+          open(target)
+        }}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {

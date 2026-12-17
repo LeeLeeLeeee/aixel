@@ -50,6 +50,12 @@ export function frameSheet(doc: PixelDocument): FrameSheet {
   return { frameIds: doc.frames.map(({ id }) => id), width: doc.width, height: doc.height, columns: Math.ceil(Math.sqrt(doc.frames.length)) }
 }
 
+/** The size of `sheetPreview(doc)`. */
+export function sheetSize(doc: PixelDocument): { width: number; height: number } {
+  const { frameIds, width, height, columns } = frameSheet(doc)
+  return { width: width * columns, height: height * Math.ceil(frameIds.length / columns) }
+}
+
 /** Every cut of `doc` on one sheet, laid out as `frameSheet(doc)`. */
 export async function sheetPreview(doc: PixelDocument, ctx: { blobs: AssetHandle['blobs'] }): Promise<string> {
   const { frameIds, width, height, columns } = frameSheet(doc)

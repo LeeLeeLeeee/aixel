@@ -39,10 +39,15 @@ export async function readEdgeAskFile(asset: AssetHandle, tileset: TilesetSettin
   return value as TileEdgeAskFile
 }
 
-/** Changes the file in turn with other writers (a missing file starts empty). */
+/** W84: the file before any request: its 요청 글 goes on from the tileset's 새 에셋 요청 글. */
+async function firstEdgeAsk(asset: AssetHandle, tileset: TilesetSettings): Promise<TileEdgeAskFile> {
+  return emptyEdgeAsk(tileset.tileSize, (await readTileRequest(asset))?.request ?? '')
+}
+
+/** Changes the file in turn with other writers (a missing file starts as `firstEdgeAsk`). */
 export function changeEdgeAsk(asset: AssetHandle, tileset: TilesetSettings, change: (file: TileEdgeAskFile) => TileEdgeAskFile): Promise<TileEdgeAskFile> {
   return inTurn(askPath(asset), async () => {
-    const next = change(await readEdgeAskFile(asset, tileset) ?? emptyEdgeAsk(tileset.tileSize))
+    const next = change(await readEdgeAskFile(asset, tileset) ?? await firstEdgeAsk(asset, tileset))
     const problem = edgeAskProblem(next, tileset.tileSize, area(tileset))
     if (problem) throw new Error(problem)
     await writeJsonAtomic(askPath(asset), next)
@@ -120,7 +125,7 @@ export async function whileAccepting<T>(asset: AssetHandle, work: () => Promise<
 }
 
 export async function edgeAskView(asset: AssetHandle, tileset: TilesetSettings, candidates: readonly Candidate[]): Promise<TileEdgeAskView> {
-  const file = await readEdgeAskFile(asset, tileset) ?? emptyEdgeAsk(tileset.tileSize)
+  const file = await readEdgeAskFile(asset, tileset) ?? await firstEdgeAsk(asset, tileset)
   const edge = await liveEdge(asset, tileset, file.band)
   const accepted = file.accepted
   return {

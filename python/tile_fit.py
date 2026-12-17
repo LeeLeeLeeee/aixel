@@ -283,13 +283,15 @@ def framed_grid(source, settings):
 
 
 def flat_alpha_counts(alpha, settings):
-    """A top-down or side sample's empty face cells, and its paint outside the frame beside the island and right of it.
-    A side view's sky left empty (alpha_marks) needs only its upper tiles and the patch opaque."""
-    from tileset_geometry import (canvas, island_size, mask_at, patch_positions, position, sample_has_transparent_sky,
-                                  sample_mask, tile_size, RULES)
+    """A top-down or side sample's empty face cells, its paint outside the frame beside the island and right of it, and
+    (W84) over an explicit 「빈 곳」 its paint where the 빈 곳 must stay clear.
+    A side view's sky left empty (alpha_marks), or a 빈 곳, needs only its upper tiles and the patch opaque."""
+    from tileset_geometry import (canvas, has_empty_lower, island_size, mask_at, patch_positions, position,
+                                  sample_has_transparent_sky, sample_mask, sky_sample_masks, tile_size, RULES)
     faces = sample_mask(settings)
     need = faces
-    if sample_has_transparent_sky(alpha, settings):
+    explicit = has_empty_lower(settings)
+    if explicit or sample_has_transparent_sky(alpha, settings):
         tw, th = tile_size(settings)
         cols, rows = island_size(settings)
         full = RULES["layouts"][str(settings["layout"])][-1]
@@ -299,7 +301,8 @@ def flat_alpha_counts(alpha, settings):
             need[y:y + th, x:x + tw] = True
     island_w, _ = canvas(settings)
     spill = ~faces & (alpha != 0)
-    return int((need & (alpha != 255)).sum()), int(spill[:, :island_w].sum()), int(spill[:, island_w:].sum())
+    painted = int((sky_sample_masks(settings)[0] & (alpha != 0)).sum()) if explicit and alpha.shape == faces.shape else 0
+    return int((need & (alpha != 255)).sum()), int(spill[:, :island_w].sum()), int(spill[:, island_w:].sum()), painted
 
 
 def flat_alpha_holes(alpha, settings):
@@ -307,12 +310,24 @@ def flat_alpha_holes(alpha, settings):
     return flat_alpha_counts(alpha, settings)[0]
 
 
+def flat_alpha_code(alpha, settings):
+    """W84: the error code of `flat_alpha_detail`'s first line, so the stage's words and the error list's name agree."""
+    holes, outside, patch, painted = flat_alpha_counts(alpha, settings)
+    if holes:
+        return "face-empty"
+    if painted:
+        return "empty-painted"
+    return "frame-mismatch" if outside or patch else "face-empty"
+
+
 def flat_alpha_detail(alpha, settings):
     """W82: what a top-down or side sample got wrong: empty cells on its faces, or paint outside the reference frame."""
-    holes, outside, patch = flat_alpha_counts(alpha, settings)
+    holes, outside, patch, painted = flat_alpha_counts(alpha, settings)
     lines = []
     if holes:
         lines.append(f"견본 면에 빈 칸이 {holes}개 있습니다. 참조 프레임 전체를 불투명하게 채워 주세요.")
+    if painted:
+        lines.append(f"빈 곳 자리에 칠한 칸이 {painted}개 있습니다. 빈 곳은 투명하게 비워 주세요.")
     if outside:
         lines.append(f"참조 틀 밖에 칠한 칸이 {outside}개 있습니다. 섬 밖은 비워 주세요.")
     if patch:
@@ -933,7 +948,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
                 code = "frame-mismatch" if quarter_misfit_detail(placed[..., 3], settings) else "face-empty"
             else:
                 holes = result.get("bandHoles")
-                code = "face-empty" if (holes is not None and holes.any()) or flat_alpha_holes(placed[..., 3], settings) else "frame-mismatch"
+                code = "face-empty" if holes is not None and holes.any() else flat_alpha_code(placed[..., 3], settings)
             if original_bounds:
                 marks, _ = alpha_marks(placed, settings)
                 if result.get("bandHoles") is not None and marks is not None:

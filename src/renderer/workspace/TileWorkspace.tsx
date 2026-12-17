@@ -511,7 +511,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       {showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
         label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
       : showRoom ? <div className="tw-preview"><img src={room} alt="인물을 세운 견본 방" /></div>
-      : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림" /> : null}</div>
+      // W84: a tileset's result is its pieces on one sheet, over the checker (a 빈 곳 덮개's first piece is clear).
+      : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"
+        {...(p.kind === 'tileset' ? { className: 'tw-result-sheet', style: { width: width * canvasScale } } : {})} /> : null}</div>
       : !parts.length && !background && (result?.afterPreview ?? draftPicture) && !check ? <div className="tw-preview"><img src={(result?.afterPreview ?? draftPicture)!} alt="작업 그림" /></div>
       : parts.length || background || sheetCheck ? <TileCanvas label={canvasLabel} width={width} height={height}
         scale={canvasScale} grid={repeatCanvas ? grid : undefined} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? sheetCheck?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}

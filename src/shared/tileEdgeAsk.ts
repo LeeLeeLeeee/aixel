@@ -50,7 +50,8 @@ export interface TileEdgeAskFile {
   received?: Record<string, TileEdgeRun>
 }
 
-export const EDGE_ASK_TEXT = '경계에 풀이 삐져나오고 작은 돌이 흩어지게'
+/** W84: the request when the tileset's own (새 에셋 요청 글) is empty; it names no material (모래·물에 풀이 들어갔음). */
+export const EDGE_ASK_TEXT = '경계를 재질에 맞게 자연스럽게 다듬게'
 export const EDGE_ASK_TEXT_MAX = 400
 
 export const EDGE_ACCEPT_STEP_LABELS: Readonly<Record<EdgeAcceptStep, string>> = { design: '디자인 확정', pixel: '픽셀', clean: '정리' }
@@ -64,8 +65,10 @@ export function edgeShownRun(file: Pick<TileEdgeAskFile, 'asked'>, live: TileEdg
   return sent && file.asked ? file.asked.edge : { ...live, band }
 }
 
-export function emptyEdgeAsk(tileSize: number): TileEdgeAskFile {
-  return { schemaVersion: 1, band: edgeBandWidth(tileSize), text: EDGE_ASK_TEXT, asked: null, accepted: null }
+/** `request`: the tileset's 새 에셋 요청 글, which the 16조각 request goes on from (W84); empty = `EDGE_ASK_TEXT`. */
+export function emptyEdgeAsk(tileSize: number, request = ''): TileEdgeAskFile {
+  const text = request.trim().slice(0, EDGE_ASK_TEXT_MAX) || EDGE_ASK_TEXT
+  return { schemaVersion: 1, band: edgeBandWidth(tileSize), text, asked: null, accepted: null }
 }
 
 /** 허용 띠 choices: 2 px, the size's own width and one more (32 px: 2 · 3 · 4). */

@@ -15,6 +15,7 @@ import { ToolGroup } from '../WorkspaceTools'
 import { TestMapCanvas, type TestMapArea } from './TestMapCanvas'
 import { kept, ZOOM_LABELS, type Zoom } from './TestMapScreen'
 import { mapSavesOf } from './mapSaves'
+import { CHECKER_UNDERLAY } from './underlay'
 import './testMap.css'
 import './edgeShape.css'
 import './edgePieces.css'
@@ -453,7 +454,9 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const sideRows = shapeView ? (['lower', 'upper'] as const).map((side) => {
     const s = shapeView[side]
     return <div key={side} className="ep-side">
-      {s.picture ? <img src={s.picture} alt="" /> : <span className="ep-swatch" style={{ background: s.color }} />}
+      {/* W84: 「빈 곳」 is the checker here as on the map and the pieces (it was the 빈 곳 colour). */}
+      {s.picture ? <img src={s.picture} alt="" /> : s.empty ? <span className="ep-swatch tm-under-checker" />
+        : <span className="ep-swatch" style={{ background: s.color }} />}
       <span className="tm-side-name">{s.name}</span>
       <span className={s.picture || s.empty ? 'ep-ok' : 'ep-bad'}>{s.picture ? '확정' : s.empty ? '투명' : '그림 없음'}</span>
     </div>
@@ -585,7 +588,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   else if (!map) {
     const s = Math.max(1, Math.floor(Math.min((space.width - 64) / (4 * T), 6)))
     canvas = <div className="es-stage">
-      <div className="es-quarter" aria-label="16조각 크게">
+      <div className={shapeView.lower.empty ? 'es-quarter tm-under-checker' : 'es-quarter'} aria-label="16조각 크게">
         {mapPieces.map((piece, m) => <img key={m} src={piece.toDataURL()} alt={`조각 ${m}`} style={{ width: T * s, height: grid.height * s }} />)}
       </div>
       {failedPopover}{retryFailedPopover}{checkFailedPopover}{stoppedPopover}{blockWindow}
@@ -593,7 +596,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
   } else {
     canvas = <div className="es-stage">
       <TestMapCanvas map={map} tileSize={T} upperColor={shapeView.upper.color} lowerColor={shapeView.lower.color} pieces={mapPieces} pictures border
-        quarter={quarter} lowerEmpty={quarter && shapeView.lower.empty}
+        quarter={quarter} lowerEmpty={shapeView.lower.empty} underlay={CHECKER_UNDERLAY}
         grid={false} half={false} scale={scale} tool={tool} brush={1} ink={1} editable={false} scroll={scroll.current}
         marks={blockedPlaces} pressed={pressedPlace}
         compare={(phase === 'result' || phase === 'blocked') && compare === 'slide' && beforePieces ? { pieces: beforePieces, before: '경계 모양', after: 'AI 결과' } : null}
