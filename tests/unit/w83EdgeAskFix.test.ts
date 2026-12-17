@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget } from '../../src/shared/stages'
-import { EDGE_ASK_FILE, edgeBlockedPieces, edgeShownRun } from '../../src/shared/tileEdgeAsk'
+import { EDGE_ASK_FILE, edgeBlockedPieces, edgeShownRun, emptyEdgeAsk } from '../../src/shared/tileEdgeAsk'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -151,13 +151,25 @@ describe('W83 E2fix', () => {
     const values = { ...proposedEdge(16), seed: 7 }
     const shape = await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
     const side = { ...EDGE_SIDE_DEFAULTS, capColor: green }
+    const path = join(asset.dir, EDGE_ASK_FILE)
+    const legacy = { edge: { values, brush: {}, band: 2 }, candidateId: 'legacy', stopped: null }
+    const file = { ...emptyEdgeAsk(16), accepted: legacy }
+    await writeFile(path, JSON.stringify(file))
+    expect(await readEdgeAsk(target(asset))).toMatchObject({ edgeChanged: false, file })
+    expect(await readFile(path, 'utf8')).toBe(JSON.stringify(file))
     expect((await readTestMap(lib.root, asset.meta.assetId))?.edge?.values).toEqual({ ...values, side })
     await askEdge(target(asset), 2, '가장자리에 풀')
-    expect((await readEdgeAsk(target(asset)))!.file.asked!.edge.values).toEqual({ ...values, side })
+    const asked = (await readEdgeAsk(target(asset)))!.file.asked!
+    expect(asked.edge.values).toEqual({ ...values, side })
     expect((await readEdgeShape(lib.root, asset.meta.assetId))!.file).toEqual(shape)
+    await writeFile(path, JSON.stringify({ ...file, accepted: { ...legacy, edge: asked.edge } }))
+    expect((await readEdgeAsk(target(asset)))!.edgeChanged).toBe(false)
 
     const custom = { cap: 0, capColor: null, drape: 0, brightness: 100 }
     await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...values, side: custom } })
+    expect((await readEdgeAsk(target(asset)))!.edgeChanged).toBe(true)
+    await writeFile(path, JSON.stringify(file))
+    expect((await readEdgeAsk(target(asset)))!.edgeChanged).toBe(true)
     await askEdge(target(asset), 2, '가장자리에 풀')
     expect((await readEdgeAsk(target(asset)))!.file.asked!.edge.values).toEqual({ ...values, side: custom })
   })

@@ -65,13 +65,21 @@ async function shapeFile(asset: AssetHandle, tileset: TilesetSettings): Promise<
   return value as TileEdgeFile
 }
 
+async function savedEdge(asset: AssetHandle, tileset: TilesetSettings, band?: number): Promise<TileEdgeRun> {
+  const [shape, ask] = await Promise.all([shapeFile(asset, tileset), band === undefined ? readEdgeAskFile(asset, tileset) : null])
+  return { values: shape?.values ?? proposedEdge(tileset.tileSize), brush: shape?.brush ?? {}, band: band ?? ask?.band ?? emptyEdgeAsk(tileset.tileSize).band }
+}
+
+async function requestEdge(asset: AssetHandle, tileset: TilesetSettings, edge: TileEdgeRun): Promise<TileEdgeRun> {
+  const side = edgeHasSidePaint(tileset)
+  if (!side || edge.values.side) return edge
+  const palette = (await readTileRequest(asset))?.defaults.palette ?? []
+  return { ...edge, values: withEdgeSideDefaults(edge.values, side, palette) }
+}
+
 /** The shape a request would use now: the saved 경계 모양 (or the 앱 제시 모양) with the chosen 허용 띠. */
 export async function liveEdge(asset: AssetHandle, tileset: TilesetSettings, band?: number): Promise<TileEdgeRun> {
-  const [shape, ask] = await Promise.all([shapeFile(asset, tileset), readEdgeAskFile(asset, tileset)])
-  const values = shape?.values ?? proposedEdge(tileset.tileSize)
-  const side = edgeHasSidePaint(tileset)
-  const palette = side && !values.side ? (await readTileRequest(asset))?.defaults.palette : undefined
-  return { values: withEdgeSideDefaults(values, side, palette ?? []), brush: shape?.brush ?? {}, band: band ?? ask?.band ?? emptyEdgeAsk(tileset.tileSize).band }
+  return requestEdge(asset, tileset, await savedEdge(asset, tileset, band))
 }
 
 /**
@@ -129,12 +137,15 @@ export async function whileAccepting<T>(asset: AssetHandle, work: () => Promise<
 
 export async function edgeAskView(asset: AssetHandle, tileset: TilesetSettings, candidates: readonly Candidate[]): Promise<TileEdgeAskView> {
   const file = await readEdgeAskFile(asset, tileset) ?? await firstEdgeAsk(asset, tileset)
-  const edge = await liveEdge(asset, tileset, file.band)
+  const saved = await savedEdge(asset, tileset, file.band)
+  const edge = await requestEdge(asset, tileset, saved)
   const accepted = file.accepted
+  // A legacy request with no side decoration used the saved shape as-is.
+  const compared = accepted?.edge.values.side ? edge : saved
   return {
     file,
     result: edgeResult(file, candidates),
-    edgeChanged: !!accepted && !accepted.stopped && !sameEdgeRun({ ...edge, band: accepted.edge.band }, accepted.edge),
+    edgeChanged: !!accepted && !accepted.stopped && !sameEdgeRun({ ...compared, band: accepted.edge.band }, accepted.edge),
     edge,
     accepting: accepting.has(asset.dir)
   }

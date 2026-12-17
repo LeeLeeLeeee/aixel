@@ -17,7 +17,8 @@ import { openStage as readStage } from '../../src/core/stages'
 import { askEdge, readEdgeAsk } from '../../src/core/stages/edgePieces'
 import { readEdgeShape, removeEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
-import { EDGE_SIDE_DEFAULTS } from '../../src/shared/tileEdgeShape'
+import { EDGE_ASK_FILE } from '../../src/shared/tileEdgeAsk'
+import { EDGE_SHAPE_FILE, EDGE_SIDE_DEFAULTS } from '../../src/shared/tileEdgeShape'
 import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, type TilesetSettings, type TileView } from '../../src/shared/tileKinds'
@@ -342,6 +343,19 @@ for (const { view, label } of CASES) {
       await expect(page.locator('.ws-info')).toContainText('64×64 · ')
       // The 조각 list beside the result scrolls; its lower items are below the window, not cut off.
       expect((await frameFaults(page)).filter((fault) => !fault.startsWith('창 밖 button.tw-list-item'))).toEqual([])
+
+      if (view === 'side') {
+        const { file } = (await readEdgeAsk(target))!
+        const shape = (await readEdgeShape(root, target.assetId))!.file!
+        const values = { ...shape.values }
+        delete values.side
+        const accepted = { ...file.accepted!, edge: { ...file.accepted!.edge, values } }
+        await writeFile(join(asset.dir, EDGE_SHAPE_FILE), JSON.stringify({ ...shape, values }))
+        await writeFile(join(asset.dir, EDGE_ASK_FILE), JSON.stringify({ ...file, accepted, received: { [accepted.candidateId]: accepted.edge } }))
+        await openStage(page, '16조각')
+        await expect(state).toHaveText('받음')
+        await expect(page.locator('.ep-right')).toContainText('정리에서 확정한 그림 · 손질에서 다듬기')
+      }
     } finally {
       await app?.close()
       await fixture.dispose()
