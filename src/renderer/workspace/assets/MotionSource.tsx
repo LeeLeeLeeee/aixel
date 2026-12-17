@@ -51,6 +51,17 @@ export function stoppedJobs(pick: PickInfo | undefined): PickInfo['jobs'] {
   return (pick?.jobs ?? []).filter((j) => !j.running && (!!j.stop || j.later.length > 0 || !!j.steps?.some((s) => s.state !== 'built')))
 }
 
+/** The 새 동작 place as it was left for the motion editor: its source, values and name, to come back to. */
+export interface MotionMaking {
+  seed: string
+  dir: Direction | null
+  cleanup: boolean
+  choice: Choice | null
+  values: Record<string, Record<string, number>>
+  name: string | null
+  selected: number
+}
+
 export interface MotionSourceArgs {
   root: string
   assetId: string
@@ -66,7 +77,7 @@ export interface MotionSourceArgs {
   /** Why nothing may be made now (자세 확정 전, 다른 동작 만드는 중, the AI's own why); null: it may. */
   makeWhy: string | null
   runWorker: () => RunWorker
-  onOpenDoc: (id: string) => void
+  onOpenDoc: (id: string, making: MotionMaking) => void
   onBuilding: (name: string, resuming: boolean) => void
   /** A stopped motion picked as the source: the place goes on with it (its 「이어서 만들기」). */
   onResume: (name: string) => void
@@ -74,6 +85,8 @@ export interface MotionSourceArgs {
   onPick: (name: string) => void
   /** The 새 동작 place is open (a source item is marked picked only there). */
   here: boolean
+  /** Set when the place opens again after the motion editor. */
+  making: MotionMaking | null
   reload: () => Promise<unknown>
 }
 
@@ -89,6 +102,8 @@ export interface MotionSource {
   next: WorkspaceCommand
   state: string
   name: string
+  /** A cut is being tried: nothing else is made meanwhile, whatever source is shown. */
+  trying: boolean
   /** The motion's cut count and loop for the path (「· 6컷 · 반복」). */
   words: string
   /** 「동작 편집기에서 열기」: the picked motion as a key motion in the motion editor. */
@@ -111,15 +126,15 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const canvas = pick?.canvas ?? null
   const weapon = !!pick?.weapon
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
-  const [choice, setChoice] = useState<Choice | null>(null)
-  const [values, setValues] = useState<Record<string, Record<string, number>>>({})
-  const [nameOverride, setNameOverride] = useState<string | null>(null)
-  const [selected, setSelected] = useState(0)
+  const [choice, setChoice] = useState<Choice | null>(a.making?.choice ?? null)
+  const [values, setValues] = useState<Record<string, Record<string, number>>>(a.making?.values ?? {})
+  const [nameOverride, setNameOverride] = useState<string | null>(a.making?.name ?? null)
+  const [selected, setSelected] = useState(a.making?.selected ?? 0)
   const [playing, setPlaying] = useState(false)
   const [repeat, setRepeat] = useState(true)
   /** The cut being tried: its place is kept while the request runs, whatever cut is shown. */
-  const [trying, setTrying] = useState<{ cut: number; at: number } | null>(null)
-  const [tried, setTried] = useState<(PickTry & { cut: number; label: string }) | null>(null)
+  const [tryRun, setTryRun] = useState<{ key: string; cut: number; at: number } | null>(null)
+  const [lastTry, setLastTry] = useState<(PickTry & { key: string; cut: number; label: string }) | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [grabNote, setGrabNote] = useState<string | null>(null)
 
@@ -148,6 +163,10 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const ground = adapted && doc ? motionGround(doc) : undefined
   const held: HeldArm = adapted && doc && holdsArmIn(doc) ? pick?.held?.arm ?? 'none' : 'none'
   const direction = pick?.directions.find((d) => d.dir === a.dir) ?? pick?.directions[0] ?? null
+  // A trial belongs to what it was asked with (원본과 값, 방향과 그 부위 판, 잡는 팔, 자동 정리); shown only while that is picked.
+  const tryKey = useMemo(() => JSON.stringify([card?.choice, doc, direction?.dir, pick?.ready, pick?.held?.arm, a.cleanup]), [card?.choice.kind, card?.choice.id, doc, direction?.dir, pick?.ready, pick?.held?.arm, a.cleanup])
+  const trying = tryRun?.key === tryKey ? tryRun : null
+  const tried = lastTry?.key === tryKey ? lastTry : null
   const count = doc?.cuts.length ?? 0
   const sel = Math.min(selected, Math.max(0, count - 1))
   const columns: TimelineColumn[] = useMemo(() => (doc?.cuts ?? []).map((c, i) => ({ id: `cut-${i}`, label: `${i + 1}`, durationMs: c.ms, note: c.label })), [doc])
@@ -159,10 +178,10 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const name = nameOverride ?? (card ? pickedName(asked ?? card.doc.name, a.motions) : '')
 
   useEffect(() => {
-    if (!trying) return
+    if (!tryRun) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [trying])
+  }, [tryRun])
 
   // The handles a person drags on the guide (a foot the 보폭, a hand the 팔 흔들기, the body's root its 오르내림).
   const handleIds = card?.template && !card.problem ? card.template.values.map((v) => v.id).join(',') : ''
@@ -179,12 +198,10 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     setNameOverride(null)
     setSelected(0)
     setPlaying(false)
-    setTried(null)
   }
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
     const def = template.values.find((v) => v.id === id)!
     setValues({ ...values, [template.id]: { ...(values[template.id] ?? defaultValues(template, weapon)), [id]: clampValue(def, n) } })
-    setTried(null)
   }
   const grab = (h: PickHandle, k: number, event: React.PointerEvent<HTMLElement>): void => {
     const template = card?.template
@@ -193,7 +210,6 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     if (!template || !def || !box) return
     event.preventDefault()
     setPlaying(false)
-    setTried(null)
     const current = values[template.id] ?? defaultValues(template, weapon)
     const steps = Math.min(41, Math.round((def.max - def.min) / def.step) + 1)
     const points: { value: number; x: number; y: number }[] = []
@@ -233,21 +249,21 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const partsReady = (dir: Direction | null): boolean => dir === null
     ? !!pick.ready.find(({ stageId }) => stageId === '06-parts')?.version
     : !!pick.ready.find(({ stageId }) => stageId === `08-parts-${dir}`)?.version
-  const tryWhy = card?.problem ?? (trying ? '시험 중' : a.busy ?? (!card ? '고른 동작 없음' : !partsReady(direction.dir) ? `${direction.label} · 부위 확정 필요` : null))
+  const tryWhy = card?.problem ?? (tryRun ? '시험 중' : a.busy ?? (!card ? '고른 동작 없음' : !partsReady(direction.dir) ? `${direction.label} · 부위 확정 필요` : null))
   const tryCut = async (cut: number): Promise<void> => {
     if (!card || tryWhy) return
     const label = `${direction.label} 컷 ${cut + 1}`
     setPlaying(false)
-    setTried(null)
-    setTrying({ cut, at: Date.now() })
+    setLastTry(null)
+    setTryRun({ key: tryKey, cut, at: Date.now() })
     setNow(Date.now())
     try {
       const answer = await window.aixelMotions.tryCut({ root: a.root, assetId: a.assetId }, card.doc, cut, direction.dir, !a.cleanup)
-      setTried({ ...answer, cut, label })
+      setLastTry({ ...answer, key: tryKey, cut, label })
     } catch (e) {
       a.setNote(`컷 ${cut + 1} 시험 실패 · ${messageOf(e)}`)
     } finally {
-      setTrying(null)
+      setTryRun(null)
     }
   }
   const setHeld = async (arm: HeldArm): Promise<void> => {
@@ -255,7 +271,6 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     a.setBusy('잡는 팔 바꾸는 중')
     try {
       await window.aixelMotions.heldArm({ root: a.root, assetId: a.assetId }, arm)
-      setTried(null)
       await a.reload()
     } catch (e) {
       a.setNote(messageOf(e))
@@ -266,7 +281,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const buildWhy = pick.why ?? card?.problem ?? (!card ? '고른 동작 없음' : !name.trim() ? '동작 이름 필요'
     : job?.running ? '이 동작 만드는 중' : job?.steps?.some((s) => s.redo) ? '컷 재요청 결과를 받거나 버리기 먼저'
-      : a.motions.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()) ? '이미 있는 이름' : trying ? '시험 중' : a.makeWhy)
+      : a.motions.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()) ? '이미 있는 이름' : tryRun ? '시험 중' : a.makeWhy)
   const build = async (): Promise<void> => {
     if (!card || buildWhy) return
     a.setBusy(`${name} 만드는 중`)
@@ -292,7 +307,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         const { id, kind } = card.choice
         const docId = kind === 'library' ? id
           : await window.aixelMotions.keyEdit({ root: a.root, assetId: a.assetId }, { ...card.doc, name }, kind === 'default' ? id : undefined)
-        a.onOpenDoc(docId)
+        a.onOpenDoc(docId, { seed: a.seed, dir: a.dir, cleanup: a.cleanup, choice: card.choice, values, name: nameOverride, selected: sel })
       })().catch((e: unknown) => a.setNote(messageOf(e)))
     }
   }
@@ -337,14 +352,16 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const valuesBar = <>
     {barValues}
     <button type="button" className="ws-btn" disabled={!template} title={template ? undefined : TEMPLATE_ONLY}
-      onClick={() => { if (template) { setValues({ ...values, [template.id]: defaultValues(template, weapon) }); setTried(null) } }}>기본값</button>
+      onClick={() => { if (template) { setValues({ ...values, [template.id]: defaultValues(template, weapon) }) } }}>기본값</button>
     <input className="ws-input ms-name" aria-label="만들 동작 이름" title="만들 동작 이름" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} />
   </>
 
   // ── 시간표 ──
+  // 계획 검사에서 막힌 시험: no picture, only why.
+  const tryBlocked = tried && !tried.image ? tried.text ?? '시험 그림 없음' : null
   const triedCell = tried ? (
     <span className="ms-tried">{tried.image ? <img src={tried.image} alt="" /> : null}
-      <span className={tried.issues?.length ? 'ms-word-warn' : 'ms-word'}>{tried.issues?.length ? `알림 ${tried.issues.length}` : '알림 없음'}</span></span>
+      <span className={tryBlocked || tried.issues?.length ? 'ms-word-warn' : 'ms-word'} title={tryBlocked ?? undefined}>{tryBlocked ? '막힘' : tried.issues?.length ? `알림 ${tried.issues.length}` : '알림 없음'}</span></span>
   ) : null
   const tryCells: Record<string, React.ReactNode> = {}
   columns.forEach(({ id }, i) => {
@@ -359,7 +376,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       <GuideThumb fit={direction.fit} doc={adapted} cut={i} ground={ground} size={canvas} held={held} />])) },
     { id: 'try', name: '시험 그림', cells: tryCells }
   ]
-  const columnsWithTags = columns.map((c, i) => ({ ...c, note: trying?.cut === i ? '시험 중' : tried?.cut === i ? '시험함' : c.note }))
+  const columnsWithTags = columns.map((c, i) => ({ ...c, note: trying?.cut === i ? '시험 중' : tried?.cut === i ? (tryBlocked ? '시험 막힘' : '시험함') : c.note }))
   const timeline = (
     <WorkspaceTimeline axis={{ kind: 'columns', columns: columnsWithTags }} rows={rows}
       selection={{ rowId: 'try', cutId: columns[sel]?.id ?? null }} playback={play}
@@ -376,11 +393,11 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     const w = at.width * at.zoom
     const h = at.height * at.zoom
     const k = w / canvas.width
-    const showTried = tried && tried.cut === shown && !playing
+    const showTried = tried?.image && tried.cut === shown && !playing
     return (
       <div className="ms-guide" style={{ width: w, height: h }} aria-label={showTried ? '시험 그림' : '모형 안내'}>
         {showTried ? <>
-          {tried.image ? <img src={tried.image} alt="" style={{ width: w, height: h }} /> : null}
+          <img src={tried.image!} alt="" style={{ width: w, height: h }} />
           <span className="ms-caption">AI에 보낼 자세 그림 · {tried.label}{tried.cleanedCells !== undefined ? ` · 자동 정리 ${tried.cleanedCells}칸` : ''}</span>
         </> : <>
           <GuideBig fit={direction.fit} doc={adapted} cut={shown} ground={ground} size={canvas} held={held} width={w} height={h} />
@@ -396,17 +413,20 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     )
   }
 
-  const checks: WorkspaceCheck[] = (tried?.issues ?? []).map((issue, i) => ({
-    id: `try-${i}`, level: 'warn', label: `${TRY_RULE_LABELS[issue.rule ?? ''] ?? '시험 검사'} · ${issue.text}`, where: `컷 ${tried!.cut + 1}`
-  }))
+  const checks: WorkspaceCheck[] = [
+    ...(tried?.text ? [{ id: 'try-text', level: tryBlocked ? 'block' as const : 'warn' as const, label: tried.text, where: `컷 ${tried.cut + 1}` }] : []),
+    ...(tried?.issues ?? []).map((issue, i): WorkspaceCheck => ({
+      id: `try-${i}`, level: 'warn', label: `${TRY_RULE_LABELS[issue.rule ?? ''] ?? '시험 검사'} · ${issue.text}`, where: `컷 ${tried!.cut + 1}`
+    }))
+  ]
   const missing = card && !card.problem ? card.parts.missing : []
   const state = grabNote ?? (trying ? `컷 ${trying.cut + 1} 시험 중 · ${Math.round((now - trying.at) / 1000)}초`
-    : tried ? `컷 ${tried.cut + 1} 시험 끝 · 알림 ${tried.issues?.length ?? 0}`
+    : tried ? tryBlocked ? `컷 ${tried.cut + 1} 시험 막힘 · ${tryBlocked}` : `컷 ${tried.cut + 1} 시험 끝 · 알림 ${tried.issues?.length ?? 0}`
       : card?.problem ? card.problem
         : card?.otherBody ? `움직일 부위 ${card.parts.match}개 · 빠진 부위 ${missing.length}개${missing.length ? `(${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' 등' : ''})` : ''}`
           : card ? `${card.kind} · ${count}컷 · ${seconds(total)}` : '고른 동작 없음')
   return {
-    items, heldItems, values: valuesBar, timeline, overlay, checks, state, name,
+    items, heldItems, values: valuesBar, timeline, overlay, checks, state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: { id: 'make', label: `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: buildWhy },
     openEditor

@@ -40,6 +40,7 @@ import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
 import type { OpenDelivery } from '../shared/openRequest'
 import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
+import type { MotionMaking } from './workspace/assets/MotionSource'
 
 /** W81 F: 자세 확인 on the character's work screen is the 부위 stage, 관절 its joints (모형 keeps its own screen). */
 const PARTS_STAGE = '06-parts'
@@ -64,9 +65,10 @@ type Screen =
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
   | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
-  | (MotionOrigin & { old?: boolean })
+  /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
+  | (MotionOrigin & { old?: boolean; making?: MotionMaking })
   | EditorScreen
-  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
+  | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
   | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string } }
   /** M26 「라이브러리 › 팔레트 › 이름」. */
@@ -316,7 +318,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
     const from = screen.from
-    const toPicker = from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null }) : toLibrary
+    const toPicker = from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null, making: from.making }) : toLibrary
     // W70d 32, 33: the way back says the character, and 「라이브러리」 goes to the library.
     const fromCharacter = from ? {
       name: nameOf(from.assetId),
@@ -420,7 +422,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
-      onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
+      onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onOldMotion={(stageId) => setScreen({ kind: 'motion', assetId, stageId, old: true })}
       onRecut={() => {
         let pending = true
@@ -526,6 +528,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.kind !== 'stage' && screen.kind !== 'motion') return null
   if (screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
+  if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, ...(screen.frameIds?.length && { frameIds: screen.frameIds }) }
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
   if (screen.send) return { kind: 'send' }
