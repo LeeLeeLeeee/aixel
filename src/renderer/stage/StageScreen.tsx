@@ -55,6 +55,7 @@ import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
+import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST } from '../workspace/tiles/TilesetVariants'
 import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
 import { openErrorOccurrence } from '../errors/errorNavigation'
 import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
@@ -1835,7 +1836,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         })
       } : undefined}
       worker={<RunChoiceFields pick={pickedWorker} />}
-      settings={<>
+      onSaveTileset={finishEditing?.onSave}
+      settings={(close) => <>
         {p.graph.tileMotion && (stage.def.id === TILESET_FINISH_STAGE || stage.def.id === TILESET_MOTION_STAGE) ? <TileMotionSetting
           root={root} assetId={assetId} state={p.graph.tileMotion} setMessage={p.setMessage}
           onChanged={(on, message) => {
@@ -1845,7 +1847,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           }} onOpen={() => p.onStage(TILESET_MOTION_STAGE)} /> : null}
         <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
         <TilesetRebuildCard key={assetId} target={target} updates={stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
-          why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onStage} />
+          why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onStage}
+          onReady={kind === 'tileset' ? ({ weights }) => {
+            close()
+            p.onStage(TILESET_FINISH_STAGE, weights === 'kept' ? REBUILD_WEIGHTS_KEPT
+              : weights === 'lost' ? REBUILD_WEIGHTS_LOST : '새 재질로 만든 마무리 작업본 준비됨')
+          } : undefined} />
         {nextNode}
         {action}
         {stage.confirmReason ? <section className="card">
@@ -1860,7 +1867,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             if (!draftHash) return
             void window.aixelEditor.openLayerPaint(target, draftHash, TILE_MOTION_PAINT, part)
               .then((reply) => reply.ok ? p.onEditor(reply.stageId, graph.method) : p.setMessage(reply.error))
-          }} /> : stage.kindPanel?.tileSettings ? <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []}
+          }} /> : kind !== 'tileset' && stage.kindPanel?.tileSettings ? <TileCard view={stage.kindPanel} checks={stage.checks?.checks ?? []}
           selected={activeTile?.id} draftHash={draftHash} why={rigBusyWhy ?? finishEditing?.why ?? null} startWhy={sendWhy}
           onSelect={selectTile} onEdge={selectEdge} onFound={(variants) => void send({ kind: 'stage', material: { variants } })}
           onSave={(finish) => finishEditing?.onSave(finish)}
