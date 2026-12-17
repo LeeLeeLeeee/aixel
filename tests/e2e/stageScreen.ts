@@ -43,8 +43,10 @@ export async function backToTaskScreen(page: Page, name: TaskName): Promise<void
 
 export async function openTaskMotion(page: Page, motionName?: string): Promise<void> {
   const card = taskCard(page, '동작 만들기 · 선택')
+  const stageTitle = page.locator('.stage-title h1')
+  await expect(card.or(stageTitle).or(page.locator('.ws-tab, .ws-task').first()).first()).toBeVisible()
   if (await card.isVisible()) await card.click()
-  else if (await page.locator('.stage-title h1').isVisible()) {
+  else if (await stageTitle.isVisible()) {
     await page.getByRole('button', { name: '동작', exact: true }).click()
   } else {
     await openStage(page, /^동작$/)
@@ -55,6 +57,46 @@ export async function openTaskMotion(page: Page, motionName?: string): Promise<v
   await menu.click()
   await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: motionName, exact: true }).click()
   await expectMotion(page, motionName)
+}
+
+export async function buildMotionSource(page: Page, clip: string): Promise<void> {
+  await page.locator('.ws-crumb-menu').first().click()
+  const source = new RegExp(`^(새 동작|내 동작) · ${clip}( · |$)`)
+  await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: source }).first().click()
+  await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(clip)
+  const cleanup = page.getByRole('button', { name: /^✓?자동 정리$/ })
+  if (await cleanup.getAttribute('aria-pressed') === 'true') await cleanup.click()
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText(`${clip} 만들기`)
+  await next.click()
+  await expectMotion(page, clip, 180_000, { timeline: false })
+}
+
+export async function reviewBuiltMotion(page: Page, name: string): Promise<string | null> {
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText(/에게 검토 요청$|^동작 만들기$|^이어서 만들기 · /, { timeout: 60_000 })
+  if (await next.textContent() === '동작 만들기') {
+    await next.click()
+    await expect(next).toHaveText(/에게 검토 요청$|^이어서 만들기 · /, { timeout: 90_000 })
+  }
+  if ((await next.innerText()).startsWith('이어서 만들기')) return page.locator('.ws-state').innerText()
+  await expect(page.locator('.ws-timeline')).toBeVisible()
+  await next.click()
+  const confirm = page.getByRole('button', { name: `${name} 확정`, exact: true })
+  const blocked = page.getByRole('button', { name: '막힌 곳 보기', exact: true })
+  await expect(confirm.or(blocked)).toBeVisible({ timeout: 90_000 })
+  if (await blocked.isVisible()) return page.locator('.ws-state').innerText()
+  await confirm.click()
+  await expect(next).toHaveText('게임에 보내기', { timeout: 30_000 })
+  return null
+}
+
+export async function sendBuiltMotion(page: Page): Promise<void> {
+  await page.locator('.ws-next').click()
+  const side = page.getByRole('dialog', { name: '확인 칸' })
+  await side.getByRole('button', { name: '보내기', exact: true }).click()
+  await expect(side).toContainText(/\d+번째 묶음/)
+  await side.getByRole('button', { name: '닫기', exact: true }).click()
 }
 
 export async function openTaskSend(page: Page, rowName = '기준 그림'): Promise<void> {
@@ -76,10 +118,10 @@ export async function toStageScreen(page: Page, label?: string): Promise<void> {
   const title = page.locator('.stage-title h1')
   const view = page.getByRole('button', { name: '보기', exact: true })
   const task = page.locator('.task-screen')
+  const summary = task.locator('summary', { hasText: '단계 화면으로 열기' })
   await expect(title.or(view).or(task).first()).toBeVisible()
   if (!(await title.isVisible())) {
     if (await page.locator('.ed-canvas-area').isVisible()) await toTaskScreen(page, '픽셀 손질')
-    const summary = task.locator('summary', { hasText: '단계 화면으로 열기' })
     await expect(view.or(summary).first()).toBeVisible()
     if (await view.isVisible()) {
       await view.click()
@@ -95,6 +137,11 @@ export async function toStageScreen(page: Page, label?: string): Promise<void> {
   await expect(title).toBeVisible()
   if (label && (await title.textContent()) !== label) {
     await page.locator(`.strip-box[title="${label}"]`).click()
+    await expect(title.and(page.getByRole('heading', { name: label, exact: true })).or(summary)).toBeVisible()
+    if (await summary.isVisible()) {
+      await summary.click()
+      await task.getByRole('button', { name: `${label} 단계 화면`, exact: true }).click()
+    }
     await expect(title).toHaveText(label)
   }
 }

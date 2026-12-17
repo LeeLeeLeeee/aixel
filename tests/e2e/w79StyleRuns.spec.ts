@@ -413,7 +413,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(noOutlinePrompt).toContain('「한 색」이나 「그대로」일 때 안쪽 선은 겹침을 구분할 곳에만 남겨라.')
       await page.reload()
       await button(page, '옛 기사').click()
-      await expect(page.locator('.redraw-status')).toContainText(notice)
+      await expect(page.locator('.ws-note')).toContainText(notice)
     } finally {
       await app.close()
     }

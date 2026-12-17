@@ -19,7 +19,7 @@ import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { DIRECTIONS_STAGE, DIRECTION_WORDS, directionPartsLabel, withFlips } from '../../src/shared/rig'
 import { openNewAsset } from './newAsset'
-import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
+import { buildMotionSource, openTaskMotion, reviewBuiltMotion, sendBuiltMotion, toStageScreen, toTaskScreen } from './stageScreen'
 
 // 여섯 몸을 앱에서 모형, 05, 06까지 확정하고 기본 동작을 짓습니다. 차, 물고기, 용에는 07과 08도 시도합니다.
 // 04와 07에는 그 몸 모형의 가이드 그림을 씁니다.
@@ -219,8 +219,8 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         expect(joints.inputs).toContainEqual(versionRef(asset, model))
         expect(parts.inputs).toContainEqual(versionRef(asset, joints))
         await openTaskMotion(page)
-        await expect(page.locator('.task-card[aria-current="page"]')).toContainText('자세 확인 1판 기준')
-        await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+        await expect(page.locator('.ws-next')).toBeEnabled()
+        await button('라이브러리').click()
       }
 
       for (const body of made.filter(({ key }) => ['vehicle', 'fish', 'dragon'].includes(key))) {
@@ -285,24 +285,21 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       }
 
       await button('자동차 시험').click()
-      await toStageScreen(page, '부위')
-      await button('동작').first().click()
-      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-      await picker.locator('.pick-others > summary', { hasText: '더 보기' }).click()
-      await picker.getByRole('option', { name: /^날갯짓\s/ }).click()
-      await expect(picker.locator('#pick-build-why')).toContainText('날개 사슬')
-      await expect(button('이 캐릭터에 만들기')).toBeDisabled()
-      await expect(button('이 컷만 만들기')).toBeDisabled()
-      const roll = picker.getByRole('option', { name: /^굴러가기\s/ })
-      await expect(roll).toHaveCount(1)
-      await roll.click()
-      await expect(picker.locator('#pick-build-why')).not.toContainText('사슬')
-      await shot(page, 'vehicle-motion-picker')
-      await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      await openTaskMotion(page)
+      await page.locator('.ws-crumb-menu').first().click()
+      const sources = page.getByRole('menu', { name: '동작' })
+      const flight = sources.getByRole('menuitemcheckbox', { name: /^쓸 수 없음 · 날갯짓/ }).first()
+      await expect(flight).toBeDisabled()
+      await expect(flight).toHaveAttribute('title', /날개 사슬/)
+      await sources.getByRole('menuitemcheckbox', { name: /^(새 동작|내 동작) · 굴러가기(?: · |$)/ }).first().click()
+      await expect(page.locator('.ws-next')).toHaveText('굴러가기 만들기')
+      await expect(page.locator('.ws-next')).toBeEnabled()
+      await shot(page, 'vehicle-motion-sources')
+      await button('라이브러리').click()
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox })
       for (const body of made) {
         await button(body.name).click()
-        await toStageScreen(page, '부위')
-        await button('동작').first().click()
+        await openTaskMotion(page)
         const clips = keep ? defaults[body.key] : defaults[body.key].slice(0, 1)
         const asset = await openAsset(await openLibrary(root), body.assetId)
         const parts = await new StageStore<PixelDocument>(asset, '06-parts').readVersion(1)
@@ -313,93 +310,35 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             const name = dir ? `${clip}-${dir}` : clip
             const title = `${body.key}/${name}/2D`
             try {
-              if (!dir) {
-                const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true })
-                if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
-                const cardName = new RegExp(`^${clip}\\s+(기본 동작 이 몸의 동작|내 동작)`)
-                const card = picker.getByRole('option', { name: cardName }).first()
-                if (!(await card.isVisible())) {
-                  const more = picker.locator('.pick-others > summary')
-                  if (await more.isVisible()) await more.click()
-                }
-                await card.click({ timeout: 6000 })
-                await picker.getByLabel('만들 동작 이름').fill(name)
-                await picker.getByRole('checkbox', { name: '자동 정리 안 함' }).check()
-                await button('이 캐릭터에 만들기').click()
+              if (!dir) await buildMotionSource(page, clip)
+              else {
+                await page.locator('.ws-crumb-menu').nth(1).click()
+                const label = DIRECTION_WORDS.ne
+                await page.getByRole('menu', { name: '방향' })
+                  .getByRole('menuitemcheckbox', { name: new RegExp(`^${label}( 이어서 만들기)?$`) }).click()
+                const resume = page.getByRole('button', { name: `${clip} 이어서 만들기`, exact: true })
+                if (await resume.isVisible()) await resume.click()
+                await expect(page.locator('.ws-crumb-menu').nth(1)).toContainText(label)
               }
-              const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true })
-              if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
-              const job = picker.locator('.pick-job').filter({ has: page.locator('strong').getByText(clip, { exact: true }) })
-              const dirLabel = dir ? DIRECTION_WORDS.ne : '기준 방향'
-              await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 완료|멈춤|남은 방향 있음)$/, { timeout: 90_000 })
-              // Inspect each direction even if the picker stopped at an earlier one.
-              await job.getByRole('button', { name: new RegExp(`^${dirLabel} · `) }).click()
-              if (!dir) {
-                const current = await openAsset(await openLibrary(root), body.assetId)
-                const motion = (await findMotions(current)).find(({ settings }) => settings.request.name === name)!
-                expect(motion.settings.source).toEqual(versionRef(asset, parts))
-                expect(motion.settings.model?.version).toBe(1)
-              }
-              const plan = page.getByRole('heading', { name: '컷 계획' })
-              const edit = button('편집기에서 손질')
-              await expect(plan.or(edit).first()).toBeVisible({ timeout: 60_000 })
               await shot(page, `${body.key}-plan-${name}`)
-              const blocks = await page.getByRole('list', { name: '계획 검사에서 막힌 곳' }).locator('li').allTextContents()
-              if (blocks.length) {
-                evidence[title] = `확정판 없음 · ${blocks.join(' | ')}`
-                if (!keep) throw new Error(evidence[title])
-                continue
-              }
-              if (!(await edit.isVisible())) {
-                await button('동작 만들기').click()
-                await expect(button('받기')).toBeEnabled({ timeout: 20000 })
-                await button('받기').click()
-              }
-              await expect(edit).toBeVisible()
-              const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
-              if (keep && await short.count()) {
-                const more = short.getByRole('button', { name: '더 보기' })
-                await more.click()
-                const attach = short.getByRole('button', { name: '모양 붙여 다시 만들기', exact: true })
-                if (await attach.isEnabled()) {
-                  await attach.click()
-                  const status = page.locator('.motion-status')
-                  await expect(status).toContainText('새 모양 붙임', { timeout: 20000 })
-                  if ((await status.innerText()).includes('바뀐 컷 다시 그리기')) {
-                    const redraw = page.getByRole('button', { name: /^남은 컷 모두 다시 그리기/ })
-                    if (await redraw.isEnabled()) {
-                      await redraw.click()
-                      await page.getByRole('region', { name: '여러 컷 다시 그리기 확인' })
-                        .getByRole('button', { name: /^보내기 · / }).click()
-                      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
-                      await button('받기').click()
-                    }
-                  }
-                }
-                await more.click()
-              }
-              const review = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
-              const issues = review.locator('.hint-warn + .motion-rig-issues li')
-              await review.getByRole('button', { name: /에게 검토 요청$/ }).click()
-              const confirm = button('동작 확정')
-              await expect.poll(async () => await confirm.isEnabled() || await issues.count() > 0, { timeout: 20_000 }).toBe(true)
+              const blocks = await reviewBuiltMotion(page, clip)
               await shot(page, `${body.key}-built-${name}`)
-              const rigFailures = await issues.allTextContents()
-              if (rigFailures.length) {
-                evidence[title] = `확정판 없음 · ${rigFailures.length}건\n${rigFailures.join('\n')}`
+              if (blocks) {
+                evidence[title] = `확정판 없음 · ${blocks}`
                 if (!keep) throw new Error(evidence[title])
                 continue
               }
-              await confirm.click()
-              await expect(page.locator('.motion-status')).toContainText('1판을 확정했습니다.')
               const current = await openAsset(await openLibrary(root), body.assetId)
               const motion = (await findMotions(current)).find(({ settings }) => settings.request.name === name)!
               expect(motion.latest?.version).toBe(1)
-              if (!dir) expect(motion.latest?.inputs).toContainEqual(versionRef(asset, parts))
+              if (!dir) {
+                expect(motion.settings.source).toEqual(versionRef(asset, parts))
+                expect(motion.settings.model?.version).toBe(1)
+                expect(motion.latest?.inputs).toContainEqual(versionRef(asset, parts))
+              }
               evidence[title] = '동작 v1 확정'
               if (keep) {
-                await button('게임에 보내기').click()
-                await expect(page.locator('.motion-status')).toContainText('내보내기 폴더에 썼습니다.')
+                await sendBuiltMotion(page)
                 evidence[title] += ' · 묶음 보냄'
               }
             } catch (error) {
@@ -412,7 +351,7 @@ ${await page.locator('body').innerText()}`
             }
           }
         }
-        await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+        await button('라이브러리').click()
       }
     } finally {
       await app.close()

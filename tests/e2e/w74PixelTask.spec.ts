@@ -714,12 +714,13 @@ async function savedState(asset: AssetHandle, stageIds: readonly string[]) {
 async function confirmAfterFailure(page: Page, app: ElectronApplication, asset: AssetHandle, task: string, stageIds: readonly string[]) {
   const confirm = task === '디자인 고르기'
     ? page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true })
-    : button(page, task === '자세 확인' ? '자세 확정' : '픽셀 손질 확정')
+    : button(page, task === '자세 확인' ? '자세 확인 확정' : '픽셀 손질 확정')
   const openConfirm = async () => {
     if (task === '디자인 고르기') await button(page, '보기').click()
     if (task === '자세 확인') {
-      const reason = page.getByRole('textbox', { name: '확정 까닭', exact: true })
-      if (await reason.count()) await reason.fill('시험 그림이라 넘어갑니다')
+      const reason = page.getByPlaceholder('까닭', { exact: true })
+      await expect(reason.or(confirm.and(page.locator(':enabled'))).first()).toBeVisible({ timeout: 120_000 })
+      if (await reason.isVisible()) await reason.fill('시험 그림이라 넘어갑니다')
     }
   }
   await openConfirm()
@@ -727,7 +728,10 @@ async function confirmAfterFailure(page: Page, app: ElectronApplication, asset: 
   const before = await savedState(asset, stageIds)
   await failNextConfirm(app)
   await confirm.click()
-  await expect(page.getByText('시험: 저장 중에 멈췄습니다.', { exact: true })).toBeVisible()
+  const failure = task === '자세 확인'
+    ? '시험: 저장 중에 멈췄습니다. · 작업본 보관됨 · 다시 확정 가능'
+    : '시험: 저장 중에 멈췄습니다.'
+  await expect(page.getByText(failure, { exact: true })).toBeVisible()
   await shot(page, `p06-${task}-failed`)
   expect(await savedState(asset, stageIds)).toEqual(before)
   await openConfirm()
@@ -819,11 +823,6 @@ test('P06 자세 확인 확정 실패 뒤 다시: 모형·관절·부위 판 하
       await button(page, '병정').click()
       await toTaskScreen(page, '자세 확인')
       await button(page, '처음 모형 그대로 쓰기').click()
-      // The checks of the made joints and parts come in, then 확정 opens or asks why the warnings are passed over.
-      const confirm = button(page, '자세 확정')
-      const reason = page.getByRole('textbox', { name: '확정 까닭', exact: true })
-      await expect.poll(async () => (await reason.count()) > 0 || await confirm.isEnabled(), { timeout: 120_000 }).toBe(true)
-      if (await reason.count()) await reason.fill('시험 그림이라 넘어갑니다')
       await confirmAfterFailure(page, app, asset, '자세 확인', [MANNEQUIN_STAGE, JOINTS, PARTS])
       const inputs = async (stageId: string) => (await new StageStore<PixelDocument>(asset, stageId).readVersion(1)).inputs
         .map(({ stageId: id, version }) => `${id} ${version}`)
@@ -1133,7 +1132,7 @@ test('fix9 손질 작업본 없이 픽셀 실행 결과가 기다리면 직접 �
 
 /** The colour a task picture shows at one cell (`null`: clear), read from the picture the screen holds. */
 const pictureCell = (page: Page, label: string, x: number, y: number) =>
-  page.locator('.pic', { hasText: label }).locator('img.px').first().evaluate(async (img: HTMLImageElement, at) => {
+  page.locator('.pic-half, .pic:not(.pic-split)', { hasText: label }).locator('img.px').evaluate(async (img: HTMLImageElement, at) => {
     await img.decode()
     const canvas = document.createElement('canvas')
     canvas.width = img.naturalWidth

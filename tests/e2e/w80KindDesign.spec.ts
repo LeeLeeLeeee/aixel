@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AssetHandle } from '../../src/core/asset'
 import type { Library } from '../../src/core/library'
+import { StageStore } from '../../src/core/stage'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { appendDesignCandidates } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -29,22 +30,16 @@ async function kindAsset(lib: Library, name: string, settings: KindSettings): Pr
   return asset
 }
 
-const improveCard = (page: Page) => page.getByRole('region', { name: '이미지 개선', exact: true })
-const pixelCard = (page: Page) => page.getByRole('region', { name: '픽셀화', exact: true })
-const flow = (page: Page) => page.getByRole('navigation', { name: '고른 시안 흐름' })
-const status = (page: Page) => page.locator('.redraw-status')
-const title = (page: Page) => page.locator('.stage-title h1')
-const confirmButton = (page: Page) => page.locator('.confirm-card').getByRole('button', { name: /^시안 \d+로 확정/ })
+import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 
-async function open(page: Page, name: string): Promise<void> {
-  if (await title(page).count()) await button(page, '라이브러리').click()
-  await button(page, name).click()
-  await expect(title(page)).toHaveText('디자인')
-}
+const design = (page: Page) => page.locator('[data-workspace-design]')
+const next = (page: Page) => page.locator('.ws-next')
+const target = (page: Page) => page.locator('.ws-bar-tools')
 
 async function pick(page: Page, number: number): Promise<void> {
-  await page.locator('.cand').nth(number - 1).click()
-  await expect(page.locator('.cand').nth(number - 1)).toHaveAttribute('aria-pressed', 'true')
+  const candidate = button(page, `시안 ${number}`)
+  await candidate.click()
+  await expect(candidate).toHaveAttribute('aria-pressed', 'true')
 }
 
 async function redrawView(page: Page, root: string, assetId: string): Promise<DesignRedrawView> {
@@ -72,40 +67,50 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       const page = await openPage(app)
 
       // 소품: 건너뛰기 → 픽셀화 from the 시안 → 버리기 → plain 확정.
-      await open(page, '나무 통')
+      await button(page, '나무 통').click()
+      await expect(design(page)).toBeVisible()
       await pick(page, 2)
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*\d+×\d+px · 바닥선 맨 아래 줄/)
-      await expect(pixelCard(page).getByRole('button', { name: '바꾸기' })).toHaveCount(0)
-      await improveCard(page).getByRole('button', { name: '건너뛰기' }).click()
-      await expect(status(page)).toHaveText('이미지 개선 건너뜀')
-      await expect(pixelCard(page).getByRole('group', { name: '픽셀화 원본' }).getByRole('button', { name: /^[✓\s]*시안$/ })).toHaveAttribute('aria-pressed', 'true')
-      await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
-      await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 90_000 })
+      await openStage(page, /^이미지 개선$/)
+      await button(page, '건너뛰기').click()
+      await expectStepStatus(page, '이미지 개선', '건너뜀')
+      await expect(target(page)).toContainText(/\d+×\d+px · 바닥선 맨 아래 줄/)
+      await target(page).getByRole('button', { name: /바닥선/ }).click()
+      const size = page.getByRole('dialog', { name: '크기' })
+      await expect(size).toContainText('캔버스 32×32px')
+      await expect(size.getByLabel('캔버스 가로 (px)')).toHaveCount(0)
+      await size.getByRole('button', { name: '취소' }).click()
+      await expect(page.getByLabel('픽셀화 원본')).toHaveValue('design')
+      await next(page).click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
       await shot(page, 'k02-prop-pixelize')
-      await pixelCard(page).getByRole('button', { name: '버리기' }).click()
-      await expect(flow(page).locator('.px-flow-step').last()).toHaveText(/받기\s*대기/)
-      await expect(confirmButton(page)).toHaveText('시안 2로 확정')
-      await confirmButton(page).click()
-      await expect(page.locator('.cand').nth(1)).toContainText('1판으로 확정')
+      await button(page, '결과 더').click()
+      await button(page, '결과 버리기').click()
+      await expect(next(page)).toHaveText('픽셀화 요청')
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정' }).click()
+      await expect.poll(() => new StageStore(prop, '01-design').latestVersion()).toMatchObject({ version: 1 })
       expect(Object.values((await redrawView(page, lib.root, prop.meta.assetId)).candidates).every(({ pixelization }) => pixelization.received === null)).toBe(true)
 
       // 이펙트: 프레임 · 첫 컷; 받기 · 픽셀 단계로.
-      await open(page, '불꽃')
+      await button(page, '라이브러리').click()
+      await button(page, '불꽃').click()
       await pick(page, 1)
-      await expect(pixelCard(page).locator('.px-target')).toHaveText(/목표\s*프레임 32×32px · 첫 컷/)
-      await pixelCard(page).getByRole('button', { name: '픽셀화', exact: true }).click()
-      await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 90_000 })
-      await pixelCard(page).getByRole('button', { name: '받기 · 픽셀 단계로' }).click()
-      await expect(title(page)).toHaveText('픽셀', { timeout: 60_000 })
+      await openStage(page, /^픽셀화$/)
+      await expect(target(page)).toContainText('프레임 32×32px · 첫 컷')
+      await next(page).click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
+      await next(page).click()
+      await expect(design(page)).toHaveCount(0, { timeout: 60_000 })
       const received = Object.values((await redrawView(page, lib.root, effect.meta.assetId)).candidates)[0].pixelization.received
       expect(received?.targetSize).toMatchObject({ kind: 'effect', width: 32, height: 32 })
 
       // 재질: the 시안 list as before.
-      await open(page, '돌바닥')
+      await button(page, '라이브러리').click()
+      await button(page, '돌바닥').click()
+      await expect(currentStage(page)).toHaveText('디자인')
       await pick(page, 1)
-      await expect(flow(page)).toHaveCount(0)
-      await expect(pixelCard(page)).toHaveCount(0)
-      await expect(page.locator('.stage-main-design')).toHaveCount(0)
+      await expect(design(page)).toHaveCount(0)
+      await expect(page.getByRole('navigation', { name: '고른 시안 흐름' })).toHaveCount(0)
     } finally {
       await app.close()
     }

@@ -115,8 +115,6 @@ interface Note {
   text: string
   refused: boolean
   scope?: 'swap' | 'finish' | 'dither' | 'underlay'
-  /** M19: 되돌리기 beside the note (a check just turned off). */
-  undo?: () => void
   /** W77 Z4: a failure's original error, folded under 「자세한 오류」. */
   detail?: string
 }
@@ -875,7 +873,6 @@ export function Editor({
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
    * space above the open drawer; the canvas then scrolls them to the middle of that space.
    */
-  /** M19 「이 검사 끄기」 in the check drawer; 되돌리기 beside the note turns it back on. */
   const turnCheckRow = async (key: string, on: boolean): Promise<void> => {
     setCheckBusy(true)
     const r = await turnCheck({ root: target.root, assetId: target.assetId }, key, on).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
@@ -888,7 +885,7 @@ export function Editor({
       setCheckId(null)
       setProposalId(null)
     }
-    setNote({ text: `${label} 끔`, refused: false, undo: () => void turnCheckRow(key, true) })
+    setNote({ text: `${label} 끔`, refused: false })
   }
   const checkSpot = (check: StageCheck): WorkspaceCheck['spot'] => {
     if (check.cells.length) return { frameId: check.frameId ?? undefined, cells: check.cells }

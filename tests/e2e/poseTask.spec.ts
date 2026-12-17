@@ -11,7 +11,7 @@ import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/p
 import { hiddenCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
+import { createCharacter, DESIGN, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { preparePose } from '../../src/core/stages/poseTaskWork'
 import { rigLayer } from '../../src/core/stages/rigStages'
@@ -19,6 +19,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
+import { expectNewMotion } from './w82Tabs'
 import { colorsOf } from '../fixtures/rigCharacter'
 
 // W74 2차 B6p: 자세 확인 on the task screen. 첫 진입 → 모형 편집기에 갔다가 「자세 확인으로 돌아가기」 → 처음 모형 그대로
@@ -31,25 +32,24 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
   const f = await lnFixture('녹 병정 자세 검사', onboarding)
   try {
     await f.settings({ pythonPath })
+    const asset = await openAsset(f.library, 'b5a4151c-9944-4dde-be3b-ee7cdc84c614')
+    const design = new StageStore<PixelDocument>(asset, DESIGN)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
     await f.run(async (page) => {
       await button(page, '녹 병정').click()
       await toTaskScreen(page, '디자인 고르기')
-      const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
-      const stripTop = () => strip.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
-      const designTop = await stripTop()
-      await button(page, '이 시안 고르기').first().click()
-      const design = button(page, /^시안 \d+(로|으로) 확정 · 게임 크기 미리보기$/)
-      await expect(design).toBeEnabled({ timeout: 60_000 })
-      await design.click()
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 2판', { timeout: 60_000 })
+      await button(page, '시안 1').click()
+      await button(page, '보기').click()
+      const confirmDesign = page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true })
+      await expect(confirmDesign).toBeEnabled({ timeout: 60_000 })
+      await confirmDesign.click()
+      await expect.poll(async () => (await design.latestVersion())?.version, { timeout: 60_000 }).toBe(2)
       await toTaskScreen(page, '픽셀 손질')
-      expect(await stripTop()).toBe(designTop)
       const pixel = button(page, '픽셀 손질 확정')
       await expect(pixel).toBeEnabled({ timeout: 60_000 })
       await pixel.click()
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+      await expect.poll(async () => (await touch.latestVersion())?.version).toBe(1)
       await toTaskScreen(page, '자세 확인')
-      expect(await stripTop()).toBe(designTop)
       await button(page, 'AI로 모형 맞추기').click()
       const aiCard = page.getByRole('region', { name: 'AI로 모형 맞추기' })
       await expect(aiCard.getByRole('button', { name: '보내기', exact: true })).toBeVisible()
@@ -190,13 +190,6 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
       const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(1)
       expect(parts.inputs).toEqual(expect.arrayContaining([expect.objectContaining({ stageId: JOINTS, version: joints.version })]))
       expect(joints.inputs).toEqual(expect.arrayContaining([expect.objectContaining({ stageId: MANNEQUIN_STAGE, version: model.version })]))
-      const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
-      const stripTop = () => strip.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
-      const poseTop = await stripTop()
-      await openTaskMotion(page)
-      await expect(page.getByRole('region', { name: '기본 동작' })).toBeVisible()
-      expect(await stripTop()).toBe(poseTop)
-      await toTaskScreen(page, '자세 확인')
       await toStageScreen(page, '모형')
       const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId),
         { root: f.library.root, assetId: asset.meta.assetId })
@@ -208,6 +201,8 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
       if ((await oldNow.innerText()).includes('끝 코드 1')) {
         test.info().annotations.push({ type: '앱 흠', description: '자세 확정 뒤 옛 모형 단계의 할 일에 이전 AI 실패가 남습니다.' })
       }
+      await openTaskMotion(page)
+      await expectNewMotion(page)
     })
   } finally {
     await f.dispose()
@@ -567,26 +562,28 @@ test('R04 · 톨에서 옮기지 못한 가려진 칸을 보고 취소하거나 
     await f.run(async (page) => {
       await button(page, '톨').click()
       await toTaskScreen(page, '자세 확인')
-      const now = page.getByRole('region', { name: '지금 할 일' })
-      const warning = page.getByRole('region', { name: '다시 자르기 전 물음' })
-      const action = (name: string) => now.getByRole('button', { name, exact: true })
-      const seeConflict = async () => {
-        await action('관절과 부위 준비').click()
-        await expect(warning).toContainText('칠한 가려진 픽셀 1개', { timeout: 60_000 })
-        await action('유지하며 자르기').click()
-        await expect(warning).toContainText('가려진 픽셀 1개', { timeout: 60_000 })
-        await expect(action('관절과 부위 준비')).toHaveCount(0)
-        await expectHitHeight(action('새로 자르기 · 가려진 픽셀 1개 버림'))
-        await expectHitHeight(action('취소 · 직전 결과 유지'))
+      const state = page.locator('.ws-state')
+      const next = page.locator('.ws-next')
+      const fresh = button(page, '새로 자르기 · 가려진 픽셀 1개 버림')
+      const cancel = next.and(button(page, '취소 · 직전 결과 유지'))
+      const seeConflict = async (calculate: string) => {
+        await expect(next).toHaveText(calculate)
+        await next.click()
+        await expect(state).toContainText('칠한 가려진 픽셀 1개', { timeout: 60_000 })
+        await expect(next).toHaveText('유지하며 자르기')
+        await next.click()
+        await expect(state).toContainText('가려진 픽셀 1개', { timeout: 60_000 })
+        await expectHitHeight(fresh)
+        await expectHitHeight(cancel)
       }
-      await seeConflict()
-      await action('취소 · 직전 결과 유지').click()
-      await expect(warning).toHaveCount(0)
+      await seeConflict('관절과 부위 계산')
+      await cancel.click()
+      await expect(fresh).toHaveCount(0)
       expect((await parts.readDraft()).document).toEqual(before.document)
-      await seeConflict()
-      await action('새로 자르기 · 가려진 픽셀 1개 버림').click()
-      await expect(warning).toHaveCount(0)
-      await expect(action('자세 확인 확정')).toBeVisible()
+      await seeConflict('다시 계산')
+      await fresh.click()
+      await expect(fresh).toHaveCount(0)
+      await expect(next).toHaveText('자세 확정')
       const after = await parts.readDraft()
       expect(after.document.palette).not.toContain(color)
       expect(documentHash(after.document)).not.toBe(documentHash(before.document))

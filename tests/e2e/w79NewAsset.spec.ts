@@ -14,7 +14,7 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STYLE_IPC, type StyleEdit } from '../../src/shared/styles'
 import { openNewAsset } from './newAsset'
-import { waitForTaskScreen } from './stageScreen'
+import { toStageScreen, waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, lnFixture, tab } from './w74LnFixture'
 
 const drawings = [1, 2, 3].map((i) => resolve(`tests/fixtures/m2-design/cand${i}.png`))
@@ -128,9 +128,10 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await pictureInput.getByRole('button', { name: '붙여넣기' }).click()
       await expect(page.getByAltText('붙여넣은 시작 그림')).toBeVisible()
       await make(page).click()
-      await expect(page.locator('.task-head h1')).toHaveText('디자인 고르기')
-      await expect(page.locator('.design-card').getByText('시안 1 · 시작할 그림')).toBeVisible()
-      await expect(page.locator('.design-card').getByRole('button', { name: '이 시안 고르기' })).toBeVisible()
+      await waitForTaskScreen(page, '디자인 고르기')
+      const pasted = page.getByRole('figure', { name: '붙여넣은 그림' })
+      await expect(pasted.getByRole('img', { name: '시안 1' })).toBeVisible()
+      await expect(pasted.getByRole('button', { name: '시안 1', exact: true })).toBeEnabled()
       const character = await assetNamed(fixture.library, '붙여넣은 경비병')
       const spec = await readCharacterSpec(character)
       expect(character.meta.mannequin).toBeFalsy()
@@ -172,7 +173,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(nameField(page)).toHaveValue('복제 화풍 아이템')
       await expect(requestField(page)).toHaveValue('낡은 동전')
       await make(page).click()
-      await expect(page.getByRole('heading', { name: '디자인', exact: true, level: 1 })).toBeVisible()
+      await expect(page.locator('[data-workspace-design]')).toBeVisible()
       const item = await assetNamed(fixture.library, '복제 화풍 아이템')
       expect((await readKindRequest(item))?.styleRef?.styleId).not.toBe(first.styleId)
       expect(await readAssetStyleSnapshot(item)).toMatchObject({ name: '새 먹선 복제', version: 1, pixelization: { edgeMidtones: true } })
@@ -294,8 +295,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
 
         await outcome(page, names[1]).getByRole('button', { name: '디자인 고르기 열기' }).click()
         await waitForTaskScreen(page, '디자인 고르기')
-        await button(page, /원인을 확인한 뒤 다시 하기/).first().click()
-        await expect(button(page, '라이브러리')).toBeVisible()
+        await expect(page.locator('.ws-state')).toHaveText('시안 요청 실패')
         await backToLibrary(page)
         await expect(outcome(page, names[1])).toContainText('만듦 · 시안 실패')
 
@@ -312,7 +312,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
         expect((await listAssetIds(fixture.library)).sort()).toEqual(before)
         await outcome(page, names[1]).getByRole('button', { name: '디자인 고르기 열기' }).click()
         await waitForTaskScreen(page, '디자인 고르기')
-        await expect(button(page, '이 시안 고르기')).toHaveCount(3)
+        await expect(page.getByRole('region', { name: '그림', exact: true }).getByRole('button', { name: /^시안 [123]$/ })).toHaveCount(3)
         await backToLibrary(page)
         await expect(outcome(page, names[1])).toContainText('시안 나옴')
         await outcome(page, names[7]).getByRole('button', { name: '남은 줄 고치기' }).click()
@@ -350,7 +350,7 @@ test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는
       await button(page, '그만두기').click()
 
       await button(page, input.name).click()
-      await waitForTaskScreen(page, '디자인 고르기')
+      await toStageScreen(page, '디자인')
       const posture = page.getByLabel('마네킹 자세 참고')
       await expect(posture).toBeChecked()
       await posture.click()
@@ -361,6 +361,7 @@ test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는
       await expect(posture).not.toBeChecked()
       await backToLibrary(page)
       await button(page, input.name).click()
+      await toStageScreen(page, '디자인')
       await expect(posture).toBeEnabled()
       await expect(posture).not.toBeChecked()
     })

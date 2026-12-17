@@ -2,7 +2,7 @@
 // 1 단추 글자는 한 줄 (「다시 검사」, 동작 탭 「걷기 고름」), 1440과 900 폭에서 창 밖으로 넘치지 않음.
 // 2 게임에 보낸 뒤 「보냄」과 「폴더 열기」가 한 줄.
 // 3 단계 화면은 지금 그림 하나로 열리고, 비교는 고를 때만 켜짐. 확정 판과 같은 작업본은 「같음」이라고 글자로 알림.
-// 4 동작 고르기: 카드를 고르면 바로 재생, 카드에 올리면 카드 안 작은 그림이 재생.
+// 4 새 동작 원본의 재생과 컷 이동.
 // 5 몸 틀 고르기와 몸 틀 카드에 틀마다 작은 그림.
 // 6 편집기 「뒤 컷 겹쳐 보기」.
 // 라이브러리와 앱 사용자 폴더는 임시 폴더.
@@ -21,7 +21,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { openNewAsset } from './newAsset'
-import { toStageScreen } from './stageScreen'
+import { openTaskMotion, toStageScreen } from './stageScreen'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -31,13 +31,13 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 async function badButtons(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const bad: string[] = []
-    const skip = '.todo-group, .body-sketch-recent, .body-sketch-candidate, .pick-card'
+    const skip = '.todo-group, .body-sketch-recent, .body-sketch-candidate'
     // A screen with its own minimum width (the editor's 1280) scrolls instead; its edge is that width.
-    const app = document.querySelector('.app')
-    const edge = Math.max(window.innerWidth, app ? Number.parseFloat(getComputedStyle(app).minWidth) || 0 : 0)
     for (const button of Array.from(document.querySelectorAll<HTMLElement>('.btn, .btn-primary'))) {
       const box = button.getBoundingClientRect()
       if (box.width === 0 || button.closest(skip)) continue
+      const screen = button.closest('.ws, .app')
+      const edge = Math.max(window.innerWidth, screen ? Number.parseFloat(getComputedStyle(screen).minWidth) || 0 : 0)
       const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT)
       const rects: DOMRect[] = []
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -153,20 +153,19 @@ test('M47 6: 편집기 「뒤 컷 겹쳐 보기」, 마지막 컷에서는 없�
     await toStageScreen(page, '손질')
     await button(page, '직접 고치기').click()
     await expect(page.locator('.ed-hit')).toBeVisible()
-    await expect(page.locator('.ed-cut-chip')).toContainText('컷 1')
-    const next = page.getByRole('button', { name: /뒤 컷 겹쳐 보기/ })
+    const cuts = page.locator('.wt-cut')
+    const next = button(page, '뒤 컷 겹치기')
+    await expect(cuts.nth(0)).toHaveAttribute('aria-pressed', 'true')
     await expect(next).toBeEnabled()
     await next.click()
-    await expect(next).toContainText('켬')
-    await expect(page.getByRole('slider').first()).toBeVisible()
-    // W70b 30번: the wash says which cut it is.
-    await expect(page.locator('.ed-onion-key')).toHaveText('뒤 컷 파랑')
-    await page.keyboard.press('.')
-    await expect(page.locator('.ed-cut-chip')).toContainText('컷 2')
-    await page.keyboard.press('.')
-    await expect(page.locator('.ed-cut-chip')).toContainText('컷 3')
+    await expect(next).toHaveAttribute('aria-pressed', 'true')
+    await cuts.nth(1).click()
+    await expect(next).toHaveAttribute('aria-pressed', 'true')
+    await cuts.nth(2).click()
+    await expect(cuts.nth(2)).toHaveAttribute('aria-pressed', 'true')
     await expect(next).toBeDisabled()
-    await expect(next).toContainText('없음')
+    await next.hover()
+    await expect(next).toHaveAccessibleDescription(/마지막 컷 · 뒤 컷 없음/)
   })
 })
 
@@ -190,11 +189,11 @@ test('M47 1: 단추 글자는 한 줄이고 1440과 900 폭에서 창 밖으로 
     await page.getByRole('tab', { name: /^에셋/ }).click()
     await sweep('라이브러리 에셋')
     await button(page, '쿼터 두발').click()
-    await toStageScreen(page, '부위')
+    await toStageScreen(page)
     await expect(page.locator('.pic-area')).toBeVisible()
-    await sweep('부위 단계')
-    await page.getByRole('button', { name: '동작', exact: true }).first().click()
-    await expect(page.getByRole('navigation', { name: '동작 목록' })).toBeVisible()
+    await sweep('단계 화면')
+    await openTaskMotion(page)
+    await expect(page.locator('.ws')).toBeVisible()
     await sweep('동작 화면')
     await button(page, '라이브러리').click()
     await button(page, '같은 판').click()
@@ -207,22 +206,19 @@ test('M47 1: 단추 글자는 한 줄이고 1440과 900 폭에서 창 밖으로 
   }, true)
 })
 
-test('M47 4: 동작 고르기는 고르면 바로 재생, 카드에 올리면 카드 안 작은 그림 재생', async () => {
+test('M47 4: 새 동작 원본의 그림을 재생하고 한 컷씩 고른다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   await withApp('pick', async (lib) => { await quarterBiped(lib, pythonPath!) }, async (page) => {
     await button(page, '쿼터 두발').click()
-    await page.getByRole('button', { name: '동작', exact: true }).first().click()
-    const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-    const run = picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ })
-    await run.click()
-    await expect(picker.getByRole('button', { name: '정지', exact: true })).toBeVisible()
-    const main = picker.locator('canvas.pick-main')
-    const firstLabel = await main.getAttribute('aria-label')
-    await expect(main).not.toHaveAttribute('aria-label', firstLabel!, { timeout: 3000 })
-    const walk = picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 걷기/ })
-    const guide = walk.locator('canvas.pick-card-guide')
-    await expect(guide).toHaveAttribute('data-cut', '0')
-    await walk.hover()
-    await expect(guide).not.toHaveAttribute('data-cut', '0', { timeout: 3000 })
+    await openTaskMotion(page)
+    await page.locator('.ws-crumb-menu').first().click()
+    await page.getByRole('menuitemcheckbox', { name: '새 동작 · 걷기', exact: true }).click()
+    const main = page.locator('canvas.ms-guide-canvas')
+    await expect(main).toHaveAttribute('data-cut', '0')
+    await button(page, '재생').click()
+    await expect(main).not.toHaveAttribute('data-cut', '0', { timeout: 3000 })
+    await button(page, '멈춤').click()
+    await page.locator('.wt-cut').nth(1).click()
+    await expect(main).toHaveAttribute('data-cut', '1')
   }, true)
 })
