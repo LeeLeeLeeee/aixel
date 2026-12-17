@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PNG } from 'pngjs'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
-import { readPreview } from '../../src/core/effectPreview'
+import { previewPath, readPreview } from '../../src/core/effectPreview'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
@@ -21,6 +21,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EditorSession } from '../../src/main/editorService'
 import { EFFECT_EDITOR_IPC } from '../../src/shared/effects/editor'
+import { EFFECT_STAGE_IPC } from '../../src/shared/effectStage'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
@@ -362,6 +363,7 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
     const first = new StageStore<PixelDocument>(asset, '02-pixel')
     await first.createDraft(pixelDocument(16, 16, ['#7ab8ff', '#ffffff'], await asset.blobs.put(encodePng(spark), 'png')), 'human')
     await first.commitVersion('human')
+    await writeJsonAtomic(previewPath(asset), { version: 1, speed: 0.5 })
 
     // 캐릭터 「인형」: 동작 「휘두르기」 세 컷, 컷마다 한 칸씩 옆으로.
     const hero = blankImage(16, 16)
@@ -380,6 +382,15 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
       layers: base.layers.map((l) => 'cels' in l ? { ...l, cels: { ...l.cels, m2: { ...l.cels[cut1], x: 1 }, m3: { ...l.cels[cut1], x: 2 } } } : l)
     }, 'human')
 
+    const { assetId: secondId } = await importPicture(lib, png, { name: '후위 인형', palette: ['#333344', '#cc3333'] })
+    const second = await openAsset(lib, secondId)
+    await new StageStore<PixelDocument>(second, '04-touch').commitVersion('human')
+    const { stageId: secondMotion } = await createMotion({ root, assetId: secondId }, { name: '걷기', description: '걷습니다', frameCount: 2, loop: false })
+    const secondBase = (await new StageStore<PixelDocument>(second, '04-touch').latestVersion())!.document
+    await new StageStore<PixelDocument>(second, secondMotion).createDraft({
+      ...secondBase, frames: [...secondBase.frames, { id: 'm2', durationMs: 100 }]
+    }, 'human')
+
     const user = join(temp, 'user')
     await mkdir(user)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
@@ -395,6 +406,8 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
         await expect(page.locator('.wt-cut')).toHaveCount(4)
       }
       await open()
+      const speed = page.getByLabel('재생 속도')
+      await expect(speed).toHaveValue('0.5')
       const places = () => Promise.all(['.ws-canvas', '.ws-rows', '.ws-tools', '.wt-speed'].map((sel) => page.locator(sel).first().boundingBox()))
 
       // 이음새: 첫 컷 겹침은 이음새를 볼 때만 고를 수 있고, 꺼도 이음새 순서(3 · 4 · 1 · 2)는 그대로.
@@ -425,7 +438,7 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
       await row.locator('.wt-row-name').click()
       const attacker = page.getByLabel('공격자')
       await expect(attacker).toHaveValue(`${heroId}/${stageId}`)
-      await expect(attacker.locator('option')).toHaveText(['인형 · 휘두르기'])
+      await expect(attacker.locator('option')).toHaveText(['인형 · 휘두르기', '후위 인형 · 걷기'])
       const character = page.getByRole('img', { name: '캐릭터 참고' })
       await expect(character).toBeVisible()
       const startSrc = await character.getAttribute('src')
@@ -439,7 +452,6 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
       await expect(facing.getByRole('button', { name: '왼쪽', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(note).toHaveAttribute('title', '인형 · 시작 컷 2 · 왼쪽')
       await expect(character).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
-      const speed = page.getByLabel('재생 속도')
       await speed.selectOption('0.25')
       await expect(speed).toHaveValue('0.25')
       await shot(page, 'w85-character-reference')
@@ -459,10 +471,40 @@ test('W85: 그림 이펙트에서 첫 컷 겹침만 끄고, 캐릭터 참고의 
 
       // 고른 값은 옛 무대와 같은 preview.json에 남고, 다시 열어도 그대로.
       await expect.poll(async () => readPreview(root, asset.meta.assetId))
-        .toMatchObject({ attacker: { assetId: heroId, motion: stageId }, startCut: 2, facing: 'left' })
+        .toMatchObject({ attacker: { assetId: heroId, motion: stageId }, startCut: 2, facing: 'left', speed: 0.25 })
       await page.reload()
       await open()
       await expect(note).toHaveAttribute('title', '인형 · 시작 컷 2 · 왼쪽')
+      await expect(speed).toHaveValue('0.25')
+      await speed.selectOption('2')
+      await expect.poll(async () => JSON.parse(await readFile(previewPath(asset), 'utf8')))
+        .toMatchObject({ version: 1, speed: 1, timelineSpeed: 2 })
+      await page.reload()
+      await open()
+      await expect(speed).toHaveValue('2')
+      await expect(note).toHaveAttribute('title', '인형 · 시작 컷 2 · 왼쪽')
+      await row.locator('.wt-row-name').click()
+      await expect(character).toBeVisible()
+
+      const motionRead = await pauseIpc(app, EFFECT_STAGE_IPC.motion, { before: true })
+      try {
+        await attacker.selectOption(`${secondId}/${secondMotion}`)
+        await motionRead.wait()
+        await expect(attacker).toHaveValue(`${secondId}/${secondMotion}`)
+        await expect(start).toBeDisabled()
+        await expect(start.locator('option')).toHaveText(['시작 컷 1'])
+        await expect(character).toHaveCount(0)
+        await facing.getByRole('button', { name: '오른쪽', exact: true }).click()
+        await expect.poll(async () => readPreview(root, asset.meta.assetId)).toMatchObject({
+          attacker: { assetId: secondId, motion: secondMotion }, startCut: 1, facing: 'right', speed: 1, timelineSpeed: 2
+        })
+      } finally {
+        await motionRead.resume()
+      }
+      await expect(note).toHaveAttribute('title', '후위 인형 · 시작 컷 1 · 오른쪽')
+      await expect(start.locator('option')).toHaveText(['시작 컷 1', '시작 컷 2'])
+      await speed.selectOption('1')
+      await expect.poll(async () => (await readPreview(root, asset.meta.assetId)).timelineSpeed).toBeUndefined()
     } finally {
       await app.close()
     }

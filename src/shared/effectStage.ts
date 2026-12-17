@@ -119,6 +119,8 @@ export interface EffectPreview {
   characterOpacity: number
   facing: 'right' | 'left'
   speed: StageSpeed
+  /** The drawing workspace supports 2×. The classic stage reads `speed` (1× in that case). */
+  timelineSpeed?: 2
   /** 타일 격자와 붙는 곳 십자를 그립니다(끄면 이펙트만 봄). */
   grid: boolean
   cross: boolean

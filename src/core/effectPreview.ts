@@ -2,10 +2,10 @@
  * M33b 미리 보기 무대의 자료: 에셋 폴더 `preview.json`(판 없음), 무대에 고를 캐릭터와 타일셋, 캐릭터 동작의 컷.
  * 게임에는 보내지 않습니다. 미리 보기 설정이 깨져 있으면 기본값으로 읽습니다(사람이 다시 고르면 됨).
  */
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { openAsset, type AssetHandle } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
-import { listAssetIds, listProfiles, openLibrary, readProfile, type Library } from './library'
+import { libraryPaths, listAssetIds, listProfiles, openLibrary, readProfile, type Library } from './library'
 import { getMethod } from './method'
 import type { PixelDocument } from './methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
@@ -46,6 +46,7 @@ export function parsePreview(value: unknown): EffectPreview {
       ? raw.characterOpacity : d.characterOpacity,
     facing: raw.facing === 'left' ? 'left' : 'right',
     speed: pick(STAGE_SPEEDS, raw.speed, d.speed),
+    ...(raw.timelineSpeed === 2 ? { timelineSpeed: 2 } : {}),
     grid: typeof raw.grid === 'boolean' ? raw.grid : d.grid,
     cross: typeof raw.cross === 'boolean' ? raw.cross : d.cross
   }
@@ -56,7 +57,10 @@ async function effectAsset(root: string, assetId: string): Promise<AssetHandle> 
   return openAsset(await openLibrary(root), assetId)
 }
 
+const previewWrites = new Map<string, Promise<EffectPreview>>()
+
 export async function readPreview(root: string, assetId: string): Promise<EffectPreview> {
+  await previewWrites.get(libraryPaths.asset(resolve(root), assetId))?.catch(() => undefined)
   const asset = await effectAsset(root, assetId)
   const path = previewPath(asset)
   if (!(await exists(path))) return { ...DEFAULT_PREVIEW }
@@ -64,10 +68,21 @@ export async function readPreview(root: string, assetId: string): Promise<Effect
 }
 
 export async function savePreview(root: string, assetId: string, preview: EffectPreview): Promise<EffectPreview> {
-  const asset = await effectAsset(root, assetId)
-  const clean = parsePreview(preview)
-  await writeJsonAtomic(previewPath(asset), clean)
-  return clean
+  const key = libraryPaths.asset(resolve(root), assetId)
+  const write = async () => {
+    const asset = await effectAsset(root, assetId)
+    const clean = parsePreview(preview)
+    await writeJsonAtomic(previewPath(asset), clean)
+    return clean
+  }
+  // Queue before opening the asset so even a slower first lookup cannot reverse the edits.
+  const next = (previewWrites.get(key) ?? Promise.resolve()).then(write, write)
+  previewWrites.set(key, next)
+  try {
+    return await next
+  } finally {
+    if (previewWrites.get(key) === next) previewWrites.delete(key)
+  }
 }
 
 /** 게임 프로필의 타일 크기(가로). 에셋의 프로필, 없으면 라이브러리의 첫 프로필, 그것도 없으면 32. */

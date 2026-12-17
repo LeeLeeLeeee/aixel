@@ -54,7 +54,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [paintLayerId, setPaintLayerId] = useState<string | null>(null)
   const [showCharacter, setShowCharacter] = useState(false)
   const [characters, setCharacters] = useState<StageCharacter[]>([])
-  const [character, setCharacter] = useState<{ assetId: string; stageId: string; name: string; motion: StageMotion } | null>(null)
+  const [loadedCharacter, setLoadedCharacter] = useState<{ assetId: string; stageId: string; name: string; motion: StageMotion } | null>(null)
   const [preview, savePreview, previewProblem] = usePreview(root, assetId)
   const [before, setBefore] = useState(false)
   const [after, setAfter] = useState(false)
@@ -139,12 +139,18 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   // Waits for preview.json, so the saved attacker is the first one read.
   const sourceId = preview ? source?.assetId ?? fallback?.assetId : undefined
   const sourceStage = preview ? source ? attacker?.motion : fallback?.motions[0]?.stageId : undefined
+  const character = loadedCharacter?.assetId === sourceId && loadedCharacter?.stageId === sourceStage ? loadedCharacter : null
+  function saveScene(patch: Partial<EffectPreview>) {
+    if (!preview) return
+    const selectedAttacker = sourceId && sourceStage ? { assetId: sourceId, motion: sourceStage } : preview.attacker
+    savePreview({ ...preview, attacker: selectedAttacker, ...patch })
+  }
   useEffect(() => {
     const from = characters.find((item) => item.assetId === sourceId)
     if (!from || !sourceStage) return
     let live = true
     void window.aixelEffectStage.motion(root, from.assetId, sourceStage).then((motion) => {
-      if (live && motion.ok) setCharacter({ assetId: from.assetId, stageId: sourceStage, name: from.name, motion: motion.value })
+      if (live && motion.ok) setLoadedCharacter({ assetId: from.assetId, stageId: sourceStage, name: from.name, motion: motion.value })
     }).catch((error: unknown) => { if (live) setMessage(String(error)) })
     return () => { live = false }
   }, [root, characters, sourceId, sourceStage])
@@ -192,7 +198,11 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const play = useTimelinePlayback({
     startMs: 0, endMs: playSpans.at(-1)?.endMs ?? 0,
     selectedMs: seam ? 0 : spans[selectedIndex]?.startMs,
-    playing, setPlaying, repeat: repeat ?? !!frames?.loop, setRepeat
+    playing, setPlaying, repeat: repeat ?? !!frames?.loop, setRepeat,
+    speedControl: {
+      speed: preview?.timelineSpeed ?? preview?.speed ?? 1,
+      setSpeed: (speed) => saveScene({ speed: speed === 2 ? 1 : speed, timelineSpeed: speed === 2 ? 2 : undefined })
+    }
   })
   const playIndex = timelineFrameIndex(playSpans, play.sceneMs)
   const shownIndex = play.playing ? order[playIndex] ?? selectedIndex : seam ? cuts.length - 1 : selectedIndex
@@ -255,11 +265,6 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const flip = !!motion && facing === 'left'
   const characterMs = motion ? cutStartMs(motion.frames.map(({ durationMs }) => durationMs), startCut) + sceneMs : sceneMs
   const characterChoices = characters.flatMap((item) => item.motions.map((stage) => ({ assetId: item.assetId, stageId: stage.stageId, label: `${item.name} · ${stage.name}` })))
-  /** The shown attacker is saved with any change, so a scene picked from the fallback keeps that character. */
-  const saveScene = (patch: Partial<EffectPreview>) => {
-    if (!preview) return
-    savePreview({ ...preview, attacker: character ? { assetId: character.assetId, motion: character.stageId } : preview.attacker, ...patch })
-  }
   const characterNote = character ? [character.name, `시작 컷 ${startCut}`, facing === 'left' ? '왼쪽' : '오른쪽'].join(' · ') : '동작 없음'
   const editable = current && view && view.frameId === current.id && view.docHash === hash && !current.locked && !readOnly
   const finishVersion = finishStage.versions.at(-1)
@@ -304,12 +309,12 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     bar={<>
       {/* W85: 「캐릭터 참고」 줄을 고르면 위 줄은 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 아니면 고른 컷의 조작. */}
       {showReferenceRow ? <>
-        <select className="input input-sm fx-ref-select" aria-label="공격자" disabled={!preview || !character}
-          value={character ? `${character.assetId}/${character.stageId}` : ''} onChange={(event) => {
+        <select className="input input-sm fx-ref-select" aria-label="공격자" disabled={!sourceId || !sourceStage}
+          value={sourceId && sourceStage ? `${sourceId}/${sourceStage}` : ''} onChange={(event) => {
             const choice = characterChoices.find(({ assetId: id, stageId }) => `${id}/${stageId}` === event.currentTarget.value)
             if (preview && choice) saveScene({ attacker: { assetId: choice.assetId, motion: choice.stageId }, startCut: 1 })
           }}>
-          {character ? null : <option value="">동작 없음</option>}
+          {sourceId && sourceStage ? null : <option value="">동작 없음</option>}
           {characterChoices.map(({ assetId: id, stageId, label }) => <option key={`${id}/${stageId}`} value={`${id}/${stageId}`}>{label}</option>)}
         </select>
         <select className="input input-sm" aria-label="시작 컷" disabled={!preview || !character} value={startCut}
