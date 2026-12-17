@@ -15,6 +15,8 @@ export const STAGE_H = 320
 const GROUND = STAGE_H - 56
 const MANNEQUIN = { width: 14, height: 32 }
 const DISTANCE = 64
+/** 바닥마다 뒤 색과 땅 색. 새 프레임 화면(workspace/effects/EffectFloor.tsx)도 같은 색을 씁니다. */
+export const FLOOR_COLORS = { light: ['#e6e6e6', '#cfcfcf'], dark: ['#141414', '#202020'], tileset: ['#262626', '#202020'] } as const
 
 /** 그림 주소들을 불러 둡니다. 다 불러오기 전에는 있는 것만 그립니다. */
 function useImages(urls: readonly string[]): Map<string, HTMLImageElement> {
@@ -102,8 +104,7 @@ function drawCharacter(ctx: CanvasRenderingContext2D, motion: StageMotion | null
 
 function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: HTMLImageElement | undefined, quarter: boolean): void {
   const s = preview.scale
-  if (preview.floor.kind === 'light') ctx.fillStyle = '#e6e6e6'
-  else ctx.fillStyle = preview.floor.kind === 'tileset' ? '#262626' : '#141414'
+  ctx.fillStyle = FLOOR_COLORS[preview.floor.kind][0]
   ctx.fillRect(0, 0, STAGE_W, STAGE_H)
   if (preview.floor.kind === 'tileset' && tile) {
     // 타일 그림 한 장을 통째로 되풀이합니다. 쿼터뷰 마름모는 반 칸 아래, 반 칸 옆으로 엇갈려 맞물립니다.
@@ -120,7 +121,7 @@ function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: 
     }
     ctx.restore()
   } else if (preview.backdrop === 'character') {
-    ctx.fillStyle = preview.floor.kind === 'light' ? '#cfcfcf' : '#202020'
+    ctx.fillStyle = FLOOR_COLORS[preview.floor.kind][1]
     ctx.fillRect(0, GROUND, STAGE_W, STAGE_H - GROUND)
   }
 }

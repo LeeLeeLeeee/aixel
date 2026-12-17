@@ -139,11 +139,10 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         const zoom = canvas.width / 32
         return Array.from(canvas.getContext('2d')!.getImageData(16 * zoom + 1, 18 * zoom + 1, 1, 1).data)
       })
-      const selectors = ['.wt-play', '.wt-speed', '.wt-repeat', '.ws-canvas', '.ed-hit', '.ws-timeline', '.ws-rows-name']
+      const selectors = ['.wt-play', '.wt-prev', '.wt-next', '.wt-end', '.wt-speed', '.wt-repeat', '.ws-canvas', '.ed-hit', '.ws-timeline', '.ws-rows-name']
       const before = await boxes(page, selectors)
-      // W82: 재생 · 반복은 아이콘 36, 속도 52.
-      expect(before['.wt-play'].width).toBe(36)
-      expect(before['.wt-speed'].width).toBe(52)
+      // W87: 모든 시간표 머리는 재생 40 · 이전 컷 36 · 다음 컷 36 · 속도 60 · 반복 40.
+      expect(['.wt-play', '.wt-prev', '.wt-next', '.wt-speed', '.wt-repeat'].map((name) => before[name].width)).toEqual([40, 36, 36, 60, 40])
       await expect(speed).toHaveValue('1')
       const hit = page.locator('.ed-hit')
       const hitBox = await hit.boundingBox()
@@ -190,6 +189,23 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       await page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ }).click()
       await expect.poll(async () => documentHash((await stage.readDraft()).document)).toBe(beforeStop)
       await page.keyboard.press('Escape')
+      await test.step('W87 이전 컷 · 다음 컷: 저장 없이 고른 컷만 옮기고, 재생 중이면 멈춘다', async () => {
+        const next = page.getByRole('button', { name: '다음 컷', exact: true })
+        const prev = page.getByRole('button', { name: '이전 컷', exact: true })
+        const heads = page.locator('.wt-cut')
+        await next.click()
+        await expect(heads.nth(2)).toHaveAttribute('aria-pressed', 'true')
+        await next.click()
+        await expect(heads.first()).toHaveAttribute('aria-pressed', 'true')
+        await play.click()
+        await expect(play).toHaveAttribute('aria-pressed', 'true')
+        await prev.click()
+        await expect(play).toHaveAttribute('aria-pressed', 'false')
+        await selected.click()
+        await expect(selected).toHaveAttribute('aria-pressed', 'true')
+        expect(documentHash((await stage.readDraft()).document)).toBe(beforeStop)
+        expect(await boxes(page, selectors)).toEqual(before)
+      })
       const stopPlayClip = await startClip(page, 'play')
       await shot(page, 'w81b-play-00')
       if (recordDir) await page.waitForTimeout(350)
@@ -604,7 +620,7 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       expect(bounds['.ws-rows-head'].height).toBe(40)
       expect(bounds['.ws-row'].height).toBe(46)
       await page.getByRole('button', { name: '끝 고르기' }).click()
-      const end = await boxes(page, ['.ws-rows-head', '.ws-rows-name', '.ws-row[aria-selected=true]', '.wt-column:last-child'])
+      const end = await boxes(page, ['.ws-rows-head', '.ws-rows-name', '.ws-row[aria-selected=true]', '.wt-column:last-child', '.wt-end'])
       expect(end['.ws-rows-head'].y).toBe(bounds['.ws-rows-head'].y)
       expect(end['.ws-rows-name']).toEqual(bounds['.ws-rows-name'])
       const row = end['.ws-row[aria-selected=true]']
@@ -613,7 +629,9 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       expect(row.y).toBeGreaterThanOrEqual(scroll.y + 40)
       expect(row.y + row.height).toBeLessThanOrEqual(scroll.y + scroll.height)
       expect(cut.x).toBeGreaterThanOrEqual(scroll.x + 264)
-      expect(cut.x + cut.width).toBeLessThanOrEqual(scroll.x + scroll.width)
+      // W87: 오른쪽 끝 단추는 스크롤해도 제자리이고, 고른 컷을 가리지 않는다.
+      expect(end['.wt-end'].x + end['.wt-end'].width).toBeLessThanOrEqual(scroll.x + scroll.width)
+      expect(cut.x + cut.width).toBeLessThanOrEqual(end['.wt-end'].x + 1)
       await expect(page.locator('.wt-cut').last()).toContainText('키컷 · 막힘 · 고름')
       await expect(page.locator('.ws-row[aria-selected=true] .wt-row-name')).toHaveText('레이어 17')
       await shot(page, 'w81b-scroll')
@@ -669,8 +687,17 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
         await page.locator('body').dispatchEvent('test-frame')
         await expect(clock).toContainText(`장면 ${ms}ms`)
       }
+      // 시간 축에는 컷이 없어 40ms씩 넘긴다(옛 무대와 같음): 멈추고 앞뒤 눈금으로.
+      const step = (name: string) => page.getByRole('button', { name, exact: true })
+      await step('다음 컷').click()
+      await expect(play).toHaveAttribute('aria-pressed', 'false')
+      await expect(clock).toContainText('장면 760ms')
+      await step('이전 컷').click()
+      await expect(clock).toContainText('장면 720ms')
       await page.getByRole('button', { name: '빈 구간으로 바꾸기' }).click()
-      await expect(play).toBeDisabled()
+      // 재생할 것이 없으면 다섯 모두 같은 자리에서 흐리게.
+      for (const name of ['재생', '이전 컷', '다음 컷', '반복']) await expect(step(name)).toBeDisabled()
+      await expect(page.getByLabel('재생 속도')).toBeDisabled()
       await page.getByRole('button', { name: '구간 되돌리기' }).click()
       await expect(play).toBeEnabled()
       await expect(play).toHaveAttribute('aria-pressed', 'false')
