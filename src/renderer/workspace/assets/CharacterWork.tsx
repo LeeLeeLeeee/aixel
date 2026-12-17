@@ -646,15 +646,19 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       setBusy(null)
     }
   }
+  const stopRebuild: WorkspaceCommand = { id: 'stop', label: '그만두기', disabledWhy: rebuild?.progress?.stopping ? '그만두는 중' : busy, run: () => void (async () => {
+    setBusy('그만두는 중')
+    try { await window.aixelMotions.stopRebuild({ root, assetId }); await load() } catch (e) { setNote(messageOf(e)) } finally { setBusy(null) }
+  })() }
   const motionMenu: WorkspaceCommand[] = [
     ...motions.map((m) => ({ id: m.stageId, label: oldNames.has(m.name) && oldBase?.toBuild.includes(m.name) ? `${m.name} · 옛 기준` : m.name,
       on: pathBase?.stageId === m.stageId, run: () => openMotion(m.stageId) })),
     // W87: 옛 동작 고르기의 원본 목록(기본 동작 · 내 동작 · 다른 몸 틀 · 만들다 멈춘 동작)과 잡는 팔.
     ...(source?.items ?? []).map((item) => poseConfirmed ? item : { ...item, disabledWhy: '자세 확정 먼저' }),
     ...(source?.heldItems ?? []),
-    ...(oldBase?.toBuild.length || oldBase?.rebuild?.going ? [{ id: 'rebuild-old', label: oldBase.rebuild?.going ? '새 기준으로 만드는 중'
-      : `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: oldBase.rebuild?.going ? '만드는 중' : busy ?? runChoice.why,
-      run: () => void rebuildOld() }] : []),
+    ...(rebuild?.going ? [{ ...stopRebuild, id: 'rebuild-old', label: '새 기준으로 만들기 그만두기' }]
+      : oldBase?.toBuild.length ? [{ id: 'rebuild-old', label: `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: busy ?? runChoice.why,
+        run: () => void rebuildOld() }] : []),
     ...(oldBase?.rebuild?.stop ? [{ id: 'rebuild-stop', label: `새 기준으로 만들기 멈춤 · ${oldBase.rebuild.stop.split('\n')[0]}`, disabledWhy: oldBase.rebuild.stop, run: () => undefined }] : []),
     ...(place.kind === 'new' && !continuing ? [source?.openEditor].filter((x): x is WorkspaceCommand => !!x) : []),
     { id: 'design', label: '동작 직접 설계하기', disabledWhy: poseConfirmed ? null : '자세 확정 먼저', run: () => onOldMotion(null) }
@@ -892,7 +896,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>
         {cleanupButton}
-        <button type="button" className="ws-btn" disabled={!!busy || motionRun.stopping} onClick={() => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))}>취소</button>
+        {rebuild?.going ? null : <button type="button" className="ws-btn" disabled={!!busy || motionRun.stopping} onClick={() => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))}>취소</button>}
       </> : waitingRun ? <>
         <span className="wa-bar-text">후보{resultWords ? ` · 컷 ${resultWords}` : ''}</span>
         <OpacityControl label="후보" value={candidateOpacity} onChange={setCandidateOpacity} />
@@ -971,7 +975,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
-  if (rebuild?.going && place.kind === 'motion' && !live) {
+  // Several motions going on at once: said and stopped in the same two places as one motion being made.
+  if (rebuild?.going && !sendOpen && !ask && (place.kind === 'motion' || (place.kind === 'new' && !job?.running))) {
+    slots.next = stopRebuild
     slots.state = ['새 기준으로 만드는 중', rebuild.progress?.name, '이전 그림은 참고용으로 남음'].filter(Boolean).join(' · ')
   }
 
