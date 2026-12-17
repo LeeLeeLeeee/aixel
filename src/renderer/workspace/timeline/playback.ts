@@ -28,14 +28,16 @@ export function timelineTimeText(sceneMs: number, intervals?: readonly TimelineI
 }
 
 /** Range is in scene time. Selection supplies a starting point but never follows the clock. */
-export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, playing, setPlaying, repeat, setRepeat }: TimelineSpan & {
+export function useTimelinePlayback({ startMs, endMs, selectedMs = startMs, playing, setPlaying, repeat, setRepeat, speedControl }: TimelineSpan & {
   selectedMs?: number
   playing: boolean
   setPlaying(playing: boolean): void
   repeat: boolean
   setRepeat(repeat: boolean): void
+  speedControl?: Pick<TimelinePlayback, 'speed' | 'setSpeed'>
 }): TimelinePlayback {
-  const [speed, setSpeed] = useState<TimelineSpeed>(1)
+  const [localSpeed, setLocalSpeed] = useState<TimelineSpeed>(1)
+  const { speed, setSpeed } = speedControl ?? { speed: localSpeed, setSpeed: setLocalSpeed }
   const [sceneMs, setSceneMs] = useState(selectedMs)
   const at = useRef(selectedMs)
   const canPlay = endMs > startMs

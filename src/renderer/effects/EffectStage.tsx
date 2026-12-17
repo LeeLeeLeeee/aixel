@@ -441,7 +441,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
   )
   const viewRow = (
     <div className="fxs-row">
-      <Pills label="속도" values={STAGE_SPEEDS} value={preview.speed} words={timesWord} onPick={(v) => set({ speed: v })} />
+      <Pills label="속도" values={STAGE_SPEEDS} value={preview.speed} words={timesWord} onPick={(v) => set({ speed: v, timelineSpeed: undefined })} />
       <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
       <Pills label="반복" values={['on', 'off'] as const} value={repeat ? 'on' : 'off'} words={(v) => (v === 'on' ? '켬' : '끔')}
         onPick={(v) => { setRepeat(v === 'on'); if (v === 'on') setPlaying(true) }} />

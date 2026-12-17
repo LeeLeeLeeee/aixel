@@ -1,8 +1,9 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { opaqueBox, parsePreview, readPreview, savePreview, stageMotion, stageScene } from '../../src/core/effectPreview'
+import { opaqueBox, parsePreview, previewPath, readPreview, savePreview, stageMotion, stageScene } from '../../src/core/effectPreview'
+import * as fsx from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -23,6 +24,39 @@ describe('M33b preview.json', () => {
     const next = { ...DEFAULT_PREVIEW, characterOpacity: 0, startCut: 4, facing: 'left' as const, speed: 0.25 as const, scale: 3 as const, floor: { kind: 'light' as const }, grid: false }
     await savePreview(lib.root, id, next)
     expect(await readPreview(lib.root, id)).toEqual(next)
+  })
+
+  it('첫 쓰기가 늦어도 같은 에셋의 마지막 선택이 남고 다른 에셋은 먼저 저장할 수 있음', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({ root: lib.root, name: '불꽃', request: '불꽃', gameId: null, settings: effect })
+    const { asset: other } = await createKindAsset({ root: lib.root, name: '물결', request: '물결', gameId: null, settings: effect })
+    const first = { ...DEFAULT_PREVIEW, facing: 'left' as const }
+    const last = { ...first, startCut: 2 }
+    let release!: () => void
+    const slowWrite = new Promise<void>((resolve) => { release = resolve })
+    let started!: () => void
+    const startedWriting = new Promise<void>((resolve) => { started = resolve })
+    const writeJson = fsx.writeJsonAtomic
+    const writes = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (path, value) => {
+      if (path === previewPath(asset) && writes.mock.calls.filter(([file]) => file === path).length === 1) {
+        await writeJson(path, value, { beforeRename: () => { started(); return slowWrite } })
+        return
+      }
+      await writeJson(path, value)
+    })
+    const firstSave = savePreview(lib.root, asset.meta.assetId, first)
+    await startedWriting
+    const lastSave = savePreview(lib.root, asset.meta.assetId, last)
+    try {
+      await savePreview(lib.root, other.meta.assetId, DEFAULT_PREVIEW)
+      expect(writes.mock.calls.filter(([path]) => path === previewPath(asset))).toHaveLength(1)
+    } finally {
+      release()
+      await Promise.allSettled([firstSave, lastSave])
+      writes.mockRestore()
+    }
+    await expect(Promise.all([firstSave, lastSave])).resolves.toEqual([first, last])
+    await expect(readPreview(lib.root, asset.meta.assetId)).resolves.toEqual(last)
   })
 
   it('캐릭터 투명도 저장 칸이 없던 에셋은 캐릭터를 불투명하게 표시합니다', () => {
