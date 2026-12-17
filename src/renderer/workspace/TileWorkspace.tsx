@@ -79,6 +79,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const carried = useRef(assetViewOf(root, assetId, 0, 0))
   const [view, setView] = useState<TileWorkspaceView | null>(null)
   const [selected, setSelected] = useState(place.current?.frameId ?? '')
+  const selectionRevision = useRef(0)
   const [zoom, setZoom] = useState(carried.current?.zoom ?? place.current?.view?.zoom ?? 5)
   const [repeat, setRepeat] = useState(3)
   const [grid, setGrid] = useState(true)
@@ -231,6 +232,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     rememberAssetView(root, assetId, 0, 0, shown)
   }
   const pick = (id: string) => {
+    if (id !== picked) selectionRevision.current++
     if (id !== cut?.id) { setRegion([]); setOrientation(null) }
     setSelected(id)
     hold(id, zoom)
@@ -276,9 +278,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }
   const changeVariant = (side: VariantSide, id?: string) => {
     if (finishWhy || !finish) return
+    const selectionAtStart = selectionRevision.current
     void editFinish(
       (seen) => id ? window.aixelStages.removeTileVariant(target, side, id, seen) : window.aixelStages.addTileVariant(target, side, seen),
-      (next) => pick(id ? variantRow(next, side)[0] : next.variants[side].at(-1) ?? variantRow(next, side)[0])
+      (next) => {
+        if (selectionRevision.current !== selectionAtStart) return
+        pick(id ? variantRow(next, side)[0] : next.variants[side].at(-1) ?? variantRow(next, side)[0])
+      }
     )
   }
   const showOrientation = async (transform: TileTransform) => {

@@ -367,19 +367,32 @@ test('W87 · 새 타일의 물 움직임을 확정하고 재열어 네 미리 �
     await expect(motionButton('4컷')).toHaveAttribute('aria-pressed', 'true')
     await expect(time).toHaveValue('1200')
     await motionButton('멈춤').click()
-    await motionButton('컷 ▶').click()
     const cut = card.getByText(/^컷 [1-4]\/4$/)
+    const before = await cut.innerText()
+    await motionButton('컷 ▶').click()
+    await expect(cut).not.toHaveText(before)
+    if (await cut.innerText() === '컷 1/4') {
+      await motionButton('컷 ▶').click()
+      await expect(cut).toHaveText('컷 2/4')
+    }
     const selected = await cut.innerText()
-    for (const [mode, images] of [
-      ['섬', ['섬 움직임']],
-      ['꺾인 강', ['꺾인 강 움직임']],
-      ['움직이는 곳 겹쳐 보기', ['첫 컷 조각 시트', '움직이는 곳']],
-      ['판 비교', ['확정한 움직임 1판', '지금 작업본']]
+    const cutNumber = Number(/^컷 ([2-4])\/4$/.exec(selected)![1])
+    for (const [mode, cuts, images] of [
+      ['섬', 4, ['섬 움직임']],
+      ['꺾인 강', 4, ['꺾인 강 움직임']],
+      ['움직이는 곳 겹쳐 보기', 1, ['첫 컷 조각 시트', '움직이는 곳']],
+      ['판 비교', 4, ['확정한 움직임 1판', '지금 작업본']]
     ] as const) {
       await motionButton(mode).click()
       await expect(motionButton(mode)).toHaveAttribute('aria-pressed', 'true')
-      for (const name of images) await expect(card.getByRole('img', { name, exact: true })).toBeVisible()
       await expect(cut).toHaveText(selected)
+      for (const name of images) {
+        const image = card.getByRole('img', { name, exact: true })
+        await expect(image).toBeVisible()
+        await expect(image).toHaveCSS('background-size', `100% ${cuts * 100}%`)
+        const position = await image.evaluate((element) => parseFloat(getComputedStyle(element).backgroundPositionY))
+        expect(position).toBeCloseTo(cuts === 1 ? 0 : (cutNumber - 1) * 100 / (cuts - 1))
+      }
     }
   } finally {
     await app?.close()

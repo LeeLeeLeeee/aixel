@@ -16,6 +16,14 @@ export function variantRow(finish: TilesetFinish, side: VariantSide) {
   return [base, ...finish.variants[side]]
 }
 
+function variantWeights(finish: TilesetFinish, side: VariantSide): number[] {
+  if (finish.weights) return finish.weights[side]
+  // Match default_variant_weights in the Python exporter.
+  const count = finish.variants[side].length
+  const unit = count % 2 === 0 ? 1 : 2
+  return [Math.max(1, Math.floor(3 * count * unit / 2)), ...Array<number>(count).fill(unit)]
+}
+
 function variantName(side: VariantSide, index: number): string {
   return `${SIDES[side]} ${index ? `변형 ${index}` : '기본'}`
 }
@@ -33,13 +41,14 @@ export function TilesetVariantRows({ finish, names, picked, preview, why, onPick
     {sides.map((side) => {
       const title = `${SIDES[side]} 재질`
       const full = finish.variants[side].length >= TILESET_VARIANT_LIMIT
+      const weights = variantWeights(finish, side)
       return <div key={side} className="tw-variant-row" role="group" aria-label={title}>
         <strong title={names[side]}>{title}{names[side] ? ` · ${names[side]}` : ''}</strong>
         <div className="tw-variant-tiles">
           {variantRow(finish, side).map((id, index) => {
             const name = variantName(side, index)
             const image = preview(id)
-            const weight = finish.weights?.[side][index] ?? 1
+            const weight = weights[index]
             return <button key={id} type="button" className="tw-variant-tile" aria-label={name} aria-pressed={id === picked}
               title={`${name} · 비율 ${weight}`} onClick={() => onPick(id)}>
               <span className="tw-piece-cell">{image ? <img src={image} alt="" /> : null}</span>
@@ -68,7 +77,7 @@ export function TilesetWeightControls({ finish, picked, why, input, onSave, onRe
 }): React.JSX.Element {
   const side = sides.find((key) => variantRow(finish, key).includes(picked))
   const index = side ? variantRow(finish, side).indexOf(picked) : -1
-  const weights = finish.weights ?? { upper: [1], lower: [1] }
+  const weights = { upper: variantWeights(finish, 'upper'), lower: variantWeights(finish, 'lower') }
   const saved = side ? weights[side][index] : null
   const [typed, setTyped] = useState<string | null>(null)
   const value = typed ?? (saved === null ? '' : String(saved))

@@ -15,9 +15,10 @@ import { pinnedAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { changeTileVariant } from '../../src/core/stages/tileEdits'
+import { STAGE_IPC } from '../../src/shared/stages'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
 import { toStageScreen } from './stageScreen'
-import { prepareTaskFixture, writeTestSettings } from './taskFixture'
+import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { currentStage, openStage as openWorkspaceStage } from './w82Tabs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -250,6 +251,81 @@ test('W87 TileVar · 47장의 아래 바탕과 재질별 합 0 방지', async ()
     await button(page, '비율 저장').click()
     await expect.poll(async () => (await finishOf(store)).finish.weights?.lower).toEqual([3, 0])
     await shot(page, 'TileVar47')
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W87 TileVar · 비율 없는 변형의 기본값 표시와 저장', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('기본 비율 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { target, store } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
+    for (const side of ['upper', 'lower', 'lower'] as const) {
+      await changeTileVariant(target, side, (await finishOf(store)).documentHash)
+    }
+    const draft = await finishOf(store)
+    await store.saveEdit({ author: 'human', reason: '이전 작업본의 비율 없음', baseHash: draft.documentHash,
+      changes: [finishEdit(draft.document, { ...draft.finish, weights: null })] })
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await showTileset(page)
+
+    for (const [name, weight] of [['위 기본', 3], ['위 변형 1', 2], ['아래 기본', 3], ['아래 변형 1', 1], ['아래 변형 2', 1]] as const) {
+      await expect(button(page, name)).toHaveAttribute('title', `${name} · 비율 ${weight}`)
+    }
+    const ratio = page.getByRole('textbox', { name: '직접 입력 비율' })
+    await button(page, '아래 변형 2').click()
+    await expect(ratio).toHaveValue('1')
+    await button(page, '위 변형 1').click()
+    await expect(ratio).toHaveValue('2')
+    await button(page, '안 씀').click()
+    await button(page, '비율 저장').click()
+    await expect(button(page, '위 변형 1')).toHaveAttribute('title', '위 변형 1 · 비율 0')
+    expect((await finishOf(store)).finish.weights).toEqual({ upper: [3, 0], lower: [3, 1, 1] })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W87 TileVar · 변형 추가·삭제 응답을 기다리는 동안 바꾼 선택 유지', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('변형 저장 중 선택 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { target, store } = await buildTileset(fixture.library.root, dirname(fixture.userData), 16)
+    await changeTileVariant(target, 'lower', (await finishOf(store)).documentHash)
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await showTileset(page)
+
+    const add = button(page, '위 변형 더하기')
+    const added = button(page, '위 변형 1')
+    const piece = button(page, '조각 7')
+    const adding = await pauseIpc(app, STAGE_IPC.addTileVariant)
+    await add.click()
+    await adding.wait()
+    await piece.click()
+    await expect(piece).toHaveAttribute('aria-pressed', 'true')
+    await adding.resume()
+    await expect(added).toBeVisible()
+    await expect(piece).toHaveAttribute('aria-pressed', 'true')
+
+    await added.click()
+    const removing = await pauseIpc(app, STAGE_IPC.removeTileVariant)
+    await button(page, '지우기').click()
+    await removing.wait()
+    const lower = button(page, '아래 변형 1')
+    await lower.click()
+    await expect(lower).toHaveAttribute('aria-pressed', 'true')
+    await removing.resume()
+    await expect(added).toHaveCount(0)
+    await expect(lower).toHaveAttribute('aria-pressed', 'true')
   } finally {
     await app?.close()
     await fixture.dispose()
