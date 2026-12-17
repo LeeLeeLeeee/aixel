@@ -457,7 +457,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
       ...(problems.length ? { pixelClashBlockedWhy: problems.join('\n') } : {}),
-      ...(protection.length ? { tileProtection: protection, tileResultSize: tilePieces ? sheetSize(aiDraft.document) : { width: aiDraft.document.width, height: aiDraft.document.height } } : {}),
+      // W84 rfcover: the pieces' sheet size goes with every tileset result, not only one with protected cells changed.
+      ...(protection.length ? { tileProtection: protection } : {}),
+      ...(tilePieces ? { tileResultSize: sheetSize(aiDraft.document) }
+        : protection.length ? { tileResultSize: { width: aiDraft.document.width, height: aiDraft.document.height } } : {}),
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
