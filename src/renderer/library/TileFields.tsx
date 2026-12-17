@@ -27,7 +27,7 @@ interface TileForm {
   motion: boolean
 }
 
-export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 47, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '', motion: false }
+export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '', motion: false }
 
 const VIEW_NOW: Record<TileView, string> = { side: '옆 단면', 'top-down': '탑다운 바닥', quarter: '마름모 바닥' }
 const REPEAT_NOW: Record<TileForm['repeat'], string> = { horizontal: '좌우 이음', vertical: '위아래 이음', both: '사방 이음' }
