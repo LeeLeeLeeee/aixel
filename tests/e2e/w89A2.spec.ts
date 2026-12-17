@@ -1,7 +1,9 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { prepareEffectWorkspace, setCutDurations } from '../../src/core/effectFrames'
+import { extendEffectCuts } from '../../src/core/kinds/effectBetween'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -67,7 +69,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       'ref = Image.open("reference-01.png").convert("RGBA")',
       'w, h = ref.size',
       'sheet = Image.new("RGBA", (w * columns, h * ((len(rows) + columns - 1) // columns)))',
-      'for i in range(len(rows)):',
+      'for i in range(1, len(rows)):',
       '    sheet.paste(ref, (w * (i % columns), h * (i // columns)))',
       'sheet.save("out/candidate-1.png")',
       'PYTHON',
@@ -109,8 +111,52 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     await expect(candidates).toHaveCount(0)
     const acceptedDraft = (await frames.readDraft()).document
     expect(acceptedDraft.frames).toHaveLength(4)
+    expect(acceptedDraft.frames[0].durationMs).toBe(180)
+    expect(acceptedDraft.effectCuts?.[acceptedDraft.frames[0].id]).toEqual({ key: true, locked: true })
 
-    const oldInput = await restart(documentHash(acceptedDraft))
+    const existingFour = await frames.readDraft()
+    const removedIds = [randomUUID(), randomUUID()]
+    const six = extendEffectCuts(structuredClone(existingFour.document), removedIds)
+    const layer = six.layers.find((layer) => layer.kind === 'pixel')
+    if (!layer || layer.kind !== 'pixel') throw new Error('이펙트 그림 레이어가 없습니다.')
+    const firstCel = layer.cels[six.frames[0].id]
+    for (const id of [six.frames[1].id, ...removedIds]) layer.cels[id] = { ...firstCel }
+    for (const id of removedIds) six.effectCuts![id] = { key: true, locked: true }
+    await frames.replaceDraft(six, 'human', existingFour.origin!, existingFour)
+    const locked = await restart(documentHash(six))
+    await expect.poll(() => state(page, locked), { timeout: 15_000 }).toMatchObject({ state: 'done', decision: 'waiting' })
+    const cuts = page.locator('.wt-cut')
+    await expect(cuts.filter({ hasText: /컷 [56] · 삭제 예정/ })).toHaveCount(2)
+    await expect(cuts.nth(1)).toHaveAttribute('title', /빈 후보/)
+    await cuts.nth(1).click()
+    const wipe = page.getByRole('slider', { name: '후보와 작업본 비교' })
+    await wipe.fill('100')
+    await expect(page.getByRole('img', { name: '작업본', exact: true }).locator('..'))
+      .toHaveCSS('clip-path', 'inset(0px 0px 0px 100%)')
+    await expect(page.locator('.ws-state')).toHaveText('검사에서 멈춤')
+    await expect(page.locator('.ws-note')).toContainText('잠긴 컷 5, 6')
+    const lockRefusal = await page.evaluate(async (runId) => {
+      const reply = await window.aixelRuns.runResult(runId)
+      if (!reply.ok || !reply.result) throw new Error('결과가 없습니다.')
+      const { aiHash, draftHash } = reply.result
+      return window.aixelRuns.acceptRun({ runId, aiHash, draftHash, picks: [] })
+    }, locked.runId)
+    expect(lockRefusal).toMatchObject({ ok: false, error: expect.stringContaining('잠긴 컷 5, 6') })
+    expect(documentHash((await frames.readDraft()).document)).toBe(documentHash(six))
+    await button(page, '버리기').click()
+    await expect.poll(() => state(page, locked)).toMatchObject({ decision: 'discarded' })
+    for (const index of [4, 5]) {
+      await cuts.nth(index).click()
+      await button(page, '잠금 해제').click()
+      await expect(button(page, '잠금')).toBeVisible()
+    }
+    const unlocked = await restart(documentHash((await frames.readDraft()).document))
+    await expect(page.locator('.ws-state')).toHaveText('결과 받기 전')
+    await button(page, '받기').click()
+    await expect.poll(() => state(page, unlocked)).toMatchObject({ decision: 'accepted' })
+    await expect(cuts).toHaveCount(4)
+    const beforeInputChange = documentHash((await frames.readDraft()).document)
+    const oldInput = await restart(beforeInputChange)
     await expect.poll(() => state(page, oldInput), { timeout: 15_000 }).toMatchObject({ state: 'done', decision: 'waiting' })
     const firstDraft = await first.readDraft()
     await first.replaceDraft({ ...firstDraft.document, palette: [blue, '#ffffff'] }, 'human',
@@ -122,7 +168,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     const { aiHash, draftHash } = blocked.result
     const refused = await page.evaluate((request) => window.aixelRuns.acceptRun(request), { runId: oldInput.runId, aiHash, draftHash, picks: [] })
     expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('앞 판이 바뀌었습니다') })
-    expect(documentHash((await frames.readDraft()).document)).toBe(documentHash(acceptedDraft))
+    expect(documentHash((await frames.readDraft()).document)).toBe(beforeInputChange)
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -172,25 +218,38 @@ test('아이템 시안에서 명시적인 그림 생성 필터만 짧은 실패 
     const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
     const fake = await prepareFakeAi(workDir(fixture))
     const script = join(workDir(fixture), 'bin', 'codex')
-    const error = (message: string, stderr?: string) => writeFile(script, [
+    const error = (message: string, stderr?: string, code?: string) => writeFile(script, [
       '#!/bin/sh',
       ...(stderr ? ["printf '%s\\n' '" + stderr + "' '마지막 진단' >&2"] : []),
-      "printf '%s\\n' '" + JSON.stringify({ type: 'turn.failed', error: { message } }) + "'",
+      "printf '%s\\n' '" + JSON.stringify({ type: 'turn.failed', error: { message, code } }) + "'",
       'exit 1'
     ].join('\n') + '\n')
     app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
     const page = await openPage(app)
-    await error('일시적으로 서버에 연결하지 못했습니다.')
     const ask = () => start(page, { target, worker: cli, task: { kind: 'stage' }, seenDraftHash: null })
-    const ordinary = await ask()
-    await expect.poll(() => state(page, ordinary)).toMatchObject({ state: 'failed' })
-    expect((await state(page, ordinary))?.failure?.code).not.toBe('image-moderation')
-    await error('그림 요청이 실패했습니다.', 'moderation_blocked: image request rejected')
-    const filtered = await ask()
-    await expect.poll(() => state(page, filtered)).toMatchObject({ state: 'failed', failure: { code: 'image-moderation' } })
+    await error('401 Unauthorized', 'moderation_blocked=false')
+    const denied = await ask()
+    await expect.poll(() => state(page, denied)).toMatchObject({ state: 'failed', failure: { code: 'login-required' } })
+    expect((await state(page, denied))?.failure?.imageModeration).toBeUndefined()
     await button(page, '물약').click()
     await expect(page.locator('.ws-state')).toHaveText('실행 실패')
+    await expect(page.locator('.ws-note')).not.toContainText('그림 생성 필터에 막힘')
+    await error('그림 요청이 실패했습니다.', 'moderation_blocked: image request rejected')
+    const filtered = await ask()
+    await expect.poll(() => state(page, filtered)).toMatchObject({ state: 'failed', failure: { code: 'unknown', imageModeration: true } })
+    await error('그림 요청이 실패했습니다.', undefined, 'content_policy_violation')
+    const structured = await ask()
+    await expect.poll(() => state(page, structured)).toMatchObject({ state: 'failed', failure: { code: 'unknown', imageModeration: true } })
     await expect(page.locator('.ws-note')).toContainText('그림 생성 필터에 막힘')
+    const errors = await page.evaluate((root) => window.aixelErrors.list(root), root)
+    expect(errors.groups).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'unknown', count: 2 }),
+      expect.objectContaining({ code: 'login-required', count: 1 })
+    ]))
+    const details = await page.evaluate(({ root, filtered, denied }) => Promise.all(
+      [filtered, denied].map((id) => window.aixelErrors.detail(root, id))
+    ), { root, filtered: filtered.runId, denied: denied.runId })
+    expect(details).toMatchObject([{ action: { kind: 'retry-run', label: '다시 실행' } }, { action: { kind: 'login' } }])
     await button(page, '다시 요청').click()
     await expect(page.locator('.ws-next')).toHaveText('시안 요청 보내기')
   } finally {
@@ -209,11 +268,13 @@ test('재질 격자 실패 옆에서 그림 칸 크기를 고쳐 다시 실행�
       settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
     const target = { root, assetId: asset.meta.assetId, stageId: '02-pixel' }
     const design = { ...target, stageId: '01-design' }
-    const [candidate] = await appendDesignCandidates(design, [{ bytes: picture(32) }])
-    await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
+    for (const size of [32, 16]) {
+      const [candidate] = await appendDesignCandidates(design, [{ bytes: picture(size) }])
+      await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
+    }
     app = await launchTaskApp(fixture.userData, root, {}, { agyDraw: false })
     const page = await openPage(app)
-    const run = await start(page, { target, worker: { type: 'app', job: 'script', name: '픽셀' }, seenDraftHash: null,
+    const run = await start(page, { target, worker: { type: 'app', job: 'script', name: '픽셀' }, seenDraftHash: null, inputVersion: 1,
       task: { kind: 'stage', logicalSize: { width: 64, height: 64 } } })
     await expect.poll(() => state(page, run)).toMatchObject({ state: 'failed', failure: { code: 'grid-size' } })
     await button(page, '청색 타일').click()
@@ -225,7 +286,9 @@ test('재질 격자 실패 옆에서 그림 칸 크기를 고쳐 다시 실행�
     await failure.getByRole('button', { name: '다시 실행' }).click()
     const latest = () => page.evaluate(({ root, assetId, stageId }) => window.aixelRuns.assetRuns(root, assetId)
       .then((runs) => runs.find((run) => run.target.stageId === stageId)), target)
-    await expect.poll(latest, { timeout: 15_000 }).toMatchObject({ state: 'done', task: { logicalSize: { width: 32, height: 32 } } })
+    await expect.poll(latest, { timeout: 15_000 }).toMatchObject({
+      state: 'done', task: { logicalSize: { width: 32, height: 32 } }, inputs: [{ stageId: design.stageId, version: 1 }]
+    })
   } finally {
     await app?.close()
     await fixture.dispose()

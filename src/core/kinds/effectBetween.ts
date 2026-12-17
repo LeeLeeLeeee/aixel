@@ -2,6 +2,7 @@ import { EFFECT_MAX_CUTS, type EffectBetween, type EffectCutMarks } from '../../
 import type { RedoRequest } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import type { ValueChange } from '../edits'
+import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import type { Cel, PixelDocument, PixelLayer, FxLayer } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -17,6 +18,38 @@ export function effectCutMark(doc: PixelDocument, id: string): EffectCutMarks {
 
 export function effectCutMarks(doc: PixelDocument) {
   return Object.fromEntries(doc.frames.map(({ id }) => [id, { ...effectCutMark(doc, id) }]))
+}
+
+/** A whole restart can replace unlocked cuts, but must carry over identical locked drawings. */
+export function protectEffectRestart(draft: PixelDocument | undefined, candidate: PixelDocument):
+  { document: PixelDocument; blockedWhy?: string } {
+  if (!draft) return { document: candidate }
+  const drawing = (doc: PixelDocument, id: string) => hashJson(doc.layers.flatMap((layer, index) => {
+    if (layer.kind !== 'pixel' && layer.kind !== 'fx' || !layer.cels[id]) return []
+    const { cels, orderOffset = 0, ...properties } = layer
+    return [{ ...properties, slot: index + orderOffset, cel: cels[id] }]
+  }))
+  const frames = [...candidate.frames]
+  const marks = effectCutMarks(candidate)
+  const blocked: number[] = []
+  let preserved = false
+  for (const [index, frame] of draft.frames.entries()) {
+    const mark = effectCutMark(draft, frame.id)
+    if (!mark.locked) continue
+    if (frames[index]?.id !== frame.id || draft.width !== candidate.width || draft.height !== candidate.height ||
+        drawing(draft, frame.id) !== drawing(candidate, frame.id)) {
+      blocked.push(index + 1)
+      continue
+    }
+    frames[index] = frame
+    marks[frame.id] = mark
+    preserved = true
+  }
+  const document = preserved ? { ...candidate, frames, effectCuts: marks } : candidate
+  return blocked.length ? {
+    document,
+    blockedWhy: `잠긴 컷 ${blocked.join(', ')}의 그림을 바꾸거나 컷을 지울 수 없습니다. 후보를 버리고 잠금을 푼 뒤 다시 요청해 주세요.`
+  } : { document }
 }
 
 export function hasPixels({ data }: { data: Uint8Array }): boolean {

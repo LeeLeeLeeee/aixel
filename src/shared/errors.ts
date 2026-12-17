@@ -17,8 +17,32 @@ export const ERROR_CODES = [
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
 export const IMAGE_MODERATION_REASON = '그림 생성 필터에 막힘'
-export const imageModerationBlocked = (raw: string): boolean =>
-  /\b(?:moderation_blocked|content_policy_violation|safety_filter_blocked)\b/i.test(raw)
+const moderationCodes = ['moderation_blocked', 'content_policy_violation', 'safety_filter_blocked']
+const moderationCodeText = `(?:${moderationCodes.join('|')})`
+const moderationCode = new RegExp(`^${moderationCodeText}$`, 'i')
+const moderationSignal = new RegExp(
+  `^(?:error:\\s*${moderationCodeText}|${moderationCodeText}\\s*[:=]\\s*(?:true|image (?:generation |request )?(?:blocked|rejected)))\\.?$`, 'i'
+)
+
+function moderationError(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false
+  const row = value as Record<string, unknown>
+  return ['code', 'error_code', 'type'].some((key) => typeof row[key] === 'string' && moderationCode.test(row[key])) ||
+    moderationCodes.some((key) => row[key] === true) ||
+    ['error', 'response', 'item', 'codex_error_info'].some((key) => moderationError(row[key]))
+}
+
+export function imageModerationBlocked(raw: string): boolean {
+  return raw.split('\n').some((line) => {
+    const message = line.trim()
+    if (!message.startsWith('{')) return moderationSignal.test(message)
+    try {
+      return moderationError(JSON.parse(message))
+    } catch {
+      return false
+    }
+  })
+}
 
 export interface ErrorPoint { x: number; y: number }
 export interface ErrorBounds extends ErrorPoint { w: number; h: number }

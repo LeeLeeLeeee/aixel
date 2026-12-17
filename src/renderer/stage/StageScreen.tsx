@@ -593,13 +593,18 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // W74 fix9 리뷰 2: not while 처음부터 다시 runs or waits (paintWaitsFor).
   const editWhy = ownDraft ? paintWaitsFor(run) : stage.def.runner === 'human' ? '앞 판 확정 필요' : '작업본 없음'
   const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
-  const requestBase = stage.directionBase ?? baseDirection
+  const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const pickInput = takesInputVersion(stage, ordinaryTask)
+  const inputVersion = pickInput ? form.inputVersion : null
+  const pickedVersion = inputVersion ?? input?.versions.at(-1)
+  const restartBase = ordinaryTask.kind === 'redo' && ordinaryTask.redo.kind === 'restart' && pickedVersion !== undefined
+    ? stage.directionInputBases?.[pickedVersion] : undefined
+  const requestBase = restartBase ?? stage.directionBase ?? baseDirection
   const failedTask = directionStage && stopped?.state === 'failed' ? stopped.task : null
   const failedDirections = failedTask?.kind === 'stage' || failedTask?.kind === 'redo' ? failedTask.directions : undefined
   const directions = (chosenDirections ?? failedDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
     .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
     .filter((direction) => direction !== requestBase && directionAllowed.includes(direction))
-  const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task: RunTask = directionStage && (ordinaryTask.kind === 'stage' || ordinaryTask.kind === 'redo') ? { ...ordinaryTask, directions }
     : ordinaryTask.kind === 'redo' && activeTile && stage.kindPanel?.panel === 'tileset' ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
   const requestTask: RunTask = paintDesign ? {
@@ -612,8 +617,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const tileRedo = stage.def.redoRunner === 'ai' && task.kind === 'redo' && (task.redo.kind === 'reason' || task.redo.kind === 'painted')
   const worker = tileRedo ? { type: 'cli' as const, choice: pickedWorker.choice }
     : sceneRenderStage ? { type: 'app' as const, job: 'render' as const, name: stage.def.label } : workerFor(stage.def, pickedWorker.choice)
-  const pickInput = takesInputVersion(stage, task)
-  const inputVersion = pickInput ? form.inputVersion : null
   // A run on the draft names the input version the draft started from, not the newest one.
   const draftStart = stage.draft?.startedFrom
   const draftInput = draftStart && input && stage.def.inputs.includes(draftStart.stageId) ? draftStart.version : null
@@ -623,8 +626,18 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : undefined
   const pixelGrid = traits.pixelGridStage &&
     (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
-  const gridVersion = inputVersion ?? input?.versions.at(-1)
-  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, gridVersion, graph.materialSwatch, latestSize)
+  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, pickedVersion, graph.materialSwatch, latestSize)
+  // A newer confirmation or an edit supersedes a failure, but picking an already older input does not.
+  const onOld = (failed: RunView) => (failed.inputs ?? []).some(({ stageId, version }) => {
+    const latest = stages.find(({ def }) => def.id === stageId)?.versions.at(-1)
+    return !!latest && latest.version !== version && latest.committedAt > failed.queuedAt
+  })
+  const failedRun = tileWorkspaceOn && !p.classic && !going && !waiting && stopped?.state === 'failed' && !onOld(stopped)
+    && !editedSinceFailure(stopped.runId, stage.draft?.documentHash ?? null) ? stopped : null
+  const gridFailure = kind === 'material' && traits.pixelGridStage &&
+    (failedRun?.failure?.code === 'grid-mixed' || failedRun?.failure?.code === 'grid-size') ? failedRun : null
+  const failedGridInput = gridFailure?.inputs?.find(({ stageId }) => stageId === inputStage?.def.id)?.version
+  const gridRetry = usePixelGridPick(target, !!gridFailure, failedGridInput ?? pickedVersion, graph.materialSwatch, latestSize)
   const inputText = input ? `${input.label} ${inputVersion ?? motionInput ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
@@ -647,7 +660,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const kindDesignOn = isKindDesign(graph.kind, graph.method, stage.def.id)
   const kindDesign = useKindDesign({ enabled: kindDesignOn, root, assetId, stage, runs, busy: p.busy, going, setBusy: p.setBusy,
     apply: (r) => p.applyStage(r, stage.def.id), onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
-  const sendWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const requestWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy
+  const workerWhy = worker.type === 'cli' ? pickedWorker.why : null
+  const sendWhy = requestWhy ?? logicalWhy ?? workerWhy
+  const gridRetryWhy = requestWhy ?? gridRetry.why ?? workerWhy
   // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
   const designList = stage.design?.candidates ?? []
   const pickedDesign = designList.find((c) => c.id === stage.design?.pickedId)
@@ -664,9 +680,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cleanupTask = redoTask(stage, form)
   const cleanupScope = scopeText(stage, cleanupTask,
     input && form.kind === 'restart' ? `${input.label} ${form.inputVersion ?? input.versions.at(-1) ?? '?'}판` : null, workerLabel(worker))
-  const send = async (requested: RunTask = requestTask, scriptInput?: number, recalculateCleanup = false): Promise<void> => {
+  const send = async (requested: RunTask = requestTask, scriptInput?: number, mode?: 'cleanup' | 'grid-retry'): Promise<void> => {
     const band = requested.kind === 'redo' && requested.design?.band === true
-    if (recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
+    const recalculateCleanup = mode === 'cleanup'
+    const retryingGrid = mode === 'grid-retry'
+    if (recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : retryingGrid ? gridRetryWhy
+      : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
     const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
     const start = async (task: RunTask, pinned: number | null) => {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
@@ -682,11 +701,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
     }
     await once(async () => {
-      const task = logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested
+      const size = retryingGrid ? gridRetry.logicalSize : logicalSize
+      const task = (size || retryingGrid) && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize: size } : requested
       const fromDesign = task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart')
       const designVersion = version ?? input?.versions.at(-1)
       if (stage.def.id === '02-pixel' && (kind === 'material' || kind === 'tileset' || kind === 'wall') && fromDesign && designVersion !== undefined) {
-        const refresh = (colors: string[]) => window.aixelStages.previewTilePalette(target, designVersion, logicalSize, colors)
+        const refresh = (colors: string[]) => window.aixelStages.previewTilePalette(target, designVersion, size, colors)
         const preview = await refresh([])
         if (!preview.ok) return p.setMessage(preview.error)
         if ('skipped' in preview) return start(task, designVersion)
@@ -700,6 +720,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       await start(task, version)
     })
   }
+  const retryGrid = () => gridFailure && void send(gridFailure.task, failedGridInput, 'grid-retry')
   const paletteDialog = paletteReview && <TilePaletteDialog preview={paletteReview.preview} refresh={paletteReview.refresh}
     onClose={() => setPaletteReview(null)} onRun={(additions) => {
       setPaletteReview(null)
@@ -713,7 +734,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const recalculateCleanup = (): void => {
     if (cleanupTask.kind !== 'redo') return
     const task = cleanupAi ? { ...cleanupTask, cleanupAi: { account: null, model: cleanupModel.trim() || null, effort: null } } : cleanupTask
-    void send(task, undefined, true)
+    void send(task, undefined, 'cleanup')
   }
 
   // M50 「AI로 모형 맞추기」: a model with a hidden leg (an old 차렷 model) goes back to its 그리기 자세 first; when the legs
@@ -1729,18 +1750,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
     // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
     // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.
-    // A failure is not said once a newer 시안 was confirmed after the run, or the work copy was edited since it was
-    // shown; a run the person started on an older version keeps its failure. It leaves the work copy's own commands
-    // (확정, 다음 단계로) in place: 「다른 시안 고르기」 leads only where there is no work copy.
-    const onOld = (run: RunView) => (run.inputs ?? []).some(({ stageId, version }) => {
-      const latest = stages.find(({ def }) => def.id === stageId)?.versions.at(-1)
-      return !!latest && latest.version !== version && latest.committedAt > run.queuedAt
-    })
-    const failedRun = !going && !waiting && stopped?.state === 'failed' && !onOld(stopped)
-      && !editedSinceFailure(stopped.runId, stage.draft?.documentHash ?? null) ? stopped : null
     const failure = failedRun ? runFailureWords(failedRun) : null
-    const gridFailure = kind === 'material' && gridPick &&
-      (failedRun?.failure?.code === 'grid-mixed' || failedRun?.failure?.code === 'grid-size')
     const designStage = stages.find(({ def }) => def.candidates && def.id !== stage.def.id)
     const designFailed = failure?.cause === 'design' && !!designStage
     const tileWords = stages.map(({ kindPanel }) => kindPanel?.tileSettings).find((s) => s?.kind === 'tileset')
@@ -1748,8 +1758,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const failed = failedRun && failure ? {
       title: `실행 ${failedRun.number} 실패`, reason: failure.reason,
       openError: () => openErrorOccurrence(root, failedRun.runId),
-      ...(gridFailure ? { gridRetry: <>{gridPick}<button type="button" className="ws-btn"
-        disabled={!!sendWhy} title={sendWhy ?? undefined} onClick={() => void send()}>다시 실행</button></> } : {}),
+      ...(gridFailure ? { gridRetry: <>{gridRetry.node}<button type="button" className="ws-btn"
+        disabled={!!gridRetryWhy} title={gridRetryWhy ?? undefined} onClick={retryGrid}>다시 실행</button></> } : {}),
       actions: designFailed && designStage ? [
         { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
         { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
@@ -1780,7 +1790,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
-    else if (gridFailure) command = { id: 'rerun', label: '다시 요청', run: () => void send(), disabledWhy: sendWhy }
+    else if (gridFailure) command = { id: 'rerun', label: '다시 요청', run: retryGrid, disabledWhy: gridRetryWhy }
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }

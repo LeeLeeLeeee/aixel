@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { IMAGE_MODERATION_REASON, imageModerationBlocked } from '../../../shared/errors'
+import { IMAGE_MODERATION_REASON } from '../../../shared/errors'
 import type { RunView } from '../../../shared/runs'
 import type { DesignCandidate, StageView } from '../../../shared/stages'
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
@@ -172,8 +172,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const failure = latest?.failure
     const failed = latest?.state === 'failed'
     const canceled = latest?.state === 'canceled'
-    const filtered = failed && (failure?.code === 'image-moderation' ||
-      imageModerationBlocked(`${failure?.reason ?? ''}\n${failure?.detail ?? ''}`))
+    const filtered = failed && (failure?.imageModeration || failure?.code === 'image-moderation')
     next = running ? action('요청 중', idle, '시안 요청 중')
       : makingRequest ? action('시안 요청 보내기', () => { request.send(); setMakingRequest(false) }, request.why ?? (p.busy ? '작업 중' : null))
         : failed || canceled ? action('다시 요청', showRequest, p.busy ? '작업 중' : null)

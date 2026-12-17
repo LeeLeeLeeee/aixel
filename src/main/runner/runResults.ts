@@ -6,7 +6,7 @@ import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { EFFECT_FRAMES_STAGE } from '../../shared/kinds'
-import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, extendEffectCuts } from '../../core/kinds/effectBetween'
+import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, extendEffectCuts, protectEffectRestart } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
 import { rejectedTileCells, tileProtectionChecks } from '../../core/kinds/tileProtection'
@@ -329,7 +329,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       await bridge.verifyStageInputs?.(prepared)
       const settings = (await readKindRequest(asset))?.settings
       if (settings?.kind !== 'effect') throw new Error('이펙트 요청을 읽을 수 없습니다.')
-      return { view: await effectFramesView(asset, document, settings.effect.loop) }
+      const protectedResult = protectEffectRestart(prepared.draft?.document, document)
+      return { view: await effectFramesView(asset, protectedResult.document, settings.effect.loop), blockedWhy: protectedResult.blockedWhy }
     } catch (error) {
       return { blockedWhy: error instanceof Error ? error.message : String(error) }
     }

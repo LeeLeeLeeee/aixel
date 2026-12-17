@@ -182,6 +182,7 @@ export interface RunProgress {
 
 export interface RunFailure {
   code?: ErrorCode
+  imageModeration?: true
   /** One plain Korean sentence: why it stopped. */
   reason: string
   /** The CLI's own last error line, if any. */

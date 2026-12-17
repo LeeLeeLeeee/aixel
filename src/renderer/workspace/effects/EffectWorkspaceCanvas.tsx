@@ -103,7 +103,7 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
           {ghosts.map((ghost, index) => <img key={index} className="fx-ghost" src={ghost.preview} alt="" style={{ opacity: ghost.opacity / 100 }} />)}
         </div>
         {prior?.picture ? <div className="fx-wipe" style={sliding ? left : undefined}><img src={prior.picture} alt="이전 판" style={mirror} /></div> : null}
-        <div className="fx-wipe" style={sliding ? { clipPath: `inset(0 0 0 ${wipe}%)` } : prior ? { opacity: prior.opacity / 100 } : undefined}>
+        <div className="fx-wipe" style={sliding || overlay ? { clipPath: `inset(0 0 0 ${wipe}%)` } : prior ? { opacity: prior.opacity / 100 } : undefined}>
           {current.preview ? <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'} style={mirror} /> : null}
         </div>
         {overlay ? <div className="fx-wipe" style={left}><img src={candidate} alt="후보" style={mirror} /></div> : null}

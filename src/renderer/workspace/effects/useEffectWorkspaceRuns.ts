@@ -29,7 +29,8 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
     .sort((a, b) => b.number - a.number)
   const update = (run: RunView) => setLatest((list) => [run, ...list.filter((item) => item.target.stageId !== run.target.stageId)])
   const latestFrameRun = all.find(({ target, task }) => target.stageId === EFFECT_FRAMES_STAGE && task.kind !== 'check')
-  const cutRun = latestFrameRun && isCutRun(latestFrameRun) ? latestFrameRun : undefined
+  const waitingCut = !inFlight(latestFrameRun) ? all.find((run) => isCutRun(run) && waiting(run)) : undefined
+  const cutRun = waitingCut ?? (latestFrameRun && isCutRun(latestFrameRun) ? latestFrameRun : undefined)
   const revision = JSON.stringify([frames.draft?.documentHash, frames.upstream.map(({ latest }) => latest)])
   const finishRun = all.find(isFinish)
   const finishTarget = { ...target, stageId: EFFECT_FINISH_STAGE }

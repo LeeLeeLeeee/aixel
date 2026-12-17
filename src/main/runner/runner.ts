@@ -1,5 +1,5 @@
 import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
-import { IMAGE_MODERATION_REASON, imageModerationBlocked, type ErrorCode } from '../../shared/errors'
+import { imageModerationBlocked, type ErrorCode } from '../../shared/errors'
 import { checkSuperseded } from '../../shared/checkSuperseded'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
@@ -1313,18 +1313,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)): Promise<void> => {
     if (ended(l.record.view.state)) return
     if (l.cancelRequested) return finishCanceled(l)
-    if (isAssetLive(l) && l.record.view.target.stageId === '01-design' && l.record.request.task.kind !== 'check') {
-      const { end, lastError, lastStderr, imageModeration } = l.output
-      const signal = [detail, end?.message, lastError, lastStderr].find((raw) => raw && imageModerationBlocked(raw)) ?? imageModeration
-      if (signal) {
-        reason = IMAGE_MODERATION_REASON
-        detail = signal
-        code = 'image-moderation'
-      }
-    }
+    const { end, lastError, lastStderr, imageModeration } = l.output
+    const filtered = isAssetLive(l) && l.record.view.target.stageId === '01-design' && l.record.request.task.kind !== 'check' &&
+      (!!imageModeration || [detail, end?.message, lastError, lastStderr].some((raw) => !!raw && imageModerationBlocked(raw)))
     await cutKey(l)
     await dropAiDraft(l)
-    await close(l, { state: 'failed', failure: { reason, detail, code, ...(code === 'pose-refused' ? { kind: code } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
+    await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
+      ...(code === 'pose-refused' ? { kind: code } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
   const finishCanceled = async (l: Live<P, S>, late = false): Promise<void> => {

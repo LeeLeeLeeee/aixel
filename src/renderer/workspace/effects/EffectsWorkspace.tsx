@@ -89,9 +89,14 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const cuts = wholeView && wholeView.frames.length > workCuts.length
     ? [...workCuts, ...wholeView.frames.slice(workCuts.length).map((cut) => ({ ...cut, preview: '', blank: true, visibleDrawing: false, key: false, locked: false }))]
     : workCuts
-  const reviewIds = wholeView ? Object.fromEntries(wholeView.frames.flatMap((cut, index) =>
-    cut.visibleDrawing && (index > 0 || wholeView.frames.length === 1 || cut.preview !== workCuts[index]?.preview)
-      ? [[cuts[index].id, cut.preview]] : [])) : run.result?.effectPreviews
+  const wholeCandidates = wholeView?.frames.flatMap((cut, index) => {
+    const current = workCuts[index]
+    return (index === 0 || current?.locked) && wholeView.frames.length > 1 && cut.id === current?.id && cut.preview === current.preview
+      ? [] : [{ id: cuts[index].id, preview: cut.preview, visibleDrawing: cut.visibleDrawing }]
+  }) ?? []
+  const reviewIds = wholeView ? Object.fromEntries(wholeCandidates.map(({ id, preview }) => [id, preview])) : run.result?.effectPreviews
+  const blankCandidates = new Set(wholeCandidates.filter(({ visibleDrawing }) => !visibleDrawing).map(({ id }) => id))
+  const removed = (index: number) => !!wholeView && index >= wholeView.frames.length
   // Creating a draft here would replace the empty starting point of a classic run.
   const preserveEmpty = !hash && whole && (cutActive || cutWaiting)
   const selectedIndex = Math.max(0, cuts.findIndex(({ id }) => id === cutId))
@@ -219,9 +224,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     && !(selected && reviewIds?.[selected])
   const readOnly = blocked || playing || seam || comparing || cutActive || cutWaiting
   const columns: TimelineColumn[] = cuts.map((cut, index) => ({
-    id: cut.id, label: `컷 ${index + 1}`, durationMs: cut.durationMs, keyCut: cut.key,
+    id: cut.id, label: `컷 ${index + 1}${removed(index) ? ' · 삭제 예정' : ''}`, durationMs: cut.durationMs, keyCut: cut.key,
     candidate: whole && !!reviewIds?.[cut.id],
-    note: [cut.locked && '잠김', !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
+    note: [cut.locked && '잠김', blankCandidates.has(cut.id) ? '빈 후보' : !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
     durationEdit: cut.locked ? undefined : { minMs: 20, maxMs: 60000 }
   }))
   const spans = timelineSpans(columns)
@@ -334,8 +339,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(staleFinish) }
     : run.complete && finishVersion ? { id: 'send', label: '게임에 보내기', run: openSend }
       : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: run.startFinish }
-  const summaryCells = Object.fromEntries(cuts.map((cut) => [cut.id,
-    <span>{[cut.locked && '잠김', !whole && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
+  const summaryCells = Object.fromEntries(cuts.map((cut, index) => [cut.id,
+    <span>{[cut.locked && '잠김', removed(index) ? '삭제 예정' : blankCandidates.has(cut.id) ? '빈 후보'
+      : !whole && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
   return <WorkspaceFrame root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
     tasks={[{ tasks: [

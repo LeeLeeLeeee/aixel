@@ -963,11 +963,23 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? await pinnedDocument(setupRef) : null) : null
   let directionBase = ctx.id === DIRECTIONS_STAGE ? subject?.directions?.base : undefined
-  if (ctx.id === DIRECTIONS_STAGE && !directionBase) {
+  let directionInputBases: StageView['directionInputBases']
+  if (ctx.id === DIRECTIONS_STAGE) {
     const set = ctx.asset.meta.directionSet
-    const model = set === 'quarter' ? null : await modelBehind(ctx.asset, (origin?.inputs ?? newest)[0]).catch(() => null)
     const side = (await readCharacterSpec(ctx.asset)).defaults.view === 'side'
-    directionBase = initialDirectionSet(set, model, side).base
+    const baseFor = async (ref: InputRef | undefined) => {
+      const model = set === 'quarter' ? null : await modelBehind(ctx.asset, ref).catch(() => null)
+      return initialDirectionSet(set, model, side).base
+    }
+    const parts = new StageStore<PixelDocument>(ctx.asset, ctx.def.inputs[0])
+    const bases: NonNullable<StageView['directionInputBases']> = {}
+    await Promise.all((await parts.listVersions()).map(async (version) => {
+      const record = await parts.readVersion(version).catch(() => null)
+      if (record) bases[version] = await baseFor(versionRef(ctx.asset, record))
+    }))
+    directionInputBases = bases
+    const input = (ready ? origin?.inputs ?? newest : newest)[0]
+    directionBase ??= (input && bases[input.version]) ?? await baseFor(input)
   }
   const fit = ctx.id === MANNEQUIN_STAGE && subject ? mannequinLayer(subject)?.layer.mannequin : null
   const modelEditId = fit ? ready?.history.done.at(-1) : null
@@ -1005,7 +1017,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
-    ...(directionBase ? { directionBase } : {}),
+    ...(directionBase ? { directionBase, directionInputBases } : {}),
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
     ...(partPicture ? { partGuide: partPicture.guide } : {}),
     ...(partEdits ? { partEdits } : {}),
