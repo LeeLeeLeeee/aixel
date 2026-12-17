@@ -75,14 +75,18 @@ export function useEditorRecheck(stage: StageView | null, runs: RunView[], targe
 }
 
 /** Other characters of the library, to see the size side by side at 1×. */
-export function useOtherCharacters(target: EditorTarget): AssetRow[] {
+export function useOtherCharacters(target: EditorTarget, allKinds = false): AssetRow[] {
   const [rows, setRows] = useState<AssetRow[]>([])
   useEffect(() => {
+    let current = true
     void window.aixel.currentLibrary().then((r) => {
-      if (!r.ok) return
-      setRows(r.library.assets.filter((a) => a.assetId !== target.assetId && a.kindLabel === '캐릭터' && a.preview && a.previewSize).slice(0, 3))
-    })
-  }, [target])
+      if (!current || !r.ok || r.library.root !== target.root) return
+      const assets = r.library.assets.filter((a) => a.assetId !== target.assetId && a.preview && a.previewSize &&
+        (allKinds || a.kindLabel === '캐릭터'))
+      setRows(allKinds ? assets : assets.slice(0, 3))
+    }, () => undefined)
+    return () => { current = false }
+  }, [target, allKinds])
   return rows
 }
 
@@ -145,12 +149,14 @@ export function checkWords(stage: StageView | null): { head: string; notices: st
   }
 }
 
-function Swatch({ color }: { color: string | null }): React.JSX.Element {
-  return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
+function Swatch({ label, color }: { label: string; color: string | null }): React.JSX.Element {
+  const description = label + ' ' + (color ?? '투명')
+  return <span role="img" aria-label={description} title={description} className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
+export function CheckPanel({ stage, compact = false, recheck, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
+  compact?: boolean
   /** W70b 17번: 「다시 검사」 beside the head, or null where this stage has none. */
   recheck: EditorRecheck | null
   onCheckSetting: (key: string, on: boolean) => void
@@ -186,9 +192,9 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
     ...off.map(({ key }) => key)
   ])] : []
   return (
-    <section className="ed-checks">
+    <section className={compact ? 'ed-checks ed-checks-compact' : 'ed-checks'}>
       <div className="ed-history-head">
-        <h2>검사</h2>
+        <h2>{compact ? `정리 제안 · ${proposal?.label ?? '검사'}` : '검사'}</h2>
         <span className="dim-text">{head}</span>
         {notices ? <span className="dim-text ed-check-notices">{notices}</span> : null}
       </div>
@@ -247,9 +253,9 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
       <div className="ed-proposal">
         {proposal && cell ? (
           <>
-            <Swatch color={cell.before} />
+            <Swatch label="원래 색" color={cell.before} />
             <span aria-hidden="true">→</span>
-            <Swatch color={cell.after} />
+            <Swatch label="제안 색" color={cell.after} />
             <span className="ed-proposal-text">
               남은 {remaining}픽셀 · ({cell.x}, {cell.y})
             </span>

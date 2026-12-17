@@ -200,6 +200,11 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
         await page.keyboard.press('b')
         await expect(pencil).toHaveAttribute('aria-pressed', 'true')
         await expect.poll(picture).toBe(pixels)
+        await tools.getByRole('button', { name: '색 바꾸기', exact: true }).click()
+        await page.mouse.click(...at(16, 22))
+        await expect.poll(saved).not.toBe(original)
+        await button('되돌리기').click()
+        await expect.poll(saved).toBe(original)
       })
       await page.locator('.ws-tools').getByRole('button', { name: '지우개', exact: true }).focus()
       await page.keyboard.press('Shift+Tab')
@@ -270,6 +275,56 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
         await page.keyboard.press('Escape')
         await expect(fly).toBeHidden()
         await expect(folded).toBeFocused()
+      })
+      await test.step('외곽선과 섞기는 컷을 바꾸면 닫히고 적용한 컷에만 저장된다', async () => {
+        const cuts = page.locator('.wt-cut')
+        const saved = async () => (await stage.readDraft()).document
+        const original = await saved()
+        const body = (doc: PixelDocument) => {
+          const layer = doc.layers.find(({ id }) => id === layerId)
+          if (layer?.kind !== 'pixel') throw new Error('그림 레이어가 필요합니다')
+          return layer.cels
+        }
+        await page.locator('.ws-row').getByRole('button', { name: original.layers[0].name, exact: true }).click()
+        const outline = page.getByRole('dialog', { name: '외곽선 그리기' })
+        const dither = page.getByRole('dialog', { name: '두 색 섞기' })
+        const openOutline = async () => {
+          await folded.click({ button: 'right' })
+          await fly.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
+          await outline.getByRole('checkbox', { name: '외곽선', exact: true }).check()
+          await outline.getByRole('button', { name: '칠할 색', exact: true }).click()
+          await outline.getByRole('group', { name: '칠할 색 고르기' }).getByRole('button', { name: RED, exact: true }).click()
+        }
+        const openDither = async () => {
+          await button('사각형 선택').click()
+          const { x, y, width } = await box('.ed-hit')
+          const pixel = (col: number, row: number): [number, number] => [x + width * (col + .5) / 32, y + width * (row + .5) / 32]
+          await page.mouse.move(...pixel(6, 12))
+          await page.mouse.down()
+          await page.mouse.move(...pixel(26, 30))
+          await page.mouse.up()
+          await page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^섞기/ }).click()
+          await dither.getByRole('button', { name: '점점 옅게', exact: true }).click()
+        }
+        for (const { panel, open, apply } of [
+          { panel: outline, open: openOutline, apply: '그리기' },
+          { panel: dither, open: openDither, apply: '섞기' }
+        ]) {
+          await cuts.first().click()
+          await open()
+          await expect(panel).toBeVisible()
+          await cuts.nth(1).click()
+          await expect(panel).toBeHidden()
+          expect(documentHash(await saved())).toBe(documentHash(original))
+          await open()
+          await panel.getByRole('button', { name: apply, exact: true }).click()
+          const secondId = original.frames[1].id
+          await expect.poll(async () => body(await saved())[secondId]).not.toEqual(body(original)[secondId])
+          expect(body(await saved())[original.frames[0].id]).toEqual(body(original)[original.frames[0].id])
+          await button('되돌리기').click()
+          await expect.poll(async () => documentHash(await saved())).toBe(documentHash(original))
+        }
+        await page.keyboard.press('Escape')
       })
       // 행을 내려도 머리 줄은 그 자리.
       const headY = (await box('.ws-rows-head')).y
