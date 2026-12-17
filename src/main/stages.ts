@@ -57,7 +57,7 @@ import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf, readTileRequest } from '../core/stages/kinds'
-import { PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
+import { EFFECT_FRAMES_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import { readTilesetQuarterSides, setTilesetQuarterSides } from '../core/stages/tilesetQuarterSides'
@@ -233,6 +233,8 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
   try {
     const stage = await operation()
+    // The effect workspace uses this reply for the next edit's hash. A pending watcher read may still hold the old draft.
+    if (target.stageId === EFFECT_FRAMES_STAGE) notifyStageChanged(target)
     return { ok: true, stage: withRun(target.root, stage), message: message() }
   } catch (error) {
     captureError(error)

@@ -1,15 +1,25 @@
 import { EventEmitter } from 'node:events'
+import { watch, type FSWatcher } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeAll, expect, it, vi } from 'vitest'
+import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { importPictureSet } from '../../src/core/methods/pictureSet/import'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { StageStore } from '../../src/core/stage'
 import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import * as stageState from '../../src/core/stages/state'
+import { EditorSession } from '../../src/main/editorService'
 import { registerPaletteIpc } from '../../src/main/palettes'
-import { registerStageIpc } from '../../src/main/stages'
+import { notifyStageChanged, registerStageIpc } from '../../src/main/stages'
 import type { PictureSetFile } from '../../src/shared/assetInputs'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult } from '../../src/shared/characterTasks'
+import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { PALETTE_IPC } from '../../src/shared/palettes'
+import { STAGE_IPC, type StageResult, type StageView } from '../../src/shared/stages'
 import { tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const { handlers, getPath } = vi.hoisted(() => ({
@@ -20,6 +30,10 @@ vi.mock('electron', () => ({
   app: { getPath }, dialog: {},
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => handlers.set(channel, handler), on: vi.fn() }
 }))
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return { ...fs, watch: vi.fn(fs.watch) }
+})
 
 beforeAll(async () => {
   getPath.mockReturnValue(await tempDir())
@@ -83,4 +97,61 @@ it('팔레트를 만들 때 확정 그림이 없는 에셋의 이름과 이유�
   await expect(invoke(PALETTE_IPC.create, {}, lib.root, '녹색', { assetId: asset.meta.assetId })).resolves.toEqual({
     ok: false, error: '「녹 병정」에 확정한 픽셀 그림이 없어 색을 읽지 못했습니다.'
   })
+})
+
+it('그림을 칠하고 읽은 단계가 늦게 도착한 감시 결과로 되돌아가지 않는다', async () => {
+  const { root } = await tempLibrary()
+  const { asset } = await createKindAsset({ root, name: '불씨', request: '불씨', gameId: null,
+    settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 4, durationMs: 100, loop: true } }
+  })
+  const first = new StageStore<PixelDocument>(asset, '02-pixel')
+  await first.createDraft(pixelDocument(16, 16, ['#ffffff']), 'human')
+  await first.commitVersion('human')
+  const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
+  const prepared = await prepareEffectWorkspace(target)
+  const cut = prepared.kindPanel?.effectFrames?.frames[2]
+  if (!cut) throw new Error('셋째 컷이 없습니다.')
+  const editor = await EditorSession.open(root, target.assetId, target.stageId)
+  const { layers, docHash } = await editor.view(true)
+  const snapshot = await stageState.listStagesReadOnly(target, true)
+  const watcher: FSWatcher = Object.assign(new EventEmitter(), { close: vi.fn(), ref: vi.fn(), unref: vi.fn() })
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn<(channel: string, stage: StageView) => void>() })
+  let release!: (value: typeof snapshot) => void
+  const delayed = new Promise<typeof snapshot>((resolve) => { release = resolve })
+  let markStarted!: () => void
+  const started = new Promise<void>((resolve) => { markStarted = resolve })
+  const list = vi.spyOn(stageState, 'listStagesReadOnly')
+  try {
+    vi.mocked(watch).mockReturnValueOnce(watcher)
+    await expect(invoke(STAGE_IPC.list, { sender }, target)).resolves.toMatchObject({ ok: true })
+    list.mockImplementationOnce(() => {
+      markStarted()
+      return delayed
+    })
+    notifyStageChanged(target)
+    await started
+    await editor.act({ type: 'cells', frameId: cut.id, layerId: layers[0].id, effectWorkspaceHash: docHash,
+      cells: [{ x: 0, y: 0, before: null, after: '#ffffff' }]
+    })
+    const read = await invoke(STAGE_IPC.read, { sender }, target) as StageResult
+    if (!read.ok) throw new Error(read.error)
+    expect(read.stage.draft?.documentHash).not.toBe(prepared.draft?.documentHash)
+
+    release(snapshot)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const framesHash = () => sender.send.mock.calls
+      .filter(([channel, stage]) => channel === STAGE_IPC.changed && stage.def.id === target.stageId)
+      .map(([, stage]) => stage.draft?.documentHash)
+    const seenHash = framesHash().at(-1) ?? read.stage.draft?.documentHash
+    const locked = await invoke(STAGE_IPC.setEffectCutMark, { sender }, target, cut.id, 'locked', true, seenHash) as StageResult
+    if (!locked.ok) throw new Error(locked.error)
+    expect(locked.stage.kindPanel?.effectFrames?.frames.find(({ id }) => id === cut.id)?.locked).toBe(true)
+    expect(framesHash()).not.toContain(prepared.draft?.documentHash)
+    await expect.poll(() => framesHash().at(-1)).toBe(locked.stage.draft?.documentHash)
+  } finally {
+    release(snapshot)
+    list.mockRestore()
+    editor.close()
+    sender.emit('destroyed')
+  }
 })
