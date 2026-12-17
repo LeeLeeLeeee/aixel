@@ -108,6 +108,8 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         await expect(layout).toHaveValue('16')
         await expect(layout.locator('option[value="47"]')).toHaveAttribute('disabled', '')
         await expect(form).toContainText('빈 곳 덮개는 16장만')
+        await layout.scrollIntoViewIfNeeded()
+        await shot(page, `cover-layout-${view}`)
         await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption('')
         await form.getByLabel('위 재질 설명').fill(words)
         await form.locator('#new-request').fill(request)
