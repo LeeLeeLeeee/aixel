@@ -60,12 +60,13 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
     if (!cel) throw new Error('no picture')
     for (let i = 0; i < 5; i++) await save(`${i + 2}컷`, (doc) => addFrame(doc, { durationMs: 100 + i * 10, cels: { [layerId]: { image: cel.image, x: cel.x, y: cel.y } } }).changes)
     for (let i = 0; i < 6; i++) await save(`레이어 ${i + 2}`, (doc) => addLayer(doc, 'pixel', `불티 ${i + 1}`).changes)
-    // One notice on cut 4.
     const draft = await stage.readDraft()
     const judged = documentHash(draft.document)
     await mkdir(join(stage.dir, 'checks'), { recursive: true })
     await writeFile(join(stage.dir, 'checks', `${judged}.json`), JSON.stringify({ documentHash: judged, proposals: [], checks: [
-      { id: 'w81-stray', label: '떨어진 점', level: 'notice', ok: false, text: '떨어진 점', amount: '2칸', cells: [{ x: 4, y: 4 }, { x: 5, y: 4 }], cellCount: 2, frameId: draft.document.frames[3].id, candidateId: null, proposalId: null }
+      { id: 'w81-center', label: '가운데 칸', level: 'notice', ok: false, text: '가운데 칸', cells: [{ x: 16, y: 16 }], cellCount: 1, frameId: draft.document.frames[0].id, candidateId: null, proposalId: null },
+      { id: 'w81-stray', label: '떨어진 점', level: 'notice', ok: false, text: '떨어진 점', amount: '2칸', cells: [{ x: 4, y: 4 }, { x: 5, y: 4 }], cellCount: 2, frameId: draft.document.frames[3].id, candidateId: null, proposalId: null },
+      { id: 'w81-edge', label: '모서리 칸', level: 'notice', ok: false, text: '모서리 칸', cells: [{ x: 0, y: 0 }], cellCount: 1, frameId: draft.document.frames[3].id, candidateId: null, proposalId: null }
     ] }))
 
     const userData = join(temp, 'user')
@@ -121,14 +122,20 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await expect(page.getByRole('menuitemcheckbox', { name: /격자/ })).toHaveAttribute('aria-checked', 'false')
       await page.getByRole('menuitemcheckbox', { name: /격자/ }).click()
 
-      // 검사: 상태줄 「막힘 0 · 알림 1」 → 목록 → 그 컷(4)으로. 목록은 그림 칸 안, 시간표 위.
+      // 검사 목록에서 같은 컷 확대, 다른 컷 이동, 48배에서 모서리 칸 보기.
       const checksBtn = page.locator('.ws-checks-btn')
-      await expect(checksBtn).toHaveText('막힘 0 · 알림 1')
+      await expect(checksBtn).toHaveText('막힘 0 · 알림 3')
       await checksBtn.click()
       const list = page.getByRole('dialog', { name: '검사 목록' })
       const listBox = (await list.boundingBox())!
       expect(listBox.y + listBox.height).toBeLessThanOrEqual(canvas.y + canvas.height)
       await shot(page, 'w81a-checks')
+      const zoomOf = async () => Number.parseInt((await page.locator('.ws-info').innerText()).match(/\d+배/)![0], 10)
+      const fitted = await zoomOf()
+      const centerCheck = list.getByRole('button', { name: /가운데 칸/ })
+      await centerCheck.click()
+      await expect.poll(zoomOf).toBeGreaterThan(fitted)
+      await expect(page.locator(CUT).first()).toHaveAttribute('aria-pressed', 'true')
       await list.getByRole('button', { name: /떨어진 점/ }).click()
       await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator(CUT).nth(3)).toContainText('고름')
@@ -136,6 +143,22 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await expect(page.locator('.ed-mark')).toHaveCount(2)
       await expect(page.locator('.ed-mark-label')).toContainText('떨어진 점')
       await shot(page, 'w81a-check-marks')
+      await centerCheck.click()
+      await expect(page.locator(CUT).first()).toHaveAttribute('aria-pressed', 'true')
+      await page.locator('.ed-scroll').evaluate((el) => {
+        for (let i = 0; i < 60; i++) el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true }))
+      })
+      await expect.poll(zoomOf).toBe(48)
+      await list.getByRole('button', { name: /모서리 칸/ }).click()
+      await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(zoomOf).toBeLessThan(48)
+      await expect(page.locator('.ed-mark-label')).toContainText('모서리 칸')
+      const mark = await box('.ed-mark')
+      const scroll = await box('.ed-scroll')
+      expect(mark.x + 2).toBeGreaterThanOrEqual(scroll.x)
+      expect(mark.y + 2).toBeGreaterThanOrEqual(scroll.y)
+      expect(mark.x + mark.width - 2).toBeLessThanOrEqual(scroll.x + scroll.width)
+      expect(mark.y + mark.height - 2).toBeLessThanOrEqual((await box('.ws-timeline')).y)
       await page.keyboard.press('Escape')
       await expect(page.locator('.ed-mark')).toHaveCount(0)
 

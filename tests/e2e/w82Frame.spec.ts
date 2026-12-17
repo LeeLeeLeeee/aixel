@@ -15,6 +15,8 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { addLayer } from '../../src/core/methods/pixel/docChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { tallCopy } from './w81AssetFixture'
+import { openStage } from './w82Tabs'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -72,6 +74,7 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
     const png = join(temp, '불꽃.png')
     await flame(png)
     const still = await importPicture(lib, png, { name: '불씨', palette: [DARK, RED, LIGHT] })
+    const stillStage = new StageStore<PixelDocument>(await openAsset(lib, still.assetId), '04-touch')
     const moving = await importPicture(lib, png, { name: '불꽃', palette: [DARK, RED, LIGHT] })
     const stage = new StageStore<PixelDocument>(await openAsset(lib, moving.assetId), '04-touch')
     const save = async (reason: string, make: (doc: PixelDocument) => EditChange[]): Promise<void> => {
@@ -91,6 +94,7 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getMinimumSize())).toEqual([1280, 760])
       page.setDefaultTimeout(10_000)
       await page.setViewportSize({ width: 1280, height: 720 })
       await page.evaluate(() => localStorage.setItem('aixel.editor.popKeysIntro', '1'))
@@ -128,6 +132,75 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       await shot(page, 'w82frame-still')
       await page.mouse.move(640, 300)
       await expect(page.getByRole('tooltip')).toBeHidden()
+      for (const [name, key] of [['연필', 'B'], ['지우개', 'E'], ['스포이트', 'I'], ['채우기', 'G'], ['색 바꾸기', 'R'], ['사각형 선택', 'M']]) {
+        const tool = page.locator('.ws-tools').getByRole('button', { name, exact: true })
+        await tool.hover()
+        await expect(page.getByRole('tooltip')).toContainText(`${name} ${key}`)
+      }
+      await page.keyboard.press('Escape')
+      await test.step('외곽선 · 두 색 섞기 · 색 바꾸기는 적용 전에 캔버스에서 보인다', async () => {
+        const tools = page.locator('.ws-tools')
+        const pick = tools.getByRole('button', { name: '사각형 선택', exact: true })
+        const { x, y, width } = await box('.ed-hit')
+        const at = (col: number, row: number): [number, number] => [x + (col + 0.5) * width / 32, y + (row + 0.5) * width / 32]
+        const picture = () => page.locator('.ed-art canvas.ed-layer').first().evaluate((el: HTMLCanvasElement) => el.toDataURL())
+        const saved = async () => documentHash((await stillStage.readDraft()).document)
+        const original = await saved()
+        const pixels = await picture()
+        await pick.click()
+        await page.mouse.move(...at(4, 12))
+        await page.mouse.down()
+        await page.mouse.move(...at(27, 31), { steps: 5 })
+        await page.mouse.up()
+        await expect(page.locator('.ed-sel')).toBeVisible()
+
+        await tools.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
+        const outline = page.getByRole('dialog', { name: '외곽선 그리기' })
+        await expect(outline).toBeVisible()
+        await expect(tools.locator('[aria-pressed="true"]')).toHaveCount(0)
+        const outlineToggle = outline.getByRole('checkbox', { name: '외곽선', exact: true })
+        await outlineToggle.uncheck()
+        await expect(outline.locator('.ed-fx-count')).toHaveText('바뀔 픽셀 0개')
+        await expect.poll(picture).toBe(pixels)
+        await outlineToggle.check()
+        await outline.getByRole('button', { name: '칠할 색', exact: true }).click()
+        await outline.getByRole('group', { name: '칠할 색 고르기' }).getByRole('button', { name: RED, exact: true }).click()
+        await expect(outline.locator('.ed-fx-count')).toHaveText(/바뀔 픽셀 [1-9][\d,]*개/)
+        await expect.poll(picture).not.toBe(pixels)
+        expect(await saved()).toBe(original)
+        await outline.getByRole('button', { name: '취소' }).click()
+        await expect(outline).toBeHidden()
+        await expect(pick).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(picture).toBe(pixels)
+
+        await page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^섞기/ }).click()
+        const dither = page.getByRole('dialog', { name: '두 색 섞기' })
+        await expect(dither.getByRole('radiogroup', { name: '색 조합' })).toBeVisible()
+        await expect(tools.locator('[aria-pressed="true"]')).toHaveCount(0)
+        const pattern = dither.getByRole('group', { name: '무늬' })
+        await pattern.getByRole('button', { name: '반반' }).click()
+        const steps = pattern.getByRole('button', { name: '점점 옅게' })
+        await steps.click()
+        await expect(steps).toHaveAttribute('aria-pressed', 'true')
+        await expect(dither.locator('.ed-fx-count')).toHaveText(/바뀔 픽셀 [1-9][\d,]*개/)
+        await expect.poll(picture).not.toBe(pixels)
+        expect(await saved()).toBe(original)
+        await page.keyboard.press('Escape')
+        await expect(dither).toBeHidden()
+        await expect(pick).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(picture).toBe(pixels)
+        await page.keyboard.press('Escape')
+
+        await page.locator('.ws-palette').getByRole('button', { name: RED, exact: true }).click()
+        await tools.getByRole('button', { name: '색 바꾸기', exact: true }).click()
+        await page.mouse.move(...at(16, 22))
+        await expect(page.locator('.ws-bar-note')).toHaveText(/[1-9][\d,]*픽셀 바뀜/)
+        await expect.poll(picture).not.toBe(pixels)
+        expect(await saved()).toBe(original)
+        await page.keyboard.press('b')
+        await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(picture).toBe(pixels)
+      })
       await page.locator('.ws-tools').getByRole('button', { name: '지우개', exact: true }).focus()
       await page.keyboard.press('Shift+Tab')
       await page.keyboard.press('Tab')
@@ -216,5 +289,27 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W82 I1: 자세 화면의 붙는 점과 도는 점 도구', async () => {
+  const { fixture, open } = await tallCopy('W82 붙는 점과 도는 점')
+  try {
+    await open(async (page) => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await openStage(page, /^자세$/)
+      const tools = page.locator('.ws-tools')
+      for (const name of ['붙는 점', '도는 점']) {
+        const tool = tools.getByRole('button', { name, exact: true })
+        await tool.hover()
+        const tip = page.getByRole('tooltip')
+        await expect(tip).toContainText(name)
+        await expect(tip).toContainText('누른 픽셀로 옮김')
+        await tool.click()
+        await expect(tool).toHaveAttribute('aria-pressed', 'true')
+      }
+    })
+  } finally {
+    await fixture.dispose()
   }
 })
