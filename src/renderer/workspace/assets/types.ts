@@ -28,6 +28,8 @@ export interface CharacterSlots {
   /** The next action once the draft is the same as its last version (나머지는 「○○ 확정」): 「게임에 보내기」. */
   afterCommit?: WorkspaceCommand
   state?: string | null
+  /** W89 a1: why a run ended as it did (the state's 「검사에서 멈춤」, 「실행 실패」…), one line on the status bar. */
+  note?: string | null
   /** Before the editor's own tool values on the second line. */
   bar?: ReactNode
   /** Replaces the editor's timeline (첫 동작: 「동작 없음 · + 걷기 …」). */

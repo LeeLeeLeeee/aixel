@@ -8,8 +8,18 @@ import { checksStale } from '../stage/useStageChecks'
 import type { RunView } from '../../shared/runs'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
+import { isMotionStage } from '../../shared/motions'
 
 const TOUCH = '04-touch'
+
+/**
+ * W89 a1: the stage the editor reads as a stage (04 손질 when none). A motion is not one: its review and checks are read
+ * by `aixelMotions.open`, and opening it as a stage only failed and filled the error list (W88 줄 41).
+ */
+export function touchStageId(stageId: string | null | undefined): string | null {
+  const id = stageId ?? TOUCH
+  return isMotionStage(id) ? null : id
+}
 
 /**
  * The stage the editor opened (04 손질 when none), with its checks, proposals and run, read again after every saved edit
@@ -17,24 +27,27 @@ const TOUCH = '04-touch'
  */
 export function useTouchStage(target: EditorTarget, docHash: string | null, revision = 0): StageView | null {
   const [stage, setStage] = useState<StageView | null>(null)
+  const stageId = touchStageId(target.stageId)
   useEffect(() => {
+    if (!stageId) return
     let live = true
-    void window.aixelStages.openStage({ root: target.root, assetId: target.assetId, stageId: target.stageId ?? TOUCH }).then((r) => live && r.stage && setStage(r.stage))
+    void window.aixelStages.openStage({ root: target.root, assetId: target.assetId, stageId }).then((r) => live && r.stage && setStage(r.stage))
     return () => {
       live = false
     }
-  }, [target, docHash, revision])
+  }, [target, stageId, docHash, revision])
   useEffect(() => {
+    if (!stageId) return
     let live = true
     const off = window.aixelStages.onStageChanged((s) => {
       // Only the stage this editor opened: a 04 change must not replace the 05 or 06 checks (흠 17).
-      if (live && s.assetId === target.assetId && s.def.id === (target.stageId ?? TOUCH)) setStage(s)
+      if (live && s.assetId === target.assetId && s.def.id === stageId) setStage(s)
     })
     return () => {
       live = false
       off()
     }
-  }, [target])
+  }, [target, stageId])
   return stage
 }
 
