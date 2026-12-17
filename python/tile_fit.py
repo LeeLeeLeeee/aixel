@@ -220,7 +220,7 @@ def painted_frame(cut, settings):
 
 
 def framed_grid(source, settings):
-    from tileset_geometry import sample_canvas, sample_has_transparent_sky, sample_mask
+    from tileset_geometry import has_empty_lower, sample_canvas, sample_has_transparent_sky, sample_mask, sky_sample_masks
     w, h = sample_canvas(settings)
     source_h, source_w = source.shape[:2]
     bounds = [0, 0, source_w, source_h]
@@ -228,8 +228,15 @@ def framed_grid(source, settings):
     foreground = source[..., 3] > 127
     same_ratio = abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL
     # A correctly framed sky can be empty even at the edge of the canvas.
-    if not same_ratio or (not foreground.all() and (
-            not foreground.any() or not sample_has_transparent_sky(source[..., 3], settings))):
+    find_bounds = not same_ratio or (not foreground.all() and (
+        not foreground.any() or not sample_has_transparent_sky(source[..., 3], settings)))
+    if find_bounds and same_ratio and settings["view"] == "quarter" and has_empty_lower(settings) and not settings.get("edge"):
+        # Preserve an aligned diamond's grid when paint in the empty place defeats the transparent-sky check.
+        painted = np.asarray(Image.fromarray(foreground).resize((w, h), Image.Resampling.NEAREST))
+        clear, solid = sky_sample_masks(settings)
+        if (painted & clear).any() and painted[solid].all() and not painted[~sample_mask(settings)].any():
+            find_bounds = False
+    if find_bounds:
         if foreground.all():
             foreground, _ = sample_foreground(source)
             source = source.copy()
@@ -322,17 +329,25 @@ def flat_alpha_code(alpha, settings):
 
 def flat_alpha_detail(alpha, settings):
     """W82: what a top-down or side sample got wrong: empty cells on its faces, or paint outside the reference frame."""
+    from tileset_geometry import has_empty_lower
+
     holes, outside, patch, painted = flat_alpha_counts(alpha, settings)
+    fill = ("위 재질 자리만 불투명하게 채우고 빈 곳은 투명하게 남겨 주세요." if has_empty_lower(settings)
+            else "참조 프레임 전체를 불투명하게 채워 주세요.")
     lines = []
     if holes:
-        lines.append(f"견본 면에 빈 칸이 {holes}개 있습니다. 참조 프레임 전체를 불투명하게 채워 주세요.")
+        lines.append(f"견본 면에 빈 칸이 {holes}개 있습니다. {fill}")
     if painted:
-        lines.append(f"빈 곳 자리에 칠한 칸이 {painted}개 있습니다. 빈 곳은 투명하게 비워 주세요.")
+        lines.append(empty_painted_detail(painted))
     if outside:
         lines.append(f"참조 틀 밖에 칠한 칸이 {outside}개 있습니다. 섬 밖은 비워 주세요.")
     if patch:
         lines.append(f"변형 견본이 4×4칸 밖으로 {patch}칸 넘칩니다. 변형 견본은 위 재질로만 칸에 맞춰 그려 주세요.")
-    return " ".join(lines) or "견본 면에 빈 칸이 있습니다. 참조 프레임 전체를 불투명하게 채워 주세요."
+    return " ".join(lines) or f"견본 면에 빈 칸이 있습니다. {fill}"
+
+
+def empty_painted_detail(painted):
+    return f"빈 곳 자리에 칠한 칸이 {painted}개 있습니다. 빈 곳은 투명하게 비워 주세요."
 
 
 def lower_tiles(settings, upper=False):
@@ -689,6 +704,21 @@ def quarter_misfit_detail(alpha, settings):
             + MISFIT_ACTION)
 
 
+def quarter_alpha_error(alpha, settings):
+    from tileset_geometry import has_empty_lower, sky_sample_masks
+
+    if has_empty_lower(settings):
+        clear, solid = sky_sample_masks(settings)
+        painted = int((clear & (alpha != 0)).sum())
+        if painted and (alpha[solid] == 255).all():
+            return "empty-painted", empty_painted_detail(painted)
+    misfit = quarter_misfit_detail(alpha, settings)
+    if misfit:
+        return "frame-mismatch", misfit
+    return ("face-empty", "견본 면에 빈 칸이 있거나 마름모 밖에 색이 있습니다. "
+            f"참조의 면만 불투명하게 채워 주세요. ({quarter_counts(alpha, settings)})")
+
+
 def tileset_alpha_failure(missing, settings, detail, bounds, misfit=False):
     return {"id": "alpha", "ok": False, "detail": detail, "issues": tileset_alpha_issues(missing, settings),
             "code": "frame-mismatch" if misfit else "face-empty", "picture": failure_picture(bounds, missing)}
@@ -786,7 +816,7 @@ def edge_fit_message(detail):
 
 
 def empty_lower_band(placed, island, band):
-    """Clear strays on the empty side and find enclosed holes in the band."""
+    """Clear strays on the empty side and find newly enclosed transparent regions."""
     opaque = placed[..., 3] == 255
     locked_material = dilate(opaque & ~band, connectivity=8)
     empty_side = island[..., 3] == 0
@@ -799,14 +829,17 @@ def empty_lower_band(placed, island, band):
             cleared[cells] = True
     placed[cleared] = 0
 
-    clear = ~opaque | cleared
-    open_clear = dilate(clear & ~band, connectivity=4)
-    holes = np.zeros_like(band)
-    for group in connected_components(clear & band):
+    alpha = placed[..., 3]
+    enclosed = (alpha == 0) & ~exterior_transparency(Image.fromarray(alpha))
+    # The reference can already enclose intentionally empty space. A region that still reaches
+    # that space outside the band is part of the original contour.
+    reference_alpha = island[..., 3]
+    protected_empty = empty_side & ~band & ~exterior_transparency(Image.fromarray(reference_alpha))
+    for group in connected_components(enclosed):
         cells = tuple(zip(*group))
-        if not open_clear[cells].any():
-            holes[cells] = True
-    return cleared, holes
+        if protected_empty[cells].any():
+            enclosed[cells] = False
+    return cleared, enclosed
 
 
 def fit(kind, source, settings, colors, keep=None, logical_size=None):
@@ -888,7 +921,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         if placed.shape[:2] == (size, size) and min(fig.shape[:2]) >= size * 2:
             result["swatch"] = fig
     else:
-        from tileset_geometry import fits_check as tileset_fits, has_empty_lower
+        from tileset_geometry import fits_check as tileset_fits, has_empty_lower, sample_mask
         placed, shape_check = fig, tileset_fits(fig, settings)
         if keep is not None and placed.shape == keep[0].shape:
             island, band, _ = keep
@@ -902,20 +935,24 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             design = design.copy()
             design[outside] = 0
             if joined_edge and has_empty_lower(settings):
-                result["cleared"], result["bandHoles"] = empty_lower_band(placed, island, band)
+                result["cleared"], holes = empty_lower_band(placed, island, band)
+                result["bandHoles"] = holes & sample_mask(settings)
     semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
     tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
+    alpha_code = "face-empty"
     if tileset:
         from tileset_geometry import alpha_check
         alpha = alpha_check(placed, settings)
         tile_alpha, alpha_detail = alpha["ok"], alpha["detail"]
         if not alpha["ok"]:
-            alpha_detail = (quarter_misfit_detail(placed[..., 3], settings) or "견본 면에 빈 칸이 있거나 마름모 밖에 색이 있습니다. "
-                            f"참조의 면만 불투명하게 채워 주세요. ({quarter_counts(placed[..., 3], settings)})"
-                            if settings["view"] == "quarter" else flat_alpha_detail(placed[..., 3], settings))
+            if settings["view"] == "quarter":
+                alpha_code, alpha_detail = quarter_alpha_error(placed[..., 3], settings)
+            else:
+                alpha_code = flat_alpha_code(placed[..., 3], settings)
+                alpha_detail = flat_alpha_detail(placed[..., 3], settings)
         elif result.get("bandHoles") is not None and result["bandHoles"].any():
             tile_alpha = False
-            alpha_detail = f"허용 띠 안 위 재질에 구멍이 있습니다(빈 픽셀 {int(result['bandHoles'].sum())}개)"
+            alpha_detail = f"위 재질 경계에 닫힌 구멍이 있습니다(빈 픽셀 {int(result['bandHoles'].sum())}개)"
         elif postprocess:
             alpha_detail += f" (가장자리 {int(filled.sum())}칸 채움, {clipped}칸 잘라냄)"
     if tileset and tile_alpha and shape_check["ok"]:
@@ -944,11 +981,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         cause = "design" if bad_ids & {"grid", "alpha", "fits"} else "tool"
         if tileset and not tile_alpha:
             from tileset_geometry import alpha_marks
-            if settings["view"] == "quarter":
-                code = "frame-mismatch" if quarter_misfit_detail(placed[..., 3], settings) else "face-empty"
-            else:
-                holes = result.get("bandHoles")
-                code = "face-empty" if holes is not None and holes.any() else flat_alpha_code(placed[..., 3], settings)
+            code = alpha_code
             if original_bounds:
                 marks, _ = alpha_marks(placed, settings)
                 if result.get("bandHoles") is not None and marks is not None:

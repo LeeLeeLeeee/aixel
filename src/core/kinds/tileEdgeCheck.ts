@@ -16,7 +16,7 @@ export interface EdgeCheckInput {
   /** The result as 02 fitted it, and the pixels it put back (null: none). */
   placed: Rgba
   restored: Uint8Array | null
-  /** Enclosed gaps in the band over empty space, as 02 detects them. */
+  /** Enclosed gaps over empty space, including outside the band, as 02 detects them. */
   holes?: Uint8Array | null
   /** Colours that may be used: the shape's own, the palette and the two materials'. */
   allowed: ReadonlySet<string>
@@ -74,8 +74,9 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
       if (restored?.[i]) { count.restored++; putBack.add(local) }
       if (!tileFacePixel(tileset, x, y)) continue
       if (band[i]) { count.band++; if (differs(i)) count.changed++ }
-      // An open contour over empty space can move within the band. Use the pixel fit's enclosed gaps there.
-      const empty = bandHoles && band[i] ? bandHoles[i] !== 0 : placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255
+      // The fitted mask can include a gap outside the band. Locked material must also stay opaque.
+      const empty = Boolean(bandHoles?.[i]) ||
+        ((!bandHoles || !band[i]) && placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255)
       const off = placed.data[i * 4 + 3] === 255 && !allowed.has(hex(placed.data, i))
       if (empty) count.empty++
       if (off) count.offPalette++
