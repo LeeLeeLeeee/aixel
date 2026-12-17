@@ -14,6 +14,8 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { StageStore, documentHash } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { readStageArtifacts } from '../../src/core/stages/state'
+import { LAYER_PAINT_LAYER, layerPaintStage } from '../../src/shared/layered/paint'
 import type { LayeredDoc } from '../../src/shared/layered/types'
 import type { Proposal, StageCheck } from '../../src/shared/stages'
 import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
@@ -53,6 +55,13 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
     await touch.createDraft(pixelDocument(80, 104, [rock, spray], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
     const parent = new StageStore<PixelDocument & { layered: LayeredDoc }>(asset, '04-layers')
+    const scratch = new StageStore<PixelDocument>(asset, layerPaintStage('cuts', 'spray'))
+    const scratchPixel = async () => {
+      const { document } = await scratch.readDraft()
+      const paint = document.layers.find(({ id }) => id === LAYER_PAINT_LAYER)!
+      const grid = await layerGrid(document, { blobs: asset.blobs }, paint, document.frames[0].id)
+      return grid.cells[2 * document.width + 2]
+    }
     const saved = async () => (await parent.readDraft()).document.layered.layers.find(({ id }) => id === 'spray')?.body
 
     await writeTestSettings(fixture.userData)
@@ -87,25 +96,77 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
 
     await editor.getByRole('button', { name: spray, exact: true }).click()
     await clickPixel(editor, 2, 2)
-    await editor.getByRole('button', { name: '넣지 않고 돌아가기', exact: true }).click()
-    await expect(parentEditor).toBeVisible()
+    const library = editor.getByRole('button', { name: '라이브러리', exact: true })
+    await library.click()
+    await returns.getByRole('button', { name: '계속 그리기' }).click()
+    await expect.poll(scratchPixel).toBe(spray)
+    await library.click()
+    await returns.getByRole('button', { name: '버리기', exact: true }).click()
+    const assetRow = page.getByRole('button', { name: '바위 폭포', exact: true })
+    await expect(assetRow).toBeVisible()
     await expect.poll(saved).toMatchObject({ cuts: [] })
 
+    await assetRow.click()
     await open()
     await editor.getByRole('button', { name: spray, exact: true }).click()
     await clickPixel(editor, 2, 2)
     await expect(editor.getByRole('button', { name: /^되돌리기/ })).toBeEnabled()
     await editor.getByRole('button', { name: /^되돌리기/ }).click()
+    await expect.poll(scratchPixel).toBeNull()
     await editor.getByRole('button', { name: /^다시 하기/ }).click()
+    await expect.poll(scratchPixel).toBe(spray)
     await editor.getByRole('button', { name: '위 그림 옅게', exact: true }).click()
     await shot(page, 'EditorPropLayer')
-    await apply.click()
-    await expect(parentEditor).toBeVisible()
+
+    await timeline.getByRole('button', { name: '레이어 더하기', exact: true }).click()
+    const newLayer = timeline.getByRole('button', { name: '새 레이어', exact: true })
+    await newLayer.click()
+    await expect(newLayer).toHaveAttribute('aria-pressed', 'true')
+    await clickPixel(editor, 3, 2)
+    await timeline.getByRole('button', { name: '새 레이어 · 보임', exact: true }).click()
+    await timeline.getByRole('button', { name: '새 레이어 · 숨김', exact: true }).click()
+    await expect(timeline.locator('.ws-row')).toHaveCount(3)
+
+    const painting = await pauseIpc(app, EDITOR_IPC.applyLayerPaint, { before: true })
+    await library.click()
+    const put = returns.getByRole('button', { name: '넣기', exact: true })
+    await put.click()
+    try {
+      await painting.wait()
+      await expect(library).toBeDisabled()
+      await expect(apply).toBeDisabled()
+      await expect(returns.getByRole('button', { name: '버리기', exact: true })).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await expect(returns).toBeVisible()
+    } finally {
+      await painting.resume()
+    }
+    await expect(editor).toHaveCount(0)
+    await expect(assetRow).toBeVisible()
     const inserted = await saved()
     if (inserted?.kind !== 'frames' || inserted.cuts.length !== 1) throw new Error('물보라 한 컷이 필요합니다.')
-    expect(pixelAt(decodePng(await asset.blobs.get(inserted.cuts[0].image)), 2, 2)).toBe(spray)
+    const insertedImage = decodePng(await asset.blobs.get(inserted.cuts[0].image))
+    expect(pixelAt(insertedImage, 2, 2)).toBe(spray)
+    expect(pixelAt(insertedImage, 3, 2)).toBe(spray)
+    expect(pixelAt(insertedImage, 20, 25)).toBeNull()
+
+    await assetRow.click()
     await parentEditor.getByRole('button', { name: /^되돌리기 · / }).click()
     await expect.poll(saved).toMatchObject({ cuts: [] })
+    await viewCommand(page, '단계 화면')
+    const stageTitle = page.locator('.stage-title h1')
+    await expect(stageTitle).toBeVisible()
+    await open()
+    await editor.getByRole('button', { name: '넣지 않고 돌아가기', exact: true }).click()
+    await expect(stageTitle).toBeVisible()
+    await open()
+    await editor.getByRole('button', { name: spray, exact: true }).click()
+    await clickPixel(editor, 2, 2)
+    await apply.click()
+    await expect(stageTitle).toBeVisible()
+    const stageInsert = await saved()
+    if (stageInsert?.kind !== 'frames' || stageInsert.cuts.length !== 1) throw new Error('물보라 한 컷이 필요합니다.')
+    expect(pixelAt(decodePng(await asset.blobs.get(stageInsert.cuts[0].image)), 2, 2)).toBe(spray)
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -146,6 +207,27 @@ test('W87 관절 고르기, 모형 겹치기, 움직이기와 되돌리기', asy
       await expect.poll(hash).toBe(original)
       await page.getByRole('button', { name: '부위', exact: true }).click()
       await expect(page.locator('.wa-picks')).toBeVisible()
+
+      const setWorkspace = async (enabled: boolean) => {
+        await page.getByRole('button', { name: '설정', exact: true }).click()
+        const settings = page.getByRole('dialog', { name: '설정', exact: true })
+        await settings.getByRole('checkbox', { name: /새 작업 화면/ }).setChecked(enabled)
+        await settings.getByRole('button', { name: '저장', exact: true }).click()
+        await expect(settings.getByText('저장됨', { exact: true })).toBeVisible()
+        await settings.getByRole('button', { name: '닫기', exact: true }).click()
+      }
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await setWorkspace(false)
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await page.getByText('단계 화면으로 열기', { exact: false }).click()
+      await page.locator('.task-stages button[data-stage="05-joints"]').click()
+      await setWorkspace(true)
+      const stageTitle = page.locator('.stage-title h1')
+      await expect(stageTitle).toContainText('관절')
+      await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+      await expect(timeline).toBeVisible()
+      await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
+      await expect(stageTitle).toContainText('관절')
     })
   } finally {
     await fixture.dispose()
@@ -177,12 +259,24 @@ test('W87 크기가 다른 그림을 1배로 견주기, 비교 중 편집 잠금
       await page.getByRole('button', { name: '겹쳐 보기', exact: true }).click()
       await opacity.fill('31')
       await expect(opacity).toHaveValue('31')
+      const comparison = page.locator('.ed-ws-comparison')
+      const pictures = comparison.locator('img.px')
+      await expect(pictures).toHaveCount(2)
+      await expect.poll(() => pictures.evaluateAll(([base, other]) =>
+        Math.abs(base.getBoundingClientRect().bottom - other.getBoundingClientRect().bottom))).toBeLessThan(1)
       await page.getByRole('button', { name: '나란히', exact: true }).click()
       await expect(opacity).toBeDisabled()
-      const pictures = page.locator('.ed-ws-comparison img.px')
-      await expect(pictures).toHaveCount(2)
       await expect.poll(() => pictures.evaluateAll(nodes => nodes.map((node) => [node.clientWidth, node.clientHeight])))
         .toEqual([[64, 64], [48, 32]])
+      await comparison.evaluate((node) => { node.style.width = '72px' })
+      const panes = comparison.getByRole('region')
+      await expect.poll(() => panes.evaluateAll(nodes => nodes.map((node) => node.scrollWidth > node.clientWidth)))
+        .toEqual([true, true])
+      await panes.first().evaluate((node) => { node.scrollLeft = 12 })
+      await expect.poll(() => panes.evaluateAll(nodes => nodes.map((node) => node.scrollLeft))).toEqual([12, 0])
+      await panes.last().evaluate((node) => { node.scrollLeft = 8 })
+      await expect.poll(() => panes.evaluateAll(nodes => nodes.map((node) => node.scrollLeft))).toEqual([12, 8])
+      await comparison.evaluate((node) => node.style.removeProperty('width'))
       await page.keyboard.press('b')
       await page.keyboard.press('Backspace')
       await pictures.first().click()
@@ -201,7 +295,7 @@ test('W87 크기가 다른 그림을 1배로 견주기, 비교 중 편집 잠금
   }
 })
 
-test('W87 손질 상태줄에서 검사 제안 열기, 셀 건너뛰기·받기·다시 검사', async () => {
+async function checkProposal(recheck: boolean): Promise<void> {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('검사 제안 시험')
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -262,10 +356,22 @@ test('W87 손질 상태줄에서 검사 제안 열기, 셀 건너뛰기·받기�
     await expect(proposalPanel.getByText('남은 1픽셀 · (22, 12)')).toBeVisible()
     await expect.poll(() => color(21)).toBe(spray)
     expect(await color(20)).toBe(rock)
-    await expect(proposalPanel.getByRole('button', { name: '다시 검사', exact: true })).toBeEnabled()
-    if (process.env.AIXEL_TEST_PYTHON) {
-      await proposalPanel.getByRole('button', { name: '다시 검사', exact: true }).click()
-      await expect(proposalPanel.getByRole('button', { name: '다시 검사', exact: true })).toBeDisabled()
+    if (recheck) {
+      const again = proposalPanel.getByRole('button', { name: '다시 검사', exact: true })
+      const stale = proposalPanel.getByText('지난 검사 제안 · 다시 검사하면 새로 계산', { exact: true })
+      await expect(stale).toBeVisible()
+      await again.click()
+      const currentHash = documentHash((await touch.readDraft()).document)
+      await expect.poll(async () => {
+        const report = await readStageArtifacts(touch, currentHash)
+        return report ? {
+          checksFound: report.checks.length > 0,
+          previousProposalFound: report.proposals.some(({ id }) => id === proposal.id)
+        } : proposalPanel.locator('.ed-check-recheck .dim-text').textContent()
+      }, { timeout: 20_000 }).toEqual({ checksFound: true, previousProposalFound: false })
+      await expect(again).toHaveAttribute('title', '검사 값 모두 지금 작업본 것')
+      await expect(stale).toHaveCount(0)
+      await expect(proposalPanel.getByText('모자 둘레', { exact: false })).toHaveCount(0)
     }
     await proposalPanel.getByRole('button', { name: '닫기', exact: true }).click()
     await checks.getByRole('button', { name: '닫기', exact: true }).click()
@@ -276,6 +382,15 @@ test('W87 손질 상태줄에서 검사 제안 열기, 셀 건너뛰기·받기�
     await app?.close()
     await fixture.dispose()
   }
+}
+
+test('W87 손질 상태줄에서 검사 제안 열기, 셀 건너뛰기·받기', async () => {
+  await checkProposal(false)
+})
+
+test('W87 다시 검사 뒤 새 결과와 지난 제안 확인', async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '다시 검사에는 Pillow와 NumPy가 설치된 Python이 필요합니다.')
+  await checkProposal(true)
 })
 
 test('W87 레이어 보기 투명도를 다시 열어도 유지하고 한 장을 시간표 없이 견주기', async () => {

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { IconButton } from '../common/IconButton'
-import { SideBySide, Slider, type CompareMode } from '../stage/Picture'
+import { Slider, type CompareMode } from '../stage/Picture'
 import type { EditorView } from '../../shared/editor'
 import { OneXPreview } from './Panels'
 import { cellsCanvas } from './paint'
@@ -39,9 +39,23 @@ export function EditorComparison({ view, cells, target, mode, opacity }: {
   const picture = useMemo(() => src ?? cellsCanvas(width, height, targetCells!).toDataURL(), [src, width, height, targetCells])
   const name = `${view.assetName} · ${view.width} × ${view.height}`
   const other = `${target.name} · ${target.width} × ${target.height}`
-  return <div className="ed-ws-comparison" aria-label="그림 견주기">
-    {mode === 'split' ? <SideBySide left={current} right={picture} leftLabel={name} rightLabel={other}
-      leftMarks={[]} rightMarks={[]} backdrop="dark" caption={null} oneToOne />
+  const heightDifference = view.height - height
+  const overlayOffsets = {
+    '--ed-current-top': `${Math.max(0, -heightDifference / 2)}px`,
+    '--ed-target-top': `${Math.max(0, heightDifference / 2)}px`
+  } as React.CSSProperties
+  return <div className="ed-ws-comparison" aria-label="그림 견주기" style={overlayOffsets}>
+    {mode === 'split' ? <div className="pic pic-dark pic-split ed-ws-comparison-split">
+      {[
+        { src: current, label: name, width: view.width, height: view.height },
+        { src: picture, label: other, width, height }
+      ].map(({ src, label, width, height }, side) => <div className="pic-half" key={side}>
+        <div className="ed-ws-comparison-scroll" role="region" aria-label={label} tabIndex={0}>
+          <img className="px" src={src} width={width} height={height} alt="" draggable={false} />
+        </div>
+        <span className="pic-tag pic-tag-left">{label}</span>
+      </div>)}
+    </div>
       : <Slider before={current} after={picture} beforeLabel={name} afterLabel={other} marks={[]} backdrop="dark"
         opacity={mode === 'overlay' ? opacity : undefined} oneToOne />}
   </div>

@@ -47,15 +47,14 @@ export interface EditorRecheck { why: string | null; note: string | null; onRun:
  * W70b 17번: 「다시 검사」 in the editor, as under the stage screen's checks (useStageChecks): the app's checks on the draft
  * now, queued like any run. The drawer reads the new rows when the run ends (onStageChanged).
  */
-export function useEditorRecheck(stage: StageView | null, runs: RunView[], target: EditorTarget): EditorRecheck | null {
+export function useEditorRecheck(stage: StageView | null, runs: RunView[], target: EditorTarget, draftHash: string | undefined): EditorRecheck | null {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (!stage?.checks || stage.def.id === DIRECTIONS_STAGE || !(stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id))) return null
   const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
   const checking = checkRun !== null && !isEnded(checkRun)
   // W70b 리뷰 4: the stage screen's own condition (a tileset without its 「이어 붙인 섬」 picture included).
-  const stale = checksStale(stage)
-  const draftHash = stage.draft?.documentHash
+  const stale = checksStale(stage) || draftHash !== stage.draft?.documentHash
   return {
     why: checking ? '검사 중…' : sending ? '보내는 중…' : !draftHash ? '검사할 작업본 없음' : !stale ? '검사 값 모두 지금 작업본 것' : null,
     note: error ?? (!checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭 없음'}` : null),

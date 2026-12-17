@@ -1,4 +1,4 @@
-import type { EditorStageReturn, EditorStart } from './editorEntry'
+import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
 import { isLayerPaintStage, LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
@@ -155,6 +155,7 @@ export function Editor({
   onRedoCuts,
   start,
   onLayerPainted,
+  layerExitGuard,
   workspace = false,
   onOpenStage,
   character
@@ -170,6 +171,7 @@ export function Editor({
   onStage: ((request?: EditorStageReturn) => void) | null
   /** M37f: a layer picture (`layerpaint-…` stage) was put into the layer; the app goes back to 레이어 편집 with these words. */
   onLayerPainted?: (message: string) => void
+  layerExitGuard?: { current: LayerExitGuard | null }
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
   onRedoCuts?: (frameIds: string[]) => void
   returnLabel?: string
@@ -190,6 +192,7 @@ export function Editor({
   } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
   const [putting, setPutting] = useState(false)
+  const puttingLayer = useRef(false)
   const [pendingLayerAdds, setPendingLayerAdds] = useState(0)
   const addingLayer = pendingLayerAdds > 0
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
@@ -254,7 +257,7 @@ export function Editor({
   const [wsPreview, setWsPreview] = useState(false)
   const [wsCompareTarget, setWsCompareTarget] = useState<string | null>(null)
   const [wsPoseReadOnly, setWsPoseReadOnly] = useState(false)
-  const [wsLayerReturn, setWsLayerReturn] = useState(false)
+  const [layerExit, setLayerExit] = useState<((message?: string) => void) | null>(null)
   const [wsProposalOpen, setWsProposalOpen] = useState(false)
   const [jointModel, setJointModel] = useState(false)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
@@ -431,11 +434,22 @@ export function Editor({
   const height = view?.height
   const wsLayout = workspace && !!view
   const layerPaint = parseLayerPaintStage(target.stageId)
+  const scratchOpen = layerPaint !== null
+  const requestLayerExit: LayerExitGuard = useCallback((leave) => {
+    if (puttingLayer.current) return false
+    setLayerExit(() => leave)
+    return true
+  }, [])
+  useLayoutEffect(() => {
+    if (!scratchOpen || !layerExitGuard) return
+    layerExitGuard.current = requestLayerExit
+    return () => { layerExitGuard.current = null }
+  }, [layerExitGuard, requestLayerExit, scratchOpen])
   const compareAsset = wsLayout && wsCompareTarget ? others.find(({ assetId }) => assetId === wsCompareTarget) : undefined
   const otherCompare = compareAsset?.preview && compareAsset.previewSize
     ? { name: compareAsset.name, src: compareAsset.preview, ...compareAsset.previewSize } : null
   const comparing = compare || !!otherCompare || (wsLayout && wsPoseReadOnly && poseCompare !== null)
-  editingLocked.current = wsLayout && (comparing || putting)
+  editingLocked.current = putting || (wsLayout && comparing)
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
   useEffect(() => {
@@ -581,7 +595,7 @@ export function Editor({
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
   const touchRun = touch ? stageRun(touch, runs) : null
-  const recheck = useEditorRecheck(touch, runs, target)
+  const recheck = useEditorRecheck(touch, runs, target, draftHash)
   /** Cuts the stage's AI run may change (정한 컷만 다시) while it is not ended. */
   const aiCuts = touchRun && !isEnded(touchRun) && touchRun.task.kind === 'redo' && touchRun.task.redo.kind === 'cuts' ? touchRun.task.redo.frameIds : null
   const aiCutText = aiCuts && view ? ` · 컷 ${aiCuts.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')}` : ''
@@ -1011,11 +1025,11 @@ export function Editor({
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (wsLayerReturn && e.key === 'Escape') {
-        setWsLayerReturn(false)
+      if (layerExit && e.key === 'Escape' && !puttingLayer.current) {
+        setLayerExit(null)
         return
       }
-      if (e.defaultPrevented || e.altKey || wsLayerReturn || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      if (e.defaultPrevented || e.altKey || layerExit || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
       if (e.repeat && stopKey.current === shortcutKey(e)) {
         e.preventDefault()
@@ -1111,10 +1125,50 @@ export function Editor({
     return () => window.removeEventListener('pointermove', move)
   }, [])
 
+  const tilePaint = layerPaint?.layerId === TILE_MOTION_PAINT
+  const putLabel = tilePaint ? '움직임에 넣기' : '레이어에 넣기'
+  const leaveForParent = (message?: string): void => {
+    if (message && onLayerPainted) onLayerPainted(message)
+    else onStage?.()
+  }
+  const finishLayer = async (put: boolean, leave = leaveForParent): Promise<void> => {
+    if (puttingLayer.current) return
+    puttingLayer.current = true
+    setPutting(true)
+    try {
+      await queue.current
+      if (!put) {
+        leave()
+        return
+      }
+      const result = await window.aixelEditor.applyLayerPaint(target)
+      if (result.ok) leave(result.message)
+      else setNote({ text: result.error, refused: true })
+    } catch (error) {
+      setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
+    } finally {
+      puttingLayer.current = false
+      setPutting(false)
+      setLayerExit(null)
+    }
+  }
+  const libraryCrumb: Crumb = {
+    label: '라이브러리', onClick: scratchOpen ? () => requestLayerExit(onBack) : onBack,
+    disabledWhy: putting ? '처리하는 중' : null
+  }
+  const layerExitDialog = layerExit ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 편집을 끝낼까요?">
+    <div className="ws-dialog-row">
+      <button type="button" className="ws-btn" disabled={putting || !view} onClick={() => void finishLayer(true, layerExit)}>넣기</button>
+      <button type="button" className="ws-btn" disabled={putting} onClick={() => void finishLayer(false, layerExit)}>버리기</button>
+      <button type="button" className="ws-btn ws-btn-quiet" autoFocus disabled={putting} onClick={() => setLayerExit(null)}>계속 그리기</button>
+    </div>
+  </div> : null
+
   if (!view) {
     return (
       <div className="app">
-        <EditorHeader name="" stage="" onBack={onBack} />
+        <EditorHeader name="" stage="" onBack={onBack} crumbs={[libraryCrumb]} />
+        {layerExitDialog}
         <p className="note ed-open-note">{openError ? `편집기 열기 실패 · ${openError.text}` : '작업본 읽는 중…'}</p>
         <ErrorDetail detail={openError?.detail} className="ed-open-detail" />
       </div>
@@ -1231,7 +1285,7 @@ export function Editor({
   }
 
   const onCell: CellHandler = (kind, cell, pointer, pixels) => {
-    if (wsLayout && (comparing || putting || wsLayerReturn)) return
+    if (putting || layerExit || (wsLayout && comparing)) return
     if (kind === 'down') {
       ignorePress.current = playing || addingLayer
       if (playing) stopPlayback()
@@ -1370,36 +1424,6 @@ export function Editor({
       <span className="ed-bar-fold">{drawer === id ? '▾ 접기' : '▸ 펼치기'}</span>
     </button>
   )
-
-  const tilePaint = layerPaint?.layerId === TILE_MOTION_PAINT
-  const putLabel = tilePaint ? '움직임에 넣기' : '레이어에 넣기'
-  // M37f 「레이어에 넣기」: waits for strokes still being saved, then puts the picture into the layer document.
-  const putLayer = async (): Promise<void> => {
-    if (putting) return
-    setPutting(true)
-    try {
-      await queue.current
-      const result = await window.aixelEditor.applyLayerPaint(target)
-      if (result.ok) onLayerPainted?.(result.message)
-      else setNote({ text: result.error, refused: true })
-    } catch (error) {
-      setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
-    } finally {
-      setWsLayerReturn(false)
-      setPutting(false)
-    }
-  }
-
-  const discardLayer = async (): Promise<void> => {
-    if (putting) return
-    setPutting(true)
-    try {
-      await queue.current
-    } finally {
-      onStage?.()
-      setPutting(false)
-    }
-  }
 
   const checkPanel = (compact = false): React.JSX.Element => (
     <CheckPanel
@@ -1547,7 +1571,7 @@ export function Editor({
   if (wsLayout) {
     const frame = view.frames[cutAt]
     const nextStep: WorkspaceCommand | null = layerPaint && onStage
-      ? { id: 'put-layer', label: putLabel, run: () => void putLayer(), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
+      ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
       : reasonFor
       ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), disabledWhy: !reason.trim() ? '확정 까닭 먼저' : null }
       : fence.kind && part ? { id: 'fence', label: '울타리로 다시 자르기',
@@ -1592,7 +1616,8 @@ export function Editor({
       const current = stage.def.id === target.stageId
       const status = stage.state === 'confirmed' ? `끝 · ${stage.versions.length}판` : stage.state === 'upstream-changed' ? '앞이 바뀜'
         : stage.state === 'empty' ? '남음' : current ? '지금' : '작업본'
-      return { id: stage.def.id, label: plainStage(stage.def.label), status, current, open: current || !onOpenStage ? undefined : () => onOpenStage(stage.def.id) }
+      const open = current || !onOpenStage ? undefined : () => onOpenStage(stage.def.id)
+      return { id: stage.def.id, label: plainStage(stage.def.label), status, current, open: scratchOpen && open ? () => requestLayerExit(open) : open }
     })
     const ownChecks: WorkspaceCheck[] | null = touch ? checks.filter(({ check }) => !check.ok).map(({ check }) => {
       const spot = checkSpot(check)
@@ -1670,9 +1695,9 @@ export function Editor({
       { id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' },
       { id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' },
       ...rigCommands,
-      ...(partStage || layerPaint ? [] : layerCommands),
+      ...(partStage ? [] : layerPaint ? layerCommands.filter(({ id }) => id === 'layer-fx') : layerCommands),
+      { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
       ...(!layerPaint ? [
-        { id: 'layer', label: '레이어 더하기', run: () => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' }) },
         { id: 'reference', label: '참고 그림 넣기', run: () => send(() => window.aixelEditor.editorAddReference(target)) }
       ] : []),
       { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
@@ -1750,7 +1775,8 @@ export function Editor({
     return (
       <WorkspaceFrame
         root={target.root}
-        crumbs={[{ label: '라이브러리', onClick: onBack }, { label: view.assetName, onClick: layerPaint && onStage && !putting ? () => setWsLayerReturn(true) : undefined },
+        crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,
+          disabledWhy: putting ? '처리하는 중' : null },
           ...(layerPaint ? [{ label: view.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? view.stageLabel }] : [])]}
         crumbMenus={character?.crumbMenus}
         side={character?.side}
@@ -1772,7 +1798,7 @@ export function Editor({
             <button className="ws-btn" type="button" aria-pressed={showUnderlay} disabled={!!underlayViewWhy}
               title={underlayViewWhy} onClick={() => setUnderlayView(!underlayView)}>위 그림 옅게</button>
             <EditorOpacity label="보기 투명도" value={underlayOpacity} onChange={setUnderlayOpacity} disabled={!showUnderlay} />
-            <button className="ws-btn ws-btn-quiet" type="button" disabled={putting} onClick={() => void discardLayer()}>넣지 않고 돌아가기</button>
+            <button className="ws-btn ws-btn-quiet" type="button" disabled={putting} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
           </> : null}
           {poseView === 'joints' && fittedModel.model ? <>
             {!character?.bar ? <select className="ws-input ed-ws-model-select" aria-label="마네킹" value={jointModel ? 'model' : ''}
@@ -1900,14 +1926,14 @@ export function Editor({
               <IconButton icon="onion_next" label="뒤 컷 겹치기" tip="above" toggle={onionNext && nextCells !== null && !wsPlaying} onClick={() => setOnionNext(!onionNext)}
                 disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : null} />
             </> : null}
-            {!layerPaint ? <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} /> : null}
+            <IconButton icon="layer_add" label="레이어 더하기" tip="above" onClick={() => act({ type: 'addLayer', kind: 'pixel', name: '새 레이어' })} />
           </>}
           columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
             onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
-          act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={layerPaint ? (id) => { if (id === LAYER_PAINT_LAYER) setActiveId(id) } : setActiveId} onChecked={setChecked}
+          act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={layerPaint ? (id) => { if (layers.get(id)?.kind !== 'reference') setActiveId(id) } : setActiveId} onChecked={setChecked}
           canCheck={!comparing && view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
-          rowsFor={layerPaint ? (rows) => rows.filter(({ id }) => id === LAYER_PAINT_LAYER || view.layers.find((layer) => layer.id === id)?.kind === 'reference')
-            .map((row) => row.id === LAYER_PAINT_LAYER ? row : { ...row, name: `밑바탕 · ${row.name}`, visible: undefined }) : character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
+          rowsFor={layerPaint ? (rows) => rows.map((row) => layers.get(row.id)?.kind === 'reference'
+            ? { ...row, name: `밑바탕 · ${row.name}`, visible: undefined } : row) : character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
           playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
         checks={wsChecks}
         checked={character?.checks !== undefined || !!touch?.checks}
@@ -1924,13 +1950,7 @@ export function Editor({
         info={[partRange?.line && !played ? partRange.line : null, `${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
           view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
       >
-        {wsLayerReturn && onStage ? <div className="ws-dialog" role="dialog" aria-modal="true" aria-label="레이어 그림 편집을 끝낼까요?">
-          <div className="ws-dialog-row">
-            <button type="button" className="ws-btn" disabled={putting || comparing} onClick={() => void putLayer()}>넣기</button>
-            <button type="button" className="ws-btn" disabled={putting} onClick={() => void discardLayer()}>버리기</button>
-            <button type="button" className="ws-btn ws-btn-quiet" autoFocus disabled={putting} onClick={() => setWsLayerReturn(false)}>계속 그리기</button>
-          </div>
-        </div> : null}
+        {layerExitDialog}
         {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}
           onClose={() => setWsTagEdit(null)}
           onSave={(draft) => {
@@ -1981,12 +2001,12 @@ export function Editor({
   }
   return (
     <div className="app ed-app">
-      <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
+      <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack} crumbs={[libraryCrumb]}>
         {onStage && isLayerPaintStage(target.stageId) ? (
           <>
             <span className="ed-state">{tilePaint ? '움직임' : '레이어'}에 넣기 전</span>
-            <button type="button" className="ed-commit" disabled={putting} onClick={() => void putLayer()}>{putLabel}</button>
-            <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={() => onStage()}>넣지 않고 돌아가기</button>
+            <button type="button" className="ed-commit" disabled={putting} onClick={() => void finishLayer(true)}>{putLabel}</button>
+            <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={() => void finishLayer(false)}>넣지 않고 돌아가기</button>
           </>
         ) : onStage && rig?.guidesEditable ? (
           <>
@@ -2039,6 +2059,7 @@ export function Editor({
         )}
         <button type="button" className="ed-btn-sm" aria-haspopup="dialog" onClick={openShortcuts}>단축키</button>
       </EditorHeader>
+      {layerExitDialog}
       {shortcutsOpen ? (
         <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')}
           onClose={() => setShortcutsOpen(false)} />
@@ -2405,7 +2426,7 @@ export function EditorHeader({ name, stage, title, onBack, crumbs, children }: {
       {(crumbs ?? [{ label: '라이브러리', onClick: onBack }]).map((crumb, i) => (
         <span key={`${crumb.label}-${i}`} className="crumb-wrap">
           <span className="crumb-sep">/</span>
-          {crumb.onClick ? <button type="button" className="ed-crumb-link" onClick={crumb.onClick}>{crumb.label}</button> : <span className="ed-crumb-dim">{crumb.label}</span>}
+          {crumb.onClick ? <button type="button" className="ed-crumb-link" onClick={crumb.onClick} disabled={!!crumb.disabledWhy} title={crumb.disabledWhy ?? undefined}>{crumb.label}</button> : <span className="ed-crumb-dim">{crumb.label}</span>}
         </span>
       ))}
       <span className="crumb-sep">/</span>
