@@ -39,13 +39,16 @@ export interface TimelineRow {
   name: string
   visible?: boolean
   note?: string
+  /** W87: the row's own setting in the name cell (프레임 이펙트 「바닥」), for a row that is not picked or hidden. */
+  control?: ReactNode
   cells?: Readonly<Record<string, ReactNode>>
   intervals?: readonly TimelineInterval[]
 }
 
 export type TimelineAxis =
   | { kind: 'columns'; columns: readonly TimelineColumn[]; columnWidth?: number; canCheck?: boolean }
-  | { kind: 'time'; durationMs: number; pxPerMs?: number; tickMs?: number }
+  /** `playMs`: where playback really ends, when the ruler is drawn longer than that. */
+  | { kind: 'time'; durationMs: number; playMs?: number; pxPerMs?: number; tickMs?: number }
 
 export interface TimelineSelection {
   rowId: string | null
