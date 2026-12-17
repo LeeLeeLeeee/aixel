@@ -7,7 +7,7 @@ import {
   EDGE_ASK_FILE, EDGE_ASK_TEXT_MAX, edgeAskProblem, edgeBandChoices, emptyEdgeAsk, sameEdgeRun,
   type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
 } from '../../shared/tileEdgeAsk'
-import { EDGE_SHAPE_FILE, edgeFileProblem, proposedEdge, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, proposedEdge, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -68,7 +68,10 @@ async function shapeFile(asset: AssetHandle, tileset: TilesetSettings): Promise<
 /** The shape a request would use now: the saved 경계 모양 (or the 앱 제시 모양) with the chosen 허용 띠. */
 export async function liveEdge(asset: AssetHandle, tileset: TilesetSettings, band?: number): Promise<TileEdgeRun> {
   const [shape, ask] = await Promise.all([shapeFile(asset, tileset), readEdgeAskFile(asset, tileset)])
-  return { values: shape?.values ?? proposedEdge(tileset.tileSize), brush: shape?.brush ?? {}, band: band ?? ask?.band ?? emptyEdgeAsk(tileset.tileSize).band }
+  const values = shape?.values ?? proposedEdge(tileset.tileSize)
+  const side = edgeHasSidePaint(tileset)
+  const palette = side && !values.side ? (await readTileRequest(asset))?.defaults.palette : undefined
+  return { values: withEdgeSideDefaults(values, side, palette ?? []), brush: shape?.brush ?? {}, band: band ?? ask?.band ?? emptyEdgeAsk(tileset.tileSize).band }
 }
 
 /**

@@ -20,7 +20,7 @@ import type { StageTarget } from '../../shared/stages'
 import {
   EDGE_MANY_CHANGED, type EdgeAcceptStep, type EdgeFix, type EdgeCheckReport, type TileEdgeAskFile, type TileEdgeAskView, type TileEdgeRun
 } from '../../shared/tileEdgeAsk'
-import { proposedEdge } from '../../shared/tileEdgeShape'
+import { proposedEdge, withEdgeSideDefaults } from '../../shared/tileEdgeShape'
 import { hasTestMap, testMapInUse, testMapUses } from '../../shared/tileTestMap'
 import type { TilesetSettings } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
@@ -78,7 +78,10 @@ export async function askEdge(target: Pick<StageTarget, 'root' | 'assetId'>, ban
   const problem = edgePrepProblem(tileset, band, text)
   if (problem) throw new Error(problem)
   const shape = await readEdgeShape(target.root, target.assetId)
-  if (shape && !shape.file) await saveEdgeShape(target.root, target.assetId, { schemaVersion: 1, revision: 0, values: proposedEdge(tileset.tileSize), brush: {} })
+  if (shape && !shape.file) {
+    const values = withEdgeSideDefaults(proposedEdge(tileset.tileSize), shape.side, shape.palette)
+    await saveEdgeShape(target.root, target.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
+  }
   const edge = await liveEdge(asset, tileset, band)
   const design = { ...target, stageId: DESIGN }
   const ctx = await stageContext(design)

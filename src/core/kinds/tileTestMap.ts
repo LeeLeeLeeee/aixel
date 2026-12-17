@@ -3,11 +3,11 @@
  * pieces and rules only (결정 12/16). Painting happens in the window; this side checks and saves what it sends.
  */
 import { join } from 'node:path'
-import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
+import { TILESET_FINISH_STAGE, type TilesetSettings } from '../../shared/tileKinds'
 import {
   emptyTestMap, hasTestMap, testMapFileProblem, type TestMapEdge, type TestMapFile, type TestMapSide, type TestMapUnderlayMaterial, type TestMapView
 } from '../../shared/tileTestMap'
-import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, withEdgeSideDefaults, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { openAsset, type AssetHandle } from '../asset'
 import { BlobStore, type BlobRef } from '../blobs'
 import { sha256 } from '../hash'
@@ -106,13 +106,14 @@ async function piecesOf(asset: AssetHandle): Promise<{ pieces: string[]; from: s
 }
 
 /** W83 E1fix: the saved 경계 모양, so 맵 칠하기 draws the same map as 경계 모양; a file that cannot be read = none. */
-async function edgeOf(asset: AssetHandle, tileSize: number, quarter: boolean): Promise<TestMapEdge | null> {
+async function edgeOf(asset: AssetHandle, tileset: TilesetSettings, palette: readonly string[]): Promise<TestMapEdge | null> {
+  const { tileSize, view } = tileset
   const path = join(asset.dir, EDGE_SHAPE_FILE)
   if (!(await exists(path))) return null
   const value = await readJson(path).catch(() => null)
-  if (edgeFileProblem(value, { width: tileSize, height: quarter ? Math.ceil(tileSize / 2) : tileSize })) return null
+  if (edgeFileProblem(value, { width: tileSize, height: view === 'quarter' ? Math.ceil(tileSize / 2) : tileSize })) return null
   const { values, brush } = value as TileEdgeFile
-  return { values, brush }
+  return { values: withEdgeSideDefaults(values, edgeHasSidePaint(tileset), palette), brush }
 }
 
 /** Null for an asset with no 시험 맵 (not a 16-piece tileset). */
@@ -126,7 +127,7 @@ export async function readTestMap(root: string, assetId: string): Promise<TestMa
     sideOf(asset, 'upper', tileset.upper.source === 'words'),
     tileset.lower.source === 'empty' ? EMPTY_TEST_MAP_SIDE : sideOf(asset, 'lower', tileset.lower.source === 'words'),
     piecesOf(asset),
-    edgeOf(asset, tileset.tileSize, tileset.view === 'quarter')
+    edgeOf(asset, tileset, request.defaults.palette ?? [])
   ])
   return { map, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', upper, lower, pieces: pieces?.pieces ?? null, piecesFrom: pieces?.from ?? null, edge }
 }
