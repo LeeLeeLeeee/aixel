@@ -1,4 +1,5 @@
 import { errorCodeFor } from '../../core/errorCauses'
+import { checkSuperseded } from '../../shared/checkSuperseded'
 import type { ErrorCode } from '../../shared/errors'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
@@ -1276,6 +1277,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
+      if (l.record.request.task.kind === 'check' && checkSuperseded(errorText(error))) {
+        l.record.view = { ...l.record.view, cancelReason: '작업본이 바뀌어 이전 검사를 버렸습니다' }
+        return finishCanceled(l)
+      }
       await finishFailed(l, '단계 스크립트가 실패했습니다.', errorText(error), errorCodeFor(error, 'unknown'))
     }
   }

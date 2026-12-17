@@ -165,10 +165,13 @@ test('W84 덮개 (가): 말로 설명 + 빈 곳 → 재질부터 → 마무리 �
         const repeat = page.getByLabel('재질 3×3 반복')
         const box = (await repeat.boundingBox())!
         await page.getByRole('button', { name: view === 'side' ? '#d8d8f0' : '#68a8f8', exact: true }).click()
-        await repeat.click({ position: { x: box.width / 2 + 3, y: box.height / 2 + 3 } })
+        for (const offset of [3, 10, 17, 24]) {
+          await repeat.click({ position: { x: box.width / 2 + offset, y: box.height / 2 + 3 } })
+        }
         await expect(next).toHaveText('2판으로 확정')
         await expect(page.locator('.ws-note')).toContainText('빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋')
         await expect(next).toBeEnabled({ timeout: 60_000 })
+        await expect(page.getByRole('button', { name: /^오류/ })).toHaveCount(0)
         await next.click()
         await expect(next).toHaveText('덮개 타일셋 만들기')
         await expect(page.locator('.ws-note')).toContainText('빈 곳 덮개 대기')

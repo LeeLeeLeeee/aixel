@@ -217,6 +217,25 @@ describe('runner: one run, one AI draft', () => {
     expect((await later.result(started.run.runId))?.canTakeUnderlay).toBe(false)
   })
 
+  it.each([
+    ['검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.', 'canceled'],
+    ['검사하는 사이 리그 작업본이 바뀌었습니다', 'canceled'],
+    ['실제 검사 오류', 'failed']
+  ])('records check error %s as %s', async (detail, state) => {
+    const s = await setup()
+    const worker = { type: 'app', job: 'script', name: '검사' } as const
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (req) => ({ ...(await defaultBridge.prepare(req)), workerOverride: worker }),
+      runPixelStage: async () => { throw new Error(detail) }
+    }
+    const { runner } = await makeRunner({ bridge })
+    const started = await runner.start(request(s, 'codex', await hashOf(s.stage), { kind: 'check', question: '검사' }))
+    if (!started.ok) throw new Error(started.error)
+    const result = await runner.settled(started.run.runId)
+    expect(result).toMatchObject({ state, failure: state === 'canceled' ? null : { detail } })
+  })
+
   it('does not offer an app worker result as an underlay', async () => {
     const s = await setup()
     const bridge: StageBridge = {
