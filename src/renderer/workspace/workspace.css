@@ -284,6 +284,7 @@
 .ws-check:hover:not(:disabled) { background: #262626; }
 .ws-check:disabled { cursor: default; }
 .ws-check-where { color: #a3a3a3; font-size: 12px; }
+.ws-check-text { margin: 0 8px 8px 56px; color: #d4d4d4; font-size: 12px; }
 .ws-check-none { padding: 8px; color: #a3a3a3; }
 
 /* 긴 행 목록: one scroll box; the head sticks to the top and the name column to the left. */

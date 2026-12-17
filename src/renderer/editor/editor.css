@@ -1598,3 +1598,16 @@
 .ws-canvas:has(.ed-ws-proposal) > [aria-label="검사 목록"] { display: none; }
 .ws-pop.ed-ws-proposal, .ws-pop.ed-ws-guide { z-index: 8; }
 .ed-checks-compact :is(.ed-check-list, .ed-check-rest, .ed-check-settings, .ed-check-off) { display: none; }
+
+.ws-dialog.ed-part-popup {
+  left: auto;
+  right: 8px;
+  transform: none;
+  display: grid;
+  gap: 6px;
+  max-height: calc(100% - 144px);
+  overflow: auto;
+}
+.ed-part-popup > .ws-btn { justify-self: end; }
+.ed-part-shapes { display: grid; gap: 4px; padding: 0; margin: 0; }
+.ed-part-shapes .ws-dialog-row { justify-content: space-between; }

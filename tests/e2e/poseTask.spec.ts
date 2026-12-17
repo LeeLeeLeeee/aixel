@@ -423,11 +423,9 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       const named = (name: string) => button(page, name)
       await named('네발 시험').click()
 
-      // 1. 관절 단계 편집기: 뼈 선, 마우스를 올린 점의 이름, 관절 도구로 끌기는 그대로.
-      await page.getByRole('button', { name: /관절/ }).first().click()
-      // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1:visible')).toContainText('편집기')
+      // 1. 옛 PNG 자료의 저장된 관절도 새 작업 화면에서 고친다.
+      await page.locator('.strip').getByTitle('관절', { exact: true }).click()
+      await named('직접 고치기').click()
       const hit = page.locator('.ed-hit')
       const tools = page.getByRole('navigation', { name: '도구' })
       const jointTool = tools.getByRole('button', { name: '관절', exact: true })
@@ -435,24 +433,27 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await expect(jointTool).toHaveAttribute('aria-pressed', 'true')
       const box = await hit.boundingBox()
       if (!box) throw new Error('no canvas')
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const zoom = box.width / W
       const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
       const savedPivot = async (id: string) => {
         const rig = (await joints.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
         return rig?.skeleton?.bones.find((bone) => bone.id === id)?.pivot
       }
       await expect(page.locator('.ed-joint-stroke line')).toHaveCount(12)
-      const background = page.locator('.ed-background')
+      const viewOption = async (name: string) => {
+        await named('보기').click()
+        await page.getByRole('menuitemcheckbox', { name, exact: true }).click()
+      }
       const floor = page.locator('.ed-ground')
-      await named('격자 켬').click()
+      await viewOption('격자')
       const acrossSpine = async (column: number): Promise<number[]> => {
         const [x, y] = at(column, 10)
         const clip = { x: Math.floor(x), y: Math.floor(y) - 3, width: 1, height: 7 }
         const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
         return Array.from(data.filter((_, i) => i % 4 === 0))
       }
-      for (const paper of ['white', 'black', 'checker']) {
-        await background.selectOption(paper)
+      for (const paper of ['흰색', '검은색', '체크 무늬']) {
+        await viewOption(`배경 ${paper}`)
         const darkArt = await acrossSpine(13)
         const lightArt = await acrossSpine(18)
         expect(darkArt[0]).toBe(0)
@@ -460,10 +461,10 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         expect.soft(Math.max(...darkArt), `${paper} 배경 · 검은 그림 위 연결선`).toBeGreaterThan(150)
         // A 1.5px stroke can straddle two screenshot rows and leave each partly white.
         expect.soft(Math.min(...lightArt), `${paper} 배경 · 흰 그림 위 연결선`).toBeLessThan(128)
-        if (paper === 'white') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
+        if (paper === '흰색') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
       }
       await expect(floor).toHaveCSS('background-color', /rgba?\(255, 255, 255/)
-      await named('격자 끔').click()
+      await viewOption('격자')
       await page.mouse.move(...at(19, 17))
       await expect(page.locator('.ed-joint-name')).toHaveText('왼 앞 무릎')
       await page.mouse.move(...at(8, 13))
@@ -474,7 +475,7 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await page.mouse.move(...at(20, 17), { steps: 4 })
       await page.mouse.up()
       await expect.poll(() => savedPivot('fl_l_lo')).toEqual({ x: 20, y: 17 })
-      const undo = page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' })
+      const undo = named('되돌리기')
       await undo.click()
       await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
 
@@ -490,17 +491,18 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await expect(page.locator('.ed-joint-name')).toHaveText('목')
       await undo.click()
       await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
-      await named('단계 화면으로').click()
+      expect(JSON.parse(await readFile(join(asset.dir, 'meta.json'), 'utf8')).mannequin).toBeUndefined()
 
-      // 2. 부위 검사 결과는 부위 이름으로.
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
-      // U2 folds the 「보면 좋은 것」 groups of 할 일; open the two whose lines name parts.
-      for (const title of ['그림 밖 관절', '부위 배정']) await page.locator('.character-todos summary').filter({ hasText: title }).first().click()
-      const offPicture = page.getByText('그림 밖 관절 · 그림 밖 관절:').first()
-      await offPicture.scrollIntoViewIfNeeded()
-      await expect(page.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)')).toBeVisible()
-      await expect(page.getByText('잘못 배정 의심: 왼 앞다리 위 3픽셀, 왼 뒷다리 정강이 2픽셀')).toBeVisible()
-      expect(await page.locator('main, .app').first().innerText()).not.toMatch(/\b(?:fl|hl)_l_/)
+      // 2. 관절 작업 화면에서 저장된 부위 검사로 옮겨 사람이 읽는 이름과 손질 행동을 확인한다.
+      await page.getByRole('group', { name: '관절과 부위' }).getByRole('button', { name: '부위', exact: true }).click()
+      await page.locator('.ws-checks-btn').click()
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      await expect(checks.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)', { exact: true })).toBeVisible()
+      await expect(checks.getByText('잘못 배정 의심: 왼 앞다리 위 3픽셀, 왼 뒷다리 정강이 2픽셀', { exact: true })).toBeVisible()
+      expect(await page.locator('.ws').innerText()).not.toMatch(/\b(?:fl|hl)_l_/)
+      await checks.getByRole('button', { name: '편집기에서 손질' }).click()
+      await expect(checks).toHaveCount(0)
+      await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
     })
   } finally {
     await f.dispose()

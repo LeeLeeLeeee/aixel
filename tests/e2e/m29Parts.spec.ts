@@ -119,13 +119,17 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await button('네발 시험').click()
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
+      await page.locator('.strip').getByTitle('부위', { exact: true }).click()
+      await expect(page.locator('.ed-hit')).toBeVisible()
 
-      // ① 부위 편집기에서 왼 앞다리 위의 모양을 복제한다.
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('편집기')
-      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
-      const shapes = page.locator('.ed-rig-facts .ed-rig-shape')
+      // ① 자세의 부위 목록에서 왼 앞다리 위를 골라 모양을 복제한다.
+      await button('부위 범위').click()
+      const range = page.getByRole('dialog', { name: '부위 범위' })
+      await range.locator('.wa-pick-group').filter({ hasText: '왼앞다리' }).click()
+      await range.locator('.wa-pick-row').getByRole('button', { name: /^왼 앞다리 위(?: |$)/ }).filter({ has: page.locator('b') }).click()
+      await range.getByRole('button', { name: '닫기', exact: true }).click()
+      await button('모양').click()
+      const shapes = page.getByRole('dialog', { name: '모양', exact: true }).getByRole('listitem')
       await expect(shapes).toHaveCount(1)
       await shapes.first().getByRole('button', { name: '복제', exact: true }).click()
       await expect(shapes).toHaveCount(2)
@@ -134,9 +138,14 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
       await shot(page, 'm29-1-shape-copied')
       await expect.poll(async () => {
         const rig = (await parts.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
-        return rig?.kind === 'rig-part' ? rig.shapes.map((s) => s.id).filter((id) => id.startsWith('fl_l_up.')) : []
-      }).toEqual(['fl_l_up.base', 'fl_l_up.base_copy'])
-      await button('단계 화면으로').click()
+        return rig?.kind === 'rig-part' ? rig.shapes.filter(({ id }) => id.startsWith('fl_l_up.')).map(({ id, image }) => ({ id, image })) : []
+      }).toEqual([
+        { id: 'fl_l_up.base', image: layer.shapes.find(({ id }) => id === 'fl_l_up.base')?.image },
+        { id: 'fl_l_up.base_copy', image: layer.shapes.find(({ id }) => id === 'fl_l_up.base')?.image }
+      ])
+      await page.getByRole('dialog', { name: '모양', exact: true }).getByRole('button', { name: '닫기', exact: true }).click()
+      await button('보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
 
       // ③ 바뀐 부위(왼 앞다리 위)의 지적만 지난 결과, 머리 지적은 이 부위만 다시와 넘기기를 그대로 쓴다.
       const folded = page.locator('.checks-folded').getByRole('button', { name: '펼치기' })

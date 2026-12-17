@@ -27,8 +27,9 @@ interface PickItem {
   toggle?: () => void
 }
 
-function PickRows({ title, items, picked, fencing, children }: {
+function PickRows({ title, items, picked, fencing, onHover, children }: {
   fencing?: boolean
+  onHover?: (id: string | null) => void
   title: string
   items: PickItem[]
   picked: string | null
@@ -50,6 +51,7 @@ function PickRows({ title, items, picked, fencing, children }: {
       const page = open && current?.group === name ? Math.floor(rows.indexOf(current) / 6) : 0
       return <div key={name}>
         <button type="button" className="wa-pick-group" aria-expanded={open} onClick={() => {
+          onHover?.(null)
           if (open) return setExpanded(null)
           if (fencing || current?.group === name) return setExpanded(name)
           setExpanded(undefined)
@@ -59,7 +61,8 @@ function PickRows({ title, items, picked, fencing, children }: {
           <b>{name}</b><span>{rows.length}</span>
         </button>
         {open && rows.slice(page * 6, page * 6 + 6).map((item) => (
-          <div className="wa-pick-row" key={item.id} data-picked={picked === item.id}>
+          <div className="wa-pick-row" key={item.id} data-picked={picked === item.id}
+            onMouseEnter={onHover ? () => onHover(item.id) : undefined} onMouseLeave={onHover ? () => onHover(null) : undefined}>
             {item.toggle ? <IconButton icon={item.visible ? 'eye' : 'eye_off'} label={item.name + (item.visible ? ' · 보임' : ' · 숨김')}
               onClick={item.toggle} tip="above" /> : null}
             <button type="button" aria-pressed={picked === item.id} data-kind={item.kind} title={item.name} onClick={item.pick}>
@@ -92,12 +95,13 @@ export function JointRows({ rig, picked, onPick }: {
   </PickRows>
 }
 
-export function PartRows({ rig, owners, picked, hidden, onPick, onOrder, onVisible, fencing }: {
+export function PartRows({ rig, owners, picked, hidden, onPick, onOrder, onVisible, onHover, fencing }: {
   rig: EditorRig
   owners: EditorRig['owners']
   picked: EditorRigPart | null
   hidden: ReadonlySet<string>
   onPick: (partId: string) => void
+  onHover?: (id: string | null) => void
   onOrder: (part: EditorRigPart, delta: 1 | -1) => void
   onVisible: (partId: string, visible: boolean) => void
   fencing: boolean
@@ -106,7 +110,7 @@ export function PartRows({ rig, owners, picked, hidden, onPick, onOrder, onVisib
   const visible = picked ? owners.filter((id) => id === picked.id).length : 0
   const covered = picked ? picked.cells.filter(Boolean).length - visible : 0
   const why = !picked ? '부위 고르기 먼저' : picked.frameOrder === null ? '이 컷에 없는 부위' : null
-  return <PickRows title="부위" fencing={fencing} picked={picked?.id ?? null} items={rig.parts.map((p) => ({
+  return <PickRows title="부위" fencing={fencing} onHover={onHover} picked={picked?.id ?? null} items={rig.parts.map((p) => ({
     id: p.id, group: bodyGroup(p.id), name: p.name, pick: () => onPick(p.id),
     visible: !hidden.has(p.id), toggle: () => onVisible(p.id, hidden.has(p.id))
   }))}>

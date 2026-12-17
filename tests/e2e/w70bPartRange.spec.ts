@@ -121,31 +121,33 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
-      const row = (name: string) => page.locator('.ed-rig-row').filter({ has: page.getByText(name, { exact: true }) })
-      const line = page.locator('.ed-focus-tag')
-      await button('네발 시험').click()
-      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1:visible')).toContainText('편집기')
+      const range = page.getByRole('dialog', { name: '부위 범위' })
+      const row = (name: string) => range.locator('.wa-pick-row').getByRole('button', { name: new RegExp('^' + name + '(?: |$)') }).filter({ has: page.locator('b') })
+      const line = page.locator('.ws-info')
+      await openPartEditor(page, true)
       const tools = page.getByRole('navigation', { name: '도구' })
       const hit = await page.locator('.ed-hit').boundingBox()
       if (!hit) throw new Error('편집 칸이 보이지 않습니다')
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const zoom = hit.width / W
       const cell = (x: number, y: number): [number, number] => [hit.x + (x + 0.5) * zoom, hit.y + (y + 0.5) * zoom]
+      await button('부위 범위').click()
       // 부위 단계에서는 고른 부위 범위가 처음부터 켜져 있다.
       await expect(page.getByRole('group', { name: '부위 색' }).getByRole('button', { name: '고른 부위' })).toHaveAttribute('aria-pressed', 'true')
 
       // 고른 부위: 제 색, 다른 부위는 막대만큼 옅게, 가려진 칸은 앞 부위 위로 꺼내 그린다.
+      await range.locator('.wa-pick-group').filter({ hasText: '왼뒷다리' }).click()
       await row('왼 뒷다리 허벅지').click()
-      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
+      await expect(line).toContainText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
       await expect.poll(() => seen(page, 7, 14)).toEqual([...rgb(LIGHT), 255])
       await expect.poll(async () => (await seen(page, 7, 11))[0]).toBeGreaterThan(200)
       expect((await seen(page, 12, 10))[3]).toBeLessThan(120)
       if (shots) await page.screenshot({ path: join(shots, 'w70b-range-hidden.png'), scale: 'css' })
 
       // 부위를 바꾸면 줄과 범위가 함께 바뀐다.
+      await range.locator('.wa-pick-group').filter({ hasText: '머리' }).click()
       await row('머리').click()
-      await expect(line).toHaveText('지금 부위: 머리 · 보이는 픽셀 36 · 가려진 픽셀 0')
+      await range.getByRole('button', { name: '닫기', exact: true }).click()
+      await expect(line).toContainText('지금 부위: 머리 · 보이는 픽셀 36 · 가려진 픽셀 0')
       await expect.poll(() => seen(page, 24, 5)).toEqual([...rgb(RED), 255])
       // Faint cells keep their colour (within rounding of a see-through pixel).
       await expect.poll(async () => near((await seen(page, 7, 11)).slice(0, 3), rgb(DARK))).toBe(true)
@@ -155,13 +157,13 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       }))
       const beforeHover = await scrollSize()
       expect(beforeHover.width).toBe(beforeHover.visibleWidth)
-      const hint = await page.locator('.ed-hint').textContent()
+      const hint = await page.locator('.ws-note').textContent()
       // 겹친 칸은 앞 부위 이름 하나만 표시한다.
       await page.mouse.move(...cell(7, 11))
       const pointerTag = page.locator('.ed-pointer-tag')
       await expect(pointerTag).toHaveText('등')
       expect(await scrollSize()).toEqual(beforeHover)
-      await expect(page.locator('.ed-hint')).toHaveText(hint ?? '')
+      await expect(page.locator('.ws-note')).toHaveText(hint ?? '')
       expect(await page.locator('.ed-hit').boundingBox()).toEqual(hit)
 
       // 오른쪽에 가까운 칸에서는 이름표가 가리킨 칸 왼쪽에 들어온다.
@@ -175,37 +177,52 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       // 부위 고르기로 겹친 칸을 다시 누르면 아래 부위.
       await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.mouse.click(...cell(7, 11))
-      await expect(line).toHaveText('지금 부위: 등 · 보이는 픽셀 80 · 가려진 픽셀 0')
+      await expect(line).toContainText('지금 부위: 등 · 보이는 픽셀 80 · 가려진 픽셀 0')
       await page.mouse.click(...cell(7, 11))
-      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
+      await expect(line).toContainText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
+      const pickedNote = await page.locator('.ws-note').textContent()
       await page.mouse.move(...cell(0, 0))
       await expect(pointerTag).toHaveCount(0)
-      await expect(page.locator('.ed-hint')).toHaveText(hint ?? '')
+      await expect(page.locator('.ws-note')).toHaveText(pickedNote ?? '')
 
       // 목록 이름에 올리면 그 부위가 그림과 줄에.
+      await button('부위 범위').click()
+      await range.locator('.wa-pick-group').filter({ hasText: '몸통' }).click()
+      await row('등').click()
       await row('꼬리 1').hover()
-      await expect(line).toHaveText('올려 봄: 꼬리 1 · 보이는 픽셀 8 · 가려진 픽셀 0')
+      await expect(line).toContainText('올려 봄: 꼬리 1 · 보이는 픽셀 8 · 가려진 픽셀 0')
+      await expect.poll(async () => (await seen(page, 3, 8))[3]).toBe(255)
+      expect(await page.locator('.ed-hit').boundingBox()).toEqual(hit)
 
       // 부위 색 모두 보기: 모든 부위가 각자 색으로.
       await button('부위 색 모두 보기').click()
+      await expect.poll(async () => near(await seen(page, 12, 10), [...washed(DARK, colorOf('spine')), 255])).toBe(true)
+      await button('진하게').click()
+      await expect.poll(async () => near(await seen(page, 12, 10), [...rgb(colorOf('spine')), 255])).toBe(true)
+      await button('옅게').click()
       await expect.poll(async () => near(await seen(page, 12, 10), [...washed(DARK, colorOf('spine')), 255])).toBe(true)
       if (shots) await page.screenshot({ path: join(shots, 'w70b-range-all.png'), scale: 'css' })
 
       // 끔: 그림은 그대로, 지금 부위 줄은 남는다.
       await button('끔').click()
       await expect.poll(() => seen(page, 12, 10)).toEqual([...rgb(DARK), 255])
-      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
+      await expect(line).toContainText('지금 부위: 등 · 보이는 픽셀 80 · 가려진 픽셀 0')
+      await range.getByRole('button', { name: '닫기', exact: true }).click()
 
-      const background = page.locator('.ed-background')
+      const view = page.getByRole('menu', { name: '보기' })
+      const viewOption = async (name: string, checked?: boolean) => {
+        await button('보기').click()
+        const option = view.getByRole('menuitemcheckbox', { name, exact: true })
+        if (checked !== undefined) await expect(option).toHaveAttribute('aria-checked', String(checked))
+        await option.click()
+      }
       const art = page.locator('.ed-art')
       const acrossGrid = async (column: number, row: number): Promise<number[]> => {
         const clip = { x: Math.floor(hit.x + column * zoom) - 2, y: Math.floor(hit.y + (row + 0.5) * zoom), width: 5, height: 1 }
         const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
         return Array.from(data.filter((_, i) => i % 4 === 0))
       }
-      await expect.soft(background).toHaveAccessibleName('캔버스 배경')
-      await expect(background.locator('option')).toHaveText(['체크 무늬', '흰색', '검은색'])
-      await expect(background).toHaveValue('checker')
+      await viewOption('배경 체크 무늬', true)
       await expect(art).toHaveCSS('background-image', /repeating-conic-gradient/)
       await tools.getByRole('button', { name: '사각형 선택', exact: true }).click()
       await page.mouse.move(...cell(12, 9))
@@ -213,34 +230,33 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await page.mouse.move(...cell(15, 11))
       await page.mouse.up()
       const selected = page.locator('.ed-sel')
-      const zoomBounds = await page.locator('.ed-zoom').boundingBox()
+      const toolbarBounds = await page.getByRole('toolbar', { name: '단계와 도구 값' }).boundingBox()
       for (const [value, color] of [
-        ['white', 'rgb(255, 255, 255)'],
-        ['black', 'rgb(0, 0, 0)']
+        ['흰색', 'rgb(255, 255, 255)'],
+        ['검은색', 'rgb(0, 0, 0)']
       ] as const) {
-        await background.selectOption(value)
+        await viewOption(`배경 ${value}`)
         await expect(art).toHaveCSS('background-color', color)
         const empty = await acrossGrid(2, 2)
-        if (value === 'white') {
+        if (value === '흰색') {
           expect(Math.min(...empty)).toBeLessThan(230)
           const blackArt = await acrossGrid(9, 10)
           expect.soft(Math.max(...blackArt), '흰 배경에서 검은 그림 위의 격자').toBeGreaterThan(25)
-          await button('실루엣').click()
+          await viewOption('실루엣')
           expect.soft(Math.max(...await acrossGrid(9, 10)), '검은 실루엣 위의 격자').toBeGreaterThan(25)
-          await button('그대로').click()
+          await viewOption('그대로')
         } else {
           expect(Math.max(...empty)).toBeGreaterThan(25)
         }
         await expect(selected).toHaveCSS('border-top-color', 'rgb(255, 255, 255)')
         await expect(selected).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 0px 0px 0px 1px')
         expect(await page.locator('.ed-hit').boundingBox()).toEqual(hit)
-        expect(await page.locator('.ed-zoom').boundingBox()).toEqual(zoomBounds)
+        expect(await page.getByRole('toolbar', { name: '단계와 도구 값' }).boundingBox()).toEqual(toolbarBounds)
       }
-      await button('단계 화면으로').click()
-      await expect(background).toHaveCount(0)
-      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(background).toHaveValue('black')
-      await background.selectOption('checker')
+      await page.reload()
+      await openPartEditor(page, true)
+      await viewOption('배경 검은색', true)
+      await viewOption('배경 체크 무늬')
       await expect(art).toHaveCSS('background-image', /repeating-conic-gradient/)
     } finally {
       await app.close()
@@ -250,9 +266,10 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
   }
 })
 
-async function openPartEditor(page: Page) {
+async function openPartEditor(page: Page, legacy = false) {
   await page.getByRole('button', { name: '네발 시험', exact: true }).click()
-  await page.getByRole('group', { name: '단계', exact: true }).getByRole('button', { name: /^자세(?: |$)/ }).click()
+  if (legacy) await page.locator('.strip').getByTitle('부위', { exact: true }).click()
+  else await page.getByRole('group', { name: '단계', exact: true }).getByRole('button', { name: /^자세(?: |$)/ }).click()
   const canvas = page.locator('.ed-hit')
   await expect(canvas).toBeVisible()
   await page.getByRole('button', { name: '부위 고르기', exact: true }).click()
@@ -312,7 +329,7 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
       await page.mouse.move(...at(6, 12))
       await page.mouse.up()
       await page.getByRole('button', { name: /^색 채우기/ }).click()
-      await expect(page.locator('.ws-note')).toContainText('거절함 · 울타리 안의 가려진 픽셀만 편집 가능')
+      await expect(page.locator('.ws-note')).toContainText('거절함 · 울타리 안의 가려진 픽셀만 편집 가능 · (6, 12)')
       expect(await readHash()).toBe(originalHash)
     } finally {
       await app.close()

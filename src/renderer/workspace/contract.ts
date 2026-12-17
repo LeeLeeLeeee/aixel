@@ -119,6 +119,7 @@ export interface WorkspaceCheck {
   /** 막힘 stops 받기·확정·보내기; 알림 does not. */
   level: 'block' | 'warn'
   label: string
+  text?: string
   /** 「컷 4 · 2픽셀」. */
   where: string
   spot?: WorkspaceSpot

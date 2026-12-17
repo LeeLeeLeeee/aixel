@@ -47,6 +47,7 @@ export function WorkspaceFrame(p: {
   checked?: boolean
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
+  onFixCheck?: () => void
   /** Told when the check list (or its 「검사 설정」) opens and closes: the kind marks the picked check's cells meanwhile. */
   onChecksOpen?: (open: boolean) => void
   /** W81 F2b: a new number opens the check list (a kind's 「막힌 곳 보기」). */
@@ -140,10 +141,15 @@ export function WorkspaceFrame(p: {
                     <span className="ws-check-label">{check.label}</span>
                     <span className="ws-check-where">{check.where}</span>
                   </button>
+                  {check.text ? <p className="ws-check-text">{check.text}</p> : null}
                 </li>
               )) : <li className="ws-check-none">막힘·알림 없음</li>}
             </ul>
             <div className="ws-pop-foot">
+              {p.onFixCheck && p.checks.length > 0 ? <button type="button" className="ws-btn" onClick={() => {
+                setOpen(null)
+                p.onFixCheck?.()
+              }}>편집기에서 손질</button> : null}
               {p.checkDetail ? <button type="button" className="ws-btn" onClick={() => setOpen('checkDetail')}>검사 설정</button> : null}
               {p.checkActions?.map((action) => (
                 <button key={action.id} type="button" className="ws-btn" disabled={!!action.disabledWhy} title={action.disabledWhy ?? undefined} onClick={action.run}>{action.label}</button>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
+import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo } from '../../../shared/motions'
 import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplates'
 import { directionPartsLabel, directionPartsStage, type Direction } from '../../../shared/rig'
@@ -400,6 +401,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   }, [root, assetId])
   useEffect(() => { void load() }, [load, redoRunIds])
 
+  const posePrepared = !!read?.tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
+  // A 05 made before 06 failed opens too.
+  const jointsPrepared = !!read?.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
+  const legacyRig = !!read && (jointsPrepared || posePrepared) && !read.tasks.graph.stages.some(({ id }) => id === MANNEQUIN_STAGE)
+
   // The first place, once read: the asked motion, the first motion, or the pose (no motion yet: making the first).
   useEffect(() => {
     if (!read || place) return
@@ -419,10 +425,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (resume && left && read.list.motions.some(({ stageId }) => stageId === left)) return open(left)
     // W82 I5 (2차 리뷰 6): 덩어리 is the first work of the body; a character with no 관절 yet opens there (not on the
     // 첫 맞춤 page, which has no tabs), and the automatic calculation waits while it is open.
-    const noJoints = !read.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
     const touched = read.tasks.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0)
-    if (noJoints && touched && (want.kind === 'pose' || want.kind === 'joints')) return setPlace({ kind: 'blocks' })
-    if (want.kind === 'joints') return setPlace({ kind: 'joints' })
+    if (!legacyRig && !jointsPrepared && touched && (want.kind === 'pose' || want.kind === 'joints')) return setPlace({ kind: 'blocks' })
+    if (want.kind === 'joints') return setPlace({ kind: legacyRig && !jointsPrepared ? 'pose' : 'joints' })
     if (want.kind === 'motion') {
       // A cut request is for this very stage, also when its motion is unfinished.
       if (want.stageId && (want.frameIds?.length || want.todoFocus)) {
@@ -432,9 +437,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       const stageId = want.stageId ?? (motions.find(({ hasDraft, version }) => hasDraft || version !== null) ?? motions[0])?.stageId
       return stageId ? open(stageId) : setPlace({ kind: 'new', name: '걷기' })
     }
+    if (legacyRig && !posePrepared) {
+      return setPlace({ kind: 'joints' })
+    }
     const poseDone = read.tasks.pose?.status === 'confirmed'
     setPlace(resume && poseDone && motions.length === 0 ? { kind: 'new', name: '걷기' } : { kind: 'pose' })
-  }, [read, place, want, root, assetId])
+  }, [read, place, want, root, assetId, legacyRig, jointsPrepared, posePrepared])
   useEffect(() => {
     if (!place) return
     if (place.kind === 'motion') localStorage.setItem(lastKey(root, assetId), place.stageId)
@@ -507,7 +515,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (hash && hash !== poseDraftNow.current) setOpened((n) => n + 1)
   }
   // 첫 맞춤 (no 관절 yet): the 관절 and 부위 are worked out from the 모형 by themselves, and the 관절 place opens on them.
-  const firstFit = !!read && !read.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
+  const firstFit = !!read && !legacyRig && !jointsPrepared
   const wasFirstFit = useRef(false)
   useEffect(() => {
     if (place?.kind !== 'pose' && place?.kind !== 'joints') return
@@ -518,7 +526,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     }
   }, [firstFit, place?.kind])
   const poseWork = usePoseWork({
-    root, assetId, active: place?.kind === 'joints' || place?.kind === 'pose', autoCalc: (place?.kind === 'joints' && !pickParts) || firstFit, tools: (place?.kind === 'joints' && !pickParts) || firstFit,
+    root, assetId, active: !legacyRig && (place?.kind === 'joints' || place?.kind === 'pose'), autoCalc: (place?.kind === 'joints' && !pickParts) || firstFit, tools: (place?.kind === 'joints' && !pickParts) || firstFit,
     tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
     setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
     confirm: (note) => confirmPose(note)
@@ -548,9 +556,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
 
   const { tasks, list } = read
   const motions = baseMotions(list)
-  const posePrepared = tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
-  // 리뷰 8: 관절 opens on its own 05 (a 05 made before 06 failed opens too).
-  const jointsPrepared = tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
   const poseConfirmed = tasks.pose?.status === 'confirmed'
   const current = place.kind === 'motion' ? list.motions.find(({ stageId }) => stageId === place.stageId) ?? null : null
   const currentBase = current?.direction ? motionIn(list, current.direction.of, null) : current
@@ -719,7 +724,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     ...designTabs(tab('design'), root, assetId),
     touch: tab('pixel'), pose: tab('pose'), send: tab('send'),
     // 리드 결정: 픽셀 손질 확정은 다음 탭으로 넘기지 않는 옛 화면의 일이라, 덩어리는 탭 글자 「지금」으로만 알림.
-    blocks: { status: jointsPrepared ? '끝' : tasks.tasks.some((t) => t.id === 'pixel' && t.versions.length) ? '지금' : '', current: blocks === 'blocks' && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } },
+    blocks: legacyRig ? undefined : { status: jointsPrepared ? '끝' : tasks.tasks.some((t) => t.id === 'pixel' && t.versions.length) ? '지금' : '', current: blocks === 'blocks' && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } },
     joints: { ...tab('joints')!, ...(blocks && { current: blocks === 'joints' && !sendOpen }) },
     motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
@@ -771,14 +776,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // the 관절 and 부위 are worked out again as they change, and 「자세 확정」 confirms 모형, 관절 and 부위 together.
     const joints = place.kind === 'joints'
     const done: WorkspaceCommand = joints ? { id: 'pose', label: '자세 확인으로', run: () => setPlace({ kind: 'pose' }),
-      disabledWhy: busy ?? (poseReading || editorAhead ? '자세 읽는 중' : null) }
+      disabledWhy: legacyRig && !posePrepared ? '저장된 부위 없음' : busy ?? (poseReading || editorAhead ? '자세 읽는 중' : null) }
       : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
         : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }
     slots = {
       crumbMenus, tasks: tasksMenu, task: joints ? '관절' : '자세 확인',
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
+      legacyRig,
       tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select'],
-      state: busy ?? poseWork.state ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
+      state: busy ?? (legacyRig ? null : poseWork.state) ?? (poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
       onDraft: onPoseDraft,
       bar: <>
         {joints ? <div className="wa-seg wa-pick-switch" role="group" aria-label="관절과 부위">
@@ -786,14 +792,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           <button type="button" aria-pressed={pickParts} disabled={!posePrepared || !!busy || !!poseWork.overlay}
             onClick={() => setPickParts(true)}>부위</button>
         </div> : null}
-        {poseWork.bar}
+        {legacyRig ? null : poseWork.bar}
       </>,
-      checks: poseWork.checks,
-      overlay: poseWork.overlay,
-      next: sendOpen ? sendNext : joints && posePrepared && poseWork.next?.id === 'confirm' && !poseWork.next.disabledWhy ? done : poseWork.next ?? done,
+      checks: legacyRig ? undefined : poseWork.checks,
+      overlay: legacyRig ? undefined : poseWork.overlay,
+      next: sendOpen ? sendNext : legacyRig ? joints ? done : undefined
+        : joints && posePrepared && poseWork.next?.id === 'confirm' && !poseWork.next.disabledWhy ? done : poseWork.next ?? done,
       side: sendBox
     }
-    live = !sendOpen && poseWork.live && !!poseWork.state
+    live = !legacyRig && !sendOpen && poseWork.live && !!poseWork.state
   } else {
     const name = currentBase?.name ?? '동작'
     const fresh = motion && motion.draftHash === draft ? motion : null
