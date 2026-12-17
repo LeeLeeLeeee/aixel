@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import legacyMain from '../fixtures/w83-legacy-edge-main.json'
 import {
   AIR_EDGE_PAINT, EDGE_DARK, EDGE_SIDE_DEFAULTS, edgeSidePixels, brushCount, edgeAllowedBand, edgeAnchorRange, edgeBand, edgeBandWidth, edgeFileProblem, edgeLocked, edgePiecePixels, edgeSeams, edgeShape,
-  edgeRingRim, proposedEdge, type EdgeGrid, type TileEdgeValues
+  edgeRingRim, proposedEdge, withEdgeSideDefaults, type EdgeGrid, type TileEdgeValues
 } from '../../src/shared/tileEdgeShape'
 import { testMapShape } from '../../src/shared/tileTestMap'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -267,7 +267,8 @@ describe('W83 E1 경계 모양 · 저장과 맵 칠하기', () => {
 describe('W83 E3 옆뷰와 빈 곳', () => {
   it('두 언어의 RGBA가 같고, 브러시 고침을 포함해 맞닿는 128쌍의 바깥 줄이 같다', () => {
     const cases = CASES.filter(({ quarter }) => !quarter).map((c, i) => ({
-      ...c, side: i % 2 ? { cap: 8, capColor: null, drape: 100, brightness: 24 } : EDGE_SIDE_DEFAULTS
+      ...c, side: i % 2 ? { cap: 8, capColor: null, drape: 100, brightness: 24 }
+        : withEdgeSideDefaults(c.values, true, i === 0 ? [] : ['#333333', '#88bb80']).side!
     }))
     const result = execFileSync(pythonPath, ['-c', `
 import json, sys

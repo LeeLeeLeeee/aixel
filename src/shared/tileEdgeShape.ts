@@ -11,6 +11,9 @@
  * Without values a piece is the straight bilinear shape every tileset had before (`legacyWeight` ≥ 0.5).
  */
 
+import { nearestPaletteColor } from './layered/color'
+import type { TilesetSettings } from './tileKinds'
+
 export interface TileEdgeValues {
   /** 고정점, px from the upper-material corner, `edgeAnchorRange` (20–80% of the piece width). */
   anchor: number
@@ -47,6 +50,17 @@ export type TileEdgeKey = Exclude<keyof TileEdgeValues, 'side'>
 /** The 앱 제시 모양 values for a piece width: anchor in the middle. */
 export function proposedEdge(tileSize: number): TileEdgeValues {
   return { anchor: Math.round(tileSize / 2), wobble: 55, round: 80, jag: 35, line: 1, dark: 45, seed: 3 }
+}
+
+export function edgeHasSidePaint(tileset: Pick<TilesetSettings, 'view' | 'lower'>): boolean {
+  return tileset.view === 'side' && tileset.lower.source === 'empty'
+}
+
+/** Defaults for a live preview or new request. Asked and accepted runs keep their recorded paint. */
+export function withEdgeSideDefaults(values: TileEdgeValues, side: boolean, palette: readonly string[]): TileEdgeValues {
+  if (!side || values.side) return values
+  const capColor = nearestPaletteColor(EDGE_SIDE_DEFAULTS.capColor, palette)
+  return { ...values, side: { ...EDGE_SIDE_DEFAULTS, capColor } }
 }
 
 export function edgeAnchorRange(tileSize: number): [number, number] {

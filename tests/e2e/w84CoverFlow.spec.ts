@@ -14,8 +14,10 @@ import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { openStage as readStage } from '../../src/core/stages'
-import { askEdge } from '../../src/core/stages/edgePieces'
+import { askEdge, readEdgeAsk } from '../../src/core/stages/edgePieces'
+import { readEdgeShape, removeEdgeShape } from '../../src/core/kinds/tileEdgeShape'
 import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
+import { EDGE_SIDE_DEFAULTS } from '../../src/shared/tileEdgeShape'
 import { emptyTestMap } from '../../src/shared/tileTestMap'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, type TilesetSettings, type TileView } from '../../src/shared/tileKinds'
@@ -248,6 +250,10 @@ for (const { view, label } of CASES) {
       // The app's island answered back as the AI draws it (4×): no 띠 안 빈 픽셀, so it is received as it is.
       const { base } = await askEdge(target, 2, '모래 덮개')
       const island = decodePng(Buffer.from((await readStage(target)).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
+      if (view === 'side') {
+        const shape = (await readEdgeShape(root, target.assetId))!.file!
+        await removeEdgeShape(root, target.assetId, shape.revision)
+      }
       const big = blankImage(island.width * 4, island.height * 4)
       for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) {
         const from = (Math.floor(y / 4) * island.width + Math.floor(x / 4)) * 4
@@ -269,8 +275,10 @@ for (const { view, label } of CASES) {
       const next = page.locator('button.ws-next')
       await openStage(page, '16조각')
       await expect(next).toHaveText('AI에게 맡기기')
+      if (view === 'side') expect((await readEdgeShape(root, target.assetId))?.file).toBeNull()
       await next.click()
       await expect(state).toHaveText('결과 · 받기 전', { timeout: 90_000 })
+      if (view === 'side') expect((await readEdgeAsk(target))?.file.asked?.edge.values.side).toEqual(EDGE_SIDE_DEFAULTS)
       await next.click()
       await expect(currentStage(page)).toHaveText('손질', { timeout: 120_000 })
 

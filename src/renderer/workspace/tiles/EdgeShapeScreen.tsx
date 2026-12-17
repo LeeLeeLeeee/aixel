@@ -3,7 +3,7 @@ import type { QuarterSides } from '../../../shared/quarterSides'
 import type { StageTarget } from '../../../shared/stages'
 import {
   brushCount, edgeAnchorPoints, edgeAnchorRange, edgeChangedCount, edgeLocked, edgeLockRadius, edgePiecePixels, edgeShape, edgeSidePixels, AIR_EDGE_PAINT, EDGE_SEED_MAX, EDGE_SIDE_DEFAULTS, EDGE_SIDE_DEPTH,
-  proposedEdge, type EdgeGrid, type EdgePaint, type TileEdgeFile, type TileEdgeKey, type TileEdgeSideValues, type TileEdgeValues
+  proposedEdge, withEdgeSideDefaults, type EdgeGrid, type EdgePaint, type TileEdgeFile, type TileEdgeKey, type TileEdgeSideValues, type TileEdgeValues
 } from '../../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../../shared/tileEdgeView'
 import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
@@ -42,15 +42,6 @@ const HISTORY = 50
 const histories = new Map<string, { undo: Shape[]; redo: Shape[] }>()
 
 const SIDE_DIRECTIONS = ['위', '아래', '옆'] as const
-
-function initialValues(tileSize: number, data: TileEdgeView | null): TileEdgeValues {
-  const values = proposedEdge(tileSize)
-  if (!data?.side) return values
-  const grass = hexRgb(EDGE_SIDE_DEFAULTS.capColor)
-  const distance = (color: string) => hexRgb(color).reduce((sum, channel, i) => sum + (channel - grass[i]) ** 2, 0)
-  const capColor = data.palette.reduce((best, color) => !best || distance(color) < distance(best) ? color : best, '')
-  return { ...values, side: { ...EDGE_SIDE_DEFAULTS, capColor: capColor || EDGE_SIDE_DEFAULTS.capColor } }
-}
 
 type View = 'map' | 'piece'
 type Tool = 'pick' | 'upper' | 'lower' | 'erase' | 'hand' | 'zoom'
@@ -171,7 +162,8 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     Promise.all([line.queue, mapSavesOf('test', root, assetId).queue]).then(() => window.aixelStages.readEdgeShape(p.target)).then((read) => {
       if (!live) return
       if (!read) return setError('이 타일셋에는 경계 모양이 없습니다.')
-      const fromDisk = read.file ? { ...read.file, stored: true } : null
+      const values = withEdgeSideDefaults(read.file?.values ?? proposedEdge(read.tileSize), read.side, read.palette)
+      const fromDisk = read.file ? { ...read.file, values, stored: true } : null
       // A save that failed after the screen was left keeps the changed shape: it is shown, not the one on disk.
       if (line.failed && line.latest) {
         setSaveFailed(line.failed)
@@ -179,7 +171,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
       } else {
         line.saved = read.file?.revision ?? 0
         line.latest = fromDisk
-        setShape(fromDisk ?? { values: initialValues(read.tileSize, read), brush: {}, stored: false })
+        setShape(fromDisk ?? { values, brush: {}, stored: false })
       }
       setData(read)
       void Promise.all([loadPaint(read.upper), loadPaint(read.lower)]).then(([upper, lower]) => { if (live) setPaints({ upper, lower }) })
@@ -200,7 +192,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const thickCompare = paintedQuarter && !!floorThickness
   const [sidesPreview, setSidesPreview] = useState<Partial<QuarterSides> | null>(null)
   const quarterStyle = useMemo(() => ({ ...quarterSides.value, ...sidesPreview }), [quarterSides.value, sidesPreview])
-  const proposed = useMemo(() => initialValues(T, data), [T, data])
+  const proposed = useMemo(() => withEdgeSideDefaults(proposedEdge(T), data?.side ?? false, data?.palette ?? []), [T, data])
   const sky = !quarter && data?.lower.empty ? data.lower.color : undefined
   const { underlay, picker: underPicker } = useUnderlay(p.target, T, !!data?.lower.empty && mapShown)
   const [direction, setDirection] = useState<(typeof SIDE_DIRECTIONS)[number]>('위')

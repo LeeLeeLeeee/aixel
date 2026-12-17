@@ -5,7 +5,7 @@
  */
 import { join } from 'node:path'
 import { rm } from 'node:fs/promises'
-import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
+import { EDGE_SHAPE_FILE, edgeFileProblem, edgeHasSidePaint, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import type { TileEdgeView } from '../../shared/tileEdgeView'
 import { hasTestMap } from '../../shared/tileTestMap'
 import { openAsset, type AssetHandle } from '../asset'
@@ -47,7 +47,7 @@ export async function readEdgeShape(root: string, assetId: string): Promise<Tile
     tileset.lower.source === 'empty' ? EMPTY_TEST_MAP_SIDE : sideOf(asset, 'lower', tileset.lower.source === 'words'),
     hasTestMap(tileset) ? readTestMapFile(asset) : Promise.resolve(null)
   ])
-  return { file, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', side: tileset.view === 'side' && lower.empty === true, palette, upper, lower, map }
+  return { file, tileSize: tileset.tileSize, quarter: tileset.view === 'quarter', side: edgeHasSidePaint(tileset), palette, upper, lower, map }
 }
 
 /** Saves `next` when the file on disk is still at `next.revision` (no file = 0); the saved file is one revision on. */
@@ -58,7 +58,7 @@ export async function saveEdgeShape(root: string, assetId: string, next: TileEdg
   const { tileset } = request
   const problem = edgeFileProblem(next, gridOf(tileset))
   if (problem) throw new Error(problem)
-  if (next.values.side && (tileset.view !== 'side' || tileset.lower.source !== 'empty')) {
+  if (next.values.side && !edgeHasSidePaint(tileset)) {
     throw new Error('위 · 아래 · 옆은 아래쪽이 빈 곳인 옆모습 타일셋에서 조절합니다.')
   }
   return inTurn(filePath(asset), async () => {

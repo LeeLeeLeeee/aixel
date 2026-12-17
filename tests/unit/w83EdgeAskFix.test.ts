@@ -13,14 +13,15 @@ import type { TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
-import { tileFacePixel, tilesetComposed, tilesetIslandPieces, tilesetNeighbourOffset } from '../../src/core/kinds/tileReferences'
+import { magnify, tileFacePixel, tilesetComposed, tilesetIslandPieces, tilesetNeighbourOffset, tilesetScale } from '../../src/core/kinds/tileReferences'
 import { readEdgeShape, saveEdgeShape } from '../../src/core/kinds/tileEdgeShape'
+import { readTestMap } from '../../src/core/kinds/tileTestMap'
 import { EDGE_SIDE_DEFAULTS, proposedEdge } from '../../src/shared/tileEdgeShape'
 import { framePng } from '../../src/core/kinds/run'
 import { openLibrary, libraryPaths } from '../../src/core/library'
-import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, paste, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { acceptPixelStage, appendDesignCandidates, confirmStage, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { acceptPixelStage, appendDesignCandidates, confirmStage, openStage, pickCandidate, prepareDesignRun, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { acceptEdgeResult, askEdge, checkEdgeResult, readEdgeAsk, readEdgeReceived, takeAppShape } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
@@ -86,22 +87,35 @@ describe('W83 E2fix', () => {
   for (const view of ['top-down', 'side', 'quarter'] as const) {
     it.skipIf(!pythonPath)(`「빈 곳」 타일셋도 경계 모양으로 요청 · 검사 · 받기, 05와 게임 묶음까지 투명 유지 (${view})`, async () => {
       const { lib, asset, settings } = await tileset(view, 'empty')
-      expect((await readEdgeAsk(target(asset)))).not.toBeNull()
-      // 옆뷰: the 위·아래·옆 장식 (덮개 색) go into the request's island and stay through 05.
-      if (view === 'side') await saveEdgeShape(lib.root, asset.meta.assetId,
-        { schemaVersion: 1, revision: 0, values: { ...proposedEdge(16), side: { ...EDGE_SIDE_DEFAULTS } }, brush: {} })
-      const { base } = await askEdge(target(asset), 2, '가장자리에 풀')
+      const before = (await readEdgeAsk(target(asset)))!
+      expect((await readEdgeShape(lib.root, asset.meta.assetId))!.file).toBeNull()
+      const text = '가장자리에 풀'
+      const { base, draftHash } = await askEdge(target(asset), 2, text)
       const asked = (await readEdgeAsk(target(asset)))!.file.asked!
-      // The app's island: the upper material, clear below (side view: with its 위·아래·옆 장식 when set).
+      expect(asked.edge).toEqual(before.edge)
+      expect(asked.edge.values.side).toEqual(view === 'side' ? EDGE_SIDE_DEFAULTS : undefined)
+      expect((await readEdgeShape(lib.root, asset.meta.assetId))!.file?.values).toEqual(asked.edge.values)
+      // The app's island: the upper material and clear space, with 위·아래·옆 장식 in side view.
       const island = decodePng(Buffer.from((await openStage(target(asset))).design!.candidates.find(({ id }) => id === base)!.preview!.split(',')[1], 'base64'))
       expect(island.width).toBe(tilesetComposed(settings, blankImage(16, 16), blankImage(16, 16), asked.edge).image.width)
       const empty = tilesetIslandPieces(settings).find(({ mask }) => mask === 0)!
       expect(island.data[((empty.y + 8) * island.width + empty.x + 8) * 4 + 3]).toBe(0)
       const cap = (image: Rgba): number => Array.from({ length: image.width * image.height }, (_, i) =>
         image.data[i * 4 + 3] === 255 && image.data[i * 4] === 0x86 && image.data[i * 4 + 1] === 0xbf && image.data[i * 4 + 2] === 0x81).filter(Boolean).length
-      if (view === 'side') expect(cap(island)).toBeGreaterThan(0)
+      if (view === 'side') {
+        expect(cap(island)).toBeGreaterThan(0)
+        const prepared = await prepareStageRun({
+          target: target(asset), seenDraftHash: draftHash,
+          worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+          task: { kind: 'redo', redo: { kind: 'reason', reason: text }, design: { count: 1, fromCandidate: base, band: true, edge: true } }
+        })
+        const dir = await tempDir()
+        await prepareDesignRun(prepared, dir)
+        expect(await readFile(join(dir, 'source-candidate.png'))).toEqual(encodePng(magnify(island, tilesetScale(settings))))
+      }
       await takeAppShape(target(asset))
       const report = await checkEdgeResult(target(asset), base, { pythonPath })
+      expect(decodePng(Buffer.from(report.shape.split(',')[1], 'base64')).data).toEqual(island.data)
       expect(report.fitProblems).toEqual([])
       expect(edgeBlockedPieces(report)).toEqual([])
       expect(report.pairs).toBe(128)
@@ -120,11 +134,33 @@ describe('W83 E2fix', () => {
       await sendToGame(await openLibrary(lib.root), asset.meta.assetId, version, { resourceRoot: process.cwd(), pythonPath })
       const bundle = libraryPaths.export(lib.root, asset.meta.assetId)
       expect(JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8')).materials.lower).toEqual({ source: 'empty' })
-      // The 16 tiles go out as drawn (tiles.png, in 05's order): their clear pixels stay clear.
+      // The 16 tiles go out as drawn (tiles.png, in 05's order).
       const sheet = decodePng(await readFile(join(bundle, 'tiles.png')))
-      expect(clearCount(sheet)).toBe(tiles.reduce((sum, tile) => sum + clearCount(tile), 0))
+      const { width, height } = tiles[0]
+      const expectedSheet = blankImage(8 * width, 2 * height)
+      for (const [i, tile] of tiles.entries()) {
+        paste(expectedSheet, tile, i % 8 * width, Math.floor(i / 8) * height)
+      }
+      expect(sheet).toEqual(expectedSheet)
     }, 120000)
   }
+
+  it('옛 옆뷰 경계 모양에 빠진 장식은 다음 요청에만 기본값을 쓰고, 명시한 값은 유지한다', async () => {
+    const green = '#88bb80'
+    const { lib, asset } = await tileset('side', 'empty', [...SAND, green])
+    const values = { ...proposedEdge(16), seed: 7 }
+    const shape = await saveEdgeShape(lib.root, asset.meta.assetId, { schemaVersion: 1, revision: 0, values, brush: {} })
+    const side = { ...EDGE_SIDE_DEFAULTS, capColor: green }
+    expect((await readTestMap(lib.root, asset.meta.assetId))?.edge?.values).toEqual({ ...values, side })
+    await askEdge(target(asset), 2, '가장자리에 풀')
+    expect((await readEdgeAsk(target(asset)))!.file.asked!.edge.values).toEqual({ ...values, side })
+    expect((await readEdgeShape(lib.root, asset.meta.assetId))!.file).toEqual(shape)
+
+    const custom = { cap: 0, capColor: null, drape: 0, brightness: 100 }
+    await saveEdgeShape(lib.root, asset.meta.assetId, { ...shape, values: { ...values, side: custom } })
+    await askEdge(target(asset), 2, '가장자리에 풀')
+    expect((await readEdgeAsk(target(asset)))!.file.asked!.edge.values).toEqual({ ...values, side: custom })
+  })
 
   const plainTile = (colors: string[]): Rgba => {
     const image = blankImage(16, 16)
