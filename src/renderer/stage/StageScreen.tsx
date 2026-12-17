@@ -95,7 +95,6 @@ import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
 import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
 import { settingByKey } from '../../shared/checkSettings'
-import { useStageSettings } from '../common/StageSettings'
 import { EffectsWorkspace } from '../workspace/effects/EffectsWorkspace'
 
 export interface StageScreenProps {
@@ -221,9 +220,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [relist, setRelist] = useState(0)
   const runs = useAssetRuns(root, assetId)
-  const { settings, error: settingsError } = useStageSettings()
-  const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic &&
-    !settingsError && (settings === null || settings.workspace)
+  const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic
 
   useEffect(() => {
     let live = true
@@ -288,12 +285,12 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       </div>
     )
   }
-  if (!props.classic && settings?.workspace && stage.kindPanel?.layered?.kind === 'effect') {
+  if (!props.classic && stage.kindPanel?.layered?.kind === 'effect') {
     return <LayeredEffectsWorkspace key={assetId} {...props} stage={stage} view={stage.kindPanel.layered} applyStage={applyStage} />
   }
   const effectFrames = stages.find(({ def }) => def.id === EFFECT_FRAMES_STAGE)
   const effectFinish = stages.find(({ def }) => def.id === EFFECT_FINISH_STAGE)
-  if (!props.classic && settings?.workspace && graph.kind === 'effect' && graph.method === 'pixel' && effectFrames && effectFinish &&
+  if (!props.classic && graph.kind === 'effect' && graph.method === 'pixel' && effectFrames && effectFinish &&
       (stageId === EFFECT_FRAMES_STAGE || stageId === EFFECT_FINISH_STAGE)) {
     return <EffectsWorkspace key={assetId} {...props} framesStage={effectFrames} finishStage={effectFinish} runs={runs}
       applyStage={applyStage} />
@@ -303,7 +300,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       {...props}
       key={`${assetId}/${stage.def.id}`}
       graph={graph}
-      workspace={!props.classic && !!settings?.workspace}
+      workspace={!props.classic}
       onGraphChanged={() => setRelist((n) => n + 1)}
       stage={stage}
       stages={stages}
@@ -357,9 +354,8 @@ const NO_MOVES = new Set<string>()
 
 export function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
-  const workspaceOn = useStageSettings().settings?.workspace === true
   const kind = graph.kind
-  const tileWorkspaceOn = workspaceOn && (kind === 'material' || kind === 'tileset' || kind === 'wall')
+  const tileWorkspaceOn = kind === 'material' || kind === 'tileset' || kind === 'wall'
   const situation = stageSituation(stage, graph, stages, runs, labels)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
@@ -968,7 +964,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     checks.checkSaved(r.stage.draft.documentHash)
   } })
   const { edit: finishEditing, picking, pickedCells, pickOnPicture } = finish
-  const itemAnchor = useItemAnchor(target, workspaceOn && !p.classic && stage.kindPanel?.panel === 'item',
+  const itemAnchor = useItemAnchor(target, !p.classic && stage.kindPanel?.panel === 'item',
     stage.kindPanel?.lastFinishEditId ?? null)
   const editTile = async (job: (hash: string) => Promise<StageResult>): Promise<void> => {
     if (!stage.draft || rigBusyWhy) return
@@ -1882,7 +1878,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop'
   const propLayers = kindPanel?.layered?.kind === 'prop' ? kindPanel.layered : null
   const paintWork = paintRefine || (traits.paint && !!stage.methodScript)
-  if (workspaceOn && !p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
+  if (!p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
     const openEditor = (id = stage.def.id) => p.onEditor(id, graph.method, undefined, undefined, true)
     const busyWhy = p.busy ? '처리하는 중' : null
     const canReview = !stage.heldWhy && !upstreamShown

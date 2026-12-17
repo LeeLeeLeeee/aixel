@@ -31,7 +31,7 @@ export function ValueEffectsWorkspace(p: {
   target: EditorTarget; view: EffectEditorView; gameId: string | null; layers: EffectLayer[]; selected?: EffectLayer; busy: boolean; note: string | null
   profileRevision: number | null
   compare: StageCompare | null; onCompare: (compare: StageCompare | null) => void
-  onBack: () => void; onClassic: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
+  onBack: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
   onLayer: (layer: EffectLayer, reason: string) => void; onLayers: (layers: EffectLayer[], reason: string) => void
   onMove: (index: number, by: -1 | 1) => void; onCopy: (index: number) => void; onDrawPath: () => void
   onUse: (file: EffectFile) => void; onSeed: () => void; onExtra: (extra: 'shape' | 'variant') => void
@@ -212,8 +212,7 @@ export function ValueEffectsWorkspace(p: {
 
   return <WorkspaceFrame root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
     task="값 편집" tasks={[{ tasks: [
-      { id: 'values', label: '값 편집', status: '지금', current: true },
-      { id: 'classic', label: '기존 값 편집기로 열기', status: '', open: p.onClassic }
+      { id: 'values', label: '값 편집', status: '지금', current: true }
     ] }]}
     state={comparingTouch ? '끊긴 손질 비교' : touchView ? '표본 컷 손질' : view.dirty ? '고친 것 있음' : latest ? `${latest}판` : '확정 판 없음'}
     next={next}

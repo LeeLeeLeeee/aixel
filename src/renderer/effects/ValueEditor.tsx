@@ -6,7 +6,6 @@ import type { EffectEditorAction, EffectEditorView } from '../../shared/effects/
 import type { PathRef } from '../../shared/effects/paths'
 import { newEffectLayer, START_SHAPES, STYLE_LABEL, TEMPLATES, type StartShape } from '../../shared/effects/params'
 import type { EffectFile, EffectLayer } from '../../shared/effects/types'
-import { useStageSettings } from '../common/StageSettings'
 import { ValueEffectsWorkspace } from '../workspace/effects/ValueEffectsWorkspace'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo, useEffectSendGame } from './EffectSendDialog'
@@ -40,8 +39,6 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   onOpen: (assetId: string) => void; note?: string | null
 }): React.JSX.Element {
   const { root, assetId, stageId } = target
-  const { settings } = useStageSettings()
-  const [classic, setClassic] = useState(false)
   const [view, setView] = useState<EffectEditorView | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [kindToAdd, setKindToAdd] = useState<StartShape | 'stroke'>('ring')
@@ -251,7 +248,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
     startForm(extra)
     if (extra === 'variant') setFormName(`${document.name} 얼음`.slice(0, 40))
   }
-  const workspace = !!settings?.workspace && !classic
+  const workspace = true
   const baked = workspace ? layers.filter((layer) => !layer.hidden && view.touchStatuses.some((touch) => touch.layerId === layer.id && touch.state === 'attached')) : []
   const gameId = gameCheck.selected
   const sendDialog = sending && latest !== undefined ? <EffectSendDialog root={root} title={document.name} entries={[{ assetId, version: latest }]}
@@ -260,7 +257,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
       onEdit={(editedId) => { setSending(false); if (editedId !== assetId) onOpen(editedId) }} onSent={() => { setSentVersion(latest); void reload() }} /> : null
 
   if (workspace) return <ValueEffectsWorkspace target={target} view={view} gameId={gameId} profileRevision={gameCheck.revision} layers={layers} selected={selected} busy={busy}
-    note={error ?? message} compare={compare} onCompare={setCandidateCompare} onBack={onBack} onClassic={() => setClassic(true)}
+    note={error ?? message} compare={compare} onCompare={setCandidateCompare} onBack={onBack}
     onPick={setSelectedId} onAdd={addLayer} onLayer={updateLayer} onLayers={updateLayers} onMove={moveLayer} onCopy={copyLayer}
     onDrawPath={() => { if (selected?.style === 'stroke') drawPath(selected) }}
     onUse={useCandidate} onSeed={changeSeed} onExtra={openExtra} onSave={() => void act({ type: 'save' })}

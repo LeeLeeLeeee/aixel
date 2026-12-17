@@ -11,7 +11,6 @@ import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
 import { applyLayerPaint, openLayerPaint } from '../core/stages/layerPaint'
 import type { LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
-import { getSettings } from './stages'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
@@ -20,9 +19,8 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function currentView(session: EditorSession) {
-  const workspace = await getSettings().then((settings) => settings.workspace, () => false)
-  return session.view(workspace)
+function currentView(session: EditorSession) {
+  return session.view(true)
 }
 
 async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {

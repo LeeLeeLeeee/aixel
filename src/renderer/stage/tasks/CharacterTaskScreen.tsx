@@ -2,7 +2,6 @@ import { DesignMannequinReference } from './DesignMannequinReference'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WorkProgress } from '../WorkProgress'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
-import { useStageSettings } from '../../common/StageSettings'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
@@ -94,7 +93,6 @@ function taskRun(task: CharacterTaskView, stages: readonly StageView[], runs: Ru
 export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const { root, assetId, view, taskId } = p
   const runs = useAssetRuns(root, assetId)
-  const { settings } = useStageSettings()
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
   // W79: the asset's 화풍 판 in the asset line; 「새 판으로 다시」 and 「다른 화풍 고르기」 ask first, then 디자인 고르기 sends
@@ -130,7 +128,7 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   if (!task) return <div className="app task-screen">{frame}<p className="note page">이 일을 읽지 못했습니다.</p></div>
   // Keyed by task: 옛 판 열람, a failed 확정 and the message belong to the task they happened on.
   return <TaskView key={`${taskId}|${restartTick}`} {...p} task={task} frame={frame} runs={runs} labels={labels}
-    workspace={!!settings?.workspace && !p.classic && view.graph.method === 'pixel'} styleLine={styleLine} dialogs={dialog} />
+    workspace={!p.classic && view.graph.method === 'pixel'} styleLine={styleLine} dialogs={dialog} />
 }
 
 function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string>; workspace: boolean; styleLine: React.ReactNode; dialogs: React.ReactNode }): React.JSX.Element {
