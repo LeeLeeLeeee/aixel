@@ -121,7 +121,10 @@ export function edgeAskProblem(value: unknown, tileSize: number, area: number): 
 /** Whether two shapes draw the same pieces (값 · 붓 고침 · 허용 띠). */
 export function sameEdgeRun(a: TileEdgeRun, b: TileEdgeRun): boolean {
   const keys = (record: Record<string, string>) => Object.keys(record).filter((key) => /[01]/.test(record[key])).sort()
-  return a.band === b.band && (Object.keys(a.values) as (keyof TileEdgeValues)[]).every((key) => a.values[key] === b.values[key]) &&
+  // W85: 옆뷰 옆면 (`side`) is an object: compared by what it paints, so a received side-view shape is not 「바뀜」 by itself.
+  const painted = (side: TileEdgeValues['side']) => side && [side.cap, side.capColor, side.drape, side.brightness].join()
+  const valueKeys = new Set([...Object.keys(a.values), ...Object.keys(b.values)] as (keyof TileEdgeValues)[])
+  return a.band === b.band && [...valueKeys].every((key) => key === 'side' ? painted(a.values.side) === painted(b.values.side) : a.values[key] === b.values[key]) &&
     keys(a.brush).join() === keys(b.brush).join() && keys(a.brush).every((key) => a.brush[key] === b.brush[key])
 }
 

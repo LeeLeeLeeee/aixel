@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { QuarterSides, TilesetQuarterSidesView } from '../../../shared/quarterSides'
+import { QUARTER_SIDE_DEFAULTS, type QuarterSides, type TilesetQuarterSidesView } from '../../../shared/quarterSides'
 import type { StageTarget } from '../../../shared/stages'
 import { failureWords, mapSavesOf, untilSaved } from './mapSaves'
-
-export const QUARTER_SIDE_DEFAULTS: QuarterSides = { left: 70, right: 45, drop: 3 }
 
 export function useQuarterSides({ root, assetId }: StageTarget, quarter: boolean) {
   const line = mapSavesOf<QuarterSides>('quarter-sides', root, assetId)

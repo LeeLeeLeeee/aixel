@@ -56,7 +56,7 @@ import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } 
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
-import { createKindAsset, exportStageOf } from '../core/stages/kinds'
+import { createKindAsset, exportStageOf, readTileRequest } from '../core/stages/kinds'
 import { PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
@@ -933,7 +933,9 @@ export function registerStageIpc(): void {
         const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
         const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
         const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
-        return { assetId, name: asset.meta.name, kind: asset.meta.kind, output,
+        const settings = asset.meta.kind === 'material' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
+        return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,
+          ...(settings?.kind === 'material' && { view: settings.material.view }),
           ...(propPalette?.length ? { propPalette } : {}),
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
