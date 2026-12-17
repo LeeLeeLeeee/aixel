@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
-import { decodePng, encodePng } from '../../src/core/png'
+import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import type { TilesetSettings, TileView } from '../../src/shared/tileKinds'
 import { tempDir } from './helpers'
 
@@ -27,8 +27,7 @@ async function inspect(dir: string) {
   }
 }
 
-async function check(view: TileView) {
-  const dir = await fixture(view)
+async function check(dir: string) {
   const { kindSpec } = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8'))
   const tileset: TilesetSettings = {
     ...kindSpec.tileset,
@@ -52,11 +51,11 @@ async function check(view: TileView) {
   expect(Array.from(new Set(placed.data.filter((_, i) => i % 4 === 3))).sort()).toEqual([0, 255])
   const counts = edgeCheckCounts({ tileset, shape, band, placed, restored, holes, allowed: new Set(report.colors), uses: null })
   const empty = counts.pieces.reduce((sum, piece) => sum + piece.empty, 0)
-  return { counts, empty, report, shape, band, placed }
+  return { counts, empty, report, shape, band, placed, holes }
 }
 
 it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들이고 외딴 점을 지운다', async () => {
-  const { counts, empty, report } = await check('side')
+  const { counts, empty, report } = await check(await fixture('side'))
   expect(report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
   expect(empty).toBe(0)
   expect(counts.pieces.every((piece) => piece.offPalette === 0)).toBe(true)
@@ -65,16 +64,16 @@ it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들�
 })
 
 it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128쌍이 이어진다', async () => {
-  const { counts } = await check('quarter')
+  const { counts } = await check(await fixture('quarter'))
   expect(counts.pieces.every((piece) => piece.empty === 0 && piece.offPalette === 0)).toBe(true)
   expect(counts.pieces.reduce((sum, piece) => sum + piece.restored, 0)).toBeGreaterThan(0)
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
 })
 
 it('실제 탑다운 풀밭 덮개에서 열린 경계를 보존하고 Python과 TS 모두 닫힌 구멍만 막는다', async () => {
-  const { counts, empty, report, shape, band, placed } = await check('top-down')
+  const { counts, empty, report, shape, band, placed } = await check(await fixture('top-down'))
   expect(report.checks.filter(({ ok }) => !ok)).toEqual([
-    { id: 'alpha', ok: false, detail: '허용 띠 안 위 재질에 구멍이 있습니다(빈 픽셀 3개)' }
+    { id: 'alpha', ok: false, detail: '위 재질 경계에 닫힌 구멍이 있습니다(빈 픽셀 3개)' }
   ])
   expect(empty).toBe(3)
   expect(counts.pieces.filter((piece) => piece.empty > 0).map((piece) => piece.piece)).toEqual([2, 12])
@@ -82,6 +81,40 @@ it('실제 탑다운 풀밭 덮개에서 열린 경계를 보존하고 Python과
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
   expect(band.reduce((n, pixel, i) =>
     n + Number(pixel === 1 && shape.data[i * 4 + 3] === 255 && placed.data[i * 4 + 3] === 0), 0)).toBe(257)
+})
+
+it('띠 밖의 투명 픽셀이 갇히면 픽셀과 조각 검사에서 같은 구멍을 잡는다', async () => {
+  const dir = await fixture('top-down')
+  const picture = decodePng(await readFile(join(dir, 'island-base.png')))
+  const band = blankImage(picture.width, picture.height)
+  // Piece 4, local (2, 2). Leave a diagonal opening, with all four cardinal neighbours opaque.
+  const x = 34, y = 2
+  const gap = y * picture.width + x
+  expect(picture.data[gap * 4 + 3]).toBe(0)
+  for (let row = y - 1; row <= y + 1; row++) for (let col = x - 1; col <= x + 1; col++) {
+    const i = row * picture.width + col
+    if (i === gap || (row === y - 1 && col === x - 1)) continue
+    band.data.fill(255, i * 4, i * 4 + 4)
+    picture.data.set([0x43, 0x85, 0x75, 255], i * 4)
+  }
+  await writeFile(join(dir, 'island-band.png'), encodePng(band))
+  const input = join(dir, 'input.png')
+  await writeFile(input, encodePng(picture))
+
+  const closed = await check(dir)
+  expect(closed.report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(false)
+  expect(closed.band[gap]).toBe(0)
+  expect(closed.holes?.[gap]).toBe(1)
+  expect(closed.empty).toBe(1)
+  expect(closed.counts.pieces[4]).toMatchObject({ empty: 1, errors: [{ x: 2, y: 2 }] })
+  expect(closed.counts).toMatchObject({ pairs: 128, seamPixels: 0 })
+
+  picture.data.fill(0, (gap + 1) * 4, (gap + 2) * 4)
+  await writeFile(input, encodePng(picture))
+  const opened = await check(dir)
+  expect(opened.report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
+  expect(opened.holes?.[gap]).toBe(0)
+  expect(opened.empty).toBe(0)
 })
 
 it('쿼터뷰 띠 밖의 1px 투명 줄은 마름모 바깥과 연결된 경우에만 복원한다', async () => {

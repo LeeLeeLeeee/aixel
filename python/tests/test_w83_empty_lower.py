@@ -23,8 +23,8 @@ import tempfile  # noqa: E402
 from PIL import Image  # noqa: E402
 
 
-def empty_island(view, size=16):
-    settings = {**settings_of(16, view), "tileSize": size, "lower": {"source": "empty"}}
+def empty_island(view, size=16, layout=16):
+    settings = {**settings_of(layout, view), "tileSize": size, "lower": {"source": "empty"}}
     picture = island(settings)
     water = np.zeros(picture.shape[:2], bool)
     for colour in WATER:
@@ -80,7 +80,7 @@ class EmptyLowerFit(unittest.TestCase):
                 self.assertTrue((alpha[solid] == 255).all())
 
     def test_a_hole_in_the_upper_material_still_fails(self):
-        for view in ("quarter", "top-down"):
+        for view in ("quarter", "top-down", "side"):
             with self.subTest(view=view):
                 settings, picture = empty_island(view)
                 w, h = tile_size(settings)
@@ -92,21 +92,22 @@ class EmptyLowerFit(unittest.TestCase):
                 self.assertFalse(result.get("ok"))
                 failure = result.get("failure") or result
                 self.assertEqual(failure["code"], "face-empty")
+                if view != "quarter":
+                    self.assertIn("위 재질 자리만 불투명하게 채우고 빈 곳은 투명하게 남겨 주세요.", failure["message"])
 
     def test_a_painted_empty_place_says_so_with_the_same_code(self):
         # W84 써 보기: a 시안 that fills the 빈 곳 with the upper material failed as 「견본 면에 빈 칸」 while the error
         # list named it 「참조 틀과 어긋남」. Both now say the 빈 곳 was painted.
-        for view in ("top-down", "side"):
-            with self.subTest(view=view):
-                settings, picture = empty_island(view)
+        for view, layout in (("top-down", 16), ("side", 16), ("quarter", 16), ("quarter", 47)):
+            with self.subTest(view=view, layout=layout):
+                settings, picture = empty_island(view, layout=layout)
                 clear, _ = sky_sample_masks(settings)
                 picture[clear] = [*COLORS_RGB[0], 255]
                 result = tile_fit.fit("tileset", magnified(picture), settings, COLORS)
                 self.assertFalse(result.get("ok"))
                 failure = result.get("failure") or result
                 self.assertEqual(failure["code"], "empty-painted")
-                self.assertIn("빈 곳 자리에 칠한 칸이", failure["message"])
-                self.assertNotIn("견본 면에 빈 칸", failure["message"])
+                self.assertIn(f"빈 곳 자리에 칠한 칸이 {int(clear.sum())}개 있습니다. 빈 곳은 투명하게 비워 주세요.", failure["message"])
 
     def test_outside_the_band_the_clear_place_comes_back(self):
         # The joined island as 02 keeps it: a colour drawn on the empty place outside the band goes back to clear.
@@ -262,6 +263,26 @@ class EmptyLowerFit(unittest.TestCase):
                 self.assertEqual(result["code"], "face-empty")
                 self.assertTrue(result["bandHoles"][hole])
                 self.assertEqual(int(result["bandHoles"].sum()), 1)
+
+    def test_a_gap_outside_the_band_must_reach_the_exterior_by_cardinal_steps(self):
+        for view, y, x in (("top-down", 2, 18), ("side", 2, 18), ("quarter", 7, 108)):
+            with self.subTest(view=view):
+                settings, picture, _ = edge_island(view)
+                band = np.zeros(picture.shape[:2], bool)
+                band[y - 1:y + 2, x - 1:x + 2] = True
+                band[y, x] = band[y - 1, x - 1] = False
+                drawn = picture.copy()
+                drawn[band] = [*COLORS_RGB[0], 255]
+                closed = self.design_fit(settings, picture, drawn, band)
+                self.assertFalse(closed["ok"])
+                self.assertEqual(closed["code"], "face-empty")
+                self.assertTrue(closed["bandHoles"][y, x])
+                self.assertEqual(int(closed["bandHoles"].sum()), 1)
+
+                drawn[y, x + 1] = 0
+                opened = self.design_fit(settings, picture, drawn, band)
+                self.assertTrue(opened["ok"], (opened.get("failure") or opened).get("message"))
+                self.assertFalse(opened["bandHoles"].any())
 
 
 if __name__ == "__main__":
