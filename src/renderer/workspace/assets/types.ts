@@ -30,6 +30,11 @@ export interface CharacterSlots {
   state?: string | null
   /** W89 a1: why a run ended as it did (the state's 「검사에서 멈춤」, 「실행 실패」…), one line on the status bar. */
   note?: string | null
+  /**
+   * Which run end `note` is about (a run id and how it ended). A new key clears the editor's own last note; the same key
+   * read again (a candidate read once more) keeps a later editor note over it (리뷰 9).
+   */
+  noteKey?: string | null
   /** Before the editor's own tool values on the second line. */
   bar?: ReactNode
   /** Replaces the editor's timeline (첫 동작: 「동작 없음 · + 걷기 …」). */

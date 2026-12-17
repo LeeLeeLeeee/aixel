@@ -3,7 +3,8 @@ import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { PickInfo } from '../../src/shared/motions'
 import type { RunView } from '../../src/shared/runs'
 import { touchStageId } from '../../src/renderer/editor/StagePanels'
-import { directionsToDraw, motionRunEnd, pressEnd, pressResults, resultToOpen, runEndWhy } from '../../src/renderer/workspace/assets/motionRunEnd'
+import { DRAWN_FIT_STOP } from '../../src/shared/motions'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy } from '../../src/renderer/workspace/assets/motionRunEnd'
 import { RUN_END_WORDS } from '../../src/renderer/workspace/runEndWords'
 
 type Job = PickInfo['jobs'][number]
@@ -30,21 +31,31 @@ function job(patch: Partial<Job> = {}): Job {
 }
 
 describe('W89 a1 · 캐릭터 작업 화면의 실행 끝 상태', () => {
-  it('1 · 크기·잘림 검사로 멈춘 컷 결과는 「검사에서 멈춤」, 보던 방향 결과를 먼저 열고 여러 방향을 센다', () => {
-    const stopped = job({ stop: { stageId: east, text: '오른쪽 · 컷 그리기 멈춤: 그림 크기나 잘림을 확인해 주세요.', at: 'now', runId: 'r-east' } })
+  it('1 · 멈춘 만들기의 결과는 그 만들기가 멈춘 실행으로만 찾고, 상태는 그 결과를 따른다', () => {
+    const stopped = job({ stop: { stageId: east, text: `오른쪽 · 컷 그리기 멈춤: ${DRAWN_FIT_STOP}`, at: 'now', runId: 'r-east' } })
     const runs = [run('r-east', east), run('r-west', west, { baseHash: 'h2' }), run('r-base', base, { decision: 'accepted' })]
-    const results = pressResults(stopped, runs)
-    expect(results.map(({ stageId, checkStopped }) => [stageId, checkStopped])).toEqual([[east, true], [west, false]])
-    expect(pressEnd(stopped, runs)).toBe('checkStopped')
+    expect(pressResult(stopped, runs)).toEqual({ stageId: east, dir: 'e', runId: 'r-east', checkStopped: true })
     expect(RUN_END_WORDS[pressEnd(stopped, runs)!]).toBe('검사에서 멈춤')
-    // The direction shown first, else the press's first result.
-    expect(resultToOpen(results, 'w')?.stageId).toBe(west)
-    expect(resultToOpen(results, null)?.stageId).toBe(east)
-    // Not stopped on a check: the result only waits.
-    expect(pressEnd(job(), [run('r-west', west)])).toBe('waiting')
-    // A press still going takes its own results; a result of another kind (컷 다시 요청) is not the press's.
-    expect(pressResults({ ...stopped, running: true }, runs)).toEqual([])
-    expect(pressResults(job(), [run('redo', east, { task: { kind: 'redo', redo: { kind: 'cuts', frameIds: ['c1'], reason: '' } } })])).toEqual([])
+    // 리뷰 1: 동쪽 만들기가 실패한 뒤 서쪽을 따로 그려 둔 결과는 이 만들기의 것이 아니다.
+    const failedEast = job({ stop: { stageId: east, text: '오른쪽 · 실패', at: 'now', runId: 'f-east' } })
+    const eastFailed = run('f-east', east, { state: 'failed', decision: null, failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다', detail: null } })
+    expect(pressResult(failedEast, [eastFailed, run('r-west', west)])).toBeNull()
+    expect(pressEnd(failedEast, [eastFailed, run('r-west', west)])).toBe('failed')
+    // 크기·잘림이 아닌 까닭으로 남은 결과는 「결과 받기 전」.
+    expect(pressEnd(job({ stop: { stageId: east, text: '받기 실패', at: 'now', runId: 'r-east' } }), runs)).toBe('waiting')
+    // 아직 만드는 중이면 결과는 만들기가 받는다.
+    expect(pressResult({ ...stopped, running: true }, runs)).toBeNull()
+  })
+
+  it('1 · 리뷰 7: 멈춘 결과를 받거나 버리면 그 멈춤은 끝난 것으로 본다', () => {
+    const stopped = job({ stop: { stageId: east, text: `오른쪽 · 컷 그리기 멈춤: ${DRAWN_FIT_STOP}`, at: 'now', runId: 'r-east' } })
+    for (const decision of ['discarded', 'accepted'] as const) {
+      const runs = [run('r-east', east, { decision })]
+      expect(pressResult(stopped, runs)).toBeNull()
+      expect(liveStop(stopped, runs)).toBeNull()
+      expect(pressEnd(stopped, runs)).toBeNull()
+    }
+    expect(liveStop(stopped, [run('r-east', east)])).toEqual(stopped.stop)
   })
 
   it('2 · 계획 검사와 자세 검토 거절은 실행 전후 모두 「검사에서 멈춤」', () => {
@@ -54,7 +65,7 @@ describe('W89 a1 · 캐릭터 작업 화면의 실행 끝 상태', () => {
     expect(pressEnd(job({ stop: { stageId: base, text: '거절', at: 'now', runId: 'r-ref' } }), [refusedRun])).toBe('checkStopped')
     expect(pressEnd(job({ steps: [{ stageId: base, dir: null, label: '기준 방향', state: 'stopped', text: '거절', refused: true }] }), [])).toBe('checkStopped')
     // The motion's own refusal is its check state, not 「실행 실패」.
-    expect(motionRunEnd([refusedRun], 'h1')).toBeNull()
+    expect(motionRunEnd([refusedRun], 'h1', true)).toBeNull()
   })
 
   it('3 · 방향을 더 그리는 캐릭터는 방향 그림 판이 없으면 그 단계가 다음 일', () => {
@@ -74,16 +85,21 @@ describe('W89 a1 · 캐릭터 작업 화면의 실행 끝 상태', () => {
     expect(touchStageId(undefined)).toBe('04-touch')
   })
 
-  it('5 · 실패와 그만둠은 지금 작업본의 마지막 그리기만, 지나간 것은 가리지 않는다', () => {
-    const failed = run('f', base, { state: 'failed', decision: null, failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다', detail: null } })
-    expect(motionRunEnd([failed], 'h1')).toEqual({ end: 'failed', run: failed })
+  it('5 · 실패와 그만둠은 보이는 것에 대한 마지막 그리기만, 지나간 것은 가리지 않는다', () => {
+    const cutsRun = (patch: Partial<RunView>) => run('f', base, { state: 'failed', decision: null, failure: { reason: 'Codex가 그림을 만들지 않고 끝났습니다', detail: null }, ...patch })
+    const failed = cutsRun({})
+    expect(motionRunEnd([failed], 'h1', false)).toEqual({ end: 'failed', run: failed })
     expect(runEndWhy(failed)).toBe('Codex가 그림을 만들지 않고 끝났습니다')
     const canceled = run('c', base, { state: 'canceled', decision: null, cancelReason: '사람이 멈춤' })
-    expect(motionRunEnd([canceled], 'h1')?.end).toBe('canceled')
+    expect(motionRunEnd([canceled], 'h1', false)?.end).toBe('canceled')
     // Drawn or taken since: past. A later check run does not hide it; a later good drawing does.
-    expect(motionRunEnd([failed], 'h-new')).toBeNull()
-    expect(motionRunEnd([run('k', base, { task: { kind: 'check', question: '검토' }, state: 'done', decision: 'accepted' }), failed], 'h1')?.end).toBe('failed')
-    expect(motionRunEnd([run('ok', base, { decision: 'accepted' }), failed], 'h1')).toBeNull()
+    expect(motionRunEnd([failed], 'h-new', false)).toBeNull()
+    expect(motionRunEnd([run('k', base, { task: { kind: 'check', question: '검토' }, state: 'done', decision: 'accepted' }), failed], 'h1', false)?.end).toBe('failed')
+    expect(motionRunEnd([run('ok', base, { decision: 'accepted' }), failed], 'h1', false)).toBeNull()
+    // 리뷰 3: 첫 만들기의 baseHash는 새 작업본의 것이라 작업본(없음)과 비교하지 않는다. 만들기가 아직 필요하면 지금 일.
+    const build = cutsRun({ task: { kind: 'stage' }, baseHash: 'ai-draft' })
+    expect(motionRunEnd([build], null, true)?.end).toBe('failed')
+    expect(motionRunEnd([build], 'h1', false)).toBeNull()
     // The press: the person's 그만두기, or its failed run.
     expect(pressEnd(job({ stop: { stageId: base, text: '사람이 멈춤', at: 'now', person: true } }), [])).toBe('canceled')
     expect(pressEnd(job({ stop: { stageId: base, text: '실패', at: 'now', runId: 'f' } }), [failed])).toBe('failed')

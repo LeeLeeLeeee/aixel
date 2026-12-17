@@ -511,9 +511,42 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
       await expect(next).toHaveText('다시 요청 · 1컷')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()
-      // W89 a1: 그만둔 컷 그리기는 이 동작에서도 「그만둠」 · 「다시 요청」(남은 컷을 다시 보냄).
+      // W89 a1: 그만둔 컷 그리기는 이 동작에서도 「그만둠」 · 「다시 요청」(그 실행이 그리던 컷을 다시 보냄).
       await expect(next).toHaveText('다시 요청')
       await expect(state).toHaveText('그만둠')
+
+      // W89 a1 리뷰 10: 고른 컷 다시 요청을 보내고 취소하면 「그만둠」, 「다시 요청」은 같은 컷과 까닭으로 요청 줄을 다시 연다.
+      const cut2 = (await page.evaluate((t) => window.aixelMotions.open(t), { root, assetId, stageId })).frames[1].id
+      const redoRuns = async () => (await page.evaluate((t) => window.aixelRuns.assetRuns(t.root, t.assetId), { root, assetId }))
+        .filter((run) => run.target.stageId === stageId && run.task.kind === 'redo')
+      const askCut2 = async () => {
+        await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
+        await page.getByRole('button', { name: '편집', exact: true }).click()
+        await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
+      }
+      const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })
+      await askCut2()
+      if (await reason.isVisible()) await reason.fill('다리를 벌려 주세요')
+      await ai.hold()
+      await next.click()
+      await expect(state).toHaveText(/컷 그리는 중|AI 대기 중/, { timeout: 60_000 })
+      await page.getByRole('button', { name: '취소', exact: true }).click()
+      await ai.go()
+      await expect(state).toHaveText('그만둠', { timeout: 60_000 })
+      await expect(next).toHaveText('다시 요청')
+      expect((await redoRuns()).map((run) => [run.state, run.task.kind === 'redo' && run.task.redo.kind === 'cuts' ? run.task.redo.frameIds : null]))
+        .toEqual([['canceled', [cut2]]])
+      await next.click()
+      await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
+      if (await reason.isVisible()) await expect(reason).toHaveValue('다리를 벌려 주세요')
+      await expect(next).toHaveText('다시 요청 · 1컷')
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 120_000 })
+      await expect(state).toHaveText(/결과 받기 전|검사에서 멈춤/)
+      const sent = await redoRuns()
+      expect(sent).toHaveLength(2)
+      expect(sent.map((run) => run.task.kind === 'redo' && run.task.redo.kind === 'cuts' ? run.task.redo.frameIds : null)).toEqual([[cut2], [cut2]])
+      expect(sent[0].state).toBe('done')
     })
   } finally {
     await fixture.dispose()

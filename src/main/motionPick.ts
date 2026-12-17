@@ -2,7 +2,7 @@
 import { notePickStop, readPick, resumePick, startPick } from '../core/stages/motionPick'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
-import { TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
+import { DRAWN_FIT_STOP, TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
 import type { RunTask, RunView, RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { runService } from './runner/service'
@@ -128,7 +128,7 @@ export async function takeBuild(
       return { text: PERSON_STOP }
     }
     if (ownDrawing && result?.drawnFitWarnings?.length) {
-      return { text: '그림 크기나 잘림을 확인해 주세요. 이 방향을 열어 결과를 비교한 뒤 받아들이거나 버려 주세요.', runId: ended.runId }
+      return { text: DRAWN_FIT_STOP, runId: ended.runId }
     }
     const taken = result && await runs.accept({ runId: ended.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
     if (taken?.ok) return null

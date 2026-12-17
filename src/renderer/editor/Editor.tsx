@@ -178,9 +178,10 @@ export function Editor({
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
-  // W89 a1: a run's end said by the character (its note) is newer than the editor's last result; a later one shows over it.
-  const characterNote = character?.note ?? null
-  useEffect(() => { if (characterNote) setNote(null) }, [characterNote])
+  // W89 a1: a new run end said by the character (its note, under a new key) is newer than the editor's last result;
+  // the same run read again keeps an editor note made since.
+  const characterNoteKey = character?.noteKey ?? null
+  useEffect(() => { if (characterNoteKey) setNote(null) }, [characterNoteKey])
   const [tool, setTool] = useState<Tool>('pencil')
   const [dither, setDither] = useState<{
     layerId: string

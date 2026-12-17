@@ -19,3 +19,9 @@
 .ms-handle:disabled { opacity: .4; cursor: default; }
 /* 1280 둘째 줄에 값 이름까지 보이도록 안쪽 여백을 줄인다. */
 .ms-value, .ms-ai, .ms-name { padding: 0 2px 0 6px; font-size: 12px; }
+
+/* W89 a1: 좁은 창에서 새 동작 자리의 둘째 줄은 묶음 단위로 두 줄(값 묶음 · 편집기 단추). 상태와 큰 단추는 그 자리 그대로. */
+.wa-bar-group { display: flex; flex: none; align-items: center; gap: 6px; }
+.ws-bar-tools:has(> .wa-bar-group) { flex-wrap: wrap; row-gap: 4px; padding: 4px 0; }
+.ws:has(.wa-bar-group) { grid-template-rows: 40px minmax(48px, auto) minmax(0, 1fr) 180px 40px; }
+.ws.ws-no-timeline:has(.wa-bar-group) { grid-template-rows: 40px minmax(48px, auto) minmax(0, 1fr) 0 40px; }
