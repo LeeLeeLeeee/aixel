@@ -178,6 +178,10 @@ export function Editor({
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
+  // W89 a1: a new run end said by the character (its note, under a new key) is newer than the editor's last result;
+  // the same run read again keeps an editor note made since.
+  const characterNoteKey = character?.noteKey ?? null
+  useEffect(() => { if (characterNoteKey) setNote(null) }, [characterNoteKey])
   const [tool, setTool] = useState<Tool>('pencil')
   const [dither, setDither] = useState<{
     layerId: string
@@ -1911,7 +1915,8 @@ export function Editor({
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' }}
       history={<HistoryPanel rows={view.history} />}
-      note={note ? <span className={note.refused ? 'ed-msg-refused' : undefined} title={note.text}>{note.refused ? `거절함 · ${note.text}` : note.text}</span> : fence.kind ? '울타리 ' + GUIDE_SHAPES[fence.kind] + ' · 끌어서 그리고 손잡이로 조절' : hint}
+      note={note ? <span className={note.refused ? 'ed-msg-refused' : undefined} title={note.text}>{note.refused ? `거절함 · ${note.text}` : note.text}</span>
+        : character?.note ? <span title={character.note}>{character.note}</span> : fence.kind ? '울타리 ' + GUIDE_SHAPES[fence.kind] + ' · 끌어서 그리고 손잡이로 조절' : hint}
       // W81 F2b: the part line (지금 부위 …) is said here, not over the picture.
       info={[partRange?.line && !played ? partRange.line : null, `${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
         view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}

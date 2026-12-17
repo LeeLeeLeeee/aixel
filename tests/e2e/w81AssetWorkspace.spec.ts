@@ -1118,7 +1118,9 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 30_000 })
-      await expect(page.locator('.ws-state')).toContainText('후보')
+      // W89 a1: 「결과 받기 전」, which cuts in the bottom line.
+      await expect(page.locator('.ws-state')).toHaveText('결과 받기 전')
+      await expect(page.locator('.ws-note')).toContainText('후보 · 컷 3')
       // The candidate is the AI's cut 3 over the canvas (리뷰 3).
       await expect(page.locator('.wa-candidate img')).toBeVisible()
       await shot(page, '12-cut-candidate')
