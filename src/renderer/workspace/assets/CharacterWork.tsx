@@ -860,7 +860,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       side: sendBox,
       onDraft: noCuts ? onPoseDraft : onDraft,
       ...(noCuts ? { timeline: null } : {}),
-      checks,
+      // The refusal's whole reason is in the check list too; the second line cuts a long one.
+      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : checks,
       checkActions: [recheck, ...(leave ? [leave] : [])],
       openChecks: checksSeq,
       body,
@@ -950,7 +951,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (needsFrames && shownView) {
       slots.next = { id: 'build', label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
         run: () => void motionAct('만들기 보내는 중', () => startStage(shownView)) }
-      slots.state = buildFailure ? `만들기 실패 · ${buildFailure}` : upstream ? '결과를 받으면 손질한 픽셀을 옮깁니다' : '컷 만들기 필요'
+      slots.state = buildFailure ? `만들기 실패 · ${buildFailure}` : upstream ? '새 기준 컷 만들기 전' : '컷 만들기 필요'
     } else if (noCuts) {
       slots.next = { id: 'build', label: '동작 만들기', run: () => undefined, disabledWhy: '동작 읽는 중' }
     } else if (retryCuts.length && shownView) {
