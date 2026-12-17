@@ -16,6 +16,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { createMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
+import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
 
 const FX = '푸른 불꽃'
 const SIZE = 32
@@ -191,6 +192,7 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
       })
 
       await test.step('이전 판과 비교: 밀어 보기와 겹쳐 보기, 보는 동안 읽기만', async () => {
+        // 작업본이 1판과 같은 동안.
         await expect(page.getByText('비교할 이전 컷 없음')).toBeVisible()
         await heads.nth(2).click()
         await floor('어둡게').click()
@@ -247,6 +249,10 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
         await button('멈춤').click()
         await page.locator('[data-row-id="character"] .wt-row-name').click()
         await expect(page.getByLabel('공격자')).toBeVisible()
+        const rowName = page.locator('[data-row-id="character"] .wt-row-name')
+        await expect(rowName).toHaveText('캐릭터 참고')
+        expect(await rowName.evaluate((node) => node.scrollWidth <= node.clientWidth), '고른 줄의 이름이 잘리지 않음').toBe(true)
+        await shot(page, 'fx-character-row')
         // 왼쪽을 봐도 1판은 왼쪽, 작업본은 오른쪽.
         await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '왼쪽', exact: true }).click()
         await page.locator('[data-row-id="effect"] .wt-row-name, [data-row-id^="layer:"] .wt-row-name').first().click()
@@ -272,6 +278,90 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
         await open()
         await expect(page.getByLabel('바닥 타일셋')).toHaveValue(fx.stone)
       })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W87: 확정 판이 없으면 비교할 수 없고, 한 컷이면 시간표 머리가 같은 자리에서 흐리고, 레이어 이펙트는 재생 끝 안에서 40ms씩 넘긴다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w87-fx-edge-'))
+  try {
+    registerBuiltinMethods()
+    const root = join(temp, 'library')
+    const lib = await createLibrary(root, '판 없음과 한 컷 시험')
+    for (const [name, frameCount] of [['판 없는 불꽃', 3], ['한 컷 불꽃', 1]] as const) {
+      const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+        settings: { kind: 'effect', effect: { frameWidth: SIZE, frameHeight: SIZE, frameCount, durationMs: 100, loop: true } } })
+      const first = new StageStore<PixelDocument>(asset, '02-pixel')
+      await first.createDraft(pixelDocument(SIZE, SIZE, [BLUE, TEAL, WHITE], await asset.blobs.put(encodePng(flame(8)), 'png')), 'human')
+      await first.commitVersion('human')
+      await prepareEffectWorkspace({ root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE })
+      expect(await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()).toBeNull()
+    }
+    // 100ms 이펙트: 눈금은 시전 1000ms까지 그려진다.
+    await layeredEffect(lib, '짧은 마법진', (put) => {
+      const doc = magicCircle(put)
+      return { ...doc, layers: doc.layers.flatMap((layer) => layer.id === 'rune' && layer.body.kind === 'frames' && layer.play ? [{ ...layer, speed: 1,
+        play: { ...layer.play, delayMs: 0, lasts: 'once' as const }, body: { ...layer.body, cuts: layer.body.cuts.slice(0, 2).map((cut) => ({ ...cut, durationMs: 50 })) } }] : []) }
+    })
+    const user = join(temp, 'user')
+    await mkdir(user)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 720 })
+      const button = (label: string) => page.getByRole('button', { name: label, exact: true })
+      const heads = page.locator('.wt-cut')
+      const controls = ['재생', '이전 컷', '다음 컷', '반복']
+      const places = () => page.locator('.wt-controls').locator('button, select').evaluateAll((items) => items.map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect()
+        return [x, y, width, height]
+      }))
+      const leave = () => button('라이브러리').first().click()
+
+      await button('판 없는 불꽃').click()
+      await expect(heads).toHaveCount(3)
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await expect(page.getByText('비교할 이전 컷 없음')).toBeVisible()
+      // 고쳐도 견줄 판은 생기지 않고, 계속 그릴 수 있다(첫 컷은 잠겨 있어 둘째 컷에).
+      await heads.nth(1).click()
+      await expect(page.locator('.ws-state')).toContainText('컷 2')
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await button(WHITE).click()
+      await page.locator('.ed-hit').click({ position: { x: 20, y: 20 } })
+      await expect(button('되돌리기')).toBeEnabled()
+      await expect(page.getByText('비교할 이전 컷 없음')).toBeVisible()
+      await expect(page.getByLabel('이전 판 비교')).toHaveCount(0)
+      await expect(button('밀어 보기')).toHaveCount(0)
+      await expect(button('연필')).toBeEnabled()
+      for (const name of controls) await expect(button(name)).toBeEnabled()
+      const before = await places()
+      await leave()
+
+      await button('한 컷 불꽃').click()
+      await expect(heads).toHaveCount(1)
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      for (const name of controls) await expect(button(name)).toBeDisabled()
+      await expect(page.getByLabel('재생 속도')).toBeDisabled()
+      expect(await places()).toEqual(before)
+      await shot(page, 'fx-one-cut')
+      await leave()
+
+      await button('짧은 마법진').click()
+      const info = page.locator('.ws-info')
+      await expect(info).toContainText(' · 0ms')
+      await button('이전 컷').click()
+      await expect(info).toContainText(' · 80ms')
+      await button('다음 컷').click()
+      await expect(info).toContainText(' · 0ms')
+      // 재생이 끝난 뒤의 눈금에서도 재생 구간으로 돌아온다.
+      await page.getByLabel('장면 시각').fill('900')
+      await expect(info).toContainText(' · 900ms')
+      await button('이전 컷').click()
+      await expect(info).toContainText(' · 80ms')
     } finally {
       await app.close()
     }

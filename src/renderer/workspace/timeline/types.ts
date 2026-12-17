@@ -47,7 +47,8 @@ export interface TimelineRow {
 
 export type TimelineAxis =
   | { kind: 'columns'; columns: readonly TimelineColumn[]; columnWidth?: number; canCheck?: boolean }
-  | { kind: 'time'; durationMs: number; pxPerMs?: number; tickMs?: number }
+  /** `playMs`: where playback really ends, when the ruler is drawn longer than that. */
+  | { kind: 'time'; durationMs: number; playMs?: number; pxPerMs?: number; tickMs?: number }
 
 export interface TimelineSelection {
   rowId: string | null

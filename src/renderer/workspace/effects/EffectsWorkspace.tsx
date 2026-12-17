@@ -211,7 +211,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const order = seam ? seamOrder(cuts.length) : cuts.map((_, index) => index)
   const playSpans = timelineSpans(order.map((index) => columns[index]))
   const play = useTimelinePlayback({
-    startMs: 0, endMs: playSpans.at(-1)?.endMs ?? 0,
+    startMs: 0, endMs: cuts.length > 1 ? playSpans.at(-1)?.endMs ?? 0 : 0,
     selectedMs: seam ? 0 : spans[selectedIndex]?.startMs,
     playing, setPlaying, repeat: repeat ?? !!frames?.loop, setRepeat,
     speedControl: {

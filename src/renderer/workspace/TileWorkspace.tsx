@@ -286,7 +286,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     ? motion.durations.map((durationMs, i) => ({ id: String(i), label: `${i + 1}컷`, durationMs }))
     : cuts.map(({ id }, i) => ({ id, label: p.kind === 'material' ? `변형 ${i + 1}` : `조각 ${i + 1}`, blocked: blocked.some((value) => value.frameId === id) }))
   const spans = timelineSpans(columns)
-  const playback = useTimelinePlayback({ startMs: 0, endMs: spans.at(-1)?.endMs ?? 0, selectedMs: spans[Number(selected)]?.startMs ?? 0,
+  const playback = useTimelinePlayback({ startMs: 0, endMs: columns.length > 1 ? spans.at(-1)?.endMs ?? 0 : 0, selectedMs: spans[Number(selected)]?.startMs ?? 0,
     playing, setPlaying, repeat: loop, setRepeat: setLoop })
   const motionFrame = Math.max(0, timelineFrameIndex(spans, playback.sceneMs))
   const showMotion = motion && (motion.island || motion.river)

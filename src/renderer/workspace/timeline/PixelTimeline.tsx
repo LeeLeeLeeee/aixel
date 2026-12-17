@@ -43,7 +43,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   const first = view.frames.findIndex(({ id }) => id === range.frames[0]?.id)
   const selected = view.frames.findIndex(({ id }) => id === view.frameId)
   const startMs = spans[first]?.startMs ?? 0
-  const endMs = range.frames.length > 0 ? spans[first + range.frames.length - 1]?.endMs ?? startMs : startMs
+  const endMs = range.frames.length > 0 && view.frames.length > 1 ? spans[first + range.frames.length - 1]?.endMs ?? startMs : startMs
   const [repeat, setRepeat] = useState<boolean | null>(null)
   const playback = useTimelinePlayback({
     startMs, endMs, selectedMs: spans[selected]?.startMs ?? startMs,

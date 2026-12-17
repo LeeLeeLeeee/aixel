@@ -71,7 +71,8 @@
   border: 0;
   background: none;
 }
-.wt-row-note { flex: 0 1 auto; color: #b5b5b5; font-size: 11px; }
+/* The note gives way before the name does; 「편집」 still fits. */
+.wt-row-note { flex: 0 1000 auto; min-width: 24px; color: #b5b5b5; font-size: 11px; }
 
 .wt-track { position: relative; display: flex; flex: none; min-height: 0; }
 .wt-column, .wt-cell {

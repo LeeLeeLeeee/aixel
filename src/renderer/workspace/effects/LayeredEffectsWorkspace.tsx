@@ -309,7 +309,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     </div>}
     timeline={<div className="d4-layer-timeline" style={{ '--d4-cast-x': `${castMs * TIME_SCALE}px` } as CSSProperties}>
       <span className="sr-only">시전 끝 {castMs}ms</span>
-      <WorkspaceTimeline axis={{ kind: 'time', durationMs: Math.max(500, length, castMs), pxPerMs: TIME_SCALE }}
+      <WorkspaceTimeline axis={{ kind: 'time', durationMs: Math.max(500, length, castMs), playMs: length, pxPerMs: TIME_SCALE }}
         rows={rows} selection={{ rowId: layer?.id ?? null, cutId: cutId ?? null }} draftHash={writable ? undefined : hash}
         headAction={<IconButton icon="layer_add" label="+ 레이어" tip="above" aria-expanded={addOpen}
           onClick={() => { setMenu(false); setRequestOpen(false); setAddOpen(!addOpen) }} />}

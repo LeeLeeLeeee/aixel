@@ -62,7 +62,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   const canStep = columns ? columns.length > 1 && columns.some(({ durationMs }) => durationMs) : !!onSeek && !!playback?.canPlay
   function step(dir: 1 | -1): void {
     if (playback?.playing) playback.toggle()
-    if (axis.kind === 'time') return onSeek?.(stepScene(sceneTiming([], 1, axis.durationMs, false), sceneMs, dir))
+    if (axis.kind === 'time') return onSeek?.(stepScene(sceneTiming([], 1, axis.playMs ?? axis.durationMs, false), sceneMs, dir))
     const from = at >= 0 ? at : Math.max(0, selectedIndex ?? 0)
     onCommand({ type: 'selectCut', cutId: axis.columns[(from + dir + axis.columns.length) % axis.columns.length].id })
   }

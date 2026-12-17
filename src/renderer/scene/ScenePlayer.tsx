@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SceneCutKey, SceneDirectionId } from '../../shared/scene'
 import type { SceneSetView } from '../../shared/sceneEditor'
 import type { StageTarget } from '../../shared/stages'
@@ -108,14 +108,25 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
     setPlaying(false)
   }, [openCut?.direction, openCut?.frame, p.open?.checkId])
 
+  // How much of the cut on screen has played, in its own time: a new speed or 반복 waits only for the rest.
+  const played = useRef<{ cut: typeof cut; ms: number }>({ cut: null, ms: 0 })
   useEffect(() => {
-    if (!playing || !cut || count < 2) return
+    if (!playing || !cut || count < 2) {
+      played.current = { cut: null, ms: 0 }
+      return
+    }
+    if (played.current.cut !== cut) played.current = { cut, ms: 0 }
+    const now = played.current
+    const from = performance.now()
     const timer = setTimeout(() => {
       if (at + 1 < count) return setFrame(at + 1)
       if (loop) return setFrame(0)
       setPlaying(false)
-    }, cut.durationMs / speed)
-    return () => clearTimeout(timer)
+    }, Math.max(0, cut.durationMs - now.ms) / speed)
+    return () => {
+      clearTimeout(timer)
+      now.ms += (performance.now() - from) * speed
+    }
   }, [playing, at, count, cut, loop, speed])
 
   const currentDirection = row?.id
@@ -133,7 +144,7 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
     : p.loaded.error ? `렌더 읽기 실패 · ${p.loaded.error}`
     : !set ? '렌더 없음' : null
   const cutWhy = waitWhy ?? (count < 2 ? '정지 · 1컷' : null)
-  const status = cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${set.loop ? '반복' : '한 번'} 재생` : '')
+  const status = cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${loop ? '반복' : '한 번'} 재생` : '')
   const where = row && cut ? ` · ${DIRECTION_WORDS[row.id]} · 컷 ${at + 1}/${count} · ${cut.durationMs}ms${cut.takenAtMs === null ? '' : ` · 클립 ${cut.takenAtMs}ms`}` : ''
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
   const label = `${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`
@@ -178,7 +189,7 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
           onClick={() => setOneToOne(!oneToOne)}>1배 보기</button>
         {(p.loaded?.error || cut?.problem) && <button type="button" className="ws-btn" onClick={p.reload}>렌더 다시 읽기</button>}
       </>}
-      timeline={set && row && count > 1 ? <WorkspaceTimeline
+      timeline={set && row && cut ? <WorkspaceTimeline
         axis={{ kind: 'columns', columns }}
         playback={{ playing, sceneMs: timelineSpans(columns)[at]?.startMs ?? 0, speed, repeat: loop, canPlay: !cutWhy,
           toggle: () => setPlaying(!playing), setSpeed, setRepeat }}
