@@ -7,7 +7,7 @@ export interface TimelineColumn {
   keyCut?: boolean
   blocked?: boolean
   note?: string
-  durationEdit?: { minMs: number; maxMs: number }
+  durationEdit?: { minMs: number; maxMs: number; gestureMinMs?: number }
 }
 
 export type TimelineIntervalHandle = 'move' | 'start' | 'end'

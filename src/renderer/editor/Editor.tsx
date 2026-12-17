@@ -1770,7 +1770,7 @@ export function Editor({
           </>}
           columnsEnd={view.timeline ? <IconButton icon="frame_add" label="컷 더하기" tip="above" disabledWhy={view.cutsWhy ?? null}
             onClick={() => act({ type: 'addFrame', after: view.frameId })} /> : null}
-          act={act} onSelectCut={selectCut} onSelectLayer={setActiveId} onChecked={setChecked}
+          act={act} onNote={(text, refused) => setNote({ text, refused })} onSelectCut={selectCut} onSelectLayer={setActiveId} onChecked={setChecked}
           canCheck={view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
           rowsFor={character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
           playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
