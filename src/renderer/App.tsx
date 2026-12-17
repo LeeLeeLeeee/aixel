@@ -415,9 +415,13 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   const want = workspace && library ? characterWant(screen, library.assets) : null
   if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {
     const { assetId } = screen
-    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}`} root={library.root} assetId={assetId} want={want}
+    // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
+    const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
+    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
+      onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
+      onOldMotion={(stageId) => setScreen({ kind: 'motion', assetId, stageId, old: true })}
       onRecut={() => {
         let pending = true
         const cut: PoseGuideReturn = {
@@ -521,7 +525,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
 function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
   if (screen.kind !== 'stage' && screen.kind !== 'motion') return null
   if (screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
-  if (screen.kind === 'motion') return screen.frameIds ? null : { kind: 'motion', stageId: screen.stageId }
+  // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
+  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, ...(screen.frameIds?.length && { frameIds: screen.frameIds }) }
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
   if (screen.send) return { kind: 'send' }
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.

@@ -31,10 +31,14 @@ export async function expectMotion(page: Page, name: string, timeout?: number): 
   await expect(currentStage(page)).toHaveText('동작', { timeout })
   await expect(page.locator('.ws-crumb-menu').first()).toContainText(name, { timeout })
   await expect(page.locator('.ws-timeline')).toBeVisible({ timeout })
+  // W87: 새 동작 자리도 시간표(원본 동작의 컷)가 있어, 만들 동작 이름 칸이 없는 것으로 가린다.
+  await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout })
 }
 
-/** The place where a motion is made (첫 · 새 · 이어서): tab 「동작」 and no timeline yet (nothing with time to show). */
+/** The place where a motion is made (첫 · 새 · 이어서): tab 「동작」 and its name to make (W87: the source's cuts on the timeline). */
 export async function expectNewMotion(page: Page, timeout?: number): Promise<void> {
   await expect(currentStage(page)).toHaveText('동작', { timeout })
-  await expect(page.locator('.ws-timeline')).toHaveCount(0, { timeout })
+  // W87: 새 동작 자리는 옛 동작 고르기를 옮겨 왔다(둘째 줄 보폭 · 빠르기 · 컷 수 · 이름, 시간표는 원본 동작의 컷).
+  // 멈춘 동작을 이어 만드는 자리는 처음 설정 그대로라 이름 칸 없이 「○○ 이어서 만들기」.
+  await expect(page.getByRole('textbox', { name: '만들 동작 이름' }).or(page.locator('.ws-next', { hasText: '이어서 만들기' }))).toBeVisible({ timeout })
 }
