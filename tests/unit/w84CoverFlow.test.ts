@@ -13,6 +13,7 @@ import { readEdgeAsk, saveEdgePrep } from '../../src/core/stages/edgePieces'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { coverFirst, coverMaterialSettings } from '../../src/renderer/library/coverFirst'
+import { buildTile, EMPTY_TILE } from '../../src/renderer/library/TileFields'
 import { tempLibrary } from './helpers'
 
 async function material(root: string, name: string): Promise<AssetInputChoice> {
@@ -64,5 +65,23 @@ describe('W84 덮개 흐름', () => {
     const code = legacyErrorCode(raw)
     expect(code).toBe('empty-painted')
     expect(raw.startsWith(causeWords(code, true, false).label.replace(/있습니다$/, ''))).toBe(true)
+  })
+})
+
+describe('W84 rfcover · 새 빈 곳 덮개는 16장만', () => {
+  const layoutOf = (form: Partial<typeof EMPTY_TILE>) => {
+    const built = buildTile('tileset', { ...EMPTY_TILE, size: '16', upper: '풀', lower: '물', ...form }, null, null)
+    return built.settings.kind === 'tileset' ? built.settings.tileset.layout : null
+  }
+
+  it('47장을 골라 두어도 아래쪽이 빈 곳이면 16장으로 만든다', () => {
+    expect(layoutOf({ view: 'top-down', layout: 47, lowerMode: 'empty' })).toBe(16)
+    // 옆뷰의 아래쪽 처음 값은 빈 곳이다.
+    expect(layoutOf({ view: 'side', layout: 47 })).toBe(16)
+  })
+
+  it('아래쪽이 재질이면 고른 47장 그대로', () => {
+    expect(layoutOf({ view: 'top-down', layout: 47, lowerMode: 'material' })).toBe(47)
+    expect(layoutOf({ view: 'side', layout: 47, lowerMode: 'material' })).toBe(47)
   })
 })

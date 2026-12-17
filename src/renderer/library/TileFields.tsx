@@ -56,6 +56,8 @@ export function PickCards<T extends string | number>({ label, cards, value, onPi
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
 const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
+/** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
+const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
 const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
 
 /** `paletteColors`: the new-asset form's picked palette (M26 D3), which the run adds the materials' colours to. */
@@ -80,7 +82,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   const settings: TileKindSettings = kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
-      ? { kind, tileset: { tileSize, view, layout: form.layout, upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
+      ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, view: 'quarter', height: form.height, layout: form.walls, actor: form.actor || null } }
   const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
@@ -156,9 +158,11 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
       {profile && gameView !== 'quarter' ? <p className="hint hint-warn">게임 시점 · {VIEWS[gameView]}</p> : null}
     </div> : viewField}
     {kind === 'tileset' ? <>
-      <label>타일 구성<select className="input" aria-label="타일 구성" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
-        <option value={16}>16장 · 꼭짓점</option><option value={47}>47장 · 여덟 이웃</option>
-      </select></label>
+      {/* The reason sits on the label line, so picking 빈 곳 moves nothing below. */}
+      <label>타일 구성{lowerMode === 'empty' ? <span className="hint"> · 빈 곳 덮개는 16장만</span> : null}
+        <select className="input" aria-label="타일 구성" value={layoutOf(form, view)} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
+          <option value={16}>16장 · 꼭짓점</option><option value={47} disabled={lowerMode === 'empty'}>47장 · 여덟 이웃</option>
+        </select></label>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
         {(['upper', 'lower'] as const).map((side) => {
           const label = side === 'upper' ? '위 재질' : '아래 재질'

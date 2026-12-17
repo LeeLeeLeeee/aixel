@@ -112,7 +112,9 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
 
     await button(page, '타일셋').click()
     const layout = side.getByLabel('타일 구성')
-    await expect(layout).toHaveValue('47')
+    // W84 rfcover: a side-view game's tileset starts over 「빈 곳」, which is 16장 only.
+    await expect(layout).toHaveValue('16')
+    await expect(side).toContainText('빈 곳 덮개는 16장만')
     await layout.selectOption('16')
     await expect(layout).toHaveValue('16')
     const lowerMode = side.getByRole('combobox', { name: '아래쪽', exact: true })
