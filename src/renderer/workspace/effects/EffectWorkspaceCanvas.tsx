@@ -9,7 +9,7 @@ import '../../editor/editor.css'
 
 type Cut = EffectFramesView['frames'][number]
 
-export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, paint, ghosts, character, anchor }: {
+export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, paint, ghosts, character, flip = false, anchor }: {
   view: EditorView
   layer: EditorLayer | undefined
   zoom: number
@@ -19,6 +19,8 @@ export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, 
   paint: ((layerId: string, cells: CellEdit[]) => void) | null
   ghosts: { preview: string; opacity: number }[]
   character?: { motion: StageMotion; time: number }
+  /** W85 보는 쪽 · 왼쪽: the effect and the character are seen mirrored; painting still lands on the right cell. */
+  flip?: boolean
   anchor: EffectFramesView['anchor']
 }): React.JSX.Element {
   const layers = useMemo(() => new Map(view.layers.map((layer) => [layer.id, layer])), [view.layers])
@@ -36,24 +38,30 @@ export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, 
   }
 
   return <div className="ws-canvas-area">
-    <Canvas view={view} layers={layers} zoom={zoom} flip={false} grid background="checker" look="plain" fadeAbove={null}
+    <Canvas view={view} layers={layers} zoom={zoom} flip={flip} grid background="checker" look="plain" fadeAbove={null}
       compare={false} underlayView={false} selection={null} marks={[]} ground={null}
       onCell={draw} onCellCancel={cancel} onWheelZoom={zoomBy} strokeOnTop={stroke}
       behind={<>
-        {character ? <Character motion={character.motion} time={character.time} anchor={anchor} zoom={zoom} /> : null}
-        {ghosts.map((ghost, index) => <img key={index} className="fx-ghost" src={ghost.preview} alt="" style={{ opacity: ghost.opacity / 100 }} />)}
+        {character ? <Character motion={character.motion} time={character.time} anchor={anchor} zoom={zoom} flipIn={flip ? view.width : null} /> : null}
+        {ghosts.map((ghost, index) => <img key={index} className="fx-ghost" src={ghost.preview} alt=""
+          style={{ opacity: ghost.opacity / 100, transform: flip ? 'scaleX(-1)' : undefined }} />)}
       </>} />
   </div>
 }
 
-function Character({ motion, time, anchor, zoom }: { motion: StageMotion; time: number; anchor: EffectFramesView['anchor']; zoom: number }) {
+/** The attacker's foot on the effect's anchor; `flipIn` mirrors both inside a frame that wide. */
+function Character({ motion, time, anchor, zoom, flipIn = null }: {
+  motion: StageMotion; time: number; anchor: EffectFramesView['anchor']; zoom: number; flipIn?: number | null
+}) {
   const at = cutAt(motion.frames.map(({ durationMs }) => durationMs), time, 'hold')
   if (at === null) return null
+  const left = flipIn === null ? anchor.x - motion.foot.x : flipIn - anchor.x - (motion.width - motion.foot.x)
   return <img className="fx-character" src={motion.frames[at].image} alt="캐릭터 참고"
-    style={{ left: (anchor.x - motion.foot.x) * zoom, top: (anchor.y - motion.foot.y) * zoom, width: motion.width * zoom, height: motion.height * zoom }} />
+    style={{ left: left * zoom, top: (anchor.y - motion.foot.y) * zoom, width: motion.width * zoom, height: motion.height * zoom,
+      transform: flipIn === null ? undefined : 'scaleX(-1)' }} />
 }
 
-export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, keys, seam, character, time, ghosts }: {
+export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, keys, seam, character, time, flip = false, ghosts }: {
   frames: EffectFramesView
   current: Cut
   zoom: number
@@ -63,6 +71,7 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
   seam: boolean
   character?: StageMotion
   time: number
+  flip?: boolean
   ghosts: { preview: string; opacity: number }[]
 }): React.JSX.Element {
   const [wipe, setWipe] = useState(50)
@@ -71,7 +80,7 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
   return <div className="fx-preview">
     {keys && current.blank && candidate ? <figure><div className="fx-preview-art" style={style}><img src={keys[0].preview} alt="" /></div><figcaption>앞 키컷</figcaption></figure> : null}
     <figure>
-      <div className="fx-preview-art" style={style}>
+      <div className="fx-preview-art" style={flip ? { ...style, transform: 'scaleX(-1)' } : style}>
         {character ? <Character motion={character} time={time} anchor={frames.anchor} zoom={zoom} /> : null}
         {ghosts.map((ghost, index) => <img key={index} className="fx-ghost" src={ghost.preview} alt="" style={{ opacity: ghost.opacity / 100 }} />)}
         <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'}

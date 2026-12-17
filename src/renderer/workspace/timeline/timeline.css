@@ -18,6 +18,13 @@
   cursor: pointer;
 }
 .wt-speed { flex: none; width: 52px; text-align: center; }
+/* W85 0.25배: the shown speed fits the same 52px. */
+.wt-controls .wt-speed {
+  appearance: none;
+  padding: 0 12px 0 3px;
+  background: #151515 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23a3a3a3'/%3E%3C/svg%3E") no-repeat right 4px center;
+  font-size: 12px;
+}
 /* 컷 더하기: the last cut's head's right. */
 .wt-columns-end { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 4px; }
 .wt-row-text { position: relative; flex: 1; min-width: 0; }

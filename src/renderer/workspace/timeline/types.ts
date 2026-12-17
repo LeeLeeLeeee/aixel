@@ -62,7 +62,7 @@ export type TimelineCommand =
   | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string }
   | ({ type: 'setInterval'; rowId: string; intervalId: string; expectedHash: string } & TimelineIntervalTime)
 
-export type TimelineSpeed = 0.5 | 1 | 2
+export type TimelineSpeed = 0.25 | 0.5 | 1 | 2
 
 export interface TimelinePlayback {
   playing: boolean

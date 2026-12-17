@@ -216,6 +216,8 @@ export function Editor({
   const [wsChecksOpen, setWsChecksOpen] = useState(false)
   /** W81 F 자세 확인: 「몸 틀 겹치기」 and 「부위 펼치기」 on the work screen. */
   const [wsBody, setWsBody] = useState(character?.poseView !== 'parts')
+  /** W85: 관절 화면의 「부위」에서 붙는 점·도는 점을 켜고 끔(옛 편집기의 「붙는 점 보기」). */
+  const [wsPoints, setWsPoints] = useState(true)
   const [wsSpread, setWsSpread] = useState(false)
   /** W81 F2b: a motion check's cells, marked while the check list is open (the character gives its own checks). */
   const [wsSpotMark, setWsSpotMark] = useState<{ id: string; frameId: string; cells: { x: number; y: number }[]; label: string } | null>(null)
@@ -1254,8 +1256,9 @@ export function Editor({
         return { x: at.x, y: at.y, strong, label: strong ? `${j.label} (${at.x}, ${at.y})` : null }
       })
     }
-    if (rig.stage !== 'parts' || poseView === 'parts') return []
-    const others = pointView
+    if (rig.stage !== 'parts') return []
+    if (poseView === 'parts' && !wsPoints) return []
+    const others = pointView || poseView === 'parts'
       ? rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ ...p.anchor, strong: false, label: null })) : []
     if (!part?.placed || !rigActive) return others
     // W70b 붙는 점 하나로: a joined point is one 붙는 점; a split one shows its 도는 점 too, even on the same cell.
@@ -1675,6 +1678,8 @@ export function Editor({
           {(poseView || poseControls) && !fence.kind ? <IconButton icon="skeleton" label="몸 틀 겹치기" tip="below"
             toggle={poseView === 'joints' ? pointView : wsBody}
             onClick={() => poseView === 'joints' ? setPointView(!pointView) : setWsBody(!wsBody)} /> : null}
+          {poseView === 'parts' && !fence.kind ? <IconButton icon="attach" label="붙는 점 보기" tip="below"
+            toggle={wsPoints} onClick={() => setWsPoints(!wsPoints)} /> : null}
           {partStage && !character?.timeline ? <IconButton icon="explode" label="부위 펼쳐 보기" tip="below"
             toggle={wsSpread} keyHint="⌥" onClick={() => setWsSpread(!wsSpread)} /> : null}
           {poseControls ? <IconButton icon="split" label={part && !joined(part) ? '도는 점 합치기' : '도는 점 나누기'} tip="below"

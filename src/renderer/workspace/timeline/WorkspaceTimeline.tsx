@@ -154,9 +154,9 @@ function PlaybackControls({ playback, action }: { playback: TimelinePlayback; ac
         tip="above" disabledWhy={playback.canPlay ? null : '재생할 컷 없음'} pressed={playback.playing} onClick={playback.toggle} />
       <select className="wt-speed" aria-label="재생 속도" value={playback.speed} onChange={(event) => {
         const speed = Number(event.target.value)
-        if (speed === 0.5 || speed === 1 || speed === 2) playback.setSpeed(speed)
+        if (speed === 0.25 || speed === 0.5 || speed === 1 || speed === 2) playback.setSpeed(speed)
       }}>
-        <option value={0.5}>0.5배</option><option value={1}>1배</option><option value={2}>2배</option>
+        <option value={0.25}>0.25배</option><option value={0.5}>0.5배</option><option value={1}>1배</option><option value={2}>2배</option>
       </select>
       <IconButton className="wt-repeat" icon="loop" label="반복" tip="above" toggle={playback.repeat} onClick={() => playback.setRepeat(!playback.repeat)} />
       {action}
