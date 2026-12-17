@@ -195,7 +195,7 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await expect.poll(hash).toBe(painted)
       await expect(redo).toBeDisabled()
 
-      // 레이어 명령(편집 메뉴): 고른 레이어 이름 바꾸기, 앞으로, 보기 불투명도.
+      // 레이어 명령(편집 메뉴): 고른 레이어 이름 바꾸기, 앞으로, 보기 투명도.
       const edit = async (name: RegExp): Promise<void> => {
         await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
         await page.getByRole('menuitem', { name }).click()
@@ -207,9 +207,9 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await expect(page.locator('.ws-row').nth(1).locator(ROW_NAME)).toHaveText('불티 둘')
       await edit(/고른 레이어 앞으로/)
       await expect(page.locator('.ws-row').nth(0).locator(ROW_NAME)).toHaveText('불티 둘')
-      await edit(/고른 레이어 보기 불투명도/)
-      await expect(page.getByRole('dialog', { name: '레이어 보기 불투명도' })).toContainText('결과 그림은 그대로')
-      await page.getByRole('dialog', { name: '레이어 보기 불투명도' }).getByRole('button', { name: '닫기' }).click()
+      await edit(/고른 레이어 보기 투명도/)
+      await expect(page.getByRole('dialog', { name: '레이어 보기 투명도' })).toContainText('결과 그림은 그대로')
+      await page.getByRole('dialog', { name: '레이어 보기 투명도' }).getByRole('button', { name: '닫기' }).click()
       await edit(/이펙트 레이어 더하기/)
       await expect(page.locator('.ws-row', { hasText: 'fx.이펙트' })).toHaveCount(1)
       await page.locator('.ws-row').last().locator(ROW_NAME).click()

@@ -8,7 +8,7 @@ import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
 import { StageSettingsProvider, useStageSettings } from './common/StageSettings'
 import { Editor } from './editor/Editor'
-import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type EditorStageReturn, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
+import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type EditorStageReturn, type LayerExitGuard, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
@@ -84,18 +84,29 @@ export function App(): React.JSX.Element {
 function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
+  const layerExitGuard = useRef<LayerExitGuard | null>(null)
+  const navigate = useCallback((open: () => void): boolean => {
+    if (layerExitGuard.current) return layerExitGuard.current(open)
+    open()
+    return true
+  }, [])
   // U2 (27): the top bar's run list opens a run's stage, or its motion on the motion screen.
   const runNav: RunNav = {
-    open: ({ target: { assetId, stageId } }) => setScreen(isMotionStage(stageId) ? { kind: 'motion', assetId, stageId } : { kind: 'stage', assetId, stageId, note: null }),
-    openSketch: (sketchId) => setScreen(screen.kind === 'library' ? { ...screen, sketchId } : { kind: 'library', sketchId }),
+    open: ({ target: { assetId, stageId } }) => navigate(() => setScreen(isMotionStage(stageId) ? { kind: 'motion', assetId, stageId } : { kind: 'stage', assetId, stageId, note: null })),
+    openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
     current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
   }
   // M33e: 값 편집기, 프레임 요청 칸, 묶음 날아감 칸이 `openPathEditor`로 경로 그리기를 엽니다.
-  useEffect(() => onOpenPathEditor((request) => setScreen((back) => ({ kind: 'path', request, back: pathEditorBack(back, request) }))), [])
+  useEffect(() => onOpenPathEditor((request) => {
+    navigate(() => setScreen((back) => {
+      const origin = back.kind === 'editor' && isLayerPaintStage(back.stageId) ? back.back ?? { kind: 'library' as const } : back
+      return { kind: 'path', request, back: pathEditorBack(origin, request) }
+    }))
+  }), [navigate])
   const effectSetNav: EffectSetNav = {
-    openSet: (setId) => setScreen({ kind: 'effectSet', setId }),
-    openStartShapes: () => setScreen({ kind: 'startShapes' })
+    openSet: (setId) => navigate(() => setScreen({ kind: 'effectSet', setId })),
+    openStartShapes: () => navigate(() => setScreen({ kind: 'startShapes' }))
   }
   // M36a 「aixel에서 열기」: game-workbench asks for a screen; the window takes the request on start and when told.
   const [openNote, setOpenNote] = useState<string | null>(null)
@@ -107,9 +118,8 @@ function Screens(): React.JSX.Element {
     open: ({ assetId, stageId, send, versionId }, errorArrival) => {
       if (!stageId || pathDirty.current) return false
       const errorVersionId = send || errorArrival ? undefined : versionId
-      setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
-        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId })
-      return true
+      return navigate(() => setScreen(!send && errorVersionId === undefined && isMotionStage(stageId) ? { kind: 'motion', assetId, stageId }
+        : { kind: 'stage', assetId, stageId, note: null, send, errorArrival, errorVersionId }))
     },
     arrival: screen.kind === 'stage' && 'errorArrival' in screen ? screen.errorArrival : undefined,
     clearArrival: () => setScreen((current) => current.kind === 'stage' ? { ...current, errorArrival: undefined } : current)
@@ -135,19 +145,19 @@ function Screens(): React.JSX.Element {
         if (!delivery) return
         if (delivery.error) return setOpenNote(delivery.error)
         if (pathDirty.current) return setAsking(delivery)
-        void go(delivery)
+        if (!navigate(() => void go(delivery))) setOpenNote('레이어 그림을 처리하는 중입니다. 끝난 뒤 다시 열어 주세요.')
       })
     }
     const off = window.aixelOpen.onOpenRequest(take)
     take()
     return off
     // eslint-disable-next-line react-hooks/exhaustive-deps -- go only uses setters and refs
-  }, [])
+  }, [navigate])
   return (
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
-          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} />
+          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
         </ErrorNavigationContext.Provider>
         {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
           <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
@@ -197,12 +207,13 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
+function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGuard }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
   setScreen: (screen: Screen) => void
   pathDirty: { current: boolean }
+  layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
   // W81: 「새 작업 화면」 in 설정 draws the editor in the common work screen.
@@ -376,15 +387,19 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     const paintStage = isLayerPaintStage(stageId)
     // M41: 06 움직임's pattern and mask go back to 06.
     const paintBack = parseLayerPaintStage(stageId)?.layerId === TILE_MOTION_PAINT ? TILESET_MOTION_STAGE : PROP_LAYERS_STAGE
+    const paintOrigin: StageOrigin = back?.kind === 'stage' ? back : {
+      kind: 'stage', assetId, stageId: paintBack, note: null, classic: screen.classic, fromTask: screen.fromTask
+    }
     // A stage id always goes to the editor (05, 06, 07 open their own draft); no id opens 04.
     return (
       <Editor
         target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={toLibrary}
-        onStage={returnToOrigin ?? (motionStageId ? () => motion() : paintStage ? () => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: null })
+        onStage={returnToOrigin ?? (motionStageId ? () => motion() : paintStage ? () => setScreen(paintOrigin)
           : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic, fromTask: screen.fromTask }) : null)}
         returnLabel={editorReturnLabel(back, !!motionStageId)}
-        onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: message })}
+        onLayerPainted={(message) => setScreen({ ...paintOrigin, note: message })}
+        layerExitGuard={layerExitGuard}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
         workspace={workspace}
@@ -504,7 +519,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
           }
         })}
         // W74: the editor goes back to the screen it was opened from (a stage screen opened from 「더 보기」 stays one).
-        onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask || fromBatch
+        onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask || fromBatch || isLayerPaintStage(stageId) || stageId === JOINTS_STAGE
           ? editorFrom(screen, stageId, { method, note, start })
           : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic, fromTask: screen.fromTask })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}

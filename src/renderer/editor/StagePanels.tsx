@@ -47,15 +47,14 @@ export interface EditorRecheck { why: string | null; note: string | null; onRun:
  * W70b 17번: 「다시 검사」 in the editor, as under the stage screen's checks (useStageChecks): the app's checks on the draft
  * now, queued like any run. The drawer reads the new rows when the run ends (onStageChanged).
  */
-export function useEditorRecheck(stage: StageView | null, runs: RunView[], target: EditorTarget): EditorRecheck | null {
+export function useEditorRecheck(stage: StageView | null, runs: RunView[], target: EditorTarget, draftHash: string | undefined): EditorRecheck | null {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (!stage?.checks || stage.def.id === DIRECTIONS_STAGE || !(stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id))) return null
   const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
   const checking = checkRun !== null && !isEnded(checkRun)
   // W70b 리뷰 4: the stage screen's own condition (a tileset without its 「이어 붙인 섬」 picture included).
-  const stale = checksStale(stage)
-  const draftHash = stage.draft?.documentHash
+  const stale = checksStale(stage) || draftHash !== stage.draft?.documentHash
   return {
     why: checking ? '검사 중…' : sending ? '보내는 중…' : !draftHash ? '검사할 작업본 없음' : !stale ? '검사 값 모두 지금 작업본 것' : null,
     note: error ?? (!checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭 없음'}` : null),
@@ -75,14 +74,18 @@ export function useEditorRecheck(stage: StageView | null, runs: RunView[], targe
 }
 
 /** Other characters of the library, to see the size side by side at 1×. */
-export function useOtherCharacters(target: EditorTarget): AssetRow[] {
+export function useOtherCharacters(target: EditorTarget, allKinds = false): AssetRow[] {
   const [rows, setRows] = useState<AssetRow[]>([])
   useEffect(() => {
+    let current = true
     void window.aixel.currentLibrary().then((r) => {
-      if (!r.ok) return
-      setRows(r.library.assets.filter((a) => a.assetId !== target.assetId && a.kindLabel === '캐릭터' && a.preview && a.previewSize).slice(0, 3))
-    })
-  }, [target])
+      if (!current || !r.ok || r.library.root !== target.root) return
+      const assets = r.library.assets.filter((a) => a.assetId !== target.assetId && a.preview && a.previewSize &&
+        (allKinds || a.kindLabel === '캐릭터'))
+      setRows(allKinds ? assets : assets.slice(0, 3))
+    }, () => undefined)
+    return () => { current = false }
+  }, [target, allKinds])
   return rows
 }
 
@@ -145,12 +148,14 @@ export function checkWords(stage: StageView | null): { head: string; notices: st
   }
 }
 
-function Swatch({ color }: { color: string | null }): React.JSX.Element {
-  return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
+function Swatch({ label, color }: { label: string; color: string | null }): React.JSX.Element {
+  const description = label + ' ' + (color ?? '투명')
+  return <span role="img" aria-label={description} title={description} className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
+export function CheckPanel({ stage, compact = false, recheck, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
+  compact?: boolean
   /** W70b 17번: 「다시 검사」 beside the head, or null where this stage has none. */
   recheck: EditorRecheck | null
   onCheckSetting: (key: string, on: boolean) => void
@@ -186,9 +191,9 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
     ...off.map(({ key }) => key)
   ])] : []
   return (
-    <section className="ed-checks">
+    <section className={compact ? 'ed-checks ed-checks-compact' : 'ed-checks'}>
       <div className="ed-history-head">
-        <h2>검사</h2>
+        <h2>{compact ? `정리 제안 · ${proposal?.label ?? '검사'}` : '검사'}</h2>
         <span className="dim-text">{head}</span>
         {notices ? <span className="dim-text ed-check-notices">{notices}</span> : null}
       </div>
@@ -247,9 +252,9 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
       <div className="ed-proposal">
         {proposal && cell ? (
           <>
-            <Swatch color={cell.before} />
+            <Swatch label="원래 색" color={cell.before} />
             <span aria-hidden="true">→</span>
-            <Swatch color={cell.after} />
+            <Swatch label="제안 색" color={cell.after} />
             <span className="ed-proposal-text">
               남은 {remaining}픽셀 · ({cell.x}, {cell.y})
             </span>

@@ -329,7 +329,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       await expect(page.locator('[data-cut-id]').nth(2).locator('.wt-ms')).toHaveText('2000ms')
       await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()
       await page.getByRole('menuitemcheckbox', { name: /위 그림 옅게/ }).click()
-      const opacity = page.getByRole('slider', { name: '위 그림', exact: true })
+      const opacity = page.getByRole('slider', { name: '보기 투명도', exact: true })
       await opacity.press('Home')
       await expect.poll(center).toEqual([97, 182, 239, 255])
       await repeat.click()

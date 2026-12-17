@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 import { useTestPython } from './tests/testPython'
 
-useTestPython()
+useTestPython({ optional: true })
 // Keep Electron launches on the user data and libraries each test sets up.
 delete process.env.AIXEL_USER_DATA
 delete process.env.AIXEL_LIBRARY
