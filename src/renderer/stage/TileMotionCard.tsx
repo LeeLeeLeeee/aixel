@@ -5,6 +5,7 @@ import {
   TILE_MOTION_DIRECTIONS_QUARTER, TILE_MOTION_DIRECTIONS_SQUARE, TILE_MOTION_DIRECTION_LABELS,
   type TileMotion, type TileMotionView
 } from '../../shared/tileKinds'
+import './motion.css'
 
 const SIDE_WORDS = { upper: '위', lower: '아래' } as const
 const FROM_WORDS: Record<TileMotion['patternFrom'], string> = { material: '재질', codex: 'Codex 요청', drawn: '직접 그림' }

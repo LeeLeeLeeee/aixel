@@ -30,7 +30,7 @@ import type { PaintDocument } from '../../src/shared/paint'
 import type { RunStartRequest, RunView } from '../../src/shared/runs'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import type { KindFinish, KindSettings } from '../../src/shared/kinds'
-import { openTaskMotion, toStageScreen } from './stageScreen'
+import { toStageScreen } from './stageScreen'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -798,7 +798,7 @@ test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으
 
 test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하기 · 복귀 → 걷기 보내기', async () => {
   test.setTimeout(600_000)
-  const { fixture, assetId, settings, open } = await tallCopy('W81 F2 걷기')
+  const { fixture, assetId, open } = await tallCopy('W81 F2 걷기')
   try {
     const motionStage = async () => {
       const asset = await openAsset(fixture.library, assetId)
@@ -996,13 +996,6 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expectMotion(page, '걷기')
     })
 
-    // 5. The setting off: the old task screen.
-    await settings(false)
-    await open(async (page) => {
-      await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await expect(page.locator('.task-strip')).toBeVisible()
-      await expect(page.locator('.ws')).toHaveCount(0)
-    })
   } finally {
     await fixture.dispose()
   }
@@ -1377,11 +1370,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
   }
 })
 
-// W81 joint 대조: 같은 캐릭터(온보딩 톨 사본 둘)를 새 작업 화면과 옛 자세 확인의 호출(AI 모형 맞추기 → 받기 → 관절과 부위 계산 →
-// 자세 확정)로 각각 확정하면 모형 · 관절 · 부위 판이 같은 문서다.
-const FIT_WORDS = '왼팔을 조금 올려 주세요'
-
-test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 · 관절 · 부위 판을 만든다', async () => {
+test('W81 joint: AI 모형 맞추기와 자세 확정이 모형 · 관절 · 부위 판을 저장한다', async () => {
   test.setTimeout(600_000)
   const stages = [MANNEQUIN_STAGE, '05-joints', '06-parts']
   const confirmed = async (fixture: Awaited<ReturnType<typeof tallCopy>>) => {
@@ -1392,10 +1381,9 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
     }))
   }
   const fresh = await tallCopy('W81 joint 새')
-  const old = await tallCopy('W81 joint 옛')
   try {
     const before = await confirmed(fresh)
-    for (const copy of [fresh, old]) await fakeModelFit(copy.fixture.library.root, new StageStore<PixelDocument>(await openAsset(copy.fixture.library, copy.assetId), MANNEQUIN_STAGE))
+    await fakeModelFit(fresh.fixture.library.root, new StageStore<PixelDocument>(await openAsset(fresh.fixture.library, fresh.assetId), MANNEQUIN_STAGE))
 
     // 새 작업 화면: 관절 → AI에게 모형 맞추기 → 받기 → (다시 계산) → 자세 확정.
     await fresh.open(async (page) => {
@@ -1403,7 +1391,7 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await openTab(page, /^관절/)
       await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
-      await page.getByLabel('맞출 곳').fill(FIT_WORDS)
+      await page.getByLabel('맞출 곳').fill('왼팔을 조금 올려 주세요')
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 120_000 })
@@ -1415,37 +1403,11 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
       await expect.poll(async () => (await confirmed(fresh))[2].version, { timeout: 30_000 }).toBe(before[2].version + 1)
     })
 
-    // 옛 화면 (설정 「새 작업 화면」 끔): 모형 단계 화면에서 AI로 모형 맞추기 → 받기, 자세 확인에서 관절과 부위 준비 →
-    // 새로 자르기 → 자세 확인 확정. The same words go to the AI on both ways.
-    await old.settings(false)
-    await old.open(async (page) => {
-      const press = (name: string) => page.getByRole('button', { name, exact: true })
-      await press('톨').first().click()
-      await page.locator('.task-card', { has: page.locator('.task-card-name', { hasText: /^자세 확인/ }) }).click()
-      await expect(page.locator('.task-head h1')).toHaveText('자세 확인')
-      await toStageScreen(page, '모형')
-      const words = page.getByLabel('맞출 곳')
-      await words.fill(FIT_WORDS)
-      await press('AI에게 보내기').click()
-      await expect(press('받기')).toBeVisible({ timeout: 120_000 })
-      await press('받기').click()
-      await press('자세 확인으로 돌아가기').click()
-      await expect(page.locator('.task-head h1')).toHaveText('자세 확인')
-      await press('관절과 부위 준비').click()
-      await expect(press('새로 자르기').or(press('자세 확인 확정')).first()).toBeVisible({ timeout: 120_000 })
-      if (await press('새로 자르기').isVisible()) await press('새로 자르기').click()
-      await expect(press('자세 확인 확정')).toBeEnabled({ timeout: 120_000 })
-      await press('자세 확인 확정').click()
-      await expect.poll(async () => (await confirmed(old))[2].version, { timeout: 30_000 }).toBe(before[2].version + 1)
-    })
-
-    const a = await confirmed(fresh)
-    const b = await confirmed(old)
-    expect(a.map(({ version }) => version)).toEqual(before.map(({ version }) => version + 1))
-    expect(b).toEqual(a)
+    const after = await confirmed(fresh)
+    expect(after.map(({ version }) => version)).toEqual(before.map(({ version }) => version + 1))
+    for (const { hash } of after) expect(hash).toBeTruthy()
   } finally {
     await fresh.fixture.dispose()
-    await old.fixture.dispose()
   }
 })
 
@@ -1577,7 +1539,7 @@ test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도
   }
 })
 
-test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하고 새 화면에서 받는다', async () => {
+test('W82 동작: 부분 작업본의 3번 컷만 재요청하고 다시 열어 받는다', async () => {
   test.setTimeout(300_000)
   const { fixture, assetId, open } = await tallCopy('W82 한 컷 다시 열기')
   const { root } = fixture.library
@@ -1590,15 +1552,6 @@ test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하�
       const next = page.locator('.ws-next')
       const cuts = page.locator('.wt-cut')
       const leave = () => page.getByRole('button', { name: '라이브러리', exact: true }).click()
-      const setWorkspace = async (enabled: boolean) => {
-        await page.getByRole('button', { name: '설정', exact: true }).click()
-        const settings = page.getByRole('dialog', { name: '설정' })
-        await settings.getByRole('checkbox', { name: /새 작업 화면/ }).setChecked(enabled)
-        const save = settings.getByRole('button', { name: '저장', exact: true })
-        await save.click()
-        await expect(save).toBeDisabled()
-        await settings.getByRole('button', { name: '닫기', exact: true }).click()
-      }
       await asset.click()
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await next.click()
@@ -1630,7 +1583,6 @@ test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하�
       expect(Object.keys(painted)).toEqual(['c1', 'c2', 'c3'])
       const target = { root, assetId }
       await notePickStop(target, '걷기', { stageId, text: stopText, at: new Date().toISOString() })
-      await setWorkspace(false)
 
       const redraw = async () => (await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target))
         .find(({ task }) => task.kind === 'redo')
@@ -1639,32 +1591,22 @@ test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하�
         await expectMotion(page, '걷기')
         await expect(cuts).toHaveCount(6)
       }
-      await asset.click()
-      await openTaskMotion(page)
-      const pickerJob = page.locator('.pick-job').filter({ has: page.getByText('걷기', { exact: true }) })
-      const resume = pickerJob.getByRole('button', { name: '이어서 만들기', exact: true })
-      await expect(resume).toBeEnabled()
-      await pickerJob.getByRole('button', { name: /^기준 방향 ·/ }).click()
-      await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
+      await openWalk()
       await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
-      await page.getByRole('button', { name: '고른 컷만 다시 요청', exact: true }).click()
-      const confirm = page.getByRole('region', { name: '다시 그리기 확인' })
-      await confirm.getByRole('button', { name: '다른 컷도 넣기' }).click()
-      await confirm.getByRole('checkbox', { name: '손질한 컷도 다시 그리기' }).check()
+      await page.getByRole('button', { name: '편집', exact: true }).click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청', exact: true }).click()
+      await page.getByRole('button', { name: '손질한 컷도' }).click()
+      await expect(next).toHaveText('다시 요청 · 1컷')
 
       await writeFile(gate, '')
       const script = await readFile(cli, 'utf8')
       await writeFile(cli, script.replace('#!/bin/sh\n', `#!/bin/sh\nwhile [ -e "${gate}" ]; do sleep 0.1; done\n`))
       try {
-        await confirm.getByRole('button', { name: '보내기 · 1컷' }).click()
+        await next.click()
         await expect.poll(async () => (await redraw())?.state).toBe('running')
-        await page.getByRole('button', { name: '동작 더 만들기', exact: true }).click()
-        await expect.soft(pickerJob).toContainText('컷 재요청 실행 중')
-        await expect.soft(resume).toHaveCount(0)
+        await expect(next).toBeDisabled()
         expect((await readPick(target, '걷기'))?.stop?.text).toBe(stopText)
-
         await leave()
-        await setWorkspace(true)
         await openWalk()
         await expect(page.locator('.ws-state')).toHaveText('컷 그리는 중')
         await expect(cuts.nth(2)).toHaveAttribute('aria-pressed', 'true')

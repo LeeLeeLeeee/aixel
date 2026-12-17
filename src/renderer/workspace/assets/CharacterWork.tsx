@@ -7,7 +7,8 @@ import { Editor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
 import { RUN_TOOL_LABELS, type RunTool, type RunWorker } from '../../../shared/runs'
 import { TEMPLATE_BUILD } from '../../../shared/motions'
-import { drawingRetries } from '../../stage/MotionScreen'
+import { drawingRetries, paintedCutIndex } from './motionDrawing'
+import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { useRunReview } from '../../stage/useRunReview'
@@ -33,7 +34,7 @@ export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'jo
   | { kind: 'new'; name: string; resume?: boolean }
 
 /** What the screen was asked to open (App): the pose task, a motion (null: the first with cuts), or the send box. */
-export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[] } | { kind: 'send' }
+export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus } | { kind: 'send' }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -81,7 +82,7 @@ function motionPlace(list: MotionList, stageId: string): CharacterPlace {
   if (step?.redo) return { kind: 'motion', stageId, frameId: step.redo.frameId }
   // A refused 자세 검토 waits on a person, not on 「이어서 만들기」: it is settled on the motion's own place, cuts or not.
   if (step?.refused && !job?.running) return { kind: 'motion', stageId }
-  if (name && motion?.version === null && step && (job?.running ? noCutsYet(motion) : waitingToBuild(step))) return { kind: 'new', name, resume: true }
+  if (name && noCutsYet(motion) && step && (job?.running || waitingToBuild(step))) return { kind: 'new', name, resume: true }
   return { kind: 'motion', stageId }
 }
 
@@ -147,7 +148,7 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onOldMotion }: {
+export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc }: {
   root: string
   assetId: string
   want: CharacterWant
@@ -158,8 +159,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   onRecut: () => void
   /** W87: 「동작 편집기에서 열기」 opens the motion document in the motion editor; `making` comes back with `want`. */
   onOpenDoc: (id: string, making: MotionMaking) => void
-  /** W87: the old motion screen, for what this screen does not draw (동작 직접 설계, 컷 계획 표); null: the motion list. */
-  onOldMotion: (stageId: string | null) => void
 }): React.JSX.Element {
   const [read, setRead] = useState<Read | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -229,6 +228,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const [handAt, setHandAt] = useState(0)
   const [handNew, setHandNew] = useState<Record<string, boolean>>({})
   useEffect(() => { setHandAt(0); setHandNew({}) }, [motionStage, motion?.draftHash])
+  const todoFocus = want.kind === 'motion' && want.stageId === motionStage ? want.todoFocus : undefined
+  const todoFrame = todoFocus?.kind === 'plan' && todoFocus.cut ? motion?.frames[todoFocus.cut - 1]?.id
+    : todoFocus?.kind === 'check' ? todoFocus.frameId : undefined
+  useEffect(() => {
+    if (todoFocus?.kind === 'check' || todoFocus?.kind === 'plan' || todoFocus?.kind === 'shape') {
+      setChecksSeq((seq) => seq + 1)
+    }
+  }, [todoFocus])
   /** The check list as last read, kept while the motion is read again (the list does not empty for a moment). */
   const shownChecks = useRef<{ stageId: string; checks: WorkspaceCheck[] } | null>(null)
   // 리뷰 1: the pose read again whenever its draft changes; confirming and making wait until it is read.
@@ -418,7 +425,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (want.kind === 'joints') return setPlace({ kind: 'joints' })
     if (want.kind === 'motion') {
       // A cut request is for this very stage, also when its motion is unfinished.
-      if (want.stageId && want.frameIds?.length) {
+      if (want.stageId && (want.frameIds?.length || want.todoFocus)) {
         setDir(read.list.motions.find((m) => m.stageId === want.stageId)?.direction?.dir ?? null)
         return setPlace({ kind: 'motion', stageId: want.stageId })
       }
@@ -660,8 +667,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       : oldBase?.toBuild.length ? [{ id: 'rebuild-old', label: `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: busy ?? runChoice.why,
         run: () => void rebuildOld() }] : []),
     ...(oldBase?.rebuild?.stop ? [{ id: 'rebuild-stop', label: `새 기준으로 만들기 멈춤 · ${oldBase.rebuild.stop.split('\n')[0]}`, disabledWhy: oldBase.rebuild.stop, run: () => undefined }] : []),
-    ...(place.kind === 'new' && !continuing ? [source?.openEditor].filter((x): x is WorkspaceCommand => !!x) : []),
-    { id: 'design', label: '동작 직접 설계하기', disabledWhy: poseConfirmed ? null : '자세 확정 먼저', run: () => onOldMotion(null) }
+    ...(place.kind === 'new' && !continuing ? [source?.openEditor].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
   const dirMenu: WorkspaceCommand[] = directions.map((d) => {
     const there = pathBase ? motionIn(list, pathBase.name, d.dir) : null
@@ -874,7 +880,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       onRedoCuts: (frameIds) => { setSendOpen(false); setAsk({ frameIds, reason: '', overwrite: false }) },
       overlay: result?.afterPreview ? (at) => {
         // No cuts yet: the first built cut over the 부위 picture.
-        const index = noCuts ? 0 : (fresh ?? motion)?.frames.findIndex(({ id }) => id === at.frameId) ?? -1
+        const index = noCuts ? 0 : paintedCutIndex((fresh ?? motion)?.frames ?? [], at.frameId)
         // Only over a cut the request asked for (a one-cut picture is that cut alone).
         if (index < 0 || (!noCuts && !resultCuts.includes(at.frameId))) return null
         return <CandidatePicture key={result.afterPreview} src={result.afterPreview!} at={at} index={index} opacity={candidateOpacity} />
@@ -912,7 +918,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         <button type="button" className="ws-btn" aria-pressed={!!handNew[conflict.shapeId]} onClick={() => setHandNew({ ...handNew, [conflict.shapeId]: true })}>{handNew[conflict.shapeId] ? '✓' : ''}새 기준</button>
       </> : rejection ? <>
         <span className="wa-bar-text wa-bar-note" title={rejection.note}>{rejection.note}</span>
-        <button type="button" className="ws-btn" onClick={() => onOldMotion(motionStage)}>컷 계획 고치기</button>
         <button type="button" className="ws-btn" disabled={!!buildWhy} title={buildWhy ?? '검토를 넘긴 기록이 이 동작에 남음'}
           onClick={() => void motionAct('그래도 만드는 중', () => window.aixelMotions.buildPastReview(motionTarget!, rejection.runId, shownView!.draftHash, !cleanup, (phase) => setBusy(phase.replace('짓는 중', '만드는 중'))),
             '검토를 넘긴 기록이 이 동작에 남습니다.')}>그래도 만들기</button>
@@ -1003,6 +1008,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       </main>
     )
   }
+  const startFrame = todoFrame ?? (place.kind === 'motion' ? place.frameId : undefined)
   return (
     <Editor
       key={`${stageId}/${opened}`}
@@ -1010,7 +1016,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       onBack={onLibrary}
       onStage={null}
       workspace
-      start={place.kind === 'motion' && place.frameId ? { frameId: place.frameId } : undefined}
+      start={startFrame ? { frameId: startFrame } : undefined}
       character={{ ...slots, onRecutGuides: onRecut, onLost }}
       onOpenStage={onOld}
     />

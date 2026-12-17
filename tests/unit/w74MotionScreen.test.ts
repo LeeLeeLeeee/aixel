@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { MotionView, PickInfo } from '../../src/shared/motions'
+import type { MotionView } from '../../src/shared/motions'
 import type { RunView } from '../../src/shared/runs'
-import { activeMotionBuild, drawingReceipt, drawingRetries, paintedCutIndex } from '../../src/renderer/stage/MotionScreen'
+import { drawingReceipt, drawingRetries, paintedCutIndex } from '../../src/renderer/workspace/assets/motionDrawing'
 
 const stageId = 'motion-00000000-0000-0000-0000-000000000001'
 const frames: MotionView['frames'] = ['a', 'b', 'c'].map((id) => ({
@@ -41,28 +41,5 @@ describe('W74 써 보기 · 동작', () => {
     })
     const edited = { ...view, frames: frames.map((f) => f.id === 'c' ? { ...f, drawn: { ...f.drawn!, handEdited: true } } : f) }
     expect(drawingRetries(edited, runs).cuts).toEqual(['b'])
-  })
-
-  it('새 동작에서는 최근 완료 작업을 자동 선택하지 않고 명시한 작업은 보여 준다', () => {
-    const old: PickInfo['jobs'][number] = {
-      name: '걷기', motion: { id: 'walk', version: 1, template: null, values: null }, stages: [{ stageId, dir: null }],
-      later: [], startedAt: '2026-11-03', stop: null, steps: [{ stageId, dir: null, label: '기본', text: '', state: 'built' }]
-    }
-    const stopped = { ...old, name: '달리기', startedAt: '2026-11-02', stop: { stageId, text: '멈춤', at: '2026-11-03' } }
-    expect(activeMotionBuild([old], null)).toBeNull()
-    expect(activeMotionBuild([stopped, old], null)).toBeNull()
-    expect(activeMotionBuild([stopped], null)).toBe(stopped)
-    expect(activeMotionBuild([stopped, old], old.name)).toBe(old)
-  })
-
-  it('이어서 짓는 작업은 더 최근에 완료된 작업보다 먼저 자동 선택한다', () => {
-    const completed: PickInfo['jobs'][number] = {
-      name: '걷기', motion: { id: 'walk', version: 1, template: null, values: null }, stages: [{ stageId, dir: null }],
-      later: [], startedAt: '2026-11-03', stop: null, steps: [{ stageId, dir: null, label: '기본', text: '', state: 'built' }]
-    }
-    const running = { ...completed, name: '달리기', startedAt: '2026-11-02', running: true }
-    expect(activeMotionBuild([running, completed], null)).toBe(running)
-    expect(activeMotionBuild([completed, running], null)).toBe(running)
-    expect(activeMotionBuild([running, completed], completed.name)).toBe(completed)
   })
 })

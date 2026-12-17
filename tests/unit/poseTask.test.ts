@@ -5,7 +5,6 @@ import type { CharacterTasksView, CharacterTaskView, PoseTaskView } from '../../
 import type { RunTool } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
-import { RigRefreshNotice } from '../../src/renderer/stage/RigRefreshNotice'
 import { RigChainCard, RigChainQuestion } from '../../src/renderer/stage/RigChainCard'
 import { aiFitReason, AiFitCard, calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
@@ -365,12 +364,7 @@ describe('가려진 픽셀이 걸릴 때의 물음', () => {
   })
 })
 
-describe('동작 화면의 리그 알림과 이어 만들기 카드', () => {
-  it('일 화면 캐릭터는 자세 확인을 열고, 기존 화면은 그대로 관절·부위 단계를 연다', () => {
-    expect(shown(h(RigRefreshNotice, { id: 'n', step: '06-parts', onStage: noop, onPose: noop }))).toContain('>자세 확인 열기</button>')
-    expect(shown(h(RigRefreshNotice, { id: 'n', step: '06-parts', onStage: noop }))).toContain('>부위 단계 열기</button>')
-  })
-
+describe('리그 이어 만들기 카드', () => {
   it('이어 만들기 카드는 묻는 것이 없으면 단추와 부위 확정 상태를 보인다', () => {
     const html = shown(h(RigChainCard, { root: 'r', assetId: 'a', stageId: '06-parts', behind: ['06-parts'], stages: [], busy: false, setBusy: noop, onStage: noop }))
     expect(html).toContain('>뒤 단계 이어서 만들기</button>')
