@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { TilePreviewResult } from '../../../shared/stages'
 import './testMap.css'
 
 import { filledCells, type PieceBox } from './tileKindViews'
@@ -16,7 +17,10 @@ function loadImage(url: string): Promise<HTMLImageElement> {
  * W82 Tkind (KindWallEdit): one piece before and after 구멍 메우기, 밀어 보기 (a line to drag) or 겹쳐 보기 (the after
  * picture over the before one, with its opacity), and how many pixels changed. Both pictures are the same size.
  */
-export function PieceCompare(p: { before: string; after: string; box: PieceBox; size: number; beforeLabel: string; afterLabel: string }): React.JSX.Element {
+export function PieceCompare(p: {
+  before: string; after: string; box: PieceBox; size: number; beforeLabel: string; afterLabel: string
+  transformCheck?: Extract<TilePreviewResult, { ok: true }>
+}): React.JSX.Element {
   const [mode, setMode] = useState<'wipe' | 'overlay'>('wipe')
   const [wipe, setWipe] = useState(50)
   const [clear, setClear] = useState(50)
@@ -25,6 +29,8 @@ export function PieceCompare(p: { before: string; after: string; box: PieceBox; 
   const afterRef = useRef<HTMLCanvasElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const { x, y, width, height } = p.box
+  const check = p.transformCheck
+  const wrong = check?.runs.reduce((total, [, from, to]) => total + to - from, 0) ?? 0
   const scale = Math.max(1, Math.floor(p.size / Math.max(width, height)))
 
   useEffect(() => {
@@ -42,10 +48,14 @@ export function PieceCompare(p: { before: string; after: string; box: PieceBox; 
       }
       const a = read(beforeRef.current, before), b = read(afterRef.current, after)
       if (!a || !b) return
-      setChanged(filledCells(a, b))
+      if (!check) return setChanged(filledCells(a, b))
+      const ctx = afterRef.current?.getContext('2d')
+      if (!ctx) return
+      ctx.fillStyle = '#ff4a48a6'
+      for (const [y, from, to] of check.runs) ctx.fillRect(from, y, to - from, 1)
     }, () => setChanged(null))
     return () => { live = false }
-  }, [p.before, p.after, x, y, width, height])
+  }, [p.before, p.after, check, x, y, width, height])
 
   const shown = { width: width * scale, height: height * scale }
   const drag = (event: React.PointerEvent): void => {
@@ -69,11 +79,13 @@ export function PieceCompare(p: { before: string; after: string; box: PieceBox; 
       </> : null}
     </div>
     {/* The opacity row keeps its place in 밀어 보기 too (hidden), so switching moves nothing. */}
-    <label className="tw-compare-opacity" style={{ visibility: mode === 'overlay' ? 'visible' : 'hidden' }}>
+    <label className="tw-compare-opacity" style={{ visibility: check || mode === 'overlay' ? 'visible' : 'hidden', opacity: check && mode === 'wipe' ? 0.5 : undefined }}>
       <span>투명도</span>
-      <input type="range" min={0} max={100} value={clear} aria-label="뒤 그림 투명도" onChange={(event) => setClear(Number(event.target.value))} />
+      <input type="range" min={0} max={100} value={clear} disabled={!!check && mode === 'wipe'} aria-label="뒤 그림 투명도" onChange={(event) => setClear(Number(event.target.value))} />
       <span>{clear}%</span>
     </label>
-    <span className="tm-dim">{p.beforeLabel} ↔ {p.afterLabel} · 메운 칸 {changed ?? '…'}</span>
+    <span className="tm-dim">{check ? (!check.checked ? '위·아래 재질의 색이 같아 자리를 검사하지 못함'
+      : wrong ? `재질 어긋남 ${wrong}픽셀 · 빨간 표시` : '재질 맞음')
+      : `${p.beforeLabel} ↔ ${p.afterLabel} · 메운 칸 ${changed ?? '…'}`}</span>
   </div>
 }

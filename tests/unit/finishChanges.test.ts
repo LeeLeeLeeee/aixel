@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { applyValueChange } from '../../src/core/edits'
 import { compareFinish, finishEdit, finishProblem, finishScopeProblem, finishTake, readFinish } from '../../src/core/kinds/finishChanges'
 import { parsePixelDocument } from '../../src/core/methods/pixel/document'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { setFinish } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { KindFinish, PoseCell, WeaponPose } from '../../src/shared/kinds'
-import { DARK, RED } from './helpers'
+import { DARK, RED, tempLibrary } from './helpers'
 
 const doc = pixelDocument(32, 32, [DARK, RED])
 const grip = (x: number, y: number): KindFinish => ({ kind: 'item', grip: { x, y } })
@@ -68,5 +72,38 @@ describe('M6a 마무리 값 (finishChanges)', () => {
     }
     expect(parsePixelDocument(JSON.parse(JSON.stringify(doc))).finish).toBeUndefined()
     expect(() => parsePixelDocument({ ...doc, finish: poses({ frameId: 'nope', grip: null, tip: null }) })).toThrow('문서에 없는 컷 nope')
+  })
+})
+
+async function tilesetWeightsDraft() {
+  const { root } = await tempLibrary()
+  const { asset } = await createKindAsset({ root, name: '타일셋', request: '두 재질', gameId: null,
+    settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16,
+      upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '흙' } } } })
+  const draft = pixelDocument(16, 16, [DARK, RED])
+  draft.frames = Array.from({ length: 17 }, (_, i) => ({ id: `f${i + 1}`, durationMs: 100 }))
+  const finish = { kind: 'tileset', tiles: draft.frames.slice(0, 16).map(({ id }) => id), lower: null,
+    variants: { upper: ['f17'], lower: [] }, weights: { upper: [3, 2], lower: [1] }, harmonized: null } satisfies KindFinish
+  draft.finish = finish
+  const target = { root, assetId: asset.meta.assetId, stageId: '05-tileset' }
+  const store = new StageStore<PixelDocument>(asset, target.stageId)
+  await store.createDraft(draft, 'human')
+  return { store, target, finish, hash: documentHash(draft) }
+}
+
+describe('타일셋 재질별 변형 비율', () => {
+  it('0이 섞인 비율을 저장하고 다시 읽습니다', async () => {
+    const { store, target, finish, hash } = await tilesetWeightsDraft()
+    const weights = { upper: [0, 4_294_967_295], lower: [1] }
+    await setFinish(target, { ...finish, weights }, hash)
+    expect((await store.readDraft()).document.finish).toEqual({ ...finish, weights })
+  })
+
+  it('한쪽 합이 0이면 거절하고 이전 비율을 유지합니다', async () => {
+    const { store, target, finish, hash } = await tilesetWeightsDraft()
+    for (const weights of [{ upper: [0, 0], lower: [1] }, { upper: [3, 2], lower: [0] }]) {
+      await expect(setFinish(target, { ...finish, weights }, hash)).rejects.toThrow('재질별 비율 합은 1–4,294,967,295여야 합니다.')
+    }
+    expect((await store.readDraft()).document.finish).toEqual(finish)
   })
 })

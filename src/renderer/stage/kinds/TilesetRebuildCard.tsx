@@ -4,11 +4,12 @@ import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
 import { TILESET_WEIGHTS_ID } from '../TileCard'
 import { TilePaletteDialog } from './TilePaletteDialog'
 
-export function TilesetRebuildCard({ target, updates, why, onOpen }: {
+export function TilesetRebuildCard({ target, updates, why, onOpen, onReady }: {
   target: StageTarget
   updates?: TilesetMaterialUpdate[]
   why?: string | null
   onOpen: (stageId: string, message?: string) => void
+  onReady?: (result: Extract<TilesetRebuild, { kind: 'ready' }>) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -34,6 +35,7 @@ export function TilesetRebuildCard({ target, updates, why, onOpen }: {
       if (!answer.ok) return setError(answer.error)
       if (answer.result.kind !== 'ready') return setAsked(answer.result)
       setAllowed([])
+      if (onReady) return onReady(answer.result)
       if (answer.result.weights === 'lost') return setWeightsLost(true)
       const status = answer.result.weights === 'kept' ? ' · 변형 비율 옮김' : ''
       onOpen(TILESET_FINISH_STAGE, `새 재질로 만든 마무리 작업본 준비됨${status}`)
