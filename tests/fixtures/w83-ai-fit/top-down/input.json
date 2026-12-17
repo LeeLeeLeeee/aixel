@@ -1,0 +1,50 @@
+{
+  "fit": "island",
+  "kindSpec": {
+    "kind": "tileset",
+    "tileset": {
+      "tileSize": 32,
+      "view": "top-down",
+      "layout": 16,
+      "variantPatch": false,
+      "lower": {
+        "source": "empty"
+      },
+      "edge": {
+        "anchor": 16,
+        "wobble": 65,
+        "round": 80,
+        "jag": 35,
+        "line": 1,
+        "dark": 45,
+        "seed": 3,
+        "brush": {},
+        "band": 3
+      }
+    }
+  },
+  "palette": [
+    "#000000",
+    "#ffffff",
+    "#17162c",
+    "#37345a",
+    "#646293",
+    "#9993bb",
+    "#d6daeb",
+    "#fff1cc",
+    "#ffce73",
+    "#e78a49",
+    "#a94a43",
+    "#643149",
+    "#295056",
+    "#438575",
+    "#86bf81",
+    "#d1e99c",
+    "#478dc4",
+    "#82d9e6",
+    "#434250",
+    "#767f67",
+    "#515f61"
+  ],
+  "maxColors": 18
+}

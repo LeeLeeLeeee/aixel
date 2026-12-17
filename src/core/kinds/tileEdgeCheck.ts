@@ -1,7 +1,7 @@
 /**
  * W83 E2: the 16조각 검사 of a result, after 02's fit put it back outside the 허용 띠 (python `--edge-check`). Per piece:
  * what was put back (알림, off the face too), and what is left (막힘): 빈 픽셀 where the shape is drawn, 팔레트 밖 색,
- * and seam pixels that break against a neighbour it can touch (128쌍, both views). Every place of a piece on the island
+ * and seam pixels that break against a neighbour it can touch (128쌍). Every place of a piece on the island
  * counts, since 02 checks the whole island.
  */
 import { tilesetTileSize, type TilesetSettings } from '../../shared/tileKinds'
@@ -16,7 +16,7 @@ export interface EdgeCheckInput {
   /** The result as 02 fitted it, and the pixels it put back (null: none). */
   placed: Rgba
   restored: Uint8Array | null
-  /** Enclosed gaps on a side-view island over empty space, as 02 detects them. */
+  /** Enclosed gaps in the band over empty space, as 02 detects them. */
   holes?: Uint8Array | null
   /** Colours that may be used: the shape's own, the palette and the two materials'. */
   allowed: ReadonlySet<string>
@@ -53,6 +53,7 @@ const corners = (mask: number): number[] => [mask & 1, mask & 2, mask & 4, mask 
 
 export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
   const { tileset, shape, band, placed, restored, holes, allowed, uses } = input
+  const bandHoles = tileset.lower.source === 'empty' ? holes : null
   const { width: w, height: h } = tilesetTileSize(tileset)
   const width = shape.width
   const places = tilesetIslandPieces(tileset)
@@ -73,8 +74,8 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
       if (restored?.[i]) { count.restored++; putBack.add(local) }
       if (!tileFacePixel(tileset, x, y)) continue
       if (band[i]) { count.band++; if (differs(i)) count.changed++ }
-      // Over empty space a side-view contour can move within the band. Only enclosed gaps there are holes.
-      const empty = holes && band[i] ? holes[i] !== 0 : placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255
+      // An open contour over empty space can move within the band. Use the pixel fit's enclosed gaps there.
+      const empty = bandHoles && band[i] ? bandHoles[i] !== 0 : placed.data[i * 4 + 3] < 255 && shape.data[i * 4 + 3] === 255
       const off = placed.data[i * 4 + 3] === 255 && !allowed.has(hex(placed.data, i))
       if (empty) count.empty++
       if (off) count.offPalette++

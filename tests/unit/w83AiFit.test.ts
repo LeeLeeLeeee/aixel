@@ -5,15 +5,15 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { edgeCheckCounts } from '../../src/core/kinds/tileEdgeCheck'
 import { decodePng, encodePng } from '../../src/core/png'
-import type { TilesetSettings } from '../../src/shared/tileKinds'
+import type { TilesetSettings, TileView } from '../../src/shared/tileKinds'
 import { tempDir } from './helpers'
 
 const run = promisify(execFile)
 const python = process.env.AIXEL_TEST_PYTHON!
 
-// The W83 walk's Codex results, before any in-app repairs. Keep the full canvases for the grid fit.
-// Side: 20261216124636-daa44cba. Quarter: 20261216125522-fb27f63a.
-async function fixture(view: 'side' | 'quarter') {
+// Codex results before in-app repairs. W83 side: 20261216124636-daa44cba, quarter: 20261216125522-fb27f63a.
+// W84 top-down: 20261217005135-690909fc, reduced to the fit's 416×416 logical grid.
+async function fixture(view: TileView) {
   const dir = await tempDir()
   await cp(join('tests', 'fixtures', 'w83-ai-fit', view), dir, { recursive: true })
   return dir
@@ -21,16 +21,19 @@ async function fixture(view: 'side' | 'quarter') {
 
 async function inspect(dir: string) {
   const { stdout } = await run(python, ['-B', 'python/stage.py', '--edge-check', dir])
-  return JSON.parse(stdout) as { ok: boolean; message?: string; colors: string[]; cleared: number }
+  return JSON.parse(stdout) as {
+    ok: boolean; message?: string; colors: string[]; cleared: number
+    checks: { id: string; ok: boolean; detail: string }[]
+  }
 }
 
-async function check(view: 'side' | 'quarter') {
+async function check(view: TileView) {
   const dir = await fixture(view)
   const { kindSpec } = JSON.parse(await readFile(join(dir, 'input.json'), 'utf8'))
   const tileset: TilesetSettings = {
     ...kindSpec.tileset,
     upper: { source: 'asset', assetId: 'upper' },
-    lower: view === 'side' ? { source: 'empty' } : { source: 'asset', assetId: 'lower' }
+    lower: kindSpec.tileset.lower ?? { source: 'asset', assetId: 'lower' }
   }
   const report = await inspect(dir)
   expect(report.ok, report.message).toBe(true)
@@ -48,15 +51,17 @@ async function check(view: 'side' | 'quarter') {
   ])
   expect(Array.from(new Set(placed.data.filter((_, i) => i % 4 === 3))).sort()).toEqual([0, 255])
   const counts = edgeCheckCounts({ tileset, shape, band, placed, restored, holes, allowed: new Set(report.colors), uses: null })
-  return { counts, cleared: report.cleared }
+  const empty = counts.pieces.reduce((sum, piece) => sum + piece.empty, 0)
+  return { counts, empty, report, shape, band, placed }
 }
 
 it('실제 옆뷰 AI 결과에서 허용 띠 안의 열린 경계를 받아들이고 외딴 점을 지운다', async () => {
-  const { counts, cleared } = await check('side')
-  expect(counts.pieces.reduce((sum, piece) => sum + piece.empty, 0)).toBe(0)
+  const { counts, empty, report } = await check('side')
+  expect(report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
+  expect(empty).toBe(0)
   expect(counts.pieces.every((piece) => piece.offPalette === 0)).toBe(true)
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
-  expect(cleared).toBe(27)
+  expect(report.cleared).toBe(27)
 })
 
 it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128쌍이 이어진다', async () => {
@@ -64,6 +69,19 @@ it('실제 쿼터뷰 AI 결과에서 마름모 가장자리를 되돌리고 128�
   expect(counts.pieces.every((piece) => piece.empty === 0 && piece.offPalette === 0)).toBe(true)
   expect(counts.pieces.reduce((sum, piece) => sum + piece.restored, 0)).toBeGreaterThan(0)
   expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
+})
+
+it('실제 탑다운 풀밭 덮개에서 열린 경계를 보존하고 Python과 TS 모두 닫힌 구멍만 막는다', async () => {
+  const { counts, empty, report, shape, band, placed } = await check('top-down')
+  expect(report.checks.filter(({ ok }) => !ok)).toEqual([
+    { id: 'alpha', ok: false, detail: '허용 띠 안 위 재질에 구멍이 있습니다(빈 픽셀 3개)' }
+  ])
+  expect(empty).toBe(3)
+  expect(counts.pieces.filter((piece) => piece.empty > 0).map((piece) => piece.piece)).toEqual([2, 12])
+  expect(counts.pieces.every((piece) => piece.offPalette === 0)).toBe(true)
+  expect(counts).toMatchObject({ pairs: 128, seamPixels: 0 })
+  expect(band.reduce((n, pixel, i) =>
+    n + Number(pixel === 1 && shape.data[i * 4 + 3] === 255 && placed.data[i * 4 + 3] === 0), 0)).toBe(257)
 })
 
 it('쿼터뷰 띠 밖의 1px 투명 줄은 마름모 바깥과 연결된 경우에만 복원한다', async () => {

@@ -22,7 +22,7 @@ PATCH_SMALL = .15  # or this much narrower or shorter (image_gen draws it a litt
 SHARED_COLOURS = .01  # upper tiles with more of their cells in the background's colours: the patch cannot be told apart
 BACKGROUND_TOL = 12  # a painted background's colours drift by this much (RGB distance)
 EDGE_FIT_ACTION = "「다시 요청」을 누르거나 「앱이 만든 모양으로 계속」을 선택하세요."
-SKY_SPECK_SIZE = 3
+EMPTY_BAND_SPECK_SIZE = 3
 # game-workbench points at its 「현재 후보 다시 검사」 button; aixel has 01 시안 instead.
 MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 디자인 단계에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
 
@@ -770,26 +770,26 @@ def edge_fit_message(detail):
     return detail.split(". ", 1)[0].rstrip(".") + ". " + EDGE_FIT_ACTION
 
 
-def side_sky_band(placed, island, band):
-    """Clear strays on the sky side and find enclosed holes between the locked pixels."""
+def empty_lower_band(placed, island, band):
+    """Clear strays on the empty side and find enclosed holes in the band."""
     opaque = placed[..., 3] == 255
     locked_material = dilate(opaque & ~band, connectivity=8)
-    sky_side = island[..., 3] == 0
+    empty_side = island[..., 3] == 0
     cleared = np.zeros_like(band)
     for group in connected_components(opaque & band, connectivity=8):
-        if len(group) > SKY_SPECK_SIZE:
+        if len(group) > EMPTY_BAND_SPECK_SIZE:
             continue
         cells = tuple(zip(*group))
-        if sky_side[cells].all() and not locked_material[cells].any():
+        if empty_side[cells].all() and not locked_material[cells].any():
             cleared[cells] = True
     placed[cleared] = 0
 
     clear = ~opaque | cleared
-    open_sky = dilate(clear & ~band, connectivity=4)
+    open_clear = dilate(clear & ~band, connectivity=4)
     holes = np.zeros_like(band)
     for group in connected_components(clear & band):
         cells = tuple(zip(*group))
-        if not open_sky[cells].any():
+        if not open_clear[cells].any():
             holes[cells] = True
     return cleared, holes
 
@@ -873,7 +873,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         if placed.shape[:2] == (size, size) and min(fig.shape[:2]) >= size * 2:
             result["swatch"] = fig
     else:
-        from tileset_geometry import fits_check as tileset_fits
+        from tileset_geometry import fits_check as tileset_fits, has_empty_lower
         placed, shape_check = fig, tileset_fits(fig, settings)
         if keep is not None and placed.shape == keep[0].shape:
             island, band, _ = keep
@@ -886,10 +886,8 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             placed[outside] = island[outside]
             design = design.copy()
             design[outside] = 0
-            if joined_edge and settings["view"] == "side":
-                from tileset_geometry import has_empty_lower
-                if has_empty_lower(settings):
-                    result["cleared"], result["bandHoles"] = side_sky_band(placed, island, band)
+            if joined_edge and has_empty_lower(settings):
+                result["cleared"], result["bandHoles"] = empty_lower_band(placed, island, band)
     semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
     tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
     if tileset:
