@@ -16,7 +16,7 @@ import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import { boardForHeight, type CharacterSize, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
-import { joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape } from '../../shared/tileKinds'
+import { joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunAccountFields, RunToolField, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -46,6 +46,7 @@ import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
+import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialSettings, saveCoverPlan } from './coverFirst'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -621,6 +622,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const joined = tileset && tileForm.upperAsset && (shapeStart || (tilesetJoinsMaterials(tileset) && tile!.inputs.length === 2 && tileForm.lowerAsset))
     ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset && tileset.lower.source !== 'empty' ? tileForm.lowerAsset.name : '빈 곳' } : null
   const joinedWords = joined && tile?.settings.kind === 'tileset' ? joinedTilesetWords(joined.upper, joined.lower, tile.settings.tileset.layout) : null
+  // W84 덮개 (가): an upper material described in words over 「빈 곳」 is made as a material first (its design run), and the
+  // cover is made from it once its 마무리 is confirmed (`coverFirst.ts`). The request may stay empty: the words say it.
+  const cover = coverFirst(tileset)
+  const coverMaterialName = cover ? nameFromRequest(cover.upper.description) || cover.upper.description.trim().slice(0, 40) : ''
   const madeRequest = request.trim() || joinedWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
@@ -709,7 +714,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   const moreWords = [
     // W65 리뷰 7: the name the asset gets (typed, from the request, or the joined tileset's), first so the one line shows it.
-    madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
+    cover ? `재질 이름 ${coverMaterialName || '설명에서'}` : madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
     // W66g 리뷰 9: the AI and its account sit folded here, so the line says them.
     ...(!specialEffect && !importing && !modeling && !hasStartingPicture && !joined ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
     ...(kind === 'character' ? [
@@ -723,7 +728,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !joined
+  const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !joined && !cover
   const batchMode = batch && batchable
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && autoCharacterName ? batchRows.map((row) => {
@@ -749,7 +754,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG 또는 그림 세트 선택 필요')
     : (painting ? null : paletteWhy) ?? (styleEnabled && needsCommonStyle ? styleProblem : null)
     ?? (mannequinReferenceProblem && (!batchMode || batchPlan.entries.some((row) => !row.assetId)) ? mannequinReferenceProblem : null)
-    ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart && !pasted ? '요청 글 필요' : null) ?? (
+    ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart && !pasted && !cover ? '요청 글 필요' : null) ?? (
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
@@ -759,7 +764,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W65 (종합 2): the button says when it calls an AI, and which.
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
     : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
-    : hasStartingPicture || joined ? '에셋 만들기' : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
+    : hasStartingPicture || joined ? '에셋 만들기' : cover ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -813,6 +818,25 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         madeOne({ assetId: result.assetId, stageId: '01-import' })
         return
       }
+      if (cover) {
+        const description = cover.upper.description.trim()
+        const material = await createOne({ name: coverMaterialName, request: description }, coverMaterialSettings(cover))
+        if (!material.ok) {
+          setError(material.error)
+          return void loadProfiles()
+        }
+        saveCoverPlan(root, material.assetId, {
+          tileSize: cover.tileSize, view: cover.view, layout: cover.layout, ...(cover.motion && { motion: cover.motion }),
+          name: name.trim(), request: request.trim(), gameId: chosen?.gameId ?? null,
+          ...(chosen?.profileVersion === undefined ? {} : { profileVersion: chosen.profileVersion }),
+          ...(palette.ref === undefined ? {} : { palette: palette.ref })
+        })
+        const started = await startDesign(material.assetId)
+        setRequest('')
+        setName('')
+        madeOne({ assetId: material.assetId, stageId: '01-design', note: started.ok ? COVER_MATERIAL_NOTE : `재질을 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` })
+        return
+      }
       const made = await makeOne({ name: madeName, request: madeRequest })
       if (!made.ok) {
         setError(made.error)
@@ -842,16 +866,17 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     return { ok: true, assetId: made.assetId, note: started.ok ? null : `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}` }
   }
 
-  const createOne = async (entry: BatchRow): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
+  /** `settings`: made as another kind than the form's (W84: a cover's upper material, with no inputs). */
+  const createOne = async (entry: BatchRow, settings?: TileKindSettings): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
     if (styleEnabled && entry.style === undefined && styleProblem) return { ok: false, error: styleProblem }
     const pickedStyle = styleEnabled ? entry.style === undefined ? commonStyleRef : entry.style : null
-    const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
+    const assetInputs = settings ? [] : [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
     const asked = { root, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
       ...(styleEnabled ? { styleRef: pickedStyle ? styleRef(pickedStyle) : null } : {}),
       ...(pasted ? { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
-      ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}),
+      ? await window.aixelStageSetup.createAsset({ ...asked, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
       : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
@@ -931,7 +956,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
   const startWords = !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
-  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? `${startWords} · 하나씩` : null
+  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? `${startWords} · 하나씩` : cover ? '재질부터 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
     setBatch(on)
@@ -951,6 +976,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
       : hasStartingPicture ? '고른 그림으로 시작' : joined ? startWords
+      : cover ? '위 재질부터 시안 3장 · 확정 뒤 덮개'
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
         ? `시안 3장 · ${selectedStyle.name} ${selectedStyle.version}판 · 대표 그림 ${selectedStyle.representativeImages.length}장`

@@ -231,7 +231,7 @@ export function createErrorStore(appData: string, locateLegacy?: LegacyLocation)
     const diagnostic = savedPath ? await json(savedPath) : {}
     const saved = picture(diagnostic.picture)
     if (saved && diagnostic.code === item.code) return saved
-    if (!item.legacy || !locateLegacy || !['grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty'].includes(item.code)) return undefined
+    if (!item.legacy || !locateLegacy || !['grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted'].includes(item.code)) return undefined
     const previous = locations.get(work)
     if (previous) return previous
     const next = (async () => {

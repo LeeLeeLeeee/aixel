@@ -7,6 +7,7 @@ import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { keptPose, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
+import { ro } from '../../shared/korean'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
   CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, ROOT_MOVE, controlStops, numberText, partDef, poseKeys, rootAngles,
@@ -725,7 +726,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
         </select>
       </label>
       <button type="button" className="ed-btn-sm pm-key-jump" disabled={!previousKey || playing} hidden={!previousKey}
-        onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>고정 컷 {previousKeyIndex + 1}로</button>
+        onClick={() => { pickCut(previousKeyIndex); setPreview(null); setProblem(null) }}>고정 컷 {previousKeyIndex + 1}{ro(previousKeyIndex + 1)}</button>
       <button type="button" className="ed-btn-sm pm-key-toggle" disabled={!!keyWhy} onClick={toggleKey}>{isKey ? '고정 풀기' : '고정하기'}</button>
       <span className="pm-chain">
         <span className="sc-footer-label">컷</span>

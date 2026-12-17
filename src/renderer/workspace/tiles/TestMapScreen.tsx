@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { StageCheck, StageTarget } from '../../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../../shared/tileKinds'
+import { wordRo } from '../../../shared/korean'
 import type { TileInk, TileWorkspaceView } from '../../../shared/tileWorkspace'
 import {
   quarterMapPoint, TEST_MAP_GROW_LABELS, TEST_MAP_MAX, TEST_MAP_MIN, testMapChanged, testMapPixels, testMapLost, testMapRedo, testMapResize, testMapSizeProblem,
@@ -488,7 +489,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     {sideButton(1)}
     {sideButton(0)}
     {underPicker}
-    <p className="tm-dim">지우면 {view?.lower.name ?? '아래 재질'}로</p>
+    <p className="tm-dim">지우면 {view?.lower.name ?? '아래 재질'}{wordRo(view?.lower.name ?? '아래 재질')}</p>
     <h2>층</h2>
     {layerRow('경계', '자동', border, setBorder, true)}
     {layerRow('지형', '칠함', true, null, false)}

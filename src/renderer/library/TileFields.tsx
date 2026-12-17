@@ -186,7 +186,11 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
                 : <input className="input" aria-label={`${label} 설명`} placeholder={side === 'upper' ? '예: 잔디' : '예: 물'} value={form[side]} maxLength={200}
                   onChange={(e) => onChange({ ...form, [side]: e.target.value })} />}
             </div>
-            </> : <p className="hint">내보낸 타일에서 투명하게 표시됩니다.</p>}
+            </> : <>
+              <p className="hint">내보낸 타일에서 투명하게 표시됩니다.</p>
+              {/* W84 덮개 (가): a described upper material is made as a material first (`coverFirst.ts`). */}
+              {form.upperAsset ? null : <p className="hint">말로 설명한 위 재질 · 재질부터 만들고 확정 뒤 덮개</p>}
+            </>}
           </div>
         })}
       </div>

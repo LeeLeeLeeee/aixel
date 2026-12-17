@@ -124,7 +124,7 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
     await expect(currentStage(page)).toHaveText('16조각')
     await expect(state(page)).toHaveText('요청 전')
     await expect(page.getByRole('combobox', { name: '허용 띠' })).toHaveValue('2')
-    await expect(page.getByRole('textbox', { name: '요청 글' })).toHaveValue('경계에 풀이 삐져나오고 작은 돌이 흩어지게')
+    await expect(page.getByRole('textbox', { name: '요청 글' })).toHaveValue('모래길')
     await expect(page.getByRole('button', { name: '밀어 보기 · 경계 모양과' })).toHaveAttribute('aria-disabled', 'true')
     expect(await frameFaults(page)).toEqual([])
     await shot(page, 'e2-prep')

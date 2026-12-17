@@ -24,7 +24,7 @@ import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
 import type { MethodContext } from '../../core/method'
 import { encodePng, pixelAt, type Rgba } from '../../core/png'
 import { documentHash, StageStore, type DraftFile } from '../../core/stage'
-import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview } from '../../core/stages/pictures'
+import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview, sheetSize } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
@@ -174,8 +174,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
 ) {
   async function readPixelComparison(l: L, { runId, view, asset }: ResultRead) {
     const ctx = { blobs: asset.blobs }
-    const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId)
     const frameId = l.record.request.editorSelection?.frameId
+    // W84: a tileset's result is all its pieces on one sheet: its first piece alone is clear over 「빈 곳」 (빈 화면).
+    const tilePieces = asset.meta.kind === 'tileset' && !frameId
+    const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId) || tilePieces
     const oneCut = isMotionStage(view.target.stageId) ? soleCut(view.task) : null
     const preview: typeof previewDataUrl = frameId
       ? (doc, ctx) => previewDataUrl(doc, ctx, frameId)
@@ -199,7 +201,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       beforePreview: null,
       afterPreview: null
     }
-    return { empty, ctx, preview, mineDraft, sheet, frameId, stage }
+    return { empty, ctx, preview, mineDraft, sheet, tilePieces, frameId, stage }
   }
 
   async function prepareAcceptance(l: L, view: RunView, request: RunAcceptRequest): Promise<StageAcceptance<P>> {
@@ -324,7 +326,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   }
 
   async function readScript(l: L, input: ResultRead): Promise<RunResult> {
-    const { empty, ctx, preview, mineDraft } = await readPixelComparison(l, input)
+    const { empty, ctx, preview, mineDraft, sheet, tilePieces } = await readPixelComparison(l, input)
     const acceptedClean = input.view.decision === 'accepted' && input.view.target.stageId === '03-clean' &&
       mineDraft?.origin?.runId === input.runId
     if (input.view.decision !== 'waiting' && !acceptedClean) return empty
@@ -367,11 +369,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ...(cmp?.finish ? { finish: cmp.finish } : {}),
       beforePreview: repair && !original.methodScript ? await preview(original.document, ctx) : before ? await preview(before, ctx) : null,
       afterPreview: await preview(out, ctx),
-      ...(tileChecks ? { tileChecks, tileResultSize: { width: out.width, height: out.height } } : {}),
+      ...(tileChecks ? { tileChecks, tileResultSize: tilePieces ? sheetSize(out) : { width: out.width, height: out.height } } : {}),
       ...(blocks.length ? { pixelClashBlockedWhy: blocks.map(({ text }) => text).join('\n') } : {}),
       ...(joints ? { jointComparison: { before: before ? rigSnapshot(before) : null, after: rigSnapshot(out) } } : {}),
       ...cleanup,
-      ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
+      ...sheet ? { frameSheet: frameSheet(out) } : {}
     }
   }
 
@@ -408,7 +410,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
 
   async function readAi(l: L, input: ResultRead): Promise<RunResult> {
     const { runId, view, asset } = input
-    const { empty, ctx, preview, mineDraft, sheet, frameId, stage } = await readPixelComparison(l, input)
+    const { empty, ctx, preview, mineDraft, sheet, tilePieces, frameId, stage } = await readPixelComparison(l, input)
     if (view.decision !== 'waiting' || !l.record.aiDraft) return empty
     const aiStore = openAiDraft(asset, view.target.stageId, runId)
     const original = await aiStore.readDraft()
@@ -455,7 +457,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
       ...(problems.length ? { pixelClashBlockedWhy: problems.join('\n') } : {}),
-      ...(protection.length ? { tileProtection: protection, tileResultSize: { width: aiDraft.document.width, height: aiDraft.document.height } } : {}),
+      ...(protection.length ? { tileProtection: protection, tileResultSize: tilePieces ? sheetSize(aiDraft.document) : { width: aiDraft.document.width, height: aiDraft.document.height } } : {}),
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,

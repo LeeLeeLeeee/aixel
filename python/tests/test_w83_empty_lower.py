@@ -93,6 +93,21 @@ class EmptyLowerFit(unittest.TestCase):
                 failure = result.get("failure") or result
                 self.assertEqual(failure["code"], "face-empty")
 
+    def test_a_painted_empty_place_says_so_with_the_same_code(self):
+        # W84 써 보기: a 시안 that fills the 빈 곳 with the upper material failed as 「견본 면에 빈 칸」 while the error
+        # list named it 「참조 틀과 어긋남」. Both now say the 빈 곳 was painted.
+        for view in ("top-down", "side"):
+            with self.subTest(view=view):
+                settings, picture = empty_island(view)
+                clear, _ = sky_sample_masks(settings)
+                picture[clear] = [*COLORS_RGB[0], 255]
+                result = tile_fit.fit("tileset", magnified(picture), settings, COLORS)
+                self.assertFalse(result.get("ok"))
+                failure = result.get("failure") or result
+                self.assertEqual(failure["code"], "empty-painted")
+                self.assertIn("빈 곳 자리에 칠한 칸이", failure["message"])
+                self.assertNotIn("견본 면에 빈 칸", failure["message"])
+
     def test_outside_the_band_the_clear_place_comes_back(self):
         # The joined island as 02 keeps it: a colour drawn on the empty place outside the band goes back to clear.
         settings, picture = empty_island("quarter")

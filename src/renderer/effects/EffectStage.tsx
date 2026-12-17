@@ -6,6 +6,7 @@ import {
 } from '../../shared/effectStage'
 import { cutAt, effectTimeAt, sceneLength, sceneTimeAt, sceneTiming, sizeText, stepScene, type SceneTiming } from './previewScene'
 import { ValueNumber } from './ValueFields'
+import { ro } from '../../shared/korean'
 import './effectStage.css'
 
 /** 무대 그림의 크기(px). 배율을 바꿔도 무대 칸 크기는 그대로입니다. */
@@ -429,7 +430,7 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
   const strip = (
     <div className="fxs-strip" aria-label="동작 컷">
       {onCharacters && motion ? motion.frames.map((f, i) => (
-        <button key={i} type="button" className="fxs-strip-cut" onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}로`}>
+        <button key={i} type="button" className="fxs-strip-cut" onClick={() => set({ startCut: i + 1 })} title={`시작 컷을 ${i + 1}${ro(i + 1)}`}>
           <img src={f.image} alt={`동작 컷 ${i + 1}`} />
           <span className={i + 1 === preview.startCut || i === motionCut ? 'strong' : 'hint'}>
             {[String(i + 1), i + 1 === preview.startCut ? '시작' : null, i === motionCut ? '지금' : null].filter(Boolean).join(' · ')}

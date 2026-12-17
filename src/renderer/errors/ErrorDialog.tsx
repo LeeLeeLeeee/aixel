@@ -11,7 +11,8 @@ const pixelCauses: Partial<Record<ErrorCode, string>> = {
   'grid-mixed': '견본의 칸 안에 색이 섞여 픽셀 격자를 찾지 못했습니다.',
   'grid-size': '견본의 칸 수가 필요한 칸 수와 다릅니다.',
   'frame-mismatch': '견본이 그림을 넣을 자리에 맞지 않습니다.',
-  'face-empty': '색을 채워야 하는 견본 면에 투명한 칸이 남았습니다.'
+  'face-empty': '색을 채워야 하는 견본 면에 투명한 칸이 남았습니다.',
+  'empty-painted': '투명하게 남아야 하는 빈 곳 자리에 색이 칠해졌습니다.'
 }
 
 function summaryName(row: ErrorOccurrenceSummary, app: boolean): string {

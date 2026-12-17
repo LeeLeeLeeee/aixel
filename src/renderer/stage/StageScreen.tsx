@@ -62,7 +62,8 @@ import type { RunTileRepairRequest } from '../../shared/runs'
 import type { WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
-import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
@@ -125,6 +126,8 @@ export interface StageScreenProps {
   onSend?: () => void
   /** B7: a stage screen opened from a task screen goes back to it (2차 화면 리뷰 1). */
   taskBack?: { stageId: string; onClick: () => void }
+  /** W84 덮개: opens another asset (the cover made from this material's confirmed 마무리). */
+  onOpenAsset?: (target: { assetId: string; stageId: string; note?: string }) => void
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -1723,6 +1726,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   if (tileWorkspaceOn) {
     const tileMotion = stage.kindPanel?.tileMotion
+    // W84 덮개 (가): a material made first for a cover described in words (`coverFirst.ts`).
+    const coverPlan = kind === 'material' ? coverPlanOf(root, assetId) : null
     const first = (firstRun || stage.restartPending) && stage.state !== 'upstream-changed' && !stage.heldWhy
     // W82: the stage's newest run failed: its reason in place, and the ways on. A 시안 the pixel step cannot read is
     // the design's: another 시안, a new request, or (a tileset asked in words) its two materials confirmed first.
@@ -1747,7 +1752,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
         { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
       ] : [{ id: 'rerun', label: '다시 실행', run: () => void send(), disabledWhy: sendWhy }],
-      ...(designFailed && wordsSides ? { also: '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
+      ...(designFailed && wordsSides ? { also: tileWords.tileset.lower.source === 'empty'
+        ? '빈 곳 덮개 · 위 재질을 「재질」로 먼저 확정해 새 덮개 타일셋'
+        : '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
     } : null
     const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
       .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern')
@@ -1776,10 +1783,20 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
     else if (!isLatest && stage.draft && stage.state !== 'upstream-changed') command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
       disabledWhy: p.busy ? '처리하는 중' : stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
+    else if (coverPlan && stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed' && p.onOpenAsset) command = {
+      id: 'make-cover', label: '덮개 타일셋 만들기', disabledWhy: p.busy ? '처리하는 중' : null,
+      run: () => void once(async () => {
+        const made = await makeCover(root, assetId, coverPlan)
+        if (made.ok) p.onOpenAsset?.({ assetId: made.assetId, stageId: '01-design' })
+        else p.setMessage(made.error)
+      })
+    }
     else if (sendable && !sendable.exportVersion && !following) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
       disabledWhy: stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
+    const coverWords = coverPlan && !p.message ? (stage.def.id === MATERIAL_FINISH_STAGE && stage.state === 'confirmed'
+      ? '빈 곳 덮개 대기 · 덮개 타일셋 만들기' : '빈 곳 덮개 대기 · 마무리 확정 뒤 덮개 타일셋') : null
     // W83 E2: 16조각 요청 (경계 모양으로 맡기는 경계 다듬기) runs here, in the 디자인 단계.
     const edgeWorker = { type: 'cli' as const, choice: pickedWorker.choice }
     const edgeRun: EdgeRunControl | undefined = kind === 'tileset' && stage.def.candidates ? {
@@ -1798,7 +1815,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     } : undefined
     return <><TileWorkspace edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
-      message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
+      message={tileSendError ?? p.message ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
         ...(kind === 'wall' && run?.worker.type === 'app' && result.tileChecks?.some(({ id, ok }) => id === 'alpha' && !ok) && {
