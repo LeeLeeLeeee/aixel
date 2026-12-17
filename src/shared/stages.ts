@@ -24,7 +24,7 @@ import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, P
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
-import type { DirectionPicture, DirectionSetName } from './rig'
+import type { Direction, DirectionPicture, DirectionSetName } from './rig'
 import type { PixelLogicalSize, RunRigSnapshot, RunTool, TilePaletteChoice } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
@@ -521,6 +521,8 @@ export interface StageView {
   restartPending?: boolean
   /** 07 방향: the draft's (or else the latest version's) directions one by one, the base first. */
   directionPictures?: DirectionPicture[] | null
+  /** 07 방향: the base even before any direction has been drawn. */
+  directionBase?: Direction
   /** Original request saved at asset creation, on 01 디자인. */
   designRequest?: string
   /** 01 디자인 only. */

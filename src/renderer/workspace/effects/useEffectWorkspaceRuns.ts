@@ -4,7 +4,8 @@ import type { RunChoice, RunResult, RunView } from '../../../shared/runs'
 import type { RedoRequest, StageResult, StageTarget, StageView } from '../../../shared/stages'
 
 const isCutRun = (run: RunView): boolean =>
-  run.target.stageId === EFFECT_FRAMES_STAGE && run.task.kind === 'redo' && run.task.redo.kind === 'cuts' && (!!run.task.redo.between || run.task.redo.extendFrom !== undefined)
+  run.target.stageId === EFFECT_FRAMES_STAGE && run.task.kind === 'redo' &&
+  (run.task.redo.kind === 'restart' || (run.task.redo.kind === 'cuts' && (!!run.task.redo.between || run.task.redo.extendFrom !== undefined)))
 const isFinish = (run: RunView): boolean =>
   run.target.stageId === EFFECT_FINISH_STAGE && run.task.kind === 'stage' && !!run.task.effectWorkspaceFinish
 const waiting = (run?: RunView) => run?.state === 'done' && run.decision === 'waiting'
@@ -23,11 +24,13 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   const [finishError, setFinishError] = useState<{ hash: string | undefined; message: string } | null>(null)
   const pending = useRef(false)
   const autoTried = useRef(new Set<string>())
-  const [review, setReview] = useState<{ runId: string; result: RunResult } | null>(null)
+  const [review, setReview] = useState<{ runId: string; revision: string; result: RunResult } | null>(null)
   const all = [...runs, ...latest.filter((local) => !runs.some(({ runId }) => runId === local.runId))]
     .sort((a, b) => b.number - a.number)
   const update = (run: RunView) => setLatest((list) => [run, ...list.filter((item) => item.target.stageId !== run.target.stageId)])
-  const betweenRun = all.find(isCutRun)
+  const latestFrameRun = all.find(({ target, task }) => target.stageId === EFFECT_FRAMES_STAGE && task.kind !== 'check')
+  const cutRun = latestFrameRun && isCutRun(latestFrameRun) ? latestFrameRun : undefined
+  const revision = JSON.stringify([frames.draft?.documentHash, frames.upstream.map(({ latest }) => latest)])
   const finishRun = all.find(isFinish)
   const finishTarget = { ...target, stageId: EFFECT_FINISH_STAGE }
   const frameVersion = frames.versions.at(-1)
@@ -37,7 +40,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   const complete = !!frames.draft?.matchesLatest && finish.state === 'confirmed' && fromCurrentFrames(finishVersion?.inputs)
   const finishForCurrent = fromCurrentFrames(finishRun?.inputs) ? finishRun : undefined
   const staleFinish = finishRun && !finishForCurrent && waiting(finishRun) ? finishRun : undefined
-  const result = waiting(betweenRun) && review?.runId === betweenRun?.runId ? review?.result ?? null : null
+  const result = waiting(cutRun) && review?.runId === cutRun?.runId && review?.revision === revision ? review.result : null
   const editingBlocked = busy || inFlight(finishRun) || waiting(finishRun)
 
   async function once(action: () => Promise<void>, finishing = false) {
@@ -64,16 +67,16 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   }
 
   useEffect(() => {
-    if (!betweenRun || !waiting(betweenRun)) return
+    if (!cutRun || !waiting(cutRun)) return
     let live = true
-    const runId = betweenRun.runId
+    const runId = cutRun.runId
     void window.aixelRuns.runResult(runId).then((reply) => {
       if (!live) return
       if (!reply.ok) return note(reply.error)
-      if (reply.result) setReview({ runId, result: reply.result })
+      if (reply.result) setReview({ runId, revision, result: reply.result })
     })
     return () => { live = false }
-  }, [betweenRun?.runId, betweenRun?.decision])
+  }, [cutRun?.runId, cutRun?.decision, revision])
 
   const accept = async (runId: string, value: RunResult) => {
     const reply = await window.aixelRuns.acceptRun({ runId, aiHash: value.aiHash, draftHash: value.draftHash, picks: [] })
@@ -131,9 +134,9 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   }
 
   return {
-    busy, complete, editingBlocked, betweenRun, staleFinish, finishRun: finishForCurrent ?? (inFlight(finishRun) || waiting(finishRun) ? finishRun : undefined),
+    busy, complete, editingBlocked, cutRun, staleFinish, finishRun: finishForCurrent ?? (inFlight(finishRun) || waiting(finishRun) ? finishRun : undefined),
     finishError: finishError?.hash === frames.draft?.documentHash ? finishError?.message : undefined, result, startFinish,
-    async request(redo: Extract<RedoRequest, { kind: 'cuts' }>, choice: RunChoice, hash: string) {
+    async request(redo: Extract<RedoRequest, { kind: 'cuts' | 'restart' }>, choice: RunChoice, hash: string | null) {
       let started = false
       await once(async () => {
         const reply = await window.aixelRuns.startRun({
@@ -145,7 +148,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
       })
       return started
     },
-    take: () => betweenRun && result && once(async () => { await accept(betweenRun.runId, result) }),
+    take: () => cutRun && result && once(async () => { await accept(cutRun.runId, result) }),
     discard: (run: RunView) => once(async () => {
       const reply = await window.aixelRuns.discardRun(run.runId)
       if (!reply.ok) throw new Error(reply.error)

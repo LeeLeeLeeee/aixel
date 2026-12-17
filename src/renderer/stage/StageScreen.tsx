@@ -136,7 +136,7 @@ const PART_MARKS = 40
 
 const DIRECTION_CHOICES = [
   ['n', 'e', 's', 'w'],
-  ['ne', 'sw', 'nw']
+  ['ne', 'se', 'sw', 'nw']
 ] as const
 
 
@@ -593,11 +593,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // W74 fix9 리뷰 2: not while 처음부터 다시 runs or waits (paintWaitsFor).
   const editWhy = ownDraft ? paintWaitsFor(run) : stage.def.runner === 'human' ? '앞 판 확정 필요' : '작업본 없음'
   const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
+  const requestBase = stage.directionBase ?? baseDirection
   const failedTask = directionStage && stopped?.state === 'failed' ? stopped.task : null
   const failedDirections = failedTask?.kind === 'stage' || failedTask?.kind === 'redo' ? failedTask.directions : undefined
   const directions = (chosenDirections ?? failedDirections ?? (latest?.directionPictures ?? stage.directionPictures ?? [])
     .filter(({ kind }) => kind === 'drawn').map(({ direction }) => direction))
-    .filter((direction) => direction !== baseDirection && directionAllowed.includes(direction))
+    .filter((direction) => direction !== requestBase && directionAllowed.includes(direction))
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const task: RunTask = directionStage && (ordinaryTask.kind === 'stage' || ordinaryTask.kind === 'redo') ? { ...ordinaryTask, directions }
     : ordinaryTask.kind === 'redo' && activeTile && stage.kindPanel?.panel === 'tileset' ? { ...ordinaryTask, tileCut: activeTile.id } : ordinaryTask
@@ -1268,14 +1269,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const directionPick = directionStage ? (
     <fieldset>
       <legend>그릴 방향</legend>
-      <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰 · 기준은 오른쪽 아래' : '탑다운'}</p>
-      {DIRECTION_CHOICES.map((group) => group.filter((name) => directionAllowed.includes(name) && name !== baseDirection)).filter((group) => group.length).map((group, i) => (
+      <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰' : '탑다운'}</p>
+      {DIRECTION_CHOICES.map((group) => group.filter((name) => directionAllowed.includes(name))).filter((group) => group.length).map((group, i) => (
         <div key={i}>
           {group.map((name) => (
             <label key={name}>
-              <input type="checkbox" checked={directions.includes(name)} onChange={(event) => setChosenDirections(event.currentTarget.checked
+              <input type="checkbox" disabled={name === requestBase} checked={directions.includes(name)} onChange={(event) => setChosenDirections(event.currentTarget.checked
                 ? [...directions, name] : directions.filter((item) => item !== name))} />
-              {RIG_DIRECTION_WORDS[name]}{' '}
+              {RIG_DIRECTION_WORDS[name]}{name === requestBase ? ' · 기준' : ''}{' '}
             </label>
           ))}
         </div>
@@ -1738,6 +1739,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const failedRun = !going && !waiting && stopped?.state === 'failed' && !onOld(stopped)
       && !editedSinceFailure(stopped.runId, stage.draft?.documentHash ?? null) ? stopped : null
     const failure = failedRun ? runFailureWords(failedRun) : null
+    const gridFailure = kind === 'material' && gridPick &&
+      (failedRun?.failure?.code === 'grid-mixed' || failedRun?.failure?.code === 'grid-size')
     const designStage = stages.find(({ def }) => def.candidates && def.id !== stage.def.id)
     const designFailed = failure?.cause === 'design' && !!designStage
     const tileWords = stages.map(({ kindPanel }) => kindPanel?.tileSettings).find((s) => s?.kind === 'tileset')
@@ -1745,10 +1748,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const failed = failedRun && failure ? {
       title: `실행 ${failedRun.number} 실패`, reason: failure.reason,
       openError: () => openErrorOccurrence(root, failedRun.runId),
+      ...(gridFailure ? { gridRetry: <>{gridPick}<button type="button" className="ws-btn"
+        disabled={!!sendWhy} title={sendWhy ?? undefined} onClick={() => void send()}>다시 실행</button></> } : {}),
       actions: designFailed && designStage ? [
         { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) },
         { id: 'ask-design', label: '시안 다시 요청', run: () => { openSettingsOnArrival(root, assetId, designStage.def.id); p.onStage(designStage.def.id) } }
-      ] : [{ id: 'rerun', label: '다시 실행', run: () => void send(), disabledWhy: sendWhy }],
+      ] : gridFailure ? [] : [{ id: 'rerun', label: '다시 실행', run: () => void send(), disabledWhy: sendWhy }],
       ...(designFailed && wordsSides ? { also: tileWords.tileset.lower.source === 'empty'
         ? '빈 곳 덮개 · 위 재질을 「재질」로 먼저 확정해 새 덮개 타일셋'
         : '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
@@ -1775,6 +1780,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     else if (waiting && !stage.def.candidates) command = { id: 'accept', label: '받기', run: () => void accept(false),
       disabledWhy: p.busy || review.reading || !result ? '결과 읽는 중' : blocks.length ? '막힌 칸을 먼저 고쳐 주세요.' : picksMissing ? '겹친 칸을 골라 주세요.' : null }
+    else if (gridFailure) command = { id: 'rerun', label: '다시 요청', run: () => void send(), disabledWhy: sendWhy }
     else if (designFailed && designStage && !stage.draft && stage.state !== 'confirmed') command = { id: 'other-design', label: '다른 시안 고르기', run: () => p.onStage(designStage.def.id) }
     else if (first) command = { id: 'run', label: stage.def.candidates ? '시안 받기' : '실행', disabledWhy: sendWhy,
       run: () => void (stage.restartPending ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
@@ -1943,6 +1949,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         : <StageWorkspace key={stage.def.id} {...frame}
           bar={<>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
             onClick={() => openEditor()}>{paintRefine ? '2D 편집기 열기' : editLabel}</button>}
+            {kindFinish && upstreamShown && internalUpstream && <>
+              <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
+                onClick={() => void choose(internalUpstream.stageId, 'keep')}>그대로 쓰기</button>
+              <button type="button" className="ws-btn" disabled={p.busy || !!stage.heldWhy}
+                onClick={() => void choose(internalUpstream.stageId, 'restart')}>새 판에서 다시</button>
+            </>}
             {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}</>}
           canvas={<div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
             seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}

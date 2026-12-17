@@ -7,6 +7,7 @@ import { Band } from '../stage/TileMotionCard'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
+import { RUN_END_WORDS } from './runEndWords'
 import { GROUP_BUTTON_FROM, type WorkspaceCommand } from './contract'
 import { assetViewOf, onSettingsArrival, openSettingsOnArrival, placeOf, rememberAssetView, rememberPlace } from './place'
 import { WorkspaceTimeline } from './timeline/WorkspaceTimeline'
@@ -41,7 +42,7 @@ type Props = {
    * W82: the stage's newest run failed: its reason and what can be done next, said in place of the picture (or on the
    * second line over a picture kept from before); `also`: a way that is not a button here.
    */
-  failed?: { title: string; reason: string; actions: WorkspaceCommand[]; also?: string; openError?: () => void } | null
+  failed?: { title: string; reason: string; actions: WorkspaceCommand[]; also?: string; openError?: () => void; gridRetry?: React.ReactNode } | null
   message: string | null
   onLibrary(): void
   onStage(id: string): void
@@ -551,7 +552,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   </div> : null
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={tasks}
-    state={p.going ? '실행 중' : failedEmpty ? '결과 없음 · 마지막 실행 실패' : p.failed ? '실행 실패' : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind]}
+    state={p.going ? '실행 중' : p.failed?.gridRetry ? RUN_END_WORDS.failed : failedEmpty ? '결과 없음 · 마지막 실행 실패' : p.failed ? RUN_END_WORDS.failed : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind]}
     next={p.next}
     editMenu={[{ id: 'setup', label: '작업 값·실행', run: () => setShowSettings(true) }]}
     viewMenu={[{ id: 'zoomIn', label: '확대', run: () => scale(zoom + 1) }, { id: 'zoomOut', label: '축소', run: () => scale(zoom - 1) },
@@ -560,6 +561,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     bar={<div className="tw-bar">
       {inPieces ? pieceSteps : null}
       {p.failed && hasPicture ? <><span className="tw-failed-line" role="alert">{p.failed.title} · {p.failed.reason}</span>
+        {p.failed.gridRetry}
         {p.failed.openError && <button type="button" className="ws-btn" onClick={p.failed.openError}>오류 자세히</button>}</> : null}
       {p.kind === 'material' && cut && !crop && !resultPicture ? <>
         <select className="ws-btn tw-select-repeat" aria-label="반복 보기" value={repeat} onChange={(event) => setRepeat(Number(event.target.value))}>
@@ -662,6 +664,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           <div className="tw-failed-side">
             <strong>마지막 실행이 멈춘 까닭</strong>
             <span className="tw-failed-reason">{p.failed.reason}</span>
+            {p.failed.gridRetry}
             <span className="tw-failed-also">{[p.failed.title.replace(/ 실패$/, ''), designPicked ? `시안 ${designPicked.number}` : '', stage.def.label].filter(Boolean).join(' · ')}</span>
             {designPicked?.preview ? <img className="tw-failed-design" src={designPicked.preview} alt="그 실행의 시안" /> : null}
             <span className="tw-failed-actions">{p.failed.openError && <button type="button" className="ws-btn" onClick={p.failed.openError}>오류 자세히</button>}{p.failed.actions.map((action) => <button key={action.id} className="ws-btn"

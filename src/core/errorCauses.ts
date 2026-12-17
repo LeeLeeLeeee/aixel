@@ -1,5 +1,5 @@
 import { EXPORT_MARKS_RECOVERY_FAILED } from '../shared/exportPreview'
-import { ERROR_CODES, type ErrorAction, type ErrorCode } from '../shared/errors'
+import { ERROR_CODES, IMAGE_MODERATION_REASON, type ErrorAction, type ErrorCode } from '../shared/errors'
 
 export const TOOL_ERROR_CODES: ReadonlySet<ErrorCode> = new Set(['tool-missing', 'tool-permission', 'login-required', 'account-unavailable'])
 
@@ -23,6 +23,7 @@ const causes: Record<ErrorCode, [string, string, ErrorAction['kind']?]> = {
   timeout: ['이 작업의 대기 시간이 지났습니다', '실패한 작업 다시 열기'],
   'run-lost': ['앱이 닫혀 실행 완료를 확인하지 못했습니다', '작업본과 결과 확인'],
   'result-missing': ['사용할 결과를 받지 못했습니다', '실행 입력 확인'],
+  'image-moderation': [IMAGE_MODERATION_REASON, '요청 내용 확인'],
   'pose-refused': ['자세 검토에서 동작이 거절됐습니다', '자세와 검토 내용 열기'],
   'no-owner': ['어느 부위에도 속하지 않는 칸이 있습니다', '부위 안내에서 칸 고치기'],
   'empty-group': ['빈 부위가 있습니다', '부위 안내에서 그룹 고치기'],

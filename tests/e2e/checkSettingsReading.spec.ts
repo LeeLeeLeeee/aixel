@@ -15,13 +15,14 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { versionRef } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { withFlips } from '../../src/shared/rig'
+import { button, launchTaskApp, openPage } from './w74Tasks'
 
 const MOUSE = resolve('python/tests/fixtures/mouse_2')
 const shots = process.env.AIXEL_E2E_SHOTS
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 /** A quadruped with a 07 방향 draft, its parts and direction AI reviews off. */
-async function makeLibrary(temp: string): Promise<{ root: string; directionChecks: string }> {
+async function makeLibrary(temp: string, withDirectionDraft = true): Promise<{ root: string; directionChecks: string }> {
   registerBuiltinMethods()
   const lib = await createLibrary(join(temp, 'lib'), '시험')
   const a = await importPicture(lib, join(MOUSE, 'base.png'), { name: '대상' })
@@ -52,11 +53,12 @@ async function makeLibrary(temp: string): Promise<{ root: string; directionCheck
   const six = new StageStore<PixelDocument>(asset,'06-parts')
   await six.createDraft(rigDoc,'tool:test')
   const sixV = await six.commitVersion('human',[versionRef(asset,five)])
+  const seven = new StageStore<PixelDocument>(asset, '07-directions')
+  if (!withDirectionDraft) return { root: lib.root, directionChecks: join(seven.dir, 'checks') }
   const dirDoc = pixelDocument(doc.width,doc.height,doc.palette)
   dirDoc.frames = [{id:'dir-ne',durationMs:100}]
   dirDoc.layers = [{id:'generated-directions',kind:'pixel',visible:true,name:'방향 그림',cels:{'dir-ne':{image:await asset.blobs.put(await readFile(join(MOUSE,'base.png')),'png'),x:0,y:0,z:0}}}]
   dirDoc.directions = withFlips({set:'quarter',base:'se',drawn:{ne:'dir-ne'},flip:{}})
-  const seven = new StageStore<PixelDocument>(asset,'07-directions')
   await seven.createDraft(dirDoc,'human',{inputs:[versionRef(asset,sixV)],startedFrom:null})
   return { root: lib.root, directionChecks: join(seven.dir, 'checks') }
 }
@@ -168,4 +170,27 @@ test('M19c: 방향 AI 검토를 끄면 「방향 다시 검사」가 앱 검사�
       if (shots) await page.screenshot({ path: join(shots, 'm19c-direction-recheck-after.png') })
     } finally { await app.close() }
   } finally { await rm(temp,{recursive:true,force:true}) }
+})
+
+
+test('첫 방향 그림 요청에서 기준 방향을 표시하고 선택을 막는다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'w89-direction-'))
+  try {
+    const { root } = await makeLibrary(temp, false)
+    const app = await launchTaskApp(join(temp, 'user'), root)
+    try {
+      const page = await openPage(app)
+      await button(page, '대상').click()
+      await page.locator('.strip-box[title="방향"]').click()
+      const directions = page.getByRole('group', { name: '그릴 방향' })
+      const base = directions.getByRole('checkbox', { name: /기준/ })
+      await expect(base).toHaveAttribute('disabled', '')
+      await expect(base).not.toBeChecked()
+      await expect(directions.getByRole('checkbox', { name: /오른쪽 위/ })).toBeEnabled()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
 })

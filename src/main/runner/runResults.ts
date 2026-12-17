@@ -5,6 +5,7 @@ import type { StageCheck } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { EFFECT_FRAMES_STAGE } from '../../shared/kinds'
 import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, extendEffectCuts } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
@@ -16,6 +17,7 @@ import type { EditChange } from '../../core/edits'
 import { parsePixelDocument, type PixelDocument } from '../../core/methods/pixel/document'
 import { applyCellsChange, type CellEdit, type CellsChange } from '../../core/methods/pixel/cells'
 import { stageContext } from '../../core/stages/character'
+import { effectFramesView, readKindRequest } from '../../core/stages/kinds'
 import { tileMotionPictures } from '../../core/stages/tileMotion'
 import { tileWorkspaceFillHoles, tileWorkspacePaint, tileWorkspaceView } from '../../core/stages/tileWorkspace'
 import { findRigLayer } from '../../core/methods/pixel/rigChanges'
@@ -316,6 +318,23 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return handlers.read(l, input)
   }
 
+  async function readEffectRestart(l: L, { view, asset }: ResultRead, draftHash: string, document: PixelDocument): Promise<RunResult['effectRestart']> {
+    if (view.target.stageId !== EFFECT_FRAMES_STAGE || asset.meta.kind !== 'effect' ||
+        view.task.kind !== 'redo' || view.task.redo.kind !== 'restart') return undefined
+    try {
+      const prepared = await preparedOf(l)
+      if (draftHash !== (prepared.draft ? documentHash(prepared.draft.document) : '')) {
+        throw new Error('요청한 뒤 작업본이 바뀌었습니다. 후보를 버리고 다시 요청해 주세요.')
+      }
+      await bridge.verifyStageInputs?.(prepared)
+      const settings = (await readKindRequest(asset))?.settings
+      if (settings?.kind !== 'effect') throw new Error('이펙트 요청을 읽을 수 없습니다.')
+      return { view: await effectFramesView(asset, document, settings.effect.loop) }
+    } catch (error) {
+      return { blockedWhy: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
   // ---------- app scripts ----------
 
   async function readScriptResult(l: L): Promise<S> {
@@ -362,6 +381,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
+      effectRestart: await readEffectRestart(l, input, empty.draftHash, out),
       ...(!original.methodScript ? await repairView(input.view, repair, original.document, script.checks) : {}),
       ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
@@ -450,6 +470,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
+      effectRestart: await readEffectRestart(l, input, empty.draftHash, aiDraft.document),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),

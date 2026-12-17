@@ -11,10 +11,14 @@ export const ERROR_IPC = {
 export const ERROR_CODES = [
   'unknown', 'grid-mixed', 'grid-size', 'frame-mismatch', 'face-empty', 'empty-painted', 'variants-short', 'painted-size',
   'tool-missing', 'tool-permission', 'login-required', 'account-unavailable', 'python-runtime', 'python-modules',
-  'timeout', 'run-lost', 'result-missing', 'pose-refused', 'no-owner', 'empty-group', 'version-changed',
+  'timeout', 'run-lost', 'result-missing', 'image-moderation', 'pose-refused', 'no-owner', 'empty-group', 'version-changed',
   'disk-full', 'write-denied', 'read-failed', 'send-publish', 'send-state', 'send-check', 'ipc-rejected'
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
+
+export const IMAGE_MODERATION_REASON = '그림 생성 필터에 막힘'
+export const imageModerationBlocked = (raw: string): boolean =>
+  /\b(?:moderation_blocked|content_policy_violation|safety_filter_blocked)\b/i.test(raw)
 
 export interface ErrorPoint { x: number; y: number }
 export interface ErrorBounds extends ErrorPoint { w: number; h: number }

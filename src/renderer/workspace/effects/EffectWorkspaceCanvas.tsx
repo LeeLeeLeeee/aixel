@@ -91,6 +91,8 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
   // The pictures are mirrored one by one, so a comparison's left side stays at the left.
   const mirror = flip ? { transform: 'scaleX(-1)' } : undefined
   const sliding = prior?.mode === 'slide'
+  const separateKeys = !!(keys && current.blank && candidate)
+  const overlay = candidate && !separateKeys
   const left = { clipPath: `inset(0 ${100 - wipe}% 0 0)` }
   return <div className="fx-preview">
     {keys && current.blank && candidate ? <figure><div className="fx-preview-art" style={style}><img src={keys[0].preview} alt="" /></div><figcaption>앞 키컷</figcaption></figure> : null}
@@ -102,9 +104,9 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
         </div>
         {prior?.picture ? <div className="fx-wipe" style={sliding ? left : undefined}><img src={prior.picture} alt="이전 판" style={mirror} /></div> : null}
         <div className="fx-wipe" style={sliding ? { clipPath: `inset(0 0 0 ${wipe}%)` } : prior ? { opacity: prior.opacity / 100 } : undefined}>
-          <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'} style={mirror} />
+          {current.preview ? <img src={current.preview} alt={current.blank ? '빈 컷' : '작업본'} style={mirror} /> : null}
         </div>
-        {candidate && !current.blank ? <div className="fx-wipe" style={left}><img src={candidate} alt="후보" style={mirror} /></div> : null}
+        {overlay ? <div className="fx-wipe" style={left}><img src={candidate} alt="후보" style={mirror} /></div> : null}
         {seam ? <img className="fx-ghost" src={frames.frames[0].preview} alt="첫 컷 겹쳐 보기" style={{ opacity: 0.5, ...mirror }} /> : null}
         {sliding ? <>
           <span className="fx-divider" aria-hidden="true" style={{ left: `${wipe}%` }} />
@@ -112,9 +114,9 @@ export function EffectPreviewCanvas({ frames, current, zoom, candidate, prior, k
             onChange={(event) => setWipe(event.target.valueAsNumber)} />
         </> : null}
       </div>
-      {candidate && !current.blank ? <label className="fx-compare">후보 <input type="range" aria-label="후보와 작업본 비교" min={0} max={100} value={wipe}
+      {overlay ? <label className="fx-compare">후보 <input type="range" aria-label="후보와 작업본 비교" min={0} max={100} value={wipe}
         onChange={(event) => setWipe(event.target.valueAsNumber)} /> 작업본</label> : null}
-      {current.blank && candidate ? <figcaption>빈 컷</figcaption> : null}
+      {separateKeys ? <figcaption>빈 컷</figcaption> : null}
     </figure>
     {prior ? <>
       <span className="fx-side-tag fx-side-prior">{sliding ? '' : '아래 · '}{prior.version}판</span>
