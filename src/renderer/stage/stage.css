@@ -1107,8 +1107,9 @@ h3.checks-fold-line > .hint { flex: 1; }
 .motion-tiled { width: 96px; height: 96px; background-size: 32px 32px; image-rendering: pixelated; }
 .motion-candidates { display: flex; gap: 8px; min-height: 84px; align-items: flex-start; }
 .motion-candidates figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
+.motion-directions { min-block-size: 36px; }
 .motion-directions button { min-width: 32px; }
-.motion-tabs { flex-wrap: wrap; }
+.motion-tabs { display: grid; gap: 6px; margin-bottom: 16px; }
 .motion-preview-picked { min-height: 1lh; margin: 4px 0; }
 .motion-slow { min-width: 90px; }
 .motion-preview { height: 240px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--surface-2, #1d1d22); }

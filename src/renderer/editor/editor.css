@@ -11,15 +11,13 @@
   margin: -12px 24px 0;
   font-size: 12px;
 }
-.ed-open-detail summary,
-.ed-msg-detail summary {
+.ed-open-detail summary {
   min-height: 36px;
   display: flex;
   align-items: center;
   cursor: pointer;
 }
-.ed-open-detail pre,
-.ed-msg-detail pre {
+.ed-open-detail pre {
   max-height: 240px;
   overflow: auto;
   margin: 0;
@@ -28,19 +26,6 @@
   background: #0a0a0a;
   white-space: pre-wrap;
   user-select: text;
-}
-/* In the 28px status bar the summary reaches over the bar like 되돌리기, and the opened text floats above it. */
-.ed-msg-detail {
-  position: relative;
-  z-index: 31;
-  flex: none;
-  margin: -5px 0 -3px;
-}
-.ed-msg-detail pre {
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  width: min(560px, 60vw);
 }
 .nowrap {
   white-space: nowrap;
@@ -99,18 +84,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* M51: the reason for confirming past a 「아니요」 review, in the header beside 「까닭 적고 확정」. */
-.ed-reason {
-  width: 240px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid #404040;
-  border-radius: 8px;
-  background: #171717;
-  color: #fff;
-  font: inherit;
-  font-size: 12px;
-}
 .ed-commit {
   height: 36px;
   padding: 0 14px;
@@ -121,11 +94,6 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
-}
-.ed-commit-quiet {
-  background: transparent;
-  color: #f5f5f5;
-  box-shadow: inset 0 0 0 1px #737373;
 }
 .ed-commit:disabled {
   background: #262626;
@@ -164,8 +132,7 @@
   font: inherit;
   cursor: pointer;
 }
-.ed-tool svg,
-.ed-eye svg {
+.ed-tool svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -176,48 +143,6 @@
   font-size: 11px;
   line-height: 14px;
   white-space: nowrap;
-}
-.ed-tool:has(.ed-tool-key) {
-  height: 64px;
-}
-.ed-tool .ed-tool-key {
-  min-width: 14px;
-  padding: 0 3px;
-  border: 1px solid #525252;
-  border-radius: 3px;
-  font-size: 10px;
-  line-height: 13px;
-  font-weight: 700;
-}
-.ed-underlay-color {
-  padding: 0;
-  background: #171717;
-  color: #e5e5e5;
-}
-.ed-underlay-color[aria-pressed="true"] {
-  background: #404040;
-  color: #fff;
-}
-.ed-underlay-color .ed-underlay-help {
-  color: #d4d4d4;
-  font-size: 10px;
-  line-height: 12px;
-}
-.ed-center {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.ed-viewbar {
-  flex: none;
-  min-height: 40px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px;
-  padding: 5px 8px;
-  border-bottom: 1px solid #262626;
 }
 .ed-seg {
   display: flex;
@@ -252,77 +177,6 @@
 .ed-toggle:disabled {
   border-color: #262626;
   cursor: default;
-}
-.ed-viewbar .ed-toggle {
-  padding: 0 4px;
-}
-.ed-viewbar .ed-seg {
-  padding: 0;
-  border: 0;
-  box-shadow: inset 0 0 0 1px #404040;
-}
-.ed-viewbar .ed-seg button {
-  min-width: 36px;
-  padding: 0 4px;
-}
-.ed-viewbar .ed-picked {
-  display: block;
-  font-size: 10px;
-  line-height: 12px;
-}
-.ed-viewbar .ed-background {
-  width: 88px;
-  background: #171717;
-  color: #e5e5e5;
-}
-.ed-view-more {
-  position: relative;
-}
-.ed-view-more > button {
-  background: transparent;
-  color: #a3a3a3;
-}
-.ed-view-more > button[aria-expanded="true"] {
-  color: #fff;
-}
-.ed-view-more-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 40;
-  display: grid;
-  gap: 4px;
-  padding: 6px;
-  background: #111111;
-  border: 1px solid #404040;
-  border-radius: 6px;
-}
-.ed-zoom {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.ed-zoom button {
-  width: 36px;
-  height: 36px;
-  border: 1px solid #404040;
-  border-radius: 6px;
-  background: transparent;
-  color: #fff;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-.ed-zoom button:disabled {
-  color: #525252;
-  cursor: default;
-}
-.ed-zoom span {
-  width: 40px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 600;
 }
 .ed-canvas-area {
   position: relative;
@@ -378,8 +232,6 @@
   background: #111;
 }
 .ed-compare-controls:empty { display: none; }
-/* W70b 30번: which wash is the cut before and which the cut after. */
-.ed-onion-key { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; }
 .ed-hit {
   position: absolute;
   inset: 0;
@@ -474,56 +326,6 @@
   border-radius: 2px;
   box-shadow: 0 0 0 1px #525252;
 }
-.ed-status {
-  flex: none;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 0 16px;
-  border-top: 1px solid #262626;
-  font-size: 12px;
-}
-/* W74 wfix-d review 1: 「되돌리기」 after a check is turned off is a line of words with a 36px target, so the bar
-   stays 28px and the picture keeps its fitted size. Its target reaches 5px into the open drawer (z-index 30) above,
-   so it sits over it, and 3px into the bottom bar, short of that bar's buttons. */
-.ed-status-undo {
-  position: relative;
-  z-index: 31;
-  flex: none;
-  height: 36px;
-  margin: -5px 0 -3px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-decoration-color: #525252;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.ed-status-undo:disabled {
-  color: #8f8f8f;
-  text-decoration: none;
-  cursor: default;
-}
-.ed-hint {
-  min-width: 0;
-  color: #a3a3a3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ed-msg {
-  min-width: 0;
-  margin-left: auto;
-  color: #d4d4d5;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .ed-msg-refused {
   color: #fff;
   font-weight: 600;
@@ -591,11 +393,6 @@
   align-items: center;
   gap: 8px;
   height: 36px;
-}
-.ed-history-btns {
-  margin-left: auto;
-  display: flex;
-  gap: 6px;
 }
 .ed-history-cols,
 .ed-history-row {
@@ -780,69 +577,6 @@
 .ed-form-row .ed-input {
   width: 84px;
 }
-.ed-layers {
-  --ed-layer-row-height: 36px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-}
-.ed-layers-compact {
-  max-height: calc(4 * var(--ed-layer-row-height));
-}
-.ed-layer-row {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--ed-layer-row-height);
-  padding: 0 6px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-.ed-eye {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.ed-kind {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: #262626;
-  color: #d4d4d5;
-  font-size: 11px;
-  font-weight: 600;
-}
-.ed-layer-name {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: #fff;
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.ed-rename {
-  flex: 1;
-}
 .ed-layer-note {
   flex: none;
   color: #a3a3a3;
@@ -852,24 +586,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-}
-.ed-pose-compare {
-  display: grid;
-  grid-template-columns: max-content max-content;
-  align-items: center;
-  gap: 8px 4px;
-}
-.ed-pose-compare .compare-view {
-  display: contents;
-}
-.ed-pose-compare .compare-opacity {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-.ed-pose-status {
-  flex: 0 0 6em;
-  text-align: right;
-  white-space: nowrap;
 }
 .ed-layer-why {
   min-height: 18px;
@@ -890,27 +606,10 @@
 }
 
 /* M2: run status, checks and proposals, ground line, other characters. */
-.ed-run-text,
-.ed-run-link {
+.ed-run-text {
   font-size: 12px;
   color: #d4d4d4;
   white-space: nowrap;
-}
-.ed-run-link {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  color: #fff;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.ed-state-short {
-  width: auto;
-  max-width: 220px;
 }
 .ed-ground {
   position: absolute;
@@ -949,26 +648,10 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.ed-others {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding-left: 16px;
-  border-left: 1px solid #262626;
-}
 .ed-preview-compare { display: flex; flex: none; flex-direction: column; gap: 4px; max-width: 170px; }
 .ed-preview-compare .compare-view { flex-direction: column; align-items: flex-start; gap: 4px; }
 .ed-preview-compare .ed-turn-label { width: auto; }
 .ed-preview-upper { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.ed-other-box .ed-preview-upper { top: auto; bottom: 0; transform: translateX(-50%); }
-.ed-other-box {
-  align-items: flex-end;
-  width: 120px;
-}
-.ed-other-box img {
-  flex: none;
-  image-rendering: pixelated;
-}
 .ed-checks {
   min-width: 0;
   display: flex;
@@ -1058,358 +741,6 @@
   width: 22px;
   height: 22px;
   border-radius: 4px;
-}
-
-/* ---------- timeline (M4, design 3-2) ---------- */
-.ed-cut-chip {
-  position: absolute;
-  top: 12px;
-  left: 16px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #171717;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-  pointer-events: none;
-}
-.ed-timeline {
-  position: relative;
-  flex: none;
-  /* W70b 24번: tall enough for the cut column (title, three button rows and their reasons), which no longer runs out
-     of the drawer over the note line under it. */
-  height: 180px;
-  display: flex;
-  align-items: stretch;
-  gap: 12px;
-  padding: 8px 16px;
-  border-top: 1px solid #262626;
-}
-.ed-tl-play {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-}
-.ed-tl-preview {
-  width: 72px;
-  height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  border-radius: 6px;
-}
-.ed-tl-preview canvas,
-.ed-tl-thumb canvas {
-  flex: none;
-  image-rendering: pixelated;
-}
-.ed-tl-bg {
-  width: 72px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid #404040;
-  border-radius: 5px;
-  background: transparent;
-  color: #ffffff;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ed-tl-nav {
-  flex: none;
-  width: 112px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  font-size: 12px;
-}
-.ed-tl-title {
-  height: 36px;
-  line-height: 36px;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ed-tl-pick {
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #ffffff;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-}
-.ed-tl-buttons {
-  display: flex;
-  gap: 4px;
-}
-.ed-tl-step,
-.ed-tl-playbtn {
-  height: 28px;
-  border: 1px solid #404040;
-  border-radius: 6px;
-  background: transparent;
-  color: #ffffff;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.ed-tl-step {
-  width: 28px;
-}
-.ed-tl-playbtn {
-  width: 72px;
-  height: 36px;
-}
-.ed-tl-playbtn[aria-pressed='true'] {
-  background: #404040;
-}
-.ed-tl-strip {
-  scrollbar-color: #404040 transparent;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-.ed-tl-tags {
-  position: relative;
-  flex: none;
-  height: 36px;
-}
-.ed-tl-tagrow {
-  position: absolute;
-  top: 0;
-  height: 36px;
-  display: flex;
-  gap: 2px;
-}
-.ed-tl-tag {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 36px;
-  padding: 0 6px;
-  border-radius: 4px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.ed-tl-tag {
-  border: 0;
-  background: #3a2a22;
-  color: #ffd2bf;
-}
-.ed-tl-cuts {
-  display: flex;
-  gap: 4px;
-}
-.ed-tl-cutbox {
-  position: relative;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.ed-tl-thumb {
-  position: relative;
-  width: 64px;
-  height: 58px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #171717;
-  color: #a3a3a3;
-}
-.ed-tl-thumb[aria-pressed='true'] {
-  background: #404040;
-  color: #ffffff;
-}
-.ed-tl-n {
-  position: absolute;
-  top: 2px;
-  left: 5px;
-  font-size: 11px;
-  font-weight: 700;
-}
-.ed-tl-check-target {
-  position: absolute;
-  top: 11px;
-  right: 4px;
-  width: 36px;
-  height: 36px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-}
-.ed-tl-check {
-  width: 15px;
-  height: 15px;
-  margin: 0;
-  accent-color: #ffffff;
-  cursor: inherit;
-}
-.ed-tl-ms {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  border: 1px solid #404040;
-  border-radius: 5px;
-  font-size: 11px;
-  color: #a3a3a3;
-}
-/* M15c: a cut's right end; drag it to make the cut longer or shorter. */
-.ed-tl-end {
-  position: absolute;
-  top: 0;
-  right: -4px;
-  z-index: 2;
-  width: 8px;
-  height: 58px;
-  cursor: ew-resize;
-  touch-action: none;
-}
-.ed-tl-end::after {
-  content: '';
-  position: absolute;
-  top: 19px;
-  left: 3px;
-  width: 2px;
-  height: 20px;
-  border-radius: 1px;
-  background: #525252;
-}
-.ed-tl-end:hover::after,
-.ed-tl-end:focus-visible::after {
-  background: #ffffff;
-}
-.ed-tl-ms-btn {
-  width: 34px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #ffffff;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: right;
-  cursor: text;
-}
-.ed-tl-ms input {
-  width: 34px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #ffffff;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: right;
-}
-.ed-tl-cut {
-  flex: none;
-  width: 304px;
-  /* W70b 24번: anything longer is cut off inside the drawer, never drawn over the line under it. */
-  min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-}
-.ed-tl-cut-title {
-  font-size: 13px;
-}
-/* W71 4-2: the edited cut's chip takes the rest of the title row, so its words changing moves nothing. */
-.ed-tl-cut-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.ed-tl-chipline {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: 11px;
-  color: #d4d4d4;
-}
-/* W71 4-2: a drawn motion's cut chip under the thumbnail, three lines high (36px) whatever it says. */
-.ed-tl-chip {
-  height: 36px;
-  padding: 0 4px;
-  border-radius: 5px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  font-size: 10px;
-  line-height: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  background: #1f2937;
-  color: #e5e7eb;
-}
-.ed-tl-chip-base {
-  background: #262626;
-  color: #d4d4d4;
-}
-.ed-tl-chip-missing {
-  background: #422006;
-  color: #fde68a;
-}
-.ed-tl-actions {
-  display: flex;
-  gap: 4px;
-}
-.ed-tl-actions .btn-sm {
-  flex: none;
-  /* W74 wfix-d: part of the timeline, which keeps its size until the user decides (not `.btn-sm`'s 36px). */
-  min-height: 0;
-  height: 22px;
-  padding: 0 8px;
-}
-/* W70b 28번: 이 컷 되돌리기 with its own reason beside it. */
-.ed-tl-restore {
-  align-items: center;
-}
-.ed-tl-restore .ed-tl-why {
-  flex: 1;
-  min-width: 0;
-}
-.ed-tl-why {
-  flex: none;
-  /* 2판 2-8: two lines of fixed height, so a long reason is read to its end and nothing below moves. */
-  height: 28px;
-  font-size: 11px;
-  line-height: 14px;
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 .ed-tl-tagedit {
   position: absolute;
@@ -1547,9 +878,6 @@
   gap: 4px;
   overflow-wrap: anywhere;
 }
-.ed-coord {
-  width: 52px;
-}
 .ed-rig-shape {
   display: flex;
   align-items: center;
@@ -1573,12 +901,6 @@
   border: 0;
   border-radius: 2px;
   cursor: pointer;
-}
-.ed-tools-sep {
-  width: 48px;
-  height: 1px;
-  margin: 6px 0;
-  background: #262626;
 }
 /* M5 rig: 「±15° 돌려 보기」 */
 .ed-turn-label {
@@ -1776,137 +1098,6 @@
   justify-content: space-between;
   text-align: left;
 }
-
-/* ---------- U4: bottom bar, drawers, effect panels, previews ---------- */
-.ed-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 16px;
-  border-top: 1px solid #262626;
-  font-size: 12px;
-}
-.ed-bar-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid #404040;
-  border-radius: 6px;
-  background: transparent;
-  color: #e5e5e5;
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.ed-bar-btn[aria-expanded="true"] {
-  background: #262626;
-}
-.ed-bar-fold {
-  font-weight: 700;
-}
-.ed-bar-step {
-  width: 36px;
-  height: 36px;
-}
-.ed-bar-play {
-  min-width: 52px;
-  height: 36px;
-}
-.ed-bar .ed-history-btns + .ed-bar-btn,
-.ed-bar .ed-history-btns + .ed-bar-btn + .ed-bar-btn {
-  flex: none;
-}
-.ed-drawer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 30;
-  background: #111111;
-  border-top: 1px solid #404040;
-}
-.ed-drawer[hidden],
-.ed-drawer > [hidden] {
-  display: none;
-}
-.ed-drawer .ed-timeline,
-.ed-drawer .ed-preview,
-.ed-drawer .ed-history {
-  border-top: 0;
-}
-.ed-drawer .ed-checks {
-  border-left: 0;
-}
-.ed-drawer-note,
-.ed-fx-tag {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  background: #171717;
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 700;
-  pointer-events: none;
-}
-.ed-fx-tag {
-  right: auto;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.ed-fx-tag-on {
-  background: #fb794d;
-  color: #14121a;
-}
-.ed-swap-chip {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  border: 1px solid #404040;
-  border-radius: 8px;
-  background: #111111;
-  font-size: 12px;
-  white-space: nowrap;
-  pointer-events: none;
-}
-.ed-swap-chip strong {
-  font-size: 15px;
-}
-.ed-pop-intro {
-  position: absolute;
-  top: 44px;
-  left: 50%;
-  z-index: 25;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #1c1c1c;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.ed-pop-intro kbd {
-  padding: 0 4px;
-  border: 1px solid #737373;
-  border-radius: 3px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-}
 .ed-check-rest {
   display: flex;
   align-items: center;
@@ -2052,9 +1243,6 @@
   line-height: 1.6;
   color: #d4d4d4;
 }
-.ed-fx-back {
-  margin: auto 0 0;
-}
 .ed-fx-actions {
   display: grid;
   grid-template-columns: 1fr 1.4fr;
@@ -2110,15 +1298,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-}
-/* W70b 레이어 투명도: the chosen layer's view opacity under the layer buttons. */
-.ed-layer-opacity {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ed-layer-opacity p {
-  margin: 0;
 }
 /* W70b 부위 범위 보기: the part colour choice and strength over the part tree, and the colour dot by each name. */
 .ed-rig-range {
@@ -2269,10 +1448,6 @@
     columns: 1;
   }
 }
-
-.ed-tools-guides { overflow-y: auto; }
-.ed-tools-guides .ed-tool { min-height: 36px; }
-.ed-tools-guides .ed-tool:disabled { opacity: .5; cursor: default; }
 .ed-guide-overlay {
   position: absolute;
   inset: 0;
@@ -2286,7 +1461,6 @@
 .ed-guide-preview { fill: #ffce72; fill-opacity: .34; }
 .ed-guide-handle { fill: #fff0ca; stroke: #302137; stroke-width: 1.5px; }
 .ed-guide-outside { fill: #331503; stroke: #ffce72; stroke-width: 2px; }
-.ed-guide-state:empty { display: none; }
 .ed-guide-panel h3 { margin: 0; font-size: 12px; }
 .ed-guide-panel button {
   min-width: 36px;
