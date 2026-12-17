@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeClassicSettings, writeTestSettings } from './taskFixture'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -398,7 +398,10 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
   }
 })
 
-test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑바탕 안내가 없다', async () => {
+test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑바탕 안내가 없다', () => takeAfterRefusal(false))
+test('W87 작업 화면에서 일반 수락한 그림을 열면 밑바탕이 없다', () => takeAfterRefusal(true))
+
+async function takeAfterRefusal(workspace: boolean): Promise<void> {
   test.setTimeout(120_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-underlay-refused-'))
@@ -418,8 +421,9 @@ test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
     await chmod(join(bin, 'codex'), 0o755)
-    await writeClassicSettings(join(temp, 'userdata'))
-    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
+    const userData = join(temp, 'userdata')
+    await (workspace ? writeTestSettings(userData) : writeClassicSettings(userData))
+    app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     // The first take as an underlay is refused, as when the draft changed after the result was shown.
@@ -464,8 +468,14 @@ test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑
     if (!body) throw new Error('no body layer')
     expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, body, 'f1')).cells[8 * 24 + 5]).toBe(RED)
     expect(draft.document.layers.filter((layer) => layer.kind === 'reference')).toHaveLength(0)
+    if (workspace) {
+      await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+      await expect(page.locator('.ws-canvas-area .ed-hit')).toBeVisible()
+      await page.keyboard.press('u')
+      await expect(page.locator('.ws-note')).toContainText('밑바탕 없음')
+    }
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
-})
+}

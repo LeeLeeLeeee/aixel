@@ -21,6 +21,9 @@ export interface EditorStart {
 
 export type EditorStageReturn = { recutGuides: true }
 
+/** The scratch editor runs the requested navigation after putting or discarding its picture. */
+export type LayerExitGuard = (leave: (message?: string) => void) => boolean
+
 export type StageOrigin = {
   kind: 'stage'
   assetId: string
