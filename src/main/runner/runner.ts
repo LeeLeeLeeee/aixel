@@ -1,4 +1,4 @@
-import { errorCodeFor } from '../../core/errorCauses'
+import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
 import { checkSuperseded } from '../../shared/checkSuperseded'
 import type { ErrorCode } from '../../shared/errors'
 import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
@@ -1496,7 +1496,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (l.cancelRequested) await finishCanceled(l)
       else if (error instanceof MissingFinishValuesError) await finishFailed(l, error.reason, error.message)
       else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
-      else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown', toolId))
+      else {
+        const code = errorCodeFor(error, 'unknown', toolId)
+        if (code === 'painted-size') await finishFailed(l, PAINTED_SIZE_ERROR, null, code)
+        else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error), code)
+      }
     } finally {
       l.busy = false
       if (l.record.method && ended(l.record.view.state)) publishClosed(l)

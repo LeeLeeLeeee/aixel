@@ -1,4 +1,5 @@
-import { CodedError, knownErrorCode } from '../errorCauses'
+import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
+import { resize } from '../methods/paint/runPixels'
 import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
 import { pixelTaskRunHash } from './taskCleanup'
 import { redrawRunning } from './designRedraw'
@@ -1779,13 +1780,15 @@ export async function readDesignOutputs(prepared: PreparedStageRun, dir: string)
     if (!names.includes(`${stem}.png`) || !(await lstat(file)).isFile()) continue
     const image = decodePng(await readFile(file))
     if (original && redo?.kind === 'painted') {
-      if (image.width !== original.width || image.height !== original.height) {
-        throw new Error('칠한 곳만 다시 그린 시안의 크기는 원본과 같아야 합니다')
+      if ((image.width !== original.width || image.height !== original.height) &&
+        (!design.edge || image.width * original.height !== image.height * original.width)) {
+        throw new CodedError(PAINTED_SIZE_ERROR, 'painted-size')
       }
+      const aligned = resize(image, original.width, original.height, true)
       const masked = { ...original, data: original.data.slice() }
       for (const { x, y } of redo.cells) {
-        const i = (y * image.width + x) * 4
-        masked.data.set(image.data.subarray(i, i + 4), i)
+        const i = (y * original.width + x) * 4
+        masked.data.set(aligned.data.subarray(i, i + 4), i)
       }
       await writeFile(file, encodePng(masked))
     }

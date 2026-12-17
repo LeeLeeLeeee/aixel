@@ -228,6 +228,7 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
     }
     await writeFile(drawnPng, encodePng(big))
     await expect(state(page)).toHaveText('검사 못 함 · 결과 받기 전', { timeout: 90_000 })
+    await expect(page.getByRole('img', { name: '검사 전 AI 결과' })).toBeVisible()
     const checkFailed = page.getByRole('alert').filter({ hasText: '검사 못 함' })
     for (const name of ['다시 검사', '결과 버리기', '다시 요청', '앱이 만든 모양으로 계속']) await expect(checkFailed.getByRole('button', { name })).toBeVisible()
     await expect(next(page)).toHaveText('다시 검사')
@@ -236,15 +237,22 @@ test('W83 E2fix: 지난 단계로 가기 · 검사 실패 복구 · 재요청 �
     await expect(state(page)).toHaveText('검사 막힘 · 1조각', { timeout: 60_000 })
 
     // ── 막힌 조각만 다시 요청이 실패: 앞 결과(막힘)는 그대로, 실패와 길은 따로 ──
-    await fake.setPlan({ style: { design: { error: '가짜 부분 요청 실패', waitMs: 500 } } })
+    const wrongSize = join(pictures, 'edge-ai-wrong-aspect.png')
+    await writeFile(wrongSize, encodePng(blankImage(64, 63)))
+    await fake.setPlan({ style: { design: { png: wrongSize, waitMs: 500 } } })
     await next(page).click()
     const blocked = page.getByRole('dialog', { name: '막힌 조각' })
     await blocked.getByRole('button', { name: '막힌 조각만 다시 요청' }).click()
     const retry = page.getByRole('alert').filter({ hasText: '다시 요청 실패' })
-    await expect(retry).toContainText('가짜 부분 요청 실패', { timeout: 60_000 })
+    const sizeError = '칠한 곳만 다시 그린 시안의 크기는 원본과 같아야 합니다'
+    await expect(retry).toContainText(sizeError, { timeout: 60_000 })
     await expect(retry).toContainText('앞 결과는 그대로')
     await expect(state(page)).toHaveText('검사 막힘 · 1조각')
     await expect(retry.getByRole('button', { name: '앱이 만든 모양으로 계속' })).toBeVisible()
+    await retry.getByRole('button', { name: '오류 자세히' }).click()
+    const errorDialog = page.locator('dialog.err-dialog')
+    await expect(errorDialog.getByRole('button', { name: new RegExp(sizeError) })).toBeVisible()
+    await errorDialog.getByRole('button', { name: '닫기' }).click()
     await retry.getByRole('button', { name: '앞 결과 보기' }).click()
     await expect(retry).toHaveCount(0)
 

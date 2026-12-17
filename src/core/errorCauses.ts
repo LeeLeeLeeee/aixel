@@ -3,6 +3,8 @@ import { ERROR_CODES, type ErrorAction, type ErrorCode } from '../shared/errors'
 
 export const TOOL_ERROR_CODES: ReadonlySet<ErrorCode> = new Set(['tool-missing', 'tool-permission', 'login-required', 'account-unavailable'])
 
+export const PAINTED_SIZE_ERROR = '칠한 곳만 다시 그린 시안의 크기는 원본과 같아야 합니다'
+
 const causes: Record<ErrorCode, [string, string, ErrorAction['kind']?]> = {
   unknown: ['원인을 확인하지 못했습니다', '원문과 작업 확인'],
   'grid-mixed': ['견본의 칸 경계를 읽지 못했습니다', '다른 디자인 시안 고르기'],
@@ -10,6 +12,7 @@ const causes: Record<ErrorCode, [string, string, ErrorAction['kind']?]> = {
   'frame-mismatch': ['견본이 참조 틀과 어긋났습니다', '참조 틀과 디자인 시안 확인'],
   'face-empty': ['견본 면에 빈 칸이 있습니다', '빈 면을 채우거나 다른 시안 고르기'],
   'empty-painted': ['빈 곳 자리에 칠한 칸이 있습니다', '빈 곳을 비운 시안 고르기'],
+  'painted-size': [PAINTED_SIZE_ERROR, '칠한 곳을 확인하고 다시 요청'],
   'variants-short': ['필요한 변형 수를 채우지 못했습니다', '시안이나 요청 다시 확인'],
   'tool-missing': ['실행 파일을 찾을 수 없습니다', '실행기 설정 열기', 'tool-settings'],
   'tool-permission': ['파일을 실행할 수 없습니다', '실행 경로와 권한 확인', 'tool-settings'],
@@ -47,6 +50,7 @@ export function knownErrorCode(value: unknown): ErrorCode | undefined {
 }
 
 export function legacyErrorCode(raw: string, tool?: string): ErrorCode {
+  if (raw.includes(PAINTED_SIZE_ERROR)) return 'painted-size'
   if (/견본의 칸 안에 색이 섞여 격자를 읽지 못했습니다|변형 견본을 4×4칸에 맞춰 읽지 못했습니다|픽셀 칸이 또렷하지 않습니다/.test(raw)) return 'grid-mixed'
   if (/섬이나 견본이 참조 틀과 어긋났습니다|견본 영역의 가로세로 비율이 참조와 다릅니다|참조 틀 밖에 칠한 칸이|변형 견본이 4×4칸 밖으로/.test(raw)) return 'frame-mismatch'
   if (/견본 면에 빈 칸이 (\d+개 )?있|원본 견본의 면 안에 빈 곳|가장자리가 한 칸 넘게 비었습니다/.test(raw)) return 'face-empty'

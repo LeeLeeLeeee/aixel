@@ -363,7 +363,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     const reply = await window.aixelStages.fixEdgeResult(p.target, resultId, kind === 'fill' ? { kind, piece: current.piece } : { kind, piece: current.piece, pixels })
     setPainted(new Map())
     setPaintMode(false)
-    if (reply.ok && reply.view.result) setFixed({ back: resultId, made: [reply.view.result.candidateId] })
+    const next = reply.ok ? reply.view.result?.candidateId : undefined
+    if (next && next !== resultId) setFixed({ back: resultId, made: [next] })
     return viewReply(reply)
   })
   // W83 W2: every blocked piece filled by the shape, one after another with the one-piece fix; the screen reads the
@@ -384,7 +385,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
           problem = `조각 ${i + 1} / ${pieces.length}에서 멈춤 · ${reply.ok ? '결과를 찾을 수 없습니다.' : reply.error} · 다시 누르면 남은 조각부터`
           break
         }
-        made.push(next)
+        if (next !== from) made.push(next)
         from = next
         setFilling({ done: i + 1, count: pieces.length })
       }
@@ -413,7 +414,9 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     for (const { x: tx, y: ty } of places) for (let i = 0; i < pieceBandOf.length; i++) {
       if (!pieceBandOf[i]) continue
       const x = tx + (i % T), y = ty + Math.floor(i / T)
-      for (let dy = 0; dy < Math.round(sy); dy++) for (let dx = 0; dx < Math.round(sx); dx++) cells.push({ x: Math.floor(x * sx) + dx, y: Math.floor(y * sy) + dy })
+      for (let row = Math.ceil(y * sy - 0.5); row < (y + 1) * sy - 0.5; row++) {
+        for (let col = Math.ceil(x * sx - 0.5); col < (x + 1) * sx - 0.5; col++) cells.push({ x: col, y: row })
+      }
     }
     // The fixes and the request added 시안 since the screen read the 디자인 단계: its draft is read again.
     const seen = await window.aixelStages.openStage(p.target)
@@ -490,7 +493,8 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       <h2>모양 검사 · 16조각 전부</h2>
       {phase === 'blocked' ? <>
         <Line name="막힌 조각" value={String(blocked.length)} bad />
-        <Line name="띠 안 빈 픽셀" value={String(blocked.reduce((s, b) => s + b.empty, 0))} bad />
+        <Line name="띠 안 빈 픽셀" value={String(blocked.reduce((s, b) => s + b.empty - b.closed, 0))} bad />
+        {blocked.some(({ closed }) => closed > 0) ? <Line name="닫힌 빈 곳" value={String(blocked.reduce((s, b) => s + b.closed, 0))} bad /> : null}
         <Line name="팔레트 밖 색" value={String(blocked.reduce((s, b) => s + b.offPalette, 0))} bad />
         {report.pairs ? <Line name="맞닿는 조합" value={`${report.pairs}쌍 · 어긋남 ${report.seamPixels}`} bad={report.seamPixels > 0} /> : null}
       </> : <>
@@ -582,9 +586,15 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     onAsk={askPiece} onFill={() => fix('fill')} onPaintMode={() => { setPaintMode(!paintMode); setPainted(new Map()); setInk(report?.palette[0] ?? null) }}
     onPaintDone={() => fix('paint')} /> : null
 
+  const uncheckedPreview = phase === 'checkFailed' && ask?.result?.from === 'ai'
+    ? p.candidates.find(({ id }) => id === resultId)?.preview : null
   let canvas: React.ReactNode
   if (error) canvas = <div className="tw-empty" role="alert">{error}</div>
   else if (!shapeView || !ask || !mapPieces) canvas = <div className="tw-empty">16조각을 읽는 중</div>
+  else if (uncheckedPreview) canvas = <div className="es-stage">
+    <div className="ep-unchecked tm-under-checker"><img src={uncheckedPreview} alt="검사 전 AI 결과" /></div>
+    {retryFailedPopover}{checkFailedPopover}
+  </div>
   else if (!map) {
     const s = Math.max(1, Math.floor(Math.min((space.width - 64) / (4 * T), 6)))
     canvas = <div className="es-stage">
@@ -641,7 +651,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
 
   const checks: WorkspaceCheck[] | null = report && (phase === 'result' || phase === 'blocked') ? [
     ...blocked.map((piece) => ({ id: `piece-${piece.piece}`, level: 'block' as const, label: '막힌 조각',
-      where: [piece.empty ? `빈 픽셀 ${piece.empty}` : '', piece.offPalette ? `팔레트 밖 ${piece.offPalette}` : '', piece.seams ? `맞닿음 ${piece.seams}` : ''].filter(Boolean).join(' · ') })),
+      where: [piece.empty > piece.closed ? `띠 안 빈 픽셀 ${piece.empty - piece.closed}` : '', piece.closed ? `닫힌 빈 곳 ${piece.closed}픽셀` : '', piece.offPalette ? `팔레트 밖 ${piece.offPalette}` : '', piece.seams ? `맞닿음 ${piece.seams}` : ''].filter(Boolean).join(' · ') })),
     ...report.fitProblems.map((problem, i) => ({ id: `fit-${i}`, level: 'block' as const, label: '픽셀 맞춤', where: problem })),
     ...(report.restored ? [{ id: 'restored', level: 'warn' as const, label: '띠 밖 되돌림', where: `${report.restored}픽셀` }] : []),
     ...(report.cleared ? [{ id: 'cleared', level: 'warn' as const, label: '빈 곳 지움', where: `${report.cleared}픽셀` }] : []),
@@ -745,7 +755,7 @@ function BlockWindow(p: {
   }
   const n = p.piece.errors.length
   // The counts on the right are over every place of the piece on the island; here, the piece's own pixels.
-  const what = [p.piece.empty ? '띠 안 빈 픽셀' : '', p.piece.offPalette ? '팔레트 밖 색' : '', p.piece.seams ? '맞닿는 줄 어긋남' : ''].filter(Boolean).join(' · ')
+  const what = [p.piece.empty > p.piece.closed ? '띠 안 빈 픽셀' : '', p.piece.closed ? '닫힌 빈 곳' : '', p.piece.offPalette ? '팔레트 밖 색' : '', p.piece.seams ? '맞닿는 줄 어긋남' : ''].filter(Boolean).join(' · ')
   return <div className="ep-block" role="dialog" aria-label="막힌 조각" onPointerDown={(event) => event.stopPropagation()}>
     <div className="es-win-head">
       <b>막힌 조각 {p.index + 1} / {p.count}</b>
@@ -759,6 +769,7 @@ function BlockWindow(p: {
       onPointerMove={(event) => { if (painting.current) paint(event) }}
       onPointerUp={() => { painting.current = false }} />
     <span><b className="ep-bad">막힘</b> · {what} · 조각 안 {n}픽셀</span>
+    {p.piece.closed ? <span className="ep-note">위 재질에 둘러싸인 빈 곳 · 모양대로 채우면 경계를 다시 엽니다</span> : null}
     {p.piece.restored ? <span className="ep-note">알림 · 띠 밖 {p.piece.restored}픽셀을 앱이 모양대로 되돌림(파랑)</span> : null}
     {p.paintMode ? <>
       <div className="ep-palette" role="group" aria-label="팔레트">
