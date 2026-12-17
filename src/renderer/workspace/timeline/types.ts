@@ -39,6 +39,8 @@ export interface TimelineRow {
   name: string
   visible?: boolean
   note?: string
+  /** W87: the row's own setting in the name cell (프레임 이펙트 「바닥」), for a row that is not picked or hidden. */
+  control?: ReactNode
   cells?: Readonly<Record<string, ReactNode>>
   intervals?: readonly TimelineInterval[]
 }

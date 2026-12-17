@@ -83,6 +83,8 @@ export const ICONS = {
   unmask: "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M12 3a9 9 0 0 1 0 18z\" fill=\"currentColor\" stroke=\"none\" opacity=\".55\"/><path d=\"M6 18L18 6\"/>",
   stack: "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"1.5\"/><path d=\"M3 12h18\"/>",
   zoom_in: "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"M15.5 15.5L21 21M8 10.5h5M10.5 8v5\"/>",
+  cut_prev: "<path d=\"M6 5v14\"/><path d=\"M19 5L9 12l10 7z\"/>",
+  cut_next: "<path d=\"M18 5v14\"/><path d=\"M5 5l10 7-10 7z\"/>",
 } as const
 
 export type IconName = keyof typeof ICONS

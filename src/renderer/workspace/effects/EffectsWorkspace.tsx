@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorResult, EditorView } from '../../../shared/editor'
-import { EFFECT_MAX_CUTS, type EffectCutMarks, type EffectFramesView, type EffectPreview, type StageCharacter, type StageMotion } from '../../../shared/effectStage'
+import { DEFAULT_PREVIEW, EFFECT_MAX_CUTS, type EffectCutMarks, type EffectFramesView, type EffectPreview, type StageCharacter, type StageMotion, type StageTileset } from '../../../shared/effectStage'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../../shared/kinds'
 import type { RunChoice, RunView } from '../../../shared/runs'
 import type { StageResult, StageView } from '../../../shared/stages'
@@ -14,8 +14,10 @@ import type { WorkspaceCheck } from '../contract'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from '../timeline/playback'
 import type { TimelineColumn, TimelineCommand } from '../timeline/types'
-import { EffectPreviewCanvas, EffectWorkspaceCanvas } from './EffectWorkspaceCanvas'
+import { EffectFloor, FloorPicker } from './EffectFloor'
+import { EffectPreviewCanvas, EffectWorkspaceCanvas, type PriorComparison } from './EffectWorkspaceCanvas'
 import { useEffectWorkspaceRuns } from './useEffectWorkspaceRuns'
+import './d4.css'
 import './effectsWorkspace.css'
 
 type Cut = EffectFramesView['frames'][number]
@@ -54,6 +56,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [paintLayerId, setPaintLayerId] = useState<string | null>(null)
   const [showCharacter, setShowCharacter] = useState(false)
   const [characters, setCharacters] = useState<StageCharacter[]>([])
+  const [tilesets, setTilesets] = useState<StageTileset[]>([])
   const [loadedCharacter, setLoadedCharacter] = useState<{ assetId: string; stageId: string; name: string; motion: StageMotion } | null>(null)
   const [preview, savePreview, previewProblem] = usePreview(root, assetId)
   const [before, setBefore] = useState(false)
@@ -67,6 +70,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const [seam, setSeam] = useState(false)
   const [seamGhost, setSeamGhost] = useState(true)
   const [priorVersion, setPriorVersion] = useState<number | null>(null)
+  const [priorMode, setPriorMode] = useState<PriorComparison['mode']>('slide')
+  const [priorOpacity, setPriorOpacity] = useState(50)
   const [request, setRequest] = useState<{ interval: Interval; cuts: Cut[]; hash: string } | null>(null)
   const [countHash, setCountHash] = useState<string | null>(null)
   const [sending, setSending] = useState<{ gameId?: string } | null>(null)
@@ -128,7 +133,11 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
 
   useEffect(() => {
     let live = true
-    void window.aixelEffectStage.scene(root, assetId).then((scene) => { if (live && scene.ok) setCharacters(scene.value.characters) })
+    void window.aixelEffectStage.scene(root, assetId).then((scene) => {
+      if (!live || !scene.ok) return
+      setCharacters(scene.value.characters)
+      setTilesets(scene.value.tilesets)
+    })
       .catch((error: unknown) => { if (live) setMessage(String(error)) })
     return () => { live = false }
   }, [root, assetId])
@@ -186,7 +195,13 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const betweenFailed = run.betweenRun?.state === 'failed'
   const candidateBlocked = betweenWaiting ? run.result?.pixelClashBlockedWhy : undefined
   const blocked = run.editingBlocked || editing || !opened || !hash
-  const readOnly = blocked || playing || seam || betweenActive || betweenWaiting
+  // 가장 최근 확정 판과 비교: 그 판에 같은 컷이 있을 때만, 보는 동안은 읽기만. 재생하면 두 판이 같은 컷으로 함께 넘어간다.
+  const latestFrames = frames?.latest
+  const previousVersion = latestFrames && latestFrames.width === frames?.width && latestFrames.height === frames.height ? latestFrames : null
+  const previousFrame = previousVersion?.frames.find(({ id }) => id === selected)
+  const comparing = !!previousVersion && previousVersion.version === priorVersion && !!previousFrame && !seam
+    && !(selected && run.result?.effectPreviews?.[selected])
+  const readOnly = blocked || playing || seam || comparing || betweenActive || betweenWaiting
   const columns: TimelineColumn[] = cuts.map((cut, index) => ({
     id: cut.id, label: `컷 ${index + 1}`, durationMs: cut.durationMs, keyCut: cut.key,
     note: [cut.locked && '잠김', !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
@@ -222,7 +237,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const leftKey = cuts.find(({ id }) => id === redo?.between?.leftId)
   const rightKey = cuts.find(({ id }) => id === redo?.between?.rightId)
   const keys: [Cut, Cut] | undefined = leftKey && rightKey ? [leftKey, rightKey] : undefined
-  const candidate = shown && reviewIds?.[shown.id]
+  const candidate = !comparing && shown ? reviewIds?.[shown.id] : undefined
   const checks: WorkspaceCheck[] = cuts.flatMap((cut, index) => cut.blank ? [{
     id: cut.id, level: 'warn', label: '그림이 없는 컷', where: `컷 ${index + 1}`, spot: { frameId: cut.id }
   }] : [])
@@ -231,7 +246,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   }
   const select = (id: string) => { setPlaying(false); setSeam(false); setCutId(id) }
   function onTimeline(command: TimelineCommand) {
-    if (command.type === 'selectRow' || command.type === 'selectCell') {
+    if (command.type === 'selectRow' || (command.type === 'selectCell' && command.rowId !== 'floor')) {
       const reference = command.rowId === 'character'
       setShowReferenceRow(reference)
       if (reference) setShowCharacter(true)
@@ -246,10 +261,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
 
   const previousCut = cuts[selectedIndex - 1] ?? (play.repeat && cuts.length > 1 ? cuts.at(-1) : undefined)
   const nextCut = cuts[selectedIndex + 1] ?? (play.repeat && cuts.length > 1 ? cuts[0] : undefined)
-  const latestFrames = frames?.latest
-  const previousVersion = latestFrames && latestFrames.width === frames?.width && latestFrames.height === frames.height ? latestFrames : null
-  const previousFrame = previousVersion?.frames.find(({ id }) => id === current?.id)
-  const prior = !play.playing && !seam && !candidate && previousVersion?.version === priorVersion ? previousFrame?.preview : undefined
+  const prior: PriorComparison | undefined = comparing ? { version: previousVersion.version, mode: priorMode, opacity: priorOpacity,
+    picture: previousVersion.frames.find(({ id }) => id === shown?.id)?.preview ?? null } : undefined
   const countCheck = framesStage.checks?.checks.find(({ id }) => id === 'frame-count')
   const requestedCount = Number(countCheck?.amount?.match(/^\d+\/(\d+)장$/)?.[1])
   const cutEditBlocked = readOnly || !cuts.length ? '컷을 고칠 수 없습니다.' : null
@@ -267,6 +280,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const characterChoices = characters.flatMap((item) => item.motions.map((stage) => ({ assetId: item.assetId, stageId: stage.stageId, label: `${item.name} · ${stage.name}` })))
   const characterNote = character ? [character.name, `시작 컷 ${startCut}`, facing === 'left' ? '왼쪽' : '오른쪽'].join(' · ') : '동작 없음'
   const editable = current && view && view.frameId === current.id && view.docHash === hash && !current.locked && !readOnly
+  const floor = preview?.floor ?? DEFAULT_PREVIEW.floor
+  const floorTiles = floor.kind === 'tileset' ? tilesets.find(({ assetId: id }) => id === floor.assetId) : undefined
   const finishVersion = finishStage.versions.at(-1)
   const finishStep = stageId === EFFECT_FINISH_STAGE || run.complete || finishActive || finishWaiting || finishFailed
   const undo = { id: 'undo', label: '되돌리기', disabledWhy: readOnly || !view?.canUndo ? '되돌릴 편집이 없습니다.' : null,
@@ -276,7 +291,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', !current.visibleDrawing && cutDrawing(current)].filter(Boolean).join(' · ') : ''
   const status = play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
     : betweenWaiting ? `${cutRunLabel} 후보 확인` : betweenActive ? `${cutRunLabel} 그리는 중` : betweenFailed ? `${cutRunLabel} 요청 실패`
-      : loading ? '작업본 읽는 중' : cutStatus || '그림 손질'
+      : loading ? '작업본 읽는 중' : prior ? `${prior.version}판과 비교 · 읽기만` : cutStatus || '그림 손질'
   const failures = finishFailed ? run.finishError ?? run.finishRun?.failure?.reason : betweenFailed ? run.betweenRun?.failure?.reason : null
   const finishBlocked = !opened || !cuts.length ? '첫 컷을 먼저 받아 주세요.'
     : betweenActive || betweenWaiting ? `${cutRunLabel} 요청을 먼저 마쳐 주세요.` : editing || run.busy || finishActive ? '작업 중입니다.' : null
@@ -307,8 +322,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     ] }]}
     state={status} next={next}
     bar={<>
-      {/* W85: 「캐릭터 참고」 줄을 고르면 위 줄은 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 아니면 고른 컷의 조작. */}
-      {showReferenceRow ? <>
+      {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
+      <div className="fx-slot">{showReferenceRow ? <>
         <select className="input input-sm fx-ref-select" aria-label="공격자" disabled={!sourceId || !sourceStage}
           value={sourceId && sourceStage ? `${sourceId}/${sourceStage}` : ''} onChange={(event) => {
             const choice = characterChoices.find(({ assetId: id, stageId }) => `${id}/${stageId}` === event.currentTarget.value)
@@ -325,6 +340,13 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
           {(['right', 'left'] as const).map((side) => <button key={side} type="button" aria-pressed={facing === side} disabled={!preview}
             onClick={() => saveScene({ facing: side })}>{side === 'right' ? '오른쪽' : '왼쪽'}</button>)}
         </div>
+      </> : prior ? <>
+        <div className="fx-choice" role="group" aria-label="비교 방식">
+          {(['slide', 'overlay'] as const).map((mode) => <button key={mode} type="button" aria-pressed={priorMode === mode}
+            onClick={() => setPriorMode(mode)}>{mode === 'slide' ? '밀어 보기' : '겹쳐 보기'}</button>)}
+        </div>
+        <label className="fx-opacity">투명도 <input type="range" min={0} max={100} value={priorOpacity} disabled={priorMode === 'slide'}
+          onChange={(event) => setPriorOpacity(event.target.valueAsNumber)} /> <span>{priorOpacity}%</span></label>
       </> : <>
         <IconButton icon="key" label={current?.key ? '키컷 해제' : '키컷 표시'} pressed={!!current?.key}
           disabledWhy={readOnly || !current ? '컷을 고칠 수 없습니다.' : null} onClick={() => mark('key')} />
@@ -338,16 +360,19 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         <IconButton icon="overlay" label="첫 컷 겹쳐 보기" toggle={seam && seamGhost}
           disabledWhy={!seam ? '이음새 볼 때만 겹칩니다.' : null} onClick={() => setSeamGhost(!seamGhost)} />
         <label className="fx-opacity">겹친 컷 투명도 <input type="range" min={5} max={95} value={opacity} disabled={!!onionBlocked}
-          onChange={(event) => setOpacity(event.target.valueAsNumber)} /> {opacity}%</label>
-        {previousVersion && previousFrame ?
-          <select className="input input-sm fx-prior-select" aria-label="이전 판 비교" value={prior ? previousVersion.version : ''}
-            disabled={play.playing || seam || !!candidate}
-            onChange={(event) => setPriorVersion(event.currentTarget.value ? Number(event.currentTarget.value) : null)}>
-            <option value="">이전 판 비교</option>
-            <option value={previousVersion.version}>{previousVersion.version}판과 비교</option>
-          </select>
-          : current ? <span className="fx-prior-status" role="status">비교할 이전 컷 없음</span> : null}
-      </>}
+          onChange={(event) => setOpacity(event.target.valueAsNumber)} /> <span>{opacity}%</span></label>
+      </>}</div>
+      {previousVersion && previousFrame ?
+        <select className="input input-sm fx-prior-select" aria-label="이전 판 비교" value={prior ? previousVersion.version : ''}
+          disabled={seam || !!reviewIds?.[previousFrame.id]}
+          onChange={(event) => {
+            setPriorVersion(event.currentTarget.value ? Number(event.currentTarget.value) : null)
+            setShowReferenceRow(false)
+          }}>
+          <option value="">{prior ? '비교 끄기' : '이전 판 비교'}</option>
+          <option value={previousVersion.version}>{previousVersion.version}판과 비교</option>
+        </select>
+        : current ? <span className="fx-prior-status" role="status">비교할 이전 컷 없음</span> : null}
       {betweenActive && run.betweenRun ? <button type="button" className="ws-btn" disabled={run.busy}
         onClick={() => void run.cancel(run.betweenRun!)}>그만두기</button> : null}
       {betweenWaiting && run.betweenRun ? <>
@@ -357,8 +382,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       </> : null}
     </>}
     tools={<>
-      <IconButton icon="pencil" label="연필" tip="right" pressed={tool === 'pen'} onClick={() => setTool('pen')} />
-      <IconButton icon="eraser" label="지우개" tip="right" pressed={tool === 'erase'} onClick={() => setTool('erase')} />
+      <IconButton icon="pencil" label="연필" tip="right" pressed={tool === 'pen' && !prior} disabledWhy={prior ? '비교 중 · 읽기만' : null} onClick={() => setTool('pen')} />
+      <IconButton icon="eraser" label="지우개" tip="right" pressed={tool === 'erase' && !prior} disabledWhy={prior ? '비교 중 · 읽기만' : null} onClick={() => setTool('erase')} />
       <IconButton icon="zoom_in" label="확대" tip="right" onClick={() => zoomBy(1)} />
       <IconButton icon="zoom_out" label="축소" tip="right" onClick={() => zoomBy(-1)} />
     </>}
@@ -366,18 +391,18 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       {redo.frameIds.map((id, index) => <figure key={id}>
         <img src={reviewIds[id]} alt="" /><figcaption>컷 {cuts.length + index + 1} 후보</figcaption>
       </figure>)}
-    </div> : frames && shown ? play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
+    </div> : frames && shown ? <EffectFloor floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>{play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
       <EffectPreviewCanvas frames={frames} current={shown} zoom={scale} candidate={candidate} prior={prior} keys={keys} seam={seam && seamGhost && !play.playing} character={motion} time={characterMs} flip={flip} ghosts={ghosts} />
       : <EffectWorkspaceCanvas key={`${shown.id}:${paintLayer?.id ?? ''}`} view={view} layer={paintLayer} zoom={scale} zoomBy={zoomBy} tool={tool} color={ink}
         paint={editable ? (layerId, cells) => void edit(() => window.aixelEditor.editorAct(target, {
           type: 'cells', layerId, cells, frameId: shown.id, effectWorkspaceHash: hash
-        })) : null} ghosts={ghosts} character={motion ? { motion, time: characterMs } : undefined} flip={flip} anchor={frames.anchor} />
+        })) : null} ghosts={ghosts} character={motion ? { motion, time: characterMs } : undefined} flip={flip} light={floor.kind === 'light'} anchor={frames.anchor} />}</EffectFloor>
       : <p className="fx-empty">{loading ? '작업본을 읽는 중입니다.' : '첫 컷을 받은 뒤 여기에서 프레임을 손질합니다.'}</p>}
     palette={view ? <div className="fx-palette">{view.palette.map((swatch) => (
       <button type="button" key={swatch} className="ws-swatch" aria-label={swatch} aria-pressed={swatch === ink}
         style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />
     ))}</div> : null}
-    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns }} selection={{ cutId: selected ?? null, rowId }} draftHash={readOnly ? undefined : hash}
+    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns, columnWidth: 126 }} selection={{ cutId: selected ?? null, rowId }} draftHash={readOnly ? undefined : hash}
       playback={{ ...play, sceneMs }} onCommand={onTimeline} headAction={<>
         <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={before && !onionBlocked && !!previousCut}
           disabledWhy={onionBlocked ?? (previousCut ? null : '앞 컷 없음')} onClick={() => setBefore(!before)} />
@@ -399,13 +424,14 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
             if (result.ok) select(result.view.frameId)
             return result
           })} />
-        <button type="button" className="ws-btn" disabled={!!cutEditBlocked} title={cutEditBlocked ?? undefined}
-          onClick={() => { setMessage(''); setCountHash(hash ?? null) }}>컷 수 바꾸기</button>
+        <button type="button" className="ws-btn" disabled={!!cutEditBlocked} aria-label="컷 수 바꾸기" title={cutEditBlocked ?? '컷 수 바꾸기'}
+          onClick={() => { setMessage(''); setCountHash(hash ?? null) }}>컷 수</button>
       </span>} rows={[
         ...layerRows.map(({ id, name, previews }) => ({ id, name, cells: previews
           ? Object.fromEntries(Object.entries(previews).map(([cutId, src]) => [cutId, <img src={src} alt="" />]))
           : summaryCells })),
-        { id: 'character', name: '캐릭터 참고', visible: showCharacter, note: characterNote }
+        { id: 'character', name: '캐릭터 참고', visible: showCharacter, note: characterNote },
+        { id: 'floor', name: '바닥', control: <FloorPicker floor={floor} tilesets={tilesets} disabled={!preview} onFloor={(next) => saveScene({ floor: next })} /> }
       ]} />}
     checks={checks} onCheck={(check) => { if (check.spot?.frameId) select(check.spot.frameId) }} undo={undo} redo={redoEdit}
     note={staleFinish ? '마무리를 실행한 뒤 확정한 프레임 판이 바뀌었습니다.' : failures || candidateBlocked || previewProblem || message} info={frames && shown ? `${frames.width} × ${frames.height} · ${scale}배 · 컷 ${shownIndex + 1} · ${shown.durationMs}ms` : ''}>

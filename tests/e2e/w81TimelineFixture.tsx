@@ -24,8 +24,9 @@ function Fixture(): React.JSX.Element {
   const [playing, setPlaying] = useState(false)
   const [repeat, setRepeat] = useState(true)
   const [endMs, setEndMs] = useState(1400)
+  const [at, setAt] = useState(440)
   const [columns, setColumns] = useState(pieces)
-  const playback = useTimelinePlayback({ startMs: 0, endMs, selectedMs: 440, playing, setPlaying: (value) => setPlaying(value), repeat, setRepeat })
+  const playback = useTimelinePlayback({ startMs: 0, endMs, selectedMs: at, playing, setPlaying: (value) => setPlaying(value), repeat, setRepeat })
   const command = (action: TimelineCommand): void => {
     if (action.type === 'selectRow') setSelection((current) => ({ ...current, rowId: action.rowId }))
     if (action.type !== 'setInterval' || action.expectedHash !== String(saves)) return
@@ -45,7 +46,8 @@ function Fixture(): React.JSX.Element {
     timeline={<WorkspaceTimeline
       axis={timed ? { kind: 'time', durationMs: 1400 } : { kind: 'columns', columns, columnWidth: 100 }}
       rows={timed ? [{ id: 'light', name: '빛', intervals: [interval] }] : layers}
-      draftHash={String(saves)} playback={timed ? playback : undefined} onCommand={command} selection={selection} />}
+      draftHash={String(saves)} playback={timed ? playback : undefined} headAction={timed ? undefined : <button className="ws-btn" type="button">오른쪽 끝</button>}
+      onSeek={timed ? (ms) => { setPlaying(false); setAt(ms) } : undefined} onCommand={command} selection={selection} />}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: undo.length ? null : '되돌릴 것 없음', run: () => {
       const before = undo.at(-1)
       if (!before) return

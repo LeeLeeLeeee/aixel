@@ -26,7 +26,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   rowsFor?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
   /** A row that is not a layer was shown or hidden. */
   onOtherRowVisible?: (rowId: string, visible: boolean) => void
-  /** W82 머리 줄: 앞뒤 컷 겹치기 · 레이어 더하기 after the playback icons, 컷 더하기 after the last cut. */
+  /** W87 머리 줄 오른쪽 끝: 앞뒤 컷 겹치기 · 레이어 더하기, then 컷 더하기. */
   headAction?: React.ReactNode
   columnsEnd?: React.ReactNode
 }): React.JSX.Element {

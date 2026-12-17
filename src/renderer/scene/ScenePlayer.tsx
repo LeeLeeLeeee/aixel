@@ -5,6 +5,8 @@ import type { StageTarget } from '../../shared/stages'
 import { Single, Slider, type Backdrop, type Mark } from '../stage/Picture'
 import { StageWorkspace, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { placeOf, rememberPlace } from '../workspace/place'
+import { timelineSpans } from '../workspace/timeline/playback'
+import type { TimelineSpeed } from '../workspace/timeline/types'
 import { WorkspaceTimeline } from '../workspace/timeline/WorkspaceTimeline'
 import { Icon } from '../common/IconButton'
 import { DIRECTION_WORDS } from './sceneValues'
@@ -79,9 +81,12 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
   const [direction, setDirection] = useState(place?.direction ?? null)
   const [frame, setFrame] = useState(() => Math.max(0, Number.parseInt(place?.frameId ?? '', 10) || 0))
   const [playing, setPlaying] = useState(false)
+  const [speed, setSpeed] = useState<TimelineSpeed>(1)
+  const [repeat, setRepeat] = useState<boolean | null>(null)
   const [oneToOne, setOneToOne] = useState(place?.view?.zoom === 1)
 
   const set = p.loaded?.set ?? null
+  const loop = repeat ?? !!set?.loop
   const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
   const count = row?.frames.length ?? 0
   const at = Math.min(frame, Math.max(0, count - 1))
@@ -107,11 +112,11 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
     if (!playing || !cut || count < 2) return
     const timer = setTimeout(() => {
       if (at + 1 < count) return setFrame(at + 1)
-      if (set?.loop) return setFrame(0)
+      if (loop) return setFrame(0)
       setPlaying(false)
-    }, cut.durationMs)
+    }, cut.durationMs / speed)
     return () => clearTimeout(timer)
-  }, [playing, at, count, cut, set?.loop])
+  }, [playing, at, count, cut, loop, speed])
 
   const currentDirection = row?.id
   useEffect(() => {
@@ -141,6 +146,7 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
           overlay={anchor ? (scale) => <span className="f3-mark f3-mark-anchor" title="기준점"
             style={{ left: anchor.x * scale, top: anchor.y * scale }} /> : undefined} />
   if (p.workspace) {
+    const columns = row?.frames.map(({ durationMs }, index) => ({ id: String(index), label: `컷 ${index + 1}`, durationMs })) ?? []
     const make = p.make
     const next = p.workspace.next ?? (make && set && row && cut ? {
       id: 'design-source', label: '픽셀 캐릭터 만들기',
@@ -168,14 +174,14 @@ function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: S
       </section> : undefined}
       canvas={<div className="f3-stage-canvas">{picture}</div>}
       bar={<>
-        {count > 1 && <button type="button" className="ws-btn" aria-pressed={playing}
-          onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>}
         <button type="button" className="ws-btn" aria-pressed={oneToOne} disabled={!!waitWhy}
           onClick={() => setOneToOne(!oneToOne)}>1배 보기</button>
         {(p.loaded?.error || cut?.problem) && <button type="button" className="ws-btn" onClick={p.reload}>렌더 다시 읽기</button>}
       </>}
       timeline={set && row && count > 1 ? <WorkspaceTimeline
-        axis={{ kind: 'columns', columns: row.frames.map(({ durationMs }, index) => ({ id: String(index), label: `컷 ${index + 1}`, durationMs })) }}
+        axis={{ kind: 'columns', columns }}
+        playback={{ playing, sceneMs: timelineSpans(columns)[at]?.startMs ?? 0, speed, repeat: loop, canPlay: !cutWhy,
+          toggle: () => setPlaying(!playing), setSpeed, setRepeat }}
         rows={[row].map(({ id, frames }) => ({ id, name: DIRECTION_WORDS[id],
           note: id === set.baseDirection ? '기준 방향' : undefined,
           cells: Object.fromEntries(frames.map(({ png, problem }, index) => [String(index),
