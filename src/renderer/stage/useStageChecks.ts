@@ -3,7 +3,7 @@ import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
-import { TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { checkSuperseded } from '../../shared/checkSuperseded'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
 import type { Mark } from './Picture'
 import type { CleanRule, StageTraits } from './stageModel'
@@ -100,11 +100,12 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   // ── 다시 검사 (04): the app's Python checks on the draft now, queued like any run, no version made ──
   const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
   const checking = checkRun !== null && !isEnded(checkRun)
+  const checkWasSuperseded = checkRun?.state === 'failed' && checkSuperseded(checkRun.failure?.detail)
   const stale = checksStale(stage)
   // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
   const recheck = !traits.directions && (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
     why: checking ? '검사 중' : busy ? '보내는 중' : !stage.draft ? '작업본 없음' : !stale ? '검사 최신' : null,
-    note: !checking && checkRun?.state === 'failed' ? `검사 실패${checkRun.failure?.reason ? ` · ${checkRun.failure.reason}` : ''}` : null,
+    note: !checking && checkRun?.state === 'failed' && !checkWasSuperseded ? `검사 실패${checkRun.failure?.reason ? ` · ${checkRun.failure.reason}` : ''}` : null,
     onRun: () => void runCheck()
   } : null
   const runCheck = async (review: RunChoice | null = null, draftHash = stage.draft?.documentHash): Promise<void> => {
@@ -119,10 +120,9 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     })
   }
   // 흠 23: a finishing stage that opens with 「다시 검사 필요」 (05 started again from a new 04, which keeps its values)
-  // checks itself once per draft, as a save does. A failed check stays beside 다시 검사, except that a 06 check
+  // checks itself once per draft, as a save does. A failed check stays beside 다시 검사, except that a check
   // superseded by an edit must not stop automatic checking of the new draft (including on older run records).
   const autoChecked = useRef(new Set<string>())
-  const checkWasSuperseded = stage.def.id === TILESET_MOTION_STAGE && checkRun?.failure?.detail === TILESET_MOTION_DRAFT_CHANGED
   const autoCheck = KIND_JUDGED_STAGES.includes(stage.def.id) && recheck?.why === null &&
     (checkRun?.state !== 'failed' || checkWasSuperseded) && stage.draft
     ? stage.draft.documentHash : null
@@ -134,7 +134,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   // A rig stage brought in by migration (or confirmed elsewhere) has no script checks under its draft yet. When the
   // draft is the confirmed version unchanged, 다시 검사 runs once on opening instead of a red 「다시 검사 필요」.
   const rigAutoCheck = (traits.parts || traits.directionParts || traits.joints) && sameAsLatest && !stage.heldWhy && recheck?.why === null &&
-    checkRun?.state !== 'failed' && stage.draft ? stage.draft.documentHash : null
+    (checkRun?.state !== 'failed' || checkWasSuperseded) && stage.draft ? stage.draft.documentHash : null
   useEffect(() => {
     if (!rigAutoCheck || autoChecked.current.has(rigAutoCheck)) return
     autoChecked.current.add(rigAutoCheck)
