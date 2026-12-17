@@ -8,6 +8,7 @@
 .wa-seg button[aria-pressed='true'] { background: #404040; color: #fff; }
 .wa-seg button:disabled { color: #5c5c5c; cursor: default; }
 .wa-bar-text { color: #a3a3a3; white-space: nowrap; }
+.wa-bar-note { min-width: 0; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
 .wa-sep { width: 1px; height: 24px; background: #333; }
 .wa-motion-row { display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 12px; }
 .wa-side-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; }

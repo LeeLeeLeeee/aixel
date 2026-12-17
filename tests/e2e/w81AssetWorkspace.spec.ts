@@ -839,11 +839,11 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       const side = page.getByRole('dialog', { name: '확인 칸' })
       await expect(side).toContainText('동작 없음 · 자세만')
       const area = await box(page, '.ws-canvas-area')
-      // W82: 도구 48, 그림 1120에서 확인 칸 280을 뺀 840. 새 동작 자리는 시간표가 없다.
+      // W82: 도구 48, 그림 1120에서 확인 칸 280을 뺀 840. W87: 새 동작 자리 시간표는 원본 동작의 컷.
       expect(area.x).toBe(48)
       expect(area.width).toBe(840)
       expect((await box(page, '.ws-side')).x).toBeGreaterThanOrEqual(888)
-      await expect(page.locator('.ws-timeline')).toHaveCount(0)
+      await expect(page.locator('.ws-timeline')).toHaveCount(1)
       const picture = await box(page, '.ws-canvas-area canvas')
       expect(Math.abs(picture.x + picture.width / 2 - (48 + 840 / 2))).toBeLessThanOrEqual(2)
       await expect(next).toBeDisabled()
@@ -858,6 +858,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
 
       // 2. 걷기 만들기: the app builds the poses, the stand-in Codex draws the six cuts.
       await next.click()
+      // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
+      await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
       await expect(page.locator('.ws-crumb-menu').nth(1)).toContainText('기준 방향')
@@ -1061,6 +1063,8 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await expect(page.getByRole('button', { name: '자동 정리', exact: true })).toHaveAttribute('aria-pressed', 'false')
       await next.click()
+      // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
+      await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
       const pick = JSON.parse(await readFile(join((await motionStage()).dir, 'pick.json'), 'utf8')) as { job?: { skipCutCleanup?: boolean }; skipCutCleanup?: boolean }
       expect(pick.job?.skipCutCleanup ?? pick.skipCutCleanup).toBe(true)
@@ -1162,10 +1166,11 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       // 관절: the joints on the 모형, picked in the rows and dragged on the canvas.
       await menu(/^관절/)
       await expect(currentStage(page)).toContainText('관절')
-      await expect(page.locator('.ws-timeline')).toHaveCount(0)
-      await page.locator('.wa-pick-group', { hasText: '오른팔' }).click()
-      // An end point (리뷰 2): picking its row brings it forward, and the drag moves that end alone.
-      const endRow = page.locator('.wa-pick-row button[data-kind="end"]').first()
+      // W87: the joints are the timeline's rows, on one still column (not the motion's cuts).
+      await expect(page.locator('.wt-cut')).toHaveCount(1)
+      // An end point (리뷰 2): picking its row brings it forward, and the drag moves that end alone. The hand bone's
+      // turning point has the same name; the arm's end comes after it.
+      const endRow = jointRow(page, '오른 손목').last()
       await endRow.click()
       await expect(endRow).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
@@ -1220,6 +1225,9 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
     await fixture.dispose()
   }
 })
+
+/** W87: a joint's row on the 관절 place, in the timeline (by its name, as shown). */
+const jointRow = (page: Page, name: string) => page.locator('.ws-timeline .wt-row-name').getByText(name, { exact: true })
 
 /** W81 joint: the stand-in AI fits the 모형 (one arm raised by 5 from the confirmed 모형); its reviews answer as before. */
 async function fakeModelFit(libraryRoot: string, model: StageStore<PixelDocument>): Promise<number> {
@@ -1282,6 +1290,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       // A walk built on the 관절 and 부위 confirmed now.
       await expect(next).toHaveText('걷기 만들기')
       await next.click()
+      // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
+      await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
 
       // 관절: the 마네킹 is the 모형's body plan, the only one this rig reads.
@@ -1313,8 +1323,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       expect(parts1).not.toBeNull()
 
       // 관절 끌기: one drag is one undo step; the 부위 are worked out again after it.
-      const pivotRow = page.locator('.wa-pick-row button[data-kind="pivot"]').nth(2)
-      await expect(page.locator('.wa-pick-group', { hasText: '몸통' })).toHaveAttribute('aria-expanded', 'true')
+      const pivotRow = jointRow(page, '목 밑')
+      await expect(pivotRow).toBeVisible()
       await pivotRow.click()
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
       const joints1 = await draftHash('05-joints')
@@ -1355,7 +1365,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       const versionFile = join((await stageOf('05-joints')).dir, 'versions', `v${v.joints + 1}.json`)
       const kept = await readFile(versionFile, 'utf8')
       await menu(/^관절/)
-      await expect(page.locator('.wa-pick-group', { hasText: '몸통' })).toHaveAttribute('aria-expanded', 'true')
+      await expect(pivotRow).toBeVisible()
       await pivotRow.click()
       await drag()
       await expect.poll(() => draftHash('05-joints')).not.toBe(joints1)
@@ -1472,7 +1482,7 @@ test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 �
       await tall.click()
       await openTab(page, '관절·부위')
       await expect(currentStage(page)).toContainText('관절', { timeout: 120_000 })
-      await expect(page.locator('.wa-pick-row b', { hasText: '골반' })).toBeVisible({ timeout: 60_000 })
+      await expect(jointRow(page, '골반')).toBeVisible({ timeout: 60_000 })
       await expect(next).toHaveText('자세 확인으로', { timeout: 60_000 })
       await expect(next).toBeEnabled()
       await shot(page, 'jf1-joints')
@@ -1513,6 +1523,8 @@ test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도
       await asset.click()
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await next.click()
+      // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
+      await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(cuts).toHaveCount(6, { timeout: 120_000 })
       const handle = await openAsset(fixture.library, assetId)
       const stage = new StageStore<PixelDocument>(handle, `motion-${handle.meta.motions['걷기']}`)
@@ -1520,6 +1532,8 @@ test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도
       expect(await stage.latestVersion()).toBeNull()
 
       await cuts.nth(2).click()
+      // A stroke is refused while the cut is changing (「컷 바꾸는 중」): paint once cut 3 is shown.
+      await expect(page.locator('.ws-info')).toContainText('컷 3')
       await page.getByRole('button', { name: '연필', exact: true }).click()
       const clean = await cels()
       const canvas = await box(page, '.ws-canvas-area canvas')
@@ -1588,6 +1602,8 @@ test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하�
       await asset.click()
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await next.click()
+      // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
+      await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(cuts).toHaveCount(6, { timeout: 120_000 })
 
       const handle = await openAsset(fixture.library, assetId)
@@ -1596,6 +1612,8 @@ test('W82 동작: 옛 화면에서 부분 작업본의 3번 컷을 재요청하�
       const cels = async () => drawnLayer((await stage.readDraft()).document)?.cels
       expect(await stage.latestVersion()).toBeNull()
       await cuts.nth(2).click()
+      // A stroke is refused while the cut is changing (「컷 바꾸는 중」): paint once cut 3 is shown.
+      await expect(page.locator('.ws-info')).toContainText('컷 3')
       await page.getByRole('button', { name: '연필', exact: true }).click()
       const clean = await cels()
       const canvas = await box(page, '.ws-canvas-area canvas')

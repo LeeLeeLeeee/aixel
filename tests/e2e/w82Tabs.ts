@@ -26,15 +26,22 @@ export async function expectStepStatus(page: Page, name: string, status: string)
   await page.keyboard.press('Escape')
 }
 
+/** 「컷을 그릴 AI」 is only on the place where a motion is made (새 동작, 멈춘 동작 이어 만들기), never on an open motion. */
+const making = (page: Page): Locator => page.getByRole('combobox', { name: '컷을 그릴 AI', exact: true })
+
 /** A motion is open (its cuts on the timeline): tab 「동작」, the path's first menu says its name. */
-export async function expectMotion(page: Page, name: string, timeout?: number): Promise<void> {
+/** `timeline: false`: a motion with no cuts yet has no timeline. */
+export async function expectMotion(page: Page, name: string, timeout?: number, { timeline = true } = {}): Promise<void> {
   await expect(currentStage(page)).toHaveText('동작', { timeout })
   await expect(page.locator('.ws-crumb-menu').first()).toContainText(name, { timeout })
-  await expect(page.locator('.ws-timeline')).toBeVisible({ timeout })
+  if (timeline) await expect(page.locator('.ws-timeline')).toBeVisible({ timeout })
+  // W87: 새 동작 자리도 시간표(원본 동작의 컷)가 있어, 그 자리에만 있는 「컷을 그릴 AI」가 없는 것으로 가린다.
+  await expect(making(page)).toHaveCount(0, { timeout })
 }
 
-/** The place where a motion is made (첫 · 새 · 이어서): tab 「동작」 and no timeline yet (nothing with time to show). */
+/** The place where a motion is made (첫 · 새 · 이어서): tab 「동작」 and its name to make (W87: the source's cuts on the timeline). */
 export async function expectNewMotion(page: Page, timeout?: number): Promise<void> {
   await expect(currentStage(page)).toHaveText('동작', { timeout })
-  await expect(page.locator('.ws-timeline')).toHaveCount(0, { timeout })
+  // W87: 「이어서 만들기」 글자는 기존 동작의 빈 컷 단추에도 있어, 이 자리에만 있는 「컷을 그릴 AI」로 판정한다.
+  await expect(making(page)).toBeVisible({ timeout })
 }
