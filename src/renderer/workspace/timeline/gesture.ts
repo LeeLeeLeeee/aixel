@@ -1,15 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import type { TimelineCommand, TimelineColumn, TimelineInterval, TimelineIntervalHandle, TimelineIntervalTime } from './types'
+import type { TimelineCommand, TimelineInterval, TimelineIntervalHandle, TimelineIntervalTime } from './types'
 
 type Edit = Extract<TimelineCommand, { type: 'setCutDuration' | 'setInterval' }>
-
-export function cutDuration(column: TimelineColumn, deltaMs: number): number {
-  const from = column.durationMs ?? 0
-  const limits = column.durationEdit
-  if (!limits) return from
-  return Math.max(Math.min(limits.minMs, from), Math.min(Math.max(limits.maxMs, from), from + deltaMs))
-}
 
 export function intervalTime(interval: TimelineInterval, handle: TimelineIntervalHandle, deltaMs: number): TimelineIntervalTime {
   if (interval.edit?.project) return interval.edit.project(handle, deltaMs)
@@ -30,7 +23,7 @@ interface Gesture {
   x: number
   scroll: HTMLElement | null
   scrollLeft: number
-  change(deltaMs: number): Edit
+  change(deltaMs: number, finishing?: boolean): Edit
   original: Edit
   msPerPx: number
 }
@@ -54,9 +47,9 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
     return () => window.removeEventListener('keydown', escape, true)
   }, [])
 
-  const valueAt = (gesture: Gesture, event: PointerEvent<HTMLElement>): Edit => {
+  const valueAt = (gesture: Gesture, event: PointerEvent<HTMLElement>, finishing = false): Edit => {
     const dx = event.clientX - gesture.x + (gesture.scroll?.scrollLeft ?? 0) - gesture.scrollLeft
-    return gesture.change(Math.round(dx * gesture.msPerPx / 10) * 10)
+    return gesture.change(Math.round(dx * gesture.msPerPx / 10) * 10, finishing)
   }
   const commit = (original: Edit, next: Edit): void => {
     if (next.durationMs === original.durationMs && (
@@ -85,7 +78,7 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
       const gesture = active.current
       if (gesture?.pointerId !== event.pointerId) return
       cancel()
-      commit(gesture.original, valueAt(gesture, event))
+      commit(gesture.original, valueAt(gesture, event, true))
     },
     onPointerCancel: (event: PointerEvent<HTMLElement>): void => {
       if (active.current?.pointerId === event.pointerId) cancel()
@@ -97,7 +90,7 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
       if (active.current || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       event.preventDefault()
       event.stopPropagation()
-      commit(change(0), change(event.key === 'ArrowRight' ? keyStepMs : -keyStepMs))
+      commit(change(0), change(event.key === 'ArrowRight' ? keyStepMs : -keyStepMs, true))
     }
   })
   return { preview, bind }

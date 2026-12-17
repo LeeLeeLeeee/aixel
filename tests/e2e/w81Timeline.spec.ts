@@ -212,14 +212,22 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       await stopPlayClip()
       if (recordDir) await writeFile(join(recordDir, 'w81b-play-bounds.json'), JSON.stringify({ native, viewport: page.viewportSize(), before, during, after }, null, 2))
 
-      await test.step('레이어 눈 · 배경을 바꿔도 컷 위치와 썸네일 조작을 유지한다', async () => {
+      await test.step('시간표 단추의 누르는 영역은 36px 이상이며 컷 위치를 유지한다', async () => {
         const cuts = page.locator('.wt-column')
         const cutBoxes = () => cuts.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))
         const placement = await cutBoxes()
-        await page.getByRole('button', { name: /빛의 범위 · 숨김/ }).click()
+        const eye = page.getByRole('button', { name: /빛의 범위 · 숨김/ })
+        const target = cuts.first().locator('.wt-check')
+        const view = page.locator('.ws-top').getByRole('button', { name: '보기', exact: true })
+        for (const control of [eye, play, speed, repeat, target, view]) {
+          await expect(control).toBeVisible()
+          const box = (await control.boundingBox())!
+          expect(box.width).toBeGreaterThanOrEqual(36)
+          expect(box.height).toBeGreaterThanOrEqual(36)
+        }
+        await eye.click()
         await expect(page.getByRole('button', { name: /빛의 범위 · 보임/ })).toBeVisible()
         expect(await cutBoxes()).toEqual(placement)
-        const view = page.locator('.ws-top').getByRole('button', { name: '보기', exact: true })
         await view.click()
         await page.getByRole('menuitemcheckbox', { name: '배경 흰색' }).click()
         expect(await cutBoxes()).toEqual(placement)
@@ -230,17 +238,19 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
 
         const tick = page.getByRole('checkbox', { name: '컷 1 고르기' })
         const thumb = page.locator('.ws-row[aria-selected=true] .wt-cell').first()
-        const checkBox = (await tick.boundingBox())!
+        const checkBox = (await target.boundingBox())!
         const thumbBox = (await thumb.boundingBox())!
         expect(checkBox.y + checkBox.height).toBeLessThanOrEqual(thumbBox.y)
-        await tick.click()
+        await target.click({ position: { x: 2, y: 34 } })
         await expect(tick).toBeChecked()
+        await expect(tick).toBeFocused()
         await expect(selected).toHaveAttribute('aria-pressed', 'true')
         await thumb.locator('img').click()
         await expect(thumb).toHaveAttribute('aria-pressed', 'true')
         await expect(tick).toBeChecked()
         await selected.click()
         await tick.uncheck()
+        expect(await cutBoxes()).toEqual(placement)
       })
       const alpha = () => art.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')!.getImageData(2 * 11 + 1, 2 * 11 + 1, 1, 1).data[3])
       expect(await alpha()).toBeGreaterThan(0)
@@ -331,6 +341,7 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await expect(third).toBeChecked()
         await expect(selected).toHaveAttribute('aria-pressed', 'true')
         await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+        await expect(page.getByRole('menuitem', { name: '고른 컷만 다시 요청' })).toHaveCount(0)
         await page.getByRole('menuitem', { name: '컷 구간 이름 붙이기' }).click()
         const range = page.getByRole('dialog', { name: '새 구간' })
         await expect(range.getByLabel('첫 컷')).toHaveValue(original)
@@ -365,6 +376,58 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       await play.click()
 
       const edit = page.locator('.ws-top').getByRole('button', { name: '편집', exact: true })
+      await test.step('겹치는 구간에 이름을 붙이고 재생할 구간을 고른다', async () => {
+        const view = page.locator('.ws-top').getByRole('button', { name: '보기', exact: true })
+        await selected.click()
+        await expect(selected).toHaveAttribute('aria-pressed', 'true')
+        await edit.click()
+        await page.getByRole('menuitem', { name: '구간 「한 컷」 편집' }).click()
+        const existing = page.getByRole('dialog', { name: '구간 「한 컷」' })
+        await existing.getByLabel('끝 컷').selectOption(thirdId)
+        await existing.getByRole('button', { name: '한 번', exact: true }).click()
+        await existing.getByRole('button', { name: '저장', exact: true }).click()
+        await expect.poll(async () => (await times()).document.tags).toEqual([
+          { name: '한 컷', from: secondId, to: thirdId, repeat: 1, direction: 'forward' }
+        ])
+
+        await edit.click()
+        await page.getByRole('menuitem', { name: '컷 구간 이름 붙이기' }).click()
+        await expect(tag.getByRole('button', { name: '만들기' })).toBeDisabled()
+        const name = tag.getByLabel('이름')
+        await name.fill('서')
+        await name.press('End')
+        await name.press('Space')
+        await name.pressSequentially('있기')
+        await expect(name).toHaveValue('서 있기')
+        await tag.getByRole('button', { name: '만들기' }).click()
+        await expect(selected).toHaveAttribute('title', '한 컷 · 서 있기')
+        await expect.poll(async () => (await times()).document.tags).toEqual([
+          { name: '한 컷', from: secondId, to: thirdId, repeat: 1, direction: 'forward' },
+          { name: '서 있기', from: secondId, to: secondId, repeat: 0, direction: 'forward' }
+        ])
+        await view.click()
+        await expect(page.getByRole('menuitemcheckbox', { name: '재생 구간 「한 컷」' })).toBeChecked()
+        await page.getByRole('menuitemcheckbox', { name: '재생 구간 「서 있기」' }).click()
+        await view.click()
+        await expect(page.getByRole('menuitemcheckbox', { name: '재생 구간 「서 있기」' })).toBeChecked()
+        await page.getByRole('menuitemcheckbox', { name: '재생 구간 「한 컷」' }).click()
+        await speed.selectOption('2')
+        if (await repeat.getAttribute('aria-pressed') === 'true') await repeat.click()
+        await play.click()
+        await expect(play).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(headPosition).toBeGreaterThan(300)
+        await expect(play).toHaveAttribute('aria-pressed', 'false')
+        await expect(selected).toHaveAttribute('aria-pressed', 'true')
+
+        const undo = page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ })
+        await undo.click()
+        await expect(selected).toHaveAttribute('title', '한 컷')
+        await undo.click()
+        await expect.poll(async () => (await times()).document.tags).toEqual([
+          { name: '한 컷', from: secondId, to: secondId, repeat: 0, direction: 'forward' }
+        ])
+      })
+
       const frameIds = async () => (await times()).document.frames.map(({ id }) => id)
       await edit.click()
       await page.getByRole('menuitem', { name: '컷 복제', exact: true }).click()
@@ -372,6 +435,13 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       const copyId = (await frameIds())[2]
       const copied = page.locator(`[data-cut-id="${copyId}"] .wt-cut`)
       await expect(copied).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(frameIds).toEqual([original, secondId, copyId, thirdId])
+      await edit.click()
+      await page.getByRole('menuitem', { name: '컷을 앞으로 옮기기', exact: true }).click()
+      await expect.poll(frameIds).toEqual([original, copyId, secondId, thirdId])
+      await expect(copied).toHaveAttribute('aria-pressed', 'true')
+      await edit.click()
+      await page.getByRole('menuitem', { name: '컷을 뒤로 옮기기', exact: true }).click()
       await expect.poll(frameIds).toEqual([original, secondId, copyId, thirdId])
       await edit.click()
       await page.getByRole('menuitem', { name: '컷을 뒤로 옮기기', exact: true }).click()
@@ -397,7 +467,11 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await page.locator('.ws-tools').getByRole('button', { name: '연필', exact: true }).click()
         await page.locator('.ws-palette').getByRole('button', { name: palette[1], exact: true }).click()
         const hit = (await page.locator('.ed-hit').boundingBox())!
-        await page.mouse.click(hit.x + hit.width * 4.5 / 32, hit.y + hit.height * 4.5 / 32)
+        await page.mouse.move(hit.x + hit.width * 4.5 / 32, hit.y + hit.height * 4.5 / 32)
+        await page.mouse.down()
+        await page.keyboard.press('.')
+        await expect(page.locator('.wt-cut').nth(2)).toHaveAttribute('aria-pressed', 'true')
+        await page.mouse.up()
         await expect.poll(hash).not.toBe(baseline)
         const painted = await times()
         expect(painted.history.done).toHaveLength(beforePaint.history.done.length + 1)
@@ -413,18 +487,29 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         const alpha = Array.from(image.data).filter((value, i) => i % 4 === 3 && value !== 0)
         expect(alpha).toHaveLength(1)
 
+        await page.keyboard.press(',')
+        await expect(paintCell).toHaveAttribute('aria-pressed', 'true')
         await edit.click()
         await page.getByRole('menuitem', { name: '이 컷 되돌리기', exact: true }).click()
         await expect.poll(hash).toBe(baseline)
         await expect(paintCell).toHaveAttribute('aria-pressed', 'true')
-        const setTime = async (ms: number) => {
+        const typeTime = async (text: string) => {
           await cut.getByRole('button', { name: '컷 2 시간 직접 적기' }).click()
           const input = cut.getByRole('textbox', { name: '컷 2 시간(ms)' })
-          await input.fill(String(ms))
+          await input.fill(text)
+          return input
+        }
+        const setTime = async (ms: number) => {
+          const input = await typeTime(String(ms))
           await input.press('Enter')
           await expect.poll(async () => duration((await times()).document)).toBe(ms)
         }
-        await setTime(200)
+        const typed = await typeTime('200')
+        await typed.press('End')
+        await typed.press('Space')
+        await expect(typed).toHaveValue('200 ')
+        await typed.press('Enter')
+        await expect.poll(async () => duration((await times()).document)).toBe(200)
         const undo = page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ })
         await undo.click()
         await expect.poll(hash).toBe(baseline)
@@ -449,9 +534,36 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
         await expect(handle).toHaveAttribute('aria-valuenow', '137')
         await page.mouse.up()
         expect((await times()).history.done).toEqual(held)
+        await setTime(1)
         await setTime(7)
+        const short = (await times()).history.done
+        const note = page.locator('.ws-note')
+        await handle.press('ArrowLeft')
+        await expect(note).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
+        await expect(handle).toHaveAttribute('aria-valuenow', '7')
+        expect((await times()).history.done).toEqual(short)
+
+        for (const text of ['0', '60001', '1.5']) {
+          const input = await typeTime(text)
+          await input.press('Enter')
+          await expect(note).toHaveText('거절함 · 컷 시간은 1–60000ms 정수로')
+          await expect(handle).toHaveAttribute('aria-valuenow', '7')
+        }
+        const cancelled = await typeTime('300')
+        await cancelled.press('Escape')
+        await expect(cancelled).toHaveCount(0)
+        expect((await times()).history.done).toEqual(short)
+
+        await dragFrom(page, handle, -40)
+        await expect(handle).toHaveAttribute('aria-valuenow', '7')
+        await page.mouse.up()
+        await expect(note).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
+        expect((await times()).history.done).toEqual(short)
         await handle.press('ArrowRight')
         await expect.poll(async () => duration((await times()).document)).toBe(17)
+        await handle.press('ArrowLeft')
+        await expect.poll(async () => duration((await times()).document)).toBe(10)
+        await expect(note).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
       })
     } finally {
       await app.close()

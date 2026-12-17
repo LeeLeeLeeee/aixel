@@ -5,7 +5,7 @@ import { WorkspaceTimeline } from './WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from './playback'
 import type { TimelineColumn, TimelineCommand, TimelineRow } from './types'
 
-export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onSelectCut, onSelectLayer, onChecked, canCheck,
+export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, act, onNote, onSelectCut, onSelectLayer, onChecked, canCheck,
   playing, onPlaying, onPlayFrame, tag, rowsFor, onOtherRowVisible, headAction, columnsEnd }: {
   view: EditorView
   activeId: string | null
@@ -13,6 +13,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   aiCuts: string[] | null
   blockedCuts: ReadonlySet<string>
   act(action: EditorAction): void
+  onNote(text: string, refused: boolean): void
   onSelectCut(cutId: string): void
   onSelectLayer(rowId: string): void
   onChecked(ids: string[]): void
@@ -33,7 +34,7 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
     id: frame.id,
     label: view.timeline ? `컷 ${index + 1}` : '한 장',
     durationMs: view.timeline ? frame.durationMs : undefined,
-    durationEdit: view.timeline ? { minMs: 1, maxMs: 60000 } : undefined,
+    durationEdit: view.timeline ? { minMs: 1, maxMs: 60000, gestureMinMs: 10 } : undefined,
     blocked: blockedCuts.has(frame.id),
     note: [aiCuts?.includes(frame.id) ? 'AI가 고치는 중' : '', ...frame.tags].filter(Boolean).join(' · ') || undefined
   })), [view, aiCuts, blockedCuts])
@@ -82,5 +83,5 @@ export function PixelTimeline({ view, activeId, checked, aiCuts, blockedCuts, ac
   }
   return <WorkspaceTimeline axis={{ kind: 'columns', columns, canCheck }} rows={rows}
     selection={{ rowId: activeId, cutId: view.frameId, checkedIds: checked }}
-    draftHash={view.docHash} playback={playback} headAction={headAction} columnsEnd={columnsEnd} onCommand={command} />
+    draftHash={view.docHash} playback={playback} headAction={headAction} columnsEnd={columnsEnd} onCommand={command} onNote={onNote} />
 }

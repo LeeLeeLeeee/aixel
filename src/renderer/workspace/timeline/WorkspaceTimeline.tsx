@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from '../../common/IconButton'
 import { WorkspaceRows } from '../WorkspaceFrame'
-import { cutDuration, intervalTime, useTimelineGesture } from './gesture'
+import { intervalTime, useTimelineGesture } from './gesture'
 import { timelineFrameIndex, timelineSpans, timelineTimeText } from './playback'
 import type { TimelineAxis, TimelineColumn, TimelineCommand, TimelineInterval, TimelinePlayback, TimelineRow, TimelineSelection } from './types'
 import './timeline.css'
@@ -20,9 +20,10 @@ interface Props {
   columnsEnd?: React.ReactNode
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
+  onNote?(text: string, refused: boolean): void
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, onSeek, onCommand }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, columnsEnd, onSeek, onCommand, onNote }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -58,8 +59,9 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
 
   const ruler = columns ? columns.map((column) => {
     const chosen = selection.cutId === column.id
-    const shown = preview?.type === 'setCutDuration' && preview.cutId === column.id ? preview.durationMs : column.durationMs
-    const edit = column.durationEdit && draftHash !== undefined && column.durationMs !== undefined ? draftHash : undefined
+    const from = column.durationMs
+    const shown = preview?.type === 'setCutDuration' && preview.cutId === column.id ? preview.durationMs : from
+    const limits = column.durationEdit
     return (
       <div key={column.id} ref={chosen ? selected : undefined} className="wt-column" data-cut-id={column.id} style={{ width: columnWidth }}>
         <button className="wt-cut" type="button" aria-pressed={chosen} title={column.note}
@@ -67,16 +69,28 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
           <span>{column.label}</span>
           <span className="wt-mark">{[column.keyCut && '키컷', column.blocked && '막힘', chosen && '고름'].filter(Boolean).join(' · ')}</span>
         </button>
-        {canCheck ? <input type="checkbox" aria-label={`${column.label} 고르기`} checked={selection.checkedIds?.includes(column.id) ?? false}
-          onChange={(event) => onCommand({ type: 'checkCut', cutId: column.id, checked: event.target.checked })} /> : null}
-        {shown !== undefined && edit !== undefined ? (
-          <Duration column={column} shown={shown} commit={(durationMs, expectedHash) => onCommand({ type: 'setCutDuration', cutId: column.id, durationMs, expectedHash })} hash={edit} />
+        {canCheck ? (
+          <label className="wt-check">
+            <input type="checkbox" aria-label={`${column.label} 고르기`} checked={selection.checkedIds?.includes(column.id) ?? false}
+              onChange={(event) => onCommand({ type: 'checkCut', cutId: column.id, checked: event.target.checked })} />
+          </label>
+        ) : null}
+        {shown !== undefined && limits && draftHash !== undefined ? (
+          <Duration column={column} shown={shown} hash={draftHash} onNote={onNote}
+            commit={(durationMs, expectedHash) => onCommand({ type: 'setCutDuration', cutId: column.id, durationMs, expectedHash })} />
         ) : shown !== undefined ? <span className="wt-ms">{shown}ms</span> : null}
-        {edit !== undefined && column.durationEdit ? (
+        {from !== undefined && limits && draftHash !== undefined ? (
           <span className="wt-cut-handle" tabIndex={0} role="slider" aria-label={`${column.label} 시간 끌기`}
-            aria-valuemin={Math.min(column.durationEdit.minMs, column.durationMs ?? 0)} aria-valuemax={column.durationEdit.maxMs}
+            aria-valuemin={Math.min(limits.gestureMinMs ?? limits.minMs, from)} aria-valuemax={Math.max(limits.maxMs, from)}
             aria-valuenow={shown} aria-valuetext={`${shown}ms`}
-            {...gesture.bind((deltaMs) => ({ type: 'setCutDuration', cutId: column.id, durationMs: cutDuration(column, deltaMs), expectedHash: edit }), 5)} />
+            {...gesture.bind((deltaMs, finishing) => {
+              const min = limits.gestureMinMs ?? limits.minMs
+              const wanted = from + deltaMs
+              // A cut entered below the drag minimum keeps its time when shortened.
+              const durationMs = Math.max(Math.min(min, from), Math.min(Math.max(limits.maxMs, from), wanted))
+              if (finishing && durationMs !== wanted) onNote?.(`끌어 바꾸는 컷 시간은 ${min}–${limits.maxMs}ms에서 멈춤`, false)
+              return { type: 'setCutDuration', cutId: column.id, durationMs, expectedHash: draftHash }
+            }, 5)} />
         ) : null}
       </div>
     )
@@ -150,11 +164,12 @@ function PlaybackControls({ playback, action }: { playback: TimelinePlayback; ac
   )
 }
 
-function Duration({ column, shown, hash, commit }: {
+function Duration({ column, shown, hash, commit, onNote }: {
   column: TimelineColumn
   shown: number
   hash: string
   commit(ms: number, hash: string): void
+  onNote?: Props['onNote']
 }): React.JSX.Element {
   const [draft, setDraft] = useState<{ text: string; ms: number; hash: string } | null>(null)
   const cancelled = useRef(false)
@@ -164,10 +179,13 @@ function Duration({ column, shown, hash, commit }: {
       onChange={(event) => setDraft({ ...draft, text: event.target.value })}
       onBlur={() => {
         setDraft(null)
-        const ms = Number(draft.text)
-        const limits = column.durationEdit
-        if (!cancelled.current && limits && Number.isInteger(ms) && ms >= limits.minMs && ms <= limits.maxMs && ms !== draft.ms) commit(ms, draft.hash)
+        const skip = cancelled.current
         cancelled.current = false
+        if (skip || !column.durationEdit) return
+        const ms = Number(draft.text)
+        const { minMs, maxMs } = column.durationEdit
+        if (!Number.isInteger(ms) || ms < minMs || ms > maxMs) return onNote?.(`컷 시간은 ${minMs}–${maxMs}ms 정수로`, true)
+        if (ms !== draft.ms) commit(ms, draft.hash)
       }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') cancelled.current = true
