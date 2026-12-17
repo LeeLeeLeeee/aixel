@@ -1125,6 +1125,14 @@ describe('W70b rebuild every marked cut, and 이 컷 되돌리기 before any ver
         }
       }
     }
+    const expectedHash = (await session.view()).docHash
+    await expect(session.act({ type: 'rigRebuildAll', frameIds: [f2], expectedHash: 'stale' })).rejects.toThrow()
+    expect(asked).toEqual([])
+    await session.act({ type: 'rigRebuildAll', frameIds: [f2, f3], expectedHash })
+    expect(asked).toEqual([{ cuts: [f2], rot: [{ neck: -5 }] }])
+    expect((await session.view()).rig?.rebuildCuts).toEqual([f1])
+    await session.undo()
+    asked.length = 0
     await session.act({ type: 'rigRebuildAll' })
     expect(asked).toEqual([{ cuts: [f1, f2], rot: [{ neck: 5 }, { neck: -5 }] }])
     const armAt = (layer: Awaited<ReturnType<typeof rigLayer>>, id: string) => layer.frames[id].find((p) => p.partId === 'arm_near_up')?.x

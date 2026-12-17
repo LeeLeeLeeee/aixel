@@ -191,6 +191,10 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     }
     if (task.kind === 'stage' && task.drawCuts && !isDrawn(settings)) throw new Error('새로 그리는 동작에서만 컷을 그립니다.')
     const drawJob = isDrawn(settings) ? drawnJob(task) : null
+    const requestedCuts = drawJob?.cuts ?? cutIds(task)
+    if (draft && findRigLayer(draft.document)?.needsRebuild?.some((id) => requestedCuts.includes(id))) {
+      throw new Error('바뀐 자세 그림을 다시 지은 뒤 요청해 주세요.')
+    }
     if (drawJob) {
       if (!tool && !(worker.type === 'cli' && worker.choice.tool === 'agy')) throw new Error('컷을 그릴 모델을 골라 주세요.')
       if (!draft || !sameSource(used, settings.source)) throw new Error('지금 기준 그림으로 자세 그림을 먼저 지어 주세요.')

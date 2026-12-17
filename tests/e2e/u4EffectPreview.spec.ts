@@ -1,0 +1,133 @@
+/// <reference lib="dom" />
+
+import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { writeTestSettings } from './taskFixture'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import { addLayer } from '../../src/core/methods/pixel/docChanges'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import type { CellEdit } from '../../src/core/methods/pixel/tools'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+
+const size = 24
+const red = '#cc3333'
+const blue = '#3344cc'
+const green = '#33cc33'
+const upperName = '초록 윗 레이어'
+const effects = [
+  { key: 'dither', title: '두 색 섞기', action: '섞기' },
+  { key: 'outline', title: '외곽선 그리기', action: '그리기' }
+] as const
+
+async function withEditor(run: (page: Page, stage: StageStore<PixelDocument>) => Promise<void>): Promise<void> {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-u4-effects-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const png = join(temp, 'picture.png')
+    const image = blankImage(size, size)
+    for (let y = 2; y < size - 2; y++) {
+      for (let x = 2; x < size - 2; x++) setPixel(image, x, y, x < size / 2 ? red : blue)
+    }
+    await writeFile(png, encodePng(image))
+    const { assetId } = await importPicture(lib, png, { name: '검증 그림', palette: ['#111111', red, blue, green] })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const doc = (await stage.readDraft()).document
+    const first = doc.frames[0].id
+    const upper = addLayer(doc, 'pixel', upperName)
+    // The upper layer covers the mix along the seam and the outline along the top.
+    const cells: CellEdit[] = []
+    for (let y = 1; y < size - 2; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        if ((x >= 10 && x <= 13 && y < 12) || y <= 2) cells.push({ x, y, before: null, after: green })
+      }
+    }
+    const fill: CellsChange = { type: 'cells', layerId: upper.layerId, frameId: first, cells }
+    await stage.applyEdit({
+      author: 'tool:test', reason: upperName, baseHash: documentHash(doc),
+      changes: [...upper.changes, fill]
+    })
+    await stage.commitVersion('human')
+
+    const userData = join(temp, 'user')
+    await writeTestSettings(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: '검증 그림', exact: true }).click()
+      await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await page.locator('.ws-row').getByRole('button', { name: doc.layers[0].name, exact: true }).click()
+      await run(page, stage)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+}
+
+async function openEffect(page: Page, effect: typeof effects[number]): Promise<Locator> {
+  const tools = page.locator('.ws-tools')
+  if (effect.key === 'dither') {
+    const region = page.getByRole('toolbar', { name: '고른 영역' })
+    if (!await region.isVisible()) {
+      await tools.getByRole('button', { name: '사각형 선택', exact: true }).click()
+      const box = await page.locator('.ed-hit').boundingBox()
+      if (!box) throw new Error('캔버스가 보이지 않습니다')
+      const zoom = box.width / size
+      await page.mouse.move(box.x + 2.5 * zoom, box.y + 2.5 * zoom)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 21.5 * zoom, box.y + 21.5 * zoom, { steps: 5 })
+      await page.mouse.up()
+    }
+    await region.getByRole('button', { name: /^섞기/ }).click()
+  } else {
+    await tools.locator('button[aria-haspopup="menu"]').press('ArrowRight')
+    await page.getByRole('menu', { name: '색 도구' }).getByRole('button', { name: effect.title, exact: true }).click()
+  }
+  const panel = page.getByRole('dialog', { name: effect.title })
+  await expect(panel.getByRole('button', { name: effect.action, exact: true })).toBeEnabled()
+  return panel
+}
+
+async function picture(page: Page): Promise<number[]> {
+  return page.locator('.ed-art > div.ed-layer > canvas.ed-layer').evaluate(async (canvas: HTMLCanvasElement, cells) => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const image = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+    const pixels = new Uint32Array(image.data.buffer)
+    const zoom = canvas.width / cells
+    return Array.from({ length: cells * cells }, (_, index) => {
+      const x = Math.floor((index % cells + 0.5) * zoom)
+      const y = Math.floor((Math.floor(index / cells) + 0.5) * zoom)
+      return pixels[y * canvas.width + x]
+    })
+  }, size)
+}
+
+for (const effect of effects) {
+  test(`${effect.title} 결과 미리 보기는 윗 레이어가 있어도 적용 후 화면과 같다`, async () => {
+    await withEditor(async (page, stage) => {
+      const before = (await stage.readDraft()).document
+      const original = await picture(page)
+      const panel = await openEffect(page, effect)
+      await panel.getByRole('button', { name: '결과 그대로', exact: true }).click()
+      const preview = await picture(page)
+      expect(preview).not.toEqual(original)
+      expect(preview[2 * size + 12]).toBe(original[2 * size + 12])
+      await panel.getByRole('button', { name: effect.action, exact: true }).click()
+      await expect.poll(async () => documentHash((await stage.readDraft()).document)).not.toBe(documentHash(before))
+      await expect(panel).toBeHidden()
+      const applied = await picture(page)
+      expect(applied).toEqual(preview)
+    })
+  })
+}

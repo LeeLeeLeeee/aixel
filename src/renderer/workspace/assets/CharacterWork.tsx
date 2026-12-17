@@ -4,7 +4,7 @@ import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo } from '../../../shared/motions'
 import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplates'
 import { directionPartsLabel, directionPartsStage, type Direction } from '../../../shared/rig'
-import { Editor } from '../../editor/Editor'
+import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
 import { RUN_TOOL_LABELS, type RunTool, type RunWorker } from '../../../shared/runs'
 import { TEMPLATE_BUILD } from '../../../shared/motions'
@@ -149,10 +149,11 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc }: {
+export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace }: {
   root: string
   assetId: string
   want: CharacterWant
+  onWorkPlace: (current: { assetId: string; stageId: string } | null) => void
   onLibrary: () => void
   /** A task the work screen does not draw yet (디자인, 픽셀): its own screen. */
   onOld: (stageId: string) => void
@@ -201,6 +202,13 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     }, 300)
     return () => { live = false; clearTimeout(timer) }
   }, [root, assetId, motionStage, draft, !!motionRun])
+  const motionCutEditor = useRef<MotionCutEditor>(null)
+  const draftForCutRequest = (view: MotionView, frameIds: string[]): Promise<string | null> => {
+    if (!view.draftHash || view.plan.kind !== 'rig') return Promise.resolve(view.draftHash)
+    const editor = motionCutEditor.current
+    if (!editor) return Promise.reject(new Error('동작 편집 화면을 다시 열어 주세요.'))
+    return editor.rebuildRequestedCuts(frameIds, view.draftHash)
+  }
   const onDraft = useCallback((hash: string) => setDraft(hash), [])
   // ── W81 F2b: the motion's checks, cut requests and their candidates on the work screen ──
   /** 「자동 정리」 (보정) of the cuts the app builds again: on unless the person turns it off. */
@@ -309,8 +317,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     try {
       saveTool(runChoice.choice.tool)
       const turned = motion.plan.kind === 'rig' && motion.picture !== 'drawn'
+      const seenDraftHash = await draftForCutRequest(motion, frameIds)
       const answer = await window.aixelRuns.startRun({
-        target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash: motion.draftHash,
+        target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash,
         task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : ask.reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
           ...(motion.model && { skipCutCleanup: !cleanup }) }
       })
@@ -367,7 +376,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const worker: RunWorker = cuts ? picked : view.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : view.model?.template ? TEMPLATE_BUILD
       : drawn && runChoice.choice.tool === 'agy' ? { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } : picked
     if (worker === picked) saveTool(runChoice.choice.tool)
-    const answer = await window.aixelRuns.startRun({ target: motionTarget, worker, seenDraftHash: view.draftHash,
+    const seenDraftHash = cuts ? await draftForCutRequest(view, cuts) : view.draftHash
+    const answer = await window.aixelRuns.startRun({ target: motionTarget, worker, seenDraftHash,
       task: { kind: 'stage', ...(cuts && { drawCuts: { cuts } }), ...(view.model && { skipCutCleanup: !cleanup }) } })
     if (!answer.ok) throw new Error(answer.error)
   }
@@ -498,6 +508,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   // A motion with no cuts yet (its 자세 검토 refused at the first build) is settled over the 부위 picture.
   const noCuts = place?.kind === 'motion' && noCutsYet(read?.list.motions.find(({ stageId }) => stageId === place.stageId))
   const editorStage = place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS : PARTS
+  const workStage = motionStage ?? (place?.kind === 'joints' || place?.kind === 'pose' ? editorStage : null)
+  useEffect(() => onWorkPlace(workStage ? { assetId, stageId: workStage } : null), [assetId, onWorkPlace, workStage])
   const target = useMemo(() => ({ root, assetId, stageId: editorStage }), [root, assetId, editorStage])
   const fit = read?.list.pick?.fit ?? null
   const templates = useMemo(() => fit ? templatesFor(fit) : [], [fit])
@@ -1026,6 +1038,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       start={startFrame ? { frameId: startFrame } : undefined}
       character={{ ...slots, onRecutGuides: onRecut, onLost }}
       onOpenStage={onOld}
+      motionCutEditor={motionCutEditor}
     />
   )
 }

@@ -113,6 +113,11 @@ test('W87 TileVar · 16장과 변형 줄에서 0 비율 저장, 재열기, 비�
     const page = await app.firstWindow()
     await showTileset(page)
 
+    await button(page, '보기').click()
+    await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+    await button(page, '타일 작업으로 돌아가기').click()
+    await expect(currentStage(page)).toContainText('마무리')
+
     const grid = page.getByRole('group', { name: '조각 격자' })
     const upper = page.getByRole('group', { name: '위 재질' })
     const lower = page.getByRole('group', { name: '아래 재질' })

@@ -270,7 +270,7 @@ export type EditorAction =
   | { type: 'rigJoint'; kind: 'pivot' | 'end' | 'tip'; name: string; before: { x: number; y: number }; after: { x: number; y: number } }
   | { type: 'rigRamp'; name: string; before: string[] | null; after: string[] | null }
   | { type: 'rigPose'; frameId: string; rot: Record<string, number> }
-  | { type: 'rigRebuildAll' }
+  | { type: 'rigRebuildAll'; frameIds?: string[]; expectedHash?: string }
   | EditorGuideAction
 
 export type EditorResult =

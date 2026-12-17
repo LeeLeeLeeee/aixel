@@ -238,6 +238,22 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       const view = () => page.evaluate((t) => window.aixelMotions.open(t), target)
       const first = await view()
 
+      // 관절 위치를 바꾸면 이 자세를 쓰는 컷들이 다시 지어야 할 컷으로 표시된다.
+      const move = await page.evaluate(async (t) => {
+        const opened = await window.aixelEditor.openEditor(t)
+        if (!opened.ok) throw new Error(opened.error)
+        const part = opened.view.rig?.parts.find(({ id }) => id === 'torso')
+        if (!part) throw new Error('몸통 부위가 없습니다.')
+        const before = part.pivot
+        return window.aixelEditor.editorAct(t, { type: 'rigPoint', partId: part.id, which: 'pivot', before, after: { x: before.x + 1, y: before.y } })
+      }, target)
+      if (!move.ok) throw new Error(move.error)
+      const dirty = move.view.rig?.rebuildCuts ?? []
+      expect(dirty).toContain(first.frames[2].id)
+      await leave()
+      await asset.click()
+      await expectMotion(page, '걷기')
+
       // 동작 만들기를 마친 뒤 시간표에서 고른 컷만 보낸다.
       await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
@@ -253,6 +269,27 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await ai.hold()
       await next.click()
       await expect(state).toHaveText('컷 그리는 중', { timeout: 60_000 })
+      const rebuilt = await page.evaluate((t) => window.aixelEditor.openEditor(t), target)
+      if (!rebuilt.ok) throw new Error(rebuilt.error)
+      expect(rebuilt.view.docHash).not.toBe(move.view.docHash)
+      expect(rebuilt.view.rig?.rebuildCuts).toEqual(dirty.filter((id) => id !== first.frames[2].id))
+
+      // 실행 목록에서 들어온 뒤 다른 동작을 고르면 실행 중인 동작으로 돌아갈 수 있다.
+      const runButton = page.locator('.top-runs > button')
+      const runList = page.getByRole('list', { name: '도는 실행', exact: true })
+      await runButton.click()
+      await expect(runList.getByRole('button', { name: '보는 중' })).toBeDisabled()
+      await runButton.click()
+      await pickMenu(page, '새 동작 · 대기')
+      await expectNewMotion(page)
+      await runButton.click()
+      await runList.getByRole('button', { name: '그 화면으로' }).click()
+      await expectMotion(page, '걷기')
+      await pickMenu(page, '새 동작 · 대기')
+      await expectNewMotion(page)
+      await runButton.click()
+      await runList.getByRole('button', { name: '그 화면으로' }).click()
+      await expectMotion(page, '걷기')
       await shot(page, 'w87-motion-run-cancel')
       await page.getByRole('button', { name: '취소', exact: true }).click()
       await ai.go()

@@ -1,6 +1,6 @@
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
 import { LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
   cellAt,
   floodFill,
@@ -18,10 +18,12 @@ import {
   type Rect
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorView } from '../../shared/editor'
+import { partLabel } from '../../core/methods/pixel/rigNames'
 import { shapeCopyName } from '../../shared/rig'
 import { DitherPanel } from './DitherDialog'
 import { FinishPanel, type EffectPreview } from './FinishDialog'
-import { GuidePanel } from './RigPanel'
+import { GuidePanel, RampRow } from './RigPanel'
+import { TurnRow, useTurnPreview } from './TurnPreview'
 import { GuideProblemPixels } from '../common/GuideProblemPixels'
 import { GuideOverlay, JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
@@ -137,6 +139,10 @@ function cellKey(c: { x: number; y: number }): string {
   return `${c.x},${c.y}`
 }
 
+export interface MotionCutEditor {
+  rebuildRequestedCuts(frameIds: string[], draftHash: string): Promise<string>
+}
+
 export function Editor({
   target,
   onBack,
@@ -147,6 +153,7 @@ export function Editor({
   onLayerPainted,
   layerExitGuard,
   onOpenStage,
+  motionCutEditor,
   character
 }: {
   target: EditorTarget
@@ -156,6 +163,7 @@ export function Editor({
   onOpenStage?: (stageId: string) => void
   /** W81 F: a character's 자세 확인 and motion cuts in the work screen (path choices, tasks, next action, send box). */
   character?: CharacterSlots
+  motionCutEditor?: React.Ref<MotionCutEditor>
   onBack: () => void
   onStage: ((request?: EditorStageReturn) => void) | null
   /** M37f: a layer picture (`layerpaint-…` stage) was put into the layer; the app goes back to 레이어 편집 with these words. */
@@ -213,8 +221,9 @@ export function Editor({
   const [wsSpotMark, setWsSpotMark] = useState<{ id: string; frameId: string; cells: { x: number; y: number }[]; label: string } | null>(null)
   /** W81 F2b 자세 확인: parts hidden from view (보기만; the picture and its parts stay as they are). */
   const [wsHiddenParts, setWsHiddenParts] = useState<ReadonlySet<string>>(new Set())
-  const [partPopup, setPartPopup] = useState<'range' | 'shapes' | null>(null)
+  const [partPopup, setPartPopup] = useState<'range' | 'shapes' | 'palette' | 'turn' | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
+  const [focusPart, setFocusPart] = useState<string | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -363,6 +372,34 @@ export function Editor({
     send(call, settled)
   }, [send, target, closeEffects])
 
+  useImperativeHandle(motionCutEditor, () => ({
+    rebuildRequestedCuts(frameIds, draftHash) {
+      const prepare = queue.current.then(async () => {
+        if (!mounted.current) throw new Error('동작 편집 화면을 다시 열어 주세요.')
+        const { openEditor, editorAct } = window.aixelEditor
+        const opened = await openEditor(target)
+        if (!mounted.current) throw new Error('동작 편집 화면을 다시 열어 주세요.')
+        if (!opened.ok) throw new Error(opened.error)
+        if (opened.view.docHash !== draftHash) {
+          accept(opened)
+          throw new Error('보고 있던 작업본이 바뀌었습니다. 다시 보고 실행해 주세요.')
+        }
+        const rig = opened.view.rig
+        if (!rig) return draftHash
+        const dirty = rig.rebuildCuts.filter((id) => frameIds.includes(id))
+        if (!dirty.length) return draftHash
+        if (rig.rebuildWhy) throw new Error(rig.rebuildWhy)
+        const result = await editorAct(target, { type: 'rigRebuildAll', frameIds: dirty, expectedHash: draftHash })
+        accept(result)
+        if (!result.ok) throw new Error(result.error)
+        if (!mounted.current) throw new Error('동작 편집 화면을 다시 열어 주세요.')
+        return result.view.docHash
+      })
+      queue.current = prepare.then(() => undefined, () => undefined)
+      return prepare
+    }
+  }), [accept, target])
+
   useEffect(() => {
     let closed = false
     let highlightTimer: number | undefined
@@ -446,7 +483,7 @@ export function Editor({
   // Keep every part selectable, but take pixels only from the front-most visible part.
   const rigView = tool === 'move' && view && rig && shownRig && rig !== shownRig
     ? { ...view, rig: { ...rig, owners: shownRig.owners } } : view
-  const { part, setPartId, boneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
+  const { part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view: rigView, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts })
   const poseView = character?.poseView ?? (rig?.stage === 'joints' ? 'joints' : undefined)
   const fittedModel = useJointModel(target, poseView === 'joints', width, height)
@@ -619,12 +656,12 @@ export function Editor({
   const partRange = useMemo(() => {
     if (!view || !shownRig || rigHiddenWhy || guideTool) return null
     return partRangeView({
-      rig: shownRig, chosen: rigActive ? shownPart : null, rigActive, inspected: shownRig.parts.find((p) => p.id === hoverPart) ?? null,
+      rig: shownRig, chosen: rigActive ? shownPart : null, rigActive, inspected: shownRig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
       cellsOf: (p) => (resultEdits && fxPart === p ? withEdits({ width: view.width, height: view.height, cells: p.cells }, resultEdits).cells : p.cells),
       picture: resultEdits || shownRig !== rig ? compositeCells(view, shown) : composite,
       mode: rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
     })
-  }, [view, rig, hoverPart, shownRig, shownPart, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, resultEdits, fxPart, shown, composite])
+  }, [view, rig, hoverPart, focusPart, shownRig, shownPart, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, resultEdits, fxPart, shown, composite])
   // W70b 리뷰2 5: the pointer moves only the white rim, and only when the part under it changes; the range above is
   // made again when the parts, the picture or the settings change.
   const pointedId = pointedParts?.[0]?.id ?? null
@@ -634,6 +671,8 @@ export function Editor({
     return rim.length ? [...partRange.outlines, ...rim] : partRange.outlines
   }, [shownRig, partRange, pointedId])
   const focus = partRange?.focus ?? null
+  const turn = useTurnPreview(target, partPopup === 'turn' ? part?.id ?? null : null,
+    part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig?.turnWhy ?? null)
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
   const references = view ? view.drawOrder.flatMap((id) => {
@@ -959,6 +998,7 @@ export function Editor({
       if (e.key === 'Escape' && partPopup) {
         setPartPopup(null)
         setHoverPart(null)
+        setFocusPart(null)
         e.preventDefault()
         return
       }
@@ -1119,6 +1159,7 @@ export function Editor({
     const from = drawLayerId ? paintLayer
       : [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
     setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
+    if (rig?.stage === 'parts') setPartPopup('palette')
   }
 
   const brushCell = (brush: 'pencil' | 'eraser'): CellHandler => (kind, cell) => {
@@ -1496,7 +1537,7 @@ export function Editor({
     act({ type: 'rigReorder', frameId: view.frameId, partId: p.id, to: p.frameOrder + delta, scope: orderScope })
   }
   const partRows = rig && shownRig ? <PartRows rig={rig} owners={shownRig.owners} fencing={!!fence.kind} picked={part} hidden={wsHiddenParts}
-    onPick={(id) => { setHoverPart(null); setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder} onHover={setHoverPart}
+    onPick={(id) => { setHoverPart(null); setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder} onHover={setHoverPart} onFocus={setFocusPart}
     onVisible={(id, visible) => setWsHiddenParts((now) => {
       const next = new Set(now)
       if (visible) next.delete(id)
@@ -1546,6 +1587,8 @@ export function Editor({
     { id: 'flip', label: '좌우 뒤집어 보기', on: flip, run: () => setFlip(!flip) },
     { id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) },
     { id: 'preview-1x', label: '1배 미리 보기', on: wsPreview, run: () => setWsPreview(!wsPreview) },
+    ...(partStage ? [{ id: 'part-turn', label: '±15° 돌려 보기', on: partPopup === 'turn',
+      disabledWhy: !part ? '부위 고르기 먼저' : rig.turnWhy, run: () => togglePartPopup('turn') }] : []),
     { id: 'compare-target', label: '다른 대상과 견주기', on: wsCompareTarget !== null && wsCompareTarget !== 'confirmed', run: () => {
       selectComparison(wsCompareTarget === null || wsCompareTarget === 'confirmed' ? '' : null)
     }, disabledWhy: view.compare || others.length ? null : '견줄 그림 없음' },
@@ -1622,6 +1665,17 @@ export function Editor({
         name: null, draft: { name: '', from: checkedFrames[0]?.id ?? frameId, to: checkedFrames.at(-1)?.id ?? frameId, loop: true }
       }) }
     )
+    if (rig?.stage === 'motion' && !view.drawn) {
+      const rebuildWhy = rig.rebuildWhy ?? (!rigActive ? '리그 레이어 고르기 먼저' : null)
+      editMenu.push(
+        { id: 'cut-rebuild', label: '이 자세로 다시 만들기',
+          disabledWhy: rebuildWhy ?? (!rig.rebuildCuts.includes(frameId) ? '이 컷은 다시 만들 것 없음' : null),
+          run: () => act({ type: 'rigPose', frameId, rot: rig.pose?.rot ?? {} }) },
+        { id: 'cuts-rebuild', label: '남은 컷 모두 다시 만들기' + (rig.rebuildCuts.length ? ` · ${rig.rebuildCuts.length}컷` : ''),
+          disabledWhy: rebuildWhy ?? (!rig.rebuildCuts.length ? '다시 만들 컷 없음' : null),
+          run: () => act({ type: 'rigRebuildAll' }) }
+      )
+    }
     // W81 F2b: on a character's motion the request is asked on the second line; no picked cut means the shown one.
     const askCuts = character?.onRedoCuts
     if (askCuts) editMenu.push({
@@ -1667,6 +1721,7 @@ export function Editor({
   }
   const togglePartPopup = (which: typeof partPopup): void => {
     setHoverPart(null)
+    setFocusPart(null)
     setPartPopup(partPopup === which ? null : which)
   }
   const confirmedCompare = compare && view.compare
@@ -1702,7 +1757,16 @@ export function Editor({
             onClick={() => togglePartPopup('range')}>부위 범위</button>
           <button type="button" className="ws-btn" aria-haspopup="dialog" aria-expanded={partPopup === 'shapes'}
             disabled={!part || comparing} onClick={() => togglePartPopup('shapes')}>모양</button>
+          <button type="button" className="ws-btn" aria-haspopup="dialog" aria-expanded={partPopup === 'palette'}
+            disabled={comparing} onClick={() => togglePartPopup('palette')}>팔레트</button>
         </> : null}
+        {rig?.stage === 'motion' && rigActive && poseTool && part && part.turnBones.length > 0 ? (
+          <select className="ws-input ed-ws-bone-select" aria-label="돌릴 관절" disabled={comparing}
+            value={part.turnBones.find(({ id }) => id === boneId)?.id ?? part.turnBones[0].id}
+            onChange={(event) => setBoneId(event.currentTarget.value)}>
+            {part.turnBones.map(({ id }) => <option key={id} value={id}>{partLabel(id, rig.partNames)} · {rig.pose?.rot[id] ?? 0}°</option>)}
+          </select>
+        ) : null}
         {layerPaint && onStage ? <>
           <button className="ws-btn" type="button" aria-pressed={showUnderlay} disabled={!!underlayViewWhy}
             title={underlayViewWhy} onClick={() => setUnderlayView(!underlayView)}>위 그림 옅게</button>
@@ -1876,8 +1940,23 @@ export function Editor({
             <button type="button" className="ws-btn" disabled={comparing || !rigActive} onClick={() => act({
               type: 'rigDuplicateShape', shapeId: shape.id, name: shapeCopyName(shape, part.id, part.shapes.map(({ id }) => id))
             })}>복제</button>
+            <button type="button" className="ws-btn" disabled={comparing || !rigActive || !!shape.deleteWhy}
+              title={shape.deleteWhy ?? undefined} onClick={() => act({ type: 'rigDeleteShape', shapeId: shape.id })}>지우기</button>
           </li>)}
         </ul>
+        {rig.ramps.filter(({ name }) => !part.ramps.length || part.ramps.includes(name)).map((ramp) => (
+          <fieldset key={ramp.name} className="ed-rig-lock" disabled={comparing || !rigActive}>
+            <RampRow ramp={ramp} paintColor={paintColor} act={act} />
+          </fieldset>
+        ))}
+        <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
+      </div> : null}
+      {partPopup === 'palette' && partStage && !comparing ? <div className="ws-dialog ed-part-popup ed-part-palette" role="dialog" aria-label="팔레트">
+        {palettePanel}
+        <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
+      </div> : null}
+      {partPopup === 'turn' && partStage && part ? <div className="ws-dialog ed-part-popup" role="dialog" aria-label="±15° 돌려 보기">
+        <TurnRow state={turn} boxW={88} label={part.name} />
         <button type="button" className="ws-btn ws-btn-quiet" onClick={() => togglePartPopup(null)}>닫기</button>
       </div> : null}
       {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}

@@ -1552,7 +1552,7 @@
 .ed-ws-comparison-split .pic-tag { max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .ed-ws-compare-modes { flex: none; }
 .ed-ws-compare-select { flex: none; width: 175px; }
-.ed-ws-model-select { flex: none; max-width: 155px; }
+.ed-ws-model-select, .ed-ws-bone-select { flex: none; max-width: 155px; }
 .ed-ws-model {
   position: absolute;
   inset: 0;
@@ -1611,3 +1611,5 @@
 .ed-part-popup > .ws-btn { justify-self: end; }
 .ed-part-shapes { display: grid; gap: 4px; padding: 0; margin: 0; }
 .ed-part-shapes .ws-dialog-row { justify-content: space-between; }
+
+.ws-dialog.ed-part-palette { width: min(390px, calc(100% - 16px)); }

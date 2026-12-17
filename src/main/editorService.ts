@@ -896,9 +896,11 @@ export class EditorSession {
         return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음`, builds: true }
       }
       case 'rigRebuildAll': {
-        // W70b 35번: every cut still marked after a 붙는 점 or 도는 점 moved, each with its own pose, as one edit.
+        // Rebuild the requested dirty cuts (or all dirty cuts from the editor menu) with their saved poses in one edit.
         if (!this.rigBuilder) throw new Error('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
-        const cuts = doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id))
+        if (action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) throw new Error(STALE)
+        const cuts = doc.frames.map((f) => f.id).filter((id) =>
+          layer.needsRebuild?.includes(id) && (!action.frameIds || action.frameIds.includes(id)))
         if (cuts.length === 0) throw new Error('다시 지을 컷이 없습니다')
         const poses = Object.fromEntries(cuts.map((id): [string, RigPose] => [id, layer.poses?.[id] ?? { world: {}, move: {}, ik: {}, attach: {}, order: {}, rot: {} }]))
         const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts, poses })

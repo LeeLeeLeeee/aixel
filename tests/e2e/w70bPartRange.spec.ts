@@ -194,6 +194,13 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await expect.poll(async () => (await seen(page, 3, 8))[3]).toBe(255)
       expect(await page.locator('.ed-hit').boundingBox()).toEqual(hit)
 
+      await page.mouse.move(...cell(0, 0))
+      await expect(line).toContainText('지금 부위: 등')
+      await row('꼬리 1').focus()
+      await expect(line).toContainText('올려 봄: 꼬리 1')
+      await expect.poll(async () => (await seen(page, 3, 8))[3]).toBe(255)
+      await button('부위 색 모두 보기').focus()
+
       // 부위 색 모두 보기: 모든 부위가 각자 색으로.
       await button('부위 색 모두 보기').click()
       await expect.poll(async () => near(await seen(page, 12, 10), [...washed(DARK, colorOf('spine')), 255])).toBe(true)

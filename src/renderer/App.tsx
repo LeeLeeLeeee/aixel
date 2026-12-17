@@ -65,7 +65,7 @@ type Screen =
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
   | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
-  | (MotionOrigin & { making?: MotionMaking })
+  | (MotionOrigin & { making?: MotionMaking; runVisit?: number })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
@@ -85,6 +85,8 @@ export function App(): React.JSX.Element {
 function Screens(): React.JSX.Element {
   const [result, setResult] = useState<LibraryResult | null>(null)
   const [screen, setScreen] = useState<Screen>({ kind: 'library' })
+  const [workPlace, setWorkPlace] = useState<{ entry: Screen; current: RunNav['current'] } | null>(null)
+  const onWorkPlace = useCallback((current: RunNav['current']) => setWorkPlace({ entry: screen, current }), [screen])
   const layerExitGuard = useRef<LayerExitGuard | null>(null)
   const navigate = useCallback((open: () => void): boolean => {
     if (layerExitGuard.current) return layerExitGuard.current(open)
@@ -93,10 +95,13 @@ function Screens(): React.JSX.Element {
   }, [])
   // U2 (27): the top bar's run list opens a run's stage, or its motion on the motion screen.
   const runNav: RunNav = {
-    open: ({ target: { assetId, stageId } }) => navigate(() => setScreen(isMotionStage(stageId) ? { kind: 'motion', assetId, stageId } : { kind: 'stage', assetId, stageId, note: null })),
+    open: ({ target: { assetId, stageId } }) => navigate(() => setScreen((current) => isMotionStage(stageId)
+      ? { kind: 'motion', assetId, stageId, runVisit: current.kind === 'motion' ? (current.runVisit ?? 0) + 1 : 1 }
+      : { kind: 'stage', assetId, stageId, note: null })),
     openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
-    current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
+    current: workPlace?.entry === screen ? workPlace.current
+      : screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
   }
   // M33e: 값 편집기, 프레임 요청 칸, 묶음 날아감 칸이 `openPathEditor`로 경로 그리기를 엽니다.
   useEffect(() => onOpenPathEditor((request) => {
@@ -157,7 +162,7 @@ function Screens(): React.JSX.Element {
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
-          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
+          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
         </ErrorNavigationContext.Provider>
         {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
           <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
@@ -207,11 +212,12 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGuard }: {
+function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
   setScreen: (screen: Screen) => void
+  onWorkPlace: (current: RunNav['current']) => void
   pathDirty: { current: boolean }
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
@@ -428,8 +434,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty, layerExitGu
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
-    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}`} root={library.root} assetId={assetId} want={want}
+    const runVisit = screen.kind === 'motion' ? screen.runVisit ?? 0 : 0
+    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
+      onWorkPlace={onWorkPlace}
       onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
       onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onRecut={() => {

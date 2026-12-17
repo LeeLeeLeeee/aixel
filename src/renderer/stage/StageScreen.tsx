@@ -184,7 +184,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
   const tasks = useCharacterTasks(props.root, props.assetId, !props.classic || !!taskBack)
   if (props.classic) {
     const task = taskBack && tasks.read.state === 'read' ? taskScreenFor(tasks.read.view, taskBack.stageId) : null
-    return <StagesScreen {...stageProps} taskBack={task && taskBack ? { label: taskReturnLabel(task), onClick: taskBack.onClick } : undefined} />
+    return <StagesScreen {...stageProps} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
   }
   if (tasks.read.state === 'reading') {
     return (
@@ -208,7 +208,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
     refreshing={tasks.refreshing} onSend={onSend} />
 }
 
-type StagesScreenProps = Omit<StageScreenProps, 'taskBack'> & { taskBack?: { label: string; onClick: () => void } }
+type StagesScreenProps = Omit<StageScreenProps, 'taskBack'> & { taskBack?: { label?: string; onClick: () => void } }
 
 function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const { root, assetId, stageId } = props
@@ -2000,7 +2000,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-actions">
         {graph.kind === 'character' && graph.method === 'pixel' && stage.def.id === '01-design'
           ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} /> : null}
-        {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label}</button> : null}
+        {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? (tileWorkspaceOn ? '타일 작업으로 돌아가기' : '작업 화면으로 돌아가기')}</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
         {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}
