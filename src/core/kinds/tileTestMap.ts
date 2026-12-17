@@ -9,12 +9,15 @@ import {
 } from '../../shared/tileTestMap'
 import { EDGE_SHAPE_FILE, edgeFileProblem, type TileEdgeFile } from '../../shared/tileEdgeShape'
 import { openAsset, type AssetHandle } from '../asset'
+import { BlobStore, type BlobRef } from '../blobs'
+import { sha256 } from '../hash'
+import { getMethod } from '../method'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { listAssetIds, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng, type Rgba } from '../png'
 import { StageStore } from '../stage'
-import { assetOutput, choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
+import { choiceRef, readAssetInputs, readAssetOutput } from '../stages/assetInputs'
 import { exportStageOf, readTileRequest } from '../stages/kinds'
 import { pngUrl } from '../stages/pictures'
 import { framePng } from './run'
@@ -143,9 +146,29 @@ export async function saveTestMap(root: string, assetId: string, next: TestMapFi
   })
 }
 
+/** Reads the library's blobs but keeps what is put in memory, so drawing a picture only to look writes nothing. */
+class LookOnlyBlobs extends BlobStore {
+  private readonly kept = new Map<string, Buffer>()
+
+  override async put(bytes: Uint8Array, ext: string): Promise<BlobRef> {
+    const ref = { hash: sha256(bytes), ext: ext.toLowerCase().replace(/^\./, '') }
+    this.kept.set(ref.hash, Buffer.from(bytes))
+    return ref
+  }
+
+  override async get(ref: BlobRef): Promise<Buffer> {
+    return this.kept.get(ref.hash) ?? super.get(ref)
+  }
+
+  override async has(ref: BlobRef): Promise<boolean> {
+    return this.kept.has(ref.hash) || super.has(ref)
+  }
+}
+
 /**
  * W84: the library's confirmed materials whose first tile is the tileset's tile size, for 빈 곳 바탕 in 맵 칠하기 and
- * 경계 모양. Only read to look; nothing is saved. A material that cannot be read is left out.
+ * 경계 모양. Only read to look: the tile is drawn in memory and nothing in the library is written, so a read-only library
+ * lists them too. A material that cannot be read is left out.
  */
 export async function testMapUnderlays(root: string, assetId: string): Promise<TestMapUnderlayMaterial[]> {
   const lib = await openLibrary(root)
@@ -157,11 +180,12 @@ export async function testMapUnderlays(root: string, assetId: string): Promise<T
       const asset = await openAsset(lib, id)
       if (asset.meta.kind !== 'material') return null
       const stageId = await exportStageOf(asset)
+      const blobs = new LookOnlyBlobs(asset.blobs.dir)
       const version = await new StageStore(asset, stageId).latestVersion()
       if (!version) return null
-      const output = await assetOutput(asset, stageId, version.document)
-      if (output.shape !== 'picture' || output.width !== size || output.height !== size) return null
-      return { assetId: id, name: asset.meta.name, version: version.version, picture: pngUrl(await asset.blobs.get(output.picture)) }
+      const output = await getMethod(asset.meta.method).output?.(version.document, { blobs, stage: { asset, id: stageId } })
+      if (output?.shape !== 'picture' || output.width !== size || output.height !== size) return null
+      return { assetId: id, name: asset.meta.name, version: version.version, picture: pngUrl(await blobs.get(output.picture)) }
     } catch {
       return null
     }

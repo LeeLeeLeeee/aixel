@@ -187,13 +187,16 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
     ctx.putImageData(image, 0, 0)
   }
   /**
-   * Top-down 빈 곳 under one piece (or cell): cleared, then the material's first tile repeated from the map's corner, so
-   * it lines up with the game cells. The checker and the colour are the drawing's background (see-through here).
+   * Top-down 빈 곳 under one piece (or cell): cleared, then the material's first tile repeated from the pieces' corner
+   * (half a cell up and left of the map), as the game lays a pure piece there. The checker and the colour are the
+   * drawing's background (see-through here).
    */
   const underAt = (ctx: CanvasRenderingContext2D, px: number, py: number): void => {
     ctx.clearRect(px, py, T, T)
     if (!underTile) return
-    ctx.fillStyle = ctx.createPattern(underTile.tile, 'repeat')!
+    const pattern = ctx.createPattern(underTile.tile, 'repeat')!
+    pattern.setTransform(new DOMMatrix([1, 0, 0, 1, -T / 2, -T / 2]))
+    ctx.fillStyle = pattern
     ctx.fillRect(px, py, T, T)
   }
   const drawPieces = (ctx: CanvasRenderingContext2D, map: TestMapCells, xs: [number, number], ys: [number, number]): void => {
@@ -448,8 +451,9 @@ export function TestMapCanvas(p: Props): React.JSX.Element {
         onPointerCancel={() => { pan.current = null; setBox(null); finish() }}>
         <canvas ref={picture} className="tm-picture" width={W} height={H} aria-label={quarter ? '쿼터뷰 시험 맵' : '시험 맵'} role="img"
           data-paint-ms={lastMs ?? undefined} style={{ width: shownW, height: shownH,
-            // Quarter view: the sides below the diamonds would show through the see-through 「before」 side.
-            clipPath: quarter && p.compare ? `inset(0 0 0 ${wipe}%)` : undefined }} />
+            // Each side of the line shows only its own canvas: the see-through 「before」 side (빈 곳, quarter sides) must
+            // not let this one show through.
+            clipPath: p.compare ? `inset(0 0 0 ${wipe}%)` : undefined }} />
         {p.compare ? <canvas ref={before} className="tm-picture tm-before" width={W} height={H} aria-label={p.compare.before} role="img"
           style={{ width: shownW, height: shownH, clipPath: `inset(0 ${100 - wipe}% 0 0)` }} /> : null}
         <canvas ref={overlay} className="tm-overlay" width={shownW} height={shownH} aria-hidden="true" />
