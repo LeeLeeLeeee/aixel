@@ -8,14 +8,14 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { prepareTaskFixture } from './taskFixture'
 
 const columns = 31
 const rows = 23
 const light = '#d8bba3'
 const dark = '#302928'
 
-for (const classic of [true, false]) test(`pixel grid follows the painted cells in the ${classic ? 'classic editor' : 'workspace'}`, async () => {
+test('pixel grid follows the painted cells in the workspace', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('격자 시험')
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -25,15 +25,14 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
     const path = join(dirname(fixture.userData), 'grid.png')
     await writeFile(path, encodePng(image))
     const { assetId } = await importPicture(fixture.library, path, { name: '격자 그림' })
-    if (classic) await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1251, height: 821 })
-    await page.evaluate(({ root, assetId, classic }) => {
+    await page.evaluate(({ root, assetId }) => {
       localStorage.setItem('aixel.editor.popKeysIntro', '1')
-      if (!classic) localStorage.setItem('aixel.workspace.place:' + root + '|' + assetId + '|04-touch',
+      localStorage.setItem('aixel.workspace.place:' + root + '|' + assetId + '|04-touch',
         JSON.stringify({ assetId, stageId: '04-touch', view: { zoom: 38.375, scrollLeft: 35, scrollTop: 31 } }))
-    }, { root: fixture.library.root, assetId, classic })
+    }, { root: fixture.library.root, assetId })
     await page.getByRole('button', { name: '격자 그림' }).click()
     await page.getByRole('button', { name: '직접 고치기' }).click()
     await expect(page.locator('.ed-grid')).toBeVisible()
@@ -49,17 +48,12 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
       await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(ratio)
       // CDP sets the device scale independently of Electron's screen and resize events.
       await page.evaluate(() => window.dispatchEvent(new Event('resize')))
-      if (!classic) {
-        await scroll.evaluate((element, step) => element.scrollTo(43 + 10 * step, 37 + 10 * step), step)
-        await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
-      }
+      await scroll.evaluate((element, step) => element.scrollTo(43 + 10 * step, 37 + 10 * step), step)
+      await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
       const flip = step === 2
       if (flip) {
-        if (classic) await page.getByRole('button', { name: /좌우 뒤집어 보기/ }).click()
-        else {
-          await page.getByRole('button', { name: '보기', exact: true }).click()
-          await page.getByRole('menuitemcheckbox', { name: '좌우 뒤집어 보기', exact: true }).click()
-        }
+        await page.getByRole('button', { name: '보기', exact: true }).click()
+        await page.getByRole('menuitemcheckbox', { name: '좌우 뒤집어 보기', exact: true }).click()
       }
       const box = await hit.boundingBox()
       const viewport = await scroll.evaluate((element) => {
@@ -67,7 +61,7 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
         return { x, y, width: element.clientWidth, height: element.clientHeight }
       })
       if (!box || !viewport) throw new Error('Missing paint canvas')
-      if (!classic) expect(box.width / columns).toBeCloseTo(38.375, 2)
+      expect(box.width / columns).toBeCloseTo(38.375, 2)
       if (process.env.AIXEL_GRID_PHASE !== 'before') {
         const left = Math.round(Math.max(box.x, viewport.x - 64) * ratio)
         const top = Math.round(Math.max(box.y, viewport.y - 64) * ratio)
@@ -83,9 +77,6 @@ for (const classic of [true, false]) test(`pixel grid follows the painted cells 
         format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 }
       })).data, 'base64')
       const gridImage = await screenshot()
-      if (process.env.AIXEL_GRID_SHOTS && ratio === 1.25 && classic) {
-        await writeFile(join(process.env.AIXEL_GRID_SHOTS, `grid-${process.env.AIXEL_GRID_PHASE}.png`), gridImage)
-      }
       await page.locator('.ed-grid').evaluate((el) => { el.style.visibility = 'hidden' })
       const artImage = PNG.sync.read(await screenshot())
       await page.locator('.ed-grid').evaluate((el) => { el.style.visibility = '' })
