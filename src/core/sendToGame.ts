@@ -5,7 +5,7 @@ import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
-import { TILE_KIND_BUNDLE_FILES, tilesetQuarterSides } from '../shared/tileKinds'
+import { TILE_KIND_BUNDLE_FILES } from '../shared/tileKinds'
 import { openAsset, type AssetHandle } from './asset'
 import {
   alreadySent, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, samePublishedBundle,
@@ -21,6 +21,7 @@ import { readPaintSettings } from './methods/paint/settings'
 import { BASE_PICTURE } from './methods/pixel'
 import type { PixelDocument } from './methods/pixel/document'
 import { finishImage } from './methods/pixel/finishImage'
+import { exportedQuarterSides } from './kinds/tileExport'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, type Rgba } from './png'
 import { changedCells, pngUrl } from './stages/pictures'
@@ -76,7 +77,7 @@ async function samePublishedQuarterSides(asset: AssetHandle): Promise<boolean> {
     const { quarterSides } = asRecord(JSON.parse(bytes.toString()), 'tileset.json')
     const previous = parseQuarterSides(quarterSides)
     if (quarterSides !== undefined && !previous) return false
-    return JSON.stringify(previous) === JSON.stringify(tilesetQuarterSides(settings.tileset))
+    return JSON.stringify(previous) === JSON.stringify(await exportedQuarterSides(asset, settings.tileset))
   } catch {
     return false
   }

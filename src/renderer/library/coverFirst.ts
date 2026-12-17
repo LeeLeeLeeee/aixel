@@ -1,6 +1,7 @@
 import type { PaletteRef } from '../../shared/palettes'
 import { joinedTilesetWords, type TileKindSettings, type TilesetSettings, type TileView } from '../../shared/tileKinds'
 import { openTilesetStart } from '../workspace/tileTabs'
+import { nameFromRequest } from '../stage/words'
 
 /**
  * W84 덮개 흐름 (가): a 빈 곳 덮개 whose upper material is only described in words is not drawn by an AI design run (its
@@ -52,6 +53,15 @@ export function forgetCoverPlan(root: string, materialId: string): void {
 export function coverFirst(tileset: TilesetSettings | null): (TilesetSettings & { upper: { source: 'words'; description: string } }) | null {
   if (!tileset || tileset.upper.source !== 'words' || tileset.lower.source !== 'empty') return null
   return tileset as TilesetSettings & { upper: { source: 'words'; description: string } }
+}
+
+/**
+ * W85: the material's name from its description, short like a terrain name: 「눈: 흰색과 옅은 하늘색」 → 「눈」. The name
+ * goes to game-workbench as the terrain's name.
+ */
+export function coverMaterialName(description: string): string {
+  const head = description.trim().split(/[:：·(（]/)[0]?.trim() ?? ''
+  return nameFromRequest(head) || nameFromRequest(description) || description.trim().slice(0, 40)
 }
 
 /** The material the cover's upper side is made as: the cover's tile size and view, one variant repeating both ways. */

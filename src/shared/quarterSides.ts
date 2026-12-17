@@ -7,6 +7,9 @@ export interface QuarterSides {
   color?: string
 }
 
+/** The sides a quarter tileset shows and sends while the user has not changed them. */
+export const QUARTER_SIDE_DEFAULTS: QuarterSides = { left: 70, right: 45, drop: 3 }
+
 export interface TilesetQuarterSidesView {
   floorThickness: number
   quarterSides?: QuarterSides

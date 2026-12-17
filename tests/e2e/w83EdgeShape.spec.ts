@@ -426,7 +426,7 @@ test('W83 E1: 쿼터뷰 타일셋도 경계 모양 탭이 열리고 안쪽 모�
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const { root } = fixture.library
-    await createKindAsset({ root, name: '풀밭 바닥', request: '풀밭 바닥', gameId: null,
+    const { asset } = await createKindAsset({ root, name: '풀밭 바닥', request: '풀밭 바닥', gameId: null,
       settings: { kind: 'tileset', tileset: { tileSize: 32, view: 'quarter', layout: 16,
         upper: { source: 'words', description: '풀밭' }, lower: { source: 'words', description: '흙' } } } })
     app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
@@ -438,6 +438,13 @@ test('W83 E1: 쿼터뷰 타일셋도 경계 모양 탭이 열리고 안쪽 모�
     await expect(page.getByRole('group', { name: '경계 모양 보기' })).toHaveCount(0)
     await expect(page.getByRole('slider', { name: '둥글기' })).toHaveAttribute('aria-valuenow', '80')
     expect(await frameFaults(page)).toEqual([])
+    // W85: going on with the 앱 제시 모양 unchanged keeps it, so 경계 모양 is 끝 as when values were changed.
+    await expectStepStatus(page, '경계 모양', '지금')
+    expect(await readShape(asset.dir)).toBeNull()
+    await page.getByRole('button', { name: '16조각 요청으로' }).click()
+    await expect(currentStage(page)).not.toHaveText('경계 모양')
+    await expect.poll(async () => (await readShape(asset.dir))?.values).toEqual(proposedEdge(32))
+    await expectStepStatus(page, '경계 모양', '끝')
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -487,7 +494,7 @@ test('W83 E3: 빈 곳 선택, 시험 맵 칠하기, 옆뷰의 방향별 값을 �
       await form.getByLabel('시점', { exact: true }).selectOption('side')
       const lower = form.getByLabel('아래쪽', { exact: true })
       await expect(lower).toHaveValue('empty')
-      await expect(form.locator('label').filter({ has: page.getByRole('combobox', { name: '위 재질', exact: true }) })).toContainText('위 재질 바꾸기')
+      await expect(form.locator('label').filter({ has: page.getByRole('combobox', { name: '위 재질', exact: true }) })).toHaveText(/^위 재질/)
       await lower.selectOption('material')
       await expect(form.getByLabel('아래 재질 설명')).toBeVisible()
       await lower.selectOption('empty')

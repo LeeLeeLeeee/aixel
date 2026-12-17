@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import { EMPTY_TILE, TileFields } from '../../src/renderer/library/TileFields'
 
 const render = (options: Partial<typeof EMPTY_TILE>): string => renderToStaticMarkup(createElement(TileFields, {
-  kind: 'material', form: { ...EMPTY_TILE, ...options }, profile: null, outputs: [], onChange: () => {}
+  kind: 'material', form: { ...EMPTY_TILE, ...options }, profile: null, profiles: [], outputs: [], onChange: () => {}
 })).replaceAll('<!-- -->', '')
 
 /** One pick's cards: each card's name, picture and whether it is the picked one, and the 「지금」 line. */

@@ -46,7 +46,7 @@ import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
 import { pixelSizeProblem, type CharacterSizeFields } from '../../shared/pixelSize'
 import { openTilesetStart } from '../workspace/tileTabs'
 import { hasTestMap } from '../../shared/tileTestMap'
-import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialSettings, saveCoverPlan } from './coverFirst'
+import { COVER_MATERIAL_NOTE, coverFirst, coverMaterialName as coverMaterialNameOf, coverMaterialSettings, saveCoverPlan } from './coverFirst'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -625,7 +625,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W84 덮개 (가): an upper material described in words over 「빈 곳」 is made as a material first (its design run), and the
   // cover is made from it once its 마무리 is confirmed (`coverFirst.ts`). The request may stay empty: the words say it.
   const cover = coverFirst(tileset)
-  const coverMaterialName = cover ? nameFromRequest(cover.upper.description) || cover.upper.description.trim().slice(0, 40) : ''
+  const coverMaterialName = cover ? coverMaterialNameOf(cover.upper.description) : ''
   const madeRequest = request.trim() || joinedWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
@@ -1312,7 +1312,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <div className="pill-row">
                 <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
               </div>
-            </> : tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} outputs={outputs} /> : <>
+            </> : tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} profiles={profiles} outputs={outputs} /> : <>
               {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
               <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} />
             </>}

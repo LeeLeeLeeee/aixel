@@ -10,7 +10,9 @@ import {
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
   type TilesetExportFields, type TilesetJson, type TilesetSettings, type WallJson, type WallSettings
 } from '../../shared/tileKinds'
+import { QUARTER_SIDE_DEFAULTS, type QuarterSides } from '../../shared/quarterSides'
 import { openAsset, type AssetHandle } from '../asset'
+import { readProfile } from '../library'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
@@ -79,6 +81,23 @@ async function materialChoice(asset: AssetHandle, choice: TilesetSettings['lower
   return { source: 'asset', assetId: material.meta.assetId, name: material.meta.name }
 }
 
+/**
+ * W85: the sides a quarter tileset sends. Left unchanged, the edge-shape preview shows the default sides at the
+ * game's floor thickness, so a game with a thickness gets those defaults too; a game without one gets no sides.
+ */
+export async function exportedQuarterSides(asset: AssetHandle, tileset: TilesetSettings): Promise<QuarterSides | undefined> {
+  if (tileset.view !== 'quarter') return
+  const chosen = tilesetQuarterSides(tileset)
+  if (chosen) return chosen
+  const gameId = asset.meta.profile?.gameId
+  if (!gameId) return
+  const profile = await readProfile(asset.lib, gameId).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+    throw error
+  })
+  return profile?.floorThickness ? { ...QUARTER_SIDE_DEFAULTS } : undefined
+}
+
 async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: TileKindFinish | null, options: RunOptions): Promise<TileExport> {
   const doc = version.document
   if (finish?.kind !== 'tileset') throw new Error('마무리의 타일 묶음이 없습니다. 마무리를 다시 실행해 주세요.')
@@ -92,7 +111,7 @@ async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocum
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
   if (failed || !output.result.tileset) throw new Error(`마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
   const base = output.result.tileset as unknown as TilesetJson // checked by tileset-check
-  const quarterSides = tilesetQuarterSides(settings.tileset)
+  const quarterSides = await exportedQuarterSides(asset, settings.tileset)
   if (quarterSides) base.quarterSides = quarterSides
   if (finish.motion) return exportMovingTileset(asset, doc, settings, finish, finish.motion, base, options)
   const names = TILE_KIND_BUNDLE_FILES.tileset

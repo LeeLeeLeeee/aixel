@@ -706,10 +706,13 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     : view === 'piece' && picked !== null ? (boundless ? '고른 조각 · 잠김' : pickedBrush ? '고른 조각 · 붓 고침' : '고른 조각')
     : changed ? `고친 값 ${changed}` : brushed.length ? `붓 고친 조각 ${brushed.length}` : after
   const retry: WorkspaceCommand | null = saveFailed ? { id: 'retry', label: '다시 시도', run: retrySave, disabledWhy: saving ? '저장하는 중' : null } : null
+  // W85: going on with the 앱 제시 모양 keeps it as the shape, so the step is 끝 like one whose values were changed.
+  const next: WorkspaceCommand | null = p.next && shape && !shape.stored && !lockedWhy
+    ? { ...p.next, run: () => { apply({ ...shape, stored: true }); p.next!.run() } } : p.next
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task="경계 모양" tasks={p.tasks}
     state={state}
-    next={retry ?? p.next}
+    next={retry ?? next}
     editMenu={[{ id: 'reset', label: '앱 제시값으로', run: () => change(proposed), disabledWhy: lockedWhy ?? (changed ? null : '앱 제시값 그대로') },
       { id: 'reseed', label: '무늬 다시 섞기', run: () => change({ seed: values.seed % EDGE_SEED_MAX + 1 }), disabledWhy: lockedWhy }]}
     viewMenu={mapShown ? (['fit', 1, 2, 4] as const).map((value) => ({ id: `zoom-${value}`, label: ZOOM_LABELS[value], on: zoom === value, run: () => setZoomTo(value) })) : []}

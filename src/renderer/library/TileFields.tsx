@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
-import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
+import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared/stages'
 import { REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
 import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
@@ -88,8 +88,33 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
   return { settings, why, inputs }
 }
 
-export function TileFields({ kind, form, profile, outputs, onChange }: {
-  kind: TileKind; form: TileForm; profile: StageDefaults | null; outputs: AssetOutputChoice[]; onChange: (next: TileForm) => void
+/** W85: whose material a choice is, as the list shows it: the game's name and the material's view. */
+function materialGame(row: AssetOutputChoice, profiles: readonly StageDefaults[]): string {
+  const game = row.gameId ? gameLabel(profiles.find((p) => p.gameId === row.gameId) ?? { gameId: row.gameId }) : '게임 없음'
+  return row.view ? `${game} ${VIEWS[row.view]}` : game
+}
+
+function groupedByGame(rows: readonly AssetOutputChoice[], profile: StageDefaults | null, profiles: readonly StageDefaults[]): [string, AssetOutputChoice[]][] {
+  const groups = new Map<string, AssetOutputChoice[]>()
+  const own = rows.filter((row) => (row.gameId ?? null) === (profile?.gameId ?? null))
+  for (const row of [...own, ...rows.filter((row) => !own.includes(row))]) {
+    const game = materialGame(row, profiles)
+    groups.set(game, [...groups.get(game) ?? [], row])
+  }
+  return [...groups]
+}
+
+/** W85: a short line when the chosen material was made for another game or view, with the colours it adds. */
+function otherGameNote(row: AssetOutputChoice, profile: StageDefaults | null, view: TileView, profiles: readonly StageDefaults[]): string | null {
+  const otherGame = (row.gameId ?? null) !== (profile?.gameId ?? null)
+  if (!otherGame && (!row.view || row.view === view)) return null
+  const fixed = profile?.palette ? new Set(profile.palette.map((color) => color.toLowerCase())) : null
+  const added = fixed && row.output?.shape === 'picture' ? row.output.palette.filter((color) => !fixed.has(color.toLowerCase())).length : 0
+  return `${otherGame ? '다른 게임' : '다른 시점'} 재질 · ${materialGame(row, profiles)}${added ? ` · 게임 팔레트 밖 ${added}색 더함` : ''}`
+}
+
+export function TileFields({ kind, form, profile, profiles, outputs, onChange }: {
+  kind: TileKind; form: TileForm; profile: StageDefaults | null; profiles: readonly StageDefaults[]; outputs: AssetOutputChoice[]; onChange: (next: TileForm) => void
 }) {
   const size = form.size ? Number(form.size) : defaultSize(profile)
   const materials = outputs.filter(({ kind }) => kind === 'material')
@@ -176,17 +201,21 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
               </select>
             </label> : null}
             {side === 'upper' || lowerMode === 'material' ? <>
-            <label>{side === 'upper' && view === 'side' ? '위 재질 바꾸기' : label}
+            <label>{label}
               <select className="input" aria-label={label} aria-invalid={!!wrongSize} value={chosen ? `${chosen.assetId}/${chosen.version?.version}` : ''} onChange={(e) => {
                 const row = choices.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value)
                 onChange({ ...form, [`${side}Asset`]: row ?? null })
               }}>
                 <option value="">말로 설명</option>
-                {choices.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · {version?.version}판</option>)}
+                {/* W85: grouped by the game and view each material was made for, this game's first. */}
+                {groupedByGame(choices, profile, profiles).map(([game, rows]) => <optgroup key={game} label={game}>
+                  {rows.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · {version?.version}판</option>)}
+                </optgroup>)}
               </select>
             </label>
             <div style={{ minHeight: 36 }}>
-              {chosen ? (wrongSize ? <span className="hint hint-warn">한 칸 크기 불일치</span> : null)
+              {chosen ? (wrongSize ? <span className="hint hint-warn">한 칸 크기 불일치</span>
+                : otherGameNote(chosen, profile, view, profiles) ? <span className="hint hint-warn">{otherGameNote(chosen, profile, view, profiles)}</span> : null)
                 : <input className="input" aria-label={`${label} 설명`} placeholder={side === 'upper' ? '예: 잔디' : '예: 물'} value={form[side]} maxLength={200}
                   onChange={(e) => onChange({ ...form, [side]: e.target.value })} />}
             </div>
