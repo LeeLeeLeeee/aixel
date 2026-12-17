@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import { createLibrary } from '../../src/core/library'
 async function open(): Promise<{ app: ElectronApplication; page: Page; temp: string }> {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-'))
   const lib = await createLibrary(join(temp, 'lib'), '시험')
-  await writeClassicSettings(join(temp, 'user-data'))
+  await writeTestSettings(join(temp, 'user-data'))
   const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
   const page = await app.firstWindow()
   await page.setViewportSize({ width: 1440, height: 900 })

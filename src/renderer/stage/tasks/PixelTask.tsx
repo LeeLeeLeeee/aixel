@@ -260,6 +260,7 @@ export function PixelTask(p: {
   }
   // The 손질 작업본 is made by 준비: until then the editor would have nothing to open.
   const edit = async (): Promise<void> => {
+    if (upstream || clash) return
     // fix9 리뷰 3: before the candidates are worked out (a run holds them back) the 손질 작업본 there opens as it is, as
     // the 손질 단계 화면's 「직접 고치기」 opens it.
     if (!pixel) {
@@ -351,7 +352,8 @@ export function PixelTask(p: {
       if (action) void onClash(action)
     }, busy || review.reading ? '결과를 읽는 중' : selection === 'discard' ? null : clash?.blockedWhy)
   const editCommand = command('직접 칠하기', () => void edit(),
-    busy ? '작업 중' : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
+    busy ? '작업 중' : upstream ? '앞 판을 먼저 골라 주세요' : clash ? '겹친 칸을 먼저 골라 주세요'
+      : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
   const confirmCommand = command('픽셀 손질 확정', () => void confirm(),
     busy ? '작업 중' : task.confirmWhy ?? (!task.confirmHash || !pixel ? '확정할 손질 그림 없음' : null))
   const next = clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
@@ -424,6 +426,6 @@ function pixelTabs(tasks: WorkspaceTask[], root: string, assetId: string) {
   const design = of('design')
   return characterTaskGroups({
     ...designTabs(design, root, assetId, design?.status || '끝'),
-    touch: of('pixel'), pose: of('pose')
+    touch: of('pixel'), pose: of('pose'), send: of('send')
   })
 }

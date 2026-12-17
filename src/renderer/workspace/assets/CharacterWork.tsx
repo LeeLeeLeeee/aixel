@@ -33,8 +33,8 @@ export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'jo
   /** `resume`: the stopped (or going) press of that name goes on here; without it a source of that name is picked. */
   | { kind: 'new'; name: string; resume?: boolean }
 
-/** What the screen was asked to open (App): the pose task, a motion (null: the first with cuts), or the send box. */
-export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus } | { kind: 'send' }
+/** What the screen was asked to open (App): the pose task or a motion (null: the first with cuts). */
+export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -163,7 +163,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const [read, setRead] = useState<Read | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [place, setPlace] = useState<CharacterPlace | null>(null)
-  const [sendOpen, setSendOpen] = useState(want.kind === 'send')
+  const [sendOpen, setSendOpen] = useState(false)
   const making = want.kind === 'new' ? want.making : null
   const [dir, setDir] = useState<Direction | null>(making?.dir ?? null)
   const [busy, setBusy] = useState<string | null>(null)

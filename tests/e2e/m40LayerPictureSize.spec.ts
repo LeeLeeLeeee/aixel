@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,7 +75,7 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
       } : item)
     }, '물줄기 시험 그림')
 
-    await writeClassicSettings(join(temp, 'user-data'))
+    await writeTestSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

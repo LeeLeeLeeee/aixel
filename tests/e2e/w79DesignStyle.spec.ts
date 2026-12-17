@@ -13,7 +13,8 @@ import { createStyleDraft, pinAssetStyle, publishStyleDraft, putStyleImages, rea
 import type { DesignRedrawView } from '../../src/shared/stages'
 import { STYLE_RUN_IPC, type StyleEdit } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { button, DESIGN_PICTURES, launchClassicTaskApp, openPage, pythonPath, shot, taskCard, taskHead, workDir } from './w74Tasks'
+import { toTaskScreen, waitForTaskScreen } from './stageScreen'
+import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, workDir } from './w74Tasks'
 
 // W79 묶음 F · pxui · 디자인 고르기의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 → 받기)과 픽셀 손질의 화풍:
 // 남길 특징, 이미지 개선(잠금, 그만두기, 실패, 받기·버리기, 건너뛰기), 단계마다 앞 그림과 비교, 픽셀화(목표 크기, 진행, 그만두기,
@@ -114,10 +115,10 @@ const pixelCard = (page: Page) => page.getByRole('region', { name: '픽셀화', 
 const flow = (page: Page) => page.getByRole('navigation', { name: '고른 시안 흐름' })
 const status = (page: Page) => page.locator('.redraw-status')
 const pickFirst = async (page: Page) => {
-  const first = page.locator('.design-card').nth(0)
-  await expect(first).toContainText('계산 끝', { timeout: 60_000 })
-  await first.getByRole('button', { name: '이 시안 고르기' }).click()
-  await expect(first.getByRole('button', { name: '선택됨 · 다시 누르면 취소' })).toBeVisible()
+  const first = page.getByRole('button', { name: '시안 1', exact: true })
+  await expect(first).toBeEnabled({ timeout: 60_000 })
+  if (await first.getAttribute('aria-pressed') !== 'true') await first.click()
+  await expect(first).toHaveAttribute('aria-pressed', 'true')
 }
 
 /** The asset's 이미지 개선 · 픽셀화 state as the screen reads it. */
@@ -156,12 +157,12 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
     await rm(join(lib.root, 'styles', `${style.styleId}.json`))
     await rm(join(lib.root, 'styles', style.styleId), { recursive: true, force: true })
     await expect(readStyle(lib, style.styleId, 1)).rejects.toThrow()
-    const app = await launchClassicTaskApp(fixture.userData, lib.root)
+    const app = await launchTaskApp(fixture.userData, lib.root)
     try {
       await fakeStyleRuns(app)
       const page = await openPage(app)
       await button(page, '종지기').click()
-      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await waitForTaskScreen(page, '디자인 고르기')
       const line = page.locator('.asset-line')
       await expect(line).toContainText('화풍 먹선 1판')
       await expect(line).toContainText('찾을 수 없음')
@@ -184,7 +185,7 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
 
       await button(page, '라이브러리').click()
       await button(page, '쥐').click()
-      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await waitForTaskScreen(page, '디자인 고르기')
       await expect(page.locator('.asset-line')).toContainText('화풍 없음')
       await pickFirst(page)
       await expect(page.locator('.design-card').nth(0).locator('.design-card-tags')).toHaveText(/자세 · 자유\s*화풍 없음/)
@@ -196,7 +197,7 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
 
       await button(page, '라이브러리').click()
       await button(page, '등대지기').click()
-      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await waitForTaskScreen(page, '디자인 고르기')
       await expect(page.locator('.asset-line')).toContainText('찾을 수 없음')
       await expect(page.locator('.asset-line').getByRole('button', { name: '다른 화풍 고르기' })).toBeVisible()
       await pickFirst(page)
@@ -235,7 +236,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ expectedModel: 'opus', style: { pixelize: { waitMs: 1500 } } })
-    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
       const page = await openPage(app)
@@ -243,15 +244,15 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
         await button(page, '라이브러리').click()
         await button(page, '초롱').click()
         // A confirmed design opens on 픽셀 손질.
-        await expect(taskHead(page)).toHaveText('픽셀 손질')
-        await taskCard(page, '디자인 고르기').click()
-        await expect(taskHead(page)).toHaveText('디자인 고르기')
+        await waitForTaskScreen(page, '픽셀 손질')
+        await toTaskScreen(page, '디자인 고르기')
+        await waitForTaskScreen(page, '디자인 고르기')
       }
       await button(page, '초롱').click()
-      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await waitForTaskScreen(page, '디자인 고르기')
       await pickFirst(page)
       await button(page, '시안 1로 확정 · 게임 크기 미리보기').click()
-      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판', { timeout: 60_000 })
+      await expect.poll(() => new StageStore<PixelDocument>(asset, '01-design').latestVersion(), { timeout: 60_000 }).toMatchObject({ version: 1 })
       await expect(button(page, '시안 1 확정함')).toBeDisabled()
 
       // 리뷰 3·7: the 시안 request waits; the screen left and opened again gets the answer.
@@ -371,7 +372,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await mkdir(checksFile)
       try {
         await take.click()
-        await expect(taskHead(page)).toHaveText('디자인 고르기')
+        await waitForTaskScreen(page, '디자인 고르기')
         await expect(page.getByText('디자인 판을 저장했습니다. 픽셀 작업본 인계를 다시 시도해 주세요.')).toBeVisible()
         await expect(take).toBeEnabled()
         const afterFailure = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0]
@@ -380,12 +381,12 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
         await rm(checksFile, { recursive: true, force: true })
       }
       await take.click()
-      await expect(taskHead(page)).toHaveText('픽셀 손질', { timeout: 60_000 })
-      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 2판')
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible({ timeout: 60_000 })
+      expect(await new StageStore<PixelDocument>(asset, '01-design').latestVersion()).toMatchObject({ version: 2 })
       const taken = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received
       expect(await handedHash(asset)).toBe(taken!.resultHash)
-      await taskCard(page, '디자인 고르기').click()
-      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await toTaskScreen(page, '디자인 고르기')
+      await waitForTaskScreen(page, '디자인 고르기')
       await expect(button(page, '시안 1 확정함')).toBeDisabled()
       // 쓸 그림 back to 게임 크기 미리보기 offers 확정 again; back to 픽셀화 결과 is the 판 already confirmed.
       await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /게임 크기 미리보기/ }).click()

@@ -23,7 +23,8 @@ import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { openNewAsset } from './newAsset'
 import { openTaskSend, toStageScreen } from './stageScreen'
-import { prepareFakeAi, prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { currentStage } from './w82Tabs'
+import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
 
 test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보낸다', async () => {
   registerBuiltinMethods()
@@ -51,7 +52,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
     await seedPixel(asset)
     await sendToGame(lib, asset.meta.assetId, 1)
 
-    await writeClassicSettings(fixture.userData)
+    await writeTestSettings(fixture.userData)
     const app = await electron.launch(fixture.launch)
     try {
       const page = await app.firstWindow()
@@ -103,7 +104,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       const bundle = join(fixture.bundleDir(asset.meta.assetId), 'export.json')
       expect(JSON.parse(await readFile(bundle, 'utf8'))).toMatchObject({ name: '기사', exportVersion: 2 })
       await button('기사').click()
-      await expect(page.locator('.task-strip')).toBeVisible()
+      await expect(page.locator('.ws')).toBeVisible()
     } finally {
       await app.close()
     }
@@ -172,17 +173,16 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
     const readBundle = async () => JSON.parse(await readFile(bundle, 'utf8'))
 
     const userData = join(temp, 'user')
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       const button = (name: string) => page.getByRole('button', { name, exact: true })
-      const openSend = () => page.locator('.task-strip').getByRole('button', { name: /^게임에 보내기/ }).click()
       const warning = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
       const plan = page.getByRole('table', { name: '보낼 판' })
       const archive = page.getByRole('region', { name: 'aixel 보관함' })
       await button('기사').click()
-      await openSend()
+      await openTaskSend(page)
       await expect(plan.getByRole('row', { name: /^걷기/ })).toContainText('최신 아님')
       await button('게임에 보내기').click()
       await expect(warning).toBeVisible()
@@ -249,7 +249,7 @@ async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnTy
   const fixture = await prepareTaskFixture(name)
   try {
     const data = await seed(fixture)
-    await writeClassicSettings(fixture.userData)
+    await writeTestSettings(fixture.userData)
     const app = await electron.launch(fixture.launch)
     try { await check(app, data) } finally { await app.close() }
   } finally { await fixture.dispose() }
@@ -388,7 +388,7 @@ for (const action of ['취소', '설정 변경'] as const) {
       await expect(warning).toBeVisible()
       if (action === '취소') {
         await warning.getByRole('button', { name: '동작 먼저 고치기' }).click()
-        await expect(page.getByRole('navigation', { name: '동작 목록' })).toBeVisible()
+        await expect(currentStage(page)).toHaveText('동작')
       } else {
         await setAssetFinish({ root: data.lib.root, assetId: data.asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
         await warning.getByRole('button', { name: '그대로 보내기' }).click()
@@ -472,7 +472,7 @@ for (const kind of ['character', 'prop'] as const) {
         const bundleDir = fixture.bundleDir(id)
         await button('라이브러리').click()
         await button('보낼 것').click()
-        if (kind === 'character') await toStageScreen(page, '손질')
+        await toStageScreen(page, kind === 'character' ? '손질' : '마무리')
         await button('게임에 보내기').click()
         const sent = button('보냄')
         await expect(sent).toBeDisabled()

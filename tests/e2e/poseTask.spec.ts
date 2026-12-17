@@ -30,7 +30,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
   test.setTimeout(180_000)
   const f = await lnFixture('녹 병정 자세 검사', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     await f.run(async (page) => {
       await button(page, '녹 병정').click()
       await toTaskScreen(page, '디자인 고르기')
@@ -115,7 +115,7 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
   test.setTimeout(240_000)
   const f = await lnFixture('자세 확인 시험')
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     await f.ai.setPlan({ exitCode: 1 })
     const asset = await withFirstPose(f.library.root, '병정')
     await f.run(async (page) => {
@@ -219,7 +219,7 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
   test.setTimeout(180_000)
   const f = await lnFixture('몸별 자세 시험')
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     const bodies = [
       { name: '병정', rig: 'biped', part: '왼 위팔', joint: '왼 팔꿈치' },
       { name: '생쥐', rig: 'quadruped', part: '왼 앞다리 위', joint: '왼 앞 무릎' }
@@ -421,7 +421,7 @@ async function legacyQuadruped(lib: Library, temp: string): Promise<AssetHandle>
 test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름', async () => {
   const f = await lnFixture('네발 리그 이름')
   try {
-    await f.settings({ workspaceOptOut: true })
+    await f.settings()
     const asset = await legacyQuadruped(f.library, join(f.userData, '..'))
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
     await f.run(async (page) => {
@@ -518,7 +518,7 @@ test('R04 · 톨에서 옮기지 못한 가려진 칸을 보고 취소하거나 
   const f = await lnFixture('톨 부위 다시 자르기', onboarding)
   try {
     const options = { pythonPath }
-    await f.settings({ ...options, workspaceOptOut: true })
+    await f.settings({ ...options })
     const assetId = '00723f12-9a8b-412b-bc1b-18983ca3c78c'
     const target = { root: f.library.root, assetId, taskId: 'pose' } as const
     const asset = await openAsset(f.library, assetId)

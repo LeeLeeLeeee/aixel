@@ -74,7 +74,7 @@ async function selectStyle(page: Page, name: string | RegExp) {
 test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 편집 왕복', async () => {
   const fixture = await lnFixture('새 에셋 화풍')
   try {
-    await fixture.settings({ workspaceOptOut: true })
+    await fixture.settings()
     const { first, ref, bytes, firstTest } = await setupStyles(fixture.library)
     await fixture.ai.setPlan({ designFiles: drawings })
     await fixture.run(async (page) => {
@@ -208,7 +208,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
   const fixture = await lnFixture('묶음 화풍과 실행')
   const hold = join(fixture.dir, 'release-designs')
   try {
-    await fixture.settings({ workspaceOptOut: true })
+    await fixture.settings()
     const { latest, ref } = await setupStyles(fixture.library)
     await fixture.ai.setPlan({ holdFile: hold, exitCode: 7 })
     await fixture.run(async (page, app) => {
@@ -329,7 +329,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
 test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는 끌 수 있음', async () => {
   const fixture = await lnFixture('몸 틀 없는 자세 참고')
   try {
-    await fixture.settings({ workspaceOptOut: true })
+    await fixture.settings()
     const input = { name: '몸 틀 없는 캐릭터', request: '갑옷을 입은 경비병', gameId: null }
     await expect(createCharacter(fixture.library.root, { ...input, mannequinReference: true }))
       .rejects.toThrow('자세를 그릴 몸 틀이 없습니다')

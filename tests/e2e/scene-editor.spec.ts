@@ -12,7 +12,7 @@ import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { SCENE_IPC } from '../../src/shared/sceneEditor'
 import { openNewAsset } from './newAsset'
 import { toStageScreen } from './stageScreen'
-import { prepareTaskFixture, writeClassicSettings } from './taskFixture'
+import { prepareTaskFixture, writeTestSettings } from './taskFixture'
 
 const FIXTURES = join(__dirname, '..', 'fixtures', 'm9-3d')
 
@@ -48,7 +48,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
     await writeFile(join(temp, '생쥐.png'), encodePng(sample))
     await importPicture(lib, join(temp, '생쥐.png'), { name: '픽셀 생쥐' })
 
-    await writeClassicSettings(join(temp, 'electron'))
+    await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
@@ -351,7 +351,7 @@ test('32px PNG에서 각 여백과 기준점 손잡이를 독립적으로 잡는
       ...model.renderSettings, canvas: { width: 32, height: 32 }, margin, anchor
     } }, 'human')
 
-    await writeClassicSettings(fixture.userData)
+    await writeTestSettings(fixture.userData)
     const app = await electron.launch(fixture.launch)
     try {
       const page = await app.firstWindow()
@@ -401,7 +401,7 @@ test('256px PNG의 기준점 손잡이를 끌면 놓은 좌표가 저장된다',
       margin: { top: 127, right: 127, bottom: 127, left: 127 }
     } }, 'human')
 
-    await writeClassicSettings(fixture.userData)
+    await writeTestSettings(fixture.userData)
     const app = await electron.launch(fixture.launch)
     try {
       const page = await app.firstWindow()
@@ -464,7 +464,7 @@ test('3D material chips show off-preset GLB values and save the chosen overrides
     const stage = new StageStore<SceneDocument>(asset, SCENE_STAGES.materials)
     const overrides = async () => (await stage.readDraft()).document.materials
 
-    await writeClassicSettings(join(temp, 'electron'))
+    await writeTestSettings(join(temp, 'electron'))
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
@@ -528,7 +528,7 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const asset = await sceneWithPlans(fixture.library)
-    await writeClassicSettings(fixture.userData)
+    await writeTestSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 800 })

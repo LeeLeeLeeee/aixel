@@ -1,7 +1,7 @@
 // W70b 부위 범위 보기: 부위 단계 편집기에서 지금 부위 줄, 부위 색(단계 화면과 같은 색), 마우스 아래 부위, 목록에 올린 부위,
 // 부위 색 모두 보기, 칠하는 도구를 쥐면 고른 부위는 제 색. 라이브러리는 임시 폴더. 부위 설정은 poseTask.spec.ts의 옛 네발 리그 시험과 같다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -114,7 +114,7 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -267,7 +267,7 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
     const placement = async () => findRigLayer((await parts.readDraft()).document)!.frames.f1.find(({ partId }) => partId === 'hl_l_thigh')!
     expect((await placement()).x).toBe(7)
 
-    await writeClassicSettings(join(temp, 'user'))
+    await writeTestSettings(join(temp, 'user'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -327,7 +327,7 @@ test('W70b 붙는 점 하나로: 같은 칸이면 손잡이 하나로 함께, �
     expect(start.anchor).toEqual(start.pivot)
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

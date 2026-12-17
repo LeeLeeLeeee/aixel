@@ -2,7 +2,7 @@
 // 늘 거절), 그 부위만 바뀌었으니 다른 부위의 검토 지적은 「이 부위만 다시」와 「넘기기」를 그대로 쓸 수 있다(전에는 모든 지적이
 // 「지난 결과」). 라이브러리와 AI 대역은 임시 폴더에 둔다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -107,7 +107,7 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
     const bin = join(temp, 'bin')
     await mkdir(bin)
     await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: [bin, process.env.PATH].join(delimiter) }

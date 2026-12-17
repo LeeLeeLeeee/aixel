@@ -510,7 +510,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, todoFocus: screen.todoFocus }
   if (screen.kind !== 'stage' || screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
-  if (screen.send) return { kind: 'send' }
+  if (screen.send) return null
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : null

@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { writeClassicSettings } from './taskFixture'
+import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -43,7 +43,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -131,7 +131,7 @@ test('M20 V4: 오래된 3D 에셋에서 기본으로 저장해도 픽셀 검사 
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeClassicSettings(userData)
+    await writeTestSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

@@ -116,7 +116,7 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
       '    sys.exit(91)',
       `os.execv(${JSON.stringify(pythonPath)}, [${JSON.stringify(pythonPath)}, *sys.argv[1:]])`
     ].join('\n'), { mode: 0o755 })
-    await f.settings({ workspaceOptOut: true, pythonPath: wrapper })
+    await f.settings({ pythonPath: wrapper })
     const target = { root: f.library.root, assetId: soldierId }
     const asset = await openAsset(f.library, soldierId)
     const parts = new StageStore<PixelDocument>(asset, PARTS)
@@ -378,7 +378,7 @@ test('walkfix · 옛 규칙 안내와 보내기·동작 단추가 1440×900에�
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   const f = await lnFixture('녹 병정 옛 자르기 안내', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     await f.run(async (page, app) => {
       await prepareSoldier(page)
       const { task, action } = poseControls(page)

@@ -106,7 +106,7 @@ async function withApp(name: string, setup: (lib: Library, temp: string) => Prom
     const userData = join(temp, 'user')
     await mkdir(userData)
     if (python || name !== 'body') await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({
-      ...(name !== 'body' ? { workspaceOptOut: true } : {}), ...(python ? { pythonPath, agyDraw: false } : {})
+      ...(python ? { pythonPath, agyDraw: false } : {})
     }))
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()

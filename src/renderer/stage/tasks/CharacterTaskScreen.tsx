@@ -305,14 +305,18 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     )
   }
   if (taskId === 'pixel' && !viewingOld && !recordPicture) {
+    const shown = canceledAction(kind, { chip: words.chip, text: failed ?? message }, canceled)
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         <PixelTask workspace={{
-          assetName: p.assetName, onLibrary: p.onLibrary, state: words.chip.text, note: failed ?? message,
-          tasks: view.tasks.map((other) => ({
-            id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
-            current: other.id === taskId, open: () => p.onStage(taskEntryStage(other, view.stages))
-          })),
+          assetName: p.assetName, onLibrary: p.onLibrary, state: shown.chip.text, note: shown.text,
+          tasks: [
+            ...view.tasks.map((other) => ({
+              id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
+              current: other.id === taskId, open: () => p.onStage(taskEntryStage(other, view.stages))
+            })),
+            { id: 'send', label: '게임에 보내기', status: '', open: p.onSend }
+          ],
           cancel: cancelButton ? { id: 'cancel', label: '그만두기', disabledWhy: run?.stopping ? '멈추는 중' : null, run: () => void cancel() } : null,
           next: kind !== 'done' ? null : nextTask ? { id: nextTask.id, label: `${TASK_NAMES[nextTask.id]}${wordRo(TASK_NAMES[nextTask.id])}`,
             run: () => p.onStage(taskEntryStage(nextTask, view.stages)) }

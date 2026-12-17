@@ -33,7 +33,7 @@ async function seedQuarter(f: Awaited<ReturnType<typeof lnFixture>>) {
 test('K01a · 톨과 픽셀 없는 쿼터 두발의 일 화면, 동작 진입과 방향 이름', async () => {
   const f = await lnFixture('옛 캐릭터 왕복', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true })
+    await f.settings()
     const quarter = await seedQuarter(f)
     await f.run(async (page) => {
       await button(page, '톨').click()
@@ -73,7 +73,7 @@ test('K01a · 톨과 픽셀 없는 쿼터 두발의 일 화면, 동작 진입과
 test('K01b · 픽셀 원본 없는 쿼터 두발의 손질 2판과 출처', async () => {
   const f = await lnFixture('옛 손질 판', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true })
+    await f.settings()
     const quarter = await seedQuarter(f)
     const touch = new StageStore<PixelDocument>(quarter, TOUCH)
     const first = await touch.readVersion(1)
@@ -132,7 +132,7 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
   test.setTimeout(120_000)
   const f = await lnFixture('옛 단계 결과 왕복', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     const asset = await openAsset(f.library, tolId)
     const pixel = new StageStore<PixelDocument>(asset, PIXEL)
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
@@ -179,7 +179,7 @@ test('K03 · 톨에서 정리 없이 넘기면 기존 손질 판을 보존하고
   test.setTimeout(120_000)
   const f = await lnFixture('정리에서 손질로', onboarding)
   try {
-    await f.settings({ workspaceOptOut: true, pythonPath })
+    await f.settings({ pythonPath })
     const asset = await openAsset(f.library, tolId)
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     const clean = new StageStore<PixelDocument>(asset, CLEAN)

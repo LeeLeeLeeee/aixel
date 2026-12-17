@@ -1,4 +1,4 @@
-// W81 F2 캐릭터 작업 화면(설정 「새 작업 화면」): 온보딩 톨의 사본에서 동작을 지우고 연다.
+// W81 F2 캐릭터 작업 화면: 온보딩 톨의 사본에서 동작을 지우고 연다.
 // 1. 동작 0개: 둘째 줄 「첫 동작 만들기」와 「걷기 만들기」. 「자세만 보내기」 확인 칸이 열리면 그림은 남은 폭 824의 가운데,
 //    시간표는 그대로. 보내면 동작 없는 묶음.
 // 2. 「걷기 만들기」: 옛 「이 캐릭터에 만들기」와 같은 기본 동작(사람형 걷기)을 앱이 자세 그림으로 짓고 가짜 Codex가 컷을 그림.
@@ -8,12 +8,13 @@
 // 5. 자세 확인: 그림에서 고르기, 붙는 점 · 도는 점, 몸 틀 겹치기, 부위 펼치기. 설정을 끄면 옛 일 화면.
 // AIXEL_E2E_SHOTS: 장면을 1280×720으로 찍는다.
 import { expect, test, type Page } from '@playwright/test'
-import { chmod, cp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { aiDraftStageId, createAiDraft, openAiDraft } from '../../src/core/aiDraft'
 import { openAsset } from '../../src/core/asset'
 import type { ExportJson } from '../../src/core/exportBundle'
+import { sha256 } from '../../src/core/hash'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { finishEdit } from '../../src/core/kinds/finishChanges'
@@ -29,8 +30,7 @@ import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { PaintDocument } from '../../src/shared/paint'
 import type { RunStartRequest, RunView } from '../../src/shared/runs'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
-import type { KindFinish, KindSettings } from '../../src/shared/kinds'
-import { toStageScreen } from './stageScreen'
+import { KIND_BUNDLE_FILES, type KindFinish, type KindSettings } from '../../src/shared/kinds'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -91,9 +91,9 @@ async function openF3Stage(page: Page, label: string): Promise<void> {
   await expect(currentStage(page)).toContainText(label)
 }
 
-test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 마무리 판과 묶음을 만든다', async () => {
+test('W81 F3: 아이템과 소품의 캔버스 손질을 마무리 판과 묶음에 저장한다', async () => {
   test.setTimeout(180_000)
-  const { fixture, assetId: holder, settings, open } = await tallCopy('W81 F3 마무리')
+  const { fixture, assetId: holder, open } = await tallCopy('W81 F3 마무리')
   const { root } = fixture.library
   const temp = dirname(fixture.userData)
   try {
@@ -146,230 +146,207 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
       light: { color: 'warm', range: 'medium' }, exitFrame: false
     } }, '05-prop', initialProp)
     const samples = [knife, prop]
-    for (const { asset, id } of samples) await cp(asset.dir, join(temp, 'baseline', id), { recursive: true })
-    const bundle = async (id: string) => {
-      const dir = fixture.bundleDir(id)
-      const files = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
-      return Object.fromEntries(await Promise.all(files.map(async (entry) => {
-        const path = join(entry.parentPath, entry.name)
-        const bytes = await readFile(path)
-        if (entry.name !== 'export.json') return [relative(dir, path), bytes]
-        const metadata = JSON.parse(bytes.toString()) as Omit<ExportJson, 'exportedAt'> & { exportedAt?: string }
-        delete metadata.exportedAt
-        return [relative(dir, path), metadata]
-      })))
-    }
     const recordShot = async (page: Page, name: string) => {
       const dir = process.env.AIXEL_F3_RECORD
       if (dir) await page.screenshot({ path: join(dir, name + '.png') })
     }
     const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-    const navigate = async (page: Page, name: string, work: boolean) => {
+    const navigate = async (page: Page, name: string) => {
       await button(page, name).click()
-      if (!work) { await toStageScreen(page, '마무리'); return }
       await openF3Stage(page, '마무리')
       await expect(page.locator('.f3-picture')).toBeVisible()
     }
     const chosenItem = { ...initialItem, grip: { x: 17, y: 19 }, anchor: { x: 18, y: 29 } }
     const chosenProp = { ...initialProp, anchor: { x: 17, y: 29 }, collision: { x: 11, y: 19, width: 11, height: 9 },
       light: { ...initialProp.light!, at: { x: 18, y: 15 } } }
-    const observed = []
-    for (const work of [false, true]) {
-      await settings(work)
-      const result: unknown[] = []
-      await open(async (page, app) => {
-        await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox })
-        await expect(button(page, knife.name)).toBeVisible({ timeout: 30_000 })
-        const record = work && process.env.AIXEL_F3_RECORD
-        if (record) await page.screencast.start({ path: join(record, '01-item-prop.webm'), size: { width: 1280, height: 720 } })
-        try {
-          const drag = async (name: string, dx: number, dy: number) => {
-            const handle = button(page, name)
-            await expect(handle).toBeEnabled()
-            const point = (await handle.boundingBox())!
-            const picture = (await page.locator('.f3-picture').boundingBox())!
-            const x = point.x + point.width / 2, y = point.y + point.height / 2
-            await page.mouse.move(x, y)
-            await page.mouse.down()
-            await page.mouse.move(x + dx * picture.width / 32, y + dy * picture.height / 32, { steps: 8 })
-            await page.mouse.up()
-          }
-          for (const sample of samples) {
-            const isItem = sample === knife
-            const expected = isItem ? chosenItem : chosenProp
-            const finish = async () => (await sample.store.readDraft()).document.finish
-            await navigate(page, sample.name, work)
-            if (work) {
-              await expect(page.getByRole('region', { name: isItem ? '아이템 속성' : '소품 속성' })).toBeVisible()
-              await expectKindLayout(page)
-              if (isItem) {
-                await drag('잡는 점 끌기', 2, -1)
-                await expect.poll(finish).toEqual({ ...initialItem, grip: chosenItem.grip })
-                await button(page, '기준점').click()
-                await drag('기준점 끌기', 2, -3)
-                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
-                await button(page, '잡는 점').click()
-                await drag('잡는 점 끌기', -2, 1)
-                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
-                const undo = page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true })
-                await undo.click()
-                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
-                await openTab(page, /^손질/)
-                await expect(page.locator('.stage-title h1')).toHaveText('손질')
-                await page.locator('.strip-box[title="마무리"]').click()
-                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
-                await undo.click()
-                await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전) · 잡는 점 17, 19')
-                await undo.click()
-                await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전) · 잡는 점 15, 20')
-                await drag('잡는 점 끌기', 2, -1)
-                await button(page, '기준점').click()
-                await drag('기준점 끌기', 2, -3)
-              } else {
-                await drag('기준점 끌기', 1, -1)
-                await expect.poll(finish).toMatchObject({ anchor: chosenProp.anchor })
-                await button(page, '충돌 편집').click()
-                await drag('충돌 모양 옮기기', 1, -1)
-                await expect.poll(finish).toMatchObject({ collision: { x: 11, y: 19 } })
-                await drag('충돌 모양 크기', -1, -1)
-                await expect.poll(finish).toMatchObject({ collision: chosenProp.collision })
-                await button(page, '빛 위치 편집').click()
-                await drag('빛 위치 끌기', 2, -1)
-                await expect.poll(finish).toEqual(chosenProp)
-                const canvasBounds = await box(page, '.ws-canvas')
-                await button(page, '빛 끄기').click()
-                await expect.poll(finish).toMatchObject({ light: null })
-                await expect(button(page, '빛 위치 편집')).toBeDisabled()
-                expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
-                await page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true }).click()
-              }
-            } else {
-              const values = isItem ? { '잡는 점': '17, 19', '기준점': '18, 29' } : { '기준점': '17, 29', '부딪히는 영역': '11, 19, 11, 9', '빛 자리': '18, 15' }
-              for (const [label, value] of Object.entries(values)) await page.locator('.kind-field').filter({ hasText: label }).locator('input').fill(value)
-              await button(page, '마무리 값 저장').click()
-            }
-            await expect.poll(finish).toEqual(expected)
-            if (work) {
-              await recordShot(page, isItem ? '01-item' : '02-prop')
-              await shot(page, isItem ? 'i7a-item' : 'i7a-prop')
-            }
-            const target = { root, assetId: sample.id, stageId: isItem ? '05-item' : '05-prop' }
-            await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok ?? true).toBe(true)
-            const stage = await openStage(target)
-            if (stage.confirmReason) {
-              if (work) await button(page, '마무리 설정').click()
-              await page.getByLabel('검사 결과를 보고 확정하는 까닭').fill('마무리 좌표 검사')
-              if (work) await button(page, '마무리 설정').click()
-            }
-            await expect(button(page, '2판으로 확정'), JSON.stringify({ name: sample.name, state: stage.state, why: stage.confirmWhy, held: stage.heldWhy, checks: stage.checks?.checks.filter(({ ok }) => !ok) })).toBeEnabled()
-            await button(page, '2판으로 확정').click()
-            await expect.poll(async () => (await sample.store.latestVersion())?.version).toBe(2)
-            const version = (await sample.store.readVersion(2))
-            await button(page, '게임에 보내기').click()
-            await expect.poll(async () => existsSync(join(fixture.bundleDir(sample.id), 'export.json')), { timeout: 20_000 }).toBe(true)
-            result.push({ version: version.version, hash: version.documentHash, finish: version.document.finish, bundle: await bundle(sample.id) })
-            await button(page, '라이브러리').first().click()
-          }
-          if (work) {
-            await navigate(page, unmarked.name, true)
-            const target = { root, assetId: unmarked.id, stageId: '05-item' }
-            const draft = await unmarked.store.readDraft()
-            expect(draft.document.finish).toBeUndefined()
-            const requested = await page.evaluate((request) => window.aixelRuns.startRun(request), {
-              target, task: { kind: 'stage' }, seenDraftHash: documentHash(draft.document),
-              worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'medium' } }
-            } satisfies RunStartRequest)
-            expect(requested.ok).toBe(true)
-            await expect(page.getByText(/값 없음.*AI 작업본에 저장되지 않은 값/)).toBeVisible({ timeout: 20_000 })
-            expect((await unmarked.store.readDraft()).document.finish).toBeUndefined()
-
-            const picture = (await page.getByRole('img', { name: '아이템 작업본' }).boundingBox())!
-            const place = (x: number, y: number) =>
-              page.mouse.click(picture.x + x * picture.width / 32, picture.y + y * picture.height / 32)
-            await button(page, '기준점').click()
-            await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전)')
-            const anchorHandle = button(page, '기준점 끌기')
-            await anchorHandle.click()
-            await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 · 잡는 점 없음')
-            const defaultDraft = await unmarked.store.readDraft()
-            expect(defaultDraft.document.finish).toEqual({ kind: 'item', grip: null, anchor: { x: 16, y: 32 } })
-            await anchorHandle.click()
-            expect((await unmarked.store.readDraft()).history.done).toEqual(defaultDraft.history.done)
-            await place(18, 29)
-            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 없음')
-            await button(page, '잡는 점').click()
-            await place(17.5, 19.5)
-            await expect.poll(async () => (await unmarked.store.readDraft()).document.finish).toEqual(chosenItem)
-            await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok).toBe(true)
-            const redo = await page.evaluate((request) => window.aixelRuns.startRun(request), {
-              target, task: { kind: 'redo', redo: { kind: 'reason', reason: '점 다시 확인' } },
-              seenDraftHash: documentHash((await unmarked.store.readDraft()).document),
-              worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'medium' } }
-            } satisfies RunStartRequest)
-            if (!redo.ok) throw new Error(redo.error)
-            await expect.poll(() => page.evaluate(({ target, runId }) => window.aixelRuns.assetRuns(target.root, target.assetId)
-              .then((runs) => runs.find((run) => run.runId === runId)), { target, runId: redo.run.runId }), { timeout: 20_000 })
-              .toMatchObject({ state: 'failed', failure: { reason: '값 없음' } })
-            expect((await unmarked.store.readDraft()).document.finish).toEqual(chosenItem)
-            await button(page, '1판으로 확정').click()
-            await expect.poll(async () => (await unmarked.store.latestVersion())?.document.finish).toEqual(chosenItem)
-            await button(page, '라이브러리').first().click()
-
-            await page.evaluate(({ root, assetId }) => localStorage.setItem(`aixel.workspace.place:${root}|${assetId}|05-item`,
-              JSON.stringify({ assetId, stageId: '05-item', itemAnchor: { x: 10, y: 30 } })), { root, assetId: spare.id })
-            await navigate(page, spare.name, true)
-            await expect(page.locator('.ws-info')).toContainText('기준점 10, 30 · 잡는 점 15, 20')
-            const canvasBounds = await box(page, '.ws-canvas')
-            const history = (await spare.store.readDraft()).history.done
-            await button(page, '손에 쥔 참고').click()
-            await expect(page.getByRole('img', { name: '톨', exact: true })).toBeVisible()
-            await expect(page.getByRole('img', { name: '손에 쥔 아이템', exact: true })).toBeVisible()
-            await expect(page.getByText('보기 전용', { exact: true })).toBeVisible()
-            await expect(button(page, '잡는 점 끌기')).toHaveCount(0)
-            expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
-            expect((await spare.store.readDraft()).history.done).toEqual(history)
-            await recordShot(page, '03-holder')
-            await shot(page, 'i7a-held-preview')
-            await button(page, '기준점').click()
-            await drag('기준점 끌기', 8, -1)
-            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
-            await button(page, '마무리 설정').click()
-            await page.locator('.kind-field').filter({ hasText: '기준점' }).locator('input').fill('')
-            await button(page, '마무리 값 저장').click()
-            await expect.poll(async () => (await spare.store.readDraft()).document.finish).toEqual({ ...initialItem, anchor: null })
-            await button(page, '마무리 설정').click()
-            await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전) · 잡는 점 15, 20')
-            await page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true }).click()
-            await expect.poll(async () => (await spare.store.readDraft()).document.finish).toEqual({ ...initialItem, anchor: { x: 18, y: 29 } })
-            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
-            await button(page, '라이브러리').first().click()
-            await navigate(page, prop.name, true)
-            await page.getByRole('region', { name: '소품 속성' }).getByRole('button', { name: '그림판 크기', exact: true }).click()
-            await expect(currentStage(page)).toContainText('손질')
-            await button(page, '그림판 크기').click()
-            await button(page, '그림판 크기 바꾸기').click()
-            await expect(page.getByLabel('가로 칸')).toBeVisible()
-            await recordShot(page, '04-resize')
-            await page.getByLabel('가로 칸').fill('2')
-            await button(page, '바꾸고 손질 확정').click()
-            const touch = new StageStore<PixelDocument>(prop.asset, '04-touch')
-            await expect.poll(async () => {
-              const version = await touch.latestVersion()
-              return { version: version?.version, width: version?.document.width }
-            }).toEqual({ version: 2, width: 64 })
-          }
-        } finally {
-          if (record) await page.screencast.stop()
+    await open(async (page, app) => {
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox })
+      await expect(button(page, knife.name)).toBeVisible({ timeout: 30_000 })
+      const record = process.env.AIXEL_F3_RECORD
+      if (record) await page.screencast.start({ path: join(record, '01-item-prop.webm'), size: { width: 1280, height: 720 } })
+      try {
+        const drag = async (name: string, dx: number, dy: number) => {
+          const handle = button(page, name)
+          await expect(handle).toBeEnabled()
+          const point = (await handle.boundingBox())!
+          const picture = (await page.locator('.f3-picture').boundingBox())!
+          const x = point.x + point.width / 2, y = point.y + point.height / 2
+          await page.mouse.move(x, y)
+          await page.mouse.down()
+          await page.mouse.move(x + dx * picture.width / 32, y + dy * picture.height / 32, { steps: 8 })
+          await page.mouse.up()
         }
-      })
-      observed.push(result)
-      if (!work) for (const { asset, id } of samples) {
-        await rm(asset.dir, { recursive: true, force: true })
-        await cp(join(temp, 'baseline', id), asset.dir, { recursive: true })
-        await rm(fixture.bundleDir(id), { recursive: true, force: true })
+        for (const sample of samples) {
+          const isItem = sample === knife
+          const expected = isItem ? chosenItem : chosenProp
+          const finish = async () => (await sample.store.readDraft()).document.finish
+          await navigate(page, sample.name)
+          await expect(page.getByRole('region', { name: isItem ? '아이템 속성' : '소품 속성' })).toBeVisible()
+          await expectKindLayout(page)
+          if (isItem) {
+            await drag('잡는 점 끌기', 2, -1)
+            await expect.poll(finish).toEqual({ ...initialItem, grip: chosenItem.grip })
+            await button(page, '기준점').click()
+            await drag('기준점 끌기', 2, -3)
+            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+            await button(page, '잡는 점').click()
+            await drag('잡는 점 끌기', -2, 1)
+            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
+            const undo = page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true })
+            await undo.click()
+            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+            await openTab(page, /^손질/)
+            await expect(page.locator('.stage-title h1')).toHaveText('손질')
+            await page.locator('.strip-box[title="마무리"]').click()
+            await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+            await undo.click()
+            await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전) · 잡는 점 17, 19')
+            await undo.click()
+            await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전) · 잡는 점 15, 20')
+            await drag('잡는 점 끌기', 2, -1)
+            await button(page, '기준점').click()
+            await drag('기준점 끌기', 2, -3)
+          } else {
+            await drag('기준점 끌기', 1, -1)
+            await expect.poll(finish).toMatchObject({ anchor: chosenProp.anchor })
+            await button(page, '충돌 편집').click()
+            await drag('충돌 모양 옮기기', 1, -1)
+            await expect.poll(finish).toMatchObject({ collision: { x: 11, y: 19 } })
+            await drag('충돌 모양 크기', -1, -1)
+            await expect.poll(finish).toMatchObject({ collision: chosenProp.collision })
+            await button(page, '빛 위치 편집').click()
+            await drag('빛 위치 끌기', 2, -1)
+            await expect.poll(finish).toEqual(chosenProp)
+            const canvasBounds = await box(page, '.ws-canvas')
+            await button(page, '빛 끄기').click()
+            await expect.poll(finish).toMatchObject({ light: null })
+            await expect(button(page, '빛 위치 편집')).toBeDisabled()
+            expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
+            await page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true }).click()
+          }
+          await expect.poll(finish).toEqual(expected)
+          await recordShot(page, isItem ? '01-item' : '02-prop')
+          await shot(page, isItem ? 'i7a-item' : 'i7a-prop')
+          const target = { root, assetId: sample.id, stageId: isItem ? '05-item' : '05-prop' }
+          await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok ?? true).toBe(true)
+          const stage = await openStage(target)
+          if (stage.confirmReason) {
+            await button(page, '마무리 설정').click()
+            await page.getByLabel('검사 결과를 보고 확정하는 까닭').fill('마무리 좌표 검사')
+            await button(page, '마무리 설정').click()
+          }
+          await expect(button(page, '2판으로 확정'), JSON.stringify({ name: sample.name, state: stage.state, why: stage.confirmWhy, held: stage.heldWhy, checks: stage.checks?.checks.filter(({ ok }) => !ok) })).toBeEnabled()
+          const expectedHash = documentHash((await sample.store.readDraft()).document)
+          await button(page, '2판으로 확정').click()
+          await expect.poll(async () => (await sample.store.latestVersion())?.version).toBe(2)
+          const version = await sample.store.readVersion(2)
+          expect(version).toMatchObject({ documentHash: expectedHash, document: { finish: expected } })
+          await button(page, '게임에 보내기').click()
+          await expect.poll(async () => existsSync(join(fixture.bundleDir(sample.id), 'export.json')), { timeout: 20_000 }).toBe(true)
+          const dir = fixture.bundleDir(sample.id)
+          const kind = isItem ? 'item' : 'prop'
+          const names = KIND_BUNDLE_FILES[kind]
+          const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as ExportJson
+          expect(manifest).toMatchObject({ assetId: sample.id, kind, name: sample.name, exportVersion: 1 })
+          expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', names.json, names.picture].sort())
+          for (const [name, hash] of Object.entries(manifest.files)) expect(sha256(await readFile(join(dir, name)))).toBe(hash)
+          expect(JSON.parse(await readFile(join(dir, names.json), 'utf8'))).toMatchObject(isItem
+            ? { size: 32, grip: [17, 19] }
+            : { anchor: [17, 29], collision: chosenProp.collision, light: { at: [18, 15], radius: 96, color: '#ffd78a' } })
+          const picture = decodePng(await readFile(join(dir, names.picture)))
+          expect(pixelAt(picture, 16, isItem ? 17 : 21)).toBe(colors[1])
+          await button(page, '라이브러리').first().click()
+        }
+        await navigate(page, unmarked.name)
+        const target = { root, assetId: unmarked.id, stageId: '05-item' }
+        const draft = await unmarked.store.readDraft()
+        expect(draft.document.finish).toBeUndefined()
+        const requested = await page.evaluate((request) => window.aixelRuns.startRun(request), {
+          target, task: { kind: 'stage' }, seenDraftHash: documentHash(draft.document),
+          worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'medium' } }
+        } satisfies RunStartRequest)
+        expect(requested.ok).toBe(true)
+        await expect(page.getByText(/값 없음.*AI 작업본에 저장되지 않은 값/)).toBeVisible({ timeout: 20_000 })
+        expect((await unmarked.store.readDraft()).document.finish).toBeUndefined()
+
+        const picture = (await page.getByRole('img', { name: '아이템 작업본' }).boundingBox())!
+        const place = (x: number, y: number) =>
+          page.mouse.click(picture.x + x * picture.width / 32, picture.y + y * picture.height / 32)
+        await button(page, '기준점').click()
+        await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전)')
+        const anchorHandle = button(page, '기준점 끌기')
+        await anchorHandle.click()
+        await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 · 잡는 점 없음')
+        const defaultDraft = await unmarked.store.readDraft()
+        expect(defaultDraft.document.finish).toEqual({ kind: 'item', grip: null, anchor: { x: 16, y: 32 } })
+        await anchorHandle.click()
+        expect((await unmarked.store.readDraft()).history.done).toEqual(defaultDraft.history.done)
+        await place(18, 29)
+        await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 없음')
+        await button(page, '잡는 점').click()
+        await place(17.5, 19.5)
+        await expect.poll(async () => (await unmarked.store.readDraft()).document.finish).toEqual(chosenItem)
+        await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok).toBe(true)
+        const redo = await page.evaluate((request) => window.aixelRuns.startRun(request), {
+          target, task: { kind: 'redo', redo: { kind: 'reason', reason: '점 다시 확인' } },
+          seenDraftHash: documentHash((await unmarked.store.readDraft()).document),
+          worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'medium' } }
+        } satisfies RunStartRequest)
+        if (!redo.ok) throw new Error(redo.error)
+        await expect.poll(() => page.evaluate(({ target, runId }) => window.aixelRuns.assetRuns(target.root, target.assetId)
+          .then((runs) => runs.find((run) => run.runId === runId)), { target, runId: redo.run.runId }), { timeout: 20_000 })
+          .toMatchObject({ state: 'failed', failure: { reason: '값 없음' } })
+        expect((await unmarked.store.readDraft()).document.finish).toEqual(chosenItem)
+        await button(page, '1판으로 확정').click()
+        await expect.poll(async () => (await unmarked.store.latestVersion())?.document.finish).toEqual(chosenItem)
+        await button(page, '라이브러리').first().click()
+
+        await page.evaluate(({ root, assetId }) => localStorage.setItem(`aixel.workspace.place:${root}|${assetId}|05-item`,
+          JSON.stringify({ assetId, stageId: '05-item', itemAnchor: { x: 10, y: 30 } })), { root, assetId: spare.id })
+        await navigate(page, spare.name)
+        await expect(page.locator('.ws-info')).toContainText('기준점 10, 30 · 잡는 점 15, 20')
+        const canvasBounds = await box(page, '.ws-canvas')
+        const history = (await spare.store.readDraft()).history.done
+        await button(page, '손에 쥔 참고').click()
+        await expect(page.getByRole('img', { name: '톨', exact: true })).toBeVisible()
+        await expect(page.getByRole('img', { name: '손에 쥔 아이템', exact: true })).toBeVisible()
+        await expect(page.getByText('보기 전용', { exact: true })).toBeVisible()
+        await expect(button(page, '잡는 점 끌기')).toHaveCount(0)
+        expect(await box(page, '.ws-canvas')).toEqual(canvasBounds)
+        expect((await spare.store.readDraft()).history.done).toEqual(history)
+        await recordShot(page, '03-holder')
+        await shot(page, 'i7a-held-preview')
+        await button(page, '기준점').click()
+        await drag('기준점 끌기', 8, -1)
+        await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
+        await button(page, '마무리 설정').click()
+        await page.locator('.kind-field').filter({ hasText: '기준점' }).locator('input').fill('')
+        await button(page, '마무리 값 저장').click()
+        await expect.poll(async () => (await spare.store.readDraft()).document.finish).toEqual({ ...initialItem, anchor: null })
+        await button(page, '마무리 설정').click()
+        await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 (저장 전) · 잡는 점 15, 20')
+        await page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true }).click()
+        await expect.poll(async () => (await spare.store.readDraft()).document.finish).toEqual({ ...initialItem, anchor: { x: 18, y: 29 } })
+        await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
+        await button(page, '라이브러리').first().click()
+        await navigate(page, prop.name)
+        await page.getByRole('region', { name: '소품 속성' }).getByRole('button', { name: '그림판 크기', exact: true }).click()
+        await expect(currentStage(page)).toContainText('손질')
+        await button(page, '그림판 크기').click()
+        await button(page, '그림판 크기 바꾸기').click()
+        await expect(page.getByLabel('가로 칸')).toBeVisible()
+        await recordShot(page, '04-resize')
+        await page.getByLabel('가로 칸').fill('2')
+        await button(page, '바꾸고 손질 확정').click()
+        const touch = new StageStore<PixelDocument>(prop.asset, '04-touch')
+        await expect.poll(async () => {
+          const version = await touch.latestVersion()
+          return { version: version?.version, width: version?.document.width }
+        }).toEqual({ version: 2, width: 64 })
+      } finally {
+        if (record) await page.screencast.stop()
       }
-    }
-    expect(observed[1]).toEqual(observed[0])
+    })
   } finally {
     await fixture.dispose()
   }
