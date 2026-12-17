@@ -91,8 +91,10 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     }
     const weights = raw.weights === null ? null : asRecord(raw.weights, '변형 비중')
     const weight = (side: 'upper' | 'lower') => {
-      const values = asArray(weights?.[side], '변형 비중').map((n) => asInt(n, '변형 비중', 1))
+      const values = asArray(weights?.[side], '변형 비중').map((n) => asInt(n, '변형 비중', 0))
       if (values.length !== variants[side].length + 1) throw new Error('변형 수와 비중 수가 다릅니다.')
+      const sum = values.reduce((total, value) => total + value, 0)
+      if (sum < 1 || sum > 0xffffffff) throw new Error('재질별 비율 합은 1–4,294,967,295여야 합니다.')
       return values
     }
     const harmonized = raw.harmonized === null ? null : asRecord(raw.harmonized, '경계 정리')

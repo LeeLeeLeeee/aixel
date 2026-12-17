@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from '../../common/IconButton'
+import { sceneTiming, stepScene } from '../../effects/previewScene'
 import { WorkspaceRows } from '../WorkspaceFrame'
 import { intervalTime, useTimelineGesture } from './gesture'
 import { timelineFrameIndex, timelineSpans, timelineTimeText } from './playback'
@@ -15,8 +16,8 @@ interface Props {
   playback?: TimelinePlayback
   /** The head's left cell when there is no playback. */
   head?: React.ReactNode
+  /** W87 머리 줄 오른쪽 끝, always in view: the kind's own (앞뒤 컷 겹치기, 레이어 더하기), then 컷 더하기. */
   headAction?: React.ReactNode
-  /** W82: after the last cut's head (컷 더하기). */
   columnsEnd?: React.ReactNode
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
@@ -52,10 +53,19 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
     const { left, right } = cut.getBoundingClientRect()
     const viewport = scroll.getBoundingClientRect()
     const pinnedRight = viewport.left + name.offsetWidth
-    const viewportRight = viewport.left + scroll.clientWidth
+    const viewportRight = viewport.left + scroll.clientWidth - (scroll.querySelector<HTMLElement>('.wt-end')?.offsetWidth ?? 0)
     if (right > viewportRight) scroll.scrollLeft += right - viewportRight
     else if (left < pinnedRight) scroll.scrollLeft += left - pinnedRight
   }, [selection.cutId, selectedIndex, columns?.length, columnWidth])
+
+  // 이전 · 다음 컷: from the cut on screen, round at both ends. A time axis has no cuts of its own and goes by 40ms.
+  const canStep = columns ? columns.length > 1 && columns.some(({ durationMs }) => durationMs) : !!onSeek && !!playback?.canPlay
+  function step(dir: 1 | -1): void {
+    if (playback?.playing) playback.toggle()
+    if (axis.kind === 'time') return onSeek?.(stepScene(sceneTiming([], 1, axis.playMs ?? axis.durationMs, false), sceneMs, dir))
+    const from = at >= 0 ? at : Math.max(0, selectedIndex ?? 0)
+    onCommand({ type: 'selectCut', cutId: axis.columns[(from + dir + axis.columns.length) % axis.columns.length].id })
+  }
 
   const ruler = columns ? columns.map((column) => {
     const chosen = selection.cutId === column.id
@@ -101,12 +111,16 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
-      head={playback ? <PlaybackControls playback={playback} action={headAction} /> : head ?? headAction}
-      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
-        {columnsEnd ? <span className="wt-columns-end" style={{ left: trackWidth }}>{columnsEnd}</span> : null}
+      head={playback ? <PlaybackControls playback={playback} step={canStep ? step : null} stepNote={columns ? null : '40ms씩'} /> : head}
+      columns={<><div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
         {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
           value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}
-      </div>}
+      </div>
+      {headAction || columnsEnd ? <div className="wt-end">
+        {headAction}
+        {headAction && columnsEnd ? <span className="wt-end-sep" aria-hidden="true" /> : null}
+        {columnsEnd}
+      </div> : null}</>}
       rows={rows.map((row) => {
         const chosen = row.id === selection.rowId
         const rowTime = chosen && playback?.canPlay ? timelineTimeText(sceneMs, row.intervals) : null
@@ -116,14 +130,14 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
             {row.visible !== undefined ? <IconButton className="wt-visible" icon={row.visible ? 'eye' : 'eye_off'} tip="above"
               label={`${row.name} · ${row.visible ? '보임' : '숨김'}`}
               onClick={() => onCommand({ type: 'setRowVisible', rowId: row.id, visible: !row.visible })} /> : null}
-            <div className="wt-row-text">
+            {row.control ?? <div className="wt-row-text">
               <div className="wt-row-label">
                 <button type="button" className="wt-row-name" title={row.name} aria-pressed={chosen}
                   onClick={() => onCommand({ type: 'selectRow', rowId: row.id })}>{row.name}</button>
                 {chosen || row.note ? <span className="wt-row-note" title={row.note}>{[chosen && '편집', row.note].filter(Boolean).join(' · ')}</span> : null}
               </div>
               {rowTime ? <span className="wt-row-time" aria-label="시간">{rowTime}</span> : null}
-            </div>
+            </div>}
           </>,
           cells: <div className="wt-track" style={{ width: trackWidth }}>
             {columns?.map((column) => (
@@ -146,20 +160,28 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   )
 }
 
-/** 머리 줄 왼쪽(240): 재생 · 속도 · 반복 아이콘, then the kind's own (앞뒤 컷 겹치기, 레이어 더하기). Fixed places. */
-function PlaybackControls({ playback, action }: { playback: TimelinePlayback; action?: React.ReactNode }): React.JSX.Element {
+/** 머리 줄 왼쪽, the same on every screen (W87): 재생 · 이전 컷 · 다음 컷 · 속도 · 반복. With nothing to play they stay in place, off. */
+function PlaybackControls({ playback, step, stepNote }: {
+  playback: TimelinePlayback
+  step: ((dir: 1 | -1) => void) | null
+  stepNote: string | null
+}): React.JSX.Element {
+  const still = playback.canPlay ? null : '재생할 컷 없음'
+  const noStep = step ? null : '넘길 컷 없음'
   return (
     <div className="wt-controls">
       <IconButton className="wt-play" icon={playback.playing ? 'stop' : 'play'} label={playback.playing ? '멈춤' : '재생'}
-        tip="above" disabledWhy={playback.canPlay ? null : '재생할 컷 없음'} pressed={playback.playing} onClick={playback.toggle} />
-      <select className="wt-speed" aria-label="재생 속도" value={playback.speed} onChange={(event) => {
+        tip="above" disabledWhy={still} pressed={playback.playing} onClick={playback.toggle} />
+      <IconButton className="wt-prev" icon="cut_prev" label="이전 컷" tip="above" disabledWhy={noStep} note={stepNote} onClick={() => step?.(-1)} />
+      <IconButton className="wt-next" icon="cut_next" label="다음 컷" tip="above" disabledWhy={noStep} note={stepNote} onClick={() => step?.(1)} />
+      <select className="wt-speed" aria-label="재생 속도" title="재생 속도" disabled={!!still} value={playback.speed} onChange={(event) => {
         const speed = Number(event.target.value)
         if (speed === 0.25 || speed === 0.5 || speed === 1 || speed === 2) playback.setSpeed(speed)
       }}>
         <option value={0.25}>0.25배</option><option value={0.5}>0.5배</option><option value={1}>1배</option><option value={2}>2배</option>
       </select>
-      <IconButton className="wt-repeat" icon="loop" label="반복" tip="above" toggle={playback.repeat} onClick={() => playback.setRepeat(!playback.repeat)} />
-      {action}
+      <IconButton className="wt-repeat" icon="loop" label="반복" tip="above" disabledWhy={still} toggle={playback.repeat}
+        onClick={() => playback.setRepeat(!playback.repeat)} />
     </div>
   )
 }

@@ -1,15 +1,36 @@
 .fx-opacity, .fx-compare { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12px; }
 .fx-opacity input { width: 70px; }
-.fx-prior-select { max-width: 120px; }
-.fx-prior-status { font-size: 12px; white-space: nowrap; }
-.fx-cut-add { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* W87: the second line's own place (컷 조작 · 캐릭터 참고 · 비교 방식), one width, so 「이전 판 비교」 after it never moves. */
+.fx-slot { flex: none; display: flex; align-items: center; gap: 6px; width: 412px; }
+.fx-opacity span { min-width: 4ch; font-variant-numeric: tabular-nums; }
+.fx-opacity:has(input:disabled) { color: #5c5c5c; }
+.fx-slot select.input, select.input.fx-prior-select { height: 36px; }
+select.input.fx-prior-select, .fx-prior-status { flex: none; width: 128px; max-width: none; }
+.fx-prior-status { font-size: 12px; line-height: 36px; white-space: nowrap; }
+/* W87 바닥: the whole canvas is the stage; the picture's own checker is left out. */
+.fx-stage { position: absolute; inset: 0; overflow: hidden; }
+.fx-ground { position: absolute; inset: 0; pointer-events: none; image-rendering: pixelated; }
+.fx-stage .ed-art, .fx-stage .fx-preview-art { background: transparent; }
+.fx-stage :is(figcaption, .fx-compare) { margin-top: 4px; padding: 2px 8px; border-radius: 4px; background: rgb(0 0 0 / 72%); color: #fff; }
+.fx-floor-row { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
+.fx-floor-name { flex: 1; min-width: 0; padding-left: 4px; font-weight: 600; }
+select.fx-floor-name { height: 36px; padding: 0 2px; border: 1px solid #404040; border-radius: 6px; background: #151515; color: inherit; font: inherit; font-size: 12px; text-overflow: ellipsis; }
+.fx-choice { display: inline-flex; flex: none; height: 36px; border: 1px solid #404040; border-radius: 6px; overflow: hidden; }
+.fx-choice button { position: relative; height: 36px; margin: -1px 0; padding: 0 7px 0 17px; border: 0; background: transparent; color: #a3a3a3; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.fx-choice button[aria-pressed='true'] { background: #404040; color: #fff; }
+.fx-choice button[aria-pressed='true']::before { content: '✓' / ''; position: absolute; left: 5px; }
+.fx-choice button:disabled { color: #5c5c5c; cursor: default; }
+.fx-divider { position: absolute; inset-block: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #0008; pointer-events: none; }
+.fx-side-tag { position: absolute; top: 8px; padding: 2px 8px; border-radius: 4px; background: #262626; color: #fff; font-size: 12px; font-weight: 700; pointer-events: none; }
+.fx-side-prior { left: 10px; }
+.fx-side-now { right: 10px; background: var(--ws-orange); color: #14121a; }
+.fx-cut-add { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .fx-added-cuts figure > img { width: 96px; height: 96px; object-fit: contain; image-rendering: pixelated; background: #242424; }
 .fx-empty { margin: auto; color: #a3a3a3; }
 .fx-palette { display: flex; flex-wrap: wrap; align-content: start; gap: 5px; padding: 8px; }
 .fx-palette button { width: 24px; height: 24px; border: 1px solid #8a8a8a; border-radius: 3px; }
 .fx-palette button[aria-pressed='true'] { outline: 2px solid var(--ws-orange); outline-offset: 1px; }
 .fx-preview { width: 100%; height: 100%; display: flex; align-items: center; justify-content: safe center; gap: 12px; overflow: auto; }
-.fx-prior-compare { position: absolute; inset: auto 0 8px; }
 .fx-preview figure { margin: 0; flex: none; text-align: center; }
 .fx-preview figcaption { padding-top: 5px; }
 .fx-preview-art {

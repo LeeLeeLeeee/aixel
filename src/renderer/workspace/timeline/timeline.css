@@ -17,16 +17,31 @@
 .wt-controls select, .wt-cut, .wt-cell, .wt-ms, .wt-row-name, .wt-interval-label {
   cursor: pointer;
 }
-.wt-speed { flex: none; width: 52px; text-align: center; }
-/* W85 0.25배: the shown speed fits the same 52px. */
+/* W87: 재생 40 · 이전 컷 36 · 다음 컷 36 · 속도 60 · 반복 40. */
+.wt-controls :is(.wt-play, .wt-repeat) { width: 40px; }
+.wt-speed { flex: none; width: 60px; text-align: center; }
+.wt-controls .wt-speed:disabled { color: #5c5c5c; cursor: default; }
 .wt-controls .wt-speed {
   appearance: none;
   padding: 0 12px 0 3px;
   background: #151515 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23a3a3a3'/%3E%3C/svg%3E") no-repeat right 4px center;
   font-size: 12px;
 }
-/* 컷 더하기: the last cut's head's right. */
-.wt-columns-end { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 4px; }
+/* 머리 줄 오른쪽 끝: stays in view while the cuts scroll under it. */
+.wt-end {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-left: 1px solid #262626;
+  background: #0a0a0a;
+}
+.wt-end-sep { flex: none; width: 1px; height: 22px; background: #353535; }
 .wt-row-text { position: relative; flex: 1; min-width: 0; }
 .wt-row-label { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .wt-row-time {
@@ -56,7 +71,8 @@
   border: 0;
   background: none;
 }
-.wt-row-note { flex: 0 1 auto; color: #b5b5b5; font-size: 11px; }
+/* The note gives way before the name does; 「편집」 still fits. */
+.wt-row-note { flex: 0 1000 auto; min-width: 24px; color: #b5b5b5; font-size: 11px; }
 
 .wt-track { position: relative; display: flex; flex: none; min-height: 0; }
 .wt-column, .wt-cell {
