@@ -204,10 +204,10 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     : accepted && !asked ? 'received'
     : 'prep'
 
-  // A result not received yet is judged against the shape it was asked with (비교, 막힌 조각만 다시 요청), not one
-  // changed since; before a request the screen shows the one it would send.
+  // Sent and received results show the shapes used by their requests. Preparation shows the next request's shape.
   const sentPhase = phase === 'asking' || phase === 'failed' || phase === 'checking' || phase === 'checkFailed' || phase === 'result' || phase === 'blocked'
-  const shownEdge: TileEdgeRun | null = !ask ? null : edgeShownRun(ask.file, ask.edge, chosenBand, sentPhase)
+  const shownEdge: TileEdgeRun | null = phase === 'received' && accepted ? accepted.edge
+    : ask ? edgeShownRun(ask.file, ask.edge, chosenBand, sentPhase) : null
   // 받기 going on in the app (this screen left and opened again meanwhile): read until it ends.
   useEffect(() => {
     if (!ask?.accepting || busy === 'accept') return

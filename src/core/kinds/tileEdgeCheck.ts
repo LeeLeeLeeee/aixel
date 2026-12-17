@@ -45,7 +45,7 @@ export interface EdgeCheckCounts {
   pieces: EdgePieceCount[]
   pairs: number
   seamPixels: number
-  /** Island pixels to fill from the shape (빈 픽셀, 팔레트 밖 색, seam), by piece number. */
+  /** Island pixels to restore or reopen from the shape, by piece number. */
   fill: Map<number, number[]>
 }
 
@@ -135,32 +135,63 @@ export function edgeCheckCounts(input: EdgeCheckInput): EdgeCheckCounts {
   return { pieces, pairs, seamPixels, fill }
 }
 
-/** Restore missing material and reopen transparent regions by removing their added boundary pixels. */
+/** Restore misplaced pixels and open a path from each selected transparent gap to the outside. */
 export function edgeFillPixels({ shape, placed, band, holes }: Pick<EdgeCheckInput, 'shape' | 'placed' | 'band' | 'holes'>,
   pixels: readonly number[]): number[] {
   const fill = new Set<number>()
-  const clear: number[] = []
-  const seen = new Set<number>()
+  const gaps = new Set<number>()
   for (const i of pixels) {
     if (holes?.[i] && shape.data[i * 4 + 3] === 0) {
-      if (!seen.has(i)) clear.push(i)
-      seen.add(i)
+      gaps.add(i)
     } else {
       fill.add(i)
     }
   }
+  if (!gaps.size) return [...fill]
+
   const { width, height } = shape
-  // The hole can span pieces. Follow it and the added paint within the shape's original transparent area.
-  for (const i of clear) {
-    const x = i % width
-    const neighbours = [x > 0 ? i - 1 : -1, x + 1 < width ? i + 1 : -1, i - width, i + width]
-    for (const next of neighbours) {
-      if (next < 0 || next >= width * height || seen.has(next) || shape.data[next * 4 + 3] !== 0) continue
-      const added = band[next] && placed.data[next * 4 + 3] === 255
-      if (!holes?.[next] && !added) continue
-      if (added) fill.add(next)
-      seen.add(next)
-      clear.push(next)
+  const area = width * height
+  const unseen = -2
+  const outside = -1
+  const towardOutside = new Int32Array(area).fill(unseen)
+  let open: number[] = []
+  let painted: number[] = []
+  const visit = (i: number, from: number): void => {
+    if (towardOutside[i] !== unseen || shape.data[i * 4 + 3] !== 0) return
+    if (placed.data[i * 4 + 3] === 0 || fill.has(i)) open.push(i)
+    else if (band[i]) painted.push(i)
+    else return
+    towardOutside[i] = from
+  }
+  // Match the fit's cardinal connectivity. Explore by number of added pixels to remove, with open space free.
+  for (let x = 0; x < width; x++) {
+    visit(x, outside)
+    visit(area - width + x, outside)
+  }
+  for (let y = 1; y < height - 1; y++) {
+    visit(y * width, outside)
+    visit(y * width + width - 1, outside)
+  }
+  while (open.length || painted.length) {
+    // Finish the free region before taking another paid step at this depth, so it gets one opening.
+    while (open.length) {
+      const i = open.pop()!
+      const x = i % width
+      if (x > 0) visit(i - 1, i)
+      if (x + 1 < width) visit(i + 1, i)
+      if (i >= width) visit(i - width, i)
+      if (i + width < area) visit(i + width, i)
+    }
+    open = painted
+    painted = []
+  }
+  // Gaps in the same transparent region share the path and can span pieces.
+  for (const gap of gaps) {
+    for (let i = gap; i !== outside && towardOutside[i] !== unseen; ) {
+      if (placed.data[i * 4 + 3] === 255) fill.add(i)
+      const next = towardOutside[i]
+      towardOutside[i] = unseen
+      i = next
     }
   }
   return [...fill]

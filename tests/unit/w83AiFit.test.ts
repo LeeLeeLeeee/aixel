@@ -102,7 +102,7 @@ it('옆뷰 눈 덮개의 닫힌 빈 곳을 허용 띠에서 열면 Python과 TS 
   expect(before.holes?.reduce((n, p, i) => n + Number(p === 1 && !before.band[i]), 0)).toBe(628)
   expect(before.counts.pieces.reduce((n, piece) => n + piece.closed, 0)).toBeGreaterThan(628)
   const repair = edgeFillPixels(before, [...before.counts.fill.values()].flat())
-  expect(repair.length).toBeGreaterThan(0)
+  expect(repair).toHaveLength(12)
   for (const i of repair) before.placed.data.set(before.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
   await writeFile(join(dir, 'input.png'), encodePng(before.placed))
   const after = await check(dir)
@@ -124,17 +124,24 @@ it('쿼터뷰 덮개의 빈 아래는 통과하고 덮개 안쪽에 뚫린 원�
   expect(await inspect(dir)).toMatchObject({ ok: false, message: expect.stringContaining('원본 견본의 면 안에 빈 곳') })
 }, 20_000)
 
-it('띠 밖의 투명 픽셀이 갇히면 픽셀과 조각 검사에서 같은 구멍을 잡는다', async () => {
+it('띠 밖 투명 픽셀을 가둔 테두리에 장식이 붙어 있어도 한 픽셀만 열어 검사에 통과한다', async () => {
   const dir = await fixture('top-down')
   const picture = decodePng(await readFile(join(dir, 'island-base.png')))
   const band = blankImage(picture.width, picture.height)
-  // Piece 4, local (2, 2). Leave a diagonal opening, with all four cardinal neighbours opaque.
+  // Piece 4, local (2, 2) and (3, 2). Leave a diagonal opening in the painted ring.
   const x = 34, y = 2
   const gap = y * picture.width + x
   expect(picture.data[gap * 4 + 3]).toBe(0)
-  for (let row = y - 1; row <= y + 1; row++) for (let col = x - 1; col <= x + 1; col++) {
+  expect(picture.data[(gap + 1) * 4 + 3]).toBe(0)
+  for (let row = y - 1; row <= y + 1; row++) for (let col = x - 1; col <= x + 2; col++) {
     const i = row * picture.width + col
-    if (i === gap || (row === y - 1 && col === x - 1)) continue
+    if ((row === y && (col === x || col === x + 1)) || (row === y - 1 && col === x - 1)) continue
+    band.data.fill(255, i * 4, i * 4 + 4)
+    picture.data.set([0x43, 0x85, 0x75, 255], i * 4)
+  }
+  const decoration = [gap + picture.width + 3, gap + picture.width + 4]
+  for (const i of decoration) {
+    expect(picture.data[i * 4 + 3]).toBe(0)
     band.data.fill(255, i * 4, i * 4 + 4)
     picture.data.set([0x43, 0x85, 0x75, 255], i * 4)
   }
@@ -146,16 +153,21 @@ it('띠 밖의 투명 픽셀이 갇히면 픽셀과 조각 검사에서 같은 �
   expect(closed.report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(false)
   expect(closed.band[gap]).toBe(0)
   expect(closed.holes?.[gap]).toBe(1)
-  expect(closed.empty).toBe(1)
-  expect(closed.counts.pieces[4]).toMatchObject({ empty: 1, errors: [{ x: 2, y: 2 }] })
+  expect(closed.holes?.[gap + 1]).toBe(1)
+  expect(closed.empty).toBe(2)
+  expect(closed.counts.pieces[4]).toMatchObject({ empty: 2, errors: [{ x: 2, y: 2 }, { x: 3, y: 2 }] })
   expect(closed.counts).toMatchObject({ pairs: 128, seamPixels: 0 })
 
-  picture.data.fill(0, (gap + 1) * 4, (gap + 2) * 4)
-  await writeFile(input, encodePng(picture))
+  const repair = edgeFillPixels(closed, closed.counts.fill.get(4)!)
+  expect(repair).toHaveLength(1)
+  expect([gap - picture.width, gap + 1 - picture.width, gap - 1, gap + 2, gap + picture.width, gap + 1 + picture.width]).toContain(repair[0])
+  for (const i of repair) closed.placed.data.set(closed.shape.data.subarray(i * 4, i * 4 + 4), i * 4)
+  await writeFile(input, encodePng(closed.placed))
   const opened = await check(dir)
   expect(opened.report.checks.find(({ id }) => id === 'alpha')?.ok).toBe(true)
   expect(opened.holes?.[gap]).toBe(0)
   expect(opened.empty).toBe(0)
+  for (const i of decoration) expect(opened.placed.data.slice(i * 4, i * 4 + 4)).toEqual(closed.placed.data.slice(i * 4, i * 4 + 4))
 })
 
 it('쿼터뷰 띠 밖의 1px 투명 줄은 마름모 바깥과 연결된 경우에만 복원한다', async () => {
