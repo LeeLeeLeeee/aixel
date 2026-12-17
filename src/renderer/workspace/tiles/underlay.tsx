@@ -52,7 +52,8 @@ export function useUnderlay(target: StageTarget, tileSize: number, on: boolean):
     let live = true
     void tileOf(picked.picture).then((underlay) => { if (live) setMaterial({ id: choice, underlay }) }, () => { if (live) setFailed(true) })
     return () => { live = false }
-  }, [picked?.picture])
+    // The choice too: two materials may share one picture.
+  }, [picked?.picture, choice])
   const pick = (value: string): void => {
     chosen.set(key, value)
     setChoice(value)
