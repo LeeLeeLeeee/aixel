@@ -1,6 +1,6 @@
 import { checkIsOff } from '../../shared/checkSettings'
 import type { StageCheck, StageTarget } from '../../shared/stages'
-import { MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, WALL_FINISH_STAGE, type TileKindSettings } from '../../shared/tileKinds'
+import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, WALL_FINISH_STAGE, type TileKindSettings } from '../../shared/tileKinds'
 import type { TileWorkspaceCrop, TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import type { EditChange, ValueChange } from '../edits'
@@ -166,8 +166,6 @@ export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, c
   const mask = editableOf(settings, base, cut, source, true)
   return bodyChange(doc, cut, fillWallHoles(settings.wall, image, mask, doc.palette))
 }
-
-export const BOX_SEAMS_CHECK = 'boxSeams'
 
 /**
  * W95 (w95-box-wall.md 5-5): 「이음 되돌리기」 in 04 of a box wall. The edge lines the failing 조각 이음 check points at get

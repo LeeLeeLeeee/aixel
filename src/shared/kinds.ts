@@ -103,13 +103,22 @@ export type PropView = 'side' | 'top-down' | 'quarter'
 export type PropLightColor = 'warm' | 'white'
 export type PropLightRange = 'small' | 'medium' | 'large'
 
-export const EXIT_SIDES = { up: '위', down: '아래', side: '옆' } as const
+/** W95: `side-right` is the frame of a top-down room's right wall, drawn as it is (the game mirrors `side` without one). */
+export const EXIT_SIDES = { up: '위', down: '아래', side: '옆', 'side-right': '오른쪽' } as const
 export const EXIT_STATES = { closed: '닫힘', open: '열림', locked: '잠김' } as const
+
+/** The sides a view's door frame can face and their names: top-down has a left (`side`) and a right frame. */
+export function exitSidesOf(view: PropView): [keyof typeof EXIT_SIDES, string][] {
+  const sides = Object.entries(EXIT_SIDES) as [keyof typeof EXIT_SIDES, string][]
+  return view === 'top-down' ? sides.map(([side, label]) => [side, side === 'side' ? '왼쪽' : label]) : sides.filter(([side]) => side !== 'side-right')
+}
 
 export interface ExitFrameFields {
   exitSide?: keyof typeof EXIT_SIDES
   exitState?: keyof typeof EXIT_STATES
   exitSet?: string
+  /** W95 「바닥에 눕힘」: a top-down door frame drawn flat with the box walls, under every actor. Left out otherwise. */
+  exitLayer?: 'floor'
 }
 
 export interface PropSettings extends ExitFrameFields {
@@ -391,9 +400,14 @@ export function propSettingsProblem(prop: PropSettings): string | null {
   if (prop.exitFrame && (cols !== 1 || rows !== 1)) return '바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.'
   const doorSizeProblem = topExitFrameProblem(prop, propCanvas(prop))
   if (doorSizeProblem) return doorSizeProblem
+  if (prop.exitLayer !== undefined) {
+    if (prop.exitLayer !== 'floor' || !prop.exitFrame || prop.view !== 'top-down') return '바닥에 눕힘은 위에서 본 방 출구 문틀에서만 고릅니다.'
+    if (prop.heightAllowance !== 0) return '바닥에 눕히는 문틀은 위쪽 여유 없이 1×1칸으로 맞춰 주세요.'
+  }
   const { exitSide, exitState, exitSet } = prop
   if (exitSide === undefined && exitState === undefined && exitSet === undefined) return null
   if (!prop.exitFrame) return '방 출구 문틀에서만 방향과 상태를 정할 수 있습니다.'
+  if (exitSide === 'side-right' && prop.view !== 'top-down') return '오른쪽 문틀은 위에서 본 소품에서만 고릅니다.'
   if (!Object.hasOwn(EXIT_SIDES, exitSide ?? '') || !Object.hasOwn(EXIT_STATES, exitState ?? '') || !exitSet) {
     return '문틀 방향, 상태, 벌 이름을 모두 채워 주세요.'
   }

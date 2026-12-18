@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, TILESET_FINISH_STAGE, tilesetCanvas, type TileKindSettings, type TileTransform } from '../../shared/tileKinds'
+import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, TILESET_FINISH_STAGE, isBoxWall, tilesetCanvas, type TileKindSettings, type TileTransform } from '../../shared/tileKinds'
 import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
@@ -428,6 +428,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const designStage = p.stages.find(({ def }) => def.candidates && def.id !== stageId)
   // W82 Tkind (KindWall): a wall's blocking check with marks: which piece it is in, and its cells on that piece.
   const pieces = wallPieces(settings)
+  const boxWall = settings?.kind === 'wall' && isBoxWall(settings.wall)
+  // W95 5-5: 손질 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them.
+  const brokenSeams = boxWall && stageId === '04-touch' && !p.candidate && !p.waiting && !!stage.checks?.checks.some(({ id, ok }) => id === BOX_SEAMS_CHECK && !ok)
   const wallBlock = pieces.length && layout !== 'room' ? blocked.find((item) => item.level === 'block' && (item.areas?.length || item.cells.length)) : undefined
   const blockMarks = wallBlock ? marksOf(wallBlock) : []
   const blockPiece = wallBlock ? markedPiece(pieces, blockMarks) : -1
@@ -584,7 +587,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       {wallCompare ? <select className="ws-btn tw-select-piece" aria-label="비교할 조각" value={shownPiece} onChange={(event) => setComparePiece(Number(event.target.value))}>
         {pieces.map((_, i) => <option key={i} value={i}>조각 {i + 1}</option>)}
       </select> : null}
-      {cut && p.candidate?.onFillHoles ? <button className="ws-btn" disabled={!canEdit} onClick={() => {
+      {cut && brokenSeams ? <button className="ws-btn" disabled={!canEdit} onClick={() => void edit({ kind: 'restore-seams', cut: cut.id })}>이음 되돌리기</button> : null}
+      {cut && p.candidate?.onFillHoles && !boxWall ? <button className="ws-btn" disabled={!canEdit} onClick={() => {
         setFillBefore(result?.afterPreview ?? null)
         p.candidate?.onFillHoles?.(cut.id)
         setCompare(true)
@@ -633,7 +637,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         </div>
         : showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
           label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
-        : showRoom ? <div className="tw-preview"><img src={room} alt={settings?.kind === 'wall' && settings.wall.view === 'top-down' ? '견본 방 · 사각 방과 꺾인 방' : '인물을 세운 견본 방'} /></div>
+        : showRoom ? <div className="tw-preview"><img src={room} alt={boxWall ? '견본 방 · 十자 방과 네 방향 문 방' : settings?.kind === 'wall' && settings.wall.view === 'top-down' ? '견본 방 · 사각 방과 꺾인 방' : '인물을 세운 견본 방'} /></div>
         // W84: a tileset's result is its pieces on one sheet, over the checker (a 빈 곳 덮개's first piece is clear).
         : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"
           {...(p.kind === 'tileset' ? { className: 'tw-result-sheet', style: { width: width * canvasScale } } : {})} /> : null}</div>

@@ -16,7 +16,7 @@ import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
-import { joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type TileKindSettings } from '../../shared/tileKinds'
+import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunAccountFields, RunToolField, saveTool, useRunChoice } from '../common/RunChoice'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
@@ -676,8 +676,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // cover is made from it once its 마무리 is confirmed (`coverFirst.ts`). The request may stay empty: the words say it.
   const cover = coverFirst(tileset)
   const coverMaterialName = cover ? coverMaterialNameOf(cover.upper.description) : ''
-  const madeRequest = request.trim() || joinedWords?.request || ''
-  const madeName = name.trim() || defaultName || joinedWords?.name || ''
+  // W95: a box wall says its material in its own field, so the request may stay empty; a material asset becomes the
+  // first 시안 in the app (no AI run), as two joined materials do.
+  const boxWall = tile?.settings.kind === 'wall' && isBoxWall(tile.settings.wall) ? tile.settings.wall : null
+  const wallWords = boxWall ? boxWallWords(boxWall.material.source === 'words' ? boxWall.material.description.trim() : tileForm.wallAsset?.name ?? '') : null
+  const appStart = !!joined || (!!boxWall && !!tileForm.wallAsset)
+  const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || ''
+  const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
   const sameName = !effectSet && madeName && names.includes(madeName)
     ? '같은 이름 있음' : null
@@ -766,7 +771,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     // W65 리뷰 7: the name the asset gets (typed, from the request, or the joined tileset's), first so the one line shows it.
     cover ? `재질 이름 ${coverMaterialName || '설명에서'}` : madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
     // W66g 리뷰 9: the AI and its account sit folded here, so the line says them.
-    ...(!specialEffect && !importing && !modeling && !hasStartingPicture && !joined ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
+    ...(!specialEffect && !importing && !modeling && !hasStartingPicture && !appStart ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
     ...(kind === 'character' ? [
       // W75real2-10: a plan with a game size says its measure, as the 몸 틀 line does.
       typedHeight === null && gameSize ? bodySizeSummary({ ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)
@@ -778,7 +783,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !joined && !cover
+  const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !appStart && !cover
   const batchMode = batch && batchable
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && autoCharacterName ? batchRows.map((row) => {
@@ -808,13 +813,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
-        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : hasStartingPicture || joined ? null : pick.why)
+        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : hasStartingPicture || appStart ? null : pick.why)
     )
 
   // W65 (종합 2): the button says when it calls an AI, and which.
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
     : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
-    : hasStartingPicture || joined ? '에셋 만들기' : cover ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
+    : hasStartingPicture || appStart ? '에셋 만들기' : cover ? `재질부터 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}` : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -933,13 +938,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
         mannequinReference, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
-    if (!hasStartingPicture && !joined) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
+    if (!hasStartingPicture && !appStart) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
     return { ok: true, assetId: made.assetId }
   }
 
   /** The made asset's design run (none for a start picture); 리뷰 3: a batch line asks again with this alone. */
   const startDesign = async (assetId: string): Promise<DesignStart> => {
-    if (hasStartingPicture || joined) return { ok: true }
+    if (hasStartingPicture || appStart) return { ok: true }
     const started = await window.aixelRuns.startRun({
       target: { root, assetId, stageId: '01-design' },
       task: painting ? { kind: 'method', payload: { kind: 'paint-design', count: 3 } } : { kind: 'stage', design: { count: 3 } },
@@ -1002,12 +1007,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const kindLabel = KIND_CARDS.find((card) => card.id === kind)?.label ?? '에셋'
   // The side form's last branch: a request made with the AI (or from a start picture), not a special effect or an import.
   const normal = !specialEffect && !importing && !modeling
-  const usesAi = normal && !hasStartingPicture && !joined
+  const usesAi = normal && !hasStartingPicture && !appStart
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
-  const startWords = !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
-  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? `${startWords} · 하나씩` : cover ? '재질부터 · 하나씩' : null
+  const startWords = boxWall ? '재질로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
+  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : appStart ? `${startWords} · 하나씩` : cover ? '재질부터 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
     setBatch(on)
@@ -1026,7 +1031,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ...Array.from(batchStyleCounts, ([label, count]) => `${label} ${count}줄`)].join(' · ')
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
-      : hasStartingPicture ? '고른 그림으로 시작' : joined ? startWords
+      : hasStartingPicture ? '고른 그림으로 시작' : appStart ? startWords
       : cover ? '위 재질부터 시안 3장 · 확정 뒤 덮개'
       : batchMode ? batchWords
       : styleEnabled && selectedStyle

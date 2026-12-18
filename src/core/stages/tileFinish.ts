@@ -8,7 +8,7 @@ import { documentHash } from '../stage'
 import { CLEAN, PIXEL, TOUCH } from './character'
 import { readTileRequest, type KindArtifacts } from './kinds'
 import { pixelDocument, reference } from './pictures'
-import { wallActorPng } from './wallRoom'
+import { wallActorPng, wallFloorPng } from './wallRoom'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
@@ -101,7 +101,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     }
   } else {
     const actorPng = await wallActorPng(asset, settings.wall.actor)
-    output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng }, dir, toolOptions)
+    output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng, floor: await wallFloorPng(asset, settings) }, dir, toolOptions)
     if (!check || options.tileRepair) document = { ...source, finish: await wallFinishOf(asset, output) }
     else if (document.finish?.kind === 'wall' && output.result.wall) {
       wallPieces = (await wallFinishOf(asset, output)).pieces ?? undefined

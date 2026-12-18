@@ -53,7 +53,7 @@ import { DIRECTION_WORDS, sceneCheckWords } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { CONFIRM_REASON_LIMIT, type MaterialEdge } from '../../shared/tileKinds'
+import { CONFIRM_REASON_LIMIT, isBoxWall, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
 import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST } from '../workspace/tiles/TilesetVariants'
 import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
@@ -1673,7 +1673,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     )
     if (stage.state === 'upstream-changed' && internalUpstream) {
       const c = internalUpstream
+      const wall = stages.map(({ kindPanel }) => kindPanel?.tileSettings).find((s) => s?.kind === 'wall')
       return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy}
+        restartWords={stage.def.id === '04-touch' && wall?.kind === 'wall' && isBoxWall(wall.wall) ? '손질은 새 판에 옮겨지지 않습니다 · 옛 판에 남음' : undefined}
         modelBehind={traits.jointsFromModel && rigChain.includes(MANNEQUIN_STAGE)} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     // M10c: an AI request on the model draft, as 「이유만 적고 다시」. The AI changes values by name only.

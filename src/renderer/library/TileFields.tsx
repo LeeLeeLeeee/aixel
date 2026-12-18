@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared/stages'
-import { defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, TOP_WALL_SHAPE_LABELS, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
 import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
 
@@ -25,11 +25,18 @@ interface TileForm {
   capHeight: string
   walls: 6 | 10
   actor: string
+  /** W95: a top-down wall's shape; a new one is 「상자 안」. */
+  shape: TopWallShape
+  /** W95 box wall: its material in words, or a material asset (every variant of its confirmed version). */
+  wallWords: string
+  wallAsset: AssetOutputChoice | null
+  /** W95 box wall: the floor asset under its sample rooms (a top-down material or tileset), or ''. */
+  floor: string
   /** M41: 「움직임: 흐르는 물」 adds 06 움직임 after 05 (tilesets only). */
   motion: boolean
 }
 
-export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, frontHeight: 1, capHeight: '', walls: 6, actor: '', motion: false }
+export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, frontHeight: 1, capHeight: '', walls: 6, actor: '', shape: 'box', wallWords: '', wallAsset: null, floor: '', motion: false }
 
 const VIEW_NOW: Record<TileView, string> = { side: '옆 단면', 'top-down': '탑다운 바닥', quarter: '마름모 바닥' }
 const REPEAT_NOW: Record<TileForm['repeat'], string> = { horizontal: '좌우 이음', vertical: '위아래 이음', both: '사방 이음' }
@@ -82,13 +89,19 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     }
     return { source: 'asset' as const, assetId: id }
   }
+  const topWall = () => {
+    if (form.shape !== 'box') return { view: 'top-down' as const, frontHeight: form.frontHeight, capHeight: form.capHeight === '' ? defaultTopWallCapHeight(tileSize) : Number(form.capHeight) }
+    const found = form.wallAsset
+    if (found && !found.version) inputWhy = '마무리를 확정한 재질 선택 필요'
+    else if (found?.version) inputs.push({ slot: BOX_WALL_MATERIAL_SLOT, assetId: found.assetId, version: found.version })
+    return { view: 'top-down' as const, shape: 'box' as const, floor: form.floor || null,
+      material: found ? { source: 'asset' as const, assetId: found.assetId } : { source: 'words' as const, description: form.wallWords.trim() } }
+  }
   const settings: TileKindSettings = kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
       ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
-      : { kind, wall: { tileSize, actor: form.actor || null, ...(wallView(profile) === 'top-down'
-        ? { view: 'top-down', frontHeight: form.frontHeight, capHeight: form.capHeight === '' ? defaultTopWallCapHeight(tileSize) : Number(form.capHeight) }
-        : { view: 'quarter', height: form.height, layout: form.walls }) } }
+      : { kind, wall: { tileSize, actor: form.actor || null, ...(wallView(profile) === 'top-down' ? topWall() : { view: 'quarter', height: form.height, layout: form.walls }) } }
   const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.' : null
   const why = wallWhy ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
@@ -126,6 +139,8 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
   const materials = outputs.filter(({ kind }) => kind === 'material')
   const usable = materials.filter(({ output, version }) => version && output?.shape === 'picture' && output.width === size && output.height === size)
   const unavailable = materials.filter((row) => !usable.includes(row))
+  // W95: a box wall takes a material of any tile size (its repeat is laid along the wall as it is).
+  const confirmedMaterials = materials.filter(({ output, version }) => version && output?.shape === 'picture')
   const gameView = profileView(profile)
   const view = form.view || gameView
   const lowerMode = lowerModeOf(form, view)
@@ -248,6 +263,32 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
     </> : null}
     {kind === 'wall' ? <>
       {wallView(profile) === 'top-down' ? <>
+      <div className="seg" role="group" aria-label="벽 모양">
+        {(Object.keys(TOP_WALL_SHAPE_LABELS) as TopWallShape[]).map((shape) => <button key={shape} type="button" aria-pressed={form.shape === shape}
+          onClick={() => onChange({ ...form, shape })}>{TOP_WALL_SHAPE_LABELS[shape]}</button>)}
+      </div>
+      {form.shape === 'box' ? <>
+      <label>재질
+        <select className="input" aria-label="재질" value={form.wallAsset ? `${form.wallAsset.assetId}/${form.wallAsset.version?.version}` : ''} onChange={(e) => {
+          onChange({ ...form, wallAsset: confirmedMaterials.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value) ?? null })
+        }}>
+          <option value="">말로 설명</option>
+          {groupedByGame(confirmedMaterials, profile, profiles).map(([game, rows]) => <optgroup key={game} label={game}>
+            {rows.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · {version?.version}판</option>)}
+          </optgroup>)}
+        </select>
+      </label>
+      <div style={{ minHeight: 36 }}>
+        {form.wallAsset ? <span className="hint">변형 모두 사용</span>
+          : <input className="input" aria-label="재질 설명" placeholder="예: 푸른 돌벽" value={form.wallWords} maxLength={200}
+            onChange={(e) => onChange({ ...form, wallWords: e.target.value })} />}
+      </div>
+      <label>견본 방의 바닥<select className="input" aria-label="견본 방의 바닥" value={form.floor} onChange={(e) => onChange({ ...form, floor: e.target.value })}>
+        <option value="">고르지 않음</option>
+        {outputs.filter(({ kind, version, view }) => (kind === 'material' || kind === 'tileset') && version && view === 'top-down')
+          .map(({ assetId, name }) => <option key={assetId} value={assetId}>{name}</option>)}
+      </select></label>
+      </> : <>
       <label>앞면 높이 (칸)
         <select className="input" value={form.frontHeight} onChange={(e) => onChange({ ...form, frontHeight: e.target.value === '2' ? 2 : 1 })}>
           <option value={1}>1</option><option value={2}>2</option>
@@ -258,6 +299,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
           placeholder={String(defaultTopWallCapHeight(size))} value={form.capHeight}
           onChange={(e) => onChange({ ...form, capHeight: e.target.value })} />
       </label>
+      </>}
       </> : wallView(profile) === 'quarter' ? <>
       <label>높이 (칸)<select className="input" value={form.height} onChange={(e) => onChange({ ...form, height: Number(e.target.value) })}>
         {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}

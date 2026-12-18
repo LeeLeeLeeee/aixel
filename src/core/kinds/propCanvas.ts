@@ -136,10 +136,10 @@ export function propCanvasView(request: KindRequestFile | null, latest: VersionF
   return { size, tileSize: prop.tileSize, view: prop.view, exitFrame: prop.exitFrame, width, height, why: propCanvasWhy(latest, draftHash) }
 }
 
-export function propExitFields(prop: PropSettings): Pick<PropJson, 'exitFrame' | 'exitSide' | 'exitState' | 'exitSet'> {
-  const { exitFrame, exitSide, exitState, exitSet } = prop
-  if (exitSide === undefined && exitState === undefined && exitSet === undefined) return exitFrame ? { exitFrame: true } : {}
+export function propExitFields(prop: PropSettings): Pick<PropJson, 'exitFrame' | 'exitSide' | 'exitState' | 'exitSet' | 'exitLayer'> {
+  const { exitFrame, exitSide, exitState, exitSet, exitLayer } = prop
+  if (exitSide === undefined && exitState === undefined && exitSet === undefined && exitLayer === undefined) return exitFrame ? { exitFrame: true } : {}
   const problem = propSettingsProblem(prop)
   if (problem) throw new Error(problem)
-  return { exitFrame: true, ...(exitSide && exitState && exitSet && { exitSide, exitState, exitSet }) }
+  return { exitFrame: true, ...(exitSide && exitState && exitSet && { exitSide, exitState, exitSet }), ...(exitLayer && { exitLayer }) }
 }

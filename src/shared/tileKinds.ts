@@ -133,6 +133,8 @@ export const isFrontWall = (wall: WallSettings): wall is FrontWallSettings => wa
 
 /** W95 box wall: piece names in atlas column order, variants (atlas rows) and shade pieces, from the rule file shared with the game. */
 export const BOX_WALL_ROLES: readonly string[] = boxWallRules.roles
+/** 05's 조각 이음 check (told early at 02–04 as a notice): its marks are the edge lines 04 can put back. */
+export const BOX_SEAMS_CHECK = 'boxSeams'
 export const BOX_WALL_VARIANTS = boxWallRules.variants.max
 export const BOX_SHADE_ROLES: readonly string[] = boxWallRules.shade.roles
 /** The input slot a box wall takes its material asset through (assetInputs.ts). */
@@ -514,6 +516,11 @@ export function tilesetJoinsShape(tileset: Pick<TilesetSettings, 'upper' | 'lowe
 export function joinedTilesetWords(upper: string, lower: string, layout: number): { request: string; name: string } {
   const pair = `${upper}${wordJosa(upper, '과', '와')} ${lower}`
   return { request: `${pair} 경계`, name: `${pair} ${layout}장` }
+}
+
+/** W95: the request and name of a box wall made without typing them: its material's words or its material asset's name. */
+export function boxWallWords(material: string): { request: string; name: string } | null {
+  return material ? { request: `${material} 벽`, name: `${material} 벽` } : null
 }
 
 export function tilesetQuarterSides(tileset: TilesetSettings): QuarterSides | undefined {
