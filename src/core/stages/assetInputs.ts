@@ -7,9 +7,9 @@ import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { finishedKindPicture } from './pictures'
-import { blankImage, decodePng, encodePng, paste } from '../png'
-import { framePng } from '../kinds/run'
+import { blankImage, encodePng, paste } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
 import { openLibrary, type Library } from '../library'
@@ -82,7 +82,10 @@ export async function materialVariantStrip(lib: Library, ref: InputVersionRef): 
     throw new Error('재질은 마무리를 확정한 재질 에셋에서 골라 주세요')
   }
   const strip = blankImage(doc.width * doc.frames.length, doc.height)
-  for (const [index, { id }] of doc.frames.entries()) paste(strip, decodePng(await framePng(source, doc, id)), index * doc.width, 0)
+  for (const [index, { id }] of doc.frames.entries()) {
+    const frame = await renderFrame(doc, { blobs: source.blobs }, id, BODY_KINDS, true)
+    paste(strip, frame, index * doc.width, 0)
+  }
   return { source, bytes: encodePng(strip), variants: doc.frames.length }
 }
 
