@@ -14,14 +14,24 @@ import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMo
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
-import { buildPastMotionReview, pickGoing, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
+import { motionActions } from './motionActions'
+import { buildPastMotionReview, notifyMotionActions, pickGoing, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { rebuildableOldMotions, rebuildOldMotions, rebuildState, stopRebuild } from './motionRebuild'
 import { runService } from './runner/service'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
 
+async function withMotionActions<T>(changed: Promise<T>): Promise<T> {
+  try {
+    return await changed
+  } finally {
+    notifyMotionActions()
+  }
+}
+
 export function registerMotionsIpc(): void {
+  ipcMain.handle(MOTIONS_IPC.actions, (_event, root: string) => motionActions(root))
   ipcMain.handle(MOTIONS_IPC.list, async (_event, target: Omit<StageTarget, 'stageId'>) => {
     const list = await listMotions(target)
     const rebuild = rebuildState(target)
@@ -63,6 +73,7 @@ export function registerMotionsIpc(): void {
         if (!result.ok) throw new Error(result.error)
       }
     })
+    notifyMotionActions()
     return true
   })
   ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
@@ -107,14 +118,14 @@ export function registerMotionsIpc(): void {
     return diffMotion(before, after).removed.length
   })
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
-  ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => saveMotionPlan(target, plan))
-  ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => rebaseAnyMotion(target, await python()))
+  ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => withMotionActions(saveMotionPlan(target, plan)))
+  ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => withMotionActions(rebaseAnyMotion(target, await python())))
   ipcMain.handle(MOTIONS_IPC.keep, (_event, target: StageTarget) => keepMotionSource(target))
   ipcMain.handle(MOTIONS_IPC.confirm, (_event, target: StageTarget, hash: string, leavePictureIssues?: boolean, reason?: unknown) => confirmMotion(target, hash, leavePictureIssues === true, typeof reason === 'string' ? reason : ''))
   ipcMain.handle(MOTIONS_IPC.fromModel, async (_event, target: Omit<StageTarget, 'stageId'>, request: ModelMotionRequest) =>
-    createModelMotion(target, request, await python()))
+    withMotionActions(createModelMotion(target, request, await python())))
   ipcMain.handle(MOTIONS_IPC.takeModel, async (_event, target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean) => {
-    const answer = await takeModelVersion(target, choices, await python(), skipCutCleanup)
+    const answer = await withMotionActions(takeModelVersion(target, choices, await python(), skipCutCleanup))
     return { ...answer, view: await openMotion(target) }
   })
   ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget, skipCutCleanup?: boolean) => {
@@ -123,7 +134,7 @@ export function registerMotionsIpc(): void {
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
-    buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {
+    withMotionActions(buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {
       if (!event.sender.isDestroyed()) event.sender.send(MOTIONS_IPC.buildPastReviewProgress, target, runId, phase)
-    }))
+    })))
 }

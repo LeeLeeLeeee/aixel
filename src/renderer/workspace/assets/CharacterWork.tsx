@@ -37,7 +37,7 @@ export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'jo
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string }
 
 /** What the screen was asked to open (App): the pose task or a motion (null: the first with cuts). */
-export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
+export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus; showResult?: boolean }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -446,7 +446,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (want.kind === 'joints') return setPlace({ kind: legacyRig && !jointsPrepared ? 'pose' : 'joints' })
     if (want.kind === 'motion') {
       // A cut request is for this very stage, also when its motion is unfinished.
-      if (want.stageId && (want.frameIds?.length || want.todoFocus)) {
+      if (want.stageId && (want.frameIds?.length || want.todoFocus || want.showResult)) {
         setDir(read.list.motions.find((m) => m.stageId === want.stageId)?.direction?.dir ?? null)
         return setPlace({ kind: 'motion', stageId: want.stageId })
       }
@@ -540,6 +540,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const noCuts = place?.kind === 'motion' && noCutsYet(read?.list.motions.find(({ stageId }) => stageId === place.stageId))
   const editorStage = place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS : PARTS
   const workStage = motionStage ?? (place?.kind === 'joints' || place?.kind === 'pose' ? editorStage : null)
+    ?? (place?.kind === 'new' ? place.stageId : null)
   useEffect(() => onWorkPlace(workStage ? { assetId, stageId: workStage } : null), [assetId, onWorkPlace, workStage])
   const target = useMemo(() => ({ root, assetId, stageId: editorStage }), [root, assetId, editorStage])
   const fit = read?.list.pick?.fit ?? null
@@ -839,7 +840,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     slots = {
       crumbMenus, tasks: tasksMenu,
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
-      state: job?.running ? `${job.name} 만드는 중` : end ? RUN_END_WORDS[end] : left ? stopWords(left, directions, runs) : !poseConfirmed ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
+      state: job?.running ? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? RUN_END_WORDS[end] : left ? stopWords(left, directions, runs) : !poseConfirmed ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
       note: resultWords ?? (boundary ? `${boundary.label} · ${boundary.text}` : end && left ? stopWords(left, directions, runs) : null),
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
       next: sendOpen ? sendNext : next,

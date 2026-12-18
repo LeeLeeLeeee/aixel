@@ -525,7 +525,14 @@ export interface RigPlanBone {
   part: { id: string; shapes: { id: string; name: string }[] } | null
 }
 
+export interface MotionAction {
+  target: StageTarget
+  label: string
+  kind: 'plan' | 'pose' | 'waiting'
+}
+
 export const MOTIONS_IPC = {
+  actions: 'motions:actions', actionsChanged: 'motions:actions-changed',
   rigPlanBones: 'motions:rig-plan-bones',
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
@@ -544,6 +551,8 @@ export type TakeModelAnswer = { conflicts: ModelMotionConflict[]; changes: strin
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
 export interface AixelMotionsApi {
+  actions(root: string): Promise<MotionAction[]>
+  onActionsChanged(listener: () => void): () => void
   list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
   create(target: AssetTarget, request: MotionRequest): Promise<MotionView>

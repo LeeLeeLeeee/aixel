@@ -1,10 +1,13 @@
 import { createContext, useContext, useEffect, useState } from 'react'
+import { isMotionStage, type MotionAction } from '../../shared/motions'
+import { RUN_END_WORDS } from '../workspace/runEndWords'
 import { isAssetRun, isBodySketchTarget, type RunQueueView, type RunView } from '../../shared/runs'
 import { elapsedText, queueText, workerLabel } from '../stage/words'
 
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
 export interface RunNav {
-  open: (run: RunView) => void
+  open: (entry: Pick<RunView, 'target'> & { showResult?: boolean }) => void
+  actions: MotionAction[]
   /** M28: a body sketch run opens the library's 몸 틀 card at that sketch. */
   openSketch: (sketchId: string) => void
   nameOf: (assetId: string) => string
@@ -13,6 +16,45 @@ export interface RunNav {
 }
 
 export const RunNavContext = createContext<RunNav | null>(null)
+
+export const MOTION_ACTION_WORDS: Record<MotionAction['kind'], string> = {
+  plan: RUN_END_WORDS.checkStopped, pose: '자세 검토 거절', waiting: RUN_END_WORDS.waiting
+}
+
+const noActions: MotionAction[] = []
+
+export function useMotionActions(root: string | null): MotionAction[] {
+  const [snapshot, setSnapshot] = useState<{ root: string; items: MotionAction[] } | null>(null)
+  useEffect(() => {
+    if (!root) return
+    let live = true
+    let revision = 0
+    let timer: ReturnType<typeof setTimeout>
+    const read = (): void => {
+      const request = ++revision
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        void window.aixelMotions.actions(root).then((items) => {
+          if (live && request === revision) setSnapshot({ root, items })
+        }, () => undefined)
+      }, 100)
+    }
+    const offMotion = window.aixelMotions.onActionsChanged(read)
+    const offRun = window.aixelRuns.onRunChanged((run) => {
+      if (isAssetRun(run) && isMotionStage(run.target.stageId) && run.state !== 'running') read()
+    })
+    window.addEventListener('focus', read)
+    read()
+    return () => {
+      live = false
+      clearTimeout(timer)
+      offMotion()
+      offRun()
+      window.removeEventListener('focus', read)
+    }
+  }, [root])
+  return snapshot?.root === root ? snapshot.items : noActions
+}
 
 /** Stage names per asset, read when the list opens (a motion stage is not in the list: it is called 동작). */
 function useStageLabels(root: string | null, assetIds: string[], on: boolean): Map<string, string> {
@@ -35,6 +77,7 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
   const nav = useContext(RunNavContext)
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
+  const actions = nav?.actions ?? noActions
   const runs = queue ? [...queue.running, ...queue.waiting] : []
   const labels = useStageLabels(root, [...new Set(runs.filter(isAssetRun).map(({ target }) => target.assetId))], open)
   useEffect(() => {
@@ -44,10 +87,11 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
     return () => clearInterval(timer)
   }, [open])
   useEffect(() => {
-    if (!runs.length) setOpen(false)
-  }, [runs.length])
-  const text = !runs.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
-  if (!nav || !runs.length) return <span className="top-runs">{text}</span>
+    if (!runs.length && !actions.length) setOpen(false)
+  }, [runs.length, actions.length])
+  const activity = !runs.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
+  const text = actions.length ? `${runs.length || localWork ? activity : '실행 중'} · 조치 ${actions.length}개` : activity
+  if (!nav || (!runs.length && !actions.length)) return <span className="top-runs">{text}</span>
   return (
     <span className="top-runs">
       <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>{text} {open ? '▴' : '▾'}</button>
@@ -74,6 +118,18 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
               </li>
             )
           })}
+          {actions.map(({ target, label, kind }) => (
+            <li key={`${target.assetId}/${target.stageId}`}>
+              <div>
+                <p className="strong">{nav.nameOf(target.assetId)} · {label}</p>
+                <p className="hint">{MOTION_ACTION_WORDS[kind]}</p>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => {
+                setOpen(false)
+                nav.open({ target, showResult: kind === 'waiting' })
+              }}>그 화면으로</button>
+            </li>
+          ))}
         </ul>
       ) : null}
     </span>

@@ -244,6 +244,11 @@ import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
 import type { StageTarget } from '../shared/stages'
 
 const motionsApi: AixelMotionsApi = {
+  actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
+  onActionsChanged: (listener) => {
+    ipcRenderer.on(MOTIONS_IPC.actionsChanged, listener)
+    return () => ipcRenderer.removeListener(MOTIONS_IPC.actionsChanged, listener)
+  },
   list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
   open: (target) => ipcRenderer.invoke(MOTIONS_IPC.open, target),
   create: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.create, target, request),

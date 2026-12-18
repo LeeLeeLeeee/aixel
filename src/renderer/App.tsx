@@ -29,7 +29,7 @@ import { useProfileRefresh } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
-import { RunNavContext, type RunNav } from './common/RunsMenu'
+import { RunNavContext, useMotionActions, type RunNav } from './common/RunsMenu'
 import { ErrorNavigationContext, hasErrorDestination, type ErrorArrival, type ErrorNavigation } from './errors/errorNavigation'
 import { ErrorVersionScreen } from './errors/ErrorVersionScreen'
 import { PathEditor } from './effects/PathEditor'
@@ -65,7 +65,7 @@ type Screen =
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
   | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
-  | (MotionOrigin & { making?: MotionMaking; runVisit?: number })
+  | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
@@ -94,9 +94,11 @@ function Screens(): React.JSX.Element {
     return true
   }, [])
   // U2 (27): the top bar's run list opens a run's stage, or its motion on the motion screen.
+  const actions = useMotionActions(result?.ok ? result.library.root : null)
   const runNav: RunNav = {
-    open: ({ target: { assetId, stageId } }) => navigate(() => setScreen((current) => isMotionStage(stageId)
-      ? { kind: 'motion', assetId, stageId, runVisit: current.kind === 'motion' ? (current.runVisit ?? 0) + 1 : 1 }
+    actions,
+    open: ({ target: { assetId, stageId }, showResult }) => navigate(() => setScreen((current) => isMotionStage(stageId)
+      ? { kind: 'motion', assetId, stageId, showResult, runVisit: current.kind === 'motion' ? (current.runVisit ?? 0) + 1 : 1 }
       : { kind: 'stage', assetId, stageId, note: null })),
     openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
@@ -515,7 +517,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
 function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
-  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, todoFocus: screen.todoFocus }
+  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, todoFocus: screen.todoFocus, showResult: screen.showResult }
   if (screen.kind !== 'stage' || screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
   if (screen.send) return null

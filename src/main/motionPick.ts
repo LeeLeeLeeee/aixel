@@ -1,8 +1,9 @@
 /** Runs each direction through the queue and takes its first build. The press lives in main across screens. */
+import { BrowserWindow } from 'electron'
 import { notePickStop, readPick, replanPick, resumePick, startPick } from '../core/stages/motionPick'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
-import { DRAWN_FIT_STOP, TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
+import { DRAWN_FIT_STOP, MOTIONS_IPC, TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
 import type { RunTask, RunView, RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { runService } from './runner/service'
@@ -32,6 +33,12 @@ export type BuildPress = { stopped: boolean; runId?: string; phase?: string; sta
 type Press = BuildPress & { startedAt: string; phase: string }
 const going = new Map<string, Press>()
 const keyOf = (target: AssetTarget, name: string): string => `${target.root}\n${target.assetId}\n${name.toLowerCase()}`
+
+export function notifyMotionActions(): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.webContents.isDestroyed()) window.webContents.send(MOTIONS_IPC.actionsChanged)
+  }
+}
 
 export function pickGoing(target: AssetTarget, name: string): boolean {
   return going.has(keyOf(target, name))
@@ -215,6 +222,7 @@ function run(target: AssetTarget, name: string, worker: RunWorker, started: (pre
   if (going.has(key)) throw new Error('이 동작을 짓는 중입니다. 끝날 때까지 기다려 주세요')
   const press: Press = { stopped: false, startedAt: new Date().toISOString(), phase }
   going.set(key, press)
+  notifyMotionActions()
   const answer = (async () => {
     const job = await readPick(target, normalized)
     if (job?.stages.some(({ stageId }) => runService().active({ ...target, stageId })?.task.kind === 'redo')) {
@@ -224,7 +232,10 @@ function run(target: AssetTarget, name: string, worker: RunWorker, started: (pre
   })()
   void answer.then(({ job }) => go(target, job.name, worker, press))
     .catch(() => undefined)
-    .finally(() => going.delete(key))
+    .finally(() => {
+      going.delete(key)
+      notifyMotionActions()
+    })
   return answer
 }
 

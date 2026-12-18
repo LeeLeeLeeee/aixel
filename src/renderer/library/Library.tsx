@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from 'react'
+import { useContext, useEffect, useMemo, useReducer, useState } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
@@ -15,6 +15,8 @@ import { gameLabel, type StageView } from '../../shared/stages'
 import type { DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
 import { fitScale } from '../common/images'
+import type { MotionAction } from '../../shared/motions'
+import { MOTION_ACTION_WORDS, RunNavContext } from '../common/RunsMenu'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
@@ -131,6 +133,8 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
     setStyleEditor(null)
   }
   const library = result?.ok ? result.library : null
+  const runNav = useContext(RunNavContext)
+  const motionActions = runNav?.actions
   const { views, exportStages, read } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent].filter(isAssetRun) : []), [queue])
@@ -149,10 +153,16 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
       .map((row) => {
         const stages = views.get(row.assetId) ?? []
         const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now)
-        const status = stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText, detail: undefined } : stageStatus
-        return { row, name: row.name, status }
+        const actions = row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
+        const firstAction = actions[0]
+        const status: AssetStatus | null = firstAction ? {
+          ...(stageStatus ?? { stageLabel: row.stageLabel, stageSub: '', text: row.stateText }),
+          openStageId: stageStatus?.openStageId ?? firstAction.target.stageId,
+          chip: { tone: 'mine', text: CHIP_WORDS.mine }
+        } : stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText, detail: undefined } : stageStatus
+        return { row, name: row.name, status, actions }
       })
-  }, [library, views, runs, now])
+  }, [library, views, runs, now, motionActions])
   // 사용성 28: the row order is fixed while the states load (by name, as no state is known), then sorted once when every
   // asset and the run queue have answered. Later state changes keep the order until the library is read again.
   const [order, setOrder] = useState<{ library: LibraryView; ids: string[] } | null>(null)
@@ -455,7 +465,8 @@ function EmptyLibraryNote({ root, onNew }: { root: string; onNew: () => void }):
   )
 }
 
-function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status: AssetStatus | null }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[] }): React.JSX.Element {
+function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status: AssetStatus | null; actions: MotionAction[] }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[] }): React.JSX.Element {
+  const runNav = useContext(RunNavContext)
   return (
     <table className="assets">
       <thead>
@@ -470,7 +481,7 @@ function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status:
         </tr>
       </thead>
       <tbody>
-        {rows.map(({ row, status }) => {
+        {rows.map(({ row, status, actions }) => {
           const target: OpenTarget = { assetId: row.assetId, stageId: status?.openStageId ?? null }
           return (
             <tr key={row.assetId} className="asset-row" onDoubleClick={() => row.problem === null && onOpen(target)}>
@@ -494,6 +505,14 @@ function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status:
                 {status?.chip ? <StateChip chip={status.chip} /> : null}
                 {/* The short action fits the cell. The tooltip shows the run's original activity line. */}
                 <div className="lib-state-text" title={status?.detail ?? status?.text ?? row.stateText}>{status?.text ?? row.stateText}</div>
+                {actions.map(({ target, label, kind }) => (
+                  <div key={target.stageId}>
+                    <button type="button" className="btn btn-sm" onDoubleClick={(e) => e.stopPropagation()}
+                      onClick={() => runNav?.open({ target, showResult: kind === 'waiting' })}>
+                      {label} · {MOTION_ACTION_WORDS[kind]}
+                    </button>
+                  </div>
+                ))}
                 {row.problem ? <div className="dim">{row.problem}</div> : null}
               </td>
               <td>

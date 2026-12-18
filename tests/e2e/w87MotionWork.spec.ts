@@ -8,10 +8,11 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
-import { actLibraryDoc, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { actLibraryDoc, addLibraryMotion, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { defaultMotions } from '../../src/shared/mannequinMotion'
 import { MOTIONS_IPC } from '../../src/shared/motions'
 import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
@@ -187,14 +188,20 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       const handle = await openAsset(fixture.library, assetId)
       expect(Object.keys(handle.meta.motions)).toEqual(['걷기 둘'])
 
-      // 같은 이름은 만들 수 없다.
+      // 같은 이름의 미확정 동작을 열고, 버려서 이름을 다시 쓴다.
       await pickMenu(page, '새 동작 · 걷기')
       await expectNewMotion(page)
       await name.fill('걷기 둘')
-      await expect(next).toBeDisabled()
-      await expect(next).toHaveAttribute('title', '이미 있는 이름')
+      await expect(next).toHaveText('「걷기 둘」 초안 열기')
+      await next.click()
+      await expectMotion(page, '걷기 둘')
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 1, checkboxChecked: false })) as typeof dialog.showMessageBox })
+      await crumb(page).click()
+      await page.getByRole('menuitem', { name: '초안 버리기', exact: true }).click()
+      await expectNewMotion(page)
+      expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual({})
 
-      // 동작이 있는 캐릭터에서도 동작 편집기에 다녀오면 원본 고르기로, 고른 원본과 값 그대로.
+      // 캐릭터에서 동작 편집기에 다녀오면 원본 고르기로, 고른 원본과 값 그대로.
       await pickMenu(page, '새 동작 · 대기')
       const pace = page.getByRole('combobox', { name: '빠르기' })
       await pace.selectOption({ label: '빠르기 느리게' })
@@ -210,6 +217,53 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       await expect(next).toHaveText('천천히 대기 만들기')
       await expect(pace).toHaveAttribute('title', kept!)
       await expect(page.getByRole('button', { name: '자동 정리', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W90 동작: 반복 계획이 멈춘 동작을 내 차례에서 열고 같은 초안에서 컷을 줄인다', async () => {
+  test.setTimeout(600_000)
+  const { fixture, assetId, open } = await tallCopy('W90 반복 경계')
+  try {
+    const name = '반복 확인 걷기'
+    const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
+    const first = walk.cuts[0]
+    const middle = walk.cuts.find(({ id }) => id !== first.id && walk.keys[id])!
+    const last = { ...first, id: 'repeat-first' }
+    await addLibraryMotion(fixture.library, 'humanoid-walk', {
+      ...walk, name, travel: 0, loop: true,
+      cuts: [first, middle, last], keys: { [first.id]: walk.keys[first.id], [middle.id]: walk.keys[middle.id], [last.id]: walk.keys[first.id] }
+    }, true)
+
+    await open(async (page) => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await expectNewMotion(page)
+      await pickMenu(page, new RegExp(`^(?:내 동작|다른 몸 틀) · ${name}`))
+      const next = page.locator('.ws-next')
+      await next.click()
+      await expect(page.locator('.ws-state')).toHaveText('검사에서 멈춤', { timeout: 120_000 })
+      await expect(page.getByRole('img', { name: '첫 컷', exact: true })).toBeVisible()
+      await expect(page.getByRole('img', { name: '끝 컷', exact: true })).toBeVisible()
+      const motions = async () => (await openAsset(fixture.library, assetId)).meta.motions
+      const before = await motions()
+      expect(Object.keys(before)).toEqual([name])
+
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await page.getByRole('button', { name: /^내 차례/ }).click()
+      const action = page.getByRole('button', { name: `${name} · 검사에서 멈춤`, exact: true })
+      await action.click()
+      await expect(page.getByRole('img', { name: '첫 컷', exact: true })).toBeVisible()
+      await expect(next).toBeDisabled()
+      await page.getByRole('combobox', { name: '컷 수' }).selectOption('2')
+      await expect(next).toHaveText('다시 계획하고 만들기')
+      await next.click()
+      await expectMotion(page, name, 120_000)
+      await expect(page.locator('.wt-cut')).toHaveCount(2)
+      expect(await motions()).toEqual(before)
+      await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await expect(action).toHaveCount(0)
     })
   } finally {
     await fixture.dispose()
@@ -453,7 +507,10 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       const stageId = `motion-${(await openAsset(fixture.library, assetId)).meta.motions[made]}`
       expect((await page.evaluate((t) => window.aixelMotions.open(t), { root, assetId, stageId })).draftHash).toBeNull()
       await leave()
-      await asset.click()
+      const runMenu = page.getByRole('button', { name: /실행 중 · 조치 1개/ })
+      await runMenu.click()
+      const needsReview = page.getByRole('list', { name: '도는 실행' }).locator('li').filter({ hasText: '자세 검토 거절' })
+      await needsReview.getByRole('button', { name: '그 화면으로' }).click()
       await expect(past).toBeEnabled()
 
       // 「그래도 만들기」가 컷 그리기를 이어 간다. 그 사이 나갔다 와도 만드는 중과 「그만두기」가 남는다.
@@ -547,6 +604,15 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       expect(sent).toHaveLength(2)
       expect(sent.map((run) => run.task.kind === 'redo' && run.task.redo.kind === 'cuts' ? run.task.redo.frameIds : null)).toEqual([[cut2], [cut2]])
       expect(sent[0].state).toBe('done')
+      await leave()
+      await page.getByRole('button', { name: /^내 차례/ }).click()
+      const waiting = page.getByRole('button', { name: `${made} · 결과 받기 전`, exact: true })
+      await waiting.click()
+      await expect(next).toHaveText('받기')
+      await page.getByRole('button', { name: '버리기', exact: true }).click()
+      await expect(runMenu).toHaveCount(0)
+      await leave()
+      await expect(waiting).toHaveCount(0)
     })
   } finally {
     await fixture.dispose()
