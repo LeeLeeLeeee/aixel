@@ -217,7 +217,7 @@ export async function oldBaseMotions(asset: AssetHandle): Promise<{ stageId: str
   return out.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
 }
 
-export async function listMotions(target: AssetTarget): Promise<MotionList> {
+export async function listMotions(target: AssetTarget, options?: { resourceRoot: string; pythonPath?: string }): Promise<MotionList> {
   const asset = await stageAsset(target)
   const hasCharacterTasks = (await characterTaskIds(asset)).length > 0
   const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
@@ -246,7 +246,7 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const models = !offered || asset.meta.mannequin ? offered
     : !assetBodyPlan(asset.meta) ? { ...offered, addBody: true }
     : !mannequinProblem(asset.meta) ? { ...offered, addModel: true } : offered
-  const pick = await pickInfo(asset)
+  const pick = await pickInfo(asset, options)
   // M20 (6): no part rig, so no 기본 동작. 「모형 단계 더하기」 comes first when there is no 모형 (the plain 「부위 리그 더하기」
   // follows it), else 「부위 리그 더하기」 alone.
   const addRig = asset.meta.partRig ? undefined : mannequinProblem(asset.meta) === null ? 'model' as const

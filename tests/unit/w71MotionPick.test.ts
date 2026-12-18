@@ -5,14 +5,15 @@ import { TEMPLATE_BUILD, type DrawnCutState, type MotionView, type PickInfo, typ
 import type { RunStartRequest } from '../../src/shared/runs'
 
 const mock = vi.hoisted(() => ({
-  open: vi.fn(), override: vi.fn(), read: vi.fn(), startPick: vi.fn(), resume: vi.fn(), note: vi.fn(),
+  open: vi.fn(), override: vi.fn(), read: vi.fn(), startPick: vi.fn(), resume: vi.fn(), replan: vi.fn(), note: vi.fn(),
   active: vi.fn(), start: vi.fn(), settled: vi.fn(), get: vi.fn(), cancel: vi.fn(),
   result: vi.fn(), accept: vi.fn(), discard: vi.fn()
 }))
+vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 vi.mock('../../src/core/stages/motionRuns', () => ({ buildPastPoseReview: mock.override }))
 vi.mock('../../src/core/stages/motions', () => ({ openMotion: mock.open }))
 vi.mock('../../src/core/stages/motionPick', () => ({
-  readPick: mock.read, startPick: mock.startPick, resumePick: mock.resume, notePickStop: mock.note
+  readPick: mock.read, startPick: mock.startPick, resumePick: mock.resume, replanPick: mock.replan, notePickStop: mock.note
 }))
 vi.mock('../../src/main/runner/service', () => ({ runService: () => mock }))
 
@@ -99,6 +100,19 @@ describe('W71 짓기', () => {
       ['walk', { kind: 'stage', drawCuts: { cuts: ['walk-2', 'walk-3'] } }],
       ['walk-ne', { kind: 'stage', drawCuts: { cuts: ['walk-ne-2'] } }]
     ])
+  })
+
+  it('다른 방향도 반복 경계에 막혀 있으면 다시 계획한 방향을 먼저 만든다', async () => {
+    const boundary = { ...step('walk-e', 'stopped'), loop: ['first', 'last'] }
+    startWith([step('walk', 'built'), boundary, step('walk-ne')])
+    mock.replan.mockResolvedValue(true)
+    mock.open.mockResolvedValue(view('walk-ne', 'ready', 'base'))
+
+    const change = { stageId: 'walk-ne', hash: 'plan', keep: ['first', 'middle'] }
+    await resumePickMotion(target, job.name, worker, options, change)
+    await finished()
+    expect(mock.open.mock.calls.map(([input]) => input.stageId)).toEqual(['walk-ne'])
+    expect(mock.note).toHaveBeenLastCalledWith(target, job.name, expect.objectContaining({ stageId: boundary.stageId }))
   })
 
   it.each(['queued', 'running', 'waiting'] as const)('컷 재요청 %s 중에는 짓기 기록을 그대로 둔다', async (state) => {

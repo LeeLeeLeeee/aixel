@@ -3,7 +3,7 @@ import { BrowserWindow } from 'electron'
 import { notePickStop, readPick, replanPick, resumePick, startPick } from '../core/stages/motionPick'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
-import { DRAWN_FIT_STOP, MOTIONS_IPC, TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
+import { DRAWN_FIT_STOP, MOTIONS_IPC, TEMPLATE_BUILD, type MotionView, type PickJob, type PickReplan, type PickRequest, type PickStep } from '../shared/motions'
 import type { RunTask, RunView, RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { runService } from './runner/service'
@@ -185,15 +185,17 @@ async function buildOne(target: StageTarget, worker: RunWorker, skipCutCleanup: 
   return why
 }
 
-async function go(target: AssetTarget, name: string, worker: RunWorker, press: Press): Promise<void> {
+async function go(target: AssetTarget, name: string, worker: RunWorker, press: Press, replanStageId?: string): Promise<void> {
   const record = (stageId: string | null, text: string, runId?: string) =>
     notePickStop(target, name, { stageId, text, at: new Date().toISOString(), ...(runId && { runId }) })
   try {
     await notePickStop(target, name, null)
     const job = await readPick(target, name)
-    const boundary = job?.steps.find((step) => step.loop)
+    const steps = job?.steps ?? []
+    const replanned = steps.find(({ stageId }) => stageId === replanStageId)
+    const boundary = (replanned ? [replanned] : steps).find((step) => step.loop)
     if (boundary && !press.stopped) return await record(boundary.stageId, `${boundary.label} · ${boundary.text}`)
-    for (const step of job?.steps ?? []) {
+    for (const step of replanned ? [replanned, ...steps.filter(({ stageId }) => stageId !== replanStageId)] : steps) {
       if (press.stopped) return
       if (step.state === 'built') continue
       press.stageId = step.stageId
@@ -216,7 +218,9 @@ async function go(target: AssetTarget, name: string, worker: RunWorker, press: P
 }
 
 /** Runs a press's directions in the background once `started` has written it. */
-function run(target: AssetTarget, name: string, worker: RunWorker, started: (press: Press) => Promise<{ job: PickJob; resumed: boolean }>, phase = '동작 짓기 준비 중'): Promise<{ job: PickJob; resumed: boolean }> {
+function run<T extends { job: PickJob; resumed: boolean } | null>(target: AssetTarget, name: string, worker: RunWorker,
+  started: (press: Press) => Promise<T>, phase = '동작 짓기 준비 중', replanStageId?: string
+): Promise<T> {
   const normalized = name.trim().normalize('NFC')
   const key = keyOf(target, normalized)
   if (going.has(key)) throw new Error('이 동작을 짓는 중입니다. 끝날 때까지 기다려 주세요')
@@ -230,7 +234,7 @@ function run(target: AssetTarget, name: string, worker: RunWorker, started: (pre
     }
     return started(press)
   })()
-  void answer.then(({ job }) => go(target, job.name, worker, press))
+  void answer.then((result) => result && go(target, result.job.name, worker, press, replanStageId))
     .catch(() => undefined)
     .finally(() => {
       going.delete(key)
@@ -245,11 +249,13 @@ export function pickMotion(target: AssetTarget, request: PickRequest, worker: Ru
 }
 
 /** 「이어서 짓기」 (리뷰 1): goes on with the press `name` as it was started. */
-export function resumePickMotion(target: AssetTarget, name: string, worker: RunWorker, options: PythonOptions, count?: number): Promise<{ job: PickJob; resumed: boolean }> {
+export function resumePickMotion(target: AssetTarget, name: string, worker: RunWorker, options: PythonOptions,
+  replan?: PickReplan, confirmLoss: Parameters<typeof replanPick>[4] = async () => false
+): Promise<{ job: PickJob; resumed: boolean } | null> {
   return run(target, name, worker, async () => {
-    if (count !== undefined) await replanPick(target, name, count, options)
+    if (replan && !await replanPick(target, name, replan, options, confirmLoss)) return null
     return resumePick(target, name, options)
-  })
+  }, undefined, replan?.stageId)
 }
 
 /** After a person's override, a pick continues from the missing cuts in that direction. */

@@ -102,6 +102,24 @@ async function finalPlanCheck(asset: AssetHandle, setup: PixelDocument, plan: Mo
   return { blocks: last.failures.filter(({ notice }) => !notice).map(({ text }) => text), loop: last.loop }
 }
 
+/** Older stopped plans have the fitted poses but no saved boundary pictures. */
+export async function savedLoopPictures(asset: AssetHandle, settings: MotionSettings, options?: PythonOptions): Promise<string[] | undefined> {
+  const { model, plan } = settings
+  if (!model?.blocks?.length || plan.kind !== 'rig' || !plan.rig?.loop || model.cutIds.length < 2) return undefined
+  if (model.loop?.length === 2) return model.loop
+  if (!options) return undefined
+  const setup = (await readPinned(asset, settings.source)).document
+  const cuts = model.cutIds.map((id, i) => ({ id, ms: plan.rows[i].durationMs }))
+  const document = probeDocument(setup, cuts)
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-model-loop-'))
+  try {
+    const result = await probeRigPlan({ asset, setup, document, plan: { ...plan, rig: plan.rig }, cuts: model.cutIds, notices: MODEL_MOTION_NOTICES }, folder, options, true)
+    return result.loop
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
 const FIT_PASSES = 4
 const GROUND_PASSES = 5
 

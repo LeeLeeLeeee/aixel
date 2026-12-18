@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { actLibraryDoc, addLibraryMotion, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { StageStore } from '../../src/core/stage'
+import { motionStageId, readMotion, settingsPath } from '../../src/core/stages/motions'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { defaultMotions } from '../../src/shared/mannequinMotion'
@@ -231,33 +232,55 @@ test('W90 동작: 반복 계획이 멈춘 동작을 내 차례에서 열고 같�
     const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
     const first = walk.cuts[0]
     const middle = walk.cuts.find(({ id }) => id !== first.id && walk.keys[id])!
+    const strike = { ...middle, id: 'strike' }
     const last = { ...first, id: 'repeat-first' }
     await addLibraryMotion(fixture.library, 'humanoid-walk', {
       ...walk, name, travel: 0, loop: true,
-      cuts: [first, middle, last], keys: { [first.id]: walk.keys[first.id], [middle.id]: walk.keys[middle.id], [last.id]: walk.keys[first.id] }
+      hit: { cutId: strike.id, chain: 'arm_r' },
+      cuts: [first, middle, strike, last],
+      keys: { [first.id]: walk.keys[first.id], [middle.id]: walk.keys[middle.id], [strike.id]: walk.keys[middle.id], [last.id]: walk.keys[first.id] }
     }, true)
 
-    await open(async (page) => {
+    await open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expectNewMotion(page)
       await pickMenu(page, new RegExp(`^(?:내 동작|다른 몸 틀) · ${name}`))
       const next = page.locator('.ws-next')
       await next.click()
       await expect(page.locator('.ws-state')).toHaveText('검사에서 멈춤', { timeout: 120_000 })
-      await expect(page.getByRole('img', { name: '첫 컷', exact: true })).toBeVisible()
+      const firstImage = page.getByRole('img', { name: '첫 컷', exact: true })
+      await expect(firstImage).toBeVisible()
       await expect(page.getByRole('img', { name: '끝 컷', exact: true })).toBeVisible()
+      const beforeImage = await firstImage.getAttribute('src')
       const motions = async () => (await openAsset(fixture.library, assetId)).meta.motions
       const before = await motions()
       expect(Object.keys(before)).toEqual([name])
 
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      const stage = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), motionStageId(before[name]))
+      const settings = await readMotion(stage)
+      await writeFile(settingsPath(stage), JSON.stringify({ ...settings, model: { ...settings.model, loop: undefined } }))
       await page.getByRole('button', { name: /^내 차례/ }).click()
       const action = page.getByRole('button', { name: `${name} · 검사에서 멈춤`, exact: true })
       await action.click()
-      await expect(page.getByRole('img', { name: '첫 컷', exact: true })).toBeVisible()
+      await expect(firstImage).toHaveAttribute('src', beforeImage!)
       await expect(next).toBeDisabled()
-      await page.getByRole('combobox', { name: '컷 수' }).selectOption('2')
+      await page.getByRole('checkbox', { name: '3번 컷 · 자세 · 타격', exact: true }).uncheck()
+      await page.getByRole('checkbox', { name: '4번 컷 · 자세', exact: true }).uncheck()
       await expect(next).toHaveText('다시 계획하고 만들기')
+      await app.evaluate(({ dialog }) => {
+        const replies = [0, 1]
+        dialog.showMessageBox = (async (...args: unknown[]) => {
+          Reflect.set(dialog, 'cutLossPrompt', args.at(-1))
+          return { response: replies.shift() ?? 0, checkboxChecked: false }
+        }) as typeof dialog.showMessageBox
+      })
+      await next.click()
+      await expect.poll(() => app.evaluate(({ dialog }) => Reflect.get(dialog, 'cutLossPrompt'))).toMatchObject({
+        detail: expect.stringMatching(/3번 컷 .*지정한 자세 · 타격 지정\n4번 컷 .*지정한 자세/)
+      })
+      await expect(next).toBeEnabled()
+      expect((await readMotion(stage)).request.frameCount).toBe(4)
       await next.click()
       await expectMotion(page, name, 120_000)
       await expect(page.locator('.wt-cut')).toHaveCount(2)

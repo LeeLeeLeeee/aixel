@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
-import type { MotionList, MotionSummary, MotionView, PickInfo } from '../../../shared/motions'
+import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
 import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplates'
 import { DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, type Direction } from '../../../shared/rig'
 import { Editor, type MotionCutEditor } from '../../editor/Editor'
@@ -603,7 +603,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     here: place?.kind === 'new' && !place.resume && !sendOpen, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
-  const [shorter, setShorter] = useState<{ key: string; count: number } | null>(null)
+  const [shorter, setShorter] = useState<{ key: string; keep: string[] } | null>(null)
 
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
@@ -666,13 +666,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       setBusy(null)
     }
   }
-  const resumeMaking = async (name: string, count?: number): Promise<void> => {
+  const resumeMaking = async (name: string, replan?: PickReplan, direction = dir): Promise<void> => {
     if (busy) return
     setBusy(`${name} 이어서 만드는 중`)
     try {
       saveTool(runChoice.choice.tool)
-      const started = await window.aixelMotions.resumePick({ root, assetId }, name, { type: 'cli', choice: runChoice.choice }, count)
-      setBuilding({ name: started.job.name, dir, resuming: true })
+      const started = await window.aixelMotions.resumePick({ root, assetId }, name, { type: 'cli', choice: runChoice.choice }, replan)
+      if (!started) return
+      setBuilding({ name: started.job.name, dir: direction, resuming: true })
       setNote(`「${started.job.name}」 이어서 만드는 중`)
       await load()
     } catch (e) {
@@ -819,16 +820,19 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const end = job?.running ? null : pressEnd(left, runs)
     const blocked = left?.steps?.filter((step) => step.loop?.length === 2) ?? []
     const boundary = blocked.find((step) => step.stageId === (place.stageId ?? left?.stop?.stageId)) ?? blocked[0]
-    const cutCount = boundary?.cutCount ?? 0
-    const cutKey = `${boundary?.stageId}:${cutCount}`
-    const count = shorter?.key === cutKey ? shorter.count : cutCount
-    const canShorten = cutCount > 2 && !list.motions.some((motion) => left?.stages.some(({ stageId }) => stageId === motion.stageId) && (motion.hasDraft || motion.version !== null))
+    const replan = boundary?.replan
+    const cuts = replan?.cuts ?? []
+    const cutKey = `${boundary?.stageId}:${replan?.hash}`
+    const keep = shorter?.key === cutKey ? shorter.keep : cuts.map(({ id }) => id)
+    const canShorten = cuts.length > 2
     const resultWords = result ? `${directions.find((d) => d.dir === result.dir)?.label ?? '기준 방향'} · ${result.checkStopped ? '크기·잘림 확인' : '컷 받기 전'}` : null
     const stopRun: WorkspaceCommand | null = job?.running ? { id: 'stop', label: '그만두기', disabledWhy: busy, run: () => void stopMaking(job.name) } : null
     const takeResult: WorkspaceCommand | null = result ? { id: 'take', label: '받기', run: () => openResult(result), disabledWhy: busy } : null
     const next: WorkspaceCommand = stopRun ?? takeResult ?? (boundary
-      ? { id: 'replan', label: '다시 계획하고 만들기', run: () => void resumeMaking(place.name, count),
-        disabledWhy: !canShorten ? '이 동작에서 줄일 수 있는 컷이 없습니다' : busy ?? (count === cutCount ? '지금보다 적은 컷 수를 골라 주세요' : runChoice.why) }
+      ? { id: 'replan', label: '다시 계획하고 만들기',
+        run: () => { if (replan) void resumeMaking(place.name, { stageId: boundary.stageId, hash: replan.hash, keep }, boundary.dir) },
+        disabledWhy: busy ?? (going ? `「${going.name}」 만드는 중` : !canShorten ? '이 방향에서 줄일 수 있는 컷이 없습니다' :
+          keep.length >= cuts.length || keep.length < 2 ? '남길 컷을 두 개 이상 골라 주세요' : runChoice.why) }
       : left
       ? { id: 'resume', label: end === 'failed' || end === 'canceled' ? '다시 요청' : `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
         disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why }
@@ -849,9 +853,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       tools: [],
       // W89 a1: one group, so a narrow window puts the editor's own buttons on a second line, not under the state.
       bar: <div className="wa-bar-group">
-        {boundary && canShorten && <label>컷 수 <select className="ws-input" value={count} disabled={!!busy || !!going} onChange={(e) => setShorter({ key: cutKey, count: Number(e.target.value) })}>
-          {Array.from({ length: cutCount - 1 }, (_, i) => i + 2).map((n) => <option key={n} value={n} disabled={n === cutCount}>{n}컷{n === cutCount ? ' (현재)' : ''}</option>)}
-        </select></label>}
+        {canShorten && <div className="wa-replan" role="group" aria-label="남길 컷">
+          <span>남길 컷</span>
+          {cuts.map(({ id, label, pose, hit }, i) => <label key={id} title={label}>
+            <input type="checkbox" checked={keep.includes(id)} disabled={!!busy || !!going}
+              onChange={(e) => setShorter({ key: cutKey, keep: e.target.checked ? [...keep, id] : keep.filter((other) => other !== id) })} />
+            {i + 1}번 컷{pose ? ' · 자세' : ''}{hit ? ' · 타격' : ''}
+          </label>)}
+        </div>}
         {/* 리뷰 6: 「이어서 만들기」 goes on with the setting the press started with: shown, not changed here. */}
         {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="처음 만들 때의 설정 그대로">
           {left.skipCutCleanup ? '' : '✓'}자동 정리</button> : <>
