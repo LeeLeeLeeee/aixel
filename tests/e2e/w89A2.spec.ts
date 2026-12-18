@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { prepareEffectWorkspace, setCutDurations } from '../../src/core/effectFrames'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { extendEffectCuts } from '../../src/core/kinds/effectBetween'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -252,6 +253,21 @@ test('아이템 시안에서 명시적인 그림 생성 필터만 짧은 실패 
     expect(details).toMatchObject([{ action: { kind: 'retry-run', label: '다시 실행' } }, { action: { kind: 'login' } }])
     await button(page, '다시 요청').click()
     await expect(page.locator('.ws-next')).toHaveText('시안 요청 보내기')
+
+    await app.close()
+    app = undefined
+    const runId = 'legacy-moderation'
+    const failure = { code: 'result-missing', reason: '결과 없음', detail: '1단계 이미지 생성에서 중단됐습니다. prompt.txt 전문을 전달했으나 image_gen 안전 필터가 출력을 차단했습니다(moderation_blocked). 생성된 PNG가 없습니다.' }
+    await writeJsonAtomic(join(asset.dir, 'runs', runId, 'run.json'), {
+      version: 1, view: { ...structured, runId, number: structured.number + 1, state: 'failed', failure },
+      request: { target, worker: cli, task: { kind: 'stage' }, seenDraftHash: null }
+    })
+    app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
+    const reopened = await openPage(app)
+    await button(reopened, '물약').click()
+    await expect(reopened.locator('.ws-state')).toHaveText('실행 실패')
+    await expect(reopened.locator('.ws-note')).toContainText('그림 생성 필터에 막힘')
+    await expect.poll(() => state(reopened, { ...structured, runId })).toMatchObject({ failure })
   } finally {
     await app?.close()
     await fixture.dispose()
