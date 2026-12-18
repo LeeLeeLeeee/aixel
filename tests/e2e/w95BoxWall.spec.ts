@@ -224,6 +224,36 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
   }
 })
 
+test('W95 · 위에서 본 문틀: 바닥에 눕힘과 오른쪽 방향은 위에서 본 소품에서만 보임', async () => {
+  const fixture = await prepareTaskFixture('상자 안 벽 문틀')
+  let app: Awaited<ReturnType<typeof launch>> | undefined
+  try {
+    await topGame(fixture.library)
+    app = await launch(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await openNewAsset(page)
+    await page.locator('#new-profile').selectOption('top-game')
+    await button(page, '소품').click()
+    const floor = page.getByLabel('바닥에 눕힘')
+    await expect(floor).toHaveCount(0)
+    await page.getByLabel(/방 출구 문틀/).check()
+    const side = page.getByLabel('문틀 방향')
+    await expect(side.locator('option')).toHaveText(['미지정', '위', '아래', '왼쪽', '오른쪽'])
+    await floor.check()
+    await side.selectOption({ label: '오른쪽' })
+    await shotter(page)('07-문틀-바닥에-눕힘')
+    // Another view has neither: the box is gone and the right side is dropped with it.
+    await page.getByLabel('시점').selectOption({ label: '옆모습' })
+    await expect(floor).toHaveCount(0)
+    await expect(side.locator('option')).toHaveText(['미지정', '위', '아래', '옆'])
+    await expect(side).toHaveValue('')
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
 // Opt-in (AIXEL_W95_REAL_AI=1): the material described in words, drawn by the real AI the app calls, then 02–05.
 test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 05까지', async () => {
   test.skip(process.env.AIXEL_W95_REAL_AI !== '1' || !process.env.AIXEL_TEST_PYTHON, '실제 AI 호출은 AIXEL_W95_REAL_AI=1일 때만 돌립니다')
