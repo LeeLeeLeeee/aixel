@@ -131,15 +131,18 @@ async function boxWall(floorTile: Rgba = stone([150, 120, 80], 4)) {
   return { lib, asset, wall, settings, wallMaterial, floor, target, run, recheck, confirm, picture, paintTouch, throughTouch }
 }
 
-/** Mean colour of the top-wall piece (column 0) of each variant row. */
+/** Mean colour of the face of the top-wall piece (column 0) of each variant row. The rim (3 rows at 16px), the foot
+ *  line (2 rows) and the joined end columns (2 each) are left out: the lip and the foot are lines in one colour of the
+ *  material for every variant (docs/contracts/w95-box-wall.md 2-4). */
 function topPieceColours(atlas: Rgba): number[][] {
+  const [rim, foot, ends] = [3, 2, 2]
   return Array.from({ length: atlas.height / T }, (_, variant) => {
     const sum = [0, 0, 0]
-    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+    for (let y = rim; y < T - foot; y++) for (let x = ends; x < T - ends; x++) {
       const at = ((variant * T + y) * atlas.width + x) * 4
       for (let c = 0; c < 3; c++) sum[c] += atlas.data[at + c]
     }
-    return sum.map((value) => value / (T * T))
+    return sum.map((value) => value / ((T - rim - foot) * (T - 2 * ends)))
   })
 }
 
