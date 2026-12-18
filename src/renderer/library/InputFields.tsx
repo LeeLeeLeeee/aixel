@@ -9,6 +9,7 @@ import type { PaletteRef } from '../../shared/palettes'
 import { handleStyleImagePaste } from '../common/StyleImageInput'
 import { styleKey } from './libraryModel'
 import type { LibraryDesign, LibraryDesignPick } from '../../shared/stageSetup'
+import type { StartBody } from '../../shared/bodyPlan'
 
 export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
   directions: { id: PictureSetDirection; frames: { durationMs: number; png?: string | null }[] }[]
@@ -72,7 +73,7 @@ export interface StartingPicture {
   png: Uint8Array
   preview: string
   /** W90 토리 ③: another asset's 시안; it is copied by the app with its hash checked, `png` is then empty. */
-  from?: { pick: LibraryDesignPick; name: string; label: string }
+  from?: { pick: LibraryDesignPick; name: string; label: string; body?: StartBody }
 }
 
 /** The shortest start of the id (4 letters at least) that no other id in the list shares; the whole id if none does. */
@@ -134,13 +135,13 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
   const cut = choice?.pick?.design ?? (selected && { direction: selected.set.baseDirection, frame: 0 })
   const from = paste?.picture?.from
   const value = from ? designValue(from.pick) : paste?.picture ? 'pasted' : choice ? versionKey(choice.version) : ''
-  const libraryDesigns = paste ? designs.flatMap(({ assetId, name, profileVersion, candidates }) => {
+  const libraryDesigns = paste ? designs.flatMap(({ assetId, name, profileVersion, candidates, body }) => {
     // Two assets of one name (a character made again on a newer profile) are told apart by that profile, then by id.
     const same = designs.filter((other) => other.name === name)
     const twins = same.filter((other) => other.profileVersion === profileVersion).map((other) => other.assetId)
     const owner = same.length < 2 ? name : `${name} · ${profileVersion === null ? '프로필 없음' : `${profileVersion}판 기준`}${twins.length > 1 ? ` · ${uniquePrefix(assetId, twins)}` : ''}`
     return candidates.map(({ candidateId, number, blob }) => ({
-      key: designValue({ assetId, candidateId }), pick: { assetId, candidateId, blob }, name, label: `${owner} · 시안 ${number}` }))
+      key: designValue({ assetId, candidateId }), pick: { assetId, candidateId, blob }, name, label: `${owner} · 시안 ${number}`, body }))
   }) : []
   const pickDesign = async (row: typeof libraryDesigns[number]): Promise<void> => {
     if (!paste) return
@@ -149,7 +150,7 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
       const preview = await window.aixelStageSetup.libraryDesignPreview(root, row.pick)
       if (!preview) return setPasteStatus('시안 읽기 실패 · 목록을 다시 열어 주세요')
       onChange(null)
-      paste.onPicture({ png: new Uint8Array(), preview, from: { pick: row.pick, name: row.name, label: row.label } })
+      paste.onPicture({ png: new Uint8Array(), preview, from: { pick: row.pick, name: row.name, label: row.label, ...(row.body ? { body: row.body } : {}) } })
     } finally {
       setReading(false)
     }

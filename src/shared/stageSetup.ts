@@ -1,6 +1,7 @@
 import type { KindId } from './kinds'
 import type { AssetInputChoice, AssetOutputChoice, PictureSetPick } from './assetInputs'
 import type { DirectionSetName } from './rig'
+import type { StartBody } from './bodyPlan'
 import type { RunChoice, RunTool } from './runs'
 import type { InputVersionRef, StageDefaults } from './stages'
 import type { KindAssetRequest } from './kinds'
@@ -80,6 +81,8 @@ export interface LibraryDesign {
   /** The game profile version it was made on (null: none), to tell two assets of one name apart. */
   profileVersion: number | null
   candidates: { candidateId: string; number: number; blob: string }[]
+  /** W91 ④: a character's body kind and direction set, the new character's defaults when one of its 시안 is picked. */
+  body?: StartBody
 }
 
 export interface AixelStageSetupApi {

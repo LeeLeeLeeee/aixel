@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
-import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample } from '../../shared/bodyPlan'
+import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
 import { bodySizeLine, bodySizeSummary, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
@@ -163,6 +163,12 @@ function numberedCharacterName(bodyName: string, used: ReadonlySet<string>): str
     const name = [...bodyName].slice(0, 40 - suffix.length).join('').trimEnd() + suffix
     if (!used.has(name)) return name
   }
+}
+
+/** W91 ④: the 몸 틀 choice for the body a picked 시안's character has (a plan not offered here falls back to 몸 틀 없음). */
+export function startBodyValue(start: StartBody): string {
+  if (start.bodyPlan) return `plan:${start.bodyPlan.id}@${start.bodyPlan.version}`
+  return start.partRig ?? ''
 }
 
 /** M47: the plan a choice draws as its small picture (none for 몸 틀 없음 and 직접 구성). */
@@ -600,6 +606,15 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setBodyValue(next.value)
     // 9절 1: picking a body plan puts the 모형 stage in; the box stays to take it out.
     setMannequin(next.partRig !== undefined && next.value !== 'custom')
+  }
+  // W91 ④: a 시안 picked from a character starts the form on that character's body kind, 모형 stage and direction set.
+  const takePicture = (picture: StartingPicture | null): void => {
+    setPastedPicture(picture)
+    const start = picture?.from?.body
+    if (!start || kind !== 'character') return
+    setBodyValue(startBodyValue(start))
+    setMannequin(start.mannequin)
+    setDirectionSet(start.directionSet ?? '')
   }
   const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
   const partRig = body.partRig ?? ''
@@ -1187,7 +1202,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
 
           {normal ? <Section title="만들 것">
             <DesignInput root={root} outputs={designOutputs} selected={design} onChange={setDesign}
-              paste={styleEnabled ? { picture: pasted, onPicture: setPastedPicture } : undefined} designs={libraryDesigns} />
+              paste={styleEnabled ? { picture: pasted, onPicture: takePicture } : undefined} designs={libraryDesigns} />
             <div className="pill-row new-batch-pick" role="group" aria-label="만들 개수">
               <button type="button" className="pill" aria-pressed={!batchMode} disabled={busy} onClick={() => pickBatch(false)}>하나만</button>
               <button type="button" className="pill" aria-pressed={batchMode} disabled={busy || !batchable} aria-describedby="new-batch-why"
