@@ -104,9 +104,9 @@ function stopWords(j: Job, directions: { dir: Direction | null; label: string }[
  */
 function motionChecks(motion: MotionView): WorkspaceCheck[] {
   const cutOf = (frameId: string | undefined): number => frameId ? motion.frames.findIndex(({ id }) => id === frameId) + 1 : 0
-  // 리뷰 7: 「아직 안 그린 컷」 one item per cut, going to it; the drawn motion's other blocks as they are.
+  // 리뷰 7: one item per missing cut, going to it.
   const missing: WorkspaceCheck[] = motion.frames.flatMap(({ id, drawn }, i) => drawn?.state === 'missing'
-    ? [{ id: `missing-${id}`, level: 'block' as const, label: '아직 안 그린 컷', where: `컷 ${i + 1}`, spot: { frameId: id, cells: [] } }] : [])
+    ? [{ id: `missing-${id}`, level: 'block' as const, label: `컷 ${i + 1} 그림 없음`, where: '', spot: { frameId: id, cells: [] } }] : [])
   const blocks: WorkspaceCheck[] = [...missing, ...(motion.drawnBlocks ?? []).filter((text) => !missing.length || !/안 그린 컷/.test(text))
     .map((text, i) => ({ id: `drawn-${i}`, level: 'block' as const, label: text, where: '' }))]
   const issues: WorkspaceCheck[] = (motion.rigFailures ?? []).map((issue, i) => {
@@ -827,7 +827,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const cutKey = `${boundary?.stageId}:${replan?.hash}`
     const keep = shorter?.key === cutKey ? shorter.keep : cuts.map(({ id }) => id)
     const canShorten = cuts.length > 2
-    const resultWords = result ? `${directions.find((d) => d.dir === result.dir)?.label ?? '기준 방향'} · ${result.checkStopped ? '크기·잘림 확인' : '컷 받기 전'}` : null
+    const resultWords = result ? `${directions.find((d) => d.dir === result.dir)?.label ?? '기준 방향'} · ${result.checkStopped ? '그림 맞춤 확인' : '컷 받기 전'}` : null
     const stopRun: WorkspaceCommand | null = job?.running ? { id: 'stop', label: '그만두기', disabledWhy: busy, run: () => void stopMaking(job.name) } : null
     const takeResult: WorkspaceCommand | null = result ? { id: 'take', label: '받기', run: () => openResult(result), disabledWhy: busy } : null
     const next: WorkspaceCommand = stopRun ?? takeResult ?? (boundary
@@ -1098,7 +1098,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       live = true
       slots.next = { id: 'take', label: '받기', run: () => openResult(otherResult), disabledWhy: busy }
       slots.state = RUN_END_WORDS[otherResult.checkStopped ? 'checkStopped' : 'waiting']
-      slots.note = `${directions.find((d) => d.dir === otherResult.dir)?.label ?? '기준 방향'} · ${otherResult.checkStopped ? '크기·잘림 확인' : '컷 받기 전'}`
+      slots.note = `${directions.find((d) => d.dir === otherResult.dir)?.label ?? '기준 방향'} · ${otherResult.checkStopped ? '그림 맞춤 확인' : '컷 받기 전'}`
       slots.noteKey = otherResult.runId
     } else if (conflict) {
       slots.next = { id: 'hand', label: '고른 대로 정하기', disabledWhy: rescueWhy,

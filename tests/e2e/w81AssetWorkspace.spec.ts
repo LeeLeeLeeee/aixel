@@ -1518,6 +1518,75 @@ test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도
   }
 })
 
+test('W91 동작: 그림이 빠진 여섯째 컷을 검사에서 열고 그 컷만 다시 받는다', async () => {
+  test.setTimeout(300_000)
+  const { fixture, assetId, open } = await tallCopy('W91 빠진 여섯째 컷')
+  const { root } = fixture.library
+  const temp = dirname(root)
+  try {
+    const script = join(temp, 'clear-sixth.py')
+    await writeFile(script, [
+      'import json, sys',
+      'from pathlib import Path',
+      'from PIL import Image',
+      'folder = Path(sys.argv[1])',
+      'spec = json.loads((folder / "motion.json").read_text())',
+      'if len(spec["cuts"]) == 6:',
+      '    path = folder / "out" / "candidate-1.png"',
+      '    sheet = Image.open(path).convert("RGBA")',
+      '    side = sheet.width // spec["size"]',
+      '    sheet.paste((0, 0, 0, 0), (2 * side, side, 3 * side, 2 * side))',
+      '    sheet.save(path)'
+    ].join('\n'))
+    const cli = join(temp, 'bin', 'codex')
+    const copy = 'cp "$dir/reference-02-pose.png" "$dir/out/candidate-1.png" || exit 1'
+    await writeFile(cli, (await readFile(cli, 'utf8')).replace(copy, `${copy}\n  "$AIXEL_TEST_PYTHON" "${script}" "$dir" || exit 1`))
+
+    await open(async (page) => {
+      const next = page.locator('.ws-next')
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await expectNewMotion(page)
+      await page.getByRole('button', { name: '✓자동 정리' }).click()
+      await next.click()
+      await expect.poll(async () => (await readPick({ root, assetId }, '걷기'))?.stop?.text, { timeout: 120_000 })
+        .toContain('빈 컷 1개가 남았습니다')
+      await openTab(page, /^걷기/)
+      await expectMotion(page, '걷기')
+      const checks = page.locator('.ws-checks-btn')
+      await expect(checks).toContainText('막힘 1', { timeout: 120_000 })
+      const asset = await openAsset(fixture.library, assetId)
+      const stage = new StageStore<PixelDocument>(asset, `motion-${asset.meta.motions['걷기']}`)
+      const cels = async () => drawnLayer((await stage.readDraft()).document)!.cels
+      const before = await cels()
+      expect(Object.keys(before)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5'])
+
+      await checks.click()
+      const missing = page.locator('.ws-check').filter({ hasText: '컷 6 그림 없음' })
+      await expect(missing).toContainText('막힘')
+      await missing.click()
+      await expect(page.locator('.wt-cut').nth(5)).toHaveAttribute('aria-pressed', 'true')
+      await shot(page, 'w91-missing-sixth')
+      await page.keyboard.press('Escape')
+      await page.getByRole('checkbox', { name: '컷 6 고르기', exact: true }).check()
+      await page.getByRole('button', { name: '편집', exact: true }).click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청', exact: true }).click()
+      await expect(next).toHaveText('다시 요청 · 1컷')
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 120_000 })
+      const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root, assetId })
+      expect(runs.find(({ task }) => task.kind === 'redo')?.task).toMatchObject({ redo: { kind: 'cuts', frameIds: ['c6'] } })
+      await next.click()
+      await expect(page.locator('.ws-state')).toContainText('후보를 받음')
+      const after = await cels()
+      expect(after).toEqual({ ...before, c6: expect.any(Object) })
+      await expect(checks).toContainText('막힘 0')
+      await shot(page, 'w91-received-sixth')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('W82 동작: 부분 작업본의 3번 컷만 재요청하고 다시 열어 받는다', async () => {
   test.setTimeout(300_000)
   const { fixture, assetId, open } = await tallCopy('W82 한 컷 다시 열기')

@@ -11,6 +11,48 @@ export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTempla
 }
 
 /**
+ * W91 ⑤: the word each 동작 원본 menu line adds when another line reads the same (two 「내 동작 · 걷기 · 6컷」), '' when
+ * none does: the first of 판, the character it was made on, the day, and the day with its time that tells every such line
+ * apart, else the shortest start of each motion's id. Lines with no library motion (기본 동작) add nothing.
+ */
+type TwinOption = Pick<PickOption, 'id' | 'version' | 'madeFor' | 'confirmedAt'>
+export function twinWords(rows: readonly { label: string; option?: TwinOption }[]): string[] {
+  const words = rows.map(() => '')
+  const groups = new Map<string, TwinOption[]>()
+  const at = new Map<TwinOption, number>()
+  rows.forEach(({ label, option }, i) => {
+    if (!option) return
+    groups.set(label, [...groups.get(label) ?? [], option])
+    at.set(option, i)
+  })
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  const day = (when?: string): Date | null => {
+    const date = when ? new Date(when) : null
+    return date && !Number.isNaN(date.getTime()) ? date : null
+  }
+  const dayWords = (d: Date): string => `${d.getMonth() + 1}월 ${d.getDate()}일`
+  const keys: ((option: TwinOption, group: TwinOption[]) => string)[] = [
+    ({ version }) => `${version}판`,
+    ({ madeFor }) => madeFor ?? '',
+    ({ confirmedAt }) => { const d = day(confirmedAt); return d ? dayWords(d) : '' },
+    ({ confirmedAt }) => { const d = day(confirmedAt); return d ? `${dayWords(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}` : '' },
+    ({ id }, group) => {
+      for (let length = 4; length < id.length; length++) {
+        if (group.every((other) => other.id === id || !other.id.startsWith(id.slice(0, length)))) return id.slice(0, length)
+      }
+      return id
+    }
+  ]
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const told = keys.map((key) => group.map((option) => key(option, group)))
+      .find((values) => values.every(Boolean) && new Set(values).size === values.length)
+    group.forEach((option, n) => { words[at.get(option)!] = told?.[n] ?? '' })
+  }
+  return words
+}
+
+/**
  * The name a motion gets in 동작 고르기: its own name, numbered past the names in `taken` (the character's motions).
  * W55b: not past the library's, so a second character's walk is 「걷기」 as the game expects; the library copy of a
  * 기본 동작 gets its own number when saved (`addLibraryMotion`).
