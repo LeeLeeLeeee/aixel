@@ -566,10 +566,12 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
 
 // ── 앞이 바뀜 ──────────────────────────────────────────────
 
-export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelBehind = false }: {
+export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelBehind = false, restartWords }: {
   stage: StageView
   change: UpstreamChange
   modelBehind?: boolean
+  /** W95: what 다시 시작 does with the hand edits, where it is not the usual 밑그림 (a box wall's 손질). */
+  restartWords?: string
   inputLabel: string
   busy: boolean
   onChoose: (choice: 'keep' | 'restart') => void
@@ -596,10 +598,10 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
           {inputLabel} {change.latest.version}판에서 다시 시작
         </span>
         <span className="hint">
-          {stage.def.id === MANNEQUIN_STAGE
+          {restartWords ?? (stage.def.id === MANNEQUIN_STAGE
             ? '모형에서 맞춘 값 유지 · 그림의 크기나 자리가 바뀌면 「손질 그림에 맞추기」'
             : model ? '관절 다시 채움 · 손으로 옮긴 관절은 이전 작업본에 보관'
-            : '새 작업본 · 지금 작업본을 밑그림으로 사용'} · 기존 판과 작업본 보관
+            : '새 작업본 · 지금 작업본을 밑그림으로 사용')} · 기존 판과 작업본 보관
         </span>
       </button>
       {stage.heldWhy ? <p className="hint">{stage.heldWhy}</p> : null}

@@ -1,5 +1,5 @@
 import type { CellPoint } from './stages'
-import type { TileKindSettings } from './tileKinds'
+import type { BoxWallGuides, TileKindSettings } from './tileKinds'
 
 export interface TileWorkspaceCut {
   id: string
@@ -29,6 +29,8 @@ export interface TileWorkspaceView {
   layerId: string | null
   crop: TileWorkspaceCrop | null
   room: string | null
+  /** W95: a box wall's 손질 guide lines (rim, foot), on the atlas. */
+  guides?: BoxWallGuides
   placements: TileWorkspacePlacement[]
   /** W82 T2: a tileset's cut of each sheet index (16 or 47), from its 마무리 values; left out before them. */
   tiles?: string[]
@@ -45,4 +47,6 @@ export type TileWorkspaceEdit =
   | { kind: 'crop'; cut: string; x: number; y: number }
   /** W82 Tkind: a material's 마무리 gets one more variant, a copy of `cut` (up to four, as the bundle allows). */
   | { kind: 'add-variant'; cut: string }
+  /** W95: 04 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them. */
+  | { kind: 'restore-seams'; cut: string }
   | { kind: 'undo' | 'redo' }

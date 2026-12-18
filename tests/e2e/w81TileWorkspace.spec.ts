@@ -19,7 +19,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument, reference } from '../../src/core/stages/pictures'
 import { stageArtifactsOf } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
-import { TILE_KIND_BUNDLE_FILES, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
+import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -638,7 +638,7 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
 
 // The source is independent of the production reference drawing. Each role carries a
 // different off-center pixel so swapped pieces and incorrect mirroring are visible.
-function w93WallPicture(wall: Extract<WallSettings, { view: 'top-down' }>) {
+function w93WallPicture(wall: FrontWallSettings) {
   const { width, height, boxes } = wallSlots(wall)
   const scale = 3
   const image = blankImage(width * scale, height * scale)
@@ -697,6 +697,8 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     await profile.selectOption('top-game')
     await button(page, '벽 세트').click()
     await expect(page.locator('.kind-fields').getByText('위에서 봄', { exact: true })).toBeVisible()
+    // W95: a new top-down wall is 「상자 안」; the W93 shape is the other choice.
+    await page.getByRole('group', { name: '벽 모양' }).getByRole('button', { name: '앞면만', exact: true }).click()
     const frontHeight = page.getByLabel('앞면 높이 (칸)')
     await expect(frontHeight).toHaveValue('1')
     await frontHeight.selectOption('2')

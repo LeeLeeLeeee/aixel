@@ -304,6 +304,11 @@ export interface PixelDocument {
   finish?: KindFinish | null
   /** The 02 tileset run aligned the island's contacts before touch-up. */
   tileContactsPrepared?: true
+  /**
+   * W95: 02 of a box wall composed this picture in its material's own colours; `palette` is the one 03 maps it to.
+   * Its cells are not held to the palette yet. Only on that 02 picture: 03's result does not carry it.
+   */
+  paletteLater?: true
   /** Pinned mortar cells in canvas coordinates (row-major indices), by frame id. */
   tileMortar?: Record<string, number[]>
   materialCrop?: { x: number; y: number }
@@ -385,6 +390,7 @@ function readPixelDocument(value: unknown): PixelDocument {
     }))
   }
   if (raw.tileContactsPrepared === true) doc.tileContactsPrepared = true
+  if (raw.paletteLater === true) doc.paletteLater = true
   if (raw.materialCrop != null) {
     const crop = asRecord(raw.materialCrop, 'materialCrop')
     doc.materialCrop = { x: asInt(crop.x, 'materialCrop.x', 0), y: asInt(crop.y, 'materialCrop.y', 0) }

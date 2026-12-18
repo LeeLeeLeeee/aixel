@@ -112,7 +112,7 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
       if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash) || ext !== 'png') throw new Error('벽 조각 PNG의 기록이 올바르지 않습니다.')
       return { hash, ext: 'png' as const }
     }
-    return { kind: 'wall', pieces: { high: png(pieces.high), ...(pieces.low !== undefined && { low: png(pieces.low) }) } }
+    return { kind: 'wall', pieces: { high: png(pieces.high), ...(pieces.low !== undefined && { low: png(pieces.low) }), ...(pieces.shade !== undefined && { shade: png(pieces.shade) }) } }
   }
   if (raw.kind !== 'poses') throw new Error(`finish: 모르는 종류 ${String(raw.kind)}`)
   const poses = asRecord(raw.poses, 'finish.poses')

@@ -28,7 +28,7 @@ import { wordJosa } from '../../shared/korean'
 import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
-import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, type TileKindFinish } from '../../shared/tileKinds'
+import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type TileKindFinish } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
@@ -51,6 +51,8 @@ export interface KindArtifacts {
   suggestedCollision: EdgeBox | null
   found?: number
   tileSourceHash?: string
+  /** W95 box wall 마무리: the floor version its floor checks were judged on (null: no floor). Left out for other walls. */
+  wallFloor?: string | null
   /** Wall strips produced by rechecking this exact drawing. */
   wallPieces?: NonNullable<Extract<TileKindFinish, { kind: 'wall' }>['pieces']>
   /** Review pictures with the label the screen shows. */
@@ -150,6 +152,10 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const camera = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
     if (camera === 'side') throw new Error('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')
     if (settings.wall.view !== camera) throw new Error('게임 시점에 맞는 벽 세트를 골라 주세요.')
+  }
+  if (settings.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.floor) {
+    const floor = /^[\w-]+$/.test(settings.wall.floor) ? await openAsset(lib, settings.wall.floor).catch(() => null) : null
+    if (floor?.meta.kind !== 'material' && floor?.meta.kind !== 'tileset') throw new Error('견본 방의 바닥은 이 라이브러리의 재질이나 타일셋으로 골라 주세요')
   }
   const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)

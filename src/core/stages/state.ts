@@ -5,13 +5,13 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
 import { tilesetRepeatDiff } from '../kinds/tileReferences'
 import { wordJosa } from '../../shared/korean'
-import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
+import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, materialVariantStrip, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
 import type { DesignCandidate, InputVersionRef, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { openAsset, outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
@@ -41,6 +41,7 @@ import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
+import { wallFloorJudged } from './wallRoom'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
 import type { KindPixelizationPin } from './kindPixelization'
@@ -355,6 +356,20 @@ async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Pa
   return true
 }
 
+/**
+ * W95 (w95-box-wall.md 5-4): a box wall's material asset becomes the first 시안 (tool `asset`), all its variants side by
+ * side, picked so 01 can be confirmed at once. Returns false when the material is described in words.
+ */
+async function seedWallMaterial(ctx: StageContext, inputs: InputRef[]): Promise<boolean> {
+  const pin = inputs.filter(isAssetInputRef).find(({ slot }) => slot === BOX_WALL_MATERIAL_SLOT)
+  if (!pin) return false
+  const { source, bytes, variants } = await materialVariantStrip(ctx.asset.lib, pin)
+  const [added] = await appendCandidates(ctx, [{ bytes, tool: 'asset', note: `재질 「${source.meta.name}」 ${pin.version}판 · 변형 ${variants}장`, inputs }])
+  const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === added.id)!
+  await pickInLock(ctx, candidate)
+  return true
+}
+
 export async function restartTilesetDesign(target: StageTarget, inputs: InputRef[], previous?: Parameters<typeof composedIsland>[3]): Promise<StageView> {
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
@@ -377,7 +392,7 @@ export async function ensureDesign(ctx: StageContext): Promise<void> {
     if (!design) {
       // Only a new tileset: an older one (M54 before) keeps its candidates and confirmed design as they are.
       if ((await readCandidates(ctx.asset)).length || await store(ctx).latestVersion()) return
-      await seedComposed(ctx, inputs)
+      if (!await seedComposed(ctx, inputs)) await seedWallMaterial(ctx, inputs)
       return
     }
     if ((await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
@@ -601,6 +616,15 @@ export async function readStageArtifacts(stage: StageStore<PixelDocument>, hash:
   if (!await exists(file)) return null
   const { propSettings, ...saved } = await readJson(file) as StageArtifacts & { propSettings?: PropSettings }
   if (stage.stageId === PROP_FINISH_STAGE && await judgedOnOtherProp(stage.asset, { propSettings })) return null
+  // W95: a box wall's floor checks count for the floor they looked at. Once the chosen floor has a newer version (or
+  // another floor was chosen) the sample rooms show that one, so the two rows wait for 다시 검사.
+  if (stage.stageId === WALL_FINISH_STAGE && saved.kind && saved.kind.wallFloor !== undefined) {
+    const settings = (await readTileRequest(stage.asset))?.settings
+    if (settings?.kind === 'wall' && await wallFloorJudged(stage.asset, settings) !== saved.kind.wallFloor) {
+      saved.checks = saved.checks.map((check) => !REASON_CONFIRMABLE_CHECKS[WALL_FINISH_STAGE].includes(check.id) ? check
+        : { ...check, ok: false, level: 'block' as const, text: '견본 방의 바닥이 바뀌었습니다. 다시 검사해 주세요.', amount: '다시 검사 필요' })
+    }
+  }
   if (file !== path) {
     const removed = saved.checks.filter(({ id }) => outlineCheck.test(id))
     const proposals = new Set(removed.map(({ proposalId }) => proposalId))
@@ -963,6 +987,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
       : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
+      : ctx.id === WALL_FINISH_STAGE ? '견본 방의 바닥과 벽이 잘 구별되지 않습니다. 그대로 확정하려면 까닭을 적어 주세요.'
         : ctx.id === MANNEQUIN_STAGE ? `${stageBody(ctx.asset.meta)?.limbs === false ? '모형의 디딤 부위가' : '모형 다리가'} 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.`
           : ctx.id === PARTS || isDirectionParts(ctx.id) ? limbWords(partsReasonText(failedChecks.map(({ id }) => id), ctx.id), stageBody(ctx.asset.meta)) : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
@@ -1314,6 +1339,9 @@ export async function saveConfirmedModelSettings(asset: AssetHandle, document: P
 
 export async function withOldTouch(ctx: StageContext, document: PixelDocument, old?: PixelDocument): Promise<PixelDocument> {
   if (ctx.id !== TOUCH || !old) return document
+  // W95 (w95-box-wall.md 3절): a box wall's 손질 starts clean on the new synthesis; the old edits are the old material's colours.
+  const tile = (await readTileRequest(ctx.asset))?.settings
+  if (tile?.kind === 'wall' && isBoxWall(tile.wall)) return document
   const image = await ctx.asset.blobs.put(encodePng(await body(ctx.asset, old)), 'png')
   return { ...document, layers: [reference(`old-${randomUUID()}`, '이전 손질본', image), ...document.layers] }
 }
@@ -1356,6 +1384,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
         const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
           previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedComposed(ctx, inputs)
+      }
+      if (choice === 'restart' && latest.slot === BOX_WALL_MATERIAL_SLOT) {
+        // W95 5-4: the new material version is seeded again; the old 시안 stays in the row.
+        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest : input)
+        await seedWallMaterial(ctx, inputs)
       }
       await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])
       return

@@ -123,7 +123,7 @@ export interface AssetOutputChoice {
   version: InputVersionRef | null
   output: AssetOutput | null
   propPalette?: string[]
-  /** W85: the game the asset was made for (null: 프로필 없음), and a material's view, so a tileset's material list can say whose it is. */
+  /** W85: the game the asset was made for (null: 프로필 없음), and a material's view (W95: a tileset's too), so a tileset's material list can say whose it is. */
   gameId?: string | null
   view?: 'side' | 'top-down' | 'quarter'
 }

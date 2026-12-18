@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gridColors } from '../editor/canvasDisplay'
 import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, usePixelViewport } from '../editor/pixelCanvas'
 import type { CellPoint, StageCheck } from '../../shared/stages'
+import type { BoxWallGuides } from '../../shared/tileKinds'
 import type { TileInk, TileWorkspaceCrop, TileWorkspaceCut, TileWorkspacePlacement } from '../../shared/tileWorkspace'
 
 export type TileCanvasMode = 'paint' | 'protected-repair' | 'arrange' | 'region' | 'crop' | 'horizontal' | 'vertical' | 'view'
@@ -26,6 +27,8 @@ export function TileCanvas(p: {
   check?: StageCheck | null
   corrections?: number[]
   region: CellPoint[]
+  /** W95: a box wall's 손질 guide lines, [x1, y1, x2, y2] between cell corners: rim ends (light), foot begins (dark). */
+  guides?: BoxWallGuides
   /** W82 Tkind: every part of this cut outlined (where a picked tileset piece is used in the room). */
   marked?: string | null
   /** W82 Tkind: one part of the picture outlined (a wall piece on the sheet). */
@@ -289,6 +292,10 @@ export function TileCanvas(p: {
           <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} className="tw-raster" {...bitmap} />
           {showGrid && <canvas ref={gridCanvas} aria-hidden="true" className="tw-raster tw-grid" {...bitmap} />}
         </> : <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} width={p.width} height={p.height} style={{ width, height }} />}
+        {p.guides && !repeat ? <svg className="tw-guides" aria-hidden="true" viewBox={`0 0 ${p.width} ${p.height}`} style={{ width, height }}>
+          {(['rim', 'foot'] as const).map((band) => <path key={band} className={`tw-guide-${band}`}
+            d={p.guides![band].map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('')} />)}
+        </svg> : null}
       </div>
     </div>
   </div>

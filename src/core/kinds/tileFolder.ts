@@ -38,7 +38,7 @@
  * ```
  */
 
-import type { RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
+import type { BoxWallGuides, BoxWallSettings, FrontWallSettings, RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
 import type { TileEdgeValues } from '../../shared/tileEdgeShape'
 
 /**
@@ -59,9 +59,12 @@ export const CARRIED_REFERENCE_LAYERS = ['swatch'] as const
  * - `wall`: wall sets. Each piece is read from its slot of the reference frame (game-workbench `kinds/wall.py`
  *   `normalize`); a painted checker background is refused. Alpha must follow the slot silhouettes. 03 maps to the
  *   palette only.
- * No outline checks or outline cleanup for any of the three (game-workbench skips them for these kinds).
+ * - `box-wall` (W95): 「상자 안」 wall sets. No fit: 02 composes the 12 pieces × 4 variants atlas from the confirmed material
+ *   in the material's own colours (`python/box_wall.py`); every cell opaque. 03 maps to the palette, the first palette
+ *   step of this kind.
+ * No outline checks or outline cleanup for any of these (game-workbench skips them for these kinds).
  */
-export type TilePictureFit = 'tile' | 'island' | 'wall'
+export type TilePictureFit = 'tile' | 'island' | 'wall' | 'box-wall'
 
 /** Empty or described lower side. A pinned material is supplied as a picture instead. */
 export type TilesetLowerSide = { source: 'words'; description: string; opaque?: true } | { source: 'empty' }
@@ -72,7 +75,9 @@ export type TilesetLowerSide = { source: 'words'; description: string; opaque?: 
  */
 export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; band: number }
 
-type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<Extract<WallSettings, { view: 'top-down' }>, 'actor'>
+/** A box wall's spec carries its shape and cell size only: the material and the floor arrive as pictures. */
+type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<FrontWallSettings, 'actor'>
+  | Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize'>
 
 /** `input.json.kindSpec` for 02–04 of a tile kind: game-workbench `spec.json` fields as the ported 02 reads them. */
 export type TileStageSpec =
@@ -98,6 +103,7 @@ export type TileStageSpec =
  * - `tileset-motion`: uses the same 05 pieces and material colours (M41 contract 3–4). Bakes cuts and checks
  *   which moving and stationary edges meet.
  * - `wall`: ports `wall.py` without Aseprite. Picture checks, cuts the high and low pieces, seams, the sample room.
+ *   W95 box wall: `picture.png` is the atlas, `floor.png` the chosen floor (optional); no pieces are cut.
  */
 export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'tileset-motion' | 'wall'
 
@@ -133,6 +139,8 @@ export interface TilePyRequest {
     weights?: { upper: number[]; lower: number[] } | null
     /** wall: assemble a preview with the present holes marked, without generating export atlases. */
     roomOnly?: boolean
+    /** wall (box): only the guide lines of the rim and the foot, no pictures. */
+    guidesOnly?: boolean
     /** tileset-motion: blob refs identify the supplied PNGs and become part of the bake key. */
     motion?: TileMotion
   }
@@ -176,8 +184,13 @@ export interface TilePyResult {
   tileset?: Record<string, unknown>
   /** tileset-motion: bake key, sheet blobs, and edge checks (M41 contract 4). */
   motion?: TileMotionRunResult
-  /** wall: the atlas strips under `out/` and the seam list (`05-wall/seams.json`). */
-  wall?: { high: 'walls.png'; low?: 'walls-low.png'; seams: { pairs: number; issues: Record<string, unknown>[] } }
+  /**
+   * wall: the atlas strips under `out/` and the seam list (`05-wall/seams.json`). W95 box wall: `high` is the atlas,
+   * `shade` the four shade pieces made by rule; its broken joins are in the `boxSeams` check, not here.
+   */
+  wall?: { high: 'walls.png'; low?: 'walls-low.png'; shade?: 'shade.png'; seams?: { pairs: number; issues: Record<string, unknown>[] } }
+  /** W95 box wall, `guidesOnly`: where the rim ends and the foot begins in each piece, [x1, y1, x2, y2] between cell corners. */
+  guides?: BoxWallGuides
   /** Review pictures under `out/` with the label the screen shows. */
   review: { file: string; label: string }[]
   /** Same five fields as `python/stage.py` failure.json. */

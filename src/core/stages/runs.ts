@@ -14,7 +14,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { REPEAT_LABELS, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -181,9 +181,10 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const spec = await readCharacterSpec(ctx.asset)
   const { tile, kindRequest } = run
   const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
-  const guide = guideName === '01-wall' && tile?.settings.kind === 'wall' && tile.settings.wall.view === 'top-down'
-    ? topWallDesignGuide(tile.settings.wall)
-    : await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
+  // W95: a box wall asks for its material only (a repeating swatch); its pieces are composed by the app.
+  const wall = guideName === '01-wall' && tile?.settings.kind === 'wall' ? tile.settings.wall : null
+  const guide = wall && isFrontWall(wall) ? topWallDesignGuide(wall)
+    : await readFile(join(resourceRoot, 'resources', 'stages', `${wall && isBoxWall(wall) ? '01-wall-box' : guideName}.md`), 'utf8')
   // Reading the draft and the inputs, and checking them, happen under the lock: another run cannot move them in between.
   return graphLock(ctx.asset, async () => {
     // W79 리뷰 7: the 시안 list stays as it is while a 다시 그리기 of one of them goes on.
@@ -839,6 +840,8 @@ export async function previewTilePalette(
   const ctx = await stageContext(target)
   const tile = await readTileRequest(ctx.asset)
   if (!tile || ctx.id !== PIXEL) throw new Error('타일의 픽셀 단계에서 팔레트를 미리 볼 수 있습니다.')
+  // W95: 02 of a box wall composes in the material's own colours; its palette step is 03.
+  if (tile.fit === 'box-wall') return { ok: true, skipped: true }
   if (!validTileColors(additions)) throw new Error('팔레트에 넣을 색을 다시 골라 주세요.')
   refuseLogicalSize(ctx, { kind: 'stage', logicalSize })
   const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
@@ -982,7 +985,7 @@ function designFit(value: unknown): { source: PixelBox; result: PixelBox } | nul
  * `taller`: a body fitted by its length (W75 size 두 번째 리뷰 1) may also grow the canvas's height, a multiple of 8,
  * as `stage.py` does for a whale taller than the default canvas.
  */
-function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, widen: boolean, taller = false) {
+function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, widen: boolean, taller = false, ownColours = false) {
   const colors = new Set(palette)
   if ((inputPalette && hashJson(palette) !== hashJson(inputPalette)) ||
       (!inputPalette && colors.size > maxColors) ||
@@ -990,6 +993,8 @@ function validatePixelOutput(image: Rgba, palette: string[], inputPalette: strin
         (widen && image.width > canvas.width && image.width % 8 === 0))) {
     throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
   }
+  // W95: a composed box wall keeps its material's colours until 03; the palette is only what 03 will map it to.
+  if (ownColours) return 0
   const used = new Set<string>()
   for (let y = 0; y < image.height; y++) {
     for (let x = 0; x < image.width; x++) {
@@ -1142,7 +1147,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   })
   const image = decodePng(bytes)
   const expectedPalette = choice ? [...new Set([...choice.base, ...choice.additions])] : inputPalette
-  validatePixelOutput(image, report.palette, expectedPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length')
+  const composed = fromDesign && tile?.fit === 'box-wall'
+  validatePixelOutput(image, report.palette, expectedPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length', composed)
   if (redo?.kind === 'painted') {
     const marked = new Set(redo.cells.map(({ x, y }) => `${x},${y}`))
     const original = decodePng(source)
@@ -1157,7 +1163,9 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   await assertStageInputs(prepared)
   const document = pixelDocument(image.width, image.height, report.palette, await ctx.asset.blobs.put(bytes, 'png'))
   if (inputSpec.tileContactsPrepared) document.tileContactsPrepared = true
-  if (tile?.settings.kind === 'material' || tile?.settings.kind === 'wall') {
+  if (composed) document.paletteLater = true
+  // A box wall pins no mortar: every cell of its atlas may be touched up (w95-box-wall.md 5-5).
+  if (tile?.settings.kind === 'material' || (tile?.settings.kind === 'wall' && tile.fit !== 'box-wall')) {
     const pinned = baseDocument.tileMortar?.[baseDocument.frames[0].id]
     if (fromDesign || pinned) document.tileMortar = { f1: pinned ?? tileMortarCells(tile.settings, image) }
   }
@@ -1457,7 +1465,7 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     await assertStageInputs(prepared)
     // A motion pattern can be added after the first draft is accepted.
     const failure = isTileKind(prepared.asset.meta.kind) &&
-      result.checks.find(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern')
+      result.checks.find(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern' && !takenPastCheck(prepared.ctx.id, id))
     if (failure) throw new Error(failure.text)
     await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared
@@ -1648,7 +1656,12 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     }
     if (design.band) rules.push(BAND_RULE)
     if (design.edge) rules.push(shape.lower.source === 'empty' ? EDGE_EMPTY_RULE : EDGE_RULE)
-  } else if (settings?.kind === 'wall' && settings.wall.view === 'top-down') {
+  } else if (settings?.kind === 'wall' && isBoxWall(settings.wall)) {
+    const { material, tileSize } = settings.wall
+    const side = BOX_WALL_VARIANTS * tileSize
+    rules.push(`위에서 봄 · 상자 안 벽의 재질 견본 · 가로 반복 · 벽 한 칸 ${tileSize}px · 견본 논리 격자 ${side}×${side}칸`)
+    if (material.source === 'words') rules.push(`벽 재질 · ${material.description}`)
+  } else if (settings?.kind === 'wall' && isFrontWall(settings.wall)) {
     rules.push(`위에서 봄 · 벽 높이 ${settings.wall.frontHeight}칸`)
     await addReference('벽 조각 틀', 'wall-ref.png', topWallReferencePng(settings.wall))
   } else if (settings?.kind === 'wall' && settings.wall.view === 'quarter') {

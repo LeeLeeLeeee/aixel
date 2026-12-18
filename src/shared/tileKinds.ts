@@ -1,4 +1,5 @@
 import topWallRules from '../../resources/rules/topWallRules.json'
+import boxWallRules from '../../resources/rules/boxWallRules.json'
 /**
  * M6b 약속: 재질, 타일셋, 벽 세트. Plain data only: the window, the main process, the CLI and the Python run folder
  * use these shapes. Explained in docs/contracts/m6b-kinds.md.
@@ -98,14 +99,48 @@ export interface TilesetSettings {
 
 export type WallLayout = 6 | 10
 
+/**
+ * W95: a top-down wall set has a shape. `front` (W93 「앞면만」, also every set saved without a shape): pieces drawn by
+ * the AI on a frame, front walls rising over the cell. `box` (「상자 안」): twelve one-cell pieces by four variants the
+ * app composes from one repeating material (docs/contracts/w95-box-wall.md).
+ */
+export type TopWallShape = 'box' | 'front'
+export const TOP_WALL_SHAPE_LABELS: Readonly<Record<TopWallShape, string>> = { box: '상자 안', front: '앞면만' }
+
 export type WallSettings = {
   tileSize: number
   /** Character shown in the sample room, or null for a silhouette. */
   actor: string | null
 } & (
   | { view: 'quarter'; height: number; layout: WallLayout }
-  | { view: 'top-down'; frontHeight: 1 | 2; capHeight?: number }
+  | { view: 'top-down'; shape?: 'front'; frontHeight: 1 | 2; capHeight?: number }
+  | {
+      view: 'top-down'
+      shape: 'box'
+      /** A material of this library (input slot `material`: every variant of its confirmed version) or 1–200 characters. */
+      material: TilesetMaterialChoice
+      /**
+       * A material or tileset of this library for the sample rooms and the floor checks, or null. Not an input: 05 reads
+       * its newest confirmed version when it runs, as the sample room's character.
+       */
+      floor: string | null
+    }
 )
+export type FrontWallSettings = Extract<WallSettings, { frontHeight: 1 | 2 }>
+export type BoxWallSettings = Extract<WallSettings, { shape: 'box' }>
+export const isBoxWall = (wall: WallSettings): wall is BoxWallSettings => wall.view === 'top-down' && wall.shape === 'box'
+export const isFrontWall = (wall: WallSettings): wall is FrontWallSettings => wall.view === 'top-down' && wall.shape !== 'box'
+
+/** W95 box wall: piece names in atlas column order, variants (atlas rows) and shade pieces, from the rule file shared with the game. */
+export const BOX_WALL_ROLES: readonly string[] = boxWallRules.roles
+/** 05's 조각 이음 check (told early at 02–04 as a notice): its marks are the edge lines 04 can put back. */
+export const BOX_SEAMS_CHECK = 'boxSeams'
+export const BOX_WALL_VARIANTS = boxWallRules.variants.max
+/** 손질 guide lines of a box wall on its atlas, each [x1, y1, x2, y2] between cell corners: where the rim ends and the foot begins. */
+export interface BoxWallGuides { rim: number[][]; foot: number[][] }
+export const BOX_SHADE_ROLES: readonly string[] = boxWallRules.shade.roles
+/** The input slot a box wall takes its material asset through (assetInputs.ts). */
+export const BOX_WALL_MATERIAL_SLOT = 'material'
 
 export const TOP_WALL_ROLES = topWallRules.pieces.slice(0, topWallRules.required)
 const mirroredRoles: Readonly<Record<string, string>> = topWallRules.mirrors
@@ -120,19 +155,20 @@ export function topWallHasFront(role: string): boolean {
 }
 
 /** Row inside the piece where its opaque art begins. */
-export function topWallOpaqueStart(wall: Extract<WallSettings, { view: 'top-down' }>, role: string): number {
+export function topWallOpaqueStart(wall: FrontWallSettings, role: string): number {
   return topWallHasFront(role) ? 0 : (wall.frontHeight - 1) * wall.tileSize
 }
 
 export const defaultTopWallCapHeight = (tileSize: number): number => Math.floor(tileSize * 3 / 8)
 
-export function topWallFace(wall: Extract<WallSettings, { view: 'top-down' }>, role: string, y: number): 0 | 1 | 2 {
+export function topWallFace(wall: FrontWallSettings, role: string, y: number): 0 | 1 | 2 {
   if (y < topWallOpaqueStart(wall, role)) return 0
   const cap = wall.capHeight ?? defaultTopWallCapHeight(wall.tileSize)
   return topWallHasFront(role) && y >= cap ? 2 : 1
 }
 
 export function wallPieceHeight(wall: WallSettings): number {
+  if (isBoxWall(wall)) return wall.tileSize
   return wall.view === 'top-down' ? wall.frontHeight * wall.tileSize : wall.height * wall.tileSize + wall.tileSize / 2
 }
 
@@ -159,6 +195,7 @@ export interface TileBlobRef {
  *   `weights` how often each shows (index 0 = the plain tile). `harmonized`: edge pixels 05's first run evened out.
  * - `wall`: the atlas strips 05 cut from the confirmed picture (one for top-down, two for quarter). The picture itself is
  *   never edited in 05 (wall fixes go back to 04), so the strips always match the cells; null before the first run.
+ *   `shade` (W95 box wall): the four shade pieces 05 made by rule, carried to the bundle as they are.
  */
 export type TileKindFinish =
   | {
@@ -183,7 +220,7 @@ export type TileKindFinish =
       /** M41: only on 06-tile-motion documents (m41-tile-motion.md 1-2). */
       motion?: TileMotion | null
     }
-  | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef } | null }
+  | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef; shade?: TileBlobRef } | null }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
 
@@ -191,7 +228,7 @@ export type TileKindFinish =
 export const TILE_KIND_BUNDLE_FILES = {
   material: { tiles: 'tiles.png', json: 'material.json' },
   tileset: { tiles: 'tiles.png', lower: 'lower.png', variants: 'variants.png', json: 'tileset.json' },
-  wall: { high: 'walls.png', low: 'walls-low.png', json: 'wall.json' }
+  wall: { high: 'walls.png', low: 'walls-low.png', shade: 'shade.png', json: 'wall.json' }
 } as const
 
 /** `asset.json` of a tile-kind bundle: the kind and the production palette. The game writes its own motions. */
@@ -390,7 +427,23 @@ export interface TopWallJson {
   fallback: number
 }
 
-export type WallJson = QuarterWallJson | TopWallJson
+/** W95 game-workbench `wall.json` v3 (`readBoxWallOutput` reads it): no `flipX`, `frontHeight` or `fallback`. */
+export interface BoxWallJson {
+  version: 3
+  view: 'top-down'
+  shape: 'box'
+  tileSize: number
+  file: 'walls.png'
+  /** One column per piece; one row per variant. */
+  columns: number
+  variants: { count: number; pick: string }
+  /** In boxWallRules.json `roles` order, `atlas: [index, 0]`. */
+  pieces: { index: number; role: string; atlas: [number, 0] }[]
+  /** `shade.png`: one row, in boxWallRules.json `shade.roles` order. */
+  shade: { file: 'shade.png'; pieces: { index: number; role: string; atlas: [number, 0] }[] }
+}
+
+export type WallJson = QuarterWallJson | TopWallJson | BoxWallJson
 
 /**
  * Fields `export.json` gains for a tileset (bundle version stays 2). The game installs materials under its own folder
@@ -467,6 +520,11 @@ export function joinedTilesetWords(upper: string, lower: string, layout: number)
   return { request: `${pair} 경계`, name: `${pair} ${layout}장` }
 }
 
+/** W95: the request and name of a box wall made without typing them: its material's words or its material asset's name. */
+export function boxWallWords(material: string): { request: string; name: string } | null {
+  return material ? { request: `${material} 벽`, name: `${material} 벽` } : null
+}
+
 export function tilesetQuarterSides(tileset: TilesetSettings): QuarterSides | undefined {
   if (tileset.view === 'quarter') return parseQuarterSides(tileset.quarterSides)
 }
@@ -495,7 +553,14 @@ export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<Til
 
 export function wallSettingsProblem(wall: WallSettings): string | null {
   if (!whole(wall.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (isBoxWall(wall)) {
+    if (wall.material?.source !== 'asset' && wall.material?.source !== 'words') return '재질을 고르거나 말로 설명해 주세요.'
+    if (wall.material.source === 'asset' && !wall.material.assetId) return '재질을 고르거나 말로 설명해 주세요.'
+    if (wall.floor !== null && typeof wall.floor !== 'string') return '바닥을 다시 골라 주세요.'
+    return wordsProblem(wall.material)
+  }
   if (wall.view === 'top-down') {
+    if (wall.shape !== undefined && wall.shape !== 'front') return '벽 모양은 상자 안이나 앞면만으로 골라 주세요.'
     if (wall.frontHeight !== 1 && wall.frontHeight !== 2) return '앞면 높이는 1칸 또는 2칸으로 골라 주세요.'
     if (wall.capHeight != null && !whole(wall.capHeight, 1, wall.tileSize - 1)) return `윗면 높이는 1부터 ${wall.tileSize - 1}px까지로 골라 주세요.`
     return null
@@ -570,6 +635,15 @@ export interface TileTransform {
 export function wallSlots(wall: WallSettings): { width: number; height: number; boxes: [number, number][] } {
   const size = wall.tileSize
   const pieceHeight = wallPieceHeight(wall)
+  // W95: a box wall is the atlas itself, a column per piece and a row per variant, with no gaps.
+  if (isBoxWall(wall)) {
+    return {
+      width: BOX_WALL_ROLES.length * size,
+      height: BOX_WALL_VARIANTS * size,
+      boxes: Array.from({ length: BOX_WALL_ROLES.length * BOX_WALL_VARIANTS }, (_, i): [number, number] =>
+        [i % BOX_WALL_ROLES.length * size, Math.floor(i / BOX_WALL_ROLES.length) * size])
+    }
+  }
   if (wall.view === 'top-down') {
     const cols = Math.ceil(TOP_WALL_ORIGINALS.length / 2)
     return {
@@ -601,10 +675,17 @@ export function wallSlots(wall: WallSettings): { width: number; height: number; 
 export const REASON_CONFIRMABLE_CHECKS: Readonly<Record<TileKindStageId, readonly string[]>> = {
   [MATERIAL_FINISH_STAGE]: ['seams'],
   [TILESET_FINISH_STAGE]: ['neighbours'],
-  [WALL_FINISH_STAGE]: [],
+  // W95 box wall: the floor differs by room, so its two checks may be confirmed past with a reason.
+  [WALL_FINISH_STAGE]: ['boxFloor', 'boxFoot'],
   [TILESET_MOTION_STAGE]: ['maskNeighbours', 'stillNeighbours']
 }
 export const CONFIRM_REASON_LIMIT = 200
+/**
+ * W95: a box wall's floor checks do not stop its 마무리 result from being taken. The floor differs by room, and the
+ * reason they are confirmed past is asked once the result is the 작업본.
+ */
+export const takenPastCheck = (stageId: string, id: string): boolean =>
+  stageId === WALL_FINISH_STAGE && REASON_CONFIRMABLE_CHECKS[WALL_FINISH_STAGE].includes(id)
 
 // ── 타일셋 변형 더하기 (2-1절) ─────────────────────────────
 

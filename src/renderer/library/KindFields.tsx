@@ -1,5 +1,5 @@
 import {
-  EXIT_SIDES, EXIT_STATES, ITEM_SIZES, kindSettingsProblem, propCanvas, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
+  EXIT_SIDES, EXIT_STATES, exitSidesOf, ITEM_SIZES, kindSettingsProblem, propCanvas, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
 } from '../../shared/kinds'
 import { EffectSetTemplateFields } from '../effects/EffectSetTemplateFields'
 import type { StageDefaults } from '../../shared/stages'
@@ -24,6 +24,8 @@ export interface KindForm {
   exitSide: keyof typeof EXIT_SIDES | ''
   exitState: keyof typeof EXIT_STATES | ''
   exitSet: string
+  /** W95 「바닥에 눕힘」: a top-down door frame drawn flat with the box walls. */
+  exitFloor: boolean
   frameWidth: string
   frameHeight: string
   frameCount: string
@@ -33,7 +35,7 @@ export interface KindForm {
 
 export const EMPTY_KIND_FORM: KindForm = {
   itemSize: 32, held: true, madeFor: '',
-  cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', shadow: true, light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '',
+  cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', shadow: true, light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '', exitFloor: false,
   frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: true
 }
 
@@ -69,7 +71,8 @@ export function kindSettings(kind: M6aKind, form: KindForm, profile: StageDefaul
             ...(form.exitFrame && {
               ...(form.exitSide && { exitSide: form.exitSide }),
               ...(form.exitState && { exitState: form.exitState }),
-              ...(form.exitSet.trim() && { exitSet: form.exitSet.trim() })
+              ...(form.exitSet.trim() && { exitSet: form.exitSet.trim() }),
+              ...(form.exitFloor && { exitLayer: 'floor' as const })
             })
           }
         }
@@ -157,7 +160,11 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
           <NumberField label="한 칸 px" placeholder={`${profileTile(profile)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
           <label className="size-field kind-wide">
             <span className="hint">시점</span>
-            <select className="input input-sm" aria-label="시점" value={form.view === profileView(profile) ? '' : form.view} onChange={(e) => set({ view: e.target.value as PropView | '' })}>
+            <select className="input input-sm" aria-label="시점" value={form.view === profileView(profile) ? '' : form.view} onChange={(e) => {
+              const view = e.target.value as PropView | ''
+              // W95: the right frame and 바닥에 눕힘 are top-down only; another view drops them with their fields.
+              set({ view, ...((view || profileView(profile)) !== 'top-down' && { exitFloor: false, ...(form.exitSide === 'side-right' && { exitSide: '' as const }) }) })
+            }}>
               <option value="">게임 시점 따르기 ({VIEW_NAMES[profileView(profile)]})</option>
               {(Object.keys(VIEW_NAMES) as PropView[]).filter((view) => view !== profileView(profile)).map((view) => <option key={view} value={view}>{VIEW_NAMES[view]}</option>)}
             </select>
@@ -175,15 +182,18 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
         <label className="check-line">
           <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({
-            exitFrame: e.target.checked,
+            exitFrame: e.target.checked, exitFloor: false,
             ...(top && { heightAllowance: e.target.checked ? '0' : EMPTY_KIND_FORM.heightAllowance })
           })} /> 방 출구 문틀{exitFrameWhy}
         </label>
+        {form.exitFrame && top ? <label className="check-line">
+          <input type="checkbox" checked={form.exitFloor} onChange={(e) => set({ exitFloor: e.target.checked, ...(e.target.checked && { heightAllowance: '0' }) })} /> 바닥에 눕힘
+        </label> : null}
         {form.exitFrame ? <div className="size-row">
           <label className="size-field"><span className="hint">문틀 방향</span>
             <select className="input input-sm" value={form.exitSide} onChange={(e) => set({ exitSide: e.target.value as KindForm['exitSide'] })}>
               <option value="">미지정</option>
-              {Object.entries(EXIT_SIDES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              {exitSidesOf(form.view || profileView(profile)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           <label className="size-field"><span className="hint">문틀 상태</span>
