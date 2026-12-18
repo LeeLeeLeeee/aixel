@@ -356,12 +356,22 @@ export function Editor({
   // M51: 「판 확정」 on a motion whose review said 「아니요」 asks for the reason here; a new draft asks again.
   const [reasonFor, setReasonFor] = useState<string | null>(null)
   const [reason, setReason] = useState('')
-  const commit = (why?: string): void => send(async () => {
-    const result = await window.aixelEditor.editorCommit(target, view!.docHash, why)
-    if (result.ok) setReasonFor(result.reasonFor ?? null)
-    if (result.ok && !result.reasonFor) setReason('')
-    return result
-  })
+  const confirming = useRef(false)
+  const [confirmingDraft, setConfirmingDraft] = useState(false)
+  const commit = (why?: string): void => {
+    if (!view || confirming.current) return
+    confirming.current = true
+    setConfirmingDraft(true)
+    send(async () => {
+      const result = await window.aixelEditor.editorCommit(target, view.docHash, why)
+      if (result.ok) setReasonFor(result.reasonFor ?? null)
+      if (result.ok && !result.reasonFor) setReason('')
+      return result
+    }, () => {
+      confirming.current = false
+      if (mounted.current) setConfirmingDraft(false)
+    })
+  }
   const editingLocked = useRef(false)
   const act = useCallback((action: EditorAction, settled?: () => void) => {
     if (editingLocked.current && action.type !== 'selectFrame') return
@@ -1501,7 +1511,7 @@ export function Editor({
   const nextStep: WorkspaceCommand | null = layerPaint && onStage
     ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
     : reasonFor
-    ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), disabledWhy: !reason.trim() ? '확정 까닭 먼저' : null }
+    ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), disabledWhy: confirmingDraft ? '확정 중' : !reason.trim() ? '확정 까닭 먼저' : null }
     : fence.kind && part ? { id: 'fence', label: '울타리로 다시 자르기',
       disabledWhy: cutting ? '자르는 중' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : !fence.shapes.length ? '울타리 그리기 먼저' : null,
       run: () => {
@@ -1527,7 +1537,7 @@ export function Editor({
         ? { id: 'recut-guides', label: '돌아가서 다시 자르기', run: () => returnFromGuides(true) }
       : onStage ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
         : view.commitWhy && character?.afterCommit ? character.afterCommit
-          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: view.commitWhy }
+          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: confirmingDraft ? '확정 중' : view.commitWhy }
   const stateText = layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
   // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
   const partStage = rig?.stage === 'parts'
