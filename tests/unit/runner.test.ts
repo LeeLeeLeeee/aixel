@@ -9,7 +9,7 @@ import { startAiHttpServer, type AiHttpServer } from '../../src/core/ai/mcp'
 import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import type { Library } from '../../src/core/library'
+import { libraryPaths, type Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -141,7 +141,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
+async function makeRunner(opts: { limit?: number; termDelayMs?: number; codexReconnectMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
   await chmod(FAKE, 0o755)
   const keys = new KeyRing()
   const changes: AnyRunView[] = []
@@ -154,6 +154,7 @@ async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?:
     mcpUrl: async () => server.url,
     limit: opts.limit,
     termDelayMs: opts.termDelayMs,
+    codexReconnectMs: opts.codexReconnectMs,
     stopGraceMs: 2000,
     toolPaths: { claude: FAKE, codex: FAKE },
     onChanged: (run) => changes.push(run)
@@ -168,6 +169,51 @@ function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: 
 }
 
 describe('runner: one run, one AI draft', () => {
+  it.each([
+    [{ type: 'error', message: 'Selected model is at capacity. Please try a different model.' }, 'modelCapacity'],
+    [{ type: 'turn.failed', error: { message: 'Rate limit exceeded' } }, 'rateLimited']
+  ] as const)('ends a terminal Codex error while the CLI is still running', async (event, issue) => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    const png = await writeSamplePng(await tempDir())
+    process.env.FAKE_PLAN = JSON.stringify({ codexEvents: [{ event }], savedOriginal: png, holdMs: 20_000 })
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    try {
+      await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject({ state: 'failed', failure: { codexIssue: issue } }), { timeout: 3000 })
+      const original = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId, 'work', 'out', 'candidate-1.png')
+      expect(await readFile(original)).toEqual(await readFile(png))
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it.each([true, false])('ends a stuck Codex reconnect and lets a resumed run finish (resumed=%s)', async (resumed) => {
+    const s = await setup()
+    const { runner, changes } = await makeRunner({ codexReconnectMs: 500 })
+    const reconnect = (attempt: number) => ({ type: 'error', message: `Reconnecting... ${attempt}/5 (Selected model is at capacity.)` })
+    process.env.FAKE_PLAN = JSON.stringify({ codexEvents: [
+      { event: reconnect(1) },
+      { delayMs: 40, event: reconnect(2) },
+      ...(resumed ? [
+        { delayMs: 40, event: { type: 'item.started', item: { type: 'command_execution', command: 'printf ready' } } },
+        { delayMs: 600, event: { type: 'turn.completed' } }
+      ] : [])
+    ], holdMs: resumed ? 0 : 20_000 })
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    try {
+      await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject(resumed
+        ? { state: 'done', failure: null }
+        : { state: 'failed', failure: { code: 'timeout', codexIssue: 'reconnectTimeout' } }), { timeout: 3000 })
+      expect(changes.some((run) => run.state === 'running' && run.progress.reconnecting)).toBe(true)
+      expect(runner.get(reply.run.runId)?.progress.reconnecting).toBeUndefined()
+      if (resumed) expect(changes.at(-2)).toMatchObject({ progress: { reconnecting: undefined } })
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
   it('writes an irregular area without filling its gaps or listing its cells in the prompt', async () => {
     const dir = await tempDir()
     const cells = [{ x: 3, y: 4 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 1, y: 4 }, { x: 1, y: 4 }]
