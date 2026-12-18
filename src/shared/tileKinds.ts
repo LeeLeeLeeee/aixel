@@ -104,7 +104,7 @@ export type WallSettings = {
   actor: string | null
 } & (
   | { view: 'quarter'; height: number; layout: WallLayout }
-  | { view: 'top-down'; frontHeight: 1 | 2 }
+  | { view: 'top-down'; frontHeight: 1 | 2; capHeight?: number }
 )
 
 export const TOP_WALL_ROLES = topWallRules.pieces.slice(0, topWallRules.required)
@@ -122,6 +122,22 @@ export function topWallHasFront(role: string): boolean {
 /** Row inside the piece where its opaque art begins. */
 export function topWallOpaqueStart(wall: Extract<WallSettings, { view: 'top-down' }>, role: string): number {
   return topWallHasFront(role) ? 0 : (wall.frontHeight - 1) * wall.tileSize
+}
+
+export const defaultTopWallCapHeight = (tileSize: number): number => Math.floor(tileSize * 3 / 8)
+
+export function topWallFace(wall: Extract<WallSettings, { view: 'top-down' }>, role: string, x: number, y: number): 0 | 1 | 2 {
+  if (y < topWallOpaqueStart(wall, role)) return 0
+  const [corner, vertical, horizontal] = role.split('-')
+  if (horizontal) {
+    const size = wall.tileSize
+    const cut = Math.floor(size / (corner === 'outer' ? 2 : 4))
+    const fromFloorX = horizontal === 'left' ? size - 1 - x : x
+    const fromFloorY = vertical === 'top' ? wallPieceHeight(wall) - 1 - y : y - topWallOpaqueStart(wall, role)
+    if (fromFloorX < cut && fromFloorY < cut) return 0
+  }
+  const cap = wall.capHeight ?? defaultTopWallCapHeight(wall.tileSize)
+  return topWallHasFront(role) && y >= cap ? 2 : 1
 }
 
 export function wallPieceHeight(wall: WallSettings): number {
@@ -487,7 +503,11 @@ export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<Til
 
 export function wallSettingsProblem(wall: WallSettings): string | null {
   if (!whole(wall.tileSize, 8, 64)) return TILE_SIZE_TEXT
-  if (wall.view === 'top-down') return wall.frontHeight === 1 || wall.frontHeight === 2 ? null : '앞면 높이는 1칸 또는 2칸으로 골라 주세요.'
+  if (wall.view === 'top-down') {
+    if (wall.frontHeight !== 1 && wall.frontHeight !== 2) return '앞면 높이는 1칸 또는 2칸으로 골라 주세요.'
+    if (wall.capHeight != null && !whole(wall.capHeight, 1, wall.tileSize - 1)) return `윗면 높이는 1부터 ${wall.tileSize - 1}px까지로 골라 주세요.`
+    return null
+  }
   if (wall.view !== 'quarter') return '벽 세트는 위에서 봄과 쿼터뷰 게임에서 만들 수 있습니다.'
   if (wall.tileSize % 2) return EVEN_TEXT
   if (!whole(wall.height, 1, 4)) return '벽 높이는 1부터 4칸까지로 골라 주세요.'

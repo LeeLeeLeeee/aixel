@@ -389,6 +389,8 @@ export function propSettingsProblem(prop: PropSettings): string | null {
   if (!whole(prop.tileSize, 8, 64)) return '한 칸 크기는 8부터 64px까지로 적어 주세요.'
   if (prop.view === 'quarter' && prop.tileSize % 2) return '쿼터뷰 소품의 한 칸 크기는 짝수로 적어 주세요.'
   if (prop.exitFrame && (cols !== 1 || rows !== 1)) return '바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.'
+  const doorSizeProblem = topExitFrameProblem(prop, propCanvas(prop))
+  if (doorSizeProblem) return doorSizeProblem
   const { exitSide, exitState, exitSet } = prop
   if (exitSide === undefined && exitState === undefined && exitSet === undefined) return null
   if (!prop.exitFrame) return '방 출구 문틀에서만 방향과 상태를 정할 수 있습니다.'
@@ -418,6 +420,19 @@ export function defaultPropCollision(prop: PropSettings): EdgeBox {
   const { width, height } = propCanvas(prop)
   const top = prop.heightAllowance * prop.tileSize
   return { x: 0, y: top, width, height: height - top }
+}
+
+export function topExitFrameProblem(prop: PropSettings, { width, height }: { width: number; height: number }, anchor?: readonly [number, number]): string | null {
+  if (prop.view !== 'top-down' || !prop.exitFrame) return null
+  const size = prop.tileSize
+  if (width !== size || (height !== size && height !== 2 * size)) {
+    return `위에서 본 문틀 그림은 벽과 같은 ${size}×${size}px 또는 ${size}×${2 * size}px로 맞춰 주세요.`
+  }
+  const x = Math.floor(width / 2)
+  if (anchor && (anchor[0] !== x || anchor[1] !== height)) {
+    return `위에서 본 문틀의 기준점을 그림 아래 가운데 [${x}, ${height}]에 놓아 주세요.`
+  }
+  return null
 }
 
 /** game-workbench `propCanvas`: the picture size for a prop's footprint, view and height allowance. */

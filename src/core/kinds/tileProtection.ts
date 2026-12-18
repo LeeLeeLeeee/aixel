@@ -7,7 +7,7 @@ import { decodePng, pixelAt, type Rgba } from '../png'
 import { readTileRequest } from '../stages/kinds'
 import { isTileKind } from './tileStages'
 import { tilesetBoundaryBand } from './tileReferences'
-import { TOP_WALL_ORIGINALS, topWallHasFront, topWallOpaqueStart, wallPieceHeight, materialCanvas, tilesetCanvas, tilesetTileSize, wallSlots, type TileKindSettings, type WallSettings } from '../../shared/tileKinds'
+import { TOP_WALL_ORIGINALS, topWallFace, wallPieceHeight, materialCanvas, tilesetCanvas, tilesetTileSize, wallSlots, type TileKindSettings, type WallSettings } from '../../shared/tileKinds'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 
 const adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const
@@ -18,11 +18,8 @@ function wallFaces(wall: WallSettings): Uint8Array {
   const faces = new Uint8Array(width * height)
   if (wall.view === 'top-down') {
     for (const [i, [x, y]] of boxes.entries()) {
-      const start = topWallOpaqueStart(wall, TOP_WALL_ORIGINALS[i])
-      const front = topWallHasFront(TOP_WALL_ORIGINALS[i])
-      for (let row = start; row < wallPieceHeight(wall); row++) {
-        const left = (y + row) * width + x
-        faces.fill(front && row >= Math.floor(size / 2) ? 2 : 1, left, left + size)
+      for (let row = 0; row < wallPieceHeight(wall); row++) for (let col = 0; col < size; col++) {
+        faces[(y + row) * width + x + col] = topWallFace(wall, TOP_WALL_ORIGINALS[i], col, row)
       }
     }
     return faces

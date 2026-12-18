@@ -20,8 +20,11 @@ describe('새 에셋과 게임의 한 칸 크기·시점 비교', () => {
     const topDown = { ...profile, camera: undefined }
     expect(roomCompatibilityWarning(topDown, wall)).toContain('시점은 게임이 탑다운, 이 벽 세트는 쿼터뷰입니다.')
     const topWall = buildTile('wall', { ...EMPTY_TILE, frontHeight: 2 }, topDown, null)
-    expect(topWall.settings).toEqual({ kind: 'wall', wall: { tileSize: 32, actor: null, view: 'top-down', frontHeight: 2 } })
+    expect(topWall.settings).toEqual({ kind: 'wall', wall: { tileSize: 32, actor: null, view: 'top-down', frontHeight: 2, capHeight: 12 } })
     expect(roomCompatibilityWarning(topDown, topWall.settings)).toBeNull()
+    expect(buildTile('wall', { ...EMPTY_TILE, capHeight: '6' }, topDown, null).settings)
+      .toMatchObject({ wall: { capHeight: 6 } })
+    expect(buildTile('wall', { ...EMPTY_TILE, capHeight: '32' }, topDown, null).why).toContain('윗면 높이')
     expect(buildTile('wall', EMPTY_TILE, { ...profile, camera: 'side' }, null).why).toContain('옆모습')
     expect(roomCompatibilityWarning({ ...topDown, tileSize: { width: 16, height: 16 } }, topWall.settings)).toBe(
       '한 칸 크기는 게임이 16px, 이 벽 세트는 32px입니다. 새 방의 기본 설정과 맞지 않을 수 있습니다.'

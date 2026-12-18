@@ -90,6 +90,19 @@ def run(folder, spec, args, review, *, skips=None):
         check("collision", "부딪히는 영역", box_ok, "영역을 위쪽 여유 아래에 놓고 캔버스 안에 맞춰 주세요.",
               "맞음" if box_ok else "영역 확인", level="block"),
     ])
+    if settings.get("view") == "top-down" and settings.get("exitFrame"):
+        height, width = img.shape[:2]
+        size = settings["tileSize"]
+        size_ok = width == size and height in (size, 2 * size)
+        door_anchor = [width // 2, height]
+        checks.extend([
+            check("exitFrameSize", "문틀 크기", size_ok,
+                  f"위에서 본 문틀 그림은 벽과 같은 {size}×{size}px 또는 {size}×{2 * size}px로 맞춰 주세요.",
+                  f"{width}×{height}px", level="block"),
+            check("exitFrameAnchor", "문틀 기준점", anchor_ok and list(anchor) == door_anchor,
+                  f"위에서 본 문틀의 기준점을 그림 아래 가운데 {door_anchor}에 놓아 주세요.",
+                  str(anchor), level="block"),
+        ])
     if light is not None:
         checks.append(check("light", "빛 자리", light_ok, "빛 자리를 캔버스 안에 찍어 주세요.",
                             str(light["at"]), level="block"))

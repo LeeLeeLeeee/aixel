@@ -137,6 +137,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
   if (kind === 'prop') {
     const { settings, why } = kindSettings('prop', form, profile)
     const canvas = settings.kind === 'prop' && !why ? propCanvas(settings.prop) : null
+    const top = (form.view || profileView(profile)) === 'top-down'
     const exitFrameWhy = layered ? ' (레이어 소품은 안 됨)' : form.cols !== '1' || form.rows !== '1' ? ' (바닥 1×1칸일 때만)' : ''
     return (
       <div className="kind-fields">
@@ -144,7 +145,13 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <div className="size-row">
           <NumberField label="가로 칸" value={form.cols} onChange={(cols) => set({ cols, exitFrame: form.exitFrame && cols === '1' && form.rows === '1' })} />
           <NumberField label="세로 칸" value={form.rows} onChange={(rows) => set({ rows, exitFrame: form.exitFrame && form.cols === '1' && rows === '1' })} />
-          <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />
+          {form.exitFrame && top ? <label className="size-field">
+            <span className="hint">앞면 높이 (칸)</span>
+            <select className="input input-sm" value={form.heightAllowance} onChange={(e) => set({ heightAllowance: e.target.value })}>
+              {form.heightAllowance !== '0' && form.heightAllowance !== '1' && <option value={form.heightAllowance}>높이 선택</option>}
+              <option value="0">1</option><option value="1">2</option>
+            </select>
+          </label> : <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />}
         </div>
         <div className="size-row">
           <NumberField label="한 칸 px" placeholder={`${profileTile(profile)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
@@ -167,7 +174,10 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         </div>
         <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
         <label className="check-line">
-          <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{exitFrameWhy}
+          <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({
+            exitFrame: e.target.checked,
+            ...(top && { heightAllowance: e.target.checked ? '0' : EMPTY_KIND_FORM.heightAllowance })
+          })} /> 방 출구 문틀{exitFrameWhy}
         </label>
         {form.exitFrame ? <div className="size-row">
           <label className="size-field"><span className="hint">문틀 방향</span>

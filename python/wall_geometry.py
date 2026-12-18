@@ -49,15 +49,27 @@ def faces(size, height):
 
 
 
+def top_piece_regions(settings, role):
+    size, height = settings["tileSize"], piece_height(settings)
+    raised = role in TOP_RULES["raised"]
+    start = 0 if raised else height - size
+    yy, xx = np.indices((height, size))
+    solid = yy >= start
+    parts = role.split("-")
+    if len(parts) == 3:
+        corner, vertical, horizontal = parts
+        cut = size // (2 if corner == "outer" else 4)
+        from_floor_x = size - 1 - xx if horizontal == "left" else xx
+        from_floor_y = height - 1 - yy if vertical == "top" else yy - start
+        solid &= ~((from_floor_x < cut) & (from_floor_y < cut))
+    cap = solid & (yy < settings.get("capHeight", size * 3 // 8)) if raised else solid
+    return cap, solid & ~cap, np.zeros_like(solid)
+
+
 def piece_regions(settings, i):
     size = settings["tileSize"]
     if settings.get("view") == "top-down":
-        raised = TOP_ORIGINALS[i] in TOP_RULES["raised"]
-        height = piece_height(settings)
-        yy = np.indices((height, size))[0]
-        solid = yy >= (0 if raised else height - size)
-        cap = yy < size // 2 if raised else solid
-        return cap, solid & ~cap, np.zeros_like(solid)
+        return top_piece_regions(settings, TOP_ORIGINALS[i])
     cap, solid = faces(size, settings["height"] * size)
     left = np.indices(solid.shape)[1] < size // 2
     return cap, solid & ~cap & left, solid & ~cap & ~left

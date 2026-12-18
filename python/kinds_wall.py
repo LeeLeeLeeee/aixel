@@ -11,7 +11,7 @@ from quality import colour_keys
 from tile_fit import as_check, failure_picture, sample_foreground, wants_check
 from pixel_components import components
 from stage import tile_location_check
-from wall_geometry import RULES, TOP_ORIGINALS, TOP_RULES, block, expected_solid, faces, low_piece, piece_height, piece_regions, slots
+from wall_geometry import RULES, TOP_ORIGINALS, TOP_RULES, block, expected_solid, faces, low_piece, piece_height, piece_regions, slots, top_piece_regions
 
 
 PIECE_NAMES = (
@@ -431,27 +431,74 @@ def top_room_role(x, y, walls, floor):
     return (vertical if tee.endswith(("-left", "-right")) else horizontal), "T"
 
 
+def top_room_cells(sample):
+    walls = {(x, y) for y, row in enumerate(sample) for x, c in enumerate(row) if c == "#"}
+    floor = {(x, y) for y, row in enumerate(sample) for x, c in enumerate(row) if c == "."}
+    return {cell: top_room_role(*cell, walls, floor) for cell in sorted(walls)}, floor
+
+
+def top_room_art(pieces):
+    art = dict(zip(TOP_ORIGINALS, pieces))
+    for role, original in TOP_RULES["mirrors"].items():
+        if original in art:
+            art[role] = art[original][:, ::-1]
+    return art
+
+
+def top_seam_issues(pieces, settings):
+    size, height = settings["tileSize"], piece_height(settings)
+    art = top_room_art(pieces)
+    regions = {role: top_piece_regions(settings, role) for role in art}
+    variations = {}
+    for role, tile in art.items():
+        for surface, valid in enumerate(regions[role][:2]):
+            vertical = rgb_difference(tile[1:], tile[:-1])[valid[1:] & valid[:-1]]
+            horizontal = rgb_difference(tile[:, 1:], tile[:, :-1])[valid[:, 1:] & valid[:, :-1]]
+            differences = np.concatenate((vertical, horizontal))
+            variations[role, surface] = np.percentile(differences, 90) if differences.size else 0
+    issues, pairs = [], 0
+    for room, sample in enumerate(TOP_SAMPLE_ROOMS):
+        cells, _ = top_room_cells(sample)
+        for (x, y), (role, substitute) in cells.items():
+            for direction, neighbour in (("x", (x + 1, y)), ("y", (x, y + 1))):
+                other, other_substitute = cells.get(neighbour, (None, None))
+                if other is None or substitute or other_substitute:
+                    continue
+                if direction == "x":
+                    ae, be = (slice(None), -1), (slice(None), 0)
+                else:
+                    # Compare where the next piece starts, including cap-only pieces aligned at the bottom.
+                    start = 0 if other in TOP_RULES["raised"] else height - size
+                    ae, be = (start + size - 1, slice(None)), (start, slice(None))
+                contacts = [a[ae] & b[be] for a, b in zip(regions[role][:2], regions[other][:2])]
+                pairs += any(contact.any() for contact in contacts)
+                for surface, contact in enumerate(contacts):
+                    limit = max(16, variations[role, surface], variations[other, surface])
+                    jumps = contact & (rgb_difference(art[role][ae], art[other][be]) > limit)
+                    if jumps.any() and jumps.sum() >= .6 * contact.sum():
+                        issues.append({"type": ("cap", "face")[surface], "room": room, "direction": direction,
+                                       "cells": [[x, y], list(neighbour)], "pieces": [role, other]})
+    return issues, pairs
+
+
 def render_top_rooms(pieces, settings, actor=None):
     size = settings["tileSize"]
     rise = (settings["frontHeight"] - 1) * size
     if actor is None:
         actor = sample_actor(size)
     rooms = Image.new("RGBA", (21 * size, 8 * size + rise), "#242836")
-    art = {role: Image.fromarray(piece) for role, piece in zip(TOP_ORIGINALS, pieces)}
-    for role, original in TOP_RULES["mirrors"].items():
-        if original in art:
-            art[role] = art[original].transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    art = {role: Image.fromarray(piece) for role, piece in top_room_art(pieces).items()}
     draw = ImageDraw.Draw(rooms)
     for index, sample in enumerate(TOP_SAMPLE_ROOMS):
-        walls = {(x, y) for y, row in enumerate(sample) for x, c in enumerate(row) if c == "#"}
-        floor = {(x, y) for y, row in enumerate(sample) for x, c in enumerate(row) if c == "."}
+        cells, floor = top_room_cells(sample)
         left = (1 + 10 * index) * size
         top = size + rise
 
         def pos(x, y):
             return left + x * size, top + y * size
 
-        for x, y in floor:
+        corners = {cell for cell, (role, _) in cells.items() if role.startswith(("outer-", "inner-"))}
+        for x, y in floor | corners:
             px, py = pos(x, y)
             draw.rectangle((px, py, px + size - 1, py + size - 1), fill="#6a6259")
         labels = []
@@ -459,9 +506,9 @@ def render_top_rooms(pieces, settings, actor=None):
         for y in range(len(sample)):
             for x in range(len(sample[y])):
                 px, py = pos(x, y)
-                if (x, y) not in walls:
+                if (x, y) not in cells:
                     continue
-                role, substitute = top_room_role(x, y, walls, floor)
+                role, substitute = cells[x, y]
                 rooms.alpha_composite(art[role], (px, py - rise))
                 if substitute:
                     labels.append((px + size // 2, py + size // 2, substitute))
@@ -522,7 +569,14 @@ def run(folder, spec, args, review, *, skips=None):
         pieces = extract(source, settings)
         review("room.png", "견본 방 · 사각 방과 ㄱ자 방", render_top_rooms(pieces, settings, room_actor(folder)))
         Image.fromarray(np.concatenate(pieces, axis=1)).save(folder / "out" / "walls.png")
-        return checks, {"wall": {"high": "walls.png", "seams": {"pairs": 0, "issues": []}}}
+        issues, pairs = [], 0
+        if wants_check(skips, "seams"):
+            issues, pairs = top_seam_issues(pieces, settings)
+            bad_pairs = len({(issue["room"], tuple(map(tuple, issue["cells"]))) for issue in issues})
+            checks.append(as_check({"id": "seams", "ok": not issues,
+                                    "detail": f"견본 방 이음 {pairs}곳 중 {bad_pairs}곳의 윗면 또는 앞면 색이 어긋납니다."},
+                                   f"{bad_pairs}곳"))
+        return checks, {"wall": {"high": "walls.png", "seams": {"pairs": pairs, "issues": issues}}}
     high, lows = room_pieces(source, settings)
     walls = room_layout(settings["layout"])
     issues, pairs = [], 0

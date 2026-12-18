@@ -18,6 +18,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { summarizeAssets } from '../../src/core/summary'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+import { confirmStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { propCanvas } from '../../src/shared/kinds'
@@ -360,6 +361,26 @@ describe('W93 문틀 보내기', () => {
     const { dir } = await writeExportBundle(lib, asset.meta.assetId)
     const value = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
     expect(value).toEqual({ footprint: [1, 1], tileSize: 16, anchor: [8, 16], collision, exitFrame: true, ...exit })
+  })
+
+  it('위에서 본 문틀의 3칸 높이와 저장된 틀린 기준점을 막습니다', async () => {
+    const lib = await tempLibrary()
+    const options = { root: lib.root, name: '돌 문틀', request: '돌 문틀', gameId: null }
+    await expect(createKindAsset({ ...options, settings: { kind: 'prop', prop: { ...prop, tileSize: 32, heightAllowance: 2 } } }))
+      .rejects.toThrow('32×32px 또는 32×64px')
+    const { asset } = await createKindAsset({ ...options, settings: { kind: 'prop', prop: { ...prop, tileSize: 32, heightAllowance: 1 } } })
+    const image = blankImage(32, 64)
+    setPixel(image, 16, 62, DARK)
+    const doc = {
+      ...pixelDocument(32, 64, [DARK], await asset.blobs.put(encodePng(image), 'png')),
+      finish: { kind: 'prop', anchor: { x: 0, y: 0 }, collision: { x: 0, y: 32, width: 32, height: 32 }, light: null } as const
+    }
+    const stageId = '05-prop'
+    const stage = new StageStore<PixelDocument>(asset, stageId)
+    await stage.createDraft(doc, 'human')
+    await expect(confirmStage({ root: lib.root, assetId: asset.meta.assetId, stageId }, documentHash(doc))).rejects.toThrow('[16, 64]')
+    await stage.commitVersion('human')
+    await expect(writeExportBundle(lib, asset.meta.assetId)).rejects.toThrow('[16, 64]')
   })
 
   it('방향만 적은 문틀과 에셋 이름 규칙에 맞지 않는 벌 이름을 막습니다', async () => {

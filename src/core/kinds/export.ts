@@ -1,6 +1,6 @@
 import { SendCheckError } from '../sendCheckError'
 import {
-  ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, WEAPON_POSES, WEAPON_POSE_ANGLES,
+  ITEM_FINISH_STAGE, KIND_BUNDLE_FILES, WEAPON_POSES, WEAPON_POSE_ANGLES, topExitFrameProblem,
   type EffectJson, type ItemJson, type KindAssetJson, type KindExportFields, type M6aKind, type PropJson
 } from '../../shared/kinds'
 import type { CellPoint } from '../../shared/stages'
@@ -103,6 +103,8 @@ async function exportProp(asset: AssetHandle, { document: doc, inputs }: Version
   const finish = doc.finish
   if (finish?.kind !== 'prop') throw new Error('마무리의 소품 기준점과 영역을 확인해 주세요.')
   const { prop } = request.settings
+  const doorProblem = topExitFrameProblem(prop, doc, xy(finish.anchor))
+  if (doorProblem) throw new Error(doorProblem)
   const value: PropJson = {
     footprint: [prop.footprint.cols, prop.footprint.rows],
     tileSize: prop.tileSize,

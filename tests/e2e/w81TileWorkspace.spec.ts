@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import rules from '../../resources/rules/tilesetRules.json'
-import { tilesetComposed, tilesetReferencePng, topWallReferencePng } from '../../src/core/kinds/tileReferences'
+import { tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
 import { framePng } from '../../src/core/kinds/run'
@@ -636,6 +636,30 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
   }
 })
 
+// The source is independent of the production reference drawing. Each role carries a
+// different off-center pixel so swapped pieces and incorrect mirroring are visible.
+function w93WallPicture(wall: Extract<WallSettings, { view: 'top-down' }>) {
+  const { width, height, boxes } = wallSlots(wall)
+  const scale = 3
+  const image = blankImage(width * scale, height * scale)
+  const rise = (wall.frontHeight - 1) * 16
+  const pieceHeight = 16 + rise
+  for (const [i, [left, top]] of boxes.entries()) {
+    const raised = i === 0 || i === 3 || i === 5
+    const start = raised ? 0 : rise
+    const cut = i >= 5 ? 4 : i >= 3 ? 8 : 0
+    for (let y = start; y < pieceHeight; y++) for (let x = 0; x < 16; x++) {
+      const floor = x >= 16 - cut && (i % 2 ? y >= pieceHeight - cut : y < start + cut)
+      if (floor) continue
+      const color = x === i + 1 && y === rise + 8 ? colors[1] : !raised || y < 5 ? colors[0] : colors[2]
+      for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
+        setPixel(image, (left + x) * scale + dx, (top + y) * scale + dy, color)
+      }
+    }
+  }
+  return encodePng(image)
+}
+
 test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 시점을 확인', async () => {
   test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 검사에 Python이 필요합니다')
   registerBuiltinMethods()
@@ -655,11 +679,11 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
       })
     }
     const pictures = await Promise.all(([1, 2] as const).map(async (frontHeight) => {
-      const wall = { view: 'top-down', tileSize: 16, frontHeight, actor: null } as const
+      const wall = { view: 'top-down', tileSize: 16, frontHeight, capHeight: 5, actor: null } as const
       const name = `회색 벽 ${frontHeight}칸`
       const { asset } = await createKindAsset({ root, name, request: '회색 돌벽', gameId: 'top-game', settings: { kind: 'wall', wall } })
       const designFile = join(dirname(fixture.userData), `wall-${frontHeight}.png`)
-      await writeFile(designFile, topWallReferencePng(wall))
+      await writeFile(designFile, w93WallPicture(wall))
       return { asset, wall, name, designFile }
     }))
     const fake = await prepareFakeAi(dirname(fixture.userData))
@@ -679,6 +703,9 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     const frontHeight = page.getByLabel('앞면 높이 (칸)')
     await expect(frontHeight).toHaveValue('1')
     await frontHeight.selectOption('2')
+    const capHeight = page.getByLabel('윗면 높이 (px)')
+    await expect(capHeight).toHaveAttribute('placeholder', '6')
+    await capHeight.fill('5')
     await shot('wall-form-top')
     const sizes = page.getByRole('group', { name: '한 칸 크기' })
     await sizes.getByRole('button', { name: '24px', exact: true }).click()
@@ -701,6 +728,12 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     await expect(view.locator('option:checked')).toContainText('쿼터뷰')
     await profile.selectOption('top-game')
     await page.getByLabel(/방 출구 문틀/).check()
+    const doorHeight = page.getByLabel('앞면 높이 (칸)')
+    await expect(doorHeight.locator('option:checked')).toHaveText('1')
+    await expect(page.getByText('캔버스 16×16px', { exact: true })).toBeVisible()
+    await doorHeight.selectOption({ label: '2' })
+    await expect(page.getByText('캔버스 16×32px', { exact: true })).toBeVisible()
+    await doorHeight.selectOption({ label: '1' })
     await page.getByLabel('문틀 방향').selectOption('up')
     await page.getByLabel('문틀 상태').selectOption('locked')
     await page.getByLabel('문틀 벌 이름').fill('stone_door')
@@ -728,6 +761,16 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
           await button(page, '견본 방').click()
           const room = page.getByAltText('견본 방 · 사각 방과 ㄱ자 방')
           await expect.poll(() => room.evaluate((image: HTMLImageElement) => image.naturalHeight)).toBe((7 + wall.frontHeight) * wall.tileSize)
+          const roomMarkers = await room.evaluate((image: HTMLImageElement, rise) => {
+            const canvas = document.createElement('canvas')
+            canvas.width = image.naturalWidth
+            canvas.height = image.naturalHeight
+            const ctx = canvas.getContext('2d')!
+            ctx.drawImage(image, 0, 0)
+            return [[20, 24 + rise], [155, 24 + rise], [21, 104 + rise], [154, 104 + rise],
+              [231, 72 + rise]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data])
+          }, (wall.frontHeight - 1) * 16)
+          expect(roomMarkers).toEqual(Array.from({ length: 5 }, () => [128, 128, 128, 255]))
           await shot(`h${wall.frontHeight}-room`)
         }
         await confirm.click()
@@ -742,6 +785,11 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
       expect(files.map(({ path }) => path)).toEqual(['walls.png', 'wall.json'])
       const strip = decodePng(files[0].bytes)
       expect([strip.width, strip.height]).toEqual([112, 16 * wall.frontHeight])
+      const markerY = (wall.frontHeight - 1) * 16 + 8
+      for (let column = 0; column < 7; column++) {
+        expect(pixelAt(strip, column * 16 + column + 1, markerY)).toBe(colors[1])
+        expect(pixelAt(strip, column * 16 + 14 - column, markerY)).not.toBe(colors[1])
+      }
       const value = JSON.parse(Buffer.from(files[1].bytes).toString('utf8'))
       expect(value).toEqual({
         version: 2, view: 'top-down', tileSize: 16, frontHeight: wall.frontHeight,
