@@ -697,6 +697,8 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     await profile.selectOption('top-game')
     await button(page, '벽 세트').click()
     await expect(page.locator('.kind-fields').getByText('위에서 봄', { exact: true })).toBeVisible()
+    // W95: a new top-down wall is 「상자 안」; the W93 shape is the other choice.
+    await page.getByRole('group', { name: '벽 모양' }).getByRole('button', { name: '앞면만', exact: true }).click()
     const frontHeight = page.getByLabel('앞면 높이 (칸)')
     await expect(frontHeight).toHaveValue('1')
     await frontHeight.selectOption('2')

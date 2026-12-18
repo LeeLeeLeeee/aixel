@@ -1,0 +1,272 @@
+// W95 ②: 「상자 안」 벽 세트를 새 에셋 화면에서 만들어 재질 고르기 → 05 마무리 → 게임에 보내기까지, 실제 앱에서.
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import boxWallRules from '../../resources/rules/boxWallRules.json'
+import type { AssetHandle } from '../../src/core/asset'
+import { openAsset } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { framePng } from '../../src/core/kinds/run'
+import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { readAssetInputs } from '../../src/core/stages/assetInputs'
+import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import type { StageTarget } from '../../src/shared/stages'
+import { openNewAsset } from './newAsset'
+import { prepareTaskFixture } from './taskFixture'
+import { currentStage, openStage } from './w82Tabs'
+
+const T = 16
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** A stone tile in shades of `base`: courses with mortar lines, so the pattern survives the wall's light. */
+function stone(base: [number, number, number], seed: number): Rgba {
+  const image = blankImage(T, T)
+  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+    const mortar = y % 8 === 0 || (x + (Math.floor(y / 8) % 2) * 4) % 8 === 0
+    const step = mortar ? -48 : ((x * 7 + y * 13 + seed * 5) % 3) * 12 - 12
+    setPixel(image, x, y, `#${base.map((value) => Math.max(0, Math.min(255, value + step)).toString(16).padStart(2, '0')).join('')}`)
+  }
+  return image
+}
+
+/** A material whose confirmed 마무리 has `tiles` as its variants. */
+async function material(lib: Library, name: string, tiles: Rgba[]): Promise<AssetHandle> {
+  const { asset } = await createKindAsset({ root: lib.root, name, request: name, gameId: 'top-game',
+    settings: { kind: 'material', material: { tileSize: T, view: 'top-down', repeat: 'both', variants: tiles.length as 1 | 2 | 3 | 4 } } })
+  const stage = new StageStore<PixelDocument>(asset, '05-material')
+  const palette = [...new Set(tiles.flatMap((tile) => Array.from({ length: T * T }, (_, i) => pixelAt(tile, i % T, Math.floor(i / T))!)))]
+  const document = pixelDocument(T, T, palette, await asset.blobs.put(encodePng(tiles[0]), 'png'))
+  const layer = document.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다')
+  document.frames = []
+  for (const [index, tile] of tiles.entries()) {
+    const id = `f${index + 1}`
+    document.frames.push({ id, durationMs: 100 })
+    layer.cels[id] = { image: await asset.blobs.put(encodePng(tile), 'png'), x: 0, y: 0, z: 0 }
+  }
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
+  await stage.commitVersion('human')
+  return asset
+}
+
+async function topGame(lib: Library): Promise<void> {
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'top-game.json'), {
+    schemaVersion: 1, gameId: 'top-game', name: '위에서 본 게임', version: 1, view: 'top', camera: 'top-down',
+    tileSize: { width: T, height: T }, palette: null, style: null, referenceHeight: null, characters: [], items: []
+  })
+}
+
+async function launch(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>) {
+  await mkdir(fixture.userData)
+  await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
+  return electron.launch(fixture.launch)
+}
+
+const shotter = (page: Page) => {
+  const dir = process.env.AIXEL_E2E_SHOTS
+  return async (name: string): Promise<void> => {
+    if (!dir) return
+    await mkdir(dir, { recursive: true })
+    await page.screenshot({ path: join(dir, `${name}.png`) })
+  }
+}
+
+/** The rules game-workbench `readBoxWallOutput` and `checkTileFiles` hold a box wall bundle to (w95-box-wall.md 1절). */
+async function expectBoxBundle(dir: string): Promise<void> {
+  const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))
+  expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'shade.png', 'wall.json', 'walls.png'])
+  const json = JSON.parse(await readFile(join(dir, 'wall.json'), 'utf8'))
+  const pieces = (roles: string[]) => roles.map((role, index) => ({ index, role, atlas: [index, 0] }))
+  expect(json).toEqual({
+    version: 3, view: 'top-down', shape: 'box', tileSize: T, file: 'walls.png', columns: 12, variants: { count: 4, pick: 'cell-sum' },
+    pieces: pieces(boxWallRules.roles), shade: { file: 'shade.png', pieces: pieces(boxWallRules.shade.roles) }
+  })
+  const walls = decodePng(await readFile(join(dir, 'walls.png')))
+  expect([walls.width, walls.height]).toEqual([12 * T, 4 * T])
+  expect(walls.data.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true)
+  const shade = decodePng(await readFile(join(dir, 'shade.png')))
+  expect([shade.width, shade.height]).toEqual([4 * T, T])
+}
+
+/** 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed; `atTouch` runs on 손질 before it is confirmed. */
+async function throughFinish(page: Page, shot: (name: string) => Promise<void>, atTouch?: () => Promise<void>): Promise<void> {
+  for (const [index, step] of ['픽셀', '정리', '손질', '마무리'].entries()) {
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+    // The button is there before the confirmed stage has settled; a press that came too early is made again.
+    await expect(async () => {
+      if (!(await currentStage(page).innerText()).includes(step)) await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
+      await expect(currentStage(page)).toContainText(step, { timeout: 2_000 })
+    }).toPass({ timeout: 20_000 })
+    if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
+    if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+    if (step === '손질') await atTouch?.()
+    const confirm = page.getByRole('button', { name: /^1판으로 확정/ })
+    await expect(confirm).toBeEnabled()
+    if (step === '마무리') {
+      await button(page, '견본 방').click()
+      const room = page.getByAltText('견본 방 · 十자 방과 네 방향 문 방')
+      // Two rooms side by side, a cell apart: 9 + 1 + 8 cells wide.
+      await expect.poll(() => room.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([18 * T, 9 * T])
+      await shot('05-room')
+      await button(page, '조각 시트').click()
+    }
+    await shot(`0${index + 2}-${step}`)
+    await confirm.click()
+  }
+  await expect(page.locator('.ws-state')).toHaveText('확정함')
+}
+
+test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게임에 보낸 묶음이 계약에 맞음', async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 합성과 검사에 Python이 필요합니다')
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('상자 안 벽')
+  let app: Awaited<ReturnType<typeof launch>> | undefined
+  try {
+    const lib = fixture.library
+    await topGame(lib)
+    const stoneAsset = await material(lib, '세 빛 돌', [stone([170, 80, 70], 1), stone([80, 150, 90], 2), stone([80, 100, 180], 3)])
+    const floor = await material(lib, '흙바닥', [stone([150, 120, 80], 4)])
+    const before = new Set(await listAssetIds(lib))
+    app = await launch(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    const shot = shotter(page)
+
+    // 새 에셋: a top-down wall is 「상자 안」 unless 「앞면만」 is picked; its fields change with the shape.
+    await openNewAsset(page)
+    await page.locator('#new-profile').selectOption('top-game')
+    await button(page, '벽 세트').click()
+    const shape = page.getByRole('group', { name: '벽 모양' })
+    await expect(shape.getByRole('button', { name: '상자 안', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await shape.getByRole('button', { name: '앞면만', exact: true }).click()
+    await expect(page.getByLabel('앞면 높이 (칸)')).toBeVisible()
+    await expect(page.getByLabel('재질', { exact: true })).toHaveCount(0)
+    await shape.getByRole('button', { name: '상자 안', exact: true }).click()
+    await expect(page.getByLabel('앞면 높이 (칸)')).toHaveCount(0)
+    await page.getByLabel('재질 설명').fill('푸른 돌벽')
+    await shot('00-form-words')
+    await page.getByLabel('재질', { exact: true }).selectOption({ label: '세 빛 돌 · 1판' })
+    await expect(page.getByText('변형 모두 사용', { exact: true })).toBeVisible()
+    await page.getByLabel('견본 방의 바닥').selectOption({ label: '흙바닥' })
+    await shot('00-form-material')
+    await button(page, '에셋 만들기').click()
+
+    // 01: the material's variants side by side are 시안 1, picked.
+    await expect(currentStage(page)).toContainText('디자인', { timeout: 20_000 })
+    const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
+    expect(made).toHaveLength(1)
+    const asset = await openAsset(lib, made[0])
+    expect(asset.meta.name).toBe('세 빛 돌 벽')
+    expect((await readTileRequest(asset))?.settings).toEqual({ kind: 'wall', wall: { view: 'top-down', shape: 'box', tileSize: T, actor: null,
+      floor: floor.meta.assetId, material: { source: 'asset', assetId: stoneAsset.meta.assetId } } })
+    expect(await readAssetInputs(asset)).toMatchObject([{ slot: 'material', assetId: stoneAsset.meta.assetId, version: { stageId: '05-material', version: 1 } }])
+    await expect(button(page, '시안 1')).toBeVisible()
+    await shot('01-디자인')
+    await button(page, '시안 1로 확정').click()
+
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await throughFinish(page, shot, async () => {
+      // 손질: a piece's edge column painted another colour breaks its joins; 다시 검사 says so and 「이음 되돌리기」 puts it back.
+      await expect.poll(() => touch.hasDraft(), { timeout: 20_000 }).toBe(true)
+      const { document } = await touch.readDraft()
+      const clean = decodePng(await framePng(asset, document))
+      const cells = Array.from({ length: T }, (_, y) => ({ x: T - 1, y, color: document.palette.find((color) => color !== pixelAt(clean, T - 1, y))! }))
+      const view = await page.evaluate((target) => window.aixelStages.openStage(target), target('04-touch'))
+      if (!view.ok || !view.stage.draft) throw new Error('손질 작업본을 읽을 수 없습니다')
+      const painted = await page.evaluate(({ target, hash, edit }) => window.aixelStages.editTileWorkspace(target, hash, edit),
+        { target: target('04-touch'), hash: view.stage.draft.documentHash, edit: { kind: 'paint' as const, cut: document.frames[0].id, cells } })
+      expect(painted.ok).toBe(true)
+      await openStage(page, '정리')
+      await openStage(page, '손질')
+      await expect(currentStage(page)).toContainText('손질')
+      await expect(button(page, '이음 되돌리기')).toHaveCount(0)
+      await page.locator('.ws-checks-btn').click()
+      await button(page, '다시 검사').click()
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      const seams = checks.getByRole('button', { name: /조각 이음/ })
+      await expect(seams).toContainText('3곳', { timeout: 30_000 })
+      await shot('04-이음-끊김-검사')
+      // The row opens the sheet at the marked edge; the pieces and variants are said on the status line.
+      await seams.click()
+      await expect(page.getByText(/이음 200곳 중 끊긴 곳 3곳 · top 1–\S+ 2/)).toBeVisible()
+      await expect(button(page, '이음 되돌리기')).toBeVisible()
+      await shot('04-이음-끊김')
+      await button(page, '이음 되돌리기').click()
+      await expect(button(page, '이음 되돌리기')).toHaveCount(0)
+      const mended = decodePng(await framePng(asset, (await touch.readDraft()).document))
+      expect(Buffer.from(mended.data).equals(Buffer.from(clean.data))).toBe(true)
+    })
+
+    const version = await new StageStore<PixelDocument>(asset, '05-wall').latestVersion()
+    const pieces = version?.document.finish?.kind === 'wall' ? version.document.finish.pieces : null
+    expect(pieces?.shade).toBeTruthy()
+    await button(page, '게임에 보내기').click()
+    const bundle = fixture.bundleDir(asset.meta.assetId)
+    await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
+    await expectBoxBundle(bundle)
+    await shot('06-보냄')
+    if (process.env.AIXEL_W95_BUNDLE) {
+      // Kept for a check with game-workbench's own reader (readBoxWallOutput), outside this test.
+      await mkdir(process.env.AIXEL_W95_BUNDLE, { recursive: true })
+      for (const name of ['export.json', 'asset.json', 'wall.json', 'walls.png', 'shade.png']) await writeFile(join(process.env.AIXEL_W95_BUNDLE, name), await readFile(join(bundle, name)))
+    }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+// Opt-in (AIXEL_W95_REAL_AI=1): the material described in words, drawn by the real AI the app calls, then 02–05.
+test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 05까지', async () => {
+  test.skip(process.env.AIXEL_W95_REAL_AI !== '1' || !process.env.AIXEL_TEST_PYTHON, '실제 AI 호출은 AIXEL_W95_REAL_AI=1일 때만 돌립니다')
+  test.setTimeout(20 * 60_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('상자 안 벽 실제 AI')
+  let app: Awaited<ReturnType<typeof launch>> | undefined
+  try {
+    const lib = fixture.library
+    await topGame(lib)
+    await material(lib, '흙바닥', [stone([150, 120, 80], 4)])
+    const before = new Set(await listAssetIds(lib))
+    app = await launch(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    const shot = shotter(page)
+    await openNewAsset(page)
+    await page.locator('#new-profile').selectOption('top-game')
+    await button(page, '벽 세트').click()
+    await page.getByLabel('재질 설명').fill('이끼 낀 푸른 회색 돌벽돌')
+    await page.getByLabel('견본 방의 바닥').selectOption({ label: '흙바닥' })
+    await shot('ai-00-form')
+    await page.getByRole('button', { name: /^에셋 만들기 · / }).click()
+    await expect(currentStage(page)).toContainText('디자인', { timeout: 30_000 })
+    await expect(button(page, '시안 1')).toBeVisible({ timeout: 15 * 60_000 })
+    await button(page, '시안 1').click()
+    await shot('ai-01-디자인')
+    const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
+    expect(made).toHaveLength(1)
+    await button(page, '시안 1로 확정').click()
+    await throughFinish(page, async (name) => shot(`ai-${name}`))
+    await button(page, '게임에 보내기').click()
+    const bundle = fixture.bundleDir(made[0])
+    await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
+    await expectBoxBundle(bundle)
+    await shot('ai-06-보냄')
+    if (process.env.AIXEL_W95_BUNDLE) {
+      const out = join(process.env.AIXEL_W95_BUNDLE, 'ai')
+      await mkdir(out, { recursive: true })
+      for (const name of ['wall.json', 'walls.png', 'shade.png']) await writeFile(join(out, name), await readFile(join(bundle, name)))
+    }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
