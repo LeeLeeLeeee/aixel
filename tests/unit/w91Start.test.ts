@@ -11,6 +11,8 @@ import { listLibraryDesigns } from '../../src/core/stages/libraryDesigns'
 import { remakeWithCurrentProfile } from '../../src/core/stages/remakeCharacter'
 import { startBodyOf } from '../../src/shared/bodyPlan'
 import { twinWords } from '../../src/renderer/stage/pickCards'
+import { bodyChoices, startBodyValue } from '../../src/renderer/library/NewAssetScreen'
+import type { BodyPlanList } from '../../src/shared/mannequinLibrary'
 import { RED, tempLibrary } from './helpers'
 
 function picture(color: string): Uint8Array {
@@ -31,8 +33,8 @@ describe('W91 ④ 시작할 캐릭터의 몸 틀과 방향 세트', () => {
     expect(startBodyOf({ partRig: 'biped', mannequin: true, directionSet: 'top-down' })).toEqual({ partRig: 'biped', mannequin: true, directionSet: 'top-down' })
     // 부위 리그 없이 모형만 더한 사람형: 새 캐릭터는 그 몸 틀의 두발 리그로 만든다.
     expect(startBodyOf({ bodyPlan: { id: 'humanoid', version: 1 }, mannequin: true })).toEqual({ partRig: 'biped', mannequin: true })
-    // 두발 캐릭터가 06에서 만든 자기 몸 틀(확정 결과)은 따라가지 않는다.
-    expect(startBodyOf({ partRig: 'biped', bodyPlan: { id: 'tori-body', version: 2 }, mannequin: true })).toEqual({ partRig: 'biped', mannequin: true })
+    // 리뷰 5: 두발 캐릭터가 쓰는 라이브러리 몸 틀(M13e 이 캐릭터용 몸 틀, 날개를 더한 것 등)은 그 판 그대로 따라간다.
+    expect(startBodyOf({ partRig: 'biped', bodyPlan: { id: 'tori-body', version: 2 }, mannequin: true })).toEqual({ bodyPlan: { id: 'tori-body', version: 2 }, mannequin: true })
     expect(startBodyOf({ partRig: 'custom', bodyPlan: { id: 'fish', version: 1 } })).toEqual({ bodyPlan: { id: 'fish', version: 1 }, mannequin: false })
     expect(startBodyOf({ partRig: 'custom' })).toEqual({ partRig: 'custom', mannequin: false })
     expect(startBodyOf({})).toEqual({ mannequin: false })
@@ -71,6 +73,21 @@ describe('W91 ④ 시작할 캐릭터의 몸 틀과 방향 세트', () => {
     const asset = await openAsset(await openLibrary(lib.root), made.assetId)
     expect(asset.meta).toMatchObject({ partRig: 'biped', mannequin: true, directionSet: 'top-down' })
     expect(asset.meta.bodyPlan).toBeUndefined()
+  })
+})
+
+describe('W91 리뷰 1 몸 틀 칸의 옛 판', () => {
+  const list = (version: number): BodyPlanList => ({ documents: [], examples: [], items: [
+    { id: 'wing-body', label: '날개 몸', builtIn: false, version, confirmed: { label: '날개 몸', parts: 12 }, parts: 12, from: null, problem: null, unreadable: [] } as unknown as BodyPlanList['items'][number]
+  ] })
+  it('시안 캐릭터가 쓰는 1판이 목록에 없으면(2판만 있음) 그 1판을 몸 틀 칸에 둔다', () => {
+    const start = startBodyOf({ partRig: 'custom', bodyPlan: { id: 'wing-body', version: 1 }, mannequin: true })
+    const value = startBodyValue(start)
+    expect(value).toBe('plan:wing-body@1')
+    const choice = bodyChoices(list(2), undefined, start.bodyPlan).find((c) => c.value === value)
+    expect(choice).toMatchObject({ partRig: 'custom', bodyPlan: { id: 'wing-body', version: 1 }, label: '날개 몸 1판 (라이브러리)' })
+    // 목록에 같은 판이 있으면 한 번만.
+    expect(bodyChoices(list(1), undefined, { id: 'wing-body', version: 1 }).filter((c) => c.value === 'plan:wing-body@1')).toHaveLength(1)
   })
 })
 

@@ -73,7 +73,8 @@ export interface StartingPicture {
   png: Uint8Array
   preview: string
   /** W90 토리 ③: another asset's 시안; it is copied by the app with its hash checked, `png` is then empty. */
-  from?: { pick: LibraryDesignPick; name: string; label: string; body?: StartBody }
+  /** W91 ④: `body`, the 시안's character's body kind; `pickedAt`, when it was picked (a hand change after it stays). */
+  from?: { pick: LibraryDesignPick; name: string; label: string; body?: StartBody; pickedAt: number }
 }
 
 /** The shortest start of the id (4 letters at least) that no other id in the list shares; the whole id if none does. */
@@ -145,12 +146,13 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
   }) : []
   const pickDesign = async (row: typeof libraryDesigns[number]): Promise<void> => {
     if (!paste) return
+    const pickedAt = Date.now()
     setReading(true)
     try {
       const preview = await window.aixelStageSetup.libraryDesignPreview(root, row.pick)
       if (!preview) return setPasteStatus('시안 읽기 실패 · 목록을 다시 열어 주세요')
       onChange(null)
-      paste.onPicture({ png: new Uint8Array(), preview, from: { pick: row.pick, name: row.name, label: row.label, ...(row.body ? { body: row.body } : {}) } })
+      paste.onPicture({ png: new Uint8Array(), preview, from: { pick: row.pick, name: row.name, label: row.label, ...(row.body ? { body: row.body } : {}), pickedAt } })
     } finally {
       setReading(false)
     }

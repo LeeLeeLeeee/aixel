@@ -607,8 +607,9 @@ export function rigForPlan(id: string): 'biped' | 'quadruped' | 'custom' {
 
 /**
  * W91 ④: the body kind, 모형 stage and direction set a new character takes from the character it starts from (its 시안 in
- * 「시작할 그림」, or 「지금 기준으로 새로 만들기」), as a new character is made: a 모형 named on a character with no part rig
- * becomes the rig its plan gives, and a 두발 or 네발 character's own drafted plan stays behind. Confirmed results (모형,
+ * 「시작할 그림」, or 「지금 기준으로 새로 만들기」), as a new character is made. A library plan the character uses (one
+ * picked when made, or its own plan from 「이 캐릭터용 몸 틀 만들기」 or its 06, M12d/M13e) goes along at the version it
+ * uses; 사람형 and 네발 go as their part rig (a 모형 named on a character with no rig included). Confirmed results (모형,
  * joints, parts) are not part of it: the new picture is set up again.
  */
 export interface StartBody {
@@ -619,8 +620,9 @@ export interface StartBody {
 }
 
 export function startBodyOf(meta: { partRig?: 'biped' | 'quadruped' | 'custom'; bodyPlan?: { id: string; version: number }; mannequin?: true; directionSet?: DirectionSetName }): StartBody {
-  const rig = meta.partRig ?? (meta.bodyPlan ? rigForPlan(meta.bodyPlan.id) : undefined)
-  const body = rig === 'custom' && meta.bodyPlan ? { bodyPlan: { id: meta.bodyPlan.id, version: meta.bodyPlan.version } } : rig ? { partRig: rig } : {}
+  const plan = meta.bodyPlan
+  const rig = plan ? rigForPlan(plan.id) : meta.partRig
+  const body = rig === 'custom' && plan ? { bodyPlan: { id: plan.id, version: plan.version } } : rig ? { partRig: rig } : {}
   return { ...body, mannequin: !!meta.mannequin && !!rig, ...(meta.directionSet ? { directionSet: meta.directionSet } : {}) }
 }
 

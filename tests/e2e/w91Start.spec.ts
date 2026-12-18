@@ -9,6 +9,8 @@ import { actLibraryDoc, addLibraryMotion, openLibraryDoc } from '../../src/core/
 import { appendDesignCandidates, createCharacter } from '../../src/core/stages'
 import { defaultMotions } from '../../src/shared/mannequinMotion'
 import { openNewAsset } from './newAsset'
+import { pauseIpc } from './taskFixture'
+import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { waitForTaskScreen } from './stageScreen'
 import { button, DESIGN_PICTURES } from './w74Tasks'
 import { lnFixture } from './w74LnFixture'
@@ -37,18 +39,24 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
     const { asset: tori } = await createCharacter(lib.root, { name: '토리', request: '도토리 머리 아이', gameId: 'w91', partRig: 'biped', mannequin: true, directionSet: 'top-down' })
     const { asset: plain } = await createCharacter(lib.root, { name: '맨몸', request: '몸 틀 없는 아이', gameId: 'w91' })
     for (const asset of [tori, plain]) await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes: cand, tool: 'codex' }])
-    await fixture.run(async (page) => {
+    await fixture.run(async (page, app) => {
       await openNewAsset(page)
       await page.locator('#new-profile').selectOption('w91')
       const body = (label: string) => page.getByRole('button', { name: label, exact: true })
       const model = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
       const directions = page.locator('#new-directions')
       const source = page.locator('#new-design-source')
+      const kindPill = (name: string) => page.getByRole('button', { name, exact: true })
       await expect(body('몸 틀 없음 (나중에 더할 수 있음)')).toHaveAttribute('aria-pressed', 'true')
 
-      // 몸 틀 있는 캐릭터의 시안: 사람형 · 모형 단계 · 탑다운 4방향이 기본값.
+      // 리뷰 4: 소품을 만들 때 고른 캐릭터 시안도 종류를 캐릭터로 바꾸면 그 캐릭터의 몸 틀이 기본값이 된다.
+      await kindPill('소품').click()
       await source.selectOption({ label: '토리 · 시안 1' })
       await expect(page.getByAltText('시작 그림 · 토리 · 시안 1')).toBeVisible()
+      await kindPill('캐릭터').click()
+      await expect(page.getByAltText('시작 그림 · 토리 · 시안 1')).toBeVisible()
+
+      // 몸 틀 있는 캐릭터의 시안: 사람형 · 모형 단계 · 탑다운 4방향이 기본값.
       await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
       await expect(model).toBeChecked()
       await expect(directions).toHaveValue('top-down')
@@ -61,16 +69,28 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       await body('네발짐승 (네발)').click()
       await expect(body('네발짐승 (네발)')).toHaveAttribute('aria-pressed', 'true')
 
-      // 몸 틀 없는 캐릭터의 시안: 지금처럼 기본값.
+      // 리뷰 2: 몸 틀 없는 캐릭터의 시안은 사람이 고른 값을 지우지 않는다.
       await source.selectOption({ label: '맨몸 · 시안 1' })
       await expect(page.getByAltText('시작 그림 · 맨몸 · 시안 1')).toBeVisible()
-      await expect(body('몸 틀 없음 (나중에 더할 수 있음)')).toHaveAttribute('aria-pressed', 'true')
-      await expect(model).not.toBeChecked()
-      await expect(directions).toHaveValue('')
-      await shot(page, 'w91-04-몸틀-없는-시안-기본값')
+      await expect(body('네발짐승 (네발)')).toHaveAttribute('aria-pressed', 'true')
+      await expect(directions).toHaveValue('top-down')
+      await shot(page, 'w91-04-몸틀-없는-시안-고른-값-그대로')
 
-      // 토리 시안으로 만들면 새 에셋이 그 몸 틀·모형·방향 세트로 만들어진다(모형·부위 결과는 새로 만든다).
+      // 리뷰 3: 시안 미리보기를 읽는 사이 사람이 바꾼 몸 틀은 늦게 온 시안이 덮어쓰지 않는다.
+      const preview = await pauseIpc(app, STAGE_SETUP_IPC.libraryDesignPreview, { before: true })
       await source.selectOption({ label: '토리 · 시안 1' })
+      await preview.wait()
+      await body('직접 구성 (모형 없음)').click()
+      await preview.resume()
+      await expect(page.getByAltText('시작 그림 · 토리 · 시안 1')).toBeVisible()
+      await expect(body('직접 구성 (모형 없음)')).toHaveAttribute('aria-pressed', 'true')
+      await source.selectOption({ label: '맨몸 · 시안 1' })
+      await expect(page.getByAltText('시작 그림 · 맨몸 · 시안 1')).toBeVisible()
+
+      // 몸 틀 있는 캐릭터의 시안을 다시 고르면 그 값으로 채운다. 만들면 새 에셋이 그 몸 틀·모형·방향 세트로
+      // 만들어진다(모형·부위 결과는 새로 만든다).
+      await source.selectOption({ label: '토리 · 시안 1' })
+      await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
       await expect(directions).toHaveValue('top-down')
       await page.locator('#new-name').fill('토리 새판')
       await button(page, /^에셋 만들기/).click()
@@ -95,8 +115,13 @@ test('⑤ 같은 이름의 동작 원본 둘은 메뉴 글자가 다르고, 하�
     const old = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '토리 걷기' }, true)
     const fresh = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '토리 걷기' }, false)
     await actLibraryDoc(lib, 'motion', fresh.id, { type: 'confirm', hash: (await openLibraryDoc(lib, 'motion', fresh.id)).hash })
-    const oldFile = join(lib.root, 'mannequin', 'motions', old.id, 'versions', `v${old.version}.json`)
-    await writeFile(oldFile, JSON.stringify({ ...JSON.parse(await readFile(oldFile, 'utf8')), confirmedAt: new Date(2026, 11, 12, 9, 30).toISOString() }))
+    // 리뷰 9: 두 확정일 모두 고정(시험 날짜와 무관).
+    const confirmedOn = async (id: string, date: Date) => {
+      const file = join(lib.root, 'mannequin', 'motions', id, 'versions', 'v1.json')
+      await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), confirmedAt: date.toISOString() }))
+    }
+    await confirmedOn(old.id, new Date(2026, 11, 12, 9, 30))
+    await confirmedOn(fresh.id, new Date(2026, 11, 18, 14, 5))
     await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '혼자 걷기' }, true)
 
     await open(async (page) => {
@@ -108,8 +133,7 @@ test('⑤ 같은 이름의 동작 원본 둘은 메뉴 글자가 다르고, 하�
       await expect(twins).toHaveCount(2)
       const labels = await twins.allTextContents()
       expect(new Set(labels).size).toBe(2)
-      expect(labels.some((label) => label.endsWith(' · 12월 12일'))).toBe(true)
-      expect(labels.some((label) => /\d+월 \d+일$/.test(label) && !label.endsWith(' · 12월 12일'))).toBe(true)
+      expect(labels.map((label) => label.replace(/^.* · 토리 걷기 · \d+컷 · /, '')).sort()).toEqual(['12월 12일', '12월 18일'])
       const alone = menu.getByRole('menuitemcheckbox', { name: /^(?:내 동작|다른 몸 틀) · 혼자 걷기 · / })
       await expect(alone).toHaveCount(1)
       await expect(alone).not.toHaveText(/월 \d+일/)
