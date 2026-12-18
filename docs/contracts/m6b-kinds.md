@@ -282,6 +282,8 @@ M6a의 `RunScope`를 그대로 씁니다. 세 종류에는 `finish_set`을 쓰�
 - 타일셋은 `export.json.materials`(`TilesetExportFields`)에 위아래 재질을 적습니다. 재질 에셋이면 aixel 에셋 ID와 제작 이름, 말이면 그 설명입니다. 게임이 방의 지형을 합칠 때 같은 재질을 알아보는 데 씁니다(7절 3).
 - `.aseprite`, 검토 그림, 02 견본, 05 실행 기록은 넣지 않습니다.
 - 묶음 규격 문서(game-workbench `export-bundle-spec.md`)의 종류별 절은 M6b-tools가 이 절대로 더해 씁니다.
+- **위에서 본 벽 세트 (W93):** 위에서 본 게임의 벽 세트는 `walls.png`와 `wall.json`(`version: 2`, `view: "top-down"`, `frontHeight`, 조각마다 `flipX`)을 보냅니다. 기준은 game-workbench `docs/design/ai-asset-tool/export-bundle-spec.md`의 「위에서 본 벽 세트 (W93)」입니다. 조각 이름과 순서, 필수 12개, 뒤집기 짝, 모서리·T자 표는 `resources/rules/topWallRules.json`이며 game-workbench `app/src/shared/maker/topWallRules.json`과 같은 내용입니다. 쿼터뷰 벽 세트의 `wall.json` `version: 1`과 두 PNG는 바이트까지 그대로 둡니다. 이 절과 2절의 「벽 세트는 쿼터뷰만」 문장은 W93 ② 단계가 만드는 흐름에 맞춰 고칩니다.
+- **문틀 소품 (W93):** 소품 `prop.json`의 `exitFrame: true`에 선택 필드 `exitSide`(`up`·`down`·`side`), `exitState`(`closed`·`open`·`locked`), `exitSet`(한 벌 이름)을 셋 모두 넣거나 모두 뺍니다. 기준은 같은 문서의 소품 절입니다.
 
 ## 7. 게임 쪽(M6b-gw)
 
