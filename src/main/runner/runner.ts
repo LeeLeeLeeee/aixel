@@ -37,7 +37,7 @@ import { BODY_SKETCH_COUNT, type BodySketchChoice } from '../../shared/bodySketc
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { josa } from '../../shared/korean'
-import { isAssetRun, isBodySketchTarget, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
+import { isAssetRun, isBodySketchTarget, isEffectFrameRun, isLibraryTarget, isValueRequestTarget, modelProblem, MissingFinishValuesError, PoseRefusedError, runEffort, RUN_TOOL_LABELS, RUN_TOOLS } from '../../shared/runs'
 import { VALUE_CANDIDATE_COUNT, type ValueRequestChoice } from '../../shared/valueCandidates'
 import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCount, valueRequestPrompt, valueRequestsDir, valueRunFolder, valueRunsDir } from '../../core/valueRequestStore'
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
@@ -890,8 +890,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (root) await load(root)
     const previous = runs.get(runId)?.record
     if (root && previous && resolve(previous.view.target.root) !== resolve(root)) return refuse('이 라이브러리의 실행이 아닙니다.')
-    // Any stopped AI run is sent again as it was: after a login, or after its cause was fixed.
-    if (!previous || previous.view.state !== 'failed' || previous.view.worker.type !== 'cli') return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
+    const effectReason = previous && isEffectFrameRun(previous.view) &&
+      previous.view.task.kind === 'redo' && previous.view.task.redo.kind === 'reason'
+    // Send the saved AI request again after failure or a stopped effect reason request.
+    if (!previous || previous.view.worker.type !== 'cli' ||
+      (previous.view.state !== 'failed' && !(previous.view.state === 'canceled' && effectReason))) {
+      return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
+    }
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
     const { target: sketch, task: sketchTask } = previous.view
     if (sketchTask.kind === 'blocks') return refuse('덩어리 나누기에서 다시 요청해 주세요.')
@@ -933,6 +938,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     try {
       // A retried run asks its own AI again; the other one of a 둘 다 request has its own result.
       const { withAgy: _both, ...again } = asset.request
+      if (effectReason) again.worker = previous.view.worker
       if (again.task.kind === 'redo' && isMotionStage(again.target.stageId)) {
         const choice = previous.view.worker.choice
         again.worker = { type: 'cli', choice: { ...choice, effort: runEffort(choice) } }
@@ -1560,8 +1566,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return { ok: true, run: l.record.view, message }
   }
 
+  const assertCurrentEffectFrameRun = (view: RunView): void => {
+    if (!isEffectFrameRun(view)) return
+    if (libraryRuns(view.target.root).some(({ record: { view: other } }) =>
+      other.number > view.number && isEffectFrameRun(other) && sameTarget(view.target, other.target))) {
+      throw new Error('이 단계에 더 최근 요청이 있습니다. 그 실행을 확인해 주세요.')
+    }
+  }
+
   const results = createRunResults<P, S, AssetLive<P, S>>(opts.bridge, {
-    openTarget, savedPreparation, preparedOf, decide, refuse
+    openTarget, savedPreparation, preparedOf, assertCurrentEffectFrameRun, decide, refuse
   })
 
   const result = async (runId: string): Promise<RunResult | null> => {
@@ -1751,8 +1765,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         .filter((view): view is RunView => isAssetRun(view) && view.task.kind !== 'check' && view.task.kind !== 'poseNote' && sameTarget(view.target, target))
         .sort((a, b) => b.number - a.number)
       const going = mine.find((view) => !ended(view.state))
-      const waiting = mine.find((view) => view.state === 'done' && view.decision === 'waiting')
-      return going ?? waiting ?? null
+      if (going) return going
+      const drawing = mine.find(isEffectFrameRun)
+      if (drawing) return drawing.state === 'done' && drawing.decision === 'waiting' ? drawing : null
+      return mine.find((view) => view.state === 'done' && view.decision === 'waiting') ?? null
     },
     settled: async (runId) => {
       const l = runs.get(runId)

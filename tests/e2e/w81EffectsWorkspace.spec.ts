@@ -250,10 +250,9 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
         { root, runId: generic.run.runId })).toEqual({ ok: true })
       await expect.poll(async () => (await frameRuns())[0]).toMatchObject({ state: 'failed', task: { kind: 'stage' } })
       await rm(failRun)
-      await expect(button('후보 받기')).toBeEnabled()
-      await expect(page.getByRole('slider', { name: '후보와 작업본 비교' })).toBeVisible()
-      await button('후보 버리기').click()
+      await expect(page.locator('.ws-state')).toHaveText('실행 실패')
       await expect(button('후보 받기')).toBeHidden()
+      await expect(page.getByRole('slider', { name: '후보와 작업본 비교' })).toBeHidden()
       expect((await frames.readDraft()).document).toEqual(accepted)
 
       await heads.nth(2).click()

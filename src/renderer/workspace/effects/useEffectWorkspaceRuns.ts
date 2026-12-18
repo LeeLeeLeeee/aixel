@@ -1,10 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../../shared/kinds'
-import type { RunChoice, RunResult, RunView } from '../../../shared/runs'
+import { isAssetRun, isEffectFrameRun, type RunChoice, type RunResult, type RunView } from '../../../shared/runs'
 import type { RedoRequest, StageResult, StageTarget, StageView } from '../../../shared/stages'
 
-const isCutRun = (run: RunView): boolean =>
-  run.target.stageId === EFFECT_FRAMES_STAGE && (run.task.kind === 'stage' || run.task.kind === 'redo')
 const isFinish = (run: RunView): boolean =>
   run.target.stageId === EFFECT_FINISH_STAGE && run.task.kind === 'stage' && !!run.task.effectWorkspaceFinish
 const waiting = (run?: RunView) => run?.state === 'done' && run.decision === 'waiting'
@@ -27,9 +25,7 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
   const all = [...runs, ...latest.filter((local) => !runs.some(({ runId }) => runId === local.runId))]
     .sort((a, b) => b.number - a.number)
   const update = (run: RunView) => setLatest((list) => [run, ...list.filter((item) => item.target.stageId !== run.target.stageId)])
-  const latestFrameRun = all.find(isCutRun)
-  const waitingCut = !inFlight(latestFrameRun) ? all.find((run) => isCutRun(run) && waiting(run)) : undefined
-  const cutRun = waitingCut ?? latestFrameRun
+  const cutRun = all.find(isEffectFrameRun)
   const revision = JSON.stringify([frames.draft?.documentHash, frames.upstream.map(({ latest }) => latest)])
   const finishRun = all.find(isFinish)
   const finishTarget = { ...target, stageId: EFFECT_FINISH_STAGE }
@@ -154,6 +150,11 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
       if (!reply.ok) throw new Error(reply.error)
       update(reply.run)
       if (isFinish(run)) setFinishError(null)
+    }),
+    retry: (run: RunView) => once(async () => {
+      const reply = await window.aixelRuns.retryRun(run.runId)
+      if (!reply.ok) throw new Error(reply.error)
+      if (isAssetRun(reply.run)) update(reply.run)
     }),
     cancel: (run: RunView) => once(async () => {
       const reply = await window.aixelRuns.cancelRun(run.runId)

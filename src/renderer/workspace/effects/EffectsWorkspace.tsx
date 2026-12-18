@@ -92,8 +92,10 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     : workCuts
   const drawingCandidates = drawingView?.frames.flatMap((cut, index) => {
     const current = workCuts[index]
-    return (index === 0 || current?.locked) && drawingView.frames.length > 1 && cut.id === current?.id && cut.preview === current.preview
-      ? [] : [{ id: cuts[index].id, preview: cut.preview, visibleDrawing: cut.visibleDrawing }]
+    const moved = current?.id !== cut.id && workCuts.some(({ id }) => id === cut.id)
+    const changed = !current || cut.preview !== current.preview || cut.durationMs !== current.durationMs || moved
+    return changed || run.result?.effectDrawing?.initial
+      ? [{ id: cuts[index].id, preview: cut.preview, visibleDrawing: cut.visibleDrawing }] : []
   }) ?? []
   const reviewIds = drawingView ? Object.fromEntries(drawingCandidates.map(({ id, preview }) => [id, preview])) : run.result?.effectPreviews
   const blankCandidates = new Set(drawingCandidates.filter(({ visibleDrawing }) => !visibleDrawing).map(({ id }) => id))
@@ -214,7 +216,8 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const finishWaiting = waiting(run.finishRun)
   const finishFailed = !!run.finishError || run.finishRun?.state === 'failed'
   const cutFailed = run.cutRun?.state === 'failed'
-  const wholeCanceled = whole && run.cutRun?.state === 'canceled'
+  const cutCanceled = run.cutRun?.state === 'canceled'
+  const retryReason = redo?.kind === 'reason' && run.cutRun?.worker.type === 'cli'
   const candidateBlocked = cutWaiting ? run.result?.effectDrawing?.blockedWhy ?? run.result?.pixelClashBlockedWhy : undefined
   const blocked = run.editingBlocked || editing || !opened || !hash
   // 가장 최근 확정 판과 비교: 그 판에 같은 컷이 있을 때만, 보는 동안은 읽기만. 재생하면 두 판이 같은 컷으로 함께 넘어간다.
@@ -311,7 +314,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     run: () => void edit(() => window.aixelEditor.editorRedo(target)) }
   const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', !current.visibleDrawing && cutDrawing(current)].filter(Boolean).join(' · ') : ''
   const cutEnd = cutWaiting ? !partial && (candidateBlocked ? 'checkStopped' : reviewIds ? 'waiting' : null)
-    : whole && cutFailed ? 'failed' : wholeCanceled ? 'canceled' : null
+    : !partial && cutFailed ? 'failed' : !partial && cutCanceled ? 'canceled' : null
   const status = cutEnd ? RUN_END_WORDS[cutEnd] : play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
     : cutWaiting ? partial ? `${cutRunLabel} 후보 확인` : '후보 읽는 중' : cutActive ? `${cutRunLabel} 그리는 중` : cutFailed ? `${cutRunLabel} 요청 실패`
       : loading ? '작업본 읽는 중' : prior ? `${prior.version}판과 비교 · 읽기만` : cutStatus || '그림 손질'
@@ -333,8 +336,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const next = cutWaiting && !partial ? candidateBlocked && run.cutRun
     ? { id: 'fixCuts', label: '고치기', disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(run.cutRun!) }
     : { id: 'takeCuts', label: '받기', disabledWhy: run.busy || !reviewIds ? '후보를 읽는 중입니다.' : null, run: () => void run.take() }
-    : whole && (cutFailed || wholeCanceled) && !run.complete && !finishActive && !finishWaiting
-      ? { id: 'retryWhole', label: '다시 요청', disabledWhy: editing || run.busy ? '작업 중입니다.' : null, run: openWhole }
+    : (whole || retryReason) && (cutFailed || cutCanceled) && !run.complete && !finishActive && !finishWaiting
+      ? { id: 'retryCuts', label: '다시 요청', disabledWhy: editing || run.busy ? '작업 중입니다.' : null,
+        run: whole ? openWhole : () => void run.retry(run.cutRun!) }
     : staleFinish ? { id: 'discardFinish', label: '마무리 결과 버리기',
     disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(staleFinish) }
     : run.complete && finishVersion ? { id: 'send', label: '게임에 보내기', run: openSend }

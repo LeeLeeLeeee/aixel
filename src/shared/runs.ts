@@ -8,7 +8,7 @@ import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
  * Explained in docs/contracts/m2-runs-stages.md.
  */
 
-import type { FinishChange } from './kinds'
+import { EFFECT_FRAMES_STAGE, type FinishChange } from './kinds'
 import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageCheck, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
 import type { MotionDraftAsk } from './motionDraft'
@@ -237,6 +237,11 @@ export function isAssetRun(run: AnyRunView): run is RunView {
   return !isLibraryTarget(run.target)
 }
 
+export function isEffectFrameRun(run: AnyRunView): boolean {
+  return isAssetRun(run) && run.target.stageId === EFFECT_FRAMES_STAGE &&
+    (run.task.kind === 'stage' || run.task.kind === 'redo')
+}
+
 // ── 결과 ───────────────────────────────────────────────────
 
 /** One cell, per layer and frame, as the AI draft and the stage draft differ. */
@@ -336,7 +341,7 @@ export interface RunResult {
   beforePreview: string | null
   afterPreview: string | null
   effectPreviews?: Record<string, string>
-  effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string }
+  effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean }
   drawnFitWarnings?: string[]
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }

@@ -52,7 +52,7 @@ import { runTileMotion } from './tileMotion'
 import { readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
-import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels, protectEffectRestart } from '../kinds/effectBetween'
+import { assertEffectBetween, betweenRedo, effectCutRedo, hasPixels, protectEffectCuts } from '../kinds/effectBetween'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
 import { body, changedCells, pixelDocument, reference } from './pictures'
@@ -708,11 +708,11 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
   }
 }
 
-function checkedEffectRestart(prepared: PreparedStageRun, candidate: PixelDocument): PixelDocument {
+function checkedEffectDrawing(prepared: PreparedStageRun, candidate: PixelDocument): PixelDocument {
   const { ctx, task, draft } = prepared
   if (ctx.id !== EFFECT_FRAMES_STAGE || prepared.asset.meta.kind !== 'effect' ||
-      task.kind !== 'redo' || task.redo.kind !== 'restart') return candidate
-  const { document, blockedWhy } = protectEffectRestart(draft?.document, candidate)
+      (task.kind !== 'stage' && task.kind !== 'redo')) return candidate
+  const { document, blockedWhy } = protectEffectCuts(draft?.document, candidate)
   if (blockedWhy) throw new Error(blockedWhy)
   return document
 }
@@ -732,7 +732,7 @@ export async function acceptFreshDocument(prepared: PreparedStageRun, document: 
     guard?.()
     await assertStageInputs(prepared)
     const next = prepared.ctx.id === TOUCH ? await withOldTouch(prepared.ctx, document, prepared.draft?.document) : document
-    await replaceRunDraft(prepared, checkedEffectRestart(prepared, next), runId, guard)
+    await replaceRunDraft(prepared, checkedEffectDrawing(prepared, next), runId, guard)
   })
 }
 
@@ -1469,7 +1469,7 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared
     if (result.cleanupReview) await assertCleanupInputs(prepared, result.cleanupReview.plan)
-    const document = checkedEffectRestart(prepared, result.document)
+    const document = checkedEffectDrawing(prepared, result.document)
     await saveStageArtifacts(ctx, document, { checks: result.checks, proposals: result.proposals, kind: result.kind, skipped: result.skipped })
     await replaceRunDraft(prepared, document, runId, guard)
     if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document' && !(await readKindRequest(ctx.asset)) && !(await readTileRequest(ctx.asset))) await recordCanvas(ctx, result.document)
