@@ -33,7 +33,7 @@ import { withTaskGraphLock } from './taskCommit'
 import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
-import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
@@ -697,10 +697,24 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
     ...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id),
     ...effectFramesCheck(await effectFrameCount(ctx.asset, ctx.def, doc.effectCutCount), doc.frames.length, doc.frames[0].id),
     ...posesPointsCheck(ctx.def, doc.finish, doc.frames.length, doc.frames[0].id),
-    ...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id)
+    ...finishValuesCheck(ctx.def, doc.finish, doc.frames[0].id),
+    ...await exitFrameChecks(ctx, doc, saved.checks)
   ]
   const skipped = [...saved.skipped ?? [], ...strayOff ? [{ id: 'stray', label: '떨어진 점', level: 'notice' as const }] : []]
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, ...skipped.length ? { skipped } : {} }
+}
+
+async function exitFrameChecks(ctx: StageContext, doc: PixelDocument, saved: StageCheck[]): Promise<StageCheck[]> {
+  if (ctx.id !== PROP_FINISH_STAGE || doc.finish?.kind !== 'prop') return []
+  if (saved.some(({ id, ok }) => !ok && (id === 'exitFrameSize' || id === 'exitFrameAnchor'))) return []
+  const request = await readKindRequest(ctx.asset)
+  if (request?.settings.kind !== 'prop') return []
+  const { x, y } = doc.finish.anchor
+  const problem = topExitFrameProblem(request.settings.prop, doc, [x, y])
+  return problem ? [{
+    ...rigCheck('exitFrame', false, problem, 'block'),
+    label: '문틀 배치', frameId: doc.frames[0].id
+  }] : []
 }
 
 async function tilesetRepeatChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageCheck[]> {
@@ -1072,7 +1086,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
     // W74 wfix 21: last, so the pose task still sees what else blocks it (it skips this reason).
-    confirmWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? taskConfirmWhy ?? confirmWhy({
+    confirmWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? taskConfirmWhy
+      ?? failedChecks.find(({ id }) => id === 'exitFrame' || id === 'exitFrameAnchor' || id === 'exitFrameSize')?.text ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }) ?? (pose ? POSE_TASK_CONFIRM_WHY : null),

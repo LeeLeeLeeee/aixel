@@ -4,7 +4,7 @@
  * holes a fill closed.
  */
 import type { StageCheck, StageView } from '../../../shared/stages'
-import { tilesetCanvas, tilesetTileSize, wallSlots, type TileKindSettings } from '../../../shared/tileKinds'
+import { tilesetCanvas, tilesetTileSize, wallPieceHeight, wallSlots, type TileKindSettings } from '../../../shared/tileKinds'
 import type { TileWorkspacePlacement } from '../../../shared/tileWorkspace'
 
 /** A part of a picture, in its own pixels. */
@@ -25,8 +25,8 @@ export function targetOf(settings: TileKindSettings): { width: number; height: n
 /** W82 Tkind (KindWall): each wall piece's box on the sheet (its top face and its front faces). */
 export function wallPieces(settings: TileKindSettings | undefined): PieceBox[] {
   if (settings?.kind !== 'wall') return []
-  const { tileSize: size, height } = settings.wall
-  return wallSlots(settings.wall).boxes.map(([x, y]) => ({ x, y, width: size, height: height * size + size / 2 }))
+  const { wall } = settings
+  return wallSlots(wall).boxes.map(([x, y]) => ({ x, y, width: wall.tileSize, height: wallPieceHeight(wall) }))
 }
 
 /** A check's marks as boxes (its spans, else its cells). */

@@ -1,6 +1,7 @@
 import type { AssetOutput } from '../../../shared/assetInputs'
 import { KIND_BUNDLE_FILES, type EffectJson, type ItemJson, type PropJson } from '../../../shared/kinds'
 import type { PaintDocument, PaintSettings } from '../../../shared/paint'
+import { propExitFields } from '../../kinds/propCanvas'
 import type { MethodContext, MethodExport } from '../../method'
 import { encodePng } from '../../png'
 import { checkPaintDocument } from './checks'
@@ -30,13 +31,13 @@ function filesFor(doc: PaintDocument, settings: PaintSettings) {
     return { png: KIND_BUNDLE_FILES.effect.sheet, path: KIND_BUNDLE_FILES.effect.json, json }
   }
   if (settings.kind === 'prop' && doc.layout?.kind === 'prop') {
-    const { footprint, tileSize, light, exitFrame } = settings.prop
+    const { footprint, tileSize, light } = settings.prop
     const json: PropJson = { footprint: [footprint.cols, footprint.rows], tileSize, anchor: doc.layout.anchor, collision: doc.layout.collision }
     if (light && doc.layout.lightAt) {
       const radius = { small: 64, medium: 96, large: 128 }[light.range]
       json.light = { color: light.color === 'warm' ? '#ffc773' : '#ffffff', radius, at: doc.layout.lightAt }
     }
-    if (exitFrame) json.exitFrame = true
+    Object.assign(json, propExitFields(settings.prop))
     return { png: KIND_BUNDLE_FILES.prop.picture, path: KIND_BUNDLE_FILES.prop.json, json }
   }
   throw new Error('종류에 맞는 배치를 먼저 정해 주세요.')

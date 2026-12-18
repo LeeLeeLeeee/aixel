@@ -3,9 +3,10 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import wallRules from '../../resources/rules/wallRules.json'
+import { sha256 } from '../../src/core/hash'
 import { exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
 import { tileEditableMask, tileMortarCells } from '../../src/core/kinds/tileProtection'
-import { tilesetReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
+import { tilesetReferencePng, topWallReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
 import { materialFinishOf, prepareTileRun, runTileMode, tileStageSpec } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -62,11 +63,41 @@ describe('참조 그림', () => {
   })
 })
 
+it.each([1, 2] as const)('위에서 본 %s칸 제작 틀에 방향과 안팎을 표시합니다', (frontHeight) => {
+  const wall = { view: 'top-down', tileSize: 32, frontHeight, actor: null } as const
+  const { width, height, boxes } = wallSlots(wall)
+  const scale = Math.floor(1024 / Math.max(width, height))
+  const picture = decodePng(topWallReferencePng(wall))
+  const color = (piece: number, x: number, y: number) => pixelAt(picture, (boxes[piece][0] + x) * scale, (boxes[piece][1] + y) * scale)
+  const rise = (frontHeight - 1) * 32
+  expect([color(0, 13, rise + 17), color(1, 13, rise + 15), color(2, 17, rise + 13)])
+    .toEqual(['#d4d4d4', '#d4d4d4', '#d4d4d4'])
+  expect([color(0, 13, rise + 15), color(1, 13, rise + 17), color(2, 19, rise + 13)])
+    .not.toContain('#d4d4d4')
+  expect([3, 4, 5, 6].map((i) => [color(i, 20, rise + 10), color(i, 20, rise + 21),
+    color(i, 28, rise + 4), color(i, 28, rise + 27)].map((pixel) => pixel === '#fa00fa')))
+    .toEqual([[false, true, false, true], [true, false, true, false], [false, false, false, true], [false, false, true, false]])
+})
+
+it.each([12, 6])('32px 위에서 본 벽의 %spx 윗면 경계를 보호합니다', (capHeight) => {
+  const wall = { view: 'top-down', tileSize: 32, frontHeight: 1, capHeight, actor: null } as const
+  const settings = { kind: 'wall', wall } as const
+  const { width, height, boxes: [[px, py]] } = wallSlots(wall)
+  const image = blankImage(width, height)
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) setPixel(image, px + x, py + y, '#808080')
+  const editable = tileEditableMask(settings, image, undefined, [])
+  expect([capHeight - 2, capHeight - 1, capHeight, capHeight + 1, 15, 16]
+    .map((y) => editable[(py + y) * width + px + 8])).toEqual([1, 0, 0, 1, 1, 1])
+  expect(tileStageSpec(settings)).toMatchObject({ wall: { capHeight } })
+})
+
 describe('벽 세트 wall.json', () => {
   it('game-workbench manifest와 같은 필드를 씁니다', () => {
     const value = wallJson({ tileSize: 16, height: 2, layout: 10 })
     expect(value).toMatchObject({ version: 1, view: 'quarter', tileWidth: 16, tileHeight: 8, columns: 10, high: { file: 'walls.png', height: 32 }, low: { file: 'walls-low.png', height: 8 }, fallback: wallRules.fallback })
     expect(value.pieces.map(({ role, mask, atlas }) => [role, mask, atlas])).toEqual(wallRules.pieces.slice(0, 10).map(([role, mask], i) => [role, mask, [i, 0]]))
+    const original = wallJson({ tileSize: 32, height: 2, layout: 6 })
+    expect(sha256(Buffer.from(JSON.stringify(original, null, 2) + '\n'))).toBe('3d3d297a70c225842a71b075d0bf9139c0a7f8b69380cb529de130149e294fdd')
   })
 })
 

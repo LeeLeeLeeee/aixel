@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared/stages'
-import { REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
+import { defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
 import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
 
@@ -21,13 +21,15 @@ interface TileForm {
   upperAsset: AssetOutputChoice | null
   lowerAsset: AssetOutputChoice | null
   height: number
+  frontHeight: 1 | 2
+  capHeight: string
   walls: 6 | 10
   actor: string
   /** M41: 「움직임: 흐르는 물」 adds 06 움직임 after 05 (tilesets only). */
   motion: boolean
 }
 
-export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '', motion: false }
+export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, frontHeight: 1, capHeight: '', walls: 6, actor: '', motion: false }
 
 const VIEW_NOW: Record<TileView, string> = { side: '옆 단면', 'top-down': '탑다운 바닥', quarter: '마름모 바닥' }
 const REPEAT_NOW: Record<TileForm['repeat'], string> = { horizontal: '좌우 이음', vertical: '위아래 이음', both: '사방 이음' }
@@ -55,6 +57,7 @@ export function PickCards<T extends string | number>({ label, cards, value, onPi
 }
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+const wallView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
 const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
 const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
@@ -83,8 +86,11 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
       ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
-      : { kind, wall: { tileSize, view: 'quarter', height: form.height, layout: form.walls, actor: form.actor || null } }
-  const why = tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
+      : { kind, wall: { tileSize, actor: form.actor || null, ...(wallView(profile) === 'top-down'
+        ? { view: 'top-down', frontHeight: form.frontHeight, capHeight: form.capHeight === '' ? defaultTopWallCapHeight(tileSize) : Number(form.capHeight) }
+        : { view: 'quarter', height: form.height, layout: form.walls }) } }
+  const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.' : null
+  const why = wallWhy ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
 }
 
@@ -179,8 +185,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
     {sizeField}
     {kind === 'wall' ? <div>
       <div className="field-label">시점</div>
-      <span>쿼터뷰</span>
-      {profile && gameView !== 'quarter' ? <p className="hint hint-warn">게임 시점 · {VIEWS[gameView]}</p> : null}
+      <span>{wallView(profile) === 'top-down' ? '위에서 봄' : VIEWS[wallView(profile)]}</span>
     </div> : viewField}
     {kind === 'tileset' ? <>
       {/* The reason sits on the label line, so picking 빈 곳 moves nothing below. */}
@@ -242,12 +247,25 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
       </p>)}
     </> : null}
     {kind === 'wall' ? <>
+      {wallView(profile) === 'top-down' ? <>
+      <label>앞면 높이 (칸)
+        <select className="input" value={form.frontHeight} onChange={(e) => onChange({ ...form, frontHeight: e.target.value === '2' ? 2 : 1 })}>
+          <option value={1}>1</option><option value={2}>2</option>
+        </select>
+      </label>
+      <label>윗면 높이 (px)
+        <input className="input" type="number" min={1} max={size - 1} step={1}
+          placeholder={String(defaultTopWallCapHeight(size))} value={form.capHeight}
+          onChange={(e) => onChange({ ...form, capHeight: e.target.value })} />
+      </label>
+      </> : wallView(profile) === 'quarter' ? <>
       <label>높이 (칸)<select className="input" value={form.height} onChange={(e) => onChange({ ...form, height: Number(e.target.value) })}>
         {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
       </select></label>
       <label>조각 수<select className="input" value={form.walls} onChange={(e) => onChange({ ...form, walls: e.target.value === '6' ? 6 : 10 })}>
         <option value={6}>6조각</option><option value={10}>10조각</option>
       </select></label>
+      </> : null}
       <label>견본 방의 캐릭터<select className="input" value={form.actor} onChange={(e) => onChange({ ...form, actor: e.target.value })}>
         <option value="">실루엣</option>
         {outputs.filter(({ kind, output }) => kind === 'character' && output?.shape === 'picture').map(({ assetId, name }) => <option key={assetId} value={assetId}>{name}</option>)}

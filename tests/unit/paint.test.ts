@@ -9,7 +9,7 @@ import { compositePaint } from '../../src/core/methods/paint/composite'
 import { paintDocumentFromPng, putPaintTiles, storePaintTile } from '../../src/core/methods/paint/tiles'
 import { importPictureSet } from '../../src/core/methods/pictureSet/import'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, decodePng, encodePng } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { confirmStage, listStages, openStage } from '../../src/core/stages/state'
@@ -163,6 +163,27 @@ describe('2D 그림 코어', () => {
     const copied = await paintDocumentFromPng(bytes, asset.blobs)
     expect(copied.layers).toHaveLength(1)
     expect(await compositePaint(copied, asset.blobs)).toEqual(decodePng(bytes))
+  })
+
+  it('위에서 본 그림판 문틀의 아래 가운데 기준점만 확정합니다', async () => {
+    const { root } = await tempLibrary()
+    const settings = { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 33, heightAllowance: 1, view: 'top-down', shadow: false, light: null, exitFrame: true
+    } } as const
+    const { asset } = await createKindAsset({ root, name: '문틀', request: '돌 문틀', gameId: null, method: 'paint', settings })
+    const stageId = '04-fit'
+    const target = { root, assetId: asset.meta.assetId, stageId }
+    const stage = new StageStore<PaintDocument>(asset, stageId)
+    const image = blankImage(33, 66)
+    setPixel(image, 16, 64, DARK)
+    const doc = await paintDocumentFromPng(encodePng(image), asset.blobs)
+    doc.layout = { kind: 'prop', anchor: [0, 0], collision: { x: 0, y: 33, width: 33, height: 33 }, lightAt: null }
+    await stage.createDraft(doc, 'human')
+    await expect(confirmStage(target, documentHash(doc))).rejects.toThrow('[16, 66]')
+    doc.layout.anchor = [16, 66]
+    expect(await checkPaintDocument(doc, asset.blobs, { stageId, settings })).toEqual([])
+    await stage.replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+    expect((await confirmStage(target, documentHash(doc))).state).toBe('confirmed')
   })
 
   it('validates kind and fit and shows a missing tile as a confirmation blocker', async () => {

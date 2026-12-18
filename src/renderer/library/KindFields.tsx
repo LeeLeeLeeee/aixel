@@ -1,5 +1,5 @@
 import {
-  ITEM_SIZES, kindSettingsProblem, propCanvas, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
+  EXIT_SIDES, EXIT_STATES, ITEM_SIZES, kindSettingsProblem, propCanvas, type ItemSize, type KindSettings, type M6aKind, type PropLightColor, type PropLightRange, type PropView
 } from '../../shared/kinds'
 import { EffectSetTemplateFields } from '../effects/EffectSetTemplateFields'
 import type { StageDefaults } from '../../shared/stages'
@@ -21,6 +21,9 @@ export interface KindForm {
   light: PropLightColor | 'none'
   lightRange: PropLightRange
   exitFrame: boolean
+  exitSide: keyof typeof EXIT_SIDES | ''
+  exitState: keyof typeof EXIT_STATES | ''
+  exitSet: string
   frameWidth: string
   frameHeight: string
   frameCount: string
@@ -30,7 +33,7 @@ export interface KindForm {
 
 export const EMPTY_KIND_FORM: KindForm = {
   itemSize: 32, held: true, madeFor: '',
-  cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', shadow: true, light: 'none', lightRange: 'medium', exitFrame: false,
+  cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', shadow: true, light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '',
   frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: true
 }
 
@@ -43,7 +46,7 @@ function profileTile(profile: StageDefaults | null): number {
 }
 
 function profileView(profile: StageDefaults | null): PropView {
-  return profile?.view === 'top' ? 'top-down' : 'side'
+  return profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
 }
 
 const count = (text: string): number => (text.trim() === '' ? Number.NaN : Number(text))
@@ -62,7 +65,12 @@ export function kindSettings(kind: M6aKind, form: KindForm, profile: StageDefaul
             shadow: form.shadow,
             view: form.view || profileView(profile),
             light: form.light === 'none' ? null : { color: form.light, range: form.lightRange },
-            exitFrame: form.exitFrame
+            exitFrame: form.exitFrame,
+            ...(form.exitFrame && {
+              ...(form.exitSide && { exitSide: form.exitSide }),
+              ...(form.exitState && { exitState: form.exitState }),
+              ...(form.exitSet.trim() && { exitSet: form.exitSet.trim() })
+            })
           }
         }
       : {
@@ -129,6 +137,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
   if (kind === 'prop') {
     const { settings, why } = kindSettings('prop', form, profile)
     const canvas = settings.kind === 'prop' && !why ? propCanvas(settings.prop) : null
+    const top = (form.view || profileView(profile)) === 'top-down'
     const exitFrameWhy = layered ? ' (레이어 소품은 안 됨)' : form.cols !== '1' || form.rows !== '1' ? ' (바닥 1×1칸일 때만)' : ''
     return (
       <div className="kind-fields">
@@ -136,7 +145,13 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <div className="size-row">
           <NumberField label="가로 칸" value={form.cols} onChange={(cols) => set({ cols, exitFrame: form.exitFrame && cols === '1' && form.rows === '1' })} />
           <NumberField label="세로 칸" value={form.rows} onChange={(rows) => set({ rows, exitFrame: form.exitFrame && form.cols === '1' && rows === '1' })} />
-          <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />
+          {form.exitFrame && top ? <label className="size-field">
+            <span className="hint">앞면 높이 (칸)</span>
+            <select className="input input-sm" value={form.heightAllowance} onChange={(e) => set({ heightAllowance: e.target.value })}>
+              {form.heightAllowance !== '0' && form.heightAllowance !== '1' && <option value={form.heightAllowance}>높이 선택</option>}
+              <option value="0">1</option><option value="1">2</option>
+            </select>
+          </label> : <NumberField label="위쪽 여유" value={form.heightAllowance} onChange={(heightAllowance) => set({ heightAllowance })} />}
         </div>
         <div className="size-row">
           <NumberField label="한 칸 px" placeholder={`${profileTile(profile)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
@@ -159,8 +174,28 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         </div>
         <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
         <label className="check-line">
-          <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{exitFrameWhy}
+          <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({
+            exitFrame: e.target.checked,
+            ...(top && { heightAllowance: e.target.checked ? '0' : EMPTY_KIND_FORM.heightAllowance })
+          })} /> 방 출구 문틀{exitFrameWhy}
         </label>
+        {form.exitFrame ? <div className="size-row">
+          <label className="size-field"><span className="hint">문틀 방향</span>
+            <select className="input input-sm" value={form.exitSide} onChange={(e) => set({ exitSide: e.target.value as KindForm['exitSide'] })}>
+              <option value="">미지정</option>
+              {Object.entries(EXIT_SIDES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="size-field"><span className="hint">문틀 상태</span>
+            <select className="input input-sm" value={form.exitState} onChange={(e) => set({ exitState: e.target.value as KindForm['exitState'] })}>
+              <option value="">미지정</option>
+              {Object.entries(EXIT_STATES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="size-field kind-wide"><span className="hint">문틀 벌 이름</span>
+            <input className="input input-sm" value={form.exitSet} maxLength={32} onChange={(e) => set({ exitSet: e.target.value })} />
+          </label>
+        </div> : null}
         <p className="hint">{why ?? (canvas ? `캔버스 ${canvas.width}×${canvas.height}px` : '')}</p>
       </div>
     )

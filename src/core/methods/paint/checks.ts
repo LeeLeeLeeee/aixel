@@ -1,3 +1,4 @@
+import { topExitFrameProblem } from '../../../shared/kinds'
 import type { PaintDocument, PaintRect, PaintSettings, PaintStageId } from '../../../shared/paint'
 import type { BlobStore } from '../../blobs'
 import type { CheckMark } from '../../method'
@@ -82,6 +83,8 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
     x >= 0 && y >= 0 && x <= width - (edge ? 0 : 1) && y <= height - (edge ? 0 : 1)
 
   if (settings.kind === 'prop' && layout?.kind === 'prop') {
+    const doorProblem = topExitFrameProblem(settings.prop, doc.canvas, layout.anchor)
+    if (doorProblem) block('paint-exit-frame', doorProblem)
     if (!inside(...layout.anchor, true)) block('paint-anchor', '소품 기준점을 캔버스 안이나 경계에 놓아 주세요.')
     const box = layout.collision
     const allowance = settings.prop.heightAllowance * settings.prop.tileSize

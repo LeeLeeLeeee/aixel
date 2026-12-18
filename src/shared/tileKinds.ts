@@ -1,3 +1,4 @@
+import topWallRules from '../../resources/rules/topWallRules.json'
 /**
  * M6b 약속: 재질, 타일셋, 벽 세트. Plain data only: the window, the main process, the CLI and the Python run folder
  * use these shapes. Explained in docs/contracts/m6b-kinds.md.
@@ -97,20 +98,50 @@ export interface TilesetSettings {
 
 export type WallLayout = 6 | 10
 
-export interface WallSettings {
-  /** Walls are quarter view only (the game's room editor joins them on the diamond grid). */
-  view: 'quarter'
-  /** 8–64, even. */
+export type WallSettings = {
   tileSize: number
-  /** Wall height in tiles, 1–4. */
-  height: number
-  /** 6 pieces (straights, corners, ends) or 10 (also start ends and side corners). */
-  layout: WallLayout
-  /**
-   * A character asset of this library stood in the 05 sample room, or null for a plain silhouette. Read at its latest
-   * confirmed export version each run; not an input (no 앞이 바뀜), like M6a's 들 캐릭터.
-   */
+  /** Character shown in the sample room, or null for a silhouette. */
   actor: string | null
+} & (
+  | { view: 'quarter'; height: number; layout: WallLayout }
+  | { view: 'top-down'; frontHeight: 1 | 2; capHeight?: number }
+)
+
+export const TOP_WALL_ROLES = topWallRules.pieces.slice(0, topWallRules.required)
+const mirroredRoles: Readonly<Record<string, string>> = topWallRules.mirrors
+export const TOP_WALL_ORIGINALS = TOP_WALL_ROLES.filter((role) => !mirroredRoles[role])
+
+export function topWallOriginal(role: string): string {
+  return mirroredRoles[role] ?? role
+}
+
+export function topWallHasFront(role: string): boolean {
+  return topWallRules.raised.includes(role)
+}
+
+/** Row inside the piece where its opaque art begins. */
+export function topWallOpaqueStart(wall: Extract<WallSettings, { view: 'top-down' }>, role: string): number {
+  return topWallHasFront(role) ? 0 : (wall.frontHeight - 1) * wall.tileSize
+}
+
+export const defaultTopWallCapHeight = (tileSize: number): number => Math.floor(tileSize * 3 / 8)
+
+export function topWallFace(wall: Extract<WallSettings, { view: 'top-down' }>, role: string, x: number, y: number): 0 | 1 | 2 {
+  if (y < topWallOpaqueStart(wall, role)) return 0
+  const [corner, vertical, horizontal] = role.split('-')
+  if (horizontal) {
+    const size = wall.tileSize
+    const cut = Math.floor(size / (corner === 'outer' ? 2 : 4))
+    const fromFloorX = horizontal === 'left' ? size - 1 - x : x
+    const fromFloorY = vertical === 'top' ? wallPieceHeight(wall) - 1 - y : y - topWallOpaqueStart(wall, role)
+    if (fromFloorX < cut && fromFloorY < cut) return 0
+  }
+  const cap = wall.capHeight ?? defaultTopWallCapHeight(wall.tileSize)
+  return topWallHasFront(role) && y >= cap ? 2 : 1
+}
+
+export function wallPieceHeight(wall: WallSettings): number {
+  return wall.view === 'top-down' ? wall.frontHeight * wall.tileSize : wall.height * wall.tileSize + wall.tileSize / 2
 }
 
 export type TileKindSettings =
@@ -134,7 +165,7 @@ export interface TileBlobRef {
  * - `tileset`: which cut holds which tile. `tiles[i]` is the cut of sheet index i (16 or 47 entries); `lower` is the
  *   47-tile plain lower cut (null for 16: the game uses tile 0); `variants` are extra plain-inside cuts per side and
  *   `weights` how often each shows (index 0 = the plain tile). `harmonized`: edge pixels 05's first run evened out.
- * - `wall`: the high and low pieces 05 cut from the confirmed picture, as two strips in blobs. The picture itself is
+ * - `wall`: the atlas strips 05 cut from the confirmed picture (one for top-down, two for quarter). The picture itself is
  *   never edited in 05 (wall fixes go back to 04), so the strips always match the cells; null before the first run.
  */
 export type TileKindFinish =
@@ -160,7 +191,7 @@ export type TileKindFinish =
       /** M41: only on 06-tile-motion documents (m41-tile-motion.md 1-2). */
       motion?: TileMotion | null
     }
-  | { kind: 'wall'; pieces: { high: TileBlobRef; low: TileBlobRef } | null }
+  | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef } | null }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
 
@@ -341,7 +372,7 @@ export interface TilesetMotionJson {
 }
 
 /** game-workbench `wall.json` v1 (`wallOutputSizes` reads it). All fields are aixel's. */
-export interface WallJson {
+export interface QuarterWallJson {
   version: 1
   view: 'quarter'
   tileSize: number
@@ -355,6 +386,19 @@ export interface WallJson {
   /** wallRules.json `fallback`. */
   fallback: number
 }
+
+export interface TopWallJson {
+  version: 2
+  view: 'top-down'
+  tileSize: number
+  frontHeight: 1 | 2
+  file: 'walls.png'
+  columns: number
+  pieces: { index: number; role: string; atlas: [number, 0]; flipX: boolean }[]
+  fallback: number
+}
+
+export type WallJson = QuarterWallJson | TopWallJson
 
 /**
  * Fields `export.json` gains for a tileset (bundle version stays 2). The game installs materials under its own folder
@@ -459,6 +503,12 @@ export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<Til
 
 export function wallSettingsProblem(wall: WallSettings): string | null {
   if (!whole(wall.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (wall.view === 'top-down') {
+    if (wall.frontHeight !== 1 && wall.frontHeight !== 2) return '앞면 높이는 1칸 또는 2칸으로 골라 주세요.'
+    if (wall.capHeight != null && !whole(wall.capHeight, 1, wall.tileSize - 1)) return `윗면 높이는 1부터 ${wall.tileSize - 1}px까지로 골라 주세요.`
+    return null
+  }
+  if (wall.view !== 'quarter') return '벽 세트는 위에서 봄과 쿼터뷰 게임에서 만들 수 있습니다.'
   if (wall.tileSize % 2) return EVEN_TEXT
   if (!whole(wall.height, 1, 4)) return '벽 높이는 1부터 4칸까지로 골라 주세요.'
   return null
@@ -527,8 +577,16 @@ export interface TileTransform {
 /** game-workbench `wallSlots`: 02–04 of a wall set work on the reference frame with one slot per piece. */
 export function wallSlots(wall: WallSettings): { width: number; height: number; boxes: [number, number][] } {
   const size = wall.tileSize
+  const pieceHeight = wallPieceHeight(wall)
+  if (wall.view === 'top-down') {
+    const cols = Math.ceil(TOP_WALL_ORIGINALS.length / 2)
+    return {
+      width: (2 * cols + 1) * size,
+      height: 2 * pieceHeight + 3 * size,
+      boxes: TOP_WALL_ORIGINALS.map((_, i) => [size + i % cols * 2 * size, size + Math.floor(i / cols) * (pieceHeight + size)])
+    }
+  }
   const cols = wall.layout / 2
-  const pieceHeight = wall.height * size + size / 2
   const top = Math.floor(size * 7 / 8)
   const stride = pieceHeight + 3 * size - 2 * top
   return {

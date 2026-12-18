@@ -1,7 +1,7 @@
 """Localized, advisory pixel checks for repeat surfaces and wall faces."""
 import numpy as np
 
-from wall_geometry import faces, slots
+from wall_geometry import piece_height, piece_regions, slots
 
 
 def luminance(image):
@@ -41,27 +41,21 @@ def overlapping_lines(image, settings):
     return marks
 
 
-def wall_face_marks(image, settings):
-    size = settings["tileSize"]
-    top, solid = faces(size, settings["height"] * size)
-    left = np.indices(solid.shape)[1] < size // 2
-    regions = (top, solid & ~top & left, solid & ~top & ~left)
-    _, boxes = slots(settings)
-    return regions, [image[y:y + len(top), x:x + size] for x, y in boxes], boxes
-
-
 def wall_brightness(image, settings):
-    regions, pieces, boxes = wall_face_marks(image, settings)
+    size, height = settings["tileSize"], piece_height(settings)
+    _, boxes = slots(settings)
+    regions = [piece_regions(settings, i) for i in range(len(boxes))]
+    pieces = [image[y:y + height, x:x + size] for x, y in boxes]
     marks = np.zeros(image.shape[:2], bool)
-    for region in regions:
+    for faces in zip(*regions):
         shades = []
-        for piece in pieces:
-            valid = region & (piece[..., 3] == 255)
+        for piece, face in zip(pieces, faces):
+            valid = face & (piece[..., 3] == 255)
             shades.append(float(np.median(luminance(piece)[valid])) if valid.any() else np.nan)
         if np.isnan(shades).all():
             continue
         baseline = np.nanmedian(shades)
-        for (x, y), shade in zip(boxes, shades):
+        for (x, y), shade, face in zip(boxes, shades, faces):
             if abs(shade - baseline) >= 5:
-                marks[y:y + region.shape[0], x:x + region.shape[1]] |= region
+                marks[y:y + height, x:x + size] |= face
     return marks
