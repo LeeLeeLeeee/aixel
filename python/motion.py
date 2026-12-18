@@ -285,18 +285,23 @@ def draw_fit(folder):
             continue
         x0 = round((target[0] + target[2]) / 2 - (own[0] + own[2]) / 2)
         y0 = target[3] - own[3]
-        starts_outside = x0 + own[0] < 0 or x0 + own[2] > width or y0 + own[1] < 0 or y0 + own[3] > height
-        # Keep the original overlap ranking for a tall figure when its starting position fits.
-        prefer_inside = wide_body or starts_outside
+        # Keep the drawing inside whenever it fits. For an oversized drawing,
+        # the same edge positions bound the search for the fewest lost pixels.
+        left, right = sorted((-own[0], width - own[2]))
+        top, bottom = sorted((-own[1], height - own[3]))
+        x0 = min(right, max(left, x0))
+        y0 = min(bottom, max(top, y0))
         grounded = not cut.get("air") and spec.get("ground", "floor") == "floor"
+        xs_near = range(max(left, x0 - reach), min(right, x0 + reach) + 1)
+        ys_near = [y0] if grounded else range(max(top, y0 - reach), min(bottom, y0 + reach) + 1)
         best = None
-        for dy in ([0] if grounded else range(-reach, reach + 1)):
-            for dx in range(-reach, reach + 1):
-                frame, outside = placed(reduced, x0 + dx, y0 + dy, width, height)
+        for y in ys_near:
+            for x in xs_near:
+                frame, outside = placed(reduced, x, y, width, height)
                 score = overlap(frame[..., 3] > 0, pose_alpha)
-                key = (-outside if prefer_inside else 0, score, -(abs(dx) + abs(dy)))
+                key = (-outside, score, -(abs(x - x0) + abs(y - y0)))
                 if best is None or key > best[0]:
-                    best = (key, x0 + dx, y0 + dy)
+                    best = (key, x, y)
         (_, score, _), x, y = best
         frame, cut_cells = placed(reduced, x, y, width, height)
         row = {"number": i, "drawn": True, "ratio": round(ratio, 3) if ratio is not None else None, "step": round(step, 3),

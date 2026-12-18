@@ -234,15 +234,17 @@ def test_overflow_is_counted_and_the_crop_stays_canvas_sized(tmp_path):
     assert "celAt" not in cut
 
 
-def test_tall_draw_keeps_the_original_alignment_when_its_start_fits(tmp_path):
+def test_grounded_cut_keeps_its_pixels_when_better_overlap_would_clip_them(tmp_path):
     drawn = figure(H - 12, 5, width=5)
     drawn[H - 12, 0] = INK
     pose = np.zeros_like(drawn)
     pose[:, :-2] = drawn[:, 2:]
     size = setup(tmp_path, [pose])
-    ai_sheet(tmp_path, [drawn], size, 4, [(0, 0)])
+    ai_sheet(tmp_path, [drawn], size, 4, [(0, -4)])
     draw_fit(tmp_path)
     cut = json.loads((tmp_path / "import.json").read_text())["cuts"][0]
-    assert cut["overlap"] == 1
-    assert cut["clipped"] == 1
-    assert (tmp_path / "frame-1.png").read_bytes() == (tmp_path / "pose-1.png").read_bytes()
+    assert cut["clipped"] == 0
+    assert cut["touches"] is False
+    alpha = np.asarray(opened_frame(tmp_path))[..., 3] > 0
+    assert np.count_nonzero(alpha) == np.count_nonzero(drawn[..., 3])
+    assert box_of(alpha)[3] == box_of(pose[..., 3] > 0)[3]
