@@ -168,10 +168,10 @@ export function typedTimes(text: string, measure: BodyGameSize['measure']): numb
   return why ? { why: `${why}.` } : times
 }
 
-function numberedCharacterName(bodyName: string, used: ReadonlySet<string>): string {
-  for (let i = 1; ; i++) {
+function numberedName(baseName: string, used: ReadonlySet<string>, first = 1): string {
+  for (let i = first; ; i++) {
     const suffix = ` ${i}`
-    const name = [...bodyName].slice(0, 40 - suffix.length).join('').trimEnd() + suffix
+    const name = [...baseName].slice(0, 40 - suffix.length).join('').trimEnd() + suffix
     if (!used.has(name)) return name
   }
 }
@@ -650,10 +650,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
   const autoCharacterName = kind === 'character' && method === '픽셀'
   const bodyName = body.name ?? '캐릭터'
+  const libraryDesignName = pasted?.from?.name.trim()
   const sourceName = characterStart && !body.name && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? pasted.from?.name ?? '붙여넣은 그림' : '')
+    : libraryDesignName ? numberedName(libraryDesignName, new Set(names.map((name) => name.trim())), 2)
+    : autoCharacterName ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight)
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
@@ -777,7 +779,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && autoCharacterName ? batchRows.map((row) => {
     if (row.name.trim() || !row.request.trim()) return ''
-    const name = numberedCharacterName(bodyName, reserved)
+    const name = numberedName(bodyName, reserved)
     reserved.add(name)
     return name
   }) : []
@@ -1239,7 +1241,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /> : <div className="new-one">
               <div>
                 <label className="field-label" htmlFor="new-name">
-                  이름 (비우면 {autoCharacterName ? '자동으로 지음' : '요청 글에서 지음'})
+                  이름 (비우면 {autoCharacterName || libraryDesignName ? '자동으로 지음' : '요청 글에서 지음'})
                 </label>
                 <input
                   id="new-name"

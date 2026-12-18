@@ -66,8 +66,10 @@ import { refuseHeld } from '../migrationHold'
 import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from './stageRunRules'
 import type { KindRequestFile, PictureFit } from '../kinds/registry'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
-import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../shared/stageSetup'
+import { checkPython } from '../pythonSetup'
 import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
+
+export { checkPython } from '../pythonSetup'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -747,17 +749,6 @@ export interface PixelStageOptions {
 }
 
 const runProcess = promisify(execFile)
-
-export async function checkPython(pythonPath: string): Promise<{ ok: true; version: string } | { ok: false; error: string; code: 'python-runtime' | 'python-modules' }> {
-  try {
-    const { stdout } = await runProcess(pythonPath, ['-B', '-c', 'import sys; assert sys.version_info >= (3, 10); import PIL, numpy; print(sys.version.split()[0])'], { timeout: 6000 })
-    return { ok: true, version: stdout.trim() }
-  } catch (error) {
-    const missing = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
-    const modules = error instanceof Error && /(?:ModuleNotFoundError|ImportError):/.test(error.message)
-    return { ok: false, code: modules ? 'python-modules' : 'python-runtime', error: `${missing ? `Python을 찾지 못했습니다(${pythonPath}). ` : ''}${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` }
-  }
-}
 
 function isCharacterPixelStage(ctx: StageContext): boolean {
   return ctx.id === PIXEL && ctx.asset.meta.kind === 'character' && ctx.asset.meta.method === 'pixel'
