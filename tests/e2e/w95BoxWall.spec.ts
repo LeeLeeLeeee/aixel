@@ -18,6 +18,7 @@ import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { StageTarget } from '../../src/shared/stages'
 import { openNewAsset } from './newAsset'
+import { toStageScreen } from './stageScreen'
 import { prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 
@@ -35,10 +36,8 @@ function stone(base: [number, number, number], seed: number): Rgba {
   return image
 }
 
-/** A material whose confirmed 마무리 has `tiles` as its variants. */
-async function material(lib: Library, name: string, tiles: Rgba[]): Promise<AssetHandle> {
-  const { asset } = await createKindAsset({ root: lib.root, name, request: name, gameId: 'top-game',
-    settings: { kind: 'material', material: { tileSize: T, view: 'top-down', repeat: 'both', variants: tiles.length as 1 | 2 | 3 | 4 } } })
+/** Confirms a 마무리 판 of `asset` whose variants are `tiles`. */
+async function publishMaterial(asset: AssetHandle, tiles: Rgba[]): Promise<void> {
   const stage = new StageStore<PixelDocument>(asset, '05-material')
   const palette = [...new Set(tiles.flatMap((tile) => Array.from({ length: T * T }, (_, i) => pixelAt(tile, i % T, Math.floor(i / T))!)))]
   const document = pixelDocument(T, T, palette, await asset.blobs.put(encodePng(tiles[0]), 'png'))
@@ -51,8 +50,15 @@ async function material(lib: Library, name: string, tiles: Rgba[]): Promise<Asse
     layer.cels[id] = { image: await asset.blobs.put(encodePng(tile), 'png'), x: 0, y: 0, z: 0 }
   }
   document.finish = { kind: 'material', route: 'drafts', swatch: null }
-  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, null)
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
   await stage.commitVersion('human')
+}
+
+/** A material whose confirmed 마무리 has `tiles` as its variants. */
+async function material(lib: Library, name: string, tiles: Rgba[]): Promise<AssetHandle> {
+  const { asset } = await createKindAsset({ root: lib.root, name, request: name, gameId: 'top-game',
+    settings: { kind: 'material', material: { tileSize: T, view: 'top-down', repeat: 'both', variants: tiles.length as 1 | 2 | 3 | 4 } } })
+  await publishMaterial(asset, tiles)
   return asset
 }
 
@@ -218,6 +224,34 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
       await mkdir(process.env.AIXEL_W95_BUNDLE, { recursive: true })
       for (const name of ['export.json', 'asset.json', 'wall.json', 'walls.png', 'shade.png']) await writeFile(join(process.env.AIXEL_W95_BUNDLE, name), await readFile(join(bundle, name)))
     }
+
+    // The material's new 판 (gold, two variants): 디자인 says so; 「새 판에서 다시」 puts its 시안 in and 픽셀 composes it.
+    await publishMaterial(stoneAsset, [stone([200, 160, 40], 5), stone([190, 150, 30], 6)])
+    // The choices are on the 단계 화면 (보기 → 단계 화면), where a tileset's material change is too.
+    await openStage(page, '디자인')
+    await toStageScreen(page, '디자인')
+    const inputs = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
+    await expect(inputs).toContainText('1판 사용 중 · 최신 2판')
+    await shot('08-재질-새-판')
+    await inputs.getByRole('button', { name: '새 판에서 다시', exact: true }).click()
+    await expect(page.getByText('재질 · 세 빛 돌 2판', { exact: true })).toBeVisible()
+    await expect(page.getByText('재질 · 세 빛 돌 1판', { exact: true })).toBeVisible()
+    await shot('08-재질-새-시안')
+    await button(page, '시안 2로 확정').click()
+    await toStageScreen(page, '픽셀')
+    await shot('08-재질-픽셀-앞-판-바뀜')
+    await page.getByRole('button', { name: /^디자인 2판에서 다시 시작/ }).click()
+    await button(page, '타일 작업으로 돌아가기').click()
+    await openStage(page, '픽셀')
+    await button(page, '실행').click()
+    await button(page, '받기').click({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: /^2판으로 확정/ })).toBeEnabled()
+    await button(page, '조각 시트').click()
+    await shot('08-재질-새-합성')
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    const atlas = decodePng(await framePng(asset, (await pixel.readDraft()).document))
+    // Gold: blue is the least of the three in every cell, in every variant row (the old rows were red, green and blue stone).
+    expect(atlas.data.every((_, i) => i % 4 !== 0 || atlas.data[i + 2] < Math.min(atlas.data[i], atlas.data[i + 1]))).toBe(true)
   } finally {
     await app?.close()
     await fixture.dispose()
