@@ -19,7 +19,7 @@ import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, ru
 import { confirmMotion, createMotion, findMotions, openMotion, readMotion, recordMotionReview, recordRigMotionChecks, settingsPath, switchMotionPicture } from '../../src/core/stages/motions'
 import { takeModelVersion } from '../../src/core/stages/modelMotion'
 import { exportRigFields } from '../../src/core/exportRig'
-import { PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
+import { cutCleanupSource, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { actLibraryDoc, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { readPinned } from '../../src/core/stages/state'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -212,23 +212,38 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(after.frames.every(({ cleanedCells }) => cleanedCells === undefined)).toBe(true)
   }, 600_000)
 
-  it('한 칸이 빈 시트는 그 컷만 「아직 안 그림」으로 두고, 다음 그리기는 그 컷만 보낸다', async () => {
-    const { stageId, stage } = await buildPoses('빈 칸 걷기')
+  it('둘째와 여섯째 자세 그림이 같아도 여섯 칸을 요청하고 빠진 여섯째 컷만 다시 보낸다', async () => {
+    const { asset, stageId, stage } = await buildPoses('빈 칸 걷기')
+    const draft = await stage.readDraft()
+    const doc = structuredClone(draft.document)
+    const rig = findRigLayer(doc)!
+    const second = doc.frames[1].id
+    const sixth = doc.frames[5].id
+    rig.frames[sixth] = rig.frames[second]!.map((part) => ({ ...part, swap: { ...part.swap, '#010203': '#010203' } }))
+    const cleanup = rig.cutCleanup?.[second]
+    if (cleanup) rig.cutCleanup![sixth] = { ...cleanup, source: cutCleanupSource(rig, sixth) }
+    expect(poseHash(doc, sixth)).not.toBe(poseHash(doc, second))
+    expect(Buffer.from((await posePicture(asset, doc, sixth)).data).equals((await posePicture(asset, doc, second)).data)).toBe(true)
+    await stage.replaceDraft(doc, 'human', draft.origin!, draft)
     const view = await openMotion({ ...target(), stageId })
     const { cuts } = drawnCutsToSend(view.frames, 'left')
+    expect(cuts).toEqual(doc.frames.map(({ id }) => id))
     const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts } }, async (folder) => {
-      const sheet = decodePng(await import('node:fs/promises').then((fs) => fs.readFile(join(folder, 'reference-02-pose.png'))))
-      const spec = await readJson(join(folder, 'motion.json')) as { size: number }
+      const sheet = decodePng(await readFile(join(folder, 'reference-02-pose.png')))
+      const spec = await readJson(join(folder, 'motion.json')) as { size: number; cuts: { cutId: string }[] }
+      expect(spec.cuts.map(({ cutId }) => cutId)).toEqual(cuts)
       const cell = sheet.width / spec.size
-      // the first cell cleared
-      for (let y = 0; y < cell; y++) sheet.data.fill(0, (y * sheet.width) * 4, (y * sheet.width + cell) * 4)
+      for (let y = cell; y < 2 * cell; y++) {
+        const start = (y * sheet.width + 2 * cell) * 4
+        sheet.data.fill(0, start, start + cell * 4)
+      }
       await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
     })
     await run.accept()
     const after = await openMotion({ ...target(), stageId })
     const missing = after.frames.flatMap(({ id, drawn }) => drawn?.state === 'missing' ? [id] : [])
-    expect(missing.length).toBeGreaterThan(0)
-    expect(missing).toContain(cuts[0])
+    expect(missing).toEqual([sixth])
+    expect(after.drawnBlocks).toHaveLength(1)
     expect(after.canConfirm).toBe(false)
     // W74f 리뷰: the cuts taken are checked at once, but nothing is said of a cut not drawn yet, nor between it and another.
     expect(after.rigFailures).toBeDefined()
@@ -239,7 +254,14 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(drawnCutsToSend(after.frames, 'left').cuts).toEqual(missing)
     await expect(prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'check', question: '팔이 맞는지' }, worker: { ...codex, choice: { ...codex.choice, tool: 'claude' } }, seenDraftHash: after.draftHash }, options))
       .rejects.toThrow('아직 안 그린 컷')
-    expect((await readPick(target(), '빈 칸 걷기'))!.steps[0].text).toMatch(/^일부 컷 비어 있음 · \d+\/\d+컷 그림$/)
+    expect((await readPick(target(), '빈 칸 걷기'))!.steps[0].text).toBe('일부 컷 비어 있음 · 5/6컷 그림')
+
+    const retry = await drawRun(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [sixth] } })
+    await retry.accept()
+    const repeated = await openMotion({ ...target(), stageId })
+    expect(celHash(await draftOf(stage), sixth)).toBe(celHash(await draftOf(stage), second))
+    expect(repeated.drawnBlocks).toEqual(['컷 6 그림이 컷 2의 그림과 같습니다'])
+    expect(repeated.canConfirm).toBe(false)
   }, 600_000)
 
   it('손질한 컷은 한 번에 보내는 일에서 빠지고, 확인 없이 고르면 거절, 확인하면 이전 그림을 남기고 되돌리기 한 번에 돌아간다', async () => {

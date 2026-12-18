@@ -104,9 +104,9 @@ function stopWords(j: Job, directions: { dir: Direction | null; label: string }[
  */
 function motionChecks(motion: MotionView): WorkspaceCheck[] {
   const cutOf = (frameId: string | undefined): number => frameId ? motion.frames.findIndex(({ id }) => id === frameId) + 1 : 0
-  // 리뷰 7: 「아직 안 그린 컷」 one item per cut, going to it; the drawn motion's other blocks as they are.
+  // 리뷰 7: one item per missing cut, going to it.
   const missing: WorkspaceCheck[] = motion.frames.flatMap(({ id, drawn }, i) => drawn?.state === 'missing'
-    ? [{ id: `missing-${id}`, level: 'block' as const, label: '아직 안 그린 컷', where: `컷 ${i + 1}`, spot: { frameId: id, cells: [] } }] : [])
+    ? [{ id: `missing-${id}`, level: 'block' as const, label: `컷 ${i + 1} 그림 없음`, where: '', spot: { frameId: id, cells: [] } }] : [])
   const blocks: WorkspaceCheck[] = [...missing, ...(motion.drawnBlocks ?? []).filter((text) => !missing.length || !/안 그린 컷/.test(text))
     .map((text, i) => ({ id: `drawn-${i}`, level: 'block' as const, label: text, where: '' }))]
   const issues: WorkspaceCheck[] = (motion.rigFailures ?? []).map((issue, i) => {

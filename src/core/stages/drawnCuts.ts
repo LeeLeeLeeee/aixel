@@ -14,7 +14,7 @@ import type { DrawCutsJob, RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import type { EditChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { hashJson, sha256 } from '../hash'
+import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { motionSheet } from '../mannequinSheet'
 import type { Cel, LayerKind, PixelDocument, PixelLayer, ReferenceLayer, RigPartLayer } from '../methods/pixel/document'
@@ -159,8 +159,18 @@ export function missingCuts(doc: PixelDocument, record: DrawnRecord): number[] {
 /** The checks a drawn draft stops confirming on (3-2 「그림 있음」, 「자세 그림 숨김」), in the person's words. */
 export function drawnBlocks(doc: PixelDocument, record: DrawnRecord): string[] {
   const missing = missingCuts(doc, record)
+  const firstByCel = new Map<string, { number: number; pose: string }>()
+  const duplicates = doc.frames.flatMap(({ id }, i) => {
+    const cel = celHash(doc, id)
+    if (!cel) return []
+    const pose = poseHash(doc, id)
+    const first = firstByCel.get(cel)
+    if (!first) firstByCel.set(cel, { number: i + 1, pose })
+    return first && first.pose !== pose ? [`컷 ${i + 1} 그림이 컷 ${first.number}의 그림과 같습니다`] : []
+  })
   return [
     ...(missing.length ? [`아직 안 그린 컷 ${missing.map((n) => `${n}번`).join(', ')}이 있습니다. 컷을 그린 뒤 확정합니다.`] : []),
+    ...duplicates,
     ...(findRigLayer(doc)?.visible ? ['자세 그림 레이어가 켜져 있습니다. 자세 그림은 참고용이라 결과에 넣지 않습니다. 레이어를 숨긴 뒤 확정합니다.'] : [])
   ]
 }
@@ -229,23 +239,6 @@ export async function prepareDrawnRun(stage: StageStore<PixelDocument>, draft: D
   }
 }
 
-/** The sheet cells: one per distinct pose picture, in cut order; `copies` gets every sent cut its cell. */
-async function sheetCells(asset: AssetHandle, doc: PixelDocument, cuts: string[]) {
-  const cells: { cutId: string; png: Uint8Array }[] = []
-  const cellOf: Record<string, number> = {}
-  for (const id of cuts) {
-    const png = encodePng(await posePicture(asset, doc, id))
-    const key = sha256(png)
-    const same = cells.findIndex((cell) => sha256(cell.png) === key)
-    if (same >= 0) cellOf[id] = same
-    else {
-      cellOf[id] = cells.length
-      cells.push({ cutId: id, png })
-    }
-  }
-  return { cells, cellOf }
-}
-
 interface SheetSpec {
   size: number
   palette: string[]
@@ -262,7 +255,7 @@ const cutNumber = (doc: PixelDocument, id: string): number => doc.frames.findInd
  * prompt names. `held`: a basic motion that keeps the held arm as drawn (`heldStill`).
  */
 export async function writeDrawnFiles(asset: AssetHandle, settings: MotionSettings, source: PixelDocument, doc: PixelDocument, record: DrawnRecord, run: DrawnRun, folder: string, held: boolean) {
-  const { cells, cellOf } = await sheetCells(asset, doc, run.cuts)
+  const cells = await Promise.all(run.cuts.map(async (cutId) => ({ cutId, png: encodePng(await posePicture(asset, doc, cutId)) })))
   await writeFile(join(folder, 'base.png'), encodePng(await motionReferenceImage(asset, source)))
   for (const [i, cell] of cells.entries()) await writeFile(join(folder, `pose-${i + 1}.png`), cell.png)
   const rigPlan = settings.plan.rig
@@ -290,7 +283,7 @@ export async function writeDrawnFiles(asset: AssetHandle, settings: MotionSettin
   const neighbours = await writeNeighbours(asset, settings, doc, run, cells.map(({ cutId }) => cutId), folder)
   if (neighbours.length) spec.neighbours = neighbours.map(({ before, after }) => ({ before, after }))
   await writeJsonAtomic(join(folder, 'motion.json'), spec as unknown as JsonValue)
-  return { spec, cells, cellOf, neighbours }
+  return { spec, cells, neighbours }
 }
 
 /** The 모형 picture of every plan cut at the character's canvas size (1x), or null for a motion not made from a 모형. */
@@ -372,6 +365,7 @@ export async function drawnPrompt(asset: AssetHandle, settings: MotionSettings, 
     '',
     '그릴 것',
     `- reference-02-pose.png와 같은 ${n}열 × ${n}행 배열의 투명 배경 PNG 시트 한 장. 남는 칸은 투명하게 비웁니다.`,
+    `- 표에 적힌 ${cells.length}컷을 각각 지정된 칸에 그립니다. 자세가 같아 보여도 컷을 합치지 않습니다.`,
     '- 칸마다 그 칸의 자세 그림과 같은 자세, 같은 크기, 같은 자리로 캐릭터를 새로 그립니다. 발이 놓인 바닥 줄도 같습니다.',
     '- 자세 그림을 베끼지 않습니다. 관절이 끊기거나 각진 곳, 틈, 겹친 외곽선을 한 몸으로 이어 그립니다.',
     '- 생성한 그림을 그대로 저장합니다. 크기, 칸, 팔레트를 맞추는 프로그램을 만들지 않습니다(앱이 맞춥니다). 실행 폴더 밖에는 쓰지 않습니다.',
@@ -445,9 +439,8 @@ export async function drawnRunReceipts(stage: StageStore<PixelDocument>): Promis
 }
 
 /**
- * After `python motion.py draw-fit`: the newest draft with the drawn cuts' pictures on the 「그린 컷」 layer (the cuts
- * sharing a pose picture get the same one). Cells left empty in the sheet stay undrawn. The notes go to the stage
- * folder by run, for `acceptDrawnRun`.
+ * After `python motion.py draw-fit`: apply each occupied cell to its cut as listed in the saved sheet spec.
+ * The notes go to the stage folder by run, for `acceptDrawnRun`.
  */
 export async function readDrawnResult(asset: AssetHandle, stage: StageStore<PixelDocument>, run: DrawnRun, folder: string, runId: string | undefined): Promise<PixelDocument> {
   const report = JSON.parse(await readFile(join(folder, 'import.json'), 'utf8')) as FitReport
@@ -469,9 +462,8 @@ export async function readDrawnResult(asset: AssetHandle, stage: StageStore<Pixe
   const fitWarnings: string[] = []
   const taken: string[] = []
   const cellOf = new Map(spec.cuts.map(({ cutId }, i) => [cutId, i]))
-  const { cellOf: same } = await sheetCells(asset, current, run.cuts)
   for (const id of run.cuts) {
-    const cell = cellOf.get(id) ?? same[id]
+    const cell = cellOf.get(id)
     if (cell === undefined) continue
     const picture = pictures[cell]
     if (!picture) continue
