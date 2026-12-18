@@ -1,4 +1,5 @@
 import { captureError, handleErrorIpc } from './errorJournal'
+import { resolve } from 'node:path'
 import { BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
 import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
@@ -14,6 +15,7 @@ import type { StageTarget } from '../shared/stages'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
+const confirming = new Map<string, Promise<EditorResult>>()
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -92,29 +94,36 @@ export function registerEditorIpc(): void {
     })
   )
   handleErrorIpc(EDITOR_IPC.commit, '편집 저장', 'ipc-rejected', async (e, target: EditorTarget, docHash: string, reason?: unknown) => {
-    const why = typeof reason === 'string' ? reason : ''
-    let reasonFor: string | null = null
-    const result = await run(e.sender, target, async (s) => {
-      const win = BrowserWindow.fromWebContents(e.sender)
-      if (!win) throw new Error('창이 없습니다')
-      // M51: a reason is written after this question was already answered, so it is not asked twice.
-      const answer = why ? { response: 0 } : await dialog.showMessageBox(win, {
-        type: 'question',
-        buttons: ['판 확정', '그만두기'],
-        defaultId: 0,
-        cancelId: 1,
-        message: '지금 작업본을 새 판으로 확정할까요?',
-        detail: '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
+    const key = JSON.stringify([resolve(target.root), target.assetId, target.stageId ?? '04-touch'])
+    const active = confirming.get(key)
+    if (active) return active
+    const confirmation = (async () => {
+      const why = typeof reason === 'string' ? reason : ''
+      let reasonFor: string | null = null
+      const result = await run(e.sender, target, async (s) => {
+        const win = BrowserWindow.fromWebContents(e.sender)
+        if (!win) throw new Error('창이 없습니다')
+        // M51: a reason is written after this question was already answered, so it is not asked twice.
+        const answer = why ? { response: 0 } : await dialog.showMessageBox(win, {
+          type: 'question',
+          buttons: ['판 확정', '그만두기'],
+          defaultId: 0,
+          cancelId: 1,
+          message: '지금 작업본을 새 판으로 확정할까요?',
+          detail: '확정한 판은 잠겨서 다시 고치지 않습니다. 작업본은 그대로 남아 계속 고칠 수 있습니다.'
+        })
+        if (answer.response !== 0) return null
+        const stageId = s.stage.stageId
+        if (!isMotionStage(stageId)) return `${await s.commit(docHash)}판으로 확정했습니다`
+        const done = await editorConfirmMotion({ ...target, stageId }, docHash, why)
+        if ('version' in done) return `${done.version}판으로 확정했습니다`
+        reasonFor = done.reasonFor
+        return `그림 검토가 ${done.reasonFor}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 위 칸에 적어 주세요.`
       })
-      if (answer.response !== 0) return null
-      const stageId = s.stage.stageId
-      if (!isMotionStage(stageId)) return `${await s.commit(docHash)}판으로 확정했습니다`
-      const done = await editorConfirmMotion({ ...target, stageId }, docHash, why)
-      if ('version' in done) return `${done.version}판으로 확정했습니다`
-      reasonFor = done.reasonFor
-      return `그림 검토가 ${done.reasonFor}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 위 칸에 적어 주세요.`
-    })
-    return result.ok && reasonFor ? { ...result, reasonFor } : result
+      return result.ok && reasonFor ? { ...result, reasonFor } : result
+    })().finally(() => confirming.delete(key))
+    confirming.set(key, confirmation)
+    return confirmation
   })
   ipcMain.handle(EDITOR_IPC.turnPreview, async (e, target: EditorTarget, partId: string): Promise<EditorTurnResult> => {
     try {

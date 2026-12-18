@@ -1,7 +1,7 @@
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
 import { readLibraryVersion } from '../core/mannequinLibrary'
 import { findRigLayer } from '../core/methods/pixel/rigChanges'
@@ -10,20 +10,30 @@ import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { knownPartLabel } from '../shared/partNames'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
-import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickRequest } from '../shared/motions'
+import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest } from '../shared/motions'
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
-import { buildPastMotionReview, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
+import { motionActions } from './motionActions'
+import { buildPastMotionReview, notifyMotionActions, pickGoing, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { rebuildableOldMotions, rebuildOldMotions, rebuildState, stopRebuild } from './motionRebuild'
 import { runService } from './runner/service'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
 
+async function withMotionActions<T>(changed: Promise<T>): Promise<T> {
+  try {
+    return await changed
+  } finally {
+    notifyMotionActions()
+  }
+}
+
 export function registerMotionsIpc(): void {
+  ipcMain.handle(MOTIONS_IPC.actions, (_event, root: string) => motionActions(root))
   ipcMain.handle(MOTIONS_IPC.list, async (_event, target: Omit<StageTarget, 'stageId'>) => {
-    const list = await listMotions(target)
+    const list = await listMotions(target, await python())
     const rebuild = rebuildState(target)
     // W60m: the press that builds old-기준 motions again is said beside them (going, or where it stopped).
     const old = list.oldBase ? await rebuildableOldMotions(target) : []
@@ -41,8 +51,39 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.chooseHand, (_event, target: StageTarget, keep: string[]) => chooseHandConflicts(target, keep))
   ipcMain.handle(MOTIONS_IPC.pick, async (_event, target: Omit<StageTarget, 'stageId'>, request: PickRequest, worker: RunWorker) =>
     pickMotion(target, request, worker, await python()))
-  ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker) =>
-    resumePickMotion(target, name, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.resumePick, async (event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker, replan?: PickReplan) =>
+    resumePickMotion(target, name, worker, await python(), replan, async (removed) => {
+      const detail = removed.map(({ number, label, pose, hit }) =>
+        `${number}번 컷${label ? ` (${label})` : ''} · ${[pose && '지정한 자세', hit && '타격 지정'].filter(Boolean).join(' · ')}`).join('\n')
+      const options = { type: 'warning' as const, buttons: ['취소', '컷 줄이기'], defaultId: 0, cancelId: 0,
+        message: '이 방향에서 컷과 함께 지정한 자세나 타격이 사라집니다. 컷을 줄일까요?', detail }
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+      return response === 1
+    }))
+  ipcMain.handle(MOTIONS_IPC.discardDraft, async (event, target: StageTarget) => {
+    const { stage } = await motionContext(target)
+    const settings = await readMotion(stage)
+    const name = settings.of ?? settings.request.name
+    const options = { type: 'warning' as const, buttons: ['취소', '초안 버리기'], defaultId: 0, cancelId: 0,
+      message: `「${name}」 초안을 버릴까요?`, detail: '이 동작의 모든 방향과 받기 전 결과를 지웁니다. 이름은 다시 쓸 수 있습니다.' }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+    if (response !== 1) return false
+    const runs = runService()
+    await discardMotionDraft(target, async (group, stageIds) => {
+      const related = (await runs.assetRuns(target.root, target.assetId)).filter(({ target }) => stageIds.includes(target.stageId))
+      if (pickGoing(target, group) || related.some(({ state }) => state === 'queued' || state === 'running')) {
+        throw new Error('동작을 만드는 중입니다. 실행을 마치거나 그만둔 뒤 버려 주세요')
+      }
+      for (const run of related.filter(({ state, decision }) => state === 'done' && decision === 'waiting')) {
+        const result = await runs.discard(run.runId)
+        if (!result.ok) throw new Error(result.error)
+      }
+    })
+    notifyMotionActions()
+    return true
+  })
   ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))
@@ -85,14 +126,14 @@ export function registerMotionsIpc(): void {
     return diffMotion(before, after).removed.length
   })
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
-  ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => saveMotionPlan(target, plan))
-  ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => rebaseAnyMotion(target, await python()))
+  ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => withMotionActions(saveMotionPlan(target, plan)))
+  ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => withMotionActions(rebaseAnyMotion(target, await python())))
   ipcMain.handle(MOTIONS_IPC.keep, (_event, target: StageTarget) => keepMotionSource(target))
   ipcMain.handle(MOTIONS_IPC.confirm, (_event, target: StageTarget, hash: string, leavePictureIssues?: boolean, reason?: unknown) => confirmMotion(target, hash, leavePictureIssues === true, typeof reason === 'string' ? reason : ''))
   ipcMain.handle(MOTIONS_IPC.fromModel, async (_event, target: Omit<StageTarget, 'stageId'>, request: ModelMotionRequest) =>
-    createModelMotion(target, request, await python()))
+    withMotionActions(createModelMotion(target, request, await python())))
   ipcMain.handle(MOTIONS_IPC.takeModel, async (_event, target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean) => {
-    const answer = await takeModelVersion(target, choices, await python(), skipCutCleanup)
+    const answer = await withMotionActions(takeModelVersion(target, choices, await python(), skipCutCleanup))
     return { ...answer, view: await openMotion(target) }
   })
   ipcMain.handle(MOTIONS_IPC.attachShort, async (_event, target: StageTarget, skipCutCleanup?: boolean) => {
@@ -101,7 +142,7 @@ export function registerMotionsIpc(): void {
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
   ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
-    buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {
+    withMotionActions(buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {
       if (!event.sender.isDestroyed()) event.sender.send(MOTIONS_IPC.buildPastReviewProgress, target, runId, phase)
-    }))
+    })))
 }

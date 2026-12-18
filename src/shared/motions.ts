@@ -108,6 +108,7 @@ export interface ModelSource {
   cutNotes: Record<string, string[]>
   /** What the plan check still stops on after fitting (reach, ground): the cuts cannot be built until it is fixed. */
   blocks?: string[]
+  loop?: string[]
   /** M10e: the parts the model shows shortened or from another side, grouped (design 5-5). */
   shapes?: ShortGroup[]
   /** M10e: each cut's projected pose before its new shapes were attached, so attaching again starts from it. */
@@ -221,6 +222,7 @@ export interface MotionSummary {
   name: string
   version: number | null
   hasDraft: boolean
+  canDiscard?: true
   upstreamChanged: boolean
   /**
    * W81jointfix: the confirmed version was confirmed on an older 기준 그림 or 자세 판 than the newest (and the person did
@@ -353,6 +355,22 @@ export interface PickStep {
   retry?: boolean
   /** W70d 리뷰 3: stopped because a pose review refused it; its motion screen offers 「그래도 짓기」 or a new review. */
   refused?: boolean
+  planBlocked?: boolean
+  loop?: string[]
+  replan?: { hash: string; cuts: PickReplanCut[] }
+}
+
+export interface PickReplanCut {
+  id: string
+  label: string
+  pose: boolean
+  hit: boolean
+}
+
+export interface PickReplan {
+  stageId: string
+  hash: string
+  keep: string[]
 }
 
 /** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
@@ -520,7 +538,14 @@ export interface RigPlanBone {
   part: { id: string; shapes: { id: string; name: string }[] } | null
 }
 
+export interface MotionAction {
+  target: StageTarget
+  label: string
+  kind: 'plan' | 'pose' | 'waiting'
+}
+
 export const MOTIONS_IPC = {
+  actions: 'motions:actions', actionsChanged: 'motions:actions-changed',
   rigPlanBones: 'motions:rig-plan-bones',
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
@@ -528,7 +553,7 @@ export const MOTIONS_IPC = {
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
-  pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
+  pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
   switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick'
 } as const
@@ -539,6 +564,8 @@ export type TakeModelAnswer = { conflicts: ModelMotionConflict[]; changes: strin
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
 export interface AixelMotionsApi {
+  actions(root: string): Promise<MotionAction[]>
+  onActionsChanged(listener: () => void): () => void
   list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
   create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
@@ -558,7 +585,8 @@ export interface AixelMotionsApi {
   /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */
   pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
-  resumePick(target: AssetTarget, name: string, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
+  resumePick(target: AssetTarget, name: string, worker: RunWorker, replan?: PickReplan): Promise<{ job: PickJob; resumed: boolean } | null>
+  discardDraft(target: StageTarget): Promise<boolean>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
