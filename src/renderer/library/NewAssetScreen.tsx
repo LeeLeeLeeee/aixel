@@ -650,11 +650,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
   const autoCharacterName = kind === 'character' && method === '픽셀'
   const bodyName = body.name ?? '캐릭터'
-  const libraryDesignName = pasted?.from?.name
+  const libraryDesignName = pasted?.from?.name.trim()
   const sourceName = characterStart && !body.name && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : libraryDesignName ? numberedName(libraryDesignName, new Set(names), 2)
+    : libraryDesignName ? numberedName(libraryDesignName, new Set(names.map((name) => name.trim())), 2)
     : autoCharacterName ? sourceName ?? numberedName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight)
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS

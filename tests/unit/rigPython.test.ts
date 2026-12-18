@@ -98,6 +98,12 @@ it.skipIf(!pythonPath)('Python 검사에서 실패한 모듈을 각각 알린다
   await expect(checkPython(python)).resolves.toMatchObject({ ok: false, code: 'python-modules', missing: ['Pillow', 'NumPy'] })
   await writeFile(join(modules, 'PIL.py'), '')
   await expect(checkPython(python)).resolves.toMatchObject({ ok: false, code: 'python-modules', missing: ['NumPy'] })
+  await writeFile(join(modules, 'numpy.py'), 'import numpy_dependency_that_is_missing\n')
+  const failed = await checkPython(python)
+  expect(failed).toMatchObject({ ok: false, code: 'python-modules', failedImports: [
+    { module: 'NumPy', reason: "ModuleNotFoundError: No module named 'numpy_dependency_that_is_missing'" }
+  ] })
+  expect(failed).not.toHaveProperty('missing')
   await writeFile(join(modules, 'numpy.py'), '')
   await expect(checkPython(python)).resolves.toMatchObject({ ok: true, version: expect.stringMatching(/^3\./) })
 })

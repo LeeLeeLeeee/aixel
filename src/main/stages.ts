@@ -40,7 +40,7 @@ import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/che
 import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
-  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
+  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, RUN_TOOLS, type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -71,7 +71,7 @@ import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { wordJosa } from '../shared/korean'
-import { findPython, pythonInstallCommand } from './pythonSetup'
+import { checkPython, findPython, pythonInstallCommand } from '../core/pythonSetup'
 
 /** W60l: the script stages whose 「다시 시작」 runs right away. */
 
@@ -1069,7 +1069,7 @@ export function registerStageIpc(): void {
     const status = cached?.ok ? cached : await probePython(pythonPath)
     if (status.ok) return { ...status, automatic: pythonPath !== configuredPath }
     captureError(status.error, { code: status.code })
-    return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath) }) }
+    return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath, status.missing) }) }
   })
   startupPythonPath = readSettings().then(async ({ pythonPath }) => {
     if (pythonPath !== defaultSettings.pythonPath) {

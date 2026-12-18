@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { isAssetRun, modelProblem, RUN_TOOLS, RUN_TOOL_LABELS, type RunTool, type RunQueueView, type RunView } from '../../shared/runs'
 import { PIXELIZATION_MODELS } from '../../shared/styles'
-import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
+import { ACCOUNT_TOOLS, pythonModuleProblems, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
 import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
@@ -115,7 +115,8 @@ function PythonNotice(): React.JSX.Element | null {
 function pythonStatusText(python: StagePythonStatus | null): string {
   if (!python) return 'Python 검사 중'
   if (python.ok) return `${python.automatic ? '자동으로 찾음' : '사용 가능'} · ${python.version}`
-  return `사용 불가 · ${python.missing?.map((module) => `${module} 없음`).join(' · ') ?? python.error}`
+  const problems = pythonModuleProblems(python.missing, python.failedImports)
+  return `사용 불가 · ${problems.join(' · ') || python.error}`
 }
 
 function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
