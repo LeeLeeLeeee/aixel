@@ -25,11 +25,14 @@ WALL = {"view": "quarter", "tileSize": 32, "height": 2, "layout": 6}
 WALL_COLORS = ["#a0a0a0", "#808080", "#606060", "#3c2d28", "#966e50"]
 
 from kinds_prop import run as finish_prop  # noqa: E402
-from kinds_wall import TOP_SAMPLE_ROOMS, alpha_marks, normalize, run as finish_wall, top_room_cells, top_room_role  # noqa: E402
+from kinds_wall import (  # noqa: E402
+    TOP_SAMPLE_ROOMS, alpha_marks, extract, normalize, render_top_rooms, run as finish_wall,
+    top_room_cells, top_room_role, top_seam_issues,
+)
 from pixel import load_rgba, to_palette  # noqa: E402
 from stage import Skips, tile_inspect  # noqa: E402
 from tile_quality import wall_brightness  # noqa: E402
-from wall_geometry import block, faces, slots  # noqa: E402
+from wall_geometry import TOP_ORIGINALS, TOP_RULES, block, faces, slots  # noqa: E402
 
 
 def spec_of(folder):
@@ -152,13 +155,19 @@ class TileWallChecks(unittest.TestCase):
                 self.assertEqual(previews["room.png"][1].size, (336, (7 + front_height) * 16))
                 preview = np.asarray(previews["room.png"][1])
                 self.assertTrue(((preview[..., 0] > 160) & (preview[..., 1] > 160) & (preview[..., 2] < 160)).any())
+                required = set(TOP_RULES["pieces"][:TOP_RULES["required"]])
+                seen = set()
                 for i, sample in enumerate(TOP_SAMPLE_ROOMS):
                     cells, _ = top_room_cells(sample)
-                    for (x, y), (role, _) in cells.items():
+                    for (x, y), (role, substitute) in cells.items():
+                        if not substitute:
+                            seen.add(role)
                         if role.startswith(("outer-", "inner-")):
                             px, py = (1 + 10 * i + x) * 16, (front_height + y) * 16
                             corner = preview[py:py + 16, px:px + 16]
                             self.assertTrue(np.isin(corner[..., 0], [96, 160]).all(), (role, x, y))
+
+                self.assertEqual(seen, required)
 
     def test_top_wall_seams_at_both_heights(self):
         for front_height in (1, 2):
@@ -183,6 +192,59 @@ class TileWallChecks(unittest.TestCase):
                     self.assertEqual(seam_check["ok"], not directions)
                     self.assertEqual(seam_check["level"], "block")
                     self.assertEqual({issue["direction"] for issue in seams["issues"]}, set(directions))
+
+    def test_top_wall_seam_detects_a_short_run_on_a_wide_contact(self):
+        for front_height in (1, 2):
+            with self.subTest(front_height=front_height):
+                settings, sheet, boxes = top_wall_logical(16, front_height, 6)
+                x, y = boxes[TOP_ORIGINALS.index("outer-top-left")]
+                edge = x + 15
+                start = y + 16 * front_height - (5 if front_height == 1 else 11)
+                sheet[start, edge, :3] = 64
+                self.assertEqual(top_seam_issues(extract(sheet, settings), settings)[0], [])
+                sheet[start:y + 16 * front_height, edge, :3] = 64
+                issues, _ = top_seam_issues(extract(sheet, settings), settings)
+                self.assertTrue(any(issue["direction"] == "x" and issue["type"] == "face"
+                                    and "outer-top-left" in issue["pieces"] for issue in issues), issues)
+
+    def test_top_wall_seams_cover_every_required_role(self):
+        required = TOP_RULES["pieces"][:TOP_RULES["required"]]
+        for front_height in (1, 2):
+            settings, sheet, _ = top_wall_logical(16, front_height, 6)
+            pieces = extract(sheet, settings)
+            for role in required:
+                with self.subTest(front_height=front_height, role=role):
+                    original = TOP_RULES["mirrors"].get(role, role)
+                    i = TOP_ORIGINALS.index(original)
+                    start = 0 if role in TOP_RULES["raised"] else (front_height - 1) * 16
+                    affected = set()
+                    for row, col in ((start, slice(None)), (-1, slice(None)),
+                                     (slice(start, None), 0), (slice(start, None), -1)):
+                        changed = pieces.copy()
+                        changed[i] = pieces[i].copy()
+                        changed[i][row, col, :3] = 64
+                        issues, _ = top_seam_issues(changed, settings)
+                        affected.update(piece for issue in issues for piece in issue["pieces"])
+                    self.assertIn(role, affected)
+
+    def test_top_wall_room_shows_newly_filled_inner_top_corners(self):
+        for front_height in (1, 2):
+            with self.subTest(front_height=front_height):
+                settings, sheet, boxes = top_wall_logical(16, front_height, 6)
+                x, y = boxes[TOP_ORIGINALS.index("inner-top-left")]
+                sheet[y + 16 * front_height - 4:y + 16 * front_height, x + 12:x + 16, :3] = 64
+                preview = np.asarray(render_top_rooms(extract(sheet, settings), settings))
+                patch_offsets = {"inner-top-left": 12, "inner-top-right": 0}
+                seen = set()
+                for i, sample in enumerate(TOP_SAMPLE_ROOMS):
+                    cells, _ = top_room_cells(sample)
+                    for (cell_x, cell_y), (role, _) in cells.items():
+                        if role in patch_offsets:
+                            px = (1 + 10 * i + cell_x) * 16 + patch_offsets[role]
+                            py = (front_height + cell_y + 1) * 16 - 4
+                            self.assertTrue((preview[py:py + 4, px:px + 4, 0] == 64).all(), role)
+                            seen.add(role)
+                self.assertEqual(seen, set(patch_offsets))
 
     def test_top_wall_brightness_uses_configured_six_pixel_cap(self):
         settings, sheet, boxes = top_wall_logical(32, 1, 6)

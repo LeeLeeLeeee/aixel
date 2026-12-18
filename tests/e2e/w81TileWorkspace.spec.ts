@@ -756,7 +756,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
         await shot(`h${wall.frontHeight}-0${index + 2}-stage`)
         if (step === '마무리') {
           await button(page, '견본 방').click()
-          const room = page.getByAltText('견본 방 · 사각 방과 ㄱ자 방')
+          const room = page.getByAltText('견본 방 · 사각 방과 꺾인 방')
           await expect.poll(() => room.evaluate((image: HTMLImageElement) => image.naturalHeight)).toBe((7 + wall.frontHeight) * wall.tileSize)
           const roomMarkers = await room.evaluate((image: HTMLImageElement, rise) => {
             const canvas = document.createElement('canvas')
@@ -765,9 +765,9 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
             const ctx = canvas.getContext('2d')!
             ctx.drawImage(image, 0, 0)
             return [[20, 24 + rise], [155, 24 + rise], [21, 104 + rise], [154, 104 + rise],
-              [231, 72 + rise]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data])
+              [217, 56 + rise], [278, 56 + rise], [231, 88 + rise], [264, 88 + rise]].map(([x, y]) => [...ctx.getImageData(x, y, 1, 1).data])
           }, (wall.frontHeight - 1) * 16)
-          expect(roomMarkers).toEqual(Array.from({ length: 5 }, () => [128, 128, 128, 255]))
+          expect(roomMarkers).toEqual(Array.from({ length: 8 }, () => [128, 128, 128, 255]))
           await shot(`h${wall.frontHeight}-room`)
         }
         await confirm.click()
