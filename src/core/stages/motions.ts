@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetBodyTemplate, bodySlides, motionBodyNames, motionPartText } from '../../shared/bodyWords'
 import type { MannequinTemplate } from '../../shared/mannequin'
@@ -35,6 +35,7 @@ import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
 import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, drawnRunReceipts, ensureDrawnFile, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
+import { bundleHistory, readPublishedBundle } from '../exportBundle'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 export type MotionTool = 'claude' | 'codex'
@@ -165,6 +166,35 @@ export async function findMotions(asset: AssetHandle) {
   return items.flatMap((item) => item ? [item] : [])
 }
 
+type FoundMotion = Awaited<ReturnType<typeof findMotions>>[number]
+const motionGroup = ({ settings }: FoundMotion): string => settings.of ?? settings.request.name
+
+async function protectedMotionGroups(asset: AssetHandle, motions: FoundMotion[]): Promise<Set<string>> {
+  const history = await bundleHistory(asset, await readPublishedBundle(asset))
+  const sent = new Set(history.flatMap(({ stages }) => stages.map(({ stageId }) => stageId)))
+  return new Set(motions.filter(({ latest, stage }) => latest || sent.has(stage.stageId)).map(motionGroup))
+}
+
+export async function discardMotionDraft(target: StageTarget, checkRuns: (name: string, stageIds: string[]) => Promise<void>): Promise<void> {
+  const first = await stageAsset(target)
+  await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
+    const asset = await stageAsset(target)
+    const motions = await findMotions(asset)
+    const motion = motions.find(({ stage }) => stage.stageId === target.stageId)
+    if (!motion) throw new Error('버릴 동작 초안이 없습니다')
+    const name = motionGroup(motion)
+    if ((await protectedMotionGroups(asset, motions)).has(name)) throw new Error('확정했거나 보낸 동작은 초안을 버릴 수 없습니다')
+    const group = motions.filter((item) => motionGroup(item) === name)
+    const ids = new Set(group.map(({ stage }) => stage.stageId))
+    await checkRuns(name, [...ids])
+    for (const [key, id] of Object.entries(asset.meta.motions)) {
+      if (ids.has(motionStageId(id))) delete asset.meta.motions[key]
+    }
+    await saveAssetMeta(asset)
+    await Promise.all(group.map(({ stage }) => rm(stage.dir, { recursive: true, force: true })))
+  }))
+}
+
 /**
  * W60m (audit-w60k 상 4): confirmed motions whose newest 판 was built on an older 기준 그림 (부위, a direction's 부위, or
  * 손질) than the newest confirmed one. A motion the person chose to keep on its old 기준 (「옛 기준 그대로 쓰기」) is
@@ -191,13 +221,17 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const asset = await stageAsset(target)
   const hasCharacterTasks = (await characterTaskIds(asset)).length > 0
   const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
-  const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
+  const found = await findMotions(asset)
+  const protectedGroups = found.some(({ latest }) => !latest) ? await protectedMotionGroups(asset, found) : new Set<string>()
+  const motions = await Promise.all(found.map(async (item) => {
+    const { stage, settings, latest: version } = item
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const upstream = await latestReference(asset, settings.plan.kind, settings.dir)
     const source = draft?.origin?.inputs[0] ?? settings.source
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
       hasDraft: draft !== null,
+      ...(!version && !protectedGroups.has(motionGroup(item)) && { canDiscard: true as const }),
       sourceVersion: source.version,
       ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
       upstreamChanged: !upstream || !sameSource(source, versionRef(asset, upstream)) ||

@@ -1,7 +1,7 @@
-import { app, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
 import { readLibraryVersion } from '../core/mannequinLibrary'
 import { findRigLayer } from '../core/methods/pixel/rigChanges'
@@ -14,7 +14,7 @@ import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMo
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
-import { buildPastMotionReview, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
+import { buildPastMotionReview, pickGoing, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { rebuildableOldMotions, rebuildOldMotions, rebuildState, stopRebuild } from './motionRebuild'
 import { runService } from './runner/service'
 import { getSettings } from './stages'
@@ -43,6 +43,28 @@ export function registerMotionsIpc(): void {
     pickMotion(target, request, worker, await python()))
   ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker, count?: number) =>
     resumePickMotion(target, name, worker, await python(), count))
+  ipcMain.handle(MOTIONS_IPC.discardDraft, async (event, target: StageTarget) => {
+    const { stage } = await motionContext(target)
+    const settings = await readMotion(stage)
+    const name = settings.of ?? settings.request.name
+    const options = { type: 'warning' as const, buttons: ['취소', '초안 버리기'], defaultId: 0, cancelId: 0,
+      message: `「${name}」 초안을 버릴까요?`, detail: '이 동작의 모든 방향과 받기 전 결과를 지웁니다. 이름은 다시 쓸 수 있습니다.' }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+    if (response !== 1) return false
+    const runs = runService()
+    await discardMotionDraft(target, async (group, stageIds) => {
+      const related = (await runs.assetRuns(target.root, target.assetId)).filter(({ target }) => stageIds.includes(target.stageId))
+      if (pickGoing(target, group) || related.some(({ state }) => state === 'queued' || state === 'running')) {
+        throw new Error('동작을 만드는 중입니다. 실행을 마치거나 그만둔 뒤 버려 주세요')
+      }
+      for (const run of related.filter(({ state, decision }) => state === 'done' && decision === 'waiting')) {
+        const result = await runs.discard(run.runId)
+        if (!result.ok) throw new Error(result.error)
+      }
+    })
+    return true
+  })
   ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))

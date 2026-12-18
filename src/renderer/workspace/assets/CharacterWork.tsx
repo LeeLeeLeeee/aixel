@@ -584,6 +584,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onBuilding: (name, resuming) => setBuilding({ name, dir, resuming }),
+    onOpenDraft: (stageId) => {
+      if (!read) return
+      setSendOpen(false)
+      setDir(read.list.motions.find((motion) => motion.stageId === stageId)?.direction?.dir ?? null)
+      setPlace(motionPlace(read.list, stageId))
+    },
     onResume: (name) => {
       setSendOpen(false)
       const result = pressResult(read?.list.pick?.jobs.find((j) => j.name === name), runs)
@@ -614,6 +620,25 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const continuing = resuming ?? (place.kind === 'new' && place.resume ? unfinishedJob(list, place.name) : null)
   const pathBase = currentBase ?? (continuing ? motionIn(list, continuing.name, null) : null)
   const pathJob = list.pick?.jobs.find((j) => j.name === pathBase?.name)
+  const draftMotion = (current ?? pathBase)?.canDiscard ? current ?? pathBase : null
+  const discardDraft = async (): Promise<void> => {
+    if (!draftMotion || busy) return
+    setBusy('초안 버리는 중')
+    try {
+      if (!await window.aixelMotions.discardDraft({ root, assetId, stageId: draftMotion.stageId })) return
+      const name = draftMotion.direction?.of ?? draftMotion.name
+      setSendOpen(false)
+      setDir(null)
+      setPlace({ kind: 'new', name })
+      setNote(`「${name}」 초안을 버렸습니다`, `new:${name}`)
+      await load()
+    } catch (error) {
+      setNote(messageOf(error))
+    } finally {
+      setBusy(null)
+    }
+  }
+  const discardWhy = busy ?? (pathJob?.running ? '이 동작 만드는 중' : null)
 
   const openMotion = (stageId: string): void => {
     setSendOpen(false)
@@ -720,6 +745,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     ...(oldBase?.rebuild?.stop ? [{ id: 'rebuild-stop', label: `새 기준으로 만들기 멈춤 · ${oldBase.rebuild.stop.split('\n')[0]}`, disabledWhy: oldBase.rebuild.stop, run: () => undefined }] : []),
     ...(place.kind === 'new' && !continuing ? [source?.openEditor].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
+  if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
   const dirMenu: WorkspaceCommand[] = directions.map((d) => {
     const there = pathBase ? motionIn(list, pathBase.name, d.dir) : null
     const pending = d.dir !== null && !!pathJob?.later.includes(d.dir)
@@ -833,6 +859,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
             onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>
         </>}
         {aiPick}
+        {draftMotion && <button type="button" className="ws-btn" disabled={!!discardWhy} title={discardWhy ?? undefined} onClick={() => void discardDraft()}>초안 버리기</button>}
       </div>,
       timeline: left || !source ? null : source.timeline,
       ...(boundary ? { overlay: () => <div className="wa-loop-pictures">

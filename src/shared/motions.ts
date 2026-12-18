@@ -222,6 +222,7 @@ export interface MotionSummary {
   name: string
   version: number | null
   hasDraft: boolean
+  canDiscard?: true
   upstreamChanged: boolean
   /**
    * W81jointfix: the confirmed version was confirmed on an older 기준 그림 or 자세 판 than the newest (and the person did
@@ -532,7 +533,7 @@ export const MOTIONS_IPC = {
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
-  pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
+  pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
   switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick'
 } as const
@@ -563,6 +564,7 @@ export interface AixelMotionsApi {
   pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
   resumePick(target: AssetTarget, name: string, worker: RunWorker, cutCount?: number): Promise<{ job: PickJob; resumed: boolean }>
+  discardDraft(target: StageTarget): Promise<boolean>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */

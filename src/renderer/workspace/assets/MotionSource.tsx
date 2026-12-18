@@ -79,6 +79,7 @@ export interface MotionSourceArgs {
   runWorker: () => RunWorker
   onOpenDoc: (id: string, making: MotionMaking) => void
   onBuilding: (name: string, resuming: boolean) => void
+  onOpenDraft: (stageId: string) => void
   /** A stopped motion picked as the source: the place goes on with it (its 「이어서 만들기」). */
   onResume: (name: string) => void
   /** A source picked in the path's menu: the 새 동작 place opens on it. */
@@ -278,10 +279,13 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       a.setBusy(null)
     }
   }
-  const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
+  const typedName = name.trim().normalize('NFC').toLowerCase()
+  const existing = a.motions.find((m) => m.name.normalize('NFC').toLowerCase() === typedName)
+  const job = pick.jobs.find((j) => j.name.normalize('NFC').toLowerCase() === typedName) ?? null
+  const openDraft = existing?.canDiscard ? existing : null
   const buildWhy = pick.why ?? card?.problem ?? (!card ? '고른 동작 없음' : !name.trim() ? '동작 이름 필요'
     : job?.running ? '이 동작 만드는 중' : job?.steps?.some((s) => s.redo) ? '컷 재요청 결과를 받거나 버리기 먼저'
-      : a.motions.some((m) => m.name.toLowerCase() === name.trim().toLowerCase()) ? '이미 있는 이름' : tryRun ? '시험 중' : a.makeWhy)
+      : existing ? '이미 있는 이름' : tryRun ? '시험 중' : a.makeWhy)
   const build = async (): Promise<void> => {
     if (!card || buildWhy) return
     a.setBusy(`${name} 만드는 중`)
@@ -428,7 +432,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   return {
     items, heldItems, values: valuesBar, timeline, overlay, checks, state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
-    next: { id: 'make', label: `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: buildWhy },
+    next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
+      : { id: 'make', label: `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: buildWhy },
     openEditor
   }
 }
