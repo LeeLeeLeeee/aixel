@@ -598,7 +598,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
         speed = [float(np.linalg.norm(F[k]['ends'][chain] - F[k - 1]['ends'][chain])) for k in range(1, h + 1)]
         if speed and speed[-1] < max(speed):
             warn(h + 1, 'hit', f"{h + 1}번(맞는 순간): {plan.label(chain) if plan.body else chain} 끝이 들어오는 속도 {speed[-1]:.0f}칸이 그 전 최고 {max(speed):.0f}칸보다 느림. 맞기 직전에 가장 빠르게")
-    if loop and n > 2 and wants("loop", "반복 이음새"):
+    if loop and n > 1 and wants("loop", "반복 이음새"):
         step = [float(np.linalg.norm(F[(k + 1) % n]['centre'] - F[k]['centre'])) for k in range(n)]
         mean = float(np.mean(step[:-1]))
         if same_planned_drawing(F[-1], F[0]):

@@ -12,18 +12,19 @@ import { EDITOR_IPC } from '../../src/shared/api'
 import type { EditorAction, EditorResult, EditorTarget } from '../../src/shared/editor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
-const { handlers, buildRig } = vi.hoisted(() => ({
-  handlers: new Map<string, (event: { sender: typeof sender }, target?: EditorTarget, action?: EditorAction) => EditorResult | Promise<EditorResult>>(),
-  buildRig: vi.fn()
+const { handlers, buildRig, showMessageBox } = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { sender: typeof sender }, target?: EditorTarget, action?: EditorAction | string) => EditorResult | Promise<EditorResult>>(),
+  buildRig: vi.fn(),
+  showMessageBox: vi.fn()
 }))
-vi.mock('electron', () => ({ BrowserWindow: {}, dialog: {}, ipcMain: { handle: handlers.set.bind(handlers) } }))
+vi.mock('electron', () => ({ BrowserWindow: { fromWebContents: () => ({}) }, dialog: { showMessageBox }, ipcMain: { handle: handlers.set.bind(handlers) } }))
 vi.mock('../../src/main/rigBuilder', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../src/main/rigBuilder')>(),
   rigBuilderFor: () => buildRig
 }))
 
 const sender = { id: 1, once: vi.fn(), isDestroyed: () => false, send: vi.fn() }
-const ipc = (channel: string, target: EditorTarget, action?: EditorAction) => handlers.get(channel)!({ sender }, target, action)
+const ipc = (channel: string, target: EditorTarget, action?: EditorAction | string) => handlers.get(channel)!({ sender }, target, action)
 
 async function setup() {
   registerEditorIpc()
@@ -38,6 +39,7 @@ afterEach(() => {
   handlers.get(EDITOR_IPC.close)?.({ sender })
   handlers.clear()
   buildRig.mockReset()
+  showMessageBox.mockReset()
   sender.send.mockClear()
   vi.restoreAllMocks()
 })
@@ -160,4 +162,30 @@ describe('editor IPC errors', () => {
     })
     expect(buildRig).toHaveBeenCalledWith(expect.objectContaining({ cuts: ['f1'] }))
   })
+})
+
+it('asks once and saves once when the same stage is confirmed while the dialog or save is pending', async () => {
+  const { target, stage } = await setup()
+  const hash = documentHash((await stage.readDraft()).document)
+  let answer!: (result: { response: number }) => void
+  showMessageBox.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  const save = EditorSession.prototype.commit
+  let release!: () => void
+  const saving = new Promise<void>((resolve) => { release = resolve })
+  const commit = vi.spyOn(EditorSession.prototype, 'commit').mockImplementation(async function (this: EditorSession, hash) {
+    await saving
+    return save.call(this, hash)
+  })
+  const first = ipc(EDITOR_IPC.commit, target, hash)
+  await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(1))
+  const second = ipc(EDITOR_IPC.commit, { ...target, stageId: stage.stageId }, hash)
+  answer({ response: 0 })
+  await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1))
+  const third = ipc(EDITOR_IPC.commit, target, hash)
+  release()
+  const results = await Promise.all([first, second, third])
+  expect(results[0]).toMatchObject({ ok: true, message: '1판으로 확정했습니다' })
+  expect(results).toEqual([results[0], results[0], results[0]])
+  expect(showMessageBox).toHaveBeenCalledTimes(1)
+  expect(commit).toHaveBeenCalledTimes(1)
 })

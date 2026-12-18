@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RIG_PLAN_FAILURE, type MotionPlan, type RigMotionIssue } from '../../shared/motions'
@@ -23,6 +23,7 @@ import { documentHash, StageStore } from '../stage'
 import { characterKeepColors, readCharacterSpec } from './character'
 import { motionContext, motionReferenceImage, readMotion } from './motions'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
+import { pngUrl } from './pictures'
 import { readPinned, type SkippedCheck } from './state'
 
 export interface RigMotionBuild {
@@ -186,10 +187,10 @@ export async function planRigMotion(input: RigMotionBuild, folder: string, optio
  * The plan check without stopping on failures (M10d ground fit): what fails and each cut's top and lowest painted row
  * , the parts on the floor row, each part's lowest row and the body's centre over the floor span, as drawn.
  */
-export async function probeRigPlan(input: RigMotionBuild, folder: string, options: PythonOptions) {
+export async function probeRigPlan(input: RigMotionBuild, folder: string, options: PythonOptions, loopBoundary = false) {
   await writeMotionInputs(input, folder)
   const keep = characterKeepColors(await readCharacterSpec(input.asset))
-  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts, outline: outlineRule(input.asset.meta), ...checkArgs(input) })
+  const result = await runRigPython(folder, 'plan', sourceHash(input, keep), options, { keep, cuts: input.cuts, outline: outlineRule(input.asset.meta), ...checkArgs(input), ...(loopBoundary && { loopBoundary }) })
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
   const rows = asArray(report.rows, '리그 자세 검사의 행').map((row) => {
     const { top, bottom, unclippedBottom, touch, lows, centre, span } = asRecord(row, '리그 자세 검사의 행')
@@ -202,7 +203,11 @@ export async function probeRigPlan(input: RigMotionBuild, folder: string, option
       lows: Object.fromEntries(Object.entries(lows && typeof lows === 'object' ? lows : {}).filter((e): e is [string, number] => typeof e[1] === 'number'))
     }
   })
-  return { failures: failuresFromReport(report, input), rows }
+  const boundary = report.loopBoundary
+  const loop = Array.isArray(boundary) && boundary.length === 2
+    ? await Promise.all(boundary.map(async (name: unknown) => pngUrl(await readFile(await result.path(asString(name, '반복 이음새 그림'))))))
+    : undefined
+  return { failures: failuresFromReport(report, input), rows, ...(loop && { loop }) }
 }
 
 /** Checks the whole plan. Only the requested placements and their new shapes are returned. */

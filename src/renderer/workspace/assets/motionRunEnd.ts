@@ -46,12 +46,12 @@ export function pressEnd(job: Job | null | undefined, runs: readonly RunView[]):
   const result = pressResult(job, runs)
   if (result) return result.checkStopped ? 'checkStopped' : 'waiting'
   const stop = liveStop(job, runs)
-  const refused = job.steps?.some((step) => step.refused)
-  if (!stop) return refused ? 'checkStopped' : null
+  const blocked = job.steps?.some((step) => step.refused || step.planBlocked)
+  if (!stop) return blocked ? 'checkStopped' : null
   if (stop.person) return 'canceled'
   const run = stop.runId ? runs.find((r) => r.runId === stop.runId) : undefined
   if (run?.state === 'canceled') return 'canceled'
-  if (refused || run?.failure?.kind === 'pose-refused' || /계획 검사|자세 검토/.test(stop.text)) return 'checkStopped'
+  if (blocked || run?.failure?.kind === 'pose-refused' || /계획 검사|자세 검토/.test(stop.text)) return 'checkStopped'
   return 'failed'
 }
 

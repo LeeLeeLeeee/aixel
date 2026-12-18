@@ -2,14 +2,15 @@ import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { openLibrary, type Library } from '../../src/core/library'
-import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
+import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, readLibraryVersion, startMotion } from '../../src/core/mannequinLibrary'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, PARTS } from '../../src/core/stages/character'
 import { templateMade } from '../../src/core/stages/modelMotion'
-import { keyEditDraft, pickInfo, resumePick, startPick, tryCut } from '../../src/core/stages/motionPick'
-import { createMotion, findMotions } from '../../src/core/stages/motions'
+import { keyEditDraft, pickInfo, readPick, replanPick, resumePick, startPick, tryCut } from '../../src/core/stages/motionPick'
+import { createMotion, discardMotionDraft, findMotions, readMotion, settingsPath } from '../../src/core/stages/motions'
 import * as rigMotion from '../../src/core/stages/rigMotion'
 import { versionRef } from '../../src/core/stages/state'
 import { drawPoseFit, guideImage } from '../../src/core/methods/pixel/mannequin'
@@ -75,6 +76,133 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     await createMotion(target(), { name: '달리기-ne', description: '먼저 있던 동작', frameCount: 1, loop: true })
     await expect(startPick(target(), { name: '달리기', motion: { kind: 'template', doc: walk } }, options)).rejects.toThrow('같은 이름의 동작이 있습니다: 달리기-ne')
     expect(await templateMotions()).toBe(0)
+  }, 600_000)
+
+  function blockedWalk(name: string): MotionDoc {
+    const first = walk.cuts[0]
+    const middle = walk.cuts.find(({ id }) => id !== first.id && walk.keys[id])!
+    const last = { ...first, id: 'repeat-first' }
+    return {
+      ...walk, name, from: undefined, travel: 0, loop: true,
+      cuts: [first, middle, last], keys: { [first.id]: walk.keys[first.id], [middle.id]: walk.keys[middle.id], [last.id]: walk.keys[first.id] }
+    }
+  }
+
+  it('저장된 계획에서 반복 경계 그림을 되살리고 지정 삭제를 확인한 뒤 고른 컷만 남긴다', async () => {
+    await prepareCharacter()
+    const name = '반복 시험'
+    const original = blockedWalk(name)
+    const [first, middle, last] = original.cuts
+    const strike = { ...middle, id: 'strike' }
+    const doc: MotionDoc = {
+      ...original, cuts: [first, middle, strike, last], keys: { ...original.keys, [strike.id]: original.keys[middle.id] },
+      hit: { cutId: strike.id, chain: 'arm_r' }
+    }
+    const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true)
+    const { job } = await startPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
+    const asset = await openAsset(lib, assetId)
+    const stage = new StageStore<PixelDocument>(asset, job.stages[0].stageId)
+    const parts = (await new StageStore<PixelDocument>(asset, PARTS).latestVersion())!
+    const [step] = (await readPick(target(), name))!.steps
+    expect(step).toMatchObject({ state: 'stopped', planBlocked: true, replan: { cuts: [
+      { id: first.id, pose: true, hit: false }, { id: middle.id, pose: true, hit: false },
+      { id: strike.id, pose: true, hit: true }, { id: last.id, pose: true, hit: false }
+    ] } })
+    expect(step.loop).toHaveLength(2)
+    const [firstImage, lastImage] = step.loop!.map((url) => decodePng(Buffer.from(url.split(',')[1], 'base64')))
+    expect(firstImage).toMatchObject({ width: parts.document.width, height: parts.document.height })
+    expect(lastImage).toEqual(firstImage)
+    expect(await stage.hasDraft()).toBe(false)
+
+    const settings = await readMotion(stage)
+    await writeJsonAtomic(settingsPath(stage), { ...settings, model: { ...settings.model, loop: undefined } })
+    const [recovered] = (await readPick(target(), name, options))!.steps
+    expect(recovered.loop).toEqual(step.loop)
+    expect(recovered.replan).toEqual(step.replan)
+
+    const change = { stageId: stage.stageId, hash: recovered.replan!.hash, keep: [middle.id, last.id] }
+    const confirmLoss = vi.fn(async () => false)
+    expect(await replanPick(target(), name, change, options, confirmLoss)).toBe(false)
+    expect(confirmLoss).toHaveBeenCalledWith([
+      { id: first.id, number: 1, label: first.label, pose: true, hit: false },
+      { id: strike.id, number: 3, label: strike.label, pose: true, hit: true }
+    ])
+    expect(await readMotion(stage)).toEqual({ ...settings, model: { ...settings.model, loop: undefined } })
+    expect(await replanPick(target(), name, change, options, async () => true)).toBe(true)
+    expect(await readPick(target(), name)).toMatchObject({ name, stages: job.stages })
+    const shortened = (await readMotion(stage)).model!
+    expect(shortened.cutIds).toEqual(change.keep)
+    const saved = await readLibraryVersion(lib, 'motion', shortened.motionId, shortened.version) as MotionDoc
+    expect(saved.hit).toBeNull()
+    expect(saved.keys).toEqual({ [middle.id]: doc.keys[middle.id], [last.id]: doc.keys[last.id] })
+    expect((await readPick(target(), name))!.steps[0].loop).toBeUndefined()
+  }, 600_000)
+
+  it('실제 그림이 같은 2컷도 반복 경계에서 막힌다', async () => {
+    await prepareCharacter()
+    const name = '같은 그림 두 컷'
+    const doc = blockedWalk(name)
+    const [first, , last] = doc.cuts
+    const { id } = await addLibraryMotion(lib, 'humanoid-walk', {
+      ...doc, cuts: [first, last], keys: { [first.id]: doc.keys[first.id], [last.id]: doc.keys[last.id] }
+    }, true)
+    await startPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
+    const [step] = (await readPick(target(), name))!.steps
+    expect(step).toMatchObject({ state: 'stopped', planBlocked: true })
+    expect(step.text).toContain('2번이 1번과 같음')
+    expect(step.loop).toHaveLength(2)
+    expect(step.loop![0]).toEqual(step.loop![1])
+  }, 600_000)
+
+  it('기준 방향을 확정한 뒤 나중에 막힌 방향의 계획만 줄인다', async () => {
+    await prepareCharacter()
+    const name = '나중 방향의 반복 시험'
+    const original = blockedWalk(name)
+    const [first, middle, last] = original.cuts
+    const rest = { pose: {}, ease: 'linear' } as const
+    const doc: MotionDoc = { ...original, ground: 'none', keys: {
+      [first.id]: rest, [middle.id]: { ...rest, pose: { 'root.z': 0.12 } }, [last.id]: rest
+    } }
+    const { id } = await addLibraryMotion(lib, 'humanoid-walk', doc, true)
+    const { job } = await startPick(target(), { name, motion: { kind: 'library', id, version: 1 } }, options)
+    expect(job.stages.map(({ dir }) => dir)).toEqual([null])
+    const asset = await openAsset(lib, assetId)
+    const base = new StageStore<PixelDocument>(asset, job.stages[0].stageId)
+    const parts = (await new StageStore<PixelDocument>(asset, PARTS).latestVersion())!
+    const draft = await base.createDraft(parts.document, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
+    const confirmed = await base.commitVersion('human')
+    await confirmNe()
+    await resumePick(target(), name, options)
+
+    const basePlan = await readMotion(base)
+    const turned = (await readPick(target(), name))!.steps.find(({ dir }) => dir === 'ne')!
+    expect(turned.loop).toHaveLength(2)
+    const turnedStage = new StageStore<PixelDocument>(asset, turned.stageId)
+    const blocked = await readMotion(turnedStage)
+    const keep = doc.cuts.slice(0, 2).map(({ id }) => id)
+    expect(await replanPick(target(), name, { stageId: turned.stageId, hash: turned.replan!.hash, keep }, options, async () => true)).toBe(true)
+    const revised = await readMotion(turnedStage)
+    expect(revised.model?.cutIds).toEqual(keep)
+    expect(revised.plan.rig?.poses).toEqual(blocked.plan.rig?.poses.slice(0, 2))
+    expect((await readPick(target(), name))!.steps.find(({ dir }) => dir === 'ne')?.loop).toBeUndefined()
+    expect(await readMotion(base)).toEqual(basePlan)
+    expect(await base.readDraft()).toEqual(draft)
+    expect(await base.latestVersion()).toEqual(confirmed)
+  }, 600_000)
+
+  it('확정한 동작은 초안 버리기에서 실행이나 이름을 지우지 않는다', async () => {
+    await prepareCharacter()
+    const asset = await openAsset(lib, assetId)
+    const stage = (await findMotions(asset)).find(({ settings }) => settings.request.name === '서기')!.stage
+    const parts = (await new StageStore<PixelDocument>(asset, PARTS).latestVersion())!
+    await stage.createDraft(parts.document, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
+    const confirmed = await stage.commitVersion('human')
+    const checkRuns = vi.fn(async () => undefined)
+
+    await expect(discardMotionDraft({ ...target(), stageId: stage.stageId }, checkRuns)).rejects.toThrow('확정했거나 보낸 동작')
+    expect(checkRuns).not.toHaveBeenCalled()
+    expect(await stage.latestVersion()).toEqual(confirmed)
+    expect((await openAsset(lib, assetId)).meta.motions).toEqual(asset.meta.motions)
   }, 600_000)
 
   it('08 작업본은 나중에 짓고, 같은 이름으로 다시 누르면 처음 동작 판을 이어 간다', async () => {
