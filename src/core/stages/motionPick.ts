@@ -11,7 +11,7 @@ import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } 
 import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
-import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
+import { motionLength, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
 import { followsValues, templateById } from '../../shared/motionTemplates'
 import type { PickInfo, PickJob, PickRequest, PickStep, PickTry } from '../../shared/motions'
 import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
@@ -25,9 +25,10 @@ import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { StageStore } from '../stage'
+import { withStageLock } from '../stageLock'
 import { JOINTS, PARTS, stageAsset } from './character'
 import { isDrawn, missingCuts, readDrawn } from './drawnCuts'
-import { addModelDirections, createModelMotion, modelMotionNameProblem, planFromModel, templateMade } from './modelMotion'
+import { addModelDirections, createModelMotion, modelMotionNameProblem, motionSourceLine, planFromModel, templateMade } from './modelMotion'
 import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
 import { currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
@@ -37,7 +38,7 @@ import { readMotionDrafts } from './motionDraft'
 import { rigLayer } from './rigStages'
 import { weaponBoneOf } from '../methods/pixel/modelPose'
 import { makeShortShape } from './shortShapes'
-import { graphLock } from './state'
+import { graphLock, readPinned } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 type AssetTarget = { root: string; assetId: string }
@@ -108,7 +109,7 @@ async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
       const note = await poseNoteView(stage, draft)
       return { stageId, dir, label, state: 'built' as const, text: note?.ok === false ? '자세 검토 알림 있음' : '지음' }
     }
-    if (settings.model?.blocks?.length) return { stageId, dir, label, state: 'stopped' as const, text: `계획 검사에서 막힘: ${settings.model.blocks.join(' / ')}` }
+    if (settings.model?.blocks?.length) return { stageId, dir, label, state: 'stopped' as const, planBlocked: true, loop: settings.model.loop, cutCount: settings.request.frameCount, text: `계획 검사에서 막힘: ${settings.model.blocks.join(' / ')}` }
     // A refused pose review waits on a person (the motion's 「그래도 짓기」 or 「다시 검토」), not on 「이어서 짓기」.
     // W56a: a 기본 동작 is built by the app without one, so an old refusal of it does not stop the press.
     const refused = await templateMade(asset, settings.model) ? null : await currentRejection(stage, settings, draft)
@@ -249,6 +250,58 @@ export async function resumePick(target: AssetTarget, name: string, options: Pyt
   const next: PickJob = { ...job, stages: [...job.stages, ...added], later }
   await writeJsonAtomic(pickPath(base), next)
   return { job: next, resumed: true }
+}
+
+export async function replanPick(target: AssetTarget, name: string, count: number, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
+  const first = await stageAsset(target)
+  return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
+    const asset = await stageAsset(target)
+    const job = await readJob(asset, name)
+    const base = baseStage(asset, name)
+    if (!job || !base || !(await jobSteps(asset, job)).some((step) => step.loop?.length === 2)) throw new Error('다시 계획할 반복 동작이 없습니다')
+    const original = await readLibraryVersion(asset.lib, 'motion', job.motion.id, job.motion.version) as MotionDoc
+    if (!Number.isInteger(count) || count < 2 || count >= original.cuts.length) throw new Error('지금보다 적은 컷 수를 골라 주세요')
+    const cuts = original.cuts.slice(0, count)
+    const last = cuts[count - 1]
+    cuts[count - 1] = { ...last, ms: Math.min(MS_LIMIT.max, last.ms + motionLength(original.cuts.slice(count))) }
+    const keys = Object.fromEntries(cuts.filter(({ id }) => original.keys[id]).map(({ id }) => [id, original.keys[id]]))
+    const edited: MotionDoc = { ...original, cuts, keys, hit: cuts.some(({ id }) => id === original.hit?.cutId) ? original.hit : null, from: undefined }
+    const plans = await Promise.all(job.stages.map(async ({ stageId, dir }) => {
+      const stage = new StageStore<PixelDocument>(asset, stageId)
+      if (await stage.hasDraft() || await stage.latestVersion()) throw new Error('이미 그림이 있는 방향이 있어 이 동작의 컷 수를 바꿀 수 없습니다')
+      const settings = await readMotion(stage)
+      const model = settings.model
+      if (!model) throw new Error('이 동작의 모형 계획이 없습니다')
+      const fit = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
+      if (!fit) throw new Error('동작의 기준 모형을 읽을 수 없습니다')
+      const source = (await readPinned(asset, settings.source)).document
+      const planned = await planFromModel(asset, source, fit, edited, options)
+      return { dir, path: settingsPath(stage), settings, model, planned }
+    }))
+    const same = await sameLibraryMotion(asset.lib, 'shorter-motion', edited)
+    const saved = same ?? await addLibraryMotion(asset.lib, 'shorter-motion', edited, true, asset.meta.name)
+    const version = saved.version!
+    const written: typeof plans = []
+    const next: PickJob = { ...job, motion: { id: saved.id, version, template: null, values: null }, stop: null }
+    try {
+      const doc = await readLibraryVersion(asset.lib, 'motion', saved.id, version) as MotionDoc
+      for (const plan of plans) {
+        const { dir, settings, model, planned } = plan
+        await writeJsonAtomic(plan.path, {
+          ...settings, plan: planned.plan,
+          request: { ...settings.request, frameCount: count, description: `${motionSourceLine(doc, version, job.name)}${dir ? ` 「${job.name}」의 ${DIRECTION_WORDS[dir]} 방향 동작입니다.` : ''}` },
+          model: { ...model, motionId: saved.id, version, hash: hashJson(doc), cutIds: cuts.map(({ id }) => id), notes: planned.notes, cutNotes: planned.cutNotes, blocks: planned.blocks, loop: planned.loop, shapes: planned.shapes }
+        })
+        written.push(plan)
+      }
+      await writeJsonAtomic(pickPath(base), next)
+    } catch (error) {
+      await Promise.all(written.map(({ path, settings }) => writeJsonAtomic(path, settings)))
+      if (!same) await dropNewLibraryMotion(asset.lib, saved.id)
+      throw error
+    }
+    return { job: next, resumed: true }
+  }))
 }
 
 /** Writes why the press stopped (or null when it goes on), so the screen says it after the app opens again. */

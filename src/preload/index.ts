@@ -269,7 +269,7 @@ const motionsApi: AixelMotionsApi = {
     }
   },
   pick: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.pick, target, request, worker),
-  resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
+  resumePick: (target, name, worker, count) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker, count),
   stopPick: (target, name) => ipcRenderer.invoke(MOTIONS_IPC.stopPick, target, name),
   switchPicture: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.switchPicture, target, hash),
   tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),

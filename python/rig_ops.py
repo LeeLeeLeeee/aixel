@@ -147,6 +147,11 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
             warnings.append({**issue, "outlineRule": issue["rule"], "rule": "outline",
                              "text": issue["text"] + " · 원래 그림 그대로인 칸"})
     plan_checks.sheet(reference if generated else plan, drawn, out)
+    boundary = []
+    if request.get("loopBoundary") and any(issue["rule"] == "loop" for issue in failures):
+        for name, frame in zip(("loop-first.png", "loop-last.png"), (plan.frames[0], plan.frames[-1])):
+            Image.fromarray(frame["img"]).save(out / name)
+            boundary.append(name)
     skipped = skips.skipped
     if generated:
         skipped = [{**entry, "level": "notice"} if entry["id"].startswith("plan.") else entry for entry in skipped]
@@ -156,6 +161,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
         "warnings": [issue["text"] for issue in warnings], "warningDetails": warnings,
         "contact": contact, "sheet": "sheet.png", "check": "check.json", **diagnostics,
         **({"skipped": skipped} if skipped else {}),
+        **({"loopBoundary": boundary} if boundary else {}),
         # Per frame of the plan: top and lowest painted row, the parts on the floor row, each part's lowest row (the
         # stage moves a model motion's body onto the floor, lifts a swinging foot off it and sets a standing one on it).
         "rows": [{"top": None if f["top"] is None else int(f["top"]), "bottom": None if f["bottom"] is None else int(f["bottom"]),

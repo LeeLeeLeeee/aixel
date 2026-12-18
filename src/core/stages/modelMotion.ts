@@ -95,11 +95,11 @@ function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[],
 }
 
 /** What still stops the cuts of a plan, said on it (reach and ground; 디딤 and 무게 are notices). */
-async function blocksIn(asset: AssetHandle, setup: PixelDocument, plan: MotionPlan & { rig: RigMotionPlan }, cuts: { id: string; ms: number }[], options: PythonOptions, folder: string, extra: RigShape[] = []): Promise<string[]> {
+async function finalPlanCheck(asset: AssetHandle, setup: PixelDocument, plan: MotionPlan & { rig: RigMotionPlan }, cuts: { id: string; ms: number }[], options: PythonOptions, folder: string, extra: RigShape[] = []) {
   const document = probeDocument(setup, cuts, extra)
   const skip = await rigMotionSkip(asset, 'motion:*', true)
-  const last = await probeRigPlan({ asset, setup, document, plan, cuts: cuts.map(({ id }) => id), notices: MODEL_MOTION_NOTICES, skip }, folder, options)
-  return last.failures.filter(({ notice }) => !notice).map(({ text }) => text)
+  const last = await probeRigPlan({ asset, setup, document, plan, cuts: cuts.map(({ id }) => id), notices: MODEL_MOTION_NOTICES, skip }, folder, options, true)
+  return { blocks: last.failures.filter(({ notice }) => !notice).map(({ text }) => text), loop: last.loop }
 }
 
 const FIT_PASSES = 4
@@ -137,7 +137,6 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
   rig.poses = turnWeapon(rig.poses, weapon, motion.cuts)
   const plan: MotionPlan & { rig: RigMotionPlan } = { kind: 'rig', rows, rig }
   const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
-  const blocks: string[] = []
   try {
     const document = probeDocument(setup, motion.cuts)
     const root = skeleton.bones.find((b) => b.parent === null)!.id
@@ -234,18 +233,19 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       const after = await probe()
       rig.poses = rig.poses.map((pose, i) => (nudged[i] && after[i]?.bottom !== skeleton.groundY ? before[i] : pose))
     }
-    blocks.push(...await blocksIn(asset, setup, plan, motion.cuts, options, folder))
+    const checked = await finalPlanCheck(asset, setup, plan, motion.cuts, options, folder)
     const off = weaponTipsOff(skeleton, weapon, rig.poses, setup)
     if (off.length) projected.notes.push(weaponOffNote(off))
+    return {
+      plan,
+      notes: projected.notes,
+      cutNotes: Object.fromEntries(motion.cuts.map((cut, i) => [cut.id, projected.cuts[i].notes])),
+      blocks: checked.blocks,
+      loop: checked.loop,
+      shapes
+    }
   } finally {
     await rm(folder, { recursive: true, force: true })
-  }
-  return {
-    plan,
-    notes: projected.notes,
-    cutNotes: Object.fromEntries(motion.cuts.map((cut, i) => [cut.id, projected.cuts[i].notes])),
-    blocks,
-    shapes
   }
 }
 
@@ -292,7 +292,7 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
     const stage = new StageStore<PixelDocument>(asset, id)
     const model: ModelSource = {
       motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
-      notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
+      notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, loop: built.loop, shapes: built.shapes
     }
     const settings: MotionSettings = {
       request: { name: item.name, description: `${motionSourceLine(doc, version, base)}${item.dir ? ` 「${base}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
@@ -507,14 +507,16 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     if (diff.ids.some((id) => model.cutIds.includes(id) && !diff.posed.includes(id))) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-blocks-'))
       try {
-        made.blocks = await blocksIn(asset, setup, made.plan, doc.cuts, options, folder, draft ? rigOf(draft.document).shapes.filter((s) => s.short) : [])
+        const checked = await finalPlanCheck(asset, setup, made.plan, doc.cuts, options, folder, draft ? rigOf(draft.document).shapes.filter((s) => s.short) : [])
+        made.blocks = checked.blocks
+        made.loop = checked.loop
       } finally {
         await rm(folder, { recursive: true, force: true })
       }
     }
     // Kept cuts keep their poses, attached shapes included; the new shapes are attached again from the screen.
     const keptBase = Object.fromEntries(Object.entries(model.shortBase ?? {}).filter(([id]) => newIds.includes(id) && !diff.posed.includes(id)))
-    const nextModel: ModelSource = { ...model, version, hash: hashJson(doc), cutIds: newIds, notes: [...made.notes], cutNotes: made.cutNotes, blocks: made.blocks, shapes: made.shapes, shortBase: keptBase }
+    const nextModel: ModelSource = { ...model, version, hash: hashJson(doc), cutIds: newIds, notes: [...made.notes], cutNotes: made.cutNotes, blocks: made.blocks, loop: made.loop, shapes: made.shapes, shortBase: keptBase }
     if (oldPlan.rig.hit && diff.removed.includes(oldPlan.rig.hit.cutId)) nextModel.notes.push('타격 컷이 지워져 타격을 비웠습니다')
     const next: MotionSettings = {
       ...settings,
@@ -636,7 +638,7 @@ export async function rebaseAnyMotion(target: { root: string; assetId: string; s
     const made = await planFromModel(asset, latest.document, fit, doc, options)
     const next: MotionSettings = {
       ...settings, source: versionRef(asset, latest), plan: made.plan,
-      model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, shapes: made.shapes, shortBase: {} }
+      model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, loop: made.loop, shapes: made.shapes, shortBase: {} }
     }
     await writeJsonAtomic(settingsPath(stage), next)
   })

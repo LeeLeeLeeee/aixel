@@ -164,7 +164,7 @@ def setup(root, scratch):
 
 def plan(root, out, scratch, args):
     source, *_ = setup(root, scratch)
-    rig_ops.rigplan(pose_request(args, source), source, out)
+    rig_ops.rigplan({**pose_request(args, source), "loopBoundary": args.get("loopBoundary", False)}, source, out)
 
 
 def size(shape):

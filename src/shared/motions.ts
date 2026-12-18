@@ -108,6 +108,7 @@ export interface ModelSource {
   cutNotes: Record<string, string[]>
   /** What the plan check still stops on after fitting (reach, ground): the cuts cannot be built until it is fixed. */
   blocks?: string[]
+  loop?: string[]
   /** M10e: the parts the model shows shortened or from another side, grouped (design 5-5). */
   shapes?: ShortGroup[]
   /** M10e: each cut's projected pose before its new shapes were attached, so attaching again starts from it. */
@@ -353,6 +354,9 @@ export interface PickStep {
   retry?: boolean
   /** W70d 리뷰 3: stopped because a pose review refused it; its motion screen offers 「그래도 짓기」 or a new review. */
   refused?: boolean
+  planBlocked?: boolean
+  loop?: string[]
+  cutCount?: number
 }
 
 /** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
@@ -558,7 +562,7 @@ export interface AixelMotionsApi {
   /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */
   pick(target: AssetTarget, request: PickRequest, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 리뷰 1 「이어서 짓기」: goes on with the press `name` (its fixed inputs), adding directions whose 08 is new. */
-  resumePick(target: AssetTarget, name: string, worker: RunWorker): Promise<{ job: PickJob; resumed: boolean }>
+  resumePick(target: AssetTarget, name: string, worker: RunWorker, cutCount?: number): Promise<{ job: PickJob; resumed: boolean }>
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */

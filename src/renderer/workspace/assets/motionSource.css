@@ -22,6 +22,9 @@
 
 /* W89 a1: 좁은 창에서 새 동작 자리의 둘째 줄은 묶음 단위로 두 줄(값 묶음 · 편집기 단추). 상태와 큰 단추는 그 자리 그대로. */
 .wa-bar-group { display: flex; flex: none; align-items: center; gap: 6px; }
+.wa-loop-pictures { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--canvas-bg, #17191d); pointer-events: none; }
+.wa-loop-pictures figure { width: min(35%, 280px); margin: 0; text-align: center; }
+.wa-loop-pictures img { display: block; width: 100%; max-height: 55vh; object-fit: contain; image-rendering: pixelated; background: #25282e; border: 1px solid #4d5158; }
 .ws-bar-tools:has(> .wa-bar-group) { flex-wrap: wrap; row-gap: 4px; padding: 4px 0; }
 .ws:has(.wa-bar-group) { grid-template-rows: 40px minmax(48px, auto) minmax(0, 1fr) 180px 40px; }
 .ws.ws-no-timeline:has(.wa-bar-group) { grid-template-rows: 40px minmax(48px, auto) minmax(0, 1fr) 0 40px; }

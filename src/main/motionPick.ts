@@ -1,5 +1,5 @@
 /** Runs each direction through the queue and takes its first build. The press lives in main across screens. */
-import { notePickStop, readPick, resumePick, startPick } from '../core/stages/motionPick'
+import { notePickStop, readPick, replanPick, resumePick, startPick } from '../core/stages/motionPick'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
 import { DRAWN_FIT_STOP, TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
@@ -184,6 +184,8 @@ async function go(target: AssetTarget, name: string, worker: RunWorker, press: P
   try {
     await notePickStop(target, name, null)
     const job = await readPick(target, name)
+    const boundary = job?.steps.find((step) => step.loop)
+    if (boundary && !press.stopped) return await record(boundary.stageId, `${boundary.label} · ${boundary.text}`)
     for (const step of job?.steps ?? []) {
       if (press.stopped) return
       if (step.state === 'built') continue
@@ -232,8 +234,11 @@ export function pickMotion(target: AssetTarget, request: PickRequest, worker: Ru
 }
 
 /** 「이어서 짓기」 (리뷰 1): goes on with the press `name` as it was started. */
-export function resumePickMotion(target: AssetTarget, name: string, worker: RunWorker, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
-  return run(target, name, worker, () => resumePick(target, name, options))
+export function resumePickMotion(target: AssetTarget, name: string, worker: RunWorker, options: PythonOptions, count?: number): Promise<{ job: PickJob; resumed: boolean }> {
+  return run(target, name, worker, async () => {
+    if (count !== undefined) await replanPick(target, name, count, options)
+    return resumePick(target, name, options)
+  })
 }
 
 /** After a person's override, a pick continues from the missing cuts in that direction. */
