@@ -366,10 +366,13 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
   try {
     const bytes = await publishedFile(published, 'asset.json')
     const metadata = asRecord(JSON.parse(bytes.toString()), 'asset.json')
-    // Let the same confirmed art be sent again when its earlier bundle predates direction grounding.
+    // The same confirmed art can be sent again if its direction grounding is missing or stale.
     if (selection.directions?.document.directions) {
       const directions = asRecord(metadata.directions, 'asset.json directions')
-      asRecord(directions.groundY, 'asset.json directions groundY')
+      const ground = asRecord(directions.groundY, 'asset.json directions groundY')
+      const base = selection.directions.document.directions.base
+      const rigGround = selection.rigDoc ? rigGroundY(selection.rigDoc) : undefined
+      if (rigGround !== undefined && ground[base] !== rigGround) return null
     }
     const layout = asRecord(metadata.motions, 'asset.json motions')
     for (const { settings } of motions) {
@@ -385,9 +388,18 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
 
 export const alreadySent = (version: number, sent: number): string => `${version}판은 이미 게임에 보냈습니다 (${sent}번째 보냄).`
 
+function baseRigLayer(doc: PixelDocument): RigPartLayer | undefined {
+  return doc.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part' && layer.parts.length > 0)
+}
+
+function rigGroundY(doc: PixelDocument): number | undefined {
+  const y = baseRigLayer(doc)?.skeleton?.groundY
+  return y !== undefined && Number.isInteger(y) && y >= 0 && y < doc.height ? y : undefined
+}
+
 async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDocument) {
-  const layer = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
-  if (layer?.kind !== 'rig-part') throw new Error('확정한 부위 판에 부위 리그가 없습니다')
+  const layer = baseRigLayer(doc)
+  if (!layer) throw new Error('확정한 부위 판에 부위 리그가 없습니다')
   const baseFile = out.files.find(({ path }) => path === `${BASE_PICTURE}.png`)
   if (!baseFile) throw new Error('내보낼 기준 그림을 찾을 수 없습니다')
   const picture = await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
@@ -402,12 +414,12 @@ async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDo
   return picture
 }
 
-async function writeDirections(asset: AssetHandle, out: MethodExport, doc: PixelDocument, basePicture: Rgba): Promise<void> {
+async function writeDirections(asset: AssetHandle, out: MethodExport, doc: PixelDocument, basePicture: Rgba, rigGround?: number): Promise<void> {
   if (!doc.directions) return
   const { set, base, drawn, flip } = doc.directions
   const groundY: Record<string, number> = {}
-  const baseBox = opaqueBox(basePicture)
-  if (baseBox) groundY[base] = baseBox.bottom
+  const baseGround = rigGround ?? opaqueBox(basePicture)?.bottom
+  if (baseGround !== undefined) groundY[base] = baseGround
   out.assetJson.directions = { set, base, drawn: [base, ...Object.keys(drawn)], flip, groundY }
   const ctx = { blobs: asset.blobs }
   for (const [name, frameId] of Object.entries(drawn)) {
@@ -479,7 +491,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const directions = selection?.directions
   if (selection && directions?.document.directions) {
     const basePicture = rigPicture ?? await renderFrame(selection.doc, ctx, selection.baseId, BODY_KINDS)
-    await writeDirections(asset, out, directions.document, basePicture)
+    await writeDirections(asset, out, directions.document, basePicture, rigDoc ? rigGroundY(rigDoc) : undefined)
   }
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
