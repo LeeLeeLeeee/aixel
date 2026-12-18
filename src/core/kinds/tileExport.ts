@@ -4,11 +4,12 @@
  * tileset-check on the confirmed version: the same picture gives the same numbers.
  */
 
+import boxWallRules from '../../../resources/rules/boxWallRules.json'
 import wallRules from '../../../resources/rules/wallRules.json'
 import {
-  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, TOP_WALL_ORIGINALS, TOP_WALL_ROLES, topWallOriginal, wallPieceHeight, tilesetQuarterSides, tilesetTileSize,
+  BOX_SHADE_ROLES, BOX_WALL_ROLES, BOX_WALL_VARIANTS, TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, TOP_WALL_ORIGINALS, TOP_WALL_ROLES, isBoxWall, topWallOriginal, wallPieceHeight, tilesetQuarterSides, tilesetTileSize,
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
-  type TilesetExportFields, type TilesetJson, type TilesetSettings, type QuarterWallJson, type TopWallJson, type WallSettings
+  type BoxWallJson, type BoxWallSettings, type FrontWallSettings, type TilesetExportFields, type TilesetJson, type TilesetSettings, type QuarterWallJson, type TopWallJson, type WallSettings
 } from '../../shared/tileKinds'
 import { QUARTER_SIDE_DEFAULTS, type QuarterSides } from '../../shared/quarterSides'
 import { openAsset, type AssetHandle } from '../asset'
@@ -48,10 +49,10 @@ function row(images: Rgba[], width: number, height: number): Rgba {
 }
 
 /** game-workbench `kinds/wall.py` `manifest`, from the settings and wallRules.json. */
-export function wallJson(wall: Extract<WallSettings, { view: 'top-down' }>): TopWallJson
+export function wallJson(wall: FrontWallSettings): TopWallJson
 export function wallJson(wall: Pick<Extract<WallSettings, { view: 'quarter' }>, 'tileSize' | 'height' | 'layout'>): QuarterWallJson
 export function wallJson(
-  wall: Extract<WallSettings, { view: 'top-down' }> | (Pick<Extract<WallSettings, { view: 'quarter' }>, 'tileSize' | 'height' | 'layout'> & { view?: 'quarter' })
+  wall: FrontWallSettings | (Pick<Extract<WallSettings, { view: 'quarter' }>, 'tileSize' | 'height' | 'layout'> & { view?: 'quarter' })
 ): QuarterWallJson | TopWallJson {
   if (wall.view === 'top-down') {
     return {
@@ -71,6 +72,20 @@ export function wallJson(
     low: { file: TILE_KIND_BUNDLE_FILES.wall.low, height: size / 2 },
     pieces: wallRules.pieces.slice(0, layout).map(([role, mask], index) => ({ index, role: String(role), mask: Number(mask), atlas: [index, 0] })),
     fallback: wallRules.fallback
+  }
+}
+
+/**
+ * W95 `wall.json` 판 3 (w95-box-wall.md 1절): the pieces and the shade in boxWallRules.json order, `variants` rows of
+ * pieces. game-workbench `readBoxWallOutput` reads it; nothing here is flipped or left to a fallback.
+ */
+export function boxWallJson(wall: Pick<BoxWallSettings, 'tileSize'>, variants: number): BoxWallJson {
+  const pieces = (roles: readonly string[]) => roles.map((role, index) => ({ index, role, atlas: [index, 0] as [number, 0] }))
+  const names = TILE_KIND_BUNDLE_FILES.wall
+  return {
+    ...boxWallRules.format as Pick<BoxWallJson, 'version' | 'view' | 'shape'>, tileSize: wall.tileSize, file: names.high, columns: BOX_WALL_ROLES.length,
+    variants: { count: variants, pick: boxWallRules.variants.pick }, pieces: pieces(BOX_WALL_ROLES),
+    shade: { file: names.shade, pieces: pieces(BOX_SHADE_ROLES) }
   }
 }
 
@@ -221,6 +236,20 @@ async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument
   if (!pieces) throw new Error('마무리의 벽 조각이 없습니다. 마무리를 다시 실행해 주세요.')
   const names = TILE_KIND_BUNDLE_FILES.wall
   const high = await asset.blobs.get(pieces.high)
+  if (isBoxWall(settings.wall)) {
+    // W95 5-6: the shade 05 made goes out as it is; it is not made again here.
+    if (!pieces.shade) throw new Error('마무리의 그늘 그림이 없습니다. 마무리를 다시 실행해 주세요.')
+    const size = settings.wall.tileSize
+    const image = decodePng(high)
+    const variants = image.height / size
+    const shade = await asset.blobs.get(pieces.shade)
+    const shadeImage = decodePng(shade)
+    if (image.width !== BOX_WALL_ROLES.length * size || !Number.isInteger(variants) || variants < 1 || variants > BOX_WALL_VARIANTS ||
+        shadeImage.width !== BOX_SHADE_ROLES.length * size || shadeImage.height !== size) {
+      throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
+    }
+    return bundle(doc, 'wall', [{ path: names.high, bytes: high }, { path: names.shade, bytes: shade }, json(names.json, boxWallJson(settings.wall, variants))])
+  }
   if (settings.wall.view === 'top-down') {
     const value = wallJson(settings.wall)
     const image = decodePng(high)

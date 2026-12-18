@@ -5,7 +5,7 @@
  */
 
 import rules from '../../../resources/rules/tilesetRules.json'
-import { TOP_WALL_ORIGINALS, topWallFace, topWallHasFront, wallPieceHeight, tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
+import { TOP_WALL_ORIGINALS, topWallFace, topWallHasFront, wallPieceHeight, tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
 import { blankImage, encodePng, type Rgba } from '../png'
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
 import { edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels } from '../../shared/tileEdgeShape'
@@ -622,7 +622,7 @@ export function wallReferencePngs(wall: Extract<WallSettings, { view: 'quarter' 
   return { frame: encodePng(magnify(frame, scale)), room: encodePng(magnify(room, scale)) }
 }
 
-type TopWallSettings = Extract<WallSettings, { view: 'top-down' }>
+type TopWallSettings = FrontWallSettings
 
 export function topWallReferencePng(wall: TopWallSettings): Buffer {
   const { width, height, boxes } = wallSlots(wall)

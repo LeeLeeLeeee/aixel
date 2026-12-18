@@ -9,7 +9,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { StageCheck } from '../../shared/stages'
-import type { TileKindFinish, TileKindSettings, TileMotion } from '../../shared/tileKinds'
+import { isBoxWall, type TileKindFinish, type TileKindSettings, type TileMotion } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { readJson, writeJsonAtomic } from '../fsx'
@@ -45,8 +45,8 @@ export interface TileRunOutput {
   pictures: Map<string, Buffer>
 }
 
-const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
-const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
+const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|floor|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
+const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|shade|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
 
 /** M41 1-4: property order is part of the key. */
 export function tileMotionKey({ side, pattern, direction, cuts, loopMs, mask }: TileMotion): string {
@@ -72,6 +72,10 @@ export function tileStageSpec(settings: TileKindSettings, edge?: TileEdgeRun | n
   if (settings.kind === 'tileset') {
     const { tileSize, view, layout } = settings.tileset
     return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...lowerSpec(settings), ...(edge && layout === 16 && { edge: tileEdgeSpec(edge) }) } }
+  }
+  if (isBoxWall(settings.wall)) {
+    const { view, shape, tileSize } = settings.wall
+    return { kind: 'wall', wall: { view, shape, tileSize } }
   }
   const { actor: _actor, ...wall } = settings.wall
   return { kind: 'wall', wall }
@@ -152,7 +156,7 @@ function resultPngs(result: TilePyResult): string[] {
   const names = result.review.map(({ file }) => file)
   for (const { file } of result.tiles ?? []) names.push(file)
   if (result.sheet) names.push(...result.sheet.tiles, ...(result.sheet.lower ? [result.sheet.lower] : []), ...result.sheet.variants.upper, ...result.sheet.variants.lower)
-  if (result.wall) names.push(result.wall.high, ...(result.wall.low ? [result.wall.low] : []))
+  if (result.wall) names.push(result.wall.high, ...(result.wall.low ? [result.wall.low] : []), ...(result.wall.shade ? [result.wall.shade] : []))
   if (result.motion) names.push('motion-cuts.png', ...motionBlobFiles(result.motion).map(([file]) => file))
   return names
 }
@@ -176,7 +180,9 @@ export type TileRunInput =
       materials: Partial<Record<TileSide, Uint8Array>>
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
-  | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean }
+  | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean
+      /** W95 box wall: the chosen floor's picture for the sample rooms and the floor checks. */
+      floor?: Uint8Array | null }
 
 /**
  * The reference layer `swatch` (`CARRIED_REFERENCE_LAYERS`), matched by layer id or name; null when there is none.
@@ -249,6 +255,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
     case 'wall': {
       pictures['picture.png'] = await cut(document.frames[0].id)
       if (input.actor) pictures['actor.png'] = input.actor
+      if (input.floor) pictures['floor.png'] = input.floor
       if (input.roomOnly) args.roomOnly = true
       break
     }
@@ -311,9 +318,10 @@ export async function wallFinishOf(asset: AssetHandle, output: TileRunOutput): P
   const wall = output.result.wall
   const high = wall && output.pictures.get(wall.high)
   const low = wall?.low && output.pictures.get(wall.low)
-  if (!high || (wall?.low && !low)) return { kind: 'wall', pieces: null }
+  const shade = wall?.shade && output.pictures.get(wall.shade)
+  if (!high || (wall?.low && !low) || (wall?.shade && !shade)) return { kind: 'wall', pieces: null }
   const png = async (bytes: Buffer) => ({ hash: (await asset.blobs.put(bytes, 'png')).hash, ext: 'png' as const })
-  return { kind: 'wall', pieces: { high: await png(high), ...(low && { low: await png(low) }) } }
+  return { kind: 'wall', pieces: { high: await png(high), ...(low && { low: await png(low) }), ...(shade && { shade: await png(shade) }) } }
 }
 
 export type { TilePyMode }

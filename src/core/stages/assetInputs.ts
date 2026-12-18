@@ -1,4 +1,4 @@
-import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, isBoxWall } from '../../shared/tileKinds'
 import { join } from 'node:path'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
@@ -7,7 +7,8 @@ import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { finishedKindPicture } from './pictures'
-import { encodePng } from '../png'
+import { blankImage, decodePng, encodePng, paste } from '../png'
+import { framePng } from '../kinds/run'
 import type { PixelDocument } from '../methods/pixel/document'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
@@ -70,6 +71,21 @@ export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
   return { source, output: await assetOutput(source, ref.stageId, version.document) }
 }
 
+/**
+ * W95 (w95-box-wall.md 5-3): every variant of a material's confirmed version, side by side in their order. A box wall's
+ * 01 shows this picture as its 시안 and 02 composes the wall from the confirmed 시안, so both read the same one.
+ */
+export async function materialVariantStrip(lib: Library, ref: InputVersionRef): Promise<{ source: AssetHandle; bytes: Buffer; variants: number }> {
+  const { source, version } = await readAssetInputVersion(lib, ref)
+  const doc = version.document as PixelDocument
+  if (source.meta.kind !== 'material' || ref.stageId !== MATERIAL_FINISH_STAGE || doc.finish?.kind !== 'material') {
+    throw new Error('재질은 마무리를 확정한 재질 에셋에서 골라 주세요')
+  }
+  const strip = blankImage(doc.width * doc.frames.length, doc.height)
+  for (const [index, { id }] of doc.frames.entries()) paste(strip, decodePng(await framePng(source, doc, id)), index * doc.width, 0)
+  return { source, bytes: encodePng(strip), variants: doc.frames.length }
+}
+
 export async function readPropPalette(lib: Library, ref: InputVersionRef): Promise<string[]> {
   const { source, version } = await readAssetInputVersion(lib, ref)
   const doc = version.document as PixelDocument
@@ -129,6 +145,13 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
       saved.push({ ...choice, name: source.meta.name, pick: pickPictureSet(output.set, choice.pick) })
       continue
     }
+    if (request?.settings.kind === 'wall' && slot.id === BOX_WALL_MATERIAL_SLOT) {
+      // W95: a box wall takes the material as it is (any tile size); its palette is settled at 정리, from the composed wall.
+      const { wall } = request.settings
+      if (!isBoxWall(wall) || wall.material.source !== 'asset' || wall.material.assetId !== choice.assetId) throw new Error(`${slot.label}의 에셋을 확인해 주세요`)
+      saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
+      continue
+    }
     if (request?.settings.kind !== 'tileset' || (slot.id !== 'upper' && slot.id !== 'lower')) throw new Error('재질을 쓸 자리를 골라 주세요')
     const settings = request.settings.tileset
     const side = settings[slot.id]
@@ -137,7 +160,7 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
     for (const color of output.palette) palette.add(color)
     saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
   }
-  if (slots.some((slot) => slot.required && !seen.has(slot.id))) throw new Error('위아래 재질의 확정 판을 골라 주세요')
+  if (slots.some((slot) => slot.required && !seen.has(slot.id))) throw new Error(request?.settings.kind === 'wall' ? '재질의 확정 판을 골라 주세요' : '위아래 재질의 확정 판을 골라 주세요')
   if (palette.size > 64) throw new Error('프로필과 재질의 팔레트를 합하면 64색이 넘습니다')
   if (saved.length) await writeJsonAtomic(inputPath(asset), { schemaVersion: 1, choices: saved } satisfies AssetInputsFile)
 }

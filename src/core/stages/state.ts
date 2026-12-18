@@ -5,13 +5,13 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
 import { tilesetRepeatDiff } from '../kinds/tileReferences'
 import { wordJosa } from '../../shared/korean'
-import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
+import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, materialVariantStrip, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
 import type { DesignCandidate, InputVersionRef, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { openAsset, outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
@@ -355,6 +355,20 @@ async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Pa
   return true
 }
 
+/**
+ * W95 (w95-box-wall.md 5-4): a box wall's material asset becomes the first 시안 (tool `asset`), all its variants side by
+ * side, picked so 01 can be confirmed at once. Returns false when the material is described in words.
+ */
+async function seedWallMaterial(ctx: StageContext, inputs: InputRef[]): Promise<boolean> {
+  const pin = inputs.filter(isAssetInputRef).find(({ slot }) => slot === BOX_WALL_MATERIAL_SLOT)
+  if (!pin) return false
+  const { source, bytes, variants } = await materialVariantStrip(ctx.asset.lib, pin)
+  const [added] = await appendCandidates(ctx, [{ bytes, tool: 'asset', note: `재질 「${source.meta.name}」 ${pin.version}판 · 변형 ${variants}장`, inputs }])
+  const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === added.id)!
+  await pickInLock(ctx, candidate)
+  return true
+}
+
 export async function restartTilesetDesign(target: StageTarget, inputs: InputRef[], previous?: Parameters<typeof composedIsland>[3]): Promise<StageView> {
   const ctx = await stageContext(target)
   await graphLock(ctx.asset, async () => {
@@ -377,7 +391,7 @@ export async function ensureDesign(ctx: StageContext): Promise<void> {
     if (!design) {
       // Only a new tileset: an older one (M54 before) keeps its candidates and confirmed design as they are.
       if ((await readCandidates(ctx.asset)).length || await store(ctx).latestVersion()) return
-      await seedComposed(ctx, inputs)
+      if (!await seedComposed(ctx, inputs)) await seedWallMaterial(ctx, inputs)
       return
     }
     if ((await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
@@ -1356,6 +1370,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
         const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
           previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedComposed(ctx, inputs)
+      }
+      if (choice === 'restart' && latest.slot === BOX_WALL_MATERIAL_SLOT) {
+        // W95 5-4: the new material version is seeded again; the old 시안 stays in the row.
+        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest : input)
+        await seedWallMaterial(ctx, inputs)
       }
       await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])
       return

@@ -35,7 +35,7 @@ export async function checkPixelDocument(doc: PixelDocument, ctx: MethodContext,
         const alpha = data[i + 3]
         if (alpha === 0) continue
         const known = alpha === 255 ? opaqueColors.has((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) : palette.has(pixelAt(image, x, y)!)
-        if (!known) findings.push({ check: 'palette', frameId, blocking: true, x, y, width: 1, height: 1, label: `팔레트 밖 색 ${pixelAt(image, x, y)}` })
+        if (!known && !doc.paletteLater) findings.push({ check: 'palette', frameId, blocking: true, x, y, width: 1, height: 1, label: `팔레트 밖 색 ${pixelAt(image, x, y)}` })
         if (!stray || dither.has(y * image.width + x)) continue
         let neighbours = 0
         for (const [dx, dy] of NEIGHBOURS) if (opaque(x + dx, y + dy)) neighbours++

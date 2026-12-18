@@ -45,4 +45,6 @@ export type TileWorkspaceEdit =
   | { kind: 'crop'; cut: string; x: number; y: number }
   /** W82 Tkind: a material's 마무리 gets one more variant, a copy of `cut` (up to four, as the bundle allows). */
   | { kind: 'add-variant'; cut: string }
+  /** W95: 04 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them. */
+  | { kind: 'restore-seams'; cut: string }
   | { kind: 'undo' | 'redo' }

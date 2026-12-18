@@ -135,6 +135,6 @@ export interface CandidateInputs {
 export type CandidateAlphaRule = 'transparent-background' | 'some-opaque'
 
 export function candidateAlphaRule(fit: PictureFit | TilePictureFit, tool: string): CandidateAlphaRule {
-  if (tool === 'asset' || fit === 'tile' || fit === 'island' || fit === 'wall') return 'some-opaque'
+  if (tool === 'asset' || fit === 'tile' || fit === 'island' || fit === 'wall' || fit === 'box-wall') return 'some-opaque'
   return 'transparent-background'
 }

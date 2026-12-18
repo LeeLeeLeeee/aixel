@@ -19,7 +19,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument, reference } from '../../src/core/stages/pictures'
 import { stageArtifactsOf } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
-import { TILE_KIND_BUNDLE_FILES, wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
+import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -638,7 +638,7 @@ test('W82 · 픽셀화 전후를 비교한 뒤 고른 색이 에셋에 들어감
 
 // The source is independent of the production reference drawing. Each role carries a
 // different off-center pixel so swapped pieces and incorrect mirroring are visible.
-function w93WallPicture(wall: Extract<WallSettings, { view: 'top-down' }>) {
+function w93WallPicture(wall: FrontWallSettings) {
   const { width, height, boxes } = wallSlots(wall)
   const scale = 3
   const image = blankImage(width * scale, height * scale)

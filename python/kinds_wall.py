@@ -524,6 +524,132 @@ def render_top_rooms(pieces, settings, actor=None):
     return rooms
 
 
+# ── W95 「상자 안」 (docs/contracts/w95-box-wall.md): the pieces are composed by box_wall.py; files are read and written here.
+
+BOX_LABELS = {
+    "materialOpaque": "재질 불투명", "materialRepeat": "재질 반복", "materialTexture": "재질 무늬",
+    "boxLight": "면 밝기 순서", "boxFaces": "모서리 면 밝기", "boxRim": "윗단과 벽 밑 줄", "boxSeams": "조각 이음",
+    "boxFloor": "바닥 대비", "boxFoot": "벽 밑 줄과 바닥",
+}
+BOX_ROOM_LABEL = "견본 방 · 十자 방과 네 방향 문 방"
+
+
+def is_box(settings):
+    return settings.get("view") == "top-down" and settings.get("shape") == "box"
+
+
+def box_size(settings):
+    import box_wall
+    size = settings["tileSize"]
+    return len(box_wall.ROLES) * size, box_wall.RULES["variants"]["max"] * size
+
+
+def box_check(row, level="block"):
+    from stage import check
+    return check(row["id"], BOX_LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "확인 필요", level=level)
+
+
+def box_seam_marks(issues, size, shape):
+    """The two edge lines of every broken join on the atlas: the last column of the first piece and the first column
+    of the next for a pair side by side, the last row and the first row for a pair one above the other."""
+    import box_wall
+    marks = np.zeros(shape, bool)
+    column = {role: i * size for i, role in enumerate(box_wall.ROLES)}
+    for issue in issues:
+        (ax, bx), (ay, by) = (column[role] for role in issue["pieces"]), (variant * size for variant in issue["variants"])
+        if issue["direction"] == "x":
+            marks[ay:ay + size, ax + size - 1] = True
+            marks[by:by + size, bx] = True
+        else:
+            marks[ay + size - 1, ax:ax + size] = True
+            marks[by, bx:bx + size] = True
+    return marks
+
+
+def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
+    """`boxLight`, `boxFaces`, `boxRim`, `boxSeams` (and the two floor checks with a floor) measured on an atlas as it
+    is: after composing, after the palette step or after a person's touch. A broken join carries its cells."""
+    import box_wall
+    pieces = box_wall.from_atlas(picture, size)
+    wanted = lambda check_id: skips is None or skips.wants(check_id, BOX_LABELS[check_id], level)
+    checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor) if wanted(row["id"])]
+    if not wanted("boxSeams"):
+        return checks
+    issues, _ = box_wall.seam_issues(pieces)
+    row = box_wall.seam_check(pieces)
+    if not issues:
+        return [*checks, box_check(row, level)]
+    marks = box_seam_marks(issues, size, picture.shape[:2])
+    return [*checks, tile_location_check("boxSeams", BOX_LABELS["boxSeams"], row["detail"], marks, level=level, amount=f"{len(issues)}곳")]
+
+
+def box_to_palette(image, colors):
+    """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
+    rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
+    samples = np.full((len(rgb), 1, 4), 255, np.uint8)
+    samples[:, 0, :3] = rgb
+    mapped = image.copy()
+    mapped[..., :3] = to_palette(samples, colors)[:, 0, :3][inverse.reshape(-1)].reshape(image.shape[0], image.shape[1], 3)
+    return mapped
+
+
+def box_rooms(picture, size, floor, actor, review):
+    """The two sample rooms side by side, a cell apart, the actor standing on the middle floor cell of each."""
+    import box_wall
+    pieces, shades = box_wall.from_atlas(picture, size), box_wall.shade_pieces(size)
+    rooms = [Image.fromarray(box_wall.render_room(pieces, shades, rows, floor)) for rows in box_wall.SAMPLE_ROOMS]
+    if actor is None:
+        actor = sample_actor(size)
+    sheet = Image.new("RGBA", (sum(room.width for room in rooms) + (len(rooms) + 1) * size, max(room.height for room in rooms) + 2 * size), "#242836")
+    left = size
+    for room, rows in zip(rooms, box_wall.SAMPLE_ROOMS):
+        top = (sheet.height - room.height) // 2
+        sheet.paste(room, (left, top))
+        x, y = len(rows[0]) // 2, len(rows) // 2
+        sheet.alpha_composite(actor, (left + x * size + (size - actor.width) // 2, max(0, top + (y + 1) * size - actor.height)))
+        left += room.width + size
+    review("room.png", BOX_ROOM_LABEL, sheet)
+    return shades
+
+
+def run_box(folder, settings, colors, args, review, skips):
+    """05 of a box wall: the 04 picture as walls.png, the shade pieces, two sample rooms and the last checks."""
+    import box_wall
+    from stage import check
+    size = settings["tileSize"]
+    source = load_rgba(folder / "picture.png")
+    floor_file = folder / "floor.png"
+    floor = load_rgba(floor_file) if floor_file.exists() else None
+    width, height = box_size(settings)
+    fits = source.shape == (height, width, 4)
+    if args.get("roomOnly"):
+        if fits:
+            box_rooms(source, size, floor, room_actor(folder), review)
+        return [], {}
+    holes = source[..., 3] != 255
+    off = ~holes & ~np.isin(colour_keys(source), [int(color[1:], 16) for color in colors])
+    checks = [
+        check("fits", "크기", fits, f"조각 {len(box_wall.ROLES)}개 × 변형 {height // size}장 · {width}×{height}px",
+              f"{source.shape[1]}×{source.shape[0]}", level="block"),
+        tile_location_check("alpha", "빈 칸", f"불투명하지 않은 칸 {int(holes.sum())}개", holes, level="block"),
+        tile_location_check("palette", "팔레트", f"팔레트 밖 색 {int(off.sum())}개", off, level="block"),
+    ]
+    if not all(row["ok"] for row in checks):
+        for row in checks:
+            if not row["ok"]:
+                row["text"] += " 04 손질에서 고쳐 주세요."
+        return checks, {}
+    checks.extend(box_piece_checks(source, size, floor, skips=skips))
+    if floor is None:
+        checks.extend(check(check_id, BOX_LABELS[check_id], True, "바닥을 고르지 않아 보지 않음", "보지 않음")
+                      for check_id in ("boxFloor", "boxFoot"))
+    shades = box_rooms(source, size, floor, room_actor(folder), review)
+    out = folder / "out"
+    Image.fromarray(source).save(out / "walls.png")
+    Image.fromarray(box_wall.shade_atlas(shades)).save(out / "shade.png")
+    return checks, {"wall": {"high": "walls.png", "shade": "shade.png"}}
+
+
 def room_actor(folder):
     actor_file = folder / "actor.png"
     actor = None
@@ -538,6 +664,8 @@ def room_actor(folder):
 def run(folder, spec, args, review, *, skips=None):
     """wall: picture checks, the atlas strips, the seam list and the sample room (game-workbench wall.py)."""
     settings, colors = spec["wall"], spec["criteria"]["palette"]["colors"]
+    if is_box(settings):
+        return run_box(folder, settings, colors, args, review, skips)
     size = settings["tileSize"]
     source = load_rgba(folder / "picture.png")
     is_top = settings.get("view") == "top-down"

@@ -2,7 +2,7 @@ import type { AssetInputSlot } from '../../shared/assetInputs'
 import type { StageDef } from '../../shared/stages'
 import {
   MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, materialCanvas, tileKindSettingsProblem,
-  tilesetCanvas, wallSlots, type TileKind, type TileKindSettings
+  tilesetCanvas, wallSlots, isBoxWall, BOX_WALL_MATERIAL_SLOT, type TileKind, type TileKindSettings
 } from '../../shared/tileKinds'
 import { TOUCH } from '../stages/character'
 import { base, withCanvas } from './registry'
@@ -13,6 +13,12 @@ export function isTileKind(kind: string): kind is TileKind {
 }
 
 export function tileInputSlots(settings: TileKindSettings): AssetInputSlot[] {
+  // W95: a box wall made from a material asset takes it on 01 (every variant of its confirmed version).
+  if (settings.kind === 'wall') {
+    return isBoxWall(settings.wall) && settings.wall.material.source === 'asset' ? [{
+      id: BOX_WALL_MATERIAL_SLOT, label: '재질', stageId: '01-design', shape: 'picture', kinds: ['material'], required: true
+    }] : []
+  }
   if (settings.kind !== 'tileset') return []
   const sides = ['upper', 'lower'] as const
   return sides.flatMap((side) => settings.tileset[side].source === 'asset' ? [{
@@ -31,7 +37,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
       const canvas = settings.kind === 'material' ? materialCanvas(settings.material) :
         settings.kind === 'tileset' ? tilesetCanvas(settings.tileset) : wallSlots(settings.wall)
       const view = settings.kind === 'material' ? settings.material.view : settings.kind === 'tileset' ? settings.tileset.view : settings.wall.view
-      const fit = settings.kind === 'material' ? 'tile' : settings.kind === 'tileset' ? 'island' : 'wall'
+      const fit = settings.kind === 'material' ? 'tile' : settings.kind === 'tileset' ? 'island' : isBoxWall(settings.wall) ? 'box-wall' : 'wall'
       return { ...withCanvas(profile, { width: canvas.width, height: canvas.height }, canvas.height, fit), view: view === 'top-down' ? 'top' : 'side', ...(settings.kind === 'wall' && { camera: view }) }
     },
     graph(asset, request) {

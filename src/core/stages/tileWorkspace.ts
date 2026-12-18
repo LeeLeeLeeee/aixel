@@ -5,19 +5,19 @@ import type { TileWorkspaceCrop, TileWorkspaceEdit, TileWorkspaceView } from '..
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import type { EditChange, ValueChange } from '../edits'
 import { framePng } from '../kinds/run'
-import { fillWallHoles, tileEditableMask, tileMortarCells, wallProtectedRepairMask } from '../kinds/tileProtection'
+import { fillWallHoles, paintsEveryCell, tileEditableMask, tileMortarCells, wallProtectedRepairMask } from '../kinds/tileProtection'
 import { tileWorkspacePlacements } from '../kinds/tileReferences'
 import { swatchLayerBlob, type TileRunOptions } from '../kinds/tileRun'
 import type { CellsChange, CellEdit } from '../methods/pixel/cells'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, paste, pixelAt, type Rgba } from '../png'
 import { documentHash } from '../stage'
-import { PIXEL, stageContext } from './character'
+import { CLEAN, PIXEL, TOUCH, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
 import { wallRoomPreview } from './wallRoom'
 import { duplicateFrame } from '../methods/pixel/frameChanges'
-import { graphLock, readDraft, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
+import { graphLock, readDraft, readPinned, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
 
 type Context = Awaited<ReturnType<typeof stageContext>>
 type Candidate = Extract<TileWorkspaceEdit, { kind: 'paint' }>
@@ -119,7 +119,7 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
   const base = protectedBase ? decodePng(await framePng(ctx.asset, protectedBase, edit.cut)) : image
   const maskDoc = protectedBase ?? doc
   const savedMortar = maskDoc.tileMortar?.[edit.cut]
-  const mortar = savedMortar ?? (settings.kind === 'tileset' ? undefined : tileMortarCells(settings, base))
+  const mortar = savedMortar ?? (settings.kind === 'tileset' || paintsEveryCell(settings) ? undefined : tileMortarCells(settings, base))
   const editable = tileEditableMask(settings, base, maskDoc.finish?.kind === 'tileset' ? maskDoc.finish.tiles.indexOf(edit.cut) : undefined, mortar, !!protectedBase)
   const repairProtected = edit.repairProtected === true
   const repair = repairProtected && settings.kind === 'wall' && !edit.seam
@@ -160,10 +160,43 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
 export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, cut: string, base: PixelDocument): Promise<CellsChange> {
   const settings = (await readTileRequest(ctx.asset))?.settings
   if (settings?.kind !== 'wall' || !doc.frames.some(({ id }) => id === cut)) throw new Error('구멍을 메울 벽 조각 시트를 골라 주세요.')
+  if (paintsEveryCell(settings)) throw new Error('상자 안 벽은 손질에서 칸을 바로 칠합니다.')
   const image = decodePng(await framePng(ctx.asset, doc, cut))
   const source = decodePng(await framePng(ctx.asset, base, cut))
   const mask = editableOf(settings, base, cut, source, true)
   return bodyChange(doc, cut, fillWallHoles(settings.wall, image, mask, doc.palette))
+}
+
+export const BOX_SEAMS_CHECK = 'boxSeams'
+
+/**
+ * W95 (w95-box-wall.md 5-5): 「이음 되돌리기」 in 04 of a box wall. The edge lines the failing 조각 이음 check points at get
+ * the colours the 정리 판 has there. That picture's joins match pixel for pixel, so a join put back passes again.
+ */
+async function restoreBoxSeams(ctx: Context, draft: PixelDraft, cut: string): Promise<CellsChange> {
+  const settings = (await readTileRequest(ctx.asset))?.settings
+  const doc = draft.document
+  if (ctx.id !== TOUCH || !settings || !paintsEveryCell(settings) || !doc.frames.some(({ id }) => id === cut)) {
+    throw new Error('상자 안 벽 세트의 손질에서 이음을 되돌립니다.')
+  }
+  const { checks } = await stageChecks(ctx, doc, draft.origin?.inputs ?? [])
+  const seams = checks.find(({ id, ok }) => id === BOX_SEAMS_CHECK && !ok)
+  const marks = seams?.areas?.length ? seams.areas : seams?.cells.map(({ x, y }) => ({ x, y, width: 1, height: 1 })) ?? []
+  if (!marks.length) throw new Error('다시 검사해 끊긴 이음을 찾은 뒤 되돌려 주세요.')
+  const input = draft.origin?.inputs.find(({ stageId }) => stageId === CLEAN)
+  if (!input) throw new Error('이 손질이 시작한 정리 판을 찾을 수 없습니다.')
+  const clean = decodePng(await framePng(ctx.asset, (await readPinned(ctx.asset, input)).document))
+  const image = decodePng(await framePng(ctx.asset, doc, cut))
+  if (clean.width !== image.width || clean.height !== image.height) throw new Error('정리 판과 손질 작업본의 크기가 다릅니다.')
+  const palette = new Set(doc.palette)
+  const cells = new Map<number, CellEdit>()
+  for (const mark of marks) for (let y = mark.y; y < mark.y + mark.height; y++) for (let x = mark.x; x < mark.x + mark.width; x++) {
+    const before = pixelAt(image, x, y)
+    const after = pixelAt(clean, x, y)
+    if (after === null || !palette.has(after)) throw new Error('정리 판의 색이 지금 팔레트에 없어 되돌릴 수 없습니다.')
+    if (before !== after) cells.set(y * image.width + x, { x, y, before, after })
+  }
+  return bodyChange(doc, cut, [...cells.values()])
 }
 
 async function cropMaterial(ctx: Context, doc: PixelDocument, edit: Extract<TileWorkspaceEdit, { kind: 'crop' }>): Promise<EditChange[]> {
@@ -220,6 +253,10 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
       const mortar = doc.tileMortar?.[edit.cut]
       if (mortar) changes.push({ type: 'value', path: ['tileMortar'], before: doc.tileMortar ?? null, after: { ...doc.tileMortar, [copy.frameId]: mortar } })
       await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: '재질 변형 더하기', changes })
+    }
+    if (edit.kind === 'restore-seams') {
+      const change = await restoreBoxSeams(ctx, draft, edit.cut)
+      if (change.cells.length) await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: '끊긴 이음 되돌리기', changes: [change] })
     }
     if (edit.kind === 'crop') {
       const changes = await cropMaterial(ctx, draft.document, edit)
