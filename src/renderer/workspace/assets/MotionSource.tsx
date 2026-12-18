@@ -17,7 +17,7 @@ import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, type HeldArm } from '../../../sh
 import type { MotionList, MotionSummary, PickInfo, PickRequest, PickTry } from '../../../shared/motions'
 import type { Direction } from '../../../shared/rig'
 import type { RunWorker } from '../../../shared/runs'
-import { libraryCardLine, pickedName, pickGroups } from '../../stage/pickCards'
+import { libraryCardLine, pickedName, pickGroups, twinWords } from '../../stage/pickCards'
 import type { WorkspaceCheck, WorkspaceCommand } from '../contract'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import { timelineFrameIndex, timelineSpans, useTimelinePlayback } from '../timeline/playback'
@@ -318,15 +318,22 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
 
   // ── 경로 「동작 ▾」: 원본 목록과 잡는 팔(옛 동작 고르기의 카드 묶음 순서) ──
   const stopped = stoppedJobs(pick)
-  const item = (prefix: string) => (c: SourceCard): WorkspaceCommand => ({
-    id: `source-${keyOf(c.choice)}`, on: !!card && keyOf(card.choice) === keyOf(c.choice) && a.here,
-    label: `${prefix} · ${c.template?.name ?? c.title}${c.problem ? '' : c.otherBody ? ` · 맞음 ${c.parts.match}/${c.parts.total}` : c.template ? '' : ` · ${c.doc.cuts.length}컷`}`,
-    disabledWhy: c.problem ?? null, run: () => { pickCard(c); a.onPick(c.doc.name) }
-  })
+  const listed: [string, SourceCard][] = [
+    ...groups.templates.map((c): [string, SourceCard] => ['새 동작', c]),
+    ...groups.fits.map((c): [string, SourceCard] => ['내 동작', c]),
+    ...groups.others.flatMap(({ reason, cards: list }) => list.map((c): [string, SourceCard] => [reason ? '쓸 수 없음' : '다른 몸 틀', c]))
+  ]
+  const labels = listed.map(([prefix, c]) =>
+    `${prefix} · ${c.template?.name ?? c.title}${c.problem ? '' : c.otherBody ? ` · 맞음 ${c.parts.match}/${c.parts.total}` : c.template ? '' : ` · ${c.doc.cuts.length}컷`}`)
+  // W91 ⑤: two lines that read the same say which 판, character or day each is.
+  const twins = twinWords(listed.map(([, c], i) => ({ label: labels[i],
+    option: c.choice.kind === 'library' ? pick?.options.find((option) => option.id === c.choice.id) : undefined })))
   const items: WorkspaceCommand[] = [
-    ...groups.templates.map(item('새 동작')),
-    ...groups.fits.map(item('내 동작')),
-    ...groups.others.flatMap(({ reason, cards: list }) => list.map(item(reason ? '쓸 수 없음' : '다른 몸 틀'))),
+    ...listed.map(([, c], i): WorkspaceCommand => ({
+      id: `source-${keyOf(c.choice)}`, on: !!card && keyOf(card.choice) === keyOf(c.choice) && a.here,
+      label: twins[i] ? `${labels[i]} · ${twins[i]}` : labels[i],
+      disabledWhy: c.problem ?? null, run: () => { pickCard(c); a.onPick(c.doc.name) }
+    })),
     ...stopped.map((j): WorkspaceCommand => ({ id: `job-${j.name}`, label: `만들다 멈춘 동작 · ${j.name}`, run: () => a.onResume(j.name) }))
   ]
   const heldItems: WorkspaceCommand[] = pick.held ? HELD_ARMS.map((arm) => ({

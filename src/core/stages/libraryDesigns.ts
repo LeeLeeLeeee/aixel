@@ -2,6 +2,7 @@ import { openAsset } from '../asset'
 import { listAssetIds, openLibrary } from '../library'
 import { pngUrl } from './pictures'
 import { readCandidates } from './state'
+import { startBodyOf } from '../../shared/bodyPlan'
 import type { LibraryDesign, LibraryDesignPick } from '../../shared/stageSetup'
 
 /**
@@ -16,7 +17,8 @@ export async function listLibraryDesigns(root: string): Promise<LibraryDesign[]>
     const candidates = await readCandidates(asset).catch(() => [])
     if (!candidates.length) return null
     return { assetId, name: asset.meta.name, kind: asset.meta.kind, profileVersion: asset.meta.profile?.version ?? null,
-      candidates: candidates.map(({ id, number, blob }) => ({ candidateId: id, number, blob })) }
+      candidates: candidates.map(({ id, number, blob }) => ({ candidateId: id, number, blob })),
+      ...(asset.meta.kind === 'character' ? { body: startBodyOf(asset.meta) } : {}) }
   }))
   return rows.filter((row) => row !== null)
 }

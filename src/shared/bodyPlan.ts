@@ -24,6 +24,7 @@ import {
 } from './mannequin'
 import { chainLabel, distinguishChainLabels, partLabel } from './partNames'
 import { wordJosa } from './korean'
+import type { DirectionSetName } from './rig'
 
 /** What a document names its body plan by. */
 export interface BodyPlanRef {
@@ -602,6 +603,27 @@ export function modelPlanProblem(plan: { id: string; version: number }): string 
 /** M12c 「부위 리그 더하기」: the part rig a 모형's plan gives, as a new character would take it (사람형 두발, 네발, else 직접 구성). */
 export function rigForPlan(id: string): 'biped' | 'quadruped' | 'custom' {
   return id === RIG_PLANS.biped ? 'biped' : id === RIG_PLANS.quadruped ? 'quadruped' : 'custom'
+}
+
+/**
+ * W91 ④: the body kind, 모형 stage and direction set a new character takes from the character it starts from (its 시안 in
+ * 「시작할 그림」, or 「지금 기준으로 새로 만들기」), as a new character is made. A library plan the character uses (one
+ * picked when made, or its own plan from 「이 캐릭터용 몸 틀 만들기」 or its 06, M12d/M13e) goes along at the version it
+ * uses; 사람형 and 네발 go as their part rig (a 모형 named on a character with no rig included). Confirmed results (모형,
+ * joints, parts) are not part of it: the new picture is set up again.
+ */
+export interface StartBody {
+  partRig?: 'biped' | 'quadruped' | 'custom'
+  bodyPlan?: { id: string; version: number }
+  mannequin: boolean
+  directionSet?: DirectionSetName
+}
+
+export function startBodyOf(meta: { partRig?: 'biped' | 'quadruped' | 'custom'; bodyPlan?: { id: string; version: number }; mannequin?: true; directionSet?: DirectionSetName }): StartBody {
+  const plan = meta.bodyPlan
+  const rig = plan ? rigForPlan(plan.id) : meta.partRig
+  const body = rig === 'custom' && plan ? { bodyPlan: { id: plan.id, version: plan.version } } : rig ? { partRig: rig } : {}
+  return { ...body, mannequin: !!meta.mannequin && !!rig, ...(meta.directionSet ? { directionSet: meta.directionSet } : {}) }
 }
 
 // ── 예시 ────────────────────────────────────────────────────

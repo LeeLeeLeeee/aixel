@@ -4,6 +4,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readCandidates } from './state'
 import { createCharacter, DESIGN, readCharacterSpec } from './character'
+import { startBodyOf } from '../../shared/bodyPlan'
 
 /**
  * W90 토리 ②: 「지금 기준으로 새로 만들기」. A new character from the old one's request and body, on the game profile as it
@@ -19,7 +20,7 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
   const candidate = await oldPicked(old)
   if (!candidate) throw new Error('옛 에셋에 고른 시안이 없습니다. 시안을 골라 둔 뒤 다시 눌러 주세요.')
   const spec = await readCharacterSpec(old)
-  const plan = old.meta.bodyPlan
+  const body = startBodyOf(old.meta)
   const made = await createCharacter(root, {
     name: old.meta.name,
     request: spec.request,
@@ -27,9 +28,9 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
     ...(spec.defaults.personSize ? { size: { characterHeight: spec.defaults.characterHeight, ...spec.defaults.canvas } } : {}),
     ...(spec.palette?.paletteId !== undefined ? { palette: { paletteId: spec.palette.paletteId, version: spec.palette.version } } : {}),
     ...(spec.styleRef ? { styleRef: spec.styleRef } : {}),
-    ...(plan ? { bodyPlan: plan } : old.meta.partRig ? { partRig: old.meta.partRig } : {}),
-    ...(old.meta.directionSet ? { directionSet: old.meta.directionSet } : {}),
-    ...(old.meta.mannequin ? { mannequin: true } : {}),
+    ...(body.bodyPlan ? { bodyPlan: body.bodyPlan } : body.partRig ? { partRig: body.partRig } : {}),
+    ...(body.directionSet ? { directionSet: body.directionSet } : {}),
+    ...(body.mannequin ? { mannequin: true } : {}),
     ...(spec.mannequinReference ? { mannequinReference: true } : {}),
     startingDesign: { assetId, candidateId: candidate.id, blob: candidate.blob },
     // Picked while the new asset is still hidden: a failure leaves no half-made asset, and a retry makes no twin.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
-import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample } from '../../shared/bodyPlan'
+import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample, type StartBody } from '../../shared/bodyPlan'
 import { bodySizeLine, bodySizeSummary, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
@@ -109,18 +109,29 @@ function confirmedBodyHint(id: string, version: number): string {
   return parts.length ? `${parts.join(' · ')}` : '모형 있음'
 }
 
-function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterFields): BodyChoice[] {
+/**
+ * `startPlan` (W91 ④): the plan version a picked 시안's character uses, offered as it is when the list has only a newer
+ * version of it, as a sketched body (`initialBody`) is.
+ */
+export function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterFields, startPlan?: { id: string; version: number } | null): BodyChoice[] {
   // 리뷰 2, 7: the newest confirmed version that reads, by its own name (not the draft's).
   const plans = (bodies?.items ?? []).flatMap((item) => (item.version !== null && item.confirmed && item.id !== 'humanoid' && item.id !== 'quadruped'
     ? [{ ...item, version: item.version, label: item.confirmed.label }] : []))
-  const pinnedValue = initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : null
-  const pinned: BodyChoice[] = initialBody && pinnedValue && !plans.some(({ id, version }) => `plan:${id}@${version}` === pinnedValue)
-    ? [{
-      value: pinnedValue, name: bodyPlan(initialBody.bodyPlan.id, initialBody.bodyPlan.version)?.label ?? plans.find(({ id }) => id === initialBody.bodyPlan.id)?.label,
-      label: `${initialBody.name} ${initialBody.bodyPlan.version}판 (라이브러리)`,
-      hint: confirmedBodyHint(initialBody.bodyPlan.id, initialBody.bodyPlan.version),
-      partRig: 'custom', bodyPlan: initialBody.bodyPlan
-    }] : []
+  const listed = new Set(plans.map(({ id, version }) => `plan:${id}@${version}`))
+  const pins = [
+    ...(initialBody ? [{ plan: initialBody.bodyPlan, owner: initialBody.name }] : []),
+    ...(startPlan ? [{ plan: startPlan, owner: null }] : [])
+  ]
+  const pinned = pins.flatMap(({ plan, owner }): BodyChoice[] => {
+    const value = `plan:${plan.id}@${plan.version}`
+    if (listed.has(value)) return []
+    listed.add(value)
+    const name = bodyPlan(plan.id, plan.version)?.label ?? plans.find(({ id }) => id === plan.id)?.label
+    return [{
+      value, name, label: `${owner ?? name ?? plan.id} ${plan.version}판 (라이브러리)`,
+      hint: confirmedBodyHint(plan.id, plan.version), partRig: 'custom', bodyPlan: plan
+    }]
+  })
   return [
     { value: '', label: '몸 틀 없음 (나중에 더할 수 있음)', hint: '나중에 몸 틀 추가 가능' },
     { value: 'biped', name: '사람형', label: '사람형 (두발)', hint: '두 다리', partRig: 'biped' },
@@ -163,6 +174,12 @@ function numberedCharacterName(bodyName: string, used: ReadonlySet<string>): str
     const name = [...bodyName].slice(0, 40 - suffix.length).join('').trimEnd() + suffix
     if (!used.has(name)) return name
   }
+}
+
+/** W91 ④: the 몸 틀 choice for the body a picked 시안's character has (a plan not offered here falls back to 몸 틀 없음). */
+export function startBodyValue(start: StartBody): string {
+  if (start.bodyPlan) return `plan:${start.bodyPlan.id}@${start.bodyPlan.version}`
+  return start.partRig ?? ''
 }
 
 /** M47: the plan a choice draws as its small picture (none for 몸 틀 없음 and 직접 구성). */
@@ -313,6 +330,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : '')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const [mannequin, setMannequin] = useState(!!initialBody)
+  // W91 ④: the plan version a picked 시안's character uses, offered in 몸 틀 (see `bodyChoices`).
+  const [startPlan, setStartPlan] = useState<{ id: string; version: number } | null>(null)
+  /** W91 리뷰 2-4: when the person last changed 몸 틀, 모형 or 방향 세트 by hand, and the picked 시안 already applied. */
+  const bodyEditAt = useRef(0)
+  const appliedStart = useRef<StartingPicture['from'] | null>(null)
+  const editBody = (): void => { bodyEditAt.current = Date.now() }
   const [mannequinReference, setMannequinReference] = useState(false)
   const styleEnabled = !specialEffect && method === '픽셀'
   const pasted = styleEnabled ? pastedPicture : null
@@ -594,13 +617,30 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setPaletteChoice({ gameId, value, prop: option?.propRef ? option : undefined })
     if (!option?.propRef) localStorage.setItem(lastPaletteKey(gameId), value)
   }
-  const choices = bodyChoices(bodies, initialBody)
+  const choices = bodyChoices(bodies, initialBody, startPlan)
   const pickBody = (value: string): void => {
+    editBody()
     const next = choices.find((c) => c.value === value) ?? choices[0]
     setBodyValue(next.value)
     // 9절 1: picking a body plan puts the 모형 stage in; the box stays to take it out.
     setMannequin(next.partRig !== undefined && next.value !== 'custom')
   }
+  // W91 ④: a 시안 picked from a character starts the form on that character's body kind, 모형 stage and direction set when
+  // the form makes a character (리뷰 4: also once it is switched to one). 리뷰 2, 3: a 시안 whose character has no body or
+  // direction set leaves those as they are, and a hand change made after the pick (while its preview was read) stays.
+  const startFrom = pastedPicture?.from
+  useEffect(() => {
+    if (!startFrom?.body || kind !== 'character' || appliedStart.current === startFrom) return
+    appliedStart.current = startFrom
+    if (bodyEditAt.current > startFrom.pickedAt) return
+    const start = startFrom.body
+    if (start.partRig || start.bodyPlan) {
+      setStartPlan(start.bodyPlan ?? null)
+      setBodyValue(startBodyValue(start))
+      setMannequin(start.mannequin)
+    }
+    if (start.directionSet) setDirectionSet(start.directionSet)
+  }, [startFrom, kind])
   const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
   const partRig = body.partRig ?? ''
   // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
@@ -852,6 +892,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setMannequin(false)
       setMannequinReference(false)
       setPastedPicture(null)
+      setStartPlan(null)
       setDirectionSet('')
       setSize({ width: '', height: '', characterHeight: '' })
       setOwnHeight(false)
@@ -1171,7 +1212,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   <div className="new-more-group">
                     <h3><label htmlFor="new-directions">방향 세트</label></h3>
                     <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
-                      onChange={(e) => setDirectionSet(e.target.value as DirectionSetName | '')}>
+                      onChange={(e) => { editBody(); setDirectionSet(e.target.value as DirectionSetName | '') }}>
                       {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
                         <option key={value} value={value} disabled={value !== '' && setWhy(value as DirectionSetName) !== null}>{label}</option>
                       ))}
@@ -1302,7 +1343,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 </div>
               ) : null}
               <label className="check-line body-check">
-                <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => setMannequin(e.target.checked)} />
+                <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => { editBody(); setMannequin(e.target.checked) }} />
                 모형 단계 넣기
                 <span className="hint body-check-hint" style={{ minBlockSize: '1lh' }}>{modelable ? '' : '몸 틀 필요'}</span>
               </label>
