@@ -126,16 +126,8 @@ export function topWallOpaqueStart(wall: Extract<WallSettings, { view: 'top-down
 
 export const defaultTopWallCapHeight = (tileSize: number): number => Math.floor(tileSize * 3 / 8)
 
-export function topWallFace(wall: Extract<WallSettings, { view: 'top-down' }>, role: string, x: number, y: number): 0 | 1 | 2 {
+export function topWallFace(wall: Extract<WallSettings, { view: 'top-down' }>, role: string, y: number): 0 | 1 | 2 {
   if (y < topWallOpaqueStart(wall, role)) return 0
-  const [corner, vertical, horizontal] = role.split('-')
-  if (horizontal) {
-    const size = wall.tileSize
-    const cut = Math.floor(size / (corner === 'outer' ? 2 : 4))
-    const fromFloorX = horizontal === 'left' ? size - 1 - x : x
-    const fromFloorY = vertical === 'top' ? wallPieceHeight(wall) - 1 - y : y - topWallOpaqueStart(wall, role)
-    if (fromFloorX < cut && fromFloorY < cut) return 0
-  }
   const cap = wall.capHeight ?? defaultTopWallCapHeight(wall.tileSize)
   return topWallHasFront(role) && y >= cap ? 2 : 1
 }

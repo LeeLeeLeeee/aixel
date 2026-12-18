@@ -396,7 +396,7 @@ def render_room(high, lows, walls, size, actor=None):
 
 TOP_SAMPLE_ROOMS = (
     ("#########", "#...#...#", "#...#...#", "#########", "#...#...#", "#########"),
-    ("#########", "#.......#", "#.......#", "####....#", "   #....#", "   ######"),
+    ("###   ###", "#.#   #.#", "#.#####.#", "#.......#", "####.####", "   ###   "),
 )
 
 
@@ -457,6 +457,7 @@ def top_seam_issues(pieces, settings):
             differences = np.concatenate((vertical, horizontal))
             variations[role, surface] = np.percentile(differences, 90) if differences.size else 0
     issues, pairs = [], 0
+    edge_run = max(2, size // 4)
     for room, sample in enumerate(TOP_SAMPLE_ROOMS):
         cells, _ = top_room_cells(sample)
         for (x, y), (role, substitute) in cells.items():
@@ -475,7 +476,11 @@ def top_seam_issues(pieces, settings):
                 for surface, contact in enumerate(contacts):
                     limit = max(16, variations[role, surface], variations[other, surface])
                     jumps = contact & (rgb_difference(art[role][ae], art[other][be]) > limit)
-                    if jumps.any() and jumps.sum() >= .6 * contact.sum():
+                    if not jumps.any():
+                        continue
+                    # A local break stays visible even when a taller piece adds matching pixels.
+                    local_break = np.lib.stride_tricks.sliding_window_view(jumps, edge_run).all(axis=-1).any()
+                    if local_break or jumps.sum() >= .6 * contact.sum():
                         issues.append({"type": ("cap", "face")[surface], "room": room, "direction": direction,
                                        "cells": [[x, y], list(neighbour)], "pieces": [role, other]})
     return issues, pairs
@@ -497,8 +502,7 @@ def render_top_rooms(pieces, settings, actor=None):
         def pos(x, y):
             return left + x * size, top + y * size
 
-        corners = {cell for cell, (role, _) in cells.items() if role.startswith(("outer-", "inner-"))}
-        for x, y in floor | corners:
+        for x, y in floor:
             px, py = pos(x, y)
             draw.rectangle((px, py, px + size - 1, py + size - 1), fill="#6a6259")
         labels = []
@@ -543,7 +547,7 @@ def run(folder, spec, args, review, *, skips=None):
             return [], {}
         source[marks & (source[..., 3] != 255)] = (255, 76, 148, 255)
         if is_top:
-            review("room.png", "견본 방 · 사각 방과 ㄱ자 방", render_top_rooms(extract(source, settings), settings, room_actor(folder)))
+            review("room.png", "견본 방 · 사각 방과 꺾인 방", render_top_rooms(extract(source, settings), settings, room_actor(folder)))
             return [], {}
         high, lows = room_pieces(source, settings)
         review("room.png", "인물을 세운 견본 방", render_room(high, lows, room_layout(settings["layout"]), size, room_actor(folder)))
@@ -567,7 +571,7 @@ def run(folder, spec, args, review, *, skips=None):
         return checks, {}
     if is_top:
         pieces = extract(source, settings)
-        review("room.png", "견본 방 · 사각 방과 ㄱ자 방", render_top_rooms(pieces, settings, room_actor(folder)))
+        review("room.png", "견본 방 · 사각 방과 꺾인 방", render_top_rooms(pieces, settings, room_actor(folder)))
         Image.fromarray(np.concatenate(pieces, axis=1)).save(folder / "out" / "walls.png")
         issues, pairs = [], 0
         if wants_check(skips, "seams"):

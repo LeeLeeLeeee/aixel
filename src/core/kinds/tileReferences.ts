@@ -633,7 +633,7 @@ export function topWallReferencePng(wall: TopWallSettings): Buffer {
     const size = wall.tileSize
     const height = wallPieceHeight(wall)
     for (let y = 0; y < height; y++) for (let x = 0; x < size; x++) {
-      const face = topWallFace(wall, role, x, y)
+      const face = topWallFace(wall, role, y)
       if (!face) continue
       const shade = face === 2 ? 96 : 160
       set(image, left + x, top + y, [shade, shade, shade])
@@ -670,7 +670,7 @@ export function topWallDesignGuide(wall: TopWallSettings): string {
     `참조 틀과 같은 비율로 두 줄에 벽 조각 ${pieces.length}장을 왼쪽부터 그립니다. 한 줄에 최대 ${Math.ceil(pieces.length / 2)}장입니다.`,
     `조각 자리는 가로 ${wall.tileSize}px × 세로 ${wallPieceHeight(wall)}px입니다. 조각을 자리 아래 끝에 맞춥니다.`,
     '회색 영역만 빈 곳 없이 벽으로 채웁니다. 직선의 밝은 화살표는 방 바닥 방향을 가리키는 안내이므로 그림에는 넣지 않습니다.',
-    '틀 밖과 모서리의 잘린 바닥 자리에는 단색 #FA00FA를 쓰고, 그림자나 글자를 그리지 않습니다.',
+    '모서리도 직선처럼 벽 칸 전체를 채웁니다. 회색 영역 밖은 단색 #FA00FA로 칠하고, 그림자나 글자는 그리지 않습니다.',
     '오른쪽 조각은 왼쪽 조각을 뒤집어 만듭니다. 틀에 있는 조각만 그리고, 이은 방은 그리지 않습니다.',
     ...pieces
   ].join('\n')

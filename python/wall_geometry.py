@@ -53,15 +53,8 @@ def top_piece_regions(settings, role):
     size, height = settings["tileSize"], piece_height(settings)
     raised = role in TOP_RULES["raised"]
     start = 0 if raised else height - size
-    yy, xx = np.indices((height, size))
+    yy = np.indices((height, size))[0]
     solid = yy >= start
-    parts = role.split("-")
-    if len(parts) == 3:
-        corner, vertical, horizontal = parts
-        cut = size // (2 if corner == "outer" else 4)
-        from_floor_x = size - 1 - xx if horizontal == "left" else xx
-        from_floor_y = height - 1 - yy if vertical == "top" else yy - start
-        solid &= ~((from_floor_x < cut) & (from_floor_y < cut))
     cap = solid & (yy < settings.get("capHeight", size * 3 // 8)) if raised else solid
     return cap, solid & ~cap, np.zeros_like(solid)
 
