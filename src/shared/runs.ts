@@ -336,7 +336,7 @@ export interface RunResult {
   beforePreview: string | null
   afterPreview: string | null
   effectPreviews?: Record<string, string>
-  effectRestart?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string }
+  effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string }
   drawnFitWarnings?: string[]
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }

@@ -84,21 +84,22 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const cutWaiting = waiting(run.cutRun)
   const redo = run.cutRun?.task.kind === 'redo' ? run.cutRun.task.redo : null
   const whole = redo?.kind === 'restart'
-  const wholeView = whole ? run.result?.effectRestart?.view : undefined
-  const frames = workFrames ?? wholeView
-  const cuts = wholeView && wholeView.frames.length > workCuts.length
-    ? [...workCuts, ...wholeView.frames.slice(workCuts.length).map((cut) => ({ ...cut, preview: '', blank: true, visibleDrawing: false, key: false, locked: false }))]
+  const partial = redo?.kind === 'cuts' && (redo.between || redo.extendFrom !== undefined) ? redo : null
+  const drawingView = run.result?.effectDrawing?.view
+  const frames = workFrames ?? drawingView
+  const cuts = drawingView && drawingView.frames.length > workCuts.length
+    ? [...workCuts, ...drawingView.frames.slice(workCuts.length).map((cut) => ({ ...cut, preview: '', blank: true, visibleDrawing: false, key: false, locked: false }))]
     : workCuts
-  const wholeCandidates = wholeView?.frames.flatMap((cut, index) => {
+  const drawingCandidates = drawingView?.frames.flatMap((cut, index) => {
     const current = workCuts[index]
-    return (index === 0 || current?.locked) && wholeView.frames.length > 1 && cut.id === current?.id && cut.preview === current.preview
+    return (index === 0 || current?.locked) && drawingView.frames.length > 1 && cut.id === current?.id && cut.preview === current.preview
       ? [] : [{ id: cuts[index].id, preview: cut.preview, visibleDrawing: cut.visibleDrawing }]
   }) ?? []
-  const reviewIds = wholeView ? Object.fromEntries(wholeCandidates.map(({ id, preview }) => [id, preview])) : run.result?.effectPreviews
-  const blankCandidates = new Set(wholeCandidates.filter(({ visibleDrawing }) => !visibleDrawing).map(({ id }) => id))
-  const removed = (index: number) => !!wholeView && index >= wholeView.frames.length
+  const reviewIds = drawingView ? Object.fromEntries(drawingCandidates.map(({ id, preview }) => [id, preview])) : run.result?.effectPreviews
+  const blankCandidates = new Set(drawingCandidates.filter(({ visibleDrawing }) => !visibleDrawing).map(({ id }) => id))
+  const removed = (index: number) => !!drawingView && index >= drawingView.frames.length
   // Creating a draft here would replace the empty starting point of a classic run.
-  const preserveEmpty = !hash && whole && (cutActive || cutWaiting)
+  const preserveEmpty = !hash && (cutActive || cutWaiting)
   const selectedIndex = Math.max(0, cuts.findIndex(({ id }) => id === cutId))
   const current = cuts[selectedIndex]
   const selected = current?.id
@@ -214,7 +215,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const finishFailed = !!run.finishError || run.finishRun?.state === 'failed'
   const cutFailed = run.cutRun?.state === 'failed'
   const wholeCanceled = whole && run.cutRun?.state === 'canceled'
-  const candidateBlocked = cutWaiting ? run.result?.effectRestart?.blockedWhy ?? run.result?.pixelClashBlockedWhy : undefined
+  const candidateBlocked = cutWaiting ? run.result?.effectDrawing?.blockedWhy ?? run.result?.pixelClashBlockedWhy : undefined
   const blocked = run.editingBlocked || editing || !opened || !hash
   // 가장 최근 확정 판과 비교: 그 판에 같은 컷이 있을 때만, 보는 동안은 읽기만. 재생하면 두 판이 같은 컷으로 함께 넘어간다.
   const latestFrames = frames?.latest
@@ -225,7 +226,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const readOnly = blocked || playing || seam || comparing || cutActive || cutWaiting
   const columns: TimelineColumn[] = cuts.map((cut, index) => ({
     id: cut.id, label: `컷 ${index + 1}${removed(index) ? ' · 삭제 예정' : ''}`, durationMs: cut.durationMs, keyCut: cut.key,
-    candidate: whole && !!reviewIds?.[cut.id],
+    candidate: !partial && !!reviewIds?.[cut.id],
     note: [cut.locked && '잠김', blankCandidates.has(cut.id) ? '빈 후보' : !cut.visibleDrawing && cutDrawing(cut)].filter(Boolean).join(' · '),
     durationEdit: cut.locked ? undefined : { minMs: 20, maxMs: 60000 }
   }))
@@ -252,8 +253,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const pair = intervals.find(({ left, right }) => left < selectedIndex && selectedIndex < right)
     ?? intervals.find(({ left }) => left === selectedIndex) ?? intervals.find(({ right }) => right === selectedIndex)
   const interval = pair ? { left: cuts[pair.left], right: cuts[pair.right], targets: cuts.slice(pair.left + 1, pair.right).filter(({ locked }) => !locked) } : null
-  const partial = redo?.kind === 'cuts' ? redo : null
-  const cutRunLabel = whole ? '전체 컷' : partial?.extendFrom ? '추가 컷' : '사이 컷'
+  const cutRunLabel = whole ? '전체 컷' : partial?.extendFrom !== undefined ? '추가 컷' : partial?.between ? '사이 컷' : '컷'
   const lastDrawn = cuts.findLast((cut) => cut.visibleDrawing)
   const leftKey = cuts.find(({ id }) => id === partial?.between?.leftId)
   const rightKey = cuts.find(({ id }) => id === partial?.between?.rightId)
@@ -310,10 +310,10 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const redoEdit = { id: 'redo', label: '다시 하기', disabledWhy: readOnly || !view?.canRedo ? '다시 할 편집이 없습니다.' : null,
     run: () => void edit(() => window.aixelEditor.editorRedo(target)) }
   const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', !current.visibleDrawing && cutDrawing(current)].filter(Boolean).join(' · ') : ''
-  const wholeEnd = whole && (cutWaiting ? candidateBlocked ? 'checkStopped' : wholeView ? 'waiting' : null
-    : cutFailed ? 'failed' : wholeCanceled ? 'canceled' : null)
-  const status = wholeEnd ? RUN_END_WORDS[wholeEnd] : play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
-    : cutWaiting ? whole ? '후보 읽는 중' : `${cutRunLabel} 후보 확인` : cutActive ? `${cutRunLabel} 그리는 중` : cutFailed ? `${cutRunLabel} 요청 실패`
+  const cutEnd = cutWaiting ? !partial && (candidateBlocked ? 'checkStopped' : reviewIds ? 'waiting' : null)
+    : whole && cutFailed ? 'failed' : wholeCanceled ? 'canceled' : null
+  const status = cutEnd ? RUN_END_WORDS[cutEnd] : play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
+    : cutWaiting ? partial ? `${cutRunLabel} 후보 확인` : '후보 읽는 중' : cutActive ? `${cutRunLabel} 그리는 중` : cutFailed ? `${cutRunLabel} 요청 실패`
       : loading ? '작업본 읽는 중' : prior ? `${prior.version}판과 비교 · 읽기만` : cutStatus || '그림 손질'
   const failures = finishFailed ? run.finishError ?? run.finishRun?.failure?.reason : cutFailed ? run.cutRun?.failure?.reason : null
   const finishBlocked = !opened || !cuts.length ? '첫 컷을 먼저 받아 주세요.'
@@ -330,9 +330,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
 
   const staleFinish = run.staleFinish
   const openWhole = () => { setMessage(''); setWholeRequest({ hash: hash ?? null }) }
-  const next = whole && cutWaiting ? candidateBlocked && run.cutRun
-    ? { id: 'fixWhole', label: '고치기', disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(run.cutRun!) }
-    : { id: 'takeWhole', label: '받기', disabledWhy: run.busy || !wholeView ? '후보를 읽는 중입니다.' : null, run: () => void run.take() }
+  const next = cutWaiting && !partial ? candidateBlocked && run.cutRun
+    ? { id: 'fixCuts', label: '고치기', disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(run.cutRun!) }
+    : { id: 'takeCuts', label: '받기', disabledWhy: run.busy || !reviewIds ? '후보를 읽는 중입니다.' : null, run: () => void run.take() }
     : whole && (cutFailed || wholeCanceled) && !run.complete && !finishActive && !finishWaiting
       ? { id: 'retryWhole', label: '다시 요청', disabledWhy: editing || run.busy ? '작업 중입니다.' : null, run: openWhole }
     : staleFinish ? { id: 'discardFinish', label: '마무리 결과 버리기',
@@ -341,7 +341,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: run.startFinish }
   const summaryCells = Object.fromEntries(cuts.map((cut, index) => [cut.id,
     <span>{[cut.locked && '잠김', removed(index) ? '삭제 예정' : blankCandidates.has(cut.id) ? '빈 후보'
-      : !whole && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
+      : partial && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
   return <WorkspaceFrame root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
     tasks={[{ tasks: [
@@ -408,9 +408,10 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       {!cutActive && !cutWaiting && workCuts[0]?.visibleDrawing && workCuts.slice(1).every(({ blank }) => blank)
         ? <button type="button" className="ws-btn" disabled={readOnly} onClick={openWhole}>전체 컷 요청</button> : null}
       {cutWaiting && run.cutRun ? <>
-        {!whole ? <button type="button" className="ws-btn" disabled={run.busy || !run.result || !!candidateBlocked} title={candidateBlocked}
+        {partial ? <button type="button" className="ws-btn" disabled={run.busy || !run.result || !!candidateBlocked} title={candidateBlocked}
           onClick={() => void run.take()}>후보 받기</button> : null}
-        <button type="button" className="ws-btn" disabled={run.busy} onClick={() => void run.discard(run.cutRun!)}>{whole ? '버리기' : '후보 버리기'}</button>
+        <button type="button" className="ws-btn" disabled={run.busy}
+          onClick={() => void run.discard(run.cutRun!)}>{partial ? '후보 버리기' : '버리기'}</button>
       </> : null}
     </>}
     tools={<>

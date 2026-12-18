@@ -318,22 +318,31 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return handlers.read(l, input)
   }
 
-  async function readEffectRestart(l: L, { view, asset }: ResultRead, draftHash: string, document: PixelDocument): Promise<RunResult['effectRestart']> {
+  async function readEffectDrawing(l: L, { view, asset }: ResultRead, draftHash: string, document: PixelDocument,
+    aiCells: RunResult['aiCells']): Promise<Pick<RunResult, 'effectDrawing' | 'effectPreviews'>> {
     if (view.target.stageId !== EFFECT_FRAMES_STAGE || asset.meta.kind !== 'effect' ||
-        view.task.kind !== 'redo' || view.task.redo.kind !== 'restart') return undefined
+        (view.task.kind !== 'stage' && view.task.kind !== 'redo')) return {}
     try {
       const prepared = await preparedOf(l)
       if (draftHash !== (prepared.draft ? documentHash(prepared.draft.document) : '')) {
         throw new Error('요청한 뒤 작업본이 바뀌었습니다. 후보를 버리고 다시 요청해 주세요.')
       }
       await bridge.verifyStageInputs?.(prepared)
+      const restart = view.task.kind === 'redo' && view.task.redo.kind === 'restart'
+      if (!restart && !l.record.fresh) {
+        return { effectPreviews: await effectPreviews(asset, document, [...new Set(aiCells.map(({ frameId }) => frameId))]) }
+      }
       const settings = (await readKindRequest(asset))?.settings
       if (settings?.kind !== 'effect') throw new Error('이펙트 요청을 읽을 수 없습니다.')
-      const protectedResult = protectEffectRestart(prepared.draft?.document, document)
-      return { view: await effectFramesView(asset, protectedResult.document, settings.effect.loop), blockedWhy: protectedResult.blockedWhy }
+      const candidate = restart ? protectEffectRestart(prepared.draft?.document, document) : { document, blockedWhy: undefined }
+      return { effectDrawing: { view: await effectFramesView(asset, candidate.document, settings.effect.loop), blockedWhy: candidate.blockedWhy } }
     } catch (error) {
-      return { blockedWhy: error instanceof Error ? error.message : String(error) }
+      return { effectDrawing: { blockedWhy: error instanceof Error ? error.message : String(error) } }
     }
+  }
+
+  async function effectPreviews(asset: AssetHandle, document: PixelDocument, ids: string[]): Promise<Record<string, string>> {
+    return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, pngUrl(await framePng(asset, document, id, true))])))
   }
 
   // ---------- app scripts ----------
@@ -382,7 +391,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
-      effectRestart: await readEffectRestart(l, input, empty.draftHash, out),
+      ...await readEffectDrawing(l, input, empty.draftHash, out, cmp?.aiCells ?? []),
       ...(!original.methodScript ? await repairView(input.view, repair, original.document, script.checks) : {}),
       ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
@@ -440,11 +449,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const base = await readAiBase(asset, view.target.stageId, runId)
     const cutRedo = effectCutRedo(view.task.kind === 'redo' ? view.task.redo : null)
     if (cutRedo) {
-      const effectPreviews = Object.fromEntries(await Promise.all(cutRedo.frameIds.map(async (id) =>
-        [id, pngUrl(await framePng(asset, aiDraft.document, id, true))])))
       const changed = empty.draftHash !== l.record.request.seenDraftHash
       return {
-        ...empty, effectPreviews, aiHash: documentHash(aiDraft.document),
+        ...empty, effectPreviews: await effectPreviews(asset, aiDraft.document, cutRedo.frameIds), aiHash: documentHash(aiDraft.document),
         ...(changed && { pixelClashBlockedWhy: '요청한 뒤 작업본이 바뀌었습니다. 후보를 버리고 다시 요청해 주세요.' })
       }
     }
@@ -471,7 +478,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
-      effectRestart: await readEffectRestart(l, input, empty.draftHash, aiDraft.document),
+      ...await readEffectDrawing(l, input, empty.draftHash, aiDraft.document, cmp.aiCells),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),

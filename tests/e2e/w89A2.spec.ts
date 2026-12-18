@@ -1,13 +1,14 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { prepareEffectWorkspace, setCutDurations } from '../../src/core/effectFrames'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { extendEffectCuts } from '../../src/core/kinds/effectBetween'
+import { framePng } from '../../src/core/kinds/run'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, openStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -57,7 +58,9 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     await first.commitVersion('human')
     const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
     const fake = await prepareFakeAi(workDir(fixture))
-    await writeFile(join(workDir(fixture), 'bin', 'codex'), [
+    const codex = join(workDir(fixture), 'bin', 'codex')
+    const pixelCodex = await readFile(codex, 'utf8')
+    const sheetCodex = [
       '#!/bin/sh',
       'set -e',
       'mkdir -p out',
@@ -75,7 +78,8 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       'sheet.save("out/candidate-1.png")',
       'PYTHON',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
-    ].join('\n') + '\n')
+    ].join('\n') + '\n'
+    await writeFile(codex, sheetCodex)
     app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
     const page = await openPage(app)
     const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
@@ -114,6 +118,29 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     expect(acceptedDraft.frames).toHaveLength(4)
     expect(acceptedDraft.frames[0].durationMs).toBe(180)
     expect(acceptedDraft.effectCuts?.[acceptedDraft.frames[0].id]).toEqual({ key: true, locked: true })
+
+    const secondId = acceptedDraft.frames[1].id
+    await fake.setPlan({ frame: secondId, edits: [[{ x: 6, y: 7, before: null, after: blue }]] })
+    await writeFile(codex, pixelCodex)
+    await showStage(page, '단계 화면으로 열기')
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
+    await page.locator('.run-choice .run-pick select').first().selectOption('codex')
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('둘째 컷에 불씨를 더 그려 주세요.')
+    await button(page, 'Codex에 다시 요청').click()
+    await expect.poll(generated).toMatchObject({ state: 'done', decision: 'waiting', task: { kind: 'redo', redo: { kind: 'reason' } } })
+    await button(page, '프레임 작업 화면 열기').click()
+    await expect(page.locator('.ws-state')).toHaveText('결과 받기 전')
+    await expect(candidates).toHaveCount(1)
+    await expect(candidates.first()).toContainText('컷 2')
+    await candidates.first().click()
+    await expect(page.getByRole('slider', { name: '후보와 작업본 비교' })).toBeVisible()
+    await expect(page.locator('.ws-next')).toHaveText('받기')
+    await button(page, '받기').click()
+    await expect.poll(generated).toMatchObject({ state: 'done', decision: 'accepted', task: { kind: 'redo', redo: { kind: 'reason' } } })
+    await expect(candidates).toHaveCount(0)
+    const edited = (await frames.readDraft()).document
+    expect(pixelAt(decodePng(await framePng(asset, edited, secondId, true)), 6, 7)).toBe(blue)
+    await writeFile(codex, sheetCodex)
 
     const existingFour = await frames.readDraft()
     const removedIds = [randomUUID(), randomUUID()]
@@ -164,7 +191,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       firstDraft.origin ?? { inputs: [], startedFrom: null }, firstDraft)
     await first.commitVersion('human')
     const blocked = await page.evaluate((runId) => window.aixelRuns.runResult(runId), oldInput.runId)
-    expect(blocked).toMatchObject({ ok: true, result: { effectRestart: { blockedWhy: expect.stringContaining('앞 판이 바뀌었습니다') } } })
+    expect(blocked).toMatchObject({ ok: true, result: { effectDrawing: { blockedWhy: expect.stringContaining('앞 판이 바뀌었습니다') } } })
     if (!blocked.ok || !blocked.result) throw new Error('전체 컷 후보를 읽지 못했습니다.')
     const { aiHash, draftHash } = blocked.result
     const refused = await page.evaluate((request) => window.aixelRuns.acceptRun(request), { runId: oldInput.runId, aiHash, draftHash, picks: [] })
