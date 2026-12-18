@@ -122,18 +122,33 @@ void app.whenReady().then(registerEffectTemplateIpc)
 // AI runs (M2): one queue for CLI runs and in-app jobs.
 import { registerRunIpc, stopRuns } from './runner/ipc'
 void app.whenReady().then(registerRunIpc)
-// The first quit waits until every run is stopped (no CLI outlives the app, records say canceled), then quits.
+// An idle quit goes through Electron once. An active quit allows the CLI's five-second TERM grace
+// plus time to persist cancellation and close windows. The watchdog also covers a stuck save.
+const QUIT_DEADLINE_MS = 10_000
 let runsStopped = false
+let quitWatchdog: NodeJS.Timeout | undefined
 app.on('before-quit', (event) => {
   if (runsStopped) return
+  if (quitWatchdog) {
+    event.preventDefault()
+    return
+  }
+  const stopping = stopRuns()
+  if (!stopping) {
+    runsStopped = true
+    return
+  }
   event.preventDefault()
-  void stopRuns()
+  quitWatchdog = setTimeout(() => app.exit(0), QUIT_DEADLINE_MS)
+  void stopping
     .catch((error: unknown) => console.warn('실행을 멈추지 못했습니다', error))
     .finally(() => {
       runsStopped = true
-      app.quit()
+      // Electron must finish the canceled before-quit callback before the next quit begins.
+      setImmediate(() => app.quit())
     })
 })
+app.once('quit', () => clearTimeout(quitWatchdog))
 
 // Character stages (M2).
 import { registerStageIpc } from './stages'

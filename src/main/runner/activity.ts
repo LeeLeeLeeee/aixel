@@ -2,7 +2,14 @@
 // output lines into short Korean activity lines, refusals and the run's own end. Ported from the earlier workbench runner without its
 // make-step and partrig parts.
 
+import type { RunCodexIssue } from '../../shared/runs'
+
+type CodexLimit = Exclude<RunCodexIssue, 'reconnectTimeout'>
+
 export interface LineEvent {
+  reconnecting?: true
+  resumed?: true
+  codexLimit?: CodexLimit
   /** One readable line for the screen and the log. */
   activity?: string
   /** A tool call the CLI refused for lack of permission. */
@@ -70,6 +77,12 @@ function deniedTool(name: string, input: unknown): string {
   return detail ? `${name}: ${oneLine(detail, 120)}` : name
 }
 
+function codexLimit(message: string): CodexLimit | undefined {
+  if (/\b(?:model (?:is )?at capacity|model[_ ]capacity(?:[_ ]exceeded)?)\b/i.test(message)) return 'modelCapacity'
+  if (/\b(?:rate[_ -]limit(?:ed|s|_exceeded)?|too many requests|(?:usage|quota) limit|insufficient_quota|status (?:code )?429)\b/i.test(message)) return 'rateLimited'
+  return undefined
+}
+
 export type StreamFormat = 'claude' | 'codex' | 'agy'
 
 /** One reader per run (Claude refusals refer back to the tool call by id). */
@@ -125,10 +138,16 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
 
   const codex = (e: Json): LineEvent[] => {
     if (e.type === 'thread.started') return [{ activity: '시작했습니다' }]
-    if (e.type === 'error') return [{ activity: `오류: ${oneLine(text(e.message))}`, error: text(e.message) }]
+    if (e.type === 'error') {
+      const message = text(e.message)
+      return [{
+        activity: `오류: ${oneLine(message)}`, error: message, codexLimit: codexLimit(message),
+        ...(/^Reconnecting\.\.\.\s+\d+\/\d+/i.test(message.trim()) ? { reconnecting: true } : {})
+      }]
+    }
     if (e.type === 'turn.failed') {
       const message = isObject(e.error) ? text(e.error.message) : ''
-      return [{ activity: `실패: ${oneLine(message) || '작업이 실패했습니다.'}`, end: { ok: false, message: message || null } }]
+      return [{ activity: `실패: ${oneLine(message) || '작업이 실패했습니다.'}`, end: { ok: false, message: message || null }, codexLimit: codexLimit(message) }]
     }
     if (e.type === 'turn.completed') {
       const message = lastMessage === null ? null : plainText(lastMessage).trim()
@@ -136,13 +155,14 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
     }
     const item = isObject(e.item) ? e.item : null
     if (item === null) return []
-    if (e.type === 'item.started' && item.type === 'command_execution') return [{ activity: `명령 실행: ${oneLine(text(item.command))}` }]
-    if (e.type === 'item.started' && item.type === 'file_change') return [{ activity: '파일 쓰는 중' }]
-    if (e.type === 'item.started' && item.type === 'mcp_tool_call') return [{ activity: toolActivity(`${text(item.server)}.${text(item.tool)}`) }]
+    if (e.type === 'item.started' && item.type === 'command_execution') return [{ resumed: true, activity: `명령 실행: ${oneLine(text(item.command))}` }]
+    if (e.type === 'item.started' && item.type === 'file_change') return [{ resumed: true, activity: '파일 쓰는 중' }]
+    if (e.type === 'item.started' && item.type === 'mcp_tool_call') return [{ resumed: true, activity: toolActivity(`${text(item.server)}.${text(item.tool)}`) }]
+    if ((e.type === 'item.updated' || e.type === 'item.completed') && item.type === 'reasoning') return [{ resumed: true }]
     if (e.type !== 'item.completed') return []
     if (item.type === 'agent_message' && text(item.text).trim()) {
       lastMessage = text(item.text).trim()
-      return [{ activity: `AI: ${oneLine(plainText(lastMessage))}` }]
+      return [{ resumed: true, activity: `AI: ${oneLine(plainText(lastMessage))}` }]
     }
     if (item.type === 'mcp_tool_call') {
       const result = isObject(item.result) ? item.result : null

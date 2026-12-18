@@ -20,6 +20,7 @@ import type {
   RunAcceptRequest,
   RunCleanupPreviewRequest,
   RunCleanupPreviewResult,
+  RunCodexIssue,
   RunActResult,
   RunLog,
   RunLogLine,
@@ -70,6 +71,8 @@ export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
   limit?: number
   /** After SIGTERM, how long a canceled run's process group gets before SIGKILL. */
   stopGraceMs?: number
+  /** Time for Codex to resume after it starts reconnecting. */
+  codexReconnectMs?: number
   /**
    * Cancel cuts the key at once; the process gets SIGTERM after this long (default 0). Only the late-result check
    * (`aixel run --cut-delay`) sets it, so a real CLI keeps calling with its cut key for a while.
@@ -113,7 +116,7 @@ export interface Runner {
   noteRefused(runId: string, tool: string, message: string): void
   /** A cut key of the run was used again (from the key ring). */
   noteLateCall(runId: string): void
-  stopAll(reason: string): Promise<void>
+  stopAll(reason: string): Promise<void> | undefined
 }
 
 const RECORD_VERSION = 1
@@ -125,6 +128,13 @@ const REFUSED_MAX = 30
 const LOST = '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.'
 const REDO_CANCEL = '다시 요청으로 끊음'
 const USER_CANCEL = '사람이 취소함'
+// Allow a CLI reconnect cycle and its backoff, without waiting minutes for a stalled session.
+const CODEX_RECONNECT_MS = 60_000
+const CODEX_FAILURES: Record<RunCodexIssue, string> = {
+  modelCapacity: '모델 용량 부족',
+  rateLimited: '사용량 제한',
+  reconnectTimeout: '재연결 시간 초과'
+}
 
 /** run.json: the view the screens read, plus what the runner needs to go on after a restart. */
 interface RunRecord extends RunResultRecord<AnyRunView> {
@@ -156,7 +166,7 @@ interface Live<P, S> {
   output: {
     lines: RunLogLine[]
     bytes: number
-    end: (NonNullable<LineEvent['end']> & { forced?: true }) | null
+    end: (NonNullable<LineEvent['end']> & { forced?: true; codexIssue?: RunCodexIssue }) | null
     lastError: string | null
     lastStderr: string | null
     imageModeration: string | null
@@ -303,6 +313,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       child.on('exit', stop)
       child.on('close', (code) => {
         clearTimeout(timeout)
+        if (killTimer) signalGroup(child, 'SIGKILL')
         clearTimeout(killTimer)
         signal.removeEventListener('abort', stop)
         options.ended?.()
@@ -358,6 +369,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const retrying = new Set<string>()
   /** Per library: the read of its run records under way (one at a time). */
   const loading = new Map<string, Promise<void>>()
+  let closing = false
   const owner = newOwner((runId) => {
     const l = runs.get(runId)
     return l !== undefined && !l.foreign && !ended(l.record.view.state)
@@ -576,6 +588,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const pump = (): void => {
+    if (closing) return
     const running = { cli: 0, app: 0 }
     for (const { foreign, record: { view } } of runs.values()) {
       if (!foreign && view.state === 'running') running[view.worker.type]++
@@ -699,6 +712,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const start = async (request: RunStartRequest, companionOf?: string): Promise<RunActResult> => {
+    if (closing) return refuse('앱을 닫는 중입니다.')
     const problem = startProblem(request)
     if (problem) return refuse(problem)
     const root = resolve(request.target.root)
@@ -824,6 +838,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const startBodySketch = async (
     target: BodySketchRunTarget, task: BodySketchTask, choice?: BodySketchChoice
   ): Promise<RunActResult<RunView<BodySketchRunTarget>>> => {
+    if (closing) return refuse('앱을 닫는 중입니다.')
     const worker = { type: 'cli', choice: { tool: 'codex', account: choice?.account ?? null, model: choice?.model ?? null, effort: choice?.effort ?? null } } as const
     const problem = modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
     if (problem) return refuse(problem)
@@ -857,6 +872,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const startValueRequest = async (
     target: ValueRequestRunTarget, task: ValueCandidatesTask, choice?: ValueRequestChoice
   ): Promise<RunActResult<RunView<ValueRequestRunTarget>>> => {
+    if (closing) return refuse('앱을 닫는 중입니다.')
     const worker = { type: 'cli', choice: { tool: 'codex', account: choice?.account ?? null, model: choice?.model ?? null, effort: choice?.effort ?? null } } as const
     const problem = modelProblem(worker.choice.model) ?? modelProblem(worker.choice.effort)
     if (problem) return refuse(problem)
@@ -1157,8 +1173,28 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         child.stdin?.end(stdin)
       }
       process.child = child
+      let reconnectTimer: NodeJS.Timeout | undefined
+      let retryLimit: LineEvent['codexLimit']
+      const clearReconnect = (): boolean => {
+        if (!reconnectTimer) return false
+        clearTimeout(reconnectTimer)
+        reconnectTimer = undefined
+        retryLimit = undefined
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, reconnecting: undefined } }
+        return true
+      }
+      const failCodex = (codexIssue: RunCodexIssue, message: string | null): void => {
+        if (l.cancelRequested || output.end?.forced) return
+        clearReconnect()
+        output.end = { ok: false, message, forced: true, codexIssue }
+        if (process.token) void opts.keys.seal(process.token)
+        terminate(l)
+      }
       const finish = (): void => {
         if (process.child !== child) return
+        if (process.killTimer) signalGroup(child, 'SIGKILL')
+        if (retryLimit && !output.end) output.end = { ok: false, message: output.lastError, codexIssue: retryLimit }
+        clearReconnect()
         if (groupReviews && answers.length < groupReviews.length - 1) {
           void finishProcess(l, choice.tool, (answer) => {
             answers.push(answer)
@@ -1190,6 +1226,19 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             }
           }
           if (e.error) output.lastError = e.error
+          if (!l.cancelRequested && !output.end?.forced) {
+            if (e.reconnecting) {
+              retryLimit = e.codexLimit ?? retryLimit
+              if (!reconnectTimer) {
+                l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, reconnecting: true } }
+                reconnectTimer = setTimeout(() => failCodex('reconnectTimeout', output.lastError), opts.codexReconnectMs ?? CODEX_RECONNECT_MS)
+              }
+            } else if (e.codexLimit) {
+              failCodex(e.codexLimit, e.end?.message ?? e.error ?? null)
+            } else if (e.resumed || e.end) {
+              changed = clearReconnect() || changed
+            }
+          }
           if (e.opened && looking) {
             const file = resolve(l.workDir, e.opened)
             looking.opened.add(file)
@@ -1316,7 +1365,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!(l.record.method && l.busy)) publishClosed(l)
   }
 
-  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined)): Promise<void> => {
+  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue): Promise<void> => {
     if (ended(l.record.view.state)) return
     if (l.cancelRequested) return finishCanceled(l)
     const { end, lastError, lastStderr, imageModeration } = l.output
@@ -1325,7 +1374,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await cutKey(l)
     await dropAiDraft(l)
     await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
-      ...(code === 'pose-refused' ? { kind: code } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
+      ...(code === 'pose-refused' ? { kind: code } : {}), ...(codexIssue ? { codexIssue } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
   const finishCanceled = async (l: Live<P, S>, late = false): Promise<void> => {
@@ -1422,6 +1471,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const code = child?.exitCode ?? null
       const signal = child?.signalCode ?? null
       if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError, errorCodeFor(spawnError, 'tool-missing', toolId))
+      if (end?.codexIssue) return await finishFailed(l, CODEX_FAILURES[end.codexIssue],
+        withReadErrors(end.message ?? lastError, looking), end.codexIssue === 'reconnectTimeout' ? 'timeout' : 'unknown', end.codexIssue)
       if (end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(end.message ?? lastError, looking))
       if (code !== 0) {
         // W74 wfix 26: the person reads that the AI program stopped on an error; the code stays for whoever looks further.
@@ -1524,7 +1575,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   // ---------- cancel ----------
 
-  const cancel = async (runId: string, reason = USER_CANCEL): Promise<RunActResult<AnyRunView>> => {
+  const cancel = async (runId: string, reason = USER_CANCEL, onQuit = false): Promise<RunActResult<AnyRunView>> => {
     const l = runs.get(runId)
     if (!l) return refuse('없는 실행입니다')
     const { state } = l.record.view
@@ -1540,13 +1591,24 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, stopping: true, cancelReason: reason }
     emit(l)
     // The key goes first: from here on the run writes nothing, and a save under way finishes before this resolves.
-    await cutKey(l)
+    const keyCut = cutKey(l)
+    if (onQuit) {
+      // Revocation has already cut access. Signal now even if an admitted save is still draining.
+      l.process.abort?.abort()
+      terminate(l)
+    }
+    await keyCut
+    if (onQuit && ended(l.record.view.state)) return { ok: true, run: l.record.view, message: '실행을 취소했습니다' }
     await save(l)
-    l.process.abort?.abort()
-    if (termDelay > 0) note(l, `열쇠를 끊었습니다. ${Math.round(termDelay / 1000)}초 뒤 프로그램을 끝냅니다.`)
-    if (termDelay > 0) await Promise.race([l.ended, sleep(termDelay)])
-    if (l.process.child) terminate(l)
-    else if (!l.process.abort) await finishCanceled(l)
+    if (!onQuit) {
+      l.process.abort?.abort()
+      if (termDelay > 0) {
+        note(l, `열쇠를 끊었습니다. ${Math.round(termDelay / 1000)}초 뒤 프로그램을 끝냅니다.`)
+        await Promise.race([l.ended, sleep(termDelay)])
+      }
+      terminate(l)
+    }
+    if (!l.process.child && !l.process.abort) await finishCanceled(l)
     await Promise.race([l.ended, sleep(grace + 3000)])
     return { ok: true, run: l.record.view, message: `실행 ${l.record.view.number}${josa(l.record.view.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다` }
   }
@@ -1792,8 +1854,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       void save(l).catch(() => undefined)
       emit(l)
     },
-    async stopAll(reason) {
-      await Promise.all([...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state)).map((l) => cancel(l.record.view.runId, reason)))
+    stopAll(reason) {
+      closing = true
+      const active = [...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state))
+      if (!active.length) return undefined
+      return Promise.allSettled(active.map((l) => l.publishing ? l.ended : cancel(l.record.view.runId, reason, true)))
+        .then((results) => {
+          for (const result of results) if (result.status === 'rejected') throw result.reason
+        })
     }
   }
 }

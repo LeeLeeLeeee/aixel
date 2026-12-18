@@ -20,7 +20,7 @@ import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contrac
 import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
-import { RUN_END_WORDS } from '../runEndWords'
+import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy, type LeftResult } from './motionRunEnd'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
@@ -818,6 +818,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W89 a1: how the press ended (a result left, 검사, 실패, 그만둠), said by its word; a result opens on its direction.
     const result = job?.running ? null : pressResult(left, runs)
     const end = job?.running ? null : pressEnd(left, runs)
+    const stoppedRun = left?.stop?.runId ? runs.find(({ runId }) => runId === left.stop?.runId) : null
+    const retrying = job?.running && runs.find((run) => reconnectingWords(run) && job.stages.some(({ stageId }) => stageId === run.target.stageId))
     const blocked = left?.steps?.filter((step) => step.loop?.length === 2) ?? []
     const boundary = blocked.find((step) => step.stageId === (place.stageId ?? left?.stop?.stageId)) ?? blocked[0]
     const replan = boundary?.replan
@@ -844,7 +846,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     slots = {
       crumbMenus, tasks: tasksMenu,
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
-      state: job?.running ? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? RUN_END_WORDS[end] : left ? stopWords(left, directions, runs) : !poseConfirmed ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
+      state: job?.running ? reconnectingWords(retrying || null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !poseConfirmed ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
       note: resultWords ?? (boundary ? `${boundary.label} · ${boundary.text}` : end && left ? stopWords(left, directions, runs) : null),
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
       next: sendOpen ? sendNext : next,
@@ -1080,8 +1082,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0), disabledWhy: askWhy }
       slots.state = `고른 컷 ${cutWords(ask.frameIds)}`
     } else if (motionRun) {
-      const words = motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
-        : motionRun.task.kind === 'redo' ? '컷 그리는 중' : 'AI 실행 중'
+      const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
+        : motionRun.task.kind === 'redo' ? '컷 그리는 중' : 'AI 실행 중')
       slots.next = motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
         : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words }
       slots.state = words
@@ -1114,7 +1116,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (ended && again) {
       live = true
       slots.next = again
-      slots.state = RUN_END_WORDS[ended.end]
+      slots.state = runEndWords(ended.end, ended.run)
       slots.note = runEndWhy(ended.run)
       slots.noteKey = `${ended.run.runId}:${ended.end}`
     } else if (needsFrames && shownView) {

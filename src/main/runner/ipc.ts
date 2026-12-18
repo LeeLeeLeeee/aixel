@@ -96,6 +96,6 @@ export function registerRunIpc(): void {
 }
 
 /** On quit: cancel what is still going so no process outlives the app. */
-export function stopRuns(): Promise<void> {
+export function stopRuns(): Promise<void> | undefined {
   return runService().stopAll('앱을 닫아 끊음')
 }

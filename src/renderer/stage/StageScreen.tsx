@@ -1,3 +1,4 @@
+import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
@@ -1002,7 +1003,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   }
 
   // ── 글 ──
-  const chip = stageChip(stage, run, stages, runs)
+  const codexStopped = !going && !waiting && stopped?.state === 'failed' && stopped.failure?.codexIssue ? stopped : null
+  const reconnecting = reconnectingWords(run)
+  const chip = reconnecting ? { text: reconnecting, tone: 'work' as const }
+    : codexStopped ? { text: runEndWords('failed', codexStopped), tone: 'blocked' as const }
+    : stageChip(stage, run, stages, runs)
   const shownTitle = titleLine(situation)
   const shownMessage = messageLine(situation, p.message, runs)
 
@@ -1350,7 +1355,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const { run } = step
         const queued = run.state === 'queued'
         return (
-          <NextAction chip={{ text: queued ? '실행 기다림' : '작업 중', tone: queued ? 'wait' : 'work' }} title={queued ? '실행 대기 중' : runWhat(run)}
+          <NextAction chip={{ text: queued ? '실행 기다림' : '작업 중', tone: queued ? 'wait' : 'work' }} title={queued ? '실행 대기 중' : reconnectingWords(run) ?? runWhat(run)}
             time={queued ? null : elapsedText(run.startedAt, now)}
             text={`실행 ${run.number} · ${workerScope(run.worker)}${queued ? ` · ${queueWaitText(run.ahead)}` : ''}`}>
             <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel()}>{run.stopping ? '멈추는 중…' : '실행 취소'}</button>
@@ -1406,7 +1411,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       case 'first-run': return (
         <NextAction>
           <div className="todo-next-buttons">
-            <button type="button" className="btn-primary" disabled={p.busy || sendWhy !== null} onClick={() => void send()}>{stage.def.candidates ? '시안 받기' : '실행'}</button>
+            <button type="button" className="btn-primary" disabled={p.busy || sendWhy !== null} onClick={() => void send()}>
+              {directionStage && codexStopped ? '다시 요청' : stage.def.candidates ? '시안 받기' : '실행'}
+            </button>
           </div>
           {sendWhy ? <p className="hint hint-warn">{sendWhy}</p> : null}
           {workerLine}
@@ -1709,7 +1716,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </section> : null
     // 리뷰 7: the line names 「다시 요청」's button only when that card is the one below.
     const retry = firstRun
-      ? directionStage ? { card: step?.kind === 'first-run' ? '할 일' : `${stage.def.label} 실행`, button: '실행' } : null
+      ? directionStage ? { card: step?.kind === 'first-run' ? '할 일' : `${stage.def.label} 실행`, button: codexStopped && step?.kind === 'first-run' ? '다시 요청' : '실행' } : null
       : { card: '다시 요청', button: redoButtonText(worker, !!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates), stage.def.label) }
     return (
       <>
