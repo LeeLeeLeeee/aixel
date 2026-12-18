@@ -95,6 +95,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const onEraserState = useCallback((state: EraserState) => setEraser(state), [])
   const resultMenu = useId()
   const step: Step = !picked || (showDesign && !flow.edit) ? '시안 고르기' : model.view
+  const erasingNow = step === '시안 고르기' && prior === null && !!picked && erasing === picked.id
   const open = (next: Step): void => {
     setPrior(null)
     setMakingRequest(false)
@@ -178,7 +179,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     bar = <span>{title}</span>
     state = title
     canvas = pair({ name: title, src: oldPixel ? ('result' in oldPixel ? oldPixel.result : oldPixel.src) : version?.preview ?? null, pixel: !!oldPixel })
-  } else if (step === '시안 고르기' && picked && erasing === picked.id) {
+  } else if (erasingNow && picked) {
     const save = (): void => {
       const erased = eraserRef.current?.erased()
       if (!erased) return
@@ -193,7 +194,6 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     state = `시안 ${picked.number} 지우는 중`
     bar = (
       <>
-        <button type="button" className="ws-btn" disabled={!eraser.canUndo || erasingSave} onClick={() => eraserRef.current?.undo()}>되돌리기</button>
         <button type="button" className="ws-btn" disabled={erasingSave} onClick={() => setErasing(null)}>그만두기</button>
       </>
     )
@@ -358,7 +358,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? <aside className="dw-features">{flow.features}</aside> : null}
           {canvas}
         </div>} palette={null}
-        checks={null} undo={undo} redo={redo} note={detail ?? p.note ?? renderNote}
+        checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}
+        redo={redo} note={detail ?? p.note ?? renderNote}
         info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}
         {step === '픽셀화' && sizeOpen && pixel.target && <PixelSizeDialog target={pixel.target} game={pixel.pixelSizeGame}
