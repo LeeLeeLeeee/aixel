@@ -113,7 +113,10 @@ class PixelStageTest(Tools):
                  for base in ((170, 70, 60), (70, 150, 80), (70, 90, 180))]
         _, report, composed = self.stage("pixel", opaque(np.concatenate(tiles, axis=1)), stageId="02-pixel", fromDesign=True)
         self.assertIsNotNone(composed, report)
-        top = composed[:, :T, :3].reshape(4, T * T, 3).mean(axis=1)
+        # The face of the top piece: the lip and the foot are lines in one colour of the material for every variant.
+        lip, foot = box_wall.line_rows(T)
+        ends = box_wall.join_width(T)
+        top = composed[:, :T, :3].reshape(4, T, T, 3)[:, lip.stop:foot.start, ends:T - ends].mean(axis=(1, 2))
         strongest = {int(row.argmax()) for row in top}
         self.assertEqual(strongest, {0, 1, 2})
 

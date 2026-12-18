@@ -277,13 +277,38 @@ class ComposeTest(unittest.TestCase):
             self.assertTrue(((red > blue + 20) & (red > green + 20)).any(), role)
             self.assertTrue(((blue > green + 10) & (red > green + 10)).any(), role)
 
-    def test_a_material_bright_enough_is_not_lifted_and_a_colour_that_would_pass_white_keeps_its_hue(self):
+    def test_a_material_bright_enough_is_not_lifted_and_its_lip_pales_toward_white_in_its_own_hue(self):
+        # Review 8: a pattern 02 accepts (a plain colour is refused there as `materialTexture`).
         material = np.full((64, 128, 3), (250, 200, 150), np.uint8)
-        top = box_wall.compose(material, 32)[0]["top"]
-        self.assertEqual([tuple(int(v) for v in top[row, 9, :3]) for row in (0, 2, 3, 4)],
-                         [(250, 200, 150), (250, 200, 150), (255, 204, 153), (255, 204, 153)])
-        strip = box_wall.material_strip(brick(), 32, 4)
+        material[:, ::4] = (200, 160, 120)
+        self.assertEqual(failed(box_wall.material_checks(material, 32)), [])
+        strip = box_wall.material_strip(material, 32, 4)
         self.assertIs(box_wall.toned(strip), strip)
+        top = box_wall.compose(material, 32)[0]["top"][..., :3].astype(int)
+        lip, _ = box_wall.line_rows(32)
+        red, green, blue = top[lip.start, 9]
+        self.assertGreater(luma(top[lip]).min(), luma(top[:lip.start]).mean() * 1.1)
+        self.assertEqual(red, 255)
+        self.assertGreater(blue, 150)
+        # Mixed with white the three channels keep their order and their spacing: the hue of (250, 200, 150).
+        self.assertLessEqual(abs((red - green) - (green - blue)), 2)
+        self.assertGreater(green - blue, 4)
+
+    def test_a_strong_colour_lifted_past_its_brightest_channel_pales_and_keeps_its_pattern(self):
+        # Review 3: two blues that both reached (0, 0, 255), a quarter as bright as asked, and became one colour.
+        material = np.zeros((32, 128, 3), np.uint8)
+        material[..., 2] = 160
+        material[:, ::4, 2] = material[::4, :, 2] = 200
+        self.assertEqual(failed(box_wall.material_checks(material, 32)), [])
+        lifted = box_wall.toned(box_wall.material_strip(material, 32, 4))
+        colours = np.unique(lifted.reshape(-1, 3).round(3), axis=0)
+        self.assertEqual(len(colours), 2)
+        self.assertGreater(luma(lifted).mean(), 255 * box_wall.SYNTHESIS["tone"]["floor"] * .95)
+        self.assertTrue((lifted[..., 0] == lifted[..., 1]).all())
+        self.assertTrue((lifted[..., 2] > lifted[..., 0] * 3).all())
+        dark, light = lifted[1, 1], lifted[0, 0]
+        self.assertGreater(luma(light), luma(dark) * 1.05)
+        self.assertEqual(failed(box_wall.light_checks(box_wall.compose(material, 32))), [])
 
     def test_a_dark_material_is_lifted_to_the_brightness_the_light_needs_in_its_own_hue(self):
         strip = box_wall.material_strip(dark_earth(), 32, 4)
@@ -424,6 +449,44 @@ class CheckTest(unittest.TestCase):
         room = box_wall.render_room(pieces, box_wall.shade_pieces(32), box_wall.DOOR_ROOM, small)
         self.assertTrue((room[2 * 32:3 * 32, 3 * 32:4 * 32, :3] == tile[..., :3]).all())
         self.assertEqual(failed(box_wall.light_checks(pieces, small)), failed(box_wall.light_checks(pieces, tile)))
+
+    def test_every_variant_is_checked_on_its_own(self):
+        # Review 1: the foot line of the left wall painted over in two variants, the floor the colour of that wall.
+        # The four variants together still had a foot line dark enough.
+        picture = to_palette(box_wall.atlas(box_wall.compose(blue_stone(), 32)), PaletteTest.PALETTE)
+        pieces = box_wall.from_atlas(picture, 32)
+        left = box_wall.face_colours(pieces)[0]["left"]["left"]
+        self.assertEqual(failed(box_wall.light_checks(pieces, ground(32, left))), [])
+        for variant in (1, 2):
+            pieces[variant]["left"] = pieces[variant]["left"].copy()
+            pieces[variant]["left"][:26, 29:] = pieces[variant]["left"][:26, 26:29]
+        rows = {row["id"]: row for row in box_wall.light_checks(pieces, ground(32, left))}
+        self.assertEqual(failed(rows.values()), ["boxRim", "boxFloor"])
+        for name in ("boxRim", "boxFloor"):
+            self.assertTrue(rows[name]["detail"].endswith("· left 2, left 3"), rows[name]["detail"])
+        # Review 2: two faces of one variant the same colour; over the four variants the order of the light holds.
+        pieces = box_wall.compose(blue_stone(), 32)
+        pieces[2]["left"] = pieces[2]["top"].transpose(1, 0, 2).copy()
+        together = box_wall.face_colours(pieces)[0]
+        self.assertGreater(luma(together["left"]["left"]), luma(together["top"]["top"]) * 1.1)
+        row = box_wall.light_checks(pieces)[0]
+        self.assertEqual((row["id"], row["ok"]), ("boxLight", False))
+        self.assertIn("변형 3", row["detail"])
+        self.assertTrue(row["detail"].endswith("순서가 무너진 변형 3"), row["detail"])
+
+    def test_a_dark_stretch_of_the_material_does_not_darken_one_variant(self):
+        # Review 2: the first variant reads a stretch a tenth as bright as the rest. Levelled only over the four
+        # variants together, its top and left faces fell onto one colour of a coarse palette.
+        material = np.full((32, 128, 3), 100, np.uint8)
+        material[:, :32] = material[:, -4:] = 10
+        self.assertEqual(failed(box_wall.material_checks(material, 32)), [])
+        pieces = box_wall.compose(material, 32)
+        tops = [luma(box_wall.face_colours([tiles])[0]["top"]["top"]) for tiles in pieces]
+        self.assertLess(max(tops), min(tops) * 1.1)
+        greys = ["#%02x%02x%02x" % (v, v, v) for v in (*range(8, 65, 8), 80, 96, 112, 128, 160, 192, 224, 255)]
+        pieces = box_wall.from_atlas(to_palette(box_wall.atlas(pieces), greys), 32)
+        self.assertEqual(failed(box_wall.light_checks(pieces, np.full((32, 32, 3), 255, np.uint8))), [])
+        self.assertEqual(box_wall.seam_issues(pieces)[0], [])
 
     def test_a_dark_material_is_held_to_the_same_rule_as_a_light_one(self):
         # Review 2: the real root materials are a quarter as bright as the test stone.
