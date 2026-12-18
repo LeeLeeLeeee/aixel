@@ -38,7 +38,7 @@
  * ```
  */
 
-import type { BoxWallSettings, FrontWallSettings, RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
+import type { BoxWallGuides, BoxWallSettings, FrontWallSettings, RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
 import type { TileEdgeValues } from '../../shared/tileEdgeShape'
 
 /**
@@ -139,6 +139,8 @@ export interface TilePyRequest {
     weights?: { upper: number[]; lower: number[] } | null
     /** wall: assemble a preview with the present holes marked, without generating export atlases. */
     roomOnly?: boolean
+    /** wall (box): only the guide lines of the rim and the foot, no pictures. */
+    guidesOnly?: boolean
     /** tileset-motion: blob refs identify the supplied PNGs and become part of the bake key. */
     motion?: TileMotion
   }
@@ -187,6 +189,8 @@ export interface TilePyResult {
    * `shade` the four shade pieces made by rule; its broken joins are in the `boxSeams` check, not here.
    */
   wall?: { high: 'walls.png'; low?: 'walls-low.png'; shade?: 'shade.png'; seams?: { pairs: number; issues: Record<string, unknown>[] } }
+  /** W95 box wall, `guidesOnly`: where the rim ends and the foot begins in each piece, [x1, y1, x2, y2] between cell corners. */
+  guides?: BoxWallGuides
   /** Review pictures under `out/` with the label the screen shows. */
   review: { file: string; label: string }[]
   /** Same five fields as `python/stage.py` failure.json. */

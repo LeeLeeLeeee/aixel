@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOX_WALL_MATERIAL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
@@ -41,6 +41,7 @@ import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
+import { wallFloorJudged } from './wallRoom'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { kindPixelizationTake, redrawRunning } from './designRedraw'
 import type { KindPixelizationPin } from './kindPixelization'
@@ -615,6 +616,15 @@ export async function readStageArtifacts(stage: StageStore<PixelDocument>, hash:
   if (!await exists(file)) return null
   const { propSettings, ...saved } = await readJson(file) as StageArtifacts & { propSettings?: PropSettings }
   if (stage.stageId === PROP_FINISH_STAGE && await judgedOnOtherProp(stage.asset, { propSettings })) return null
+  // W95: a box wall's floor checks count for the floor they looked at. Once the chosen floor has a newer version (or
+  // another floor was chosen) the sample rooms show that one, so the two rows wait for 다시 검사.
+  if (stage.stageId === WALL_FINISH_STAGE && saved.kind && saved.kind.wallFloor !== undefined) {
+    const settings = (await readTileRequest(stage.asset))?.settings
+    if (settings?.kind === 'wall' && await wallFloorJudged(stage.asset, settings) !== saved.kind.wallFloor) {
+      saved.checks = saved.checks.map((check) => !REASON_CONFIRMABLE_CHECKS[WALL_FINISH_STAGE].includes(check.id) ? check
+        : { ...check, ok: false, level: 'block' as const, text: '견본 방의 바닥이 바뀌었습니다. 다시 검사해 주세요.', amount: '다시 검사 필요' })
+    }
+  }
   if (file !== path) {
     const removed = saved.checks.filter(({ id }) => outlineCheck.test(id))
     const proposals = new Set(removed.map(({ proposalId }) => proposalId))
@@ -977,6 +987,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
       : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
+      : ctx.id === WALL_FINISH_STAGE ? '견본 방의 바닥과 벽이 잘 구별되지 않습니다. 그대로 확정하려면 까닭을 적어 주세요.'
         : ctx.id === MANNEQUIN_STAGE ? `${stageBody(ctx.asset.meta)?.limbs === false ? '모형의 디딤 부위가' : '모형 다리가'} 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.`
           : ctx.id === PARTS || isDirectionParts(ctx.id) ? limbWords(partsReasonText(failedChecks.map(({ id }) => id), ctx.id), stageBody(ctx.asset.meta)) : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??

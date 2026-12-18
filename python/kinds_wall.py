@@ -566,6 +566,70 @@ def box_seam_marks(issues, size, shape):
     return marks
 
 
+def box_seam_group(issues, size, shape, count):
+    """Every edge line that goes back with the broken joins: theirs, and in turn every edge that touches one of those
+    in a join (`box_wall.PAIRS`, each variant with the next). An edge put back to the 정리 판 only matches edges that
+    are as that picture has them, so the whole group goes back together; an edge nobody painted stays as it is."""
+    import box_wall
+    ends = {"x": ("right", "left"), "y": ("bottom", "top")}
+    joined = {}
+    for direction, role, other in box_wall.PAIRS:
+        for variant in range(count):
+            first, second = (role, variant, ends[direction][0]), (other, (variant + 1) % count, ends[direction][1])
+            joined.setdefault(first, set()).add(second)
+            joined.setdefault(second, set()).add(first)
+    waiting = [(role, variant, side) for issue in issues
+               for role, variant, side in zip(issue["pieces"], issue["variants"], ends[issue["direction"]])]
+    group = set()
+    while waiting:
+        edge = waiting.pop()
+        if edge not in group:
+            group.add(edge)
+            waiting.extend(joined.get(edge, ()))
+    marks = np.zeros(shape, bool)
+    column = {role: i * size for i, role in enumerate(box_wall.ROLES)}
+    for role, variant, side in group:
+        x, y = column[role], variant * size
+        if side in ("left", "right"):
+            marks[y:y + size, x + (size - 1 if side == "right" else 0)] = True
+        else:
+            marks[y + (size - 1 if side == "bottom" else 0), x:x + size] = True
+    return marks
+
+
+def box_bands(size, count):
+    """(rim, foot) on the atlas: the cells of the bright rim at each piece's top edge and of the dark foot where it
+    meets the floor (`box_wall.bands` rows deep in `box_wall.face_map`)."""
+    import box_wall
+    rim_rows, foot_rows = box_wall.bands(size)
+    rim, foot = (np.zeros((count * size, len(box_wall.ROLES) * size), bool) for _ in range(2))
+    for index, role in enumerate(box_wall.ROLES):
+        depth = box_wall.face_map(role, size)[1]
+        for variant in range(count):
+            where = (slice(variant * size, (variant + 1) * size), slice(index * size, (index + 1) * size))
+            rim[where] = depth < rim_rows
+            foot[where] = depth >= size - foot_rows
+    return rim, foot
+
+
+def box_guides(size, count):
+    """Guide lines for 손질: where the rim ends and where the foot begins in every piece, as [x1, y1, x2, y2] between
+    cell corners of the atlas."""
+    from kinds_tileset import mask_spans
+    lines = {}
+    for name, band in zip(("rim", "foot"), box_bands(size, count)):
+        across = np.zeros(band.shape, bool)
+        across[1:] = band[1:] != band[:-1]
+        down = np.zeros(band.shape, bool)
+        down[:, 1:] = band[:, 1:] != band[:, :-1]
+        # A piece's own edge is no guide: the next piece's band begins there.
+        across[::size] = False
+        down[:, ::size] = False
+        lines[name] = ([[x1, y, x2, y] for y, x1, x2 in mask_spans(across)]
+                       + [[x, y1, x, y2] for x, y1, y2 in mask_spans(down.T)])
+    return lines
+
+
 def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
     """`boxLight`, `boxFaces`, `boxRim`, `boxSeams` (and the two floor checks with a floor) measured on an atlas as it
     is: after composing, after the palette step or after a person's touch. A broken join carries its cells."""
@@ -573,14 +637,23 @@ def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
     pieces = box_wall.from_atlas(picture, size)
     wanted = lambda check_id: skips is None or skips.wants(check_id, BOX_LABELS[check_id], level)
     checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor) if wanted(row["id"])]
+    for index, row in enumerate(checks):
+        if row["id"] == "boxRim" and not row["ok"]:
+            # The rim and the foot the check measured: where to look in 손질.
+            rim, foot = box_bands(size, len(pieces))
+            checks[index] = tile_location_check("boxRim", row["label"], row["text"], rim | foot, level=level, amount=row["amount"])
     if not wanted("boxSeams"):
         return checks
     issues, _ = box_wall.seam_issues(pieces)
     row = box_wall.seam_check(pieces)
     if not issues:
         return [*checks, box_check(row, level)]
+    from kinds_tileset import mask_spans
     marks = box_seam_marks(issues, size, picture.shape[:2])
-    return [*checks, tile_location_check("boxSeams", BOX_LABELS["boxSeams"], row["detail"], marks, level=level, amount=f"{len(issues)}곳")]
+    seams = tile_location_check("boxSeams", BOX_LABELS["boxSeams"], row["detail"], marks, level=level, amount=f"{len(issues)}곳")
+    seams["restoreAreas"] = [{"x": x1, "y": y, "width": x2 - x1, "height": 1}
+                             for y, x1, x2 in mask_spans(box_seam_group(issues, size, picture.shape[:2], len(pieces)))]
+    return [*checks, seams]
 
 
 def box_to_palette(image, colors):
@@ -622,6 +695,8 @@ def run_box(folder, settings, colors, args, review, skips):
     floor = load_rgba(floor_file) if floor_file.exists() else None
     width, height = box_size(settings)
     fits = source.shape == (height, width, 4)
+    if args.get("guidesOnly"):
+        return [], {"guides": box_guides(size, height // size)}
     if args.get("roomOnly"):
         if fits:
             box_rooms(source, size, floor, room_actor(folder), review)

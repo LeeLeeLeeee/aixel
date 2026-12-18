@@ -51,6 +51,8 @@ export interface KindArtifacts {
   suggestedCollision: EdgeBox | null
   found?: number
   tileSourceHash?: string
+  /** W95 box wall 마무리: the floor version its floor checks were judged on (null: no floor). Left out for other walls. */
+  wallFloor?: string | null
   /** Wall strips produced by rechecking this exact drawing. */
   wallPieces?: NonNullable<Extract<TileKindFinish, { kind: 'wall' }>['pieces']>
   /** Review pictures with the label the screen shows. */

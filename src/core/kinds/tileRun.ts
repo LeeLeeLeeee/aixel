@@ -180,7 +180,7 @@ export type TileRunInput =
       materials: Partial<Record<TileSide, Uint8Array>>
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
-  | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean
+  | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean; guidesOnly?: boolean
       /** W95 box wall: the chosen floor's picture for the sample rooms and the floor checks. */
       floor?: Uint8Array | null }
 
@@ -257,6 +257,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       if (input.actor) pictures['actor.png'] = input.actor
       if (input.floor) pictures['floor.png'] = input.floor
       if (input.roomOnly) args.roomOnly = true
+      if (input.guidesOnly) args.guidesOnly = true
       break
     }
   }

@@ -136,6 +136,8 @@ export const BOX_WALL_ROLES: readonly string[] = boxWallRules.roles
 /** 05's 조각 이음 check (told early at 02–04 as a notice): its marks are the edge lines 04 can put back. */
 export const BOX_SEAMS_CHECK = 'boxSeams'
 export const BOX_WALL_VARIANTS = boxWallRules.variants.max
+/** 손질 guide lines of a box wall on its atlas, each [x1, y1, x2, y2] between cell corners: where the rim ends and the foot begins. */
+export interface BoxWallGuides { rim: number[][]; foot: number[][] }
 export const BOX_SHADE_ROLES: readonly string[] = boxWallRules.shade.roles
 /** The input slot a box wall takes its material asset through (assetInputs.ts). */
 export const BOX_WALL_MATERIAL_SLOT = 'material'
@@ -678,6 +680,12 @@ export const REASON_CONFIRMABLE_CHECKS: Readonly<Record<TileKindStageId, readonl
   [TILESET_MOTION_STAGE]: ['maskNeighbours', 'stillNeighbours']
 }
 export const CONFIRM_REASON_LIMIT = 200
+/**
+ * W95: a box wall's floor checks do not stop its 마무리 result from being taken. The floor differs by room, and the
+ * reason they are confirmed past is asked once the result is the 작업본.
+ */
+export const takenPastCheck = (stageId: string, id: string): boolean =>
+  stageId === WALL_FINISH_STAGE && REASON_CONFIRMABLE_CHECKS[WALL_FINISH_STAGE].includes(id)
 
 // ── 타일셋 변형 더하기 (2-1절) ─────────────────────────────
 

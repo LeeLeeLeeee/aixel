@@ -17,7 +17,8 @@ import type { EditChange } from '../../core/edits'
 import { parsePixelDocument, type PixelDocument } from '../../core/methods/pixel/document'
 import { applyCellsChange, type CellEdit, type CellsChange } from '../../core/methods/pixel/cells'
 import { stageContext } from '../../core/stages/character'
-import { effectFramesView, readKindRequest } from '../../core/stages/kinds'
+import { effectFramesView, readKindRequest, readTileRequest } from '../../core/stages/kinds'
+import { isBoxWall, takenPastCheck } from '../../shared/tileKinds'
 import { tileMotionPictures } from '../../core/stages/tileMotion'
 import { tileWorkspaceFillHoles, tileWorkspacePaint, tileWorkspaceView } from '../../core/stages/tileWorkspace'
 import { findRigLayer } from '../../core/methods/pixel/rigChanges'
@@ -220,8 +221,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   type Repair = { sourceHash: string; document: PixelDocument; checked: boolean; result?: S; wallProtectedEdits?: CellsChange[] }
 
   const repairPath = (l: L) => join(l.folder, 'tile-repair.json')
-  const isBlock = ({ id, level, ok }: NonNullable<RunResult['tileChecks']>[number]) =>
-    level === 'block' && !ok && id !== 'motion-pattern'
+  const isBlock = (stageId: string) => ({ id, level, ok }: NonNullable<RunResult['tileChecks']>[number]) =>
+    level === 'block' && !ok && id !== 'motion-pattern' && !takenPastCheck(stageId, id)
 
   async function readRepair(l: L, source: PixelDocument): Promise<Repair | null> {
     const path = repairPath(l)
@@ -281,6 +282,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     if (request.hash !== documentHash(current?.document ?? source)) throw new Error('후보가 바뀌었습니다. 다시 열어 주세요.')
     let next: Repair
     if (action.kind === 'open') {
+      // W95: a box wall is touched in 손질 only, so what 마무리 exports is what 손질 confirmed.
+      const tile = (await readTileRequest(asset))?.settings
+      if (tile?.kind === 'wall' && isBoxWall(tile.wall)) throw new Error('상자 안 벽은 손질 단계에서 고쳐 주세요.')
       if (current) return handlers.read(l, input)
       if (!(await handlers.read(l, input)).pixelClashBlockedWhy) throw new Error('검사에 막힌 후보에서 손질을 시작할 수 있습니다.')
       next = { sourceHash: request.hash, document: fromScript ? source : await recoverTileAi(l, asset, base, source), checked: false }
@@ -309,7 +313,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
             tileRepair: current.document, signal: new AbortController().signal, progress: () => undefined
           })
           if (result.methodScript) throw new Error('타일 검사 결과를 읽을 수 없습니다.')
-          next = { ...current, document: result.document, result, checked: !(result.checks ?? []).some(isBlock) }
+          next = { ...current, document: result.document, result, checked: !(result.checks ?? []).some(isBlock(stageId)) }
         } else {
           const problems = await tileProtectionChecks(asset, base, current.document, tileRunSelection(l.record))
           next = { ...current, checked: !problems.length }
@@ -400,7 +404,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       const bytes = await input.asset.blobs.get({ hash: row.picture, ext: 'png' }).catch(() => null)
       return bytes ? { ...row, pictureUrl: pngUrl(bytes) } : row
     }))
-    const blocks = tileChecks ? tileChecks.filter(isBlock) : []
+    const blocks = tileChecks ? tileChecks.filter(isBlock(input.view.target.stageId)) : []
     const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
@@ -426,7 +430,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const repair = !original.methodScript && isTileKind(asset.meta.kind) ? await readRepair(l, original.document) : null
     if (repair && (!repair.checked || !repair.result)) return refuse('손질한 후보의 검사를 통과해 주세요.', view)
     const res = repair?.result ?? original
-    if (request.requireTileChecks && !res.methodScript && isTileKind(asset.meta.kind) && res.checks?.some(isBlock)) {
+    if (request.requireTileChecks && !res.methodScript && isTileKind(asset.meta.kind) && res.checks?.some(isBlock(view.target.stageId))) {
       return refuse('막힌 칸을 고치고 다시 검사해 주세요.', view)
     }
     if (documentHash(res.document) !== request.aiHash) return refuse('결과가 바뀌었습니다. 다시 보고 받아들여 주세요', view)

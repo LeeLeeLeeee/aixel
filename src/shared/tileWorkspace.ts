@@ -1,5 +1,5 @@
 import type { CellPoint } from './stages'
-import type { TileKindSettings } from './tileKinds'
+import type { BoxWallGuides, TileKindSettings } from './tileKinds'
 
 export interface TileWorkspaceCut {
   id: string
@@ -29,6 +29,8 @@ export interface TileWorkspaceView {
   layerId: string | null
   crop: TileWorkspaceCrop | null
   room: string | null
+  /** W95: a box wall's 손질 guide lines (rim, foot), on the atlas. */
+  guides?: BoxWallGuides
   placements: TileWorkspacePlacement[]
   /** W82 T2: a tileset's cut of each sheet index (16 or 47), from its 마무리 values; left out before them. */
   tiles?: string[]

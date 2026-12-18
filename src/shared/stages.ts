@@ -312,6 +312,8 @@ export interface StageCheck {
   /** Where it found the problem (pressing the row moves to the first cell). Capped; see `cellCount`. */
   cells: CellPoint[]
   areas?: { x: number; y: number; width: number; height: number }[]
+  /** W95 조각 이음: every edge line 「이음 되돌리기」 puts back, the broken joins' and the ones that touch them in turn. */
+  restoreAreas?: { x: number; y: number; width: number; height: number }[]
   /** One representative pixel on each side of a mismatched tile contact. */
   tilePairs?: [CellPoint, CellPoint][]
   /** All places found, before the cap. */

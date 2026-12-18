@@ -8,10 +8,10 @@ import { documentHash } from '../stage'
 import { CLEAN, PIXEL, TOUCH } from './character'
 import { readTileRequest, type KindArtifacts } from './kinds'
 import { pixelDocument, reference } from './pictures'
-import { wallActorPng, wallFloorPng } from './wallRoom'
+import { wallActorPng, wallFloor } from './wallRoom'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
 import { assertStageInputs, tileMaterialPictures, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
-import { tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
+import { isBoxWall, tilesetTileSize, type TileKindSettings } from '../../shared/tileKinds'
 
 async function tileCuts(prepared: PreparedStageRun, output: TileRunOutput, files: string[], width: number, height: number, palette: string[],
   material?: { settings: Extract<TileKindSettings, { kind: 'material' }>; firstMortar?: number[] }) {
@@ -48,6 +48,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, skip }
   let output: TileRunOutput
   let wallPieces: KindArtifacts['wallPieces']
+  let floor: Awaited<ReturnType<typeof wallFloor>> | undefined
   if (settings.kind === 'material') {
     if (check && document.finish?.kind === 'material') {
       output = await runTileMode(asset, { mode: 'material-check', settings, document, finish: document.finish }, dir, toolOptions)
@@ -101,7 +102,8 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     }
   } else {
     const actorPng = await wallActorPng(asset, settings.wall.actor)
-    output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng, floor: await wallFloorPng(asset, settings) }, dir, toolOptions)
+    floor = await wallFloor(asset, settings)
+    output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng, floor: floor?.png }, dir, toolOptions)
     if (!check || options.tileRepair) document = { ...source, finish: await wallFinishOf(asset, output) }
     else if (document.finish?.kind === 'wall' && output.result.wall) {
       wallPieces = (await wallFinishOf(asset, output)).pieces ?? undefined
@@ -116,7 +118,8 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     }))),
     ...(typeof found === 'number' && { found }),
     ...(settings.kind === 'wall' && output.result.wall && { tileSourceHash: documentHash({ ...source, finish: undefined }) }),
-    ...(wallPieces && { wallPieces })
+    ...(wallPieces && { wallPieces }),
+    ...(settings.kind === 'wall' && isBoxWall(settings.wall) && { wallFloor: floor?.judged ?? null })
   }
   const drift = kind.review[output.result.review.findIndex(({ file }) => file === 'join-drift.png')]
   const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId,

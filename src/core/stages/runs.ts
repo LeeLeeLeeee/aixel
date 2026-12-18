@@ -14,7 +14,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { BOX_WALL_VARIANTS, REPEAT_LABELS, isBoxWall, isFrontWall, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -1465,7 +1465,7 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     await assertStageInputs(prepared)
     // A motion pattern can be added after the first draft is accepted.
     const failure = isTileKind(prepared.asset.meta.kind) &&
-      result.checks.find(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern')
+      result.checks.find(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern' && !takenPastCheck(prepared.ctx.id, id))
     if (failure) throw new Error(failure.text)
     await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared

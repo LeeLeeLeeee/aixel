@@ -15,7 +15,7 @@ import { documentHash } from '../stage'
 import { CLEAN, PIXEL, TOUCH, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
-import { wallRoomPreview } from './wallRoom'
+import { boxWallGuides, wallRoomPreview } from './wallRoom'
 import { duplicateFrame } from '../methods/pixel/frameChanges'
 import { graphLock, readDraft, readPinned, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
 
@@ -91,7 +91,9 @@ export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protec
     ? tileWorkspacePlacements(settings.tileset, finish.tiles, finish.lower ?? undefined) : []
   const room = options && settings.kind === 'wall'
     ? await wallRoomPreview(ctx.asset, settings, doc, options).catch(() => null) : null
-  return { hash: documentHash(doc), settings, cuts, room, palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements,
+  const guides = options && ctx.id === TOUCH && settings.kind === 'wall' && paintsEveryCell(settings)
+    ? await boxWallGuides(ctx.asset, settings, doc, options).catch(() => undefined) : undefined
+  return { hash: documentHash(doc), settings, cuts, room, ...(guides && { guides }), palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements,
     ...(finish?.kind === 'tileset' ? { tiles: finish.tiles } : {}), undo: false, redo: false }
 }
 
@@ -168,8 +170,9 @@ export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, c
 }
 
 /**
- * W95 (w95-box-wall.md 5-5): 「이음 되돌리기」 in 04 of a box wall. The edge lines the failing 조각 이음 check points at get
- * the colours the 정리 판 has there. That picture's joins match pixel for pixel, so a join put back passes again.
+ * W95 (w95-box-wall.md 5-5): 「이음 되돌리기」 in 04 of a box wall. The edge lines of the broken joins, and of every join
+ * that shares an edge with them in turn, get the colours the 정리 판 has there. That picture's joins match pixel for
+ * pixel, so the joins put back pass again and no join next to them is left half put back.
  */
 async function restoreBoxSeams(ctx: Context, draft: PixelDraft, cut: string): Promise<CellsChange> {
   const settings = (await readTileRequest(ctx.asset))?.settings
@@ -179,7 +182,8 @@ async function restoreBoxSeams(ctx: Context, draft: PixelDraft, cut: string): Pr
   }
   const { checks } = await stageChecks(ctx, doc, draft.origin?.inputs ?? [])
   const seams = checks.find(({ id, ok }) => id === BOX_SEAMS_CHECK && !ok)
-  const marks = seams?.areas?.length ? seams.areas : seams?.cells.map(({ x, y }) => ({ x, y, width: 1, height: 1 })) ?? []
+  // The group, not only the broken joins' lines: an edge put back matches only edges that are as the 정리 판 has them.
+  const marks = seams?.restoreAreas ?? []
   if (!marks.length) throw new Error('다시 검사해 끊긴 이음을 찾은 뒤 되돌려 주세요.')
   const input = draft.origin?.inputs.find(({ stageId }) => stageId === CLEAN)
   if (!input) throw new Error('이 손질이 시작한 정리 판을 찾을 수 없습니다.')

@@ -53,7 +53,7 @@ import { DIRECTION_WORDS, sceneCheckWords } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { CONFIRM_REASON_LIMIT, isBoxWall, type MaterialEdge } from '../../shared/tileKinds'
+import { CONFIRM_REASON_LIMIT, isBoxWall, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
 import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST } from '../workspace/tiles/TilesetVariants'
 import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
@@ -1778,8 +1778,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         : '재질 조합 · 위·아래 재질을 확정해 두 재질로 새 타일셋' } : {})
     } : null
     const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
-      .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern')
+      .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern' && !takenPastCheck(stage.def.id, id))
     let command: WorkspaceCommand | null = null
+    const boxWall = stages.some(({ kindPanel }) => kindPanel?.tileSettings?.kind === 'wall' && isBoxWall(kindPanel.tileSettings.wall))
     const repairTile = async (action: RunTileRepairRequest['action']): Promise<void> => {
       if (!result || p.busy) return
       await once(async () => {
@@ -1792,6 +1793,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (waiting && result?.tileRepair && !result.tileRepair.checked) command = {
       id: 'repair-check', label: '다시 검사', run: () => void repairTile({ kind: 'check' }),
       disabledWhy: p.busy || review.reading ? '처리하는 중' : null
+    }
+    // W95 리뷰 2: a box wall is touched in 손질 only (what 마무리 sends is what 손질 confirmed): the blocked result is put
+    // away and 손질 opens, where 다시 검사 marks the place.
+    else if (waiting && result?.pixelClashBlockedWhy && !result.tileRepair && boxWall) command = {
+      id: 'to-touch', label: '손질에서 고치기', disabledWhy: p.busy || review.reading ? '처리하는 중' : null,
+      run: () => void discard().then(() => p.onStage('04-touch', `${blocks[0] ? `${blocks[0].label} ${blocks[0].amount} · ` : ''}검사 목록의 「다시 검사」로 표시`))
     }
     else if (waiting && result?.pixelClashBlockedWhy && !result.tileRepair) command = {
       id: 'repair', label: '문제 칸 손질', run: () => void repairTile({ kind: 'open' }),
