@@ -1839,7 +1839,8 @@ export function Editor({
           {modelShown && view.drawn.model ? <EditorOpacity label="모형 투명도" value={modelOpacity} onChange={setModelOpacity} /> : null}
         </> : null}
         {!comparing && target.stageId?.startsWith('motion-') && character ? <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view}
-          layer={active} selection={selection} checked={checked} ask={null} onStarted={(text) => setNote({ text, refused: false })} /> : null}
+          layer={active} selection={selection} fitWarnings={character.redoFitWarnings} ask={null}
+          onStarted={(text) => setNote({ text, refused: false })} /> : null}
         {onStage && !layerPaint && !comparing ? (target.stageId?.startsWith('motion-') ? null : <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}
