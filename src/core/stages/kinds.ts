@@ -146,6 +146,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const settings: KindSettings = layered && input.settings.kind === 'effect'
     ? { kind: 'effect', effect: { ...input.settings.effect, frameCount: 1, durationMs: 1000, loop: true } }
     : input.settings
+  if (settings.kind === 'wall' && profile) {
+    const camera = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
+    if (camera === 'side') throw new Error('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')
+    if (settings.wall.view !== camera) throw new Error('게임 시점에 맞는 벽 세트를 골라 주세요.')
+  }
   const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)

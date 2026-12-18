@@ -3,6 +3,7 @@
 Skipped when game-workbench's sprite-lab examples are not beside this checkout (`AIXEL_GW_MAKE` names another
 tools/make).
 """
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ STONE, CAVE = EXAMPLES / "draft_cave_stone", EXAMPLES / "draft_cave_tiles"
 WALL = {"view": "quarter", "tileSize": 32, "height": 2, "layout": 6}
 WALL_COLORS = ["#a0a0a0", "#808080", "#606060", "#3c2d28", "#966e50"]
 
+from kinds_wall import alpha_marks, normalize, run as finish_wall, top_room_role  # noqa: E402
 from pixel import load_rgba, to_palette  # noqa: E402
 from stage import Skips, tile_inspect  # noqa: E402
 from wall_geometry import block, faces, slots  # noqa: E402
@@ -47,6 +49,83 @@ def wall_logical(mortar_shift=0):
 
 
 class TileWallChecks(unittest.TestCase):
+    def test_quarter_wall_atlas_bytes_stay_unchanged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            out = work / "out"
+            out.mkdir()
+            Image.fromarray(wall_logical()).save(work / "picture.png")
+            spec = {"wall": WALL, "criteria": {"palette": {"colors": WALL_COLORS}}}
+            finish_wall(work, spec, {}, lambda *_: None)
+            # Compare bytes from ba9f51db using this same picture and Pillow 13.
+            self.assertEqual(sha256((out / "walls.png").read_bytes()).hexdigest(),
+                             "e15ca7dac31db7b9de3e260d78d07cd70b09713d179debddb5ee3665cd5f87b8")
+            self.assertEqual(sha256((out / "walls-low.png").read_bytes()).hexdigest(),
+                             "a639f69d757c711577d79fe88f899c061b27d342eb8325657025c3e13d898a20")
+
+    def test_top_wall_fit_alpha_and_cut(self):
+        for front_height in (1, 2):
+            with self.subTest(front_height=front_height), tempfile.TemporaryDirectory() as temp:
+                settings = {"view": "top-down", "tileSize": 16, "frontHeight": front_height}
+                (width, height), boxes = slots(settings)
+                self.assertEqual((width, height, len(boxes)), (144, (2 * front_height + 3) * 16, 7))
+                sheet = np.zeros((height, width, 4), dtype=np.uint8)
+                for i, (x, y) in enumerate(boxes):
+                    if i in (0, 3, 5):
+                        sheet[y:y + 8, x:x + 16] = (160, 160, 160, 255)
+                        sheet[y + 8:y + 16 * front_height, x:x + 16] = (96, 96, 96, 255)
+                    else:
+                        y += 16 * (front_height - 1)
+                        sheet[y:y + 16, x:x + 16] = (160, 160, 160, 255)
+                source = np.repeat(np.repeat(sheet, 3, axis=0), 3, axis=1)
+                source[source[..., 3] == 0] = (250, 0, 250, 255)
+                fitted = normalize(source, settings, WALL_COLORS)
+                self.assertTrue(fitted["ok"], fitted["checks"])
+                np.testing.assert_array_equal(fitted["placed"], sheet)
+
+                x, y = boxes[0]
+                bad = sheet.copy()
+                bad[y + 2, x + 2, 3] = 128
+                bad[0, 0, 3] = 255
+                self.assertEqual(np.argwhere(alpha_marks(bad, settings)).tolist(), [[0, 0], [y + 2, x + 2]])
+                if front_height == 2:
+                    x, y = boxes[1]
+                    bad[y, x] = (160, 160, 160, 255)
+                    self.assertTrue(alpha_marks(bad, settings)[y, x])
+
+                work = Path(temp)
+                (work / "out").mkdir()
+                previews = {}
+                def review(name, label, image):
+                    previews[name] = (label, image)
+
+                spec = {"wall": settings, "criteria": {"palette": {"colors": WALL_COLORS}}}
+                Image.fromarray(bad).save(work / "picture.png")
+                checks, result = finish_wall(work, spec, {}, review)
+                self.assertFalse(next(row for row in checks if row["id"] == "alpha")["ok"])
+                self.assertFalse(result)
+                Image.fromarray(sheet).save(work / "picture.png")
+                checks, result = finish_wall(work, spec, {}, review)
+                self.assertTrue(all(row["ok"] for row in checks))
+                self.assertEqual(result["wall"]["high"], "walls.png")
+                self.assertNotIn("low", result["wall"])
+                self.assertEqual([file.name for file in (work / "out").iterdir()], ["walls.png"])
+                strip = load_rgba(work / "out/walls.png")
+                self.assertEqual(strip.shape, (16 * front_height, 112, 4))
+                self.assertEqual(int(strip[0, 16, 3]), 255 if front_height == 1 else 0)
+                self.assertEqual(previews["room.png"][1].size, (336, (7 + front_height) * 16))
+                preview = np.asarray(previews["room.png"][1])
+                self.assertTrue(((preview[..., 0] > 160) & (preview[..., 1] > 160) & (preview[..., 2] < 160)).any())
+
+    def test_top_wall_room_corner_and_substitution(self):
+        walls = {(1, 0), (1, 1), (0, 1)}
+        self.assertEqual(top_room_role(0, 0, walls, {(1, 1)}), ("outer-top-left", ""))
+        self.assertEqual(top_room_role(0, 0, walls, set()), ("inner-bottom-right", ""))
+        walls.add((-1, 0))
+        self.assertEqual(top_room_role(0, 0, walls, set()), ("top", "T"))
+        walls.add((0, -1))
+        self.assertEqual(top_room_role(0, 0, walls, set()), ("top", "+"))
+
     def test_wall_brightness_is_a_notice_and_a_missing_pixel_blocks(self):
         for layout in (6, 10):
             with self.subTest(layout=layout):

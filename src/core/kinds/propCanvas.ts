@@ -1,3 +1,4 @@
+import { propSettingsProblem, type PropJson, type PropSettings } from '../../shared/kinds'
 // W61c: the picture side of a prop's 「그림판 크기 바꾸기」 (src/shared/propCanvas.ts): moving and cutting the cels, counting
 // the painted cells cut away, and moving the finishing points by the same amount.
 import type { KindFinish } from '../../shared/kinds'
@@ -133,4 +134,12 @@ export function propCanvasView(request: KindRequestFile | null, latest: VersionF
   const plan = propCanvasPlan(prop, size, 'both')
   const { width, height } = typeof plan === 'string' ? request.defaults.canvas : plan.to
   return { size, tileSize: prop.tileSize, view: prop.view, exitFrame: prop.exitFrame, width, height, why: propCanvasWhy(latest, draftHash) }
+}
+
+export function propExitFields(prop: PropSettings): Pick<PropJson, 'exitFrame' | 'exitSide' | 'exitState' | 'exitSet'> {
+  const { exitFrame, exitSide, exitState, exitSet } = prop
+  if (exitSide === undefined && exitState === undefined && exitSet === undefined) return exitFrame ? { exitFrame: true } : {}
+  const problem = propSettingsProblem(prop)
+  if (problem) throw new Error(problem)
+  return { exitFrame: true, ...(exitSide && exitState && exitSet && { exitSide, exitState, exitSet }) }
 }

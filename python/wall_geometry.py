@@ -1,22 +1,38 @@
-"""Quarter-view wall sheet geometry shared with the app's reference (ported from game-workbench, M6b)."""
+"""Wall sheet geometry shared with the app’s reference sheet."""
 import json
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-RULES = json.loads((Path(__file__).resolve().parents[1] / "resources/rules/wallRules.json").read_text(encoding="utf-8"))
+RULE_FOLDER = Path(__file__).resolve().parents[1] / "resources/rules"
+RULES = json.loads((RULE_FOLDER / "wallRules.json").read_text(encoding="utf-8"))
+TOP_RULES = json.loads((RULE_FOLDER / "topWallRules.json").read_text(encoding="utf-8"))
+TOP_ORIGINALS = [role for role in TOP_RULES["pieces"][:TOP_RULES["required"]] if role not in TOP_RULES["mirrors"]]
+
+
+def piece_height(settings):
+    size = settings["tileSize"]
+    if settings.get("view") == "top-down":
+        return size * settings["frontHeight"]
+    return size * settings["height"] + size // 2
 
 
 def slots(settings):
-    size, height, count = (settings[key] for key in ("tileSize", "height", "layout"))
+    size = settings["tileSize"]
+    height = piece_height(settings)
+    if settings.get("view") == "top-down":
+        cols = (len(TOP_ORIGINALS) + 1) // 2
+        boxes = [(size + i % cols * 2 * size, size + i // cols * (height + size))
+                 for i in range(len(TOP_ORIGINALS))]
+        return ((2 * cols + 1) * size, 2 * height + 3 * size), boxes
+    count = settings["layout"]
     cols = count // 2
     width = (cols * 5 + 1) * size // 2
-    piece_height = height * size + size // 2
     top = size * 7 // 8
-    stride = piece_height + (3 * size - 2 * top)
+    stride = height + (3 * size - 2 * top)
     boxes = [(size + i % cols * (5 * size // 2), top + i // cols * stride) for i in range(count)]
-    return (width, 2 * piece_height + 3 * size), boxes
+    return (width, 2 * height + 3 * size), boxes
 
 
 def faces(size, height):
@@ -30,6 +46,30 @@ def faces(size, height):
         rows = np.flatnonzero(top[:, x])
         solid[:, x] = (yy[:, x] >= rows[0]) & (yy[:, x] <= rows[-1] + height)
     return top, solid
+
+
+
+def piece_regions(settings, i):
+    size = settings["tileSize"]
+    if settings.get("view") == "top-down":
+        raised = TOP_ORIGINALS[i] in TOP_RULES["raised"]
+        height = piece_height(settings)
+        yy = np.indices((height, size))[0]
+        solid = yy >= (0 if raised else height - size)
+        cap = yy < size // 2 if raised else solid
+        return cap, solid & ~cap, np.zeros_like(solid)
+    cap, solid = faces(size, settings["height"] * size)
+    left = np.indices(solid.shape)[1] < size // 2
+    return cap, solid & ~cap & left, solid & ~cap & ~left
+
+
+def expected_solid(settings):
+    (width, height), boxes = slots(settings)
+    size, rows = settings["tileSize"], piece_height(settings)
+    expected = np.zeros((height, width), bool)
+    for i, (x, y) in enumerate(boxes):
+        expected[y:y + rows, x:x + size] = np.logical_or.reduce(piece_regions(settings, i))
+    return expected
 
 
 def block(size, height):

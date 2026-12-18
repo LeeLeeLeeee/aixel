@@ -38,7 +38,7 @@
  * ```
  */
 
-import type { RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallLayout } from '../../shared/tileKinds'
+import type { RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
 import type { TileEdgeValues } from '../../shared/tileEdgeShape'
 
 /**
@@ -72,11 +72,13 @@ export type TilesetLowerSide = { source: 'words'; description: string; opaque?: 
  */
 export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; band: number }
 
+type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<Extract<WallSettings, { view: 'top-down' }>, 'actor'>
+
 /** `input.json.kindSpec` for 02–04 of a tile kind: game-workbench `spec.json` fields as the ported 02 reads them. */
 export type TileStageSpec =
   | { kind: 'material'; material: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView } }
   | { kind: 'tileset'; tileset: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide; edge?: TileEdgeSpec } }
-  | { kind: 'wall'; wall: { view: 'quarter'; tileSize: number; height: number; layout: WallLayout } }
+  | { kind: 'wall'; wall: WallStageSpec }
 
 /**
  * - `material-start`: ports the first half of `material_tile.py`, with its two routes. `swatch` (2–4 variants and a
@@ -106,7 +108,7 @@ export interface TilePySpec {
   material?: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView }
   /** `variantPatch`: true for every 47-tile tileset (the core sets it), false for 16 (game-workbench `extra_tiles`). */
   tileset?: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide; edge?: TileEdgeSpec }
-  wall?: { view: 'quarter'; tileSize: number; height: number; layout: WallLayout }
+  wall?: WallStageSpec
   criteria: {
     palette: { colors: string[] }
   }
@@ -174,8 +176,8 @@ export interface TilePyResult {
   tileset?: Record<string, unknown>
   /** tileset-motion: bake key, sheet blobs, and edge checks (M41 contract 4). */
   motion?: TileMotionRunResult
-  /** wall: the two strips under `out/` and the seam list (`05-wall/seams.json`). */
-  wall?: { high: 'walls.png'; low: 'walls-low.png'; seams: { pairs: number; issues: Record<string, unknown>[] } }
+  /** wall: the atlas strips under `out/` and the seam list (`05-wall/seams.json`). */
+  wall?: { high: 'walls.png'; low?: 'walls-low.png'; seams: { pairs: number; issues: Record<string, unknown>[] } }
   /** Review pictures under `out/` with the label the screen shows. */
   review: { file: string; label: string }[]
   /** Same five fields as `python/stage.py` failure.json. */

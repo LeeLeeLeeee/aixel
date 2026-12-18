@@ -20,6 +20,6 @@ export function roomCompatibilityWarning(profile: Pick<StageDefaults, 'view' | '
     const size = tile.width === tile.height ? tile.width : `${tile.width}×${tile.height}`
     notes.push(`한 칸 크기는 게임이 ${size}px, ${name} ${spec.tileSize}px입니다.`)
   }
-  if (kind !== 'wall' && gameView !== spec.view) notes.push(`시점은 게임이 ${views[gameView]}, ${name} ${views[spec.view]}입니다.`)
+  if (gameView !== spec.view) notes.push(`시점은 게임이 ${views[gameView]}, ${name} ${views[spec.view]}입니다.`)
   return notes.length ? `${notes.join(' ')} 새 방의 기본 설정과 맞지 않을 수 있습니다.` : null
 }

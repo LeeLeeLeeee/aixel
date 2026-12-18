@@ -32,7 +32,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
         settings.kind === 'tileset' ? tilesetCanvas(settings.tileset) : wallSlots(settings.wall)
       const view = settings.kind === 'material' ? settings.material.view : settings.kind === 'tileset' ? settings.tileset.view : settings.wall.view
       const fit = settings.kind === 'material' ? 'tile' : settings.kind === 'tileset' ? 'island' : 'wall'
-      return { ...withCanvas(profile, { width: canvas.width, height: canvas.height }, canvas.height, fit), view: view === 'top-down' ? 'top' : 'side' }
+      return { ...withCanvas(profile, { width: canvas.width, height: canvas.height }, canvas.height, fit), view: view === 'top-down' ? 'top' : 'side', ...(settings.kind === 'wall' && { camera: view }) }
     },
     graph(asset, request) {
       const finish: StageDef = {

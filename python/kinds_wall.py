@@ -11,7 +11,7 @@ from quality import colour_keys
 from tile_fit import as_check, failure_picture, sample_foreground, wants_check
 from pixel_components import components
 from stage import tile_location_check
-from wall_geometry import RULES, block, faces, low_piece, slots
+from wall_geometry import RULES, TOP_ORIGINALS, TOP_RULES, block, expected_solid, faces, low_piece, piece_height, piece_regions, slots
 
 
 PIECE_NAMES = (
@@ -21,16 +21,10 @@ PIECE_NAMES = (
 
 
 def alpha_marks(image, settings):
-    size = settings["tileSize"]
-    rise = settings["height"] * size
-    (w, h), boxes = slots(settings)
+    (w, h), _ = slots(settings)
     if image.shape != (h, w, 4):
         return None
-    _, solid = faces(size, rise)
-    expected = np.zeros((h, w), bool)
-    for x, y in boxes:
-        expected[y:y + len(solid), x:x + size] = solid
-    return image[..., 3] != expected * 255
+    return image[..., 3] != expected_solid(settings) * 255
 
 
 def picture_checks(image, settings, skips=None):
@@ -95,9 +89,10 @@ def reversed_wall_foot(foreground, logical_height):
 def normalize(source, settings, colors):
     """Apply the shared tileset foreground and block sampling to each reference slot."""
     (w, h), boxes = slots(settings)
-    size, cols = settings["tileSize"], settings["layout"] // 2
-    _, solid = faces(size, settings["height"] * size)
-    ph = len(solid)
+    size = settings["tileSize"]
+    is_top = settings.get("view") == "top-down"
+    cols = (len(boxes) + 1) // 2
+    slot_height = piece_height(settings)
     sx, sy = source.shape[1] / w, source.shape[0] / h
     if painted_checker(source):
         message = "배경에 그려진 회색 체커 무늬가 있습니다. 단색 자홍 배경으로 다시 그려 주세요."
@@ -119,12 +114,7 @@ def normalize(source, settings, colors):
     transparent[~mask] = 0
     logical = np.zeros((h, w, 4), np.uint8)
     design = np.zeros_like(logical)
-    # Accept one logical pixel at a silhouette edge, but keep interior gaps visible to the check.
-    padded = np.pad(solid, 1)
-    nearby = [padded[dy:dy + ph, dx:dx + size] for dy, dx in ((0, 1), (1, 0), (1, 2), (2, 1))]
-    inner = solid & np.logical_and.reduce(nearby)
-    outer = solid | np.logical_or.reduce(nearby)
-    ylimit = round((boxes[0][1] + ph + boxes[cols][1]) * sy / 2)
+    ylimit = round((boxes[0][1] + slot_height + boxes[cols][1]) * sy / 2)
     xlimits = [0, *[round((boxes[i - 1][0] + size + boxes[i][0]) * sx / 2) for i in range(1, cols)],
                source.shape[1]]
     problems, details, outline_pieces, wide_pieces = [], [], [], []
@@ -140,11 +130,21 @@ def normalize(source, settings, colors):
         left, right = xlimits[col:col + 2]
         sample = transparent[top:bottom, left:right]
         yy, xx = np.nonzero(sample[..., 3] >= ALPHA)
-        role = RULES["pieces"][i][0]
-        label = f"{i + 1}번 {PIECE_NAMES[i]}"
+        role = TOP_ORIGINALS[i] if is_top else RULES["pieces"][i][0]
+        label = f"{i + 1}번 {role if is_top else PIECE_NAMES[i]}"
         if not len(xx):
             problems.append(f"{label} 조각이 비었습니다.")
             continue
+        solid = np.logical_or.reduce(piece_regions(settings, i))
+        start = slot_height - size if is_top and role not in TOP_RULES["raised"] else 0
+        y += start
+        solid = solid[start:]
+        ph = len(solid)
+        # Align one logical pixel at an edge. Interior gaps stay visible to the check.
+        padded = np.pad(solid, 1)
+        nearby = [padded[dy:dy + ph, dx:dx + size] for dy, dx in ((0, 1), (1, 0), (1, 2), (2, 1))]
+        inner = solid & np.logical_and.reduce(nearby)
+        outer = solid | np.logical_or.reduce(nearby)
         x0, x1, y0, y1 = int(xx.min()), int(xx.max()) + 1, int(yy.min()), int(yy.max()) + 1
         pw, height = x1 - x0, y1 - y0
         xshift = abs((left + (x0 + x1) / 2) / sx - (x + size / 2))
@@ -215,7 +215,7 @@ def normalize(source, settings, colors):
 
 def extract(image, settings):
     size = settings["tileSize"]
-    height = settings["height"] * size + size // 2
+    height = piece_height(settings)
     return [image[y:y + height, x:x + size].copy() for x, y in slots(settings)[1]]
 
 
@@ -358,14 +358,20 @@ def seam_issues(high, lows, walls, size):
     return issues, pairs
 
 
+def sample_actor(size):
+    half = size // 2
+    actor = Image.new("RGBA", (half, size))
+    draw = ImageDraw.Draw(actor)
+    draw.ellipse((half // 4, 0, half * 3 // 4, size // 3), fill="#c8ced7")
+    draw.polygon([(half // 4, size // 3), (half * 3 // 4, size // 3), (half - 1, size - 1), (0, size - 1)], fill="#8c97a8")
+    return actor
+
+
 def render_room(high, lows, walls, size, actor=None):
     half = size // 2
     rise = len(high[0]) - half
     if actor is None:
-        actor = Image.new("RGBA", (half, size))
-        draw = ImageDraw.Draw(actor)
-        draw.ellipse((half // 4, 0, half * 3 // 4, size // 3), fill="#c8ced7")
-        draw.polygon([(half // 4, size // 3), (half * 3 // 4, size // 3), (half - 1, size - 1), (0, size - 1)], fill="#8c97a8")
+        actor = sample_actor(size)
     room = Image.new("RGBA", (size * 10, rise + size * 6), "#242836")
     origin = room.width // 2 - half, rise + size // 2
 
@@ -388,6 +394,85 @@ def render_room(high, lows, walls, size, actor=None):
     return room
 
 
+TOP_SAMPLE_ROOMS = (
+    ("#########", "#...#...#", "#...#...#", "#########", "#...#...#", "#########"),
+    ("#########", "#.......#", "#.......#", "####....#", "   #....#", "   ######"),
+)
+
+
+def top_room_role(x, y, walls, floor):
+    # N, E, S, W bits are shared with the wall mask used by the game.
+    sides = ((0, -1, 1), (1, 0, 4), (0, 1, 16), (-1, 0, 64))
+    neighbors = [(dx, dy, bit) for dx, dy, bit in sides if (x + dx, y + dy) in walls]
+    mask = sum(bit for _, _, bit in neighbors)
+
+    def straight(first, second, preferred, other):
+        if first in floor:
+            return preferred
+        if second in floor or (second in walls and first not in walls):
+            return other
+        return preferred
+
+    horizontal = straight((x, y + 1), (x, y - 1), "top", "bottom")
+    vertical = straight((x + 1, y), (x - 1, y), "left", "right")
+    if not mask:
+        return "top", "?"
+    if not mask & (1 | 16):
+        return horizontal, ""
+    if not mask & (4 | 64):
+        return vertical, ""
+    corner = TOP_RULES["corners"].get(str(mask))
+    if corner:
+        diagonal = (x + sum(dx for dx, _, _ in neighbors), y + sum(dy for _, dy, _ in neighbors))
+        return corner[0 if diagonal in floor else 1], ""
+    if mask == TOP_RULES["cross"]:
+        return horizontal, "+"
+    tee = TOP_RULES["tees"][str(mask)]
+    return (vertical if tee.endswith(("-left", "-right")) else horizontal), "T"
+
+
+def render_top_rooms(pieces, settings, actor=None):
+    size = settings["tileSize"]
+    rise = (settings["frontHeight"] - 1) * size
+    if actor is None:
+        actor = sample_actor(size)
+    rooms = Image.new("RGBA", (21 * size, 8 * size + rise), "#242836")
+    art = {role: Image.fromarray(piece) for role, piece in zip(TOP_ORIGINALS, pieces)}
+    for role, original in TOP_RULES["mirrors"].items():
+        if original in art:
+            art[role] = art[original].transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    draw = ImageDraw.Draw(rooms)
+    for index, sample in enumerate(TOP_SAMPLE_ROOMS):
+        walls = {(x, y) for y, row in enumerate(sample) for x, c in enumerate(row) if c == "#"}
+        floor = {(x, y) for y, row in enumerate(sample) for x, c in enumerate(row) if c == "."}
+        left = (1 + 10 * index) * size
+        top = size + rise
+
+        def pos(x, y):
+            return left + x * size, top + y * size
+
+        for x, y in floor:
+            px, py = pos(x, y)
+            draw.rectangle((px, py, px + size - 1, py + size - 1), fill="#6a6259")
+        labels = []
+        actor_cell = (2, 2) if index == 0 else (6, 3)
+        for y in range(len(sample)):
+            for x in range(len(sample[y])):
+                px, py = pos(x, y)
+                if (x, y) not in walls:
+                    continue
+                role, substitute = top_room_role(x, y, walls, floor)
+                rooms.alpha_composite(art[role], (px, py - rise))
+                if substitute:
+                    labels.append((px + size // 2, py + size // 2, substitute))
+            if actor_cell[1] == y:
+                px, py = pos(*actor_cell)
+                rooms.alpha_composite(actor, (px + (size - actor.width) // 2, py + size - actor.height))
+        for px, py, label in labels:
+            draw.text((px, py), label, anchor="mm", fill="#ffe085", stroke_width=1, stroke_fill="#242836")
+    return rooms
+
+
 def room_actor(folder):
     actor_file = folder / "actor.png"
     actor = None
@@ -400,15 +485,19 @@ def room_actor(folder):
 
 
 def run(folder, spec, args, review, *, skips=None):
-    """wall: picture checks, the high and low strips, the seam list and the sample room (game-workbench wall.py)."""
+    """wall: picture checks, the atlas strips, the seam list and the sample room (game-workbench wall.py)."""
     settings, colors = spec["wall"], spec["criteria"]["palette"]["colors"]
     size = settings["tileSize"]
     source = load_rgba(folder / "picture.png")
+    is_top = settings.get("view") == "top-down"
     if args.get("roomOnly"):
         marks = alpha_marks(source, settings)
         if marks is None:
             return [], {}
         source[marks & (source[..., 3] != 255)] = (255, 76, 148, 255)
+        if is_top:
+            review("room.png", "견본 방 · 사각 방과 ㄱ자 방", render_top_rooms(extract(source, settings), settings, room_actor(folder)))
+            return [], {}
         high, lows = room_pieces(source, settings)
         review("room.png", "인물을 세운 견본 방", render_room(high, lows, room_layout(settings["layout"]), size, room_actor(folder)))
         return [], {}
@@ -429,6 +518,11 @@ def run(folder, spec, args, review, *, skips=None):
             if not row["ok"]:
                 row["text"] += " 손질에서 고쳐 주세요."
         return checks, {}
+    if is_top:
+        pieces = extract(source, settings)
+        review("room.png", "견본 방 · 사각 방과 ㄱ자 방", render_top_rooms(pieces, settings, room_actor(folder)))
+        Image.fromarray(np.concatenate(pieces, axis=1)).save(folder / "out" / "walls.png")
+        return checks, {"wall": {"high": "walls.png", "seams": {"pairs": 0, "issues": []}}}
     high, lows = room_pieces(source, settings)
     walls = room_layout(settings["layout"])
     issues, pairs = [], 0

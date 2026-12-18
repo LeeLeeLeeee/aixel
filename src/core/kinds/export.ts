@@ -17,7 +17,7 @@ import { isTileKind } from './tileStages'
 import type { TileKindEntry } from './tileRegistry'
 import { readKindRequest, readTileRequest } from '../stages/kinds'
 import { checkEffect, insidePoint } from './effectChecks'
-import { propFinishBeforeCanvasChange } from './propCanvas'
+import { propExitFields, propFinishBeforeCanvasChange } from './propCanvas'
 import type { KindEntry } from './registry'
 
 type Files = MethodExport['files']
@@ -109,7 +109,7 @@ async function exportProp(asset: AssetHandle, { document: doc, inputs }: Version
     anchor: xy(finish.anchor),
     collision: finish.collision,
     ...(finish.light && { light: { ...finish.light, at: xy(finish.light.at) } }),
-    ...(prop.exitFrame && { exitFrame: true })
+    ...propExitFields(prop)
   }
   const names = KIND_BUNDLE_FILES.prop
   if (request.layered) {

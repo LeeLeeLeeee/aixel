@@ -335,6 +335,44 @@ describe('rig positions in an export bundle', () => {
   })
 })
 
+describe('W93 문틀 보내기', () => {
+  const prop = {
+    footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'top-down',
+    shadow: false, light: null, exitFrame: true
+  } as const
+  const directed = { exitSide: 'up', exitState: 'locked', exitSet: 'stone_door' } as const
+
+  it.each([{}, directed])('문틀 설정을 prop.json에 저장합니다 (%j)', async (exit) => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '돌 문틀', request: '회색 돌 문틀', gameId: null,
+      settings: { kind: 'prop', prop: { ...prop, ...exit } }
+    })
+    const image = blankImage(16, 16)
+    setPixel(image, 8, 14, RED)
+    setPixel(image, 8, 15, DARK)
+    const collision = { x: 4, y: 14, width: 8, height: 2 }
+    const finish = { kind: 'prop', anchor: { x: 8, y: 16 }, collision, light: null } as const
+    const doc = { ...pixelDocument(16, 16, [RED, DARK], await asset.blobs.put(encodePng(image), 'png')), finish }
+    const stage = new StageStore<PixelDocument>(asset, '05-prop')
+    await stage.createDraft(doc, 'human')
+    await stage.commitVersion('human')
+    const { dir } = await writeExportBundle(lib, asset.meta.assetId)
+    const value = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
+    expect(value).toEqual({ footprint: [1, 1], tileSize: 16, anchor: [8, 16], collision, exitFrame: true, ...exit })
+  })
+
+  it('방향만 적은 문틀과 에셋 이름 규칙에 맞지 않는 벌 이름을 막습니다', async () => {
+    const { root } = await tempLibrary()
+    const create = (exit: { exitSide?: 'up'; exitState?: 'locked'; exitSet?: string }) => createKindAsset({
+      root, name: '돌 문틀', request: '회색 돌 문틀', gameId: null,
+      settings: { kind: 'prop', prop: { ...prop, ...exit } }
+    })
+    await expect(create({ exitSide: 'up' })).rejects.toThrow('모두 채워 주세요')
+    await expect(create({ ...directed, exitSet: 'Stone-Door' })).rejects.toThrow('벌 이름은')
+  })
+})
+
 describe('게임에 보내기 (M3)', () => {
   it('warns about current room settings and still sends the confirmed prop', async () => {
     const lib = await tempLibrary()

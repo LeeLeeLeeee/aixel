@@ -6,9 +6,9 @@
 
 import wallRules from '../../../resources/rules/wallRules.json'
 import {
-  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, tilesetQuarterSides, tilesetTileSize,
+  TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, TOP_WALL_ORIGINALS, TOP_WALL_ROLES, topWallOriginal, wallPieceHeight, tilesetQuarterSides, tilesetTileSize,
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
-  type TilesetExportFields, type TilesetJson, type TilesetSettings, type WallJson, type WallSettings
+  type TilesetExportFields, type TilesetJson, type TilesetSettings, type QuarterWallJson, type TopWallJson, type WallSettings
 } from '../../shared/tileKinds'
 import { QUARTER_SIDE_DEFAULTS, type QuarterSides } from '../../shared/quarterSides'
 import { openAsset, type AssetHandle } from '../asset'
@@ -48,7 +48,22 @@ function row(images: Rgba[], width: number, height: number): Rgba {
 }
 
 /** game-workbench `kinds/wall.py` `manifest`, from the settings and wallRules.json. */
-export function wallJson(wall: Pick<WallSettings, 'tileSize' | 'height' | 'layout'>): WallJson {
+export function wallJson(wall: Extract<WallSettings, { view: 'top-down' }>): TopWallJson
+export function wallJson(wall: Pick<Extract<WallSettings, { view: 'quarter' }>, 'tileSize' | 'height' | 'layout'>): QuarterWallJson
+export function wallJson(
+  wall: Extract<WallSettings, { view: 'top-down' }> | (Pick<Extract<WallSettings, { view: 'quarter' }>, 'tileSize' | 'height' | 'layout'> & { view?: 'quarter' })
+): QuarterWallJson | TopWallJson {
+  if (wall.view === 'top-down') {
+    return {
+      version: 2, view: wall.view, tileSize: wall.tileSize, frontHeight: wall.frontHeight,
+      file: TILE_KIND_BUNDLE_FILES.wall.high, columns: TOP_WALL_ORIGINALS.length,
+      pieces: TOP_WALL_ROLES.map((role, index) => {
+        const original = topWallOriginal(role)
+        return { index, role, atlas: [TOP_WALL_ORIGINALS.indexOf(original), 0], flipX: original !== role }
+      }),
+      fallback: TOP_WALL_ROLES.indexOf('top')
+    }
+  }
   const { tileSize: size, height, layout } = wall
   return {
     version: 1, view: 'quarter', tileSize: size, tileWidth: size, tileHeight: size / 2, columns: layout,
@@ -204,14 +219,24 @@ async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument
   const checked = await stageArtifactsOf(asset, WALL_FINISH_STAGE, doc)
   const pieces = finish?.kind === 'wall' ? checked?.kind?.wallPieces ?? finish.pieces : null
   if (!pieces) throw new Error('마무리의 벽 조각이 없습니다. 마무리를 다시 실행해 주세요.')
+  const names = TILE_KIND_BUNDLE_FILES.wall
+  const high = await asset.blobs.get(pieces.high)
+  if (settings.wall.view === 'top-down') {
+    const value = wallJson(settings.wall)
+    const image = decodePng(high)
+    if (image.width !== value.columns * value.tileSize || image.height !== wallPieceHeight(settings.wall)) {
+      throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
+    }
+    return bundle(doc, 'wall', [{ path: names.high, bytes: high }, json(names.json, value)])
+  }
+  if (!pieces.low) throw new Error('마무리의 낮은 벽 조각이 없습니다. 마무리를 다시 실행해 주세요.')
   const value = wallJson(settings.wall)
   const width = value.columns * value.tileSize
-  const strips = { high: await asset.blobs.get(pieces.high), low: await asset.blobs.get(pieces.low) }
+  const strips = { high, low: await asset.blobs.get(pieces.low) }
   for (const [key, bytes] of Object.entries(strips) as ['high' | 'low', Buffer][]) {
     const image = decodePng(bytes)
     if (image.width !== width || image.height !== value.tileHeight + value[key].height) throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
   }
-  const names = TILE_KIND_BUNDLE_FILES.wall
   return bundle(doc, 'wall', [{ path: names.high, bytes: strips.high }, { path: names.low, bytes: strips.low }, json(names.json, value)])
 }
 

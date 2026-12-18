@@ -633,7 +633,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         </div>
         : showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
           label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
-        : showRoom ? <div className="tw-preview"><img src={room} alt="인물을 세운 견본 방" /></div>
+        : showRoom ? <div className="tw-preview"><img src={room} alt={settings?.kind === 'wall' && settings.wall.view === 'top-down' ? '견본 방 · 사각 방과 ㄱ자 방' : '인물을 세운 견본 방'} /></div>
         // W84: a tileset's result is its pieces on one sheet, over the checker (a 빈 곳 덮개's first piece is clear).
         : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"
           {...(p.kind === 'tileset' ? { className: 'tw-result-sheet', style: { width: width * canvasScale } } : {})} /> : null}</div>

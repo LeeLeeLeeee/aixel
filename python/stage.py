@@ -760,6 +760,7 @@ def prepare_tile_contacts(image, spec, run_dir):
 
 def tile_inspect(image, spec, colors, skips):
     """02–04 checks of the tile kinds: canvas, palette and the kind's alpha rule. No outline or height checks."""
+    from wall_geometry import expected_solid as wall_expected_solid
     import tile_quality
     from tileset_geometry import alpha_marks
 
@@ -802,14 +803,7 @@ def tile_inspect(image, spec, colors, skips):
         checks.append(check("alpha", label, marks is not None and not marks.any(), detail,
                             f"{marks.sum()}칸" if marks is not None else "확인 필요", level="block", mask=marks))
     else:
-        marks = None
-        if fits:
-            regions, _, boxes = tile_quality.wall_face_marks(image, settings)
-            solid = regions[0] | regions[1] | regions[2]
-            expected = np.zeros_like(alpha)
-            for x, y in boxes:
-                expected[y:y + solid.shape[0], x:x + solid.shape[1]] = solid * 255
-            marks = alpha != expected
+        marks = alpha != wall_expected_solid(settings) * 255 if fits else None
         checks.append(check("alpha", label, marks is not None and not marks.any(), "조각 틀 안은 불투명, 밖은 투명입니다.",
                             f"{marks.sum()}칸" if marks is not None else "확인 필요", level="block", mask=marks))
     return checks

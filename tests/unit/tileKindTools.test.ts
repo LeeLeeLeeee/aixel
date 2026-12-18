@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import wallRules from '../../resources/rules/wallRules.json'
+import { sha256 } from '../../src/core/hash'
 import { exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
 import { tileEditableMask, tileMortarCells } from '../../src/core/kinds/tileProtection'
 import { tilesetReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
@@ -67,6 +68,8 @@ describe('벽 세트 wall.json', () => {
     const value = wallJson({ tileSize: 16, height: 2, layout: 10 })
     expect(value).toMatchObject({ version: 1, view: 'quarter', tileWidth: 16, tileHeight: 8, columns: 10, high: { file: 'walls.png', height: 32 }, low: { file: 'walls-low.png', height: 8 }, fallback: wallRules.fallback })
     expect(value.pieces.map(({ role, mask, atlas }) => [role, mask, atlas])).toEqual(wallRules.pieces.slice(0, 10).map(([role, mask], i) => [role, mask, [i, 0]]))
+    const original = wallJson({ tileSize: 32, height: 2, layout: 6 })
+    expect(sha256(Buffer.from(JSON.stringify(original, null, 2) + '\n'))).toBe('3d3d297a70c225842a71b075d0bf9139c0a7f8b69380cb529de130149e294fdd')
   })
 })
 

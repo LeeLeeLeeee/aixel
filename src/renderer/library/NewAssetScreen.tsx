@@ -467,6 +467,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }, [ask?.n])
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
+    if (id !== gameId) {
+      setTileForm((form) => ({ ...form, size: '', view: '' }))
+      setKindForm((form) => ({ ...form, tileSize: '', view: '' }))
+    }
     setGameId(id)
   }
 

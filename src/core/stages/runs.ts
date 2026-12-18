@@ -24,7 +24,7 @@ import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
 import { isTileKind } from '../kinds/tileStages'
-import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, wallReferencePngs } from '../kinds/tileReferences'
+import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, topWallDesignGuide, topWallReferencePng, wallReferencePngs } from '../kinds/tileReferences'
 import { composedIsland } from '../kinds/tileCompose'
 import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
@@ -181,7 +181,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const spec = await readCharacterSpec(ctx.asset)
   const { tile, kindRequest } = run
   const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
-  const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
+  const guide = guideName === '01-wall' && tile?.settings.kind === 'wall' && tile.settings.wall.view === 'top-down'
+    ? topWallDesignGuide(tile.settings.wall)
+    : await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
   // Reading the draft and the inputs, and checking them, happen under the lock: another run cannot move them in between.
   return graphLock(ctx.asset, async () => {
     // W79 리뷰 7: the 시안 list stays as it is while a 다시 그리기 of one of them goes on.
@@ -1646,7 +1648,10 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     }
     if (design.band) rules.push(BAND_RULE)
     if (design.edge) rules.push(shape.lower.source === 'empty' ? EDGE_EMPTY_RULE : EDGE_RULE)
-  } else if (settings?.kind === 'wall') {
+  } else if (settings?.kind === 'wall' && settings.wall.view === 'top-down') {
+    rules.push(`위에서 봄 · 벽 높이 ${settings.wall.frontHeight}칸`)
+    await addReference('벽 조각 틀', 'wall-ref.png', topWallReferencePng(settings.wall))
+  } else if (settings?.kind === 'wall' && settings.wall.view === 'quarter') {
     const { layout } = settings.wall
     rules.push(`쿼터뷰 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
     const { frame, room } = wallReferencePngs(settings.wall)

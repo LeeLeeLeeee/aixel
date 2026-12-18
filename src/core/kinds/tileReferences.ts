@@ -5,7 +5,7 @@
  */
 
 import rules from '../../../resources/rules/tilesetRules.json'
-import { tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
+import { TOP_WALL_ORIGINALS, topWallHasFront, topWallOpaqueStart, wallPieceHeight, tilesetCanvas, tilesetIslandCanvas, tilesetTileSize, wallSlots, type TilesetSettings, type WallSettings } from '../../shared/tileKinds'
 import { blankImage, encodePng, type Rgba } from '../png'
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
 import { edgeAllowedBand, edgePiecePixels, edgeShape, edgeSidePixels } from '../../shared/tileEdgeShape'
@@ -593,7 +593,7 @@ export function bandMaskImage(band: Uint8Array, width: number, height: number): 
  * game-workbench `wallReferences`: `frame` is the slot frame on #FA00FA (the 02 canvas, one block per piece), `room` a
  * small room of the same blocks showing how pieces join. Magnified so the frame's longer side is about 1024px.
  */
-export function wallReferencePngs(wall: WallSettings): { frame: Buffer; room: Buffer } {
+export function wallReferencePngs(wall: Extract<WallSettings, { view: 'quarter' }>): { frame: Buffer; room: Buffer } {
   const { tileSize: size, height, layout } = wall
   const tileRows = size / 2
   const rise = height * size
@@ -620,4 +620,40 @@ export function wallReferencePngs(wall: WallSettings): { frame: Buffer; room: Bu
   for (const [x, y] of cells) paint(room, size * 3 + (x - y) * size / 2, size / 2 + Math.round((x + y) * size / 4))
   const scale = Math.max(1, Math.floor(1024 / Math.max(width, rows)))
   return { frame: encodePng(magnify(frame, scale)), room: encodePng(magnify(room, scale)) }
+}
+
+type TopWallSettings = Extract<WallSettings, { view: 'top-down' }>
+
+export function topWallReferencePng(wall: TopWallSettings): Buffer {
+  const { width, height, boxes } = wallSlots(wall)
+  const image = blankImage(width, height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) set(image, x, y, [250, 0, 250])
+  for (const [i, [left, top]] of boxes.entries()) {
+    const role = TOP_WALL_ORIGINALS[i]
+    for (let y = topWallOpaqueStart(wall, role); y < wallPieceHeight(wall); y++) {
+      const shade = topWallHasFront(role) && y >= Math.floor(wall.tileSize / 2) ? 96 : 160
+      for (let x = 0; x < wall.tileSize; x++) set(image, left + x, top + y, [shade, shade, shade])
+    }
+  }
+  return encodePng(magnify(image, Math.max(1, Math.floor(1024 / Math.max(width, height)))))
+}
+
+export function topWallDesignGuide(wall: TopWallSettings): string {
+  const labels: Readonly<Record<string, string>> = {
+    top: '위쪽', bottom: '아래쪽', left: '왼쪽', right: '오른쪽', outer: '바깥', inner: '안쪽'
+  }
+  const pieces = TOP_WALL_ORIGINALS.map((role, i) => {
+    const parts = role.split('-')
+    const name = parts.map((part) => labels[part]).join(' ') + (parts.length === 1 ? ' 직선' : ' 모서리')
+    const faces = topWallHasFront(role) ? '밝은 윗면과 그 아래의 앞면' : '한 칸의 윗면'
+    return `${i + 1}. ${name} · ${faces}`
+  })
+  return [
+    '위에서 본 게임의 벽 세트 시안 한 장을 그립니다.',
+    `참조 틀과 같은 비율로 두 줄에 벽 조각 ${pieces.length}장을 왼쪽부터 그립니다. 한 줄에 최대 ${Math.ceil(pieces.length / 2)}장입니다.`,
+    `조각 자리는 가로 ${wall.tileSize}px × 세로 ${wallPieceHeight(wall)}px입니다. 조각을 자리 아래 끝에 맞춥니다.`,
+    '회색 영역만 빈 곳 없이 벽으로 채웁니다. 틀 밖과 빈 자리에는 단색 #FA00FA를 쓰고, 그림자나 글자를 그리지 않습니다.',
+    '오른쪽 조각은 왼쪽 조각을 뒤집어 만듭니다. 틀에 있는 조각만 그리고, 이은 방은 그리지 않습니다.',
+    ...pieces
+  ].join('\n')
 }
