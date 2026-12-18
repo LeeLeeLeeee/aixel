@@ -265,7 +265,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     expect(await exportStageOf(asset)).toBe('06-parts')
     const written = await writeExportBundle(await openLibrary(root), assetId, options)
     const assetJson = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8'))
-    expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' } })
+    expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' }, groundY: { se: expect.any(Number), ne: expect.any(Number) } })
     expect(assetJson.motions['걷기-ne']).toMatchObject({ of: '걷기', dir: 'ne', frameCount: 2, durations: [130, 140], loop: true })
     for (const name of ['걷기', '걷기-ne']) {
       expect(assetJson.motions[name].partRig.frames).toHaveLength(2)
@@ -318,7 +318,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     })
     const written = { dir: join(root, 'exports', assetId) }
     const assetJson = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8'))
-    expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' } })
+    expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' }, groundY: { se: expect.any(Number), ne: expect.any(Number) } })
     expect(assetJson.motions['걷기-ne']).toMatchObject({ of: '걷기', dir: 'ne' })
   }, 600_000)
 
