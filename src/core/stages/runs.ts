@@ -66,7 +66,7 @@ import { refuseHeld } from '../migrationHold'
 import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from './stageRunRules'
 import type { KindRequestFile, PictureFit } from '../kinds/registry'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
-import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../shared/stageSetup'
+import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT, type StagePythonModule } from '../../shared/stageSetup'
 import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
@@ -748,14 +748,37 @@ export interface PixelStageOptions {
 
 const runProcess = promisify(execFile)
 
-export async function checkPython(pythonPath: string): Promise<{ ok: true; version: string } | { ok: false; error: string; code: 'python-runtime' | 'python-modules' }> {
+const PYTHON_PROBE = `
+import importlib, sys
+
+missing = []
+for module, label in [('PIL', 'Pillow'), ('numpy', 'NumPy')]:
+    try:
+        importlib.import_module(module)
+    except Exception:
+        missing.append(label)
+if missing:
+    print(*missing, sep='\\n')
+    sys.exit(1)
+assert sys.version_info >= (3, 10)
+print(sys.version.split()[0])
+`
+const PYTHON_MODULES: readonly StagePythonModule[] = ['Pillow', 'NumPy']
+
+export async function checkPython(pythonPath: string, timeout = 6000): Promise<
+  { ok: true; version: string } | { ok: false; error: string; code: 'python-runtime' | 'python-modules'; missing?: StagePythonModule[] }
+> {
   try {
-    const { stdout } = await runProcess(pythonPath, ['-B', '-c', 'import sys; assert sys.version_info >= (3, 10); import PIL, numpy; print(sys.version.split()[0])'], { timeout: 6000 })
+    const { stdout } = await runProcess(pythonPath, ['-B', '-c', PYTHON_PROBE], { timeout, killSignal: 'SIGKILL' })
     return { ok: true, version: stdout.trim() }
   } catch (error) {
-    const missing = typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'ENOENT'
-    const modules = error instanceof Error && /(?:ModuleNotFoundError|ImportError):/.test(error.message)
-    return { ok: false, code: modules ? 'python-modules' : 'python-runtime', error: `${missing ? `Python을 찾지 못했습니다(${pythonPath}). ` : ''}${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}` }
+    const noPython = error instanceof Error && 'code' in error && error.code === 'ENOENT'
+    const lines = error instanceof Error && 'stdout' in error ? String(error.stdout).split(/\r?\n/) : []
+    const missing = PYTHON_MODULES.filter((module) => lines.includes(module))
+    const modules = missing.length > 0 || (error instanceof Error && /(?:ModuleNotFoundError|ImportError):/.test(error.message))
+    return { ok: false, code: modules ? 'python-modules' : 'python-runtime',
+      error: `${noPython ? `Python을 찾지 못했습니다(${pythonPath}). ` : ''}${PYTHON_TOOLS_NEEDED}. ${PYTHON_TOOLS_NEXT}`,
+      ...(missing.length ? { missing } : {}) }
   }
 }
 

@@ -88,3 +88,16 @@ it('Pillow나 NumPy가 없는 Python으로 실패하면 그림 도구 안내를 
   await expect(runRigPython(await tempDir(), 'plan', 'current', { resourceRoot, pythonPath: broken }))
     .rejects.toThrow('리그 작업 결과를 읽을 수 없습니다')
 })
+
+it.skipIf(!pythonPath)('Python 검사에서 실패한 모듈을 각각 알린다', async () => {
+  const bin = await tempDir()
+  const python = join(bin, 'python-probe')
+  const modules = join(bin, 'modules')
+  await mkdir(modules)
+  await writeFile(python, `#!/bin/sh\nPYTHONPATH="${modules}" exec "${pythonPath}" -S "$@"\n`, { mode: 0o755 })
+  await expect(checkPython(python)).resolves.toMatchObject({ ok: false, code: 'python-modules', missing: ['Pillow', 'NumPy'] })
+  await writeFile(join(modules, 'PIL.py'), '')
+  await expect(checkPython(python)).resolves.toMatchObject({ ok: false, code: 'python-modules', missing: ['NumPy'] })
+  await writeFile(join(modules, 'numpy.py'), '')
+  await expect(checkPython(python)).resolves.toMatchObject({ ok: true, version: expect.stringMatching(/^3\./) })
+})

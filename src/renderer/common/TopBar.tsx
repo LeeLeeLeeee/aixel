@@ -112,12 +112,19 @@ function PythonNotice(): React.JSX.Element | null {
   )
 }
 
+function pythonStatusText(python: StagePythonStatus | null): string {
+  if (!python) return 'Python 검사 중'
+  if (python.ok) return `${python.automatic ? '자동으로 찾음' : '사용 가능'} · ${python.version}`
+  return `사용 불가 · ${python.missing?.map((module) => `${module} 없음`).join(' · ') ?? python.error}`
+}
+
 function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
   const { settings, error, saveSettings, reloadSettings } = useStageSettings()
   const [edited, setEdited] = useState<StageSettings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [python, setPython] = useState<StagePythonStatus | null>(null)
+  const [copyStatus, setCopyStatus] = useState('')
   const [pythonChecks, setPythonChecks] = useState(0)
   const draft = edited ?? settings
   useEffect(() => {
@@ -135,9 +142,13 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
     ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
   )
-  const shownPython = saving && draft?.pythonPath !== settings?.pythonPath ? null : python
+  const pythonEdited = draft?.pythonPath !== settings?.pythonPath
+  const shownPython = pythonEdited ? null : python
+  const pythonReady = python?.ok === true && !python.automatic
+  const installCommand = shownPython?.ok === false ? shownPython.installCommand : undefined
   const checkPython = (): void => {
     setPython(null)
+    setCopyStatus('')
     setPythonChecks((n) => n + 1)
   }
   const save = async (): Promise<void> => {
@@ -164,14 +175,22 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       </div>
       {draft && settings ? (
         <>
-          <details key={shownPython?.ok === true ? 'ready' : 'check'} open={shownPython?.ok !== true}>
+          <details key={pythonReady ? 'ready' : 'check'} open={!pythonReady}>
             <summary>Python 도구</summary>
             <p className="hint">픽셀·정리 스크립트</p>
             <label className="field-label" htmlFor="python-path">
               Python 파일 위치
             </label>
             <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
-            <p className="hint" role="status">{shownPython === null ? 'Python 검사 중' : shownPython.ok ? `사용 가능 · ${shownPython.version}` : `사용 불가 · ${shownPython.error}`}</p>
+            <p className="hint" role="status" title={shownPython?.ok === false ? shownPython.error : undefined}>
+              {pythonEdited && !saving ? '저장 후 검사' : pythonStatusText(shownPython)}
+            </p>
+            {installCommand ? <div className="pill-row">
+              <code className="hint">{installCommand}</code>
+              <button type="button" className="btn btn-sm" onClick={() => {
+                void navigator.clipboard.writeText(installCommand).then(() => setCopyStatus('복사함'), () => setCopyStatus('복사 실패'))
+              }}>{copyStatus || '설치 명령 복사'}</button>
+            </div> : null}
             {shownPython?.ok === false && !changed && <button type="button" className="btn btn-sm" disabled={saving} onClick={checkPython}>다시 검사</button>}
           </details>
           <label className="check-line">
