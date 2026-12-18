@@ -18,7 +18,6 @@ import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { StageTarget } from '../../src/shared/stages'
 import { openNewAsset } from './newAsset'
-import { toStageScreen } from './stageScreen'
 import { prepareTaskFixture } from './taskFixture'
 import { currentStage, openStage } from './w82Tabs'
 
@@ -101,8 +100,11 @@ async function expectBoxBundle(dir: string): Promise<void> {
   expect([shade.width, shade.height]).toEqual([4 * T, T])
 }
 
-/** 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed; `atTouch` runs on 손질 before it is confirmed. */
-async function throughFinish(page: Page, shot: (name: string) => Promise<void>, atTouch?: () => Promise<void>): Promise<void> {
+/**
+ * 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed. `atTouch` runs on 손질 before it is confirmed; `atFinish` after
+ * 마무리 was run and before its result is taken (it leaves a 마무리 run going).
+ */
+async function throughFinish(page: Page, shot: (name: string) => Promise<void>, hooks: { atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
   for (const [index, step] of ['픽셀', '정리', '손질', '마무리'].entries()) {
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     // The button is there before the confirmed stage has settled; a press that came too early is made again.
@@ -111,8 +113,9 @@ async function throughFinish(page: Page, shot: (name: string) => Promise<void>, 
       await expect(currentStage(page)).toContainText(step, { timeout: 2_000 })
     }).toPass({ timeout: 20_000 })
     if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
+    if (step === '마무리') await hooks.atFinish?.()
     if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
-    if (step === '손질') await atTouch?.()
+    if (step === '손질') await hooks.atTouch?.()
     const confirm = page.getByRole('button', { name: /^1판으로 확정/ })
     await expect(confirm).toBeEnabled()
     if (step === '마무리') {
@@ -179,36 +182,70 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
 
     const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
-    await throughFinish(page, shot, async () => {
-      // 손질: a piece's edge column painted another colour breaks its joins; 다시 검사 says so and 「이음 되돌리기」 puts it back.
-      await expect.poll(() => touch.hasDraft(), { timeout: 20_000 }).toBe(true)
-      const { document } = await touch.readDraft()
-      const clean = decodePng(await framePng(asset, document))
-      const cells = Array.from({ length: T }, (_, y) => ({ x: T - 1, y, color: document.palette.find((color) => color !== pixelAt(clean, T - 1, y))! }))
-      const view = await page.evaluate((target) => window.aixelStages.openStage(target), target('04-touch'))
-      if (!view.ok || !view.stage.draft) throw new Error('손질 작업본을 읽을 수 없습니다')
-      const painted = await page.evaluate(({ target, hash, edit }) => window.aixelStages.editTileWorkspace(target, hash, edit),
-        { target: target('04-touch'), hash: view.stage.draft.documentHash, edit: { kind: 'paint' as const, cut: document.frames[0].id, cells } })
-      expect(painted.ok).toBe(true)
-      await openStage(page, '정리')
-      await openStage(page, '손질')
-      await expect(currentStage(page)).toContainText('손질')
-      await expect(button(page, '이음 되돌리기')).toHaveCount(0)
-      await page.locator('.ws-checks-btn').click()
-      await button(page, '다시 검사').click()
-      const checks = page.getByRole('dialog', { name: '검사 목록' })
-      const seams = checks.getByRole('button', { name: /조각 이음/ })
-      await expect(seams).toContainText('3곳', { timeout: 30_000 })
-      await shot('04-이음-끊김-검사')
-      // The row opens the sheet at the marked edge; the pieces and variants are said on the status line.
-      await seams.click()
-      await expect(page.getByText(/이음 200곳 중 끊긴 곳 3곳 · top 1–\S+ 2/)).toBeVisible()
-      await expect(button(page, '이음 되돌리기')).toBeVisible()
-      await shot('04-이음-끊김')
-      await button(page, '이음 되돌리기').click()
-      await expect(button(page, '이음 되돌리기')).toHaveCount(0)
-      const mended = decodePng(await framePng(asset, (await touch.readDraft()).document))
-      expect(Buffer.from(mended.data).equals(Buffer.from(clean.data))).toBe(true)
+    let clean: Rgba | undefined
+    await throughFinish(page, shot, {
+      // 손질: a piece's edge column painted another colour breaks its joins.
+      atTouch: async () => {
+        await expect.poll(() => touch.hasDraft(), { timeout: 20_000 }).toBe(true)
+        const { document } = await touch.readDraft()
+        const picture = clean = decodePng(await framePng(asset, document))
+        const cells = Array.from({ length: T }, (_, y) => ({ x: T - 1, y, color: document.palette.find((color) => color !== pixelAt(picture, T - 1, y))! }))
+        const view = await page.evaluate((target) => window.aixelStages.openStage(target), target('04-touch'))
+        if (!view.ok || !view.stage.draft) throw new Error('손질 작업본을 읽을 수 없습니다')
+        const painted = await page.evaluate(({ target, hash, edit }) => window.aixelStages.editTileWorkspace(target, hash, edit),
+          { target: target('04-touch'), hash: view.stage.draft.documentHash, edit: { kind: 'paint' as const, cut: document.frames[0].id, cells } })
+        expect(painted.ok).toBe(true)
+        await openStage(page, '정리')
+        await openStage(page, '손질')
+        await expect(currentStage(page)).toContainText('손질')
+        // 리뷰 7: the rim and foot guide lines lie over the sheet.
+        await button(page, '조각 시트').click()
+        await expect(page.locator('svg.tw-guides path.tw-guide-rim')).toHaveAttribute('d', /M/)
+        await expect(page.locator('svg.tw-guides path.tw-guide-foot')).toHaveAttribute('d', /M/)
+        await shot('04-안내선')
+      },
+      // 마무리 is blocked by the join. 리뷰 2: a box wall is not repaired here (「문제 칸 손질」 would leave 손질 behind); it goes
+      // back to 손질. 리뷰 9: the block is on the status line, with no side panel.
+      atFinish: async () => {
+        const toTouch = button(page, '손질에서 고치기')
+        await expect(toTouch).toBeEnabled({ timeout: 30_000 })
+        await expect(button(page, '문제 칸 손질')).toHaveCount(0)
+        await expect(button(page, '받기')).toHaveCount(0)
+        await button(page, '조각 시트').click()
+        await expect(page.getByRole('complementary', { name: '막힘 안내' })).toHaveCount(0)
+        await expect(page.getByText(/^막힘 · 조각 이음 3곳 · 이음 200곳 중 끊긴 곳 3곳/)).toBeVisible()
+        await shot('05-이음-막힘')
+        await toTouch.click()
+        await expect(currentStage(page)).toContainText('손질')
+        await expect(page.getByText('조각 이음 3곳 · 검사 목록의 「다시 검사」로 표시', { exact: true })).toBeVisible()
+        // 손질: 다시 검사 marks the edge and 「이음 되돌리기」 puts it back as 정리 has it.
+        await expect(button(page, '이음 되돌리기')).toHaveCount(0)
+        await page.locator('.ws-checks-btn').click()
+        await button(page, '다시 검사').click()
+        const checks = page.getByRole('dialog', { name: '검사 목록' })
+        const seams = checks.getByRole('button', { name: /조각 이음/ })
+        await expect(seams).toContainText('3곳', { timeout: 30_000 })
+        await shot('04-이음-끊김-검사')
+        // The row opens the sheet at the marked edge; the pieces and variants are said on the status line.
+        await seams.click()
+        await expect(page.getByText(/이음 200곳 중 끊긴 곳 3곳 · top 1–\S+ 2/)).toBeVisible()
+        await expect(button(page, '이음 되돌리기')).toBeVisible()
+        await shot('04-이음-끊김')
+        await button(page, '이음 되돌리기').click()
+        await expect(button(page, '이음 되돌리기')).toHaveCount(0)
+        const mended = decodePng(await framePng(asset, (await touch.readDraft()).document))
+        expect(Buffer.from(mended.data).equals(Buffer.from(clean!.data))).toBe(true)
+        await page.getByRole('button', { name: /^2판으로 확정/ }).click()
+        await expect(page.locator('.ws-state')).toHaveText('확정함')
+        await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
+        await expect(currentStage(page)).toContainText('마무리')
+        // 마무리 still holds the 작업본 the blocked run began from: 「앞 판 바뀜」, and the choice is one press away.
+        await expect(page.locator('.ws-state')).toHaveText('앞 판 바뀜')
+        await button(page, '새 판 고르기').click()
+        await page.getByRole('button', { name: /^손질 2판에서 다시 시작/ }).click()
+        await page.locator('button.tw-close').click()
+        await page.locator('button.ws-next', { hasText: '실행' }).click()
+      }
     })
 
     const version = await new StageStore<PixelDocument>(asset, '05-wall').latestVersion()
@@ -227,23 +264,32 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
 
     // The material's new 판 (gold, two variants): 디자인 says so; 「새 판에서 다시」 puts its 시안 in and 픽셀 composes it.
     await publishMaterial(stoneAsset, [stone([200, 160, 40], 5), stone([190, 150, 30], 6)])
-    // The choices are on the 단계 화면 (보기 → 단계 화면), where a tileset's material change is too.
+    // 리뷰 6: the asset opened again: the 디자인 tab reads 「바뀜」; on it the state word is 「재질 새 판」 and 「새 판 고르기」 opens
+    // where the choice is.
+    await button(page, '라이브러리').click()
+    await button(page, '세 빛 돌 벽').click()
+    await expect(page.locator('.ws-tab').first()).toBeVisible()
+    await expect(page.locator('.ws-tab', { hasText: '디자인' })).toContainText('바뀜')
     await openStage(page, '디자인')
-    await toStageScreen(page, '디자인')
+    await expect(page.locator('.ws-state')).toHaveText('재질 새 판')
+    await shot('08-재질-새-판-작업-화면')
+    await button(page, '새 판 고르기').click()
     const inputs = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
     await expect(inputs).toContainText('1판 사용 중 · 최신 2판')
     await shot('08-재질-새-판')
     await inputs.getByRole('button', { name: '새 판에서 다시', exact: true }).click()
-    await expect(page.getByText('재질 · 세 빛 돌 2판', { exact: true })).toBeVisible()
-    await expect(page.getByText('재질 · 세 빛 돌 1판', { exact: true })).toBeVisible()
+    await page.locator('button.tw-close').click()
+    await expect(button(page, '시안 1')).toBeVisible()
+    await expect(button(page, '시안 2')).toBeVisible()
     await shot('08-재질-새-시안')
     await button(page, '시안 2로 확정').click()
-    await toStageScreen(page, '픽셀')
-    await shot('08-재질-픽셀-앞-판-바뀜')
-    await page.getByRole('button', { name: /^디자인 2판에서 다시 시작/ }).click()
-    await button(page, '타일 작업으로 돌아가기').click()
     await openStage(page, '픽셀')
-    await button(page, '실행').click()
+    await expect(page.locator('.ws-state')).toHaveText('앞 판 바뀜')
+    await shot('08-재질-픽셀-앞-판-바뀜')
+    await button(page, '새 판 고르기').click()
+    await page.getByRole('button', { name: /^디자인 2판에서 다시 시작/ }).click()
+    await page.locator('button.tw-close').click()
+    await page.locator('button.ws-next', { hasText: '실행' }).click()
     await button(page, '받기').click({ timeout: 30_000 })
     await expect(page.getByRole('button', { name: /^2판으로 확정/ })).toBeEnabled()
     await button(page, '조각 시트').click()

@@ -79,10 +79,10 @@ async function material(lib: Library, name: string, tiles: Rgba[]) {
 }
 
 /** A box wall made from a three-variant material asset over a floor, and helpers for its stages. */
-async function boxWall() {
+async function boxWall(floorTile: Rgba = stone([150, 120, 80], 4)) {
   const lib = await tempLibrary()
   const wallMaterial = await material(lib, '세 빛 돌', [stone(RED, 1), stone(GREEN, 2), stone(BLUE, 3)])
-  const floor = await material(lib, '흙바닥', [stone([150, 120, 80], 4)])
+  const floor = await material(lib, '흙바닥', [floorTile])
   const wall: WallSettings = { view: 'top-down', shape: 'box', tileSize: T, actor: null, floor: floor.asset.meta.assetId,
     material: { source: 'asset', assetId: wallMaterial.asset.meta.assetId } }
   const settings: TileKindSettings = { kind: 'wall', wall }
@@ -108,17 +108,27 @@ async function boxWall() {
     const document = await store.hasDraft() ? (await store.readDraft()).document : (await store.latestVersion())!.document
     return decodePng(await framePng(asset, document))
   }
-  /** 01 with its seeded 시안 confirmed, then 02–04 run and confirmed. */
-  const throughTouch = async () => {
+  /** Paints one cell of the 04 작업본 in another colour of its palette; returns the cell and its new colour. */
+  const paintTouch = async (x: number, y: number) => {
+    const view = await openStage(target('04-touch'))
+    const { document } = await new StageStore<PixelDocument>(asset, '04-touch').readDraft()
+    const now = pixelAt(decodePng(await framePng(asset, document)), x, y)
+    const color = document.palette.find((value) => value !== now)!
+    await editTileWorkspace(target('04-touch'), hash(view), { kind: 'paint', cut: document.frames[0].id, cells: [{ x, y, color }] })
+    return { x, y, color }
+  }
+  /** 01 with its seeded 시안 confirmed, then 02–04 run and confirmed; `touch` works on the 04 작업본 before it is confirmed. */
+  const throughTouch = async (touch?: () => Promise<unknown>) => {
     await confirm('01-design')
     await run('02-pixel')
     await confirm('02-pixel')
     await run('03-clean')
     await confirm('03-clean')
     await openStage(target('04-touch'))
+    await touch?.()
     await confirm('04-touch')
   }
-  return { lib, asset, wall, settings, wallMaterial, floor, target, run, recheck, confirm, picture, throughTouch }
+  return { lib, asset, wall, settings, wallMaterial, floor, target, run, recheck, confirm, picture, paintTouch, throughTouch }
 }
 
 /** Mean colour of the top-wall piece (column 0) of each variant row. */
@@ -283,7 +293,9 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
 
   it('재질의 새 판: 그대로 쓰기는 01–02가 그대로, 새 판에서 다시는 시안과 합성이 새 재질의 색이 된다', async () => {
     const a = await boxWall()
-    await a.throughTouch()
+    // 리뷰 8: 손질 before the change, in the middle of a piece (no join).
+    let painted = { x: 0, y: 0, color: '' }
+    await a.throughTouch(async () => { painted = await a.paintTouch(5, 6) })
     const before = await a.picture('02-pixel')
     await publishMaterial(a.wallMaterial.asset, [stone(GOLD, 5)])
 
@@ -318,6 +330,61 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
     for (const colour of topPieceColours(after)) expect(colour[2]).toBeLessThan(Math.min(colour[0], colour[1]))
     await a.confirm('02-pixel')
     expect((await openStage(a.target('03-clean'))).state).toBe('upstream-changed')
+
+    // 03 and 04 from the new 판: the old 손질 stays in its own version and is not carried into the new 작업본.
+    await chooseUpstream(a.target('03-clean'), '02-pixel', 'restart')
+    await a.run('03-clean')
+    await a.confirm('03-clean')
+    expect((await openStage(a.target('04-touch'))).state).toBe('upstream-changed')
+    await chooseUpstream(a.target('04-touch'), '03-clean', 'restart')
+    const touch = new StageStore<PixelDocument>(a.asset, '04-touch')
+    const old = await touch.readVersion(1)
+    expect(pixelAt(decodePng(await framePng(a.asset, old.document)), painted.x, painted.y)).toBe(painted.color)
+    const fresh = (await touch.readDraft()).document
+    expect(fresh.layers.map(({ kind }) => kind)).toEqual(['pixel'])
+    const clean = await a.picture('03-clean')
+    expect(Buffer.from(decodePng(await framePng(a.asset, fresh)).data).equals(Buffer.from(clean.data))).toBe(true)
+    expect(pixelAt(clean, painted.x, painted.y)).not.toBe(painted.color)
+  }, 180_000)
+
+  it('리뷰 1 · 검은 바닥: 바닥 검사가 실패해도 결과를 받고, 까닭을 적어야 확정된다', async () => {
+    const black = blankImage(T, T)
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) setPixel(black, x, y, '#000000')
+    const a = await boxWall(black)
+    await a.throughTouch()
+    const result = await a.run('05-wall')
+    expect(row(result.checks, 'boxFoot')).toMatchObject({ ok: false, level: 'block' })
+    const failed = result.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id }) => id)
+    expect(failed.every((id) => id === 'boxFoot' || id === 'boxFloor')).toBe(true)
+    const view = await openStage(a.target('05-wall'))
+    expect(view.confirmReason).toEqual({ checks: failed, text: '견본 방의 바닥과 벽이 잘 구별되지 않습니다. 그대로 확정하려면 까닭을 적어 주세요.' })
+    await expect(confirmStage(a.target('05-wall'), hash(view))).rejects.toThrow()
+    const confirmed = await confirmStage(a.target('05-wall'), hash(view), { reason: '빛이 없는 굴 바닥', checks: failed })
+    expect(confirmed.state).toBe('confirmed')
+    expect((await new StageStore<PixelDocument>(a.asset, '05-wall').latestVersion())?.confirmNote).toEqual({ reason: '빛이 없는 굴 바닥', checks: failed })
+  }, 180_000)
+
+  it('리뷰 4 · 바닥의 새 판: 두 바닥 검사는 다시 검사를 기다리고, 다시 검사는 새 바닥을 본다', async () => {
+    const a = await boxWall()
+    await a.throughTouch()
+    await a.run('05-wall')
+    const first = await openStage(a.target('05-wall'))
+    expect(row(first.checks?.checks, 'boxFoot')).toMatchObject({ ok: true })
+    expect(first.confirmWhy ?? null).toBeNull()
+
+    const black = blankImage(T, T)
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) setPixel(black, x, y, '#000000')
+    await publishMaterial(a.floor.asset, [black])
+    const stale = await openStage(a.target('05-wall'))
+    for (const id of ['boxFloor', 'boxFoot']) expect(row(stale.checks?.checks, id)).toMatchObject({ ok: false, level: 'block', amount: '다시 검사 필요' })
+    expect(row(stale.checks?.checks, BOX_SEAMS_CHECK)).toMatchObject({ ok: true })
+    expect(stale.confirmReason).toBeUndefined()
+    await expect(confirmStage(a.target('05-wall'), hash(stale))).rejects.toThrow()
+
+    const rechecked = await a.recheck('05-wall')
+    expect(row(rechecked.checks?.checks, 'boxFoot')).toMatchObject({ ok: false, level: 'block' })
+    expect(row(rechecked.checks?.checks, 'boxFoot')?.amount).not.toBe('다시 검사 필요')
+    expect(rechecked.confirmReason?.checks).toContain('boxFoot')
   }, 180_000)
 
   it('손질에서 조각 가장자리를 칠하면 05가 이음을 막고, 04에서 되돌리면 통과한다', async () => {

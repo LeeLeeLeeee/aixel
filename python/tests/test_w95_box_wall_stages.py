@@ -139,8 +139,65 @@ class PixelStageTest(Tools):
         self.assertTrue(any(mark["x"] <= T - 1 < mark["x"] + mark["width"] and mark["y"] < T for mark in marks))
         self.assertIn("top", seams["text"])
 
+    def test_putting_a_join_back_takes_every_edge_that_touches_it_along(self):
+        """리뷰 3: the side joins repainted alike in a new colour, one edge of them wrongly. Putting back only the two
+        lines of the broken joins leaves that edge against its other neighbours; the whole group goes back."""
+        _, report, _, clean = self.cleaned()
+        colours = np.array([hex_rgba(color) for color in report["palette"]])
+        far = np.abs(colours[:, None, :3].astype(int) - colours[None, :, :3]).sum(axis=2)
+        new, wrong = (colours[i] for i in np.unravel_index(far.argmax(), far.shape))
+        broken = lambda picture: box_wall.seam_issues(box_wall.from_atlas(picture, T))[0]
+        painted = clean.copy()
+        painted[:, T - 1::T] = new
+        painted[:, ::T] = new
+        self.assertEqual(broken(painted), [])
+        painted[0:T, T - 1] = wrong
+        _, checked, _ = self.stage("touch", painted, stageId="04-touch", check=True, palette=report["palette"])
+        seams = {row["id"]: row for row in checked["checks"]}["boxSeams"]
+        before = len(broken(painted))
+        self.assertGreater(before, 0)
+
+        def put_back(areas):
+            picture = painted.copy()
+            for area in areas:
+                where = (slice(area["y"], area["y"] + area["height"]), slice(area["x"], area["x"] + area["width"]))
+                picture[where] = clean[where]
+            return picture
+
+        self.assertGreater(len(broken(put_back(seams["areas"]))), before)
+        self.assertEqual(broken(put_back(seams["restoreAreas"])), [])
+        # The joins one above the other were not part of it: their rows stay as painted, but for the cells the side edges cross.
+        back = put_back(seams["restoreAreas"])
+        self.assertTrue((back[T - 1, 1:T - 1] == painted[T - 1, 1:T - 1]).all())
+
+    def test_a_rim_or_foot_that_does_not_show_marks_the_two_bands(self):
+        """리뷰 7: 윗단과 벽 밑 줄 fails with the cells of the rim and the foot, where 손질 has to look."""
+        _, report, _, clean = self.cleaned()
+        flat = clean.copy()
+        flat[..., :3] = hex_rgba(report["palette"][0])[:3]
+        _, checked, _ = self.stage("touch", flat, stageId="04-touch", check=True, palette=report["palette"])
+        rim = {row["id"]: row for row in checked["checks"]}["boxRim"]
+        self.assertFalse(rim["ok"])
+        rim_rows, foot_rows = box_wall.bands(T)
+        top = box_wall.ROLES.index("top") * T
+        rows = {area["y"] for area in rim["areas"] if area["x"] <= top + T // 2 < area["x"] + area["width"] and area["y"] < T}
+        self.assertEqual(rows, {*range(rim_rows), *range(T - foot_rows, T)})
+
 
 class FinishStageTest(Tools):
+    def test_guides_only_gives_the_lines_where_the_rim_ends_and_the_foot_begins(self):
+        """리뷰 7: 손질 draws them over the atlas. A straight top piece has one line under its rim and one over its foot."""
+        _, report, _, clean = self.cleaned()
+        result, checks, out = self.finish("guides", clean, report["palette"], args={"guidesOnly": True})
+        self.assertEqual(checks, {})
+        self.assertFalse((out / "walls.png").exists())
+        rim_rows, foot_rows = box_wall.bands(T)
+        left = box_wall.ROLES.index("top") * T
+        self.assertIn([left, rim_rows, left + T, rim_rows], result["guides"]["rim"])
+        self.assertIn([left, T - foot_rows, left + T, T - foot_rows], result["guides"]["foot"])
+        for x1, y1, x2, y2 in result["guides"]["rim"] + result["guides"]["foot"]:
+            self.assertTrue(0 <= x1 <= x2 <= 12 * T and 0 <= y1 <= y2 <= 4 * T and (x1 == x2) != (y1 == y2))
+
     def test_05_writes_the_pieces_the_shade_and_one_picture_of_both_sample_rooms(self):
         _, report, _, clean = self.cleaned()
         result, checks, out = self.finish("finish", clean, report["palette"], ground(T, (120, 96, 70)))
