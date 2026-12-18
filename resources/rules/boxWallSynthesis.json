@@ -5,14 +5,15 @@
   "foot": { "gain": 0.62, "width": 0.09375 },
   "taper": 0.84,
   "join": 0.09375,
+  "tie": 1e-9,
   "shade": { "depth": 0.375, "steps": 3, "top": 0.4, "left": 0.25 },
   "checks": {
-    "order": 6,
-    "sameFace": 12,
-    "rim": 6,
-    "foot": 6,
+    "order": 1.1,
+    "sameFace": 0.1,
+    "rim": 1.1,
+    "foot": 1.1,
     "floor": 0.06,
-    "texture": 4,
+    "texture": 0.06,
     "seam": { "difference": 44, "share": 0.1875, "run": 0.125 }
   }
 }

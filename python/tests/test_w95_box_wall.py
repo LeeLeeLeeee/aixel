@@ -19,8 +19,8 @@ GOLDEN_ROLES = (
     "71112a2a41a12a2a000082820000828231b12a2a91012a2a00008282000082823b3b21213b3b212193930000939300003b3b21213b3b21219393000093930000"
 )
 GOLDEN_FIT = (
-    "11111111111111111010101010101010110111111101111110101010101010101111000011110000101000001010000011110000111100001010000010100000"
-    "11111111010111111010101010101010110111110101111110101010101010101111000011110000101000001010000011110000111100001010000010100000"
+    "11111111101011111000101010001010100000001000000010001010100010101101000000000000100000001000000011010000000000001000000010000000"
+    "11110101000001010000000000000000100000000000000000000000000000001101000000000000100000001000000011010000000000001000000010000000"
 )
 
 
@@ -56,8 +56,26 @@ def ground(size, colour):
     return np.clip(np.array(colour) + noise, 0, 255).astype(np.uint8)
 
 
+def speckle(side=128):
+    """Hard black and white specks: the worst a material can do to two rows of pixels that must meet."""
+    return np.random.default_rng(3).choice(np.array([20, 235], np.uint8), (side, side, 1)).repeat(3, axis=2)
+
+
+def edges(a, b, direction):
+    """The touching pixels of a piece and the one to its right (`x`) or below it (`y`)."""
+    first, second = (a[:, -1], b[:, 0]) if direction == "x" else (a[-1], b[0])
+    return first[:, :3].astype(int), second[:, :3].astype(int)
+
+
+def room_roles(rows):
+    """Like box_wall.room_cells, for a room with open ground around it."""
+    return box_wall.room_cells(rows)[0]
+
+
 DIRT, SAND, GRASS = (61, 44, 34), (176, 156, 118), (86, 132, 70)
 MATERIALS = {"blue stone": (blue_stone(), DIRT), "brick": (brick(), SAND)}
+# The room of the W95 contract review: a block of wall inside it, joined to the outer wall at one corner.
+REVIEW_ROOM = ("######", "#....#", "#.##.#", "#.##.#", "#..###", "######")
 
 
 def failed(rows):
@@ -67,7 +85,7 @@ def failed(rows):
 class BoxRoleTest(unittest.TestCase):
     def test_rule_file_is_the_one_game_workbench_reads_byte_for_byte(self):
         rules = (box_wall.RULE_FOLDER / "boxWallRules.json").read_bytes()
-        self.assertEqual(hashlib.sha256(rules).hexdigest(), "5368260f75857bb66f0e39471f6617a567407f39fe9eb1c74d9470d397720813")
+        self.assertEqual(hashlib.sha256(rules).hexdigest(), "2fd8f60a50e2cfcaa28f37c5e78fe09534129f02585e27986be5df028dc90eb9")
 
     def test_answers_every_floor_mask_like_game_workbench(self):
         digits = "0123456789ab"
@@ -84,6 +102,25 @@ class BoxRoleTest(unittest.TestCase):
         self.assertEqual(box_wall.box_role(E | S | W), ("top", False))
         self.assertEqual(box_wall.box_role(SE | NW), ("outer-top-left", False))
         self.assertEqual(box_wall.box_role(0), (None, True))
+
+    def test_floor_at_a_diagonal_away_from_the_floor_beside_the_cell_fits_no_piece(self):
+        self.assertEqual(box_wall.box_role(S | SE), ("top", True))
+        self.assertEqual(box_wall.box_role(S | SE | NW), ("top", False))
+        self.assertEqual(room_roles(REVIEW_ROOM)[3, 3], ("left", False))
+
+    def test_pairs_are_the_pieces_that_touch_in_rooms_where_both_fit(self):
+        self.assertEqual(len(box_wall.PAIRS), 50)
+        self.assertIn(("x", "right", "left"), box_wall.PAIRS)
+        self.assertNotIn(("x", "inner-top-right", "left"), box_wall.PAIRS)
+        rng, seen = np.random.default_rng(95), set()
+        for _ in range(300):
+            rows = ["".join(row) for row in rng.choice(np.array(["#", "."]), (7, 7), p=(.6, .4))]
+            cells = room_roles(rows)
+            for (x, y), (role, fit) in cells.items():
+                for direction, other in (("x", (x + 1, y)), ("y", (x, y + 1))):
+                    if fit and cells.get(other, (None, False))[1]:
+                        seen.add((direction, role, cells[other][0]))
+        self.assertEqual(sorted(seen), box_wall.PAIRS)
 
     def test_sample_rooms_show_all_twelve_pieces_and_keep_walls_straight_beside_doors(self):
         cross, _ = box_wall.room_cells(box_wall.CROSS_ROOM)
@@ -110,7 +147,73 @@ class ComposeTest(unittest.TestCase):
                     self.assertEqual(picture.shape, (4 * size, 12 * size, 4))
                     self.assertTrue((picture[..., 3] == 255).all())
                     issues, pairs = box_wall.seam_issues(pieces)
-                    self.assertEqual((issues, pairs), ([], 60))
+                    self.assertEqual((issues, pairs), ([], 200))
+
+    def test_every_two_pieces_that_can_touch_meet_pixel_for_pixel_in_every_variant(self):
+        # Review 1, 12: the only pixel that may differ is the floor-side end of an outer corner's diagonal, which
+        # touches the foot lines of two walls and is halfway between them.
+        for name, material in (("blue stone", blue_stone()), ("brick", brick()), ("speckle", speckle())):
+            for size in SIZES:
+                pieces = box_wall.compose(material, size)
+                for direction, role, other in box_wall.PAIRS:
+                    for variant in range(4):
+                        with self.subTest(material=name, size=size, pair=(direction, role, other), variant=variant):
+                            first, second = edges(pieces[variant][role], pieces[(variant + 1) % 4][other], direction)
+                            differ = np.flatnonzero((first != second).any(axis=1))
+                            self.assertLessEqual(len(differ), 1)
+                            if len(differ):
+                                self.assertTrue(role.startswith("outer") or other.startswith("outer"))
+                                self.assertIn(differ[0], (0, size - 1))
+
+    def test_the_review_room_and_a_wall_two_cells_thick_have_no_broken_join(self):
+        thick = ("#######", "#..#..#", "#..##.#", "#..##.#", "#######")
+        pieces = box_wall.compose(speckle(), 32)
+        for rows in (REVIEW_ROOM, thick):
+            cells = room_roles(rows)
+            joins = 0
+            for (x, y), (role, fit) in cells.items():
+                for direction, other in (("x", (x + 1, y)), ("y", (x, y + 1))):
+                    if not fit or not cells.get(other, (None, False))[1]:
+                        continue
+                    first, second = edges(pieces[box_wall.variant_at(x, y, 4)][role],
+                                          pieces[box_wall.variant_at(*other, 4)][cells[other][0]], direction)
+                    joins += 1
+                    self.assertLessEqual(int((first != second).any(axis=1).sum()), 1, (rows, (x, y), other))
+            self.assertGreater(joins, 15)
+
+    def test_the_end_of_an_outer_corners_diagonal_is_halfway_between_the_two_foot_lines(self):
+        for size in SIZES:
+            with self.subTest(size=size):
+                pieces = box_wall.compose(np.full((64, 64, 3), 200, np.uint8), size)
+                corner = int(pieces[0]["outer-top-right"][size - 1, 0, 0])
+                above, beside = int(pieces[1]["right"][0, 0, 0]), int(pieces[3]["top"][size - 1, size - 1, 0])
+                self.assertGreater(above, beside)
+                self.assertLessEqual(abs((above - corner) - (corner - beside)), 1)
+
+    def test_every_pixel_keeps_a_colour_the_material_has(self):
+        # Review 3: red and blue stripes must not turn purple where the piece ends are joined.
+        red, blue = (255, 90, 90), (90, 90, 255)
+        stripes = np.zeros((64, 128, 3), np.uint8)
+        stripes[:] = red
+        stripes[:, (np.arange(128) // 5) % 2 == 1] = blue
+        stripes[(np.arange(64) // 7) % 2 == 1] = stripes[(np.arange(64) // 7) % 2 == 1][:, ::-1]
+        for name, material in (("stripes", stripes), ("brick", brick()), ("blue stone", blue_stone())):
+            for size in (8, 16, 32):
+                with self.subTest(material=name, size=size):
+                    strip = box_wall.material_strip(material, size, 4)
+                    for sample in box_wall.face_samples(strip, size):
+                        for depth in range(size):
+                            own = {tuple(colour) for colour in strip[depth]}
+                            self.assertLessEqual({tuple(colour) for colour in sample[depth]}, own)
+        picture = box_wall.atlas(box_wall.compose(stripes, 32))[..., :3].astype(int)
+        self.assertFalse(((picture[..., 0] > picture[..., 1] * 1.5) & (picture[..., 2] > picture[..., 1] * 1.5)).any())
+
+    def test_sample_columns_round_half_up(self):
+        # Review 16: at 17px, depth 6, the 14th pixel reads column 12.5 of the material.
+        strip = np.zeros((17, 17, 3))
+        strip[..., 0] = np.arange(17)
+        self.assertEqual(float(box_wall.face_samples(strip, 17)[0][6, 13, 0]), 13.)
+        self.assertEqual([box_wall.whole(value) for value in (.5, 1.5, 2.5, 2.4999)], [1, 2, 3, 2])
 
     def test_light_order_rim_and_foot_hold_for_materials_of_other_colours(self):
         for name, (material, floor) in MATERIALS.items():
@@ -149,12 +252,16 @@ class ComposeTest(unittest.TestCase):
         self.assertTrue((strip == np.tile(tile, (1, 4, 1))).all())
         wide = box_wall.material_strip(blue_stone(256), 32, 4)
         self.assertEqual(wide.shape, (32, 128, 3))
+        self.assertEqual(box_wall.material_period(tile, 32, 4).shape, (32, 32, 3))
+        self.assertEqual(box_wall.material_period(tile[:24, :24], 32, 4).shape, (32, 24, 3))
+        self.assertEqual(box_wall.material_strip(tile[:24, :24], 32, 4).shape, (32, 128, 3))
 
     def test_corner_faces_follow_the_rims_and_feet(self):
-        face, depth, along = box_wall.face_map("outer-top-left", 32)
+        face, depth, along, mate = box_wall.face_map("outer-top-left", 32)
         self.assertEqual((box_wall.FACES[face[2, 20]], depth[2, 20], along[2, 20]), ("top", 2, 20))
         self.assertEqual((box_wall.FACES[face[20, 2]], depth[20, 2], along[20, 2]), ("left", 2, 20))
-        face, depth, _ = box_wall.face_map("inner-bottom-right", 32)
+        self.assertEqual([box_wall.FACES[mate[y, x]] for y, x in ((2, 20), (20, 2), (9, 9))], ["top", "left", "left"])
+        face, depth, _, _ = box_wall.face_map("inner-bottom-right", 32)
         self.assertEqual((box_wall.FACES[face[1, 20]], depth[1, 20]), ("bottom", 30))
         self.assertEqual((box_wall.FACES[face[20, 1]], depth[20, 1]), ("right", 30))
 
@@ -201,6 +308,49 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(failed(box_wall.light_checks(pieces, ground(32, GRASS))), [])
         self.assertEqual([row["id"] for row in box_wall.light_checks(pieces)], ["boxLight", "boxFaces", "boxRim"])
 
+    def test_the_floor_checks_use_the_floor_cell_the_sample_room_draws(self):
+        # Review 6: the first cell is the colour of the left wall's face, the other three are white.
+        pieces = box_wall.compose(blue_stone(), 32)
+        floor = np.full((64, 64, 3), 255, np.uint8)
+        floor[:32, :32] = ground(32, box_wall.face_colours(pieces)[0]["left"]["left"])
+        rows = {row["id"]: row for row in box_wall.light_checks(pieces, floor)}
+        self.assertFalse(rows["boxFloor"]["ok"])
+        self.assertIn("left", rows["boxFloor"]["detail"])
+        room = box_wall.render_room(pieces, box_wall.shade_pieces(32), box_wall.DOOR_ROOM, floor)
+        self.assertTrue((room[2 * 32:3 * 32, 3 * 32:4 * 32, :3] == floor[:32, :32]).all())
+
+    def test_a_floor_picture_smaller_than_a_cell_repeats_to_fill_it(self):
+        # Review 14.
+        small = ground(8, SAND)
+        tile = box_wall.floor_tile(small, 32)
+        self.assertEqual(tile.shape, (32, 32, 4))
+        self.assertTrue((tile[..., :3] == np.tile(small, (4, 4, 1))).all())
+        self.assertTrue((box_wall.floor_tile(ground(12, SAND), 32)[..., 3] == 255).all())
+        pieces = box_wall.compose(blue_stone(), 32)
+        room = box_wall.render_room(pieces, box_wall.shade_pieces(32), box_wall.DOOR_ROOM, small)
+        self.assertTrue((room[2 * 32:3 * 32, 3 * 32:4 * 32, :3] == tile[..., :3]).all())
+        self.assertEqual(failed(box_wall.light_checks(pieces, small)), failed(box_wall.light_checks(pieces, tile)))
+
+    def test_a_dark_material_is_held_to_the_same_rule_as_a_light_one(self):
+        # Review 2: the real root materials are a quarter as bright as the test stone.
+        for name, (material, _) in MATERIALS.items():
+            for size in SIZES:
+                with self.subTest(material=name, size=size):
+                    dark = material // 4
+                    self.assertEqual(failed(box_wall.material_checks(dark, size)), [])
+                    self.assertEqual(failed(box_wall.light_checks(box_wall.compose(dark, size))), [])
+
+    def test_a_corner_face_is_compared_with_the_same_depths_of_its_wall(self):
+        # A material with bright bands across the wall: a corner shows more of the rim side than a straight piece.
+        bands = np.full((128, 128, 3), 60, np.uint8)
+        bands[(np.arange(128) // 16) % 2 == 1] = 180
+        bands[:, ::8] //= 2
+        self.assertEqual(failed(box_wall.light_checks(box_wall.compose(bands, 32))), [])
+        wrong = box_wall.compose(blue_stone(), 32)
+        for tiles in wrong:
+            tiles["outer-bottom-right"] = tiles["inner-top-left"]
+        self.assertEqual(failed(box_wall.light_checks(wrong)), ["boxFaces"])
+
     def test_a_floor_darker_than_the_foot_line_is_reported(self):
         self.assertIn("boxFoot", failed(box_wall.light_checks(box_wall.compose(brick(), 32), ground(32, (30, 22, 18)))))
 
@@ -213,19 +363,62 @@ class CheckTest(unittest.TestCase):
         self.assertTrue(all("top" in issue["pieces"] for issue in issues))
         row = box_wall.seam_check(pieces)
         self.assertEqual((row["id"], row["ok"]), ("boxSeams", False))
-        self.assertIn("top", row["detail"])
+        self.assertIn("top 2–top 3", row["detail"])
         self.assertTrue(box_wall.seam_check(box_wall.compose(brick(), 16))["ok"])
         flat = box_wall.compose(blue_stone(), 32)
         for tiles in flat:
             tiles["left"] = tiles["bottom"].transpose(1, 0, 2)[:, ::-1].copy()
         self.assertIn("boxLight", failed(box_wall.light_checks(flat)))
 
+    def test_a_join_broken_in_one_variant_of_one_corner_is_found(self):
+        # Review 5: the sample rooms never drew this corner in this variant.
+        pieces = box_wall.compose(blue_stone(), 32)
+        pieces[1]["outer-top-left"] = pieces[1]["outer-top-left"].copy()
+        pieces[1]["outer-top-left"][:, 31, :3] = 255
+        issues, _ = box_wall.seam_issues(pieces)
+        self.assertEqual({(issue["direction"], *issue["pieces"], *issue["variants"]) for issue in issues},
+                         {("x", "outer-top-left", "top", 1, 2), ("x", "outer-top-left", "inner-top-left", 1, 2)})
+
     def test_material_checks_tell_a_repeating_pattern_from_a_drift_and_from_a_flat_colour(self):
-        stone = box_wall.material_strip(blue_stone(), 32, 4)
-        self.assertEqual(failed(box_wall.strip_checks(stone, 32)), [])
-        drift = np.repeat(np.linspace(40, 200, 128)[None, :, None], 32, axis=0).repeat(3, axis=2)
-        self.assertEqual(failed(box_wall.strip_checks(drift, 32)), ["materialRepeat"])
-        self.assertEqual(failed(box_wall.strip_checks(np.full((32, 128, 3), 90.), 32)), ["materialTexture"])
+        self.assertEqual(failed(box_wall.material_checks(blue_stone(), 32)), [])
+        drift = np.repeat(np.linspace(40, 200, 128)[None, :, None], 32, axis=0).repeat(3, axis=2).astype(np.uint8)
+        self.assertEqual(failed(box_wall.material_checks(drift, 32)), ["materialRepeat"])
+        self.assertEqual(failed(box_wall.material_checks(np.full((32, 128, 3), 90, np.uint8), 32)), ["materialTexture"])
+        self.assertEqual([row["id"] for row in box_wall.material_checks(blue_stone(), 32)],
+                         ["materialOpaque", "materialRepeat", "materialTexture"])
+
+    def test_a_material_that_repeats_is_not_judged_by_where_the_strip_is_cut(self):
+        # Review 4: a 24px tile whose ends meet, on walls of other cell sizes.
+        tile = np.zeros((24, 24, 3), np.uint8)
+        tile[:] = (np.sin(np.arange(24) * 2 * np.pi / 24) * 60 + 120)[None, :, None]
+        tile[::6] //= 2
+        for size in SIZES:
+            with self.subTest(size=size):
+                self.assertEqual(failed(box_wall.material_checks(tile, size)), [])
+                self.assertEqual(box_wall.seam_issues(box_wall.compose(tile, size))[0], [])
+
+    def test_a_line_inside_the_material_does_not_hide_ends_that_do_not_meet(self):
+        # Review 13.
+        broken = np.repeat(np.linspace(40, 200, 128)[None, :, None], 32, axis=0).repeat(3, axis=2).astype(np.uint8)
+        broken[::4] //= 2
+        self.assertIn("materialRepeat", failed(box_wall.material_checks(broken, 32)))
+        lined = broken.copy()
+        lined[:, 60] = 0
+        self.assertIn("materialRepeat", failed(box_wall.material_checks(lined, 32)))
+        mortar = np.full((32, 128, 3), 150, np.uint8)
+        mortar[::8] = 40
+        mortar[:, 0] = 40
+        self.assertEqual(failed(box_wall.material_checks(mortar, 32)), [])
+
+    def test_a_material_with_clear_pixels_is_refused(self):
+        # Review 15.
+        stone = blue_stone()
+        clear = np.dstack((stone, np.zeros(stone.shape[:2], np.uint8)))
+        self.assertEqual(failed(box_wall.material_checks(clear, 32)), ["materialOpaque"])
+        solid = np.dstack((stone, np.full(stone.shape[:2], 255, np.uint8)))
+        self.assertEqual(failed(box_wall.material_checks(solid, 32)), [])
+        solid[5, 5, 3] = 254
+        self.assertIn("1개", box_wall.material_checks(solid, 32)[0]["detail"])
 
 
 class ShadeTest(unittest.TestCase):
@@ -234,7 +427,9 @@ class ShadeTest(unittest.TestCase):
         self.assertEqual(list(shades), ["top", "left", "both", "point"])
         top = shades["top"][..., 3]
         self.assertEqual([int(top[y, 9]) for y in (0, 3, 4, 8, 11, 12, 31)], [102, 102, 68, 34, 34, 0, 0])
-        self.assertTrue((shades["left"][..., 3] == (shades["top"][..., 3].T * .25 / .4).round()).all())
+        left = shades["left"][..., 3]
+        self.assertEqual([int(left[9, x]) for x in (0, 3, 4, 8, 11, 12, 31)], [64, 64, 43, 21, 21, 0, 0])
+        self.assertTrue((left == left[0]).all())
         self.assertTrue((shades["both"][..., 3] == np.maximum(top, shades["left"][..., 3])).all())
         self.assertTrue((shades["point"][..., 3] == np.minimum(top, shades["left"][..., 3])).all())
         for piece in shades.values():

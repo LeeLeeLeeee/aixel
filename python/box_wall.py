@@ -4,6 +4,7 @@ aixel decides the shape and the light; the material only brings its pattern and 
 files, no stage state. The piece rule and the shade rule are read from boxWallRules.json, which game-workbench keeps a
 byte-identical copy of; the light and the check limits are aixel's own, in boxWallSynthesis.json.
 """
+import itertools
 import json
 import math
 from pathlib import Path
@@ -30,13 +31,20 @@ IMPLIED = ((8 | 32, 16), (2 | 128, 1), (2 | 8, 4), (32 | 128, 64))
 CROSS_ROOM = ("  ####  ", "  #..#  ", "###..###", "#......#", "###..###", "  #..#  ", "  ####  ")
 DOOR_ROOM = ("###D###", "#.....#", "D.....D", "#.....#", "###D###")
 SAMPLE_ROOMS = (CROSS_ROOM, DOOR_ROOM)
-# Long enough that every variant meets the next one, the last meeting the first again.
-LONG_ROOM = ("##########", "#........#", "##########")
+
+
+# A value this close under a half counts as the half: the same sum in another language may land a hair to either side.
+TIE = SYNTHESIS["tie"]
 
 
 def whole(value):
     """Round half up, so a width is the same number in every language that reads the rule."""
-    return int(value + .5)
+    return int(value + .5 + TIE)
+
+
+def half_up(values):
+    """`whole` for an array: every rounding here (widths, sample columns, colours, alphas) rounds half up."""
+    return np.floor(np.asarray(values, float) + .5 + TIE)
 
 
 def _from_sides(mask):
@@ -51,7 +59,8 @@ def box_role(mask):
     """(role, fit) of a wall cell from the floor around it; role None hides it. The same answers as boxWallChoice."""
     sides = mask & SIDES
     if sides:
-        return _from_sides(sides), str(sides) in RULES["side"] or str(sides) in RULES["sides"]
+        apart = any(mask & int(bit) and not sides & both for bit, both in RULES["adjoins"].items())
+        return _from_sides(sides), not apart and (str(sides) in RULES["side"] or str(sides) in RULES["sides"])
     diagonals = mask & ~SIDES & 255
     if not diagonals:
         return None, True
@@ -89,6 +98,26 @@ def room_shades(cells, floor):
     return shades
 
 
+def placeable_pairs():
+    """Every (direction, piece, next piece) two touching wall cells can be when a piece fits both: `x` for a cell and
+    the one to its right, `y` for a cell and the one below. Found by trying every floor around the two cells with
+    `box_role`, so the list follows the rule file."""
+    found = set()
+    for direction, other in (("x", (1, 0)), ("y", (0, 1))):
+        around = sorted({(x + dx, y + dy) for x, y in ((0, 0), other) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+                        - {(0, 0), other})
+        for bits in itertools.product((False, True), repeat=len(around)):
+            floor = {cell for cell, is_floor in zip(around, bits) if is_floor}
+            (first, fits), (second, also) = (
+                box_role(sum(bit for dx, dy, bit in NEIGHBOURS if (x + dx, y + dy) in floor)) for x, y in ((0, 0), other))
+            if first and second and fits and also:
+                found.add((direction, first, second))
+    return sorted(found)
+
+
+PAIRS = placeable_pairs()
+
+
 def variant_at(x, y, count):
     """wall.json variants.pick "cell-sum": side-by-side cells draw consecutive variants."""
     return (x + y) % count
@@ -105,58 +134,92 @@ def join_width(size):
 
 
 def face_map(role, size):
-    """Per pixel of a piece: which wall face it shows (index into FACES), how deep it is (0 rim, size − 1 floor), and
-    how far along the wall. A corner joins the faces of its two walls on a diagonal: an outer corner has both rims on
-    its outside edges, an inner corner both feet on its floor edges."""
+    """Per pixel of a piece: which wall face it shows (index into FACES), how deep it is (0 rim, size − 1 floor), how
+    far along the wall, and the face it shares the pixel with. A corner joins the faces of its two walls on a
+    diagonal: an outer corner has both rims on its outside edges, an inner corner both feet on its floor edges. A
+    pixel on the diagonal is as deep in one face as in the other: it is listed under the first wall of the name, with
+    the second as its mate. Everywhere else the mate is the face itself."""
     y, x = np.indices((size, size))
     depth = {"top": y, "bottom": size - 1 - y, "left": x, "right": size - 1 - x}
     along = {"top": x, "bottom": x, "left": y, "right": y}
     parts = role.split("-")
     if len(parts) == 1:
-        return np.full((size, size), FACES.index(role)), depth[role], along[role]
+        face = np.full((size, size), FACES.index(role))
+        return face, depth[role], along[role], face
     kind, a, b = parts
     first = depth[a] <= depth[b] if kind == "outer" else depth[a] >= depth[b]
-    return (np.where(first, FACES.index(a), FACES.index(b)), np.where(first, depth[a], depth[b]),
-            np.where(first, along[a], along[b]))
+    face = np.where(first, FACES.index(a), FACES.index(b))
+    return (face, np.where(first, depth[a], depth[b]), np.where(first, along[a], along[b]),
+            np.where(depth[a] == depth[b], FACES.index(b), face))
 
 
-def material_strip(source, size, variants, band=.5):
-    """The material as one strip `size` deep and `variants × size` long, in its own colours.
+def material_period(source, size, variants, band=.5):
+    """One repeat of the material at the wall's scale, `size` deep, in its own colours.
 
-    A source narrower than the strip (a finished material tile) repeats at its own pixels. A wider one (a drawn
-    swatch) is scaled so its full width is the strip, and a band of matching height is cut at `band` (0 top, 1
+    A source narrower than the strip (a finished material tile) keeps its own pixels and its own width. A wider one (a
+    drawn swatch) is scaled so its full width is the strip, and a band of matching height is cut at `band` (0 top, 1
     bottom): the pattern keeps its proportions and its left and right ends still meet.
     """
     rgb = np.asarray(source)[..., :3]
     length = size * variants
-    if rgb.shape[1] < length:
-        rgb = np.tile(rgb, (1, -(-length // rgb.shape[1]), 1))[:, :length]
-    rows = max(1, whole(size * rgb.shape[1] / length))
+    rows = size if rgb.shape[1] < length else max(1, whole(size * rgb.shape[1] / length))
     if rgb.shape[0] < rows:
         rgb = np.tile(rgb, (-(-rows // rgb.shape[0]), 1, 1))
     top = whole((rgb.shape[0] - rows) * band)
     cut = np.ascontiguousarray(rgb[top:top + rows])
-    if cut.shape[:2] == (size, length):
+    if cut.shape[0] == size and cut.shape[1] <= length:
         return cut.astype(float)
     return np.asarray(Image.fromarray(cut).resize((length, size), Image.Resampling.BOX), float)
 
 
-def strip_checks(strip, size):
-    """Checks on the material as soon as it arrives: its two ends meet, and the pattern survives the reduction.
+def material_strip(source, size, variants, band=.5):
+    """The material as one strip `size` deep and `variants × size` long: its repeat, laid end to end and cut at the
+    strip's length. When the length is not a whole number of repeats the cut falls inside one; that end is one of the
+    piece ends `face_samples` joins, so it shows no more than any other."""
+    period = material_period(source, size, variants, band)
+    length = size * variants
+    return np.tile(period, (1, -(-length // period.shape[1]), 1))[:, :length]
 
-    The ends meet when the jump from the last column back to the first is no worse than a jump between two columns
-    inside the material (a mortar line is such a jump). The pieces join without a seam either way (`face_samples`);
-    ends that do not meet only repeat as an odd spot once every `variants` cells.
+
+def end_breaks(period, difference, reach):
+    """(rows of one repeat whose two ends do not meet, the most rows that fail to meet at any one place inside it).
+
+    The two sides of a place meet in a row when a colour within `reach` columns on one side is within `difference` of
+    a colour within `reach` columns on the other. A thin line is looked past that way: a mortar line at the end of
+    the material is no break, and a line somewhere inside does not excuse one.
     """
+    reach = min(reach, (period.shape[1] - 1) // 2)
+    gap = np.full(period.shape[:2], np.inf)
+    for before in range(1, reach + 2):
+        for after in range(reach + 1):
+            gap = np.minimum(gap, np.abs(np.roll(period, before, axis=1) - np.roll(period, -after, axis=1)).sum(axis=2))
+    breaks = (gap > difference).sum(axis=0)
+    return int(breaks[0]), int(breaks[1:].max(initial=0))
+
+
+def material_checks(source, size, variants=None, settings=None):
+    """Checks on the material as soon as it arrives: it is opaque, its two ends meet, and the pattern survives the
+    reduction. The ends are those of the material's own repeat, not of the strip cut from it."""
     limits = SYNTHESIS["checks"]
-    rows = np.abs(strip - np.roll(strip, 1, axis=1)).sum(axis=2) > limits["seam"]["difference"]
-    wrap, inside = int(rows[:, 0].sum()), int(rows[:, 1:].sum(axis=0).max())
-    spread = float((strip @ LUMA).std())
+    picture = np.asarray(source)
+    clear = int((picture[..., 3] < 255).sum()) if picture.shape[2] > 3 else 0
+    period = material_period(picture, size, variants or RULES["variants"]["max"], (settings or {}).get("band", .5))
+    wrap, inside = end_breaks(period, limits["seam"]["difference"], join_width(size))
+    light = period @ LUMA
+    spread = float(light.std() / light.mean()) if light.mean() else 0.
     return [
+        {"id": "materialOpaque", "ok": not clear, "detail": f"재질 그림의 투명한 칸 {clear}개"},
         {"id": "materialRepeat", "ok": wrap < seam_limits(size)[0] or wrap <= inside,
-         "detail": f"재질 왼쪽과 오른쪽 끝 {size}줄 중 {wrap}줄의 색이 다릅니다 (재질 안쪽 최대 {inside}줄)."},
-        {"id": "materialTexture", "ok": spread >= limits["texture"], "detail": f"줄인 재질의 밝기 차이 {spread:.1f} (기준 {limits['texture']} 이상)"},
+         "detail": f"재질 왼쪽과 오른쪽 끝 {size}줄 중 {wrap}줄의 색이 이어지지 않습니다 (재질 안쪽 최대 {inside}줄)"},
+        {"id": "materialTexture", "ok": spread >= limits["texture"],
+         "detail": f"줄인 재질의 밝기 표준편차가 평균의 {spread:.2f}배 (기준 {limits['texture']} 이상)"},
     ]
+
+
+def own_colours(strip, wanted):
+    """Per depth row, the colour that row of the material has nearest to the wanted one."""
+    nearest = ((strip - wanted[:, None]) ** 2).sum(axis=2).argmin(axis=1)
+    return strip[np.arange(len(strip)), nearest]
 
 
 def face_samples(strip, size, settings=None):
@@ -165,19 +228,23 @@ def face_samples(strip, size, settings=None):
     The pattern narrows toward the floor (`taper` at the rim, 1 at the foot) around the middle of each piece. That
     breaks the pattern at the piece's two ends, so the outermost columns of every variant are drawn toward one shared
     line of colours: any piece then meets any other without a seam, whatever the material and the order of variants.
+    The outermost row of the rim is one shared line too, for walls that stand back to back. Every pixel keeps a colour
+    the material has at that depth: a mixed colour is replaced by the nearest one of the material's row.
     """
     taper = (settings or {}).get("taper", SYNTHESIS["taper"])
     depth, along = np.indices((size, size))
     middle = (size - 1) / 2
-    column = np.rint((along - middle) * (taper + (1 - taper) * depth / max(1, size - 1)) + middle).astype(int)
+    column = half_up((along - middle) * (taper + (1 - taper) * depth / max(1, size - 1)) + middle).astype(int)
     samples = [strip[depth, (start + column) % strip.shape[1]] for start in range(0, strip.shape[1], size)]
+    for sample in samples[1:]:
+        sample[0] = samples[0][0]
     edge = np.median(np.stack([sample[:, [0, -1]] for sample in samples]), axis=(0, 2))
     width = join_width(size)
     for sample in samples:
         for step in range(width):
             weight = 1 - step / width
             for column_index in (step, size - 1 - step):
-                sample[:, column_index] = weight * edge + (1 - weight) * sample[:, column_index]
+                sample[:, column_index] = own_colours(strip, weight * edge + (1 - weight) * sample[:, column_index])
     return samples
 
 
@@ -200,7 +267,8 @@ def face_gain(size, face, settings=None):
 
 
 def compose(material, size, variants=None, settings=None):
-    """The wall pieces: a list with one {role: RGBA piece} per variant, every pixel opaque."""
+    """The wall pieces: a list with one {role: RGBA piece} per variant, every pixel opaque. A pixel on a corner's
+    diagonal takes the mean light of its two faces."""
     variants = variants or RULES["variants"]["max"]
     strip = material_strip(material, size, variants, (settings or {}).get("band", .5))
     gains = np.stack([face_gain(size, face, settings) for face in FACES])
@@ -209,8 +277,8 @@ def compose(material, size, variants=None, settings=None):
     for sample in face_samples(strip, size, settings):
         tiles = {}
         for role in ROLES:
-            face, depth, along = face_map(role, size)
-            rgb = np.rint(sample[depth, along] * gains[face, depth][..., None])
+            face, depth, along, mate = face_map(role, size)
+            rgb = half_up(sample[depth, along] * ((gains[face, depth] + gains[mate, depth]) / 2)[..., None])
             tiles[role] = np.concatenate((np.clip(rgb, 0, 255), opaque), axis=2).astype(np.uint8)
         pieces.append(tiles)
     return pieces
@@ -237,7 +305,7 @@ def shade_pieces(size):
 
     def ramp(strength):
         step = np.minimum(distance * steps // reach, steps - 1)
-        return np.where(distance < reach, np.rint(255 * strength * (steps - step) / steps), 0)
+        return np.where(distance < reach, half_up(255 * strength * (steps - step) / steps), 0)
 
     top = np.repeat(ramp(spec["top"])[:, None], size, axis=1)
     left = np.repeat(ramp(spec["left"])[None, :], size, axis=0)
@@ -270,10 +338,12 @@ def render_room(pieces, shades, rows, floor=None):
 
 
 def floor_tile(floor, size):
-    """One opaque floor cell: the given tile's top-left cell, or a plain grey when no floor was chosen."""
+    """One opaque floor cell, the same one in the sample rooms and in the floor checks: the top-left cell of the given
+    floor picture, which repeats first when it is smaller than a cell. A plain grey when no floor was chosen."""
     if floor is None:
         return np.full((size, size, 4), (106, 98, 89, 255), np.uint8)
-    rgb = np.asarray(floor)[:size, :size, :3]
+    rgb = np.asarray(floor)[..., :3]
+    rgb = np.tile(rgb, (-(-size // rgb.shape[0]), -(-size // rgb.shape[1]), 1))[:size, :size]
     return np.concatenate((rgb, np.full((*rgb.shape[:2], 1), 255, np.uint8)), axis=2)
 
 
@@ -289,80 +359,90 @@ def seam_limits(size):
     return max(1, math.ceil(size * spec["share"])), max(2, int(size * spec["run"]))
 
 
-def seam_issues(pieces, rooms=(*SAMPLE_ROOMS, LONG_ROOM)):
-    """Joins between touching wall cells whose edge colours differ, over the sample rooms and one long wall."""
+def seam_issues(pieces):
+    """Joins whose edge colours differ, over every two pieces that can touch (`PAIRS`) in every two variants that can:
+    a cell draws the variant after the one of the cell to its left and of the cell above."""
     size = pieces[0][ROLES[0]].shape[0]
     difference = SYNTHESIS["checks"]["seam"]["difference"]
     count, run = seam_limits(size)
-    issues, pairs = [], 0
-    for index, rows in enumerate(rooms):
-        cells, _ = room_cells(rows)
-        for (x, y), (role, _) in cells.items():
-            a = pieces[variant_at(x, y, len(pieces))][role]
-            for direction, other in (("x", (x + 1, y)), ("y", (x, y + 1))):
-                if other not in cells:
-                    continue
-                b = pieces[variant_at(*other, len(pieces))][cells[other][0]]
-                first, second = (a[:, -1], b[:, 0]) if direction == "x" else (a[-1], b[0])
-                jumps = np.abs(first[:, :3].astype(int) - second[:, :3]).sum(axis=1) > difference
-                pairs += 1
-                if int(jumps.sum()) >= count or longest_run(jumps) >= run:
-                    issues.append({"room": index, "direction": direction, "cells": [[x, y], list(other)],
-                                   "pieces": [role, cells[other][0]], "pixels": int(jumps.sum())})
-    return issues, pairs
+    issues = []
+    for direction, role, other in PAIRS:
+        for variant, tiles in enumerate(pieces):
+            after = (variant + 1) % len(pieces)
+            a, b = tiles[role], pieces[after][other]
+            first, second = (a[:, -1], b[:, 0]) if direction == "x" else (a[-1], b[0])
+            jumps = np.abs(first[:, :3].astype(int) - second[:, :3]).sum(axis=1) > difference
+            if int(jumps.sum()) >= count or longest_run(jumps) >= run:
+                issues.append({"direction": direction, "pieces": [role, other], "variants": [variant, after],
+                               "pixels": int(jumps.sum())})
+    return issues, len(PAIRS) * len(pieces)
 
 
-def seam_check(pieces):
-    """The `boxSeams` check row: no join between touching wall cells is broken."""
+def seam_check(pieces, shown=6):
+    """The `boxSeams` check row: no join between two pieces that can touch is broken. Names the first broken joins,
+    each piece with its variant row counted from 1."""
     issues, pairs = seam_issues(pieces)
-    where = ", ".join(f"{a}–{b}" for a, b in sorted({tuple(issue["pieces"]) for issue in issues}))
-    return {"id": "boxSeams", "ok": not issues, "detail": f"이음 {pairs}곳 중 끊긴 곳 {len(issues)}곳" + (f" · {where}" if where else "")}
+    where = [f"{a} {i + 1}–{b} {j + 1}" for (a, b), (i, j) in ((issue["pieces"], issue["variants"]) for issue in issues)]
+    more = f" 외 {len(where) - shown}곳" if len(where) > shown else ""
+    return {"id": "boxSeams", "ok": not issues,
+            "detail": f"이음 {pairs}곳 중 끊긴 곳 {len(issues)}곳" + (" · " + ", ".join(where[:shown]) + more if where else "")}
 
 
 def face_colours(pieces, settings=None):
-    """{role: {face: mean RGB}} of each face's sloping part (no rim, foot or joined end columns), over the variants,
-    and the same for the rim and the foot of the straight pieces."""
+    """(faces, rims, feet, twins). faces: {role: {face: mean RGB}} of each face's sloping part (no rim, foot, joined
+    end columns or corner diagonal), over the variants. rims, feet: the same for the rim and the foot of the straight
+    pieces. twins: {corner: {face: mean RGB}} of the straight piece's face over the depths the corner shows, each
+    depth counted as often as the corner has it, so a corner is compared with the same part of the material."""
     size = pieces[0][ROLES[0]].shape[0]
     rim, foot = bands(size, settings)
     ends = join_width(size)
-    faces, rims, feet = {}, {}, {}
-    for role in ROLES:
-        face, depth, along = face_map(role, size)
-        inside = (along >= ends) & (along < size - ends)
+    faces, rims, feet, twins, rows = {}, {}, {}, {}, {}
+    for role in (*STRAIGHT, *(role for role in ROLES if role not in STRAIGHT)):
+        face, depth, along, mate = face_map(role, size)
+        inside = (along >= ends) & (along < size - ends) & (mate == face)
         stack = np.stack([tiles[role][..., :3] for tiles in pieces]).astype(float)
         faces[role] = {}
         for index, name in enumerate(FACES):
             part = (face == index) & (depth >= rim) & (depth < size - foot) & inside
-            if part.any():
-                faces[role][name] = stack[:, part].mean(axis=(0, 1))
+            if not part.any():
+                continue
+            faces[role][name] = stack[:, part].mean(axis=(0, 1))
+            if role not in STRAIGHT:
+                twins.setdefault(role, {})[name] = rows[name][depth[part]].mean(axis=0)
         if role in STRAIGHT:
+            rows[role] = np.stack([stack[:, (depth == row) & inside].mean(axis=(0, 1)) for row in range(size)])
             rims[role] = stack[:, (depth < rim) & inside].mean(axis=(0, 1))
             feet[role] = stack[:, (depth >= size - foot) & inside].mean(axis=(0, 1))
-    return faces, rims, feet
+    return faces, rims, feet, twins
 
 
 def light_checks(pieces, floor=None, settings=None):
     """The checks on finished pieces (after the palette step and a person's touch): the faces keep the order of the
     light, a face looks the same in a corner as on its own wall, the rim and the foot read, and the wall stands apart
-    from the floor. `floor` is the floor tile the room will have, or None to skip what needs it."""
+    from the floor. Brightness is compared as a ratio, so a dark material is held to the same rule as a light one.
+    `floor` is the floor picture the room will have, or None to skip what needs it."""
     limits = SYNTHESIS["checks"]
-    faces, rims, feet = face_colours(pieces, settings)
+    size = pieces[0][ROLES[0]].shape[0]
+    faces, rims, feet, twins = face_colours(pieces, settings)
     light = {role: float(faces[role][role] @ LUMA) for role in STRAIGHT}
+
+    def clearly(brighter, darker, ratio):
+        return brighter > 0 and brighter >= darker * ratio
+
     order = ("bottom", "right", "left", "top")
-    gaps = [light[a] - light[b] for a, b in zip(order, order[1:])]
-    uneven = [f"{role} {name} {abs(float(colour @ LUMA) - light[name]):.0f}" for role in ROLES if role not in STRAIGHT
-              for name, colour in faces[role].items() if abs(float(colour @ LUMA) - light[name]) > limits["sameFace"]]
-    flat = [role for role in STRAIGHT if float(rims[role] @ LUMA) - light[role] < limits["rim"]
-            or light[role] - float(feet[role] @ LUMA) < limits["foot"]]
+    uneven = [f"{role} {name}" for role, parts in twins.items() for name, twin in parts.items()
+              if abs(float((faces[role][name] - twin) @ LUMA)) > limits["sameFace"] * float(twin @ LUMA)]
+    flat = [role for role in STRAIGHT if not clearly(float(rims[role] @ LUMA), light[role], limits["rim"])
+            or not clearly(light[role], float(feet[role] @ LUMA), limits["foot"])]
     rows = [
-        {"id": "boxLight", "ok": min(gaps) >= limits["order"],
-         "detail": "면 밝기 " + " > ".join(f"{role} {light[role]:.0f}" for role in order) + f" (차이 {limits['order']} 이상)"},
-        {"id": "boxFaces", "ok": not uneven, "detail": "모서리와 곧은 면의 밝기 차이 · " + (", ".join(uneven) or "없음")},
+        {"id": "boxLight", "ok": all(clearly(light[a], light[b], limits["order"]) for a, b in zip(order, order[1:])),
+         "detail": "면 밝기 " + " > ".join(f"{role} {light[role]:.1f}" for role in order) + f" (이웃한 면의 {limits['order']}배 이상)"},
+        {"id": "boxFaces", "ok": not uneven, "detail": "모서리와 곧은 면의 밝기가 다른 곳 · " + (", ".join(uneven) or "없음")},
         {"id": "boxRim", "ok": not flat, "detail": "윗단이나 벽 밑 줄이 면과 구별되지 않는 면 · " + (", ".join(flat) or "없음")},
     ]
     if floor is None:
         return rows
-    ground = np.asarray(floor)[..., :3].reshape(-1, 3).astype(float).mean(axis=0)
+    ground = floor_tile(floor, size)[..., :3].reshape(-1, 3).astype(float).mean(axis=0)
     near = [role for role in STRAIGHT if float(np.linalg.norm(oklab(faces[role][role]) - oklab(ground))) < limits["floor"]]
     light_feet = [role for role in STRAIGHT if float(feet[role] @ LUMA) >= float(ground @ LUMA)]
     return [*rows,
