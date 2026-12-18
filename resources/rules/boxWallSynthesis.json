@@ -1,0 +1,18 @@
+{
+  "faces": { "top": 0.42, "left": 0.54, "right": 0.66, "bottom": 0.8 },
+  "rim": { "gain": 1, "width": 0.15625 },
+  "slope": 0.88,
+  "foot": { "gain": 0.62, "width": 0.09375 },
+  "taper": 0.84,
+  "join": 0.09375,
+  "shade": { "depth": 0.375, "steps": 3, "top": 0.4, "left": 0.25 },
+  "checks": {
+    "order": 6,
+    "sameFace": 12,
+    "rim": 6,
+    "foot": 6,
+    "floor": 0.06,
+    "texture": 4,
+    "seam": { "difference": 44, "share": 0.1875, "run": 0.125 }
+  }
+}
