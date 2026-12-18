@@ -55,3 +55,10 @@
   color: #eee;
 }
 .dw-result-menu .pixel-size-engine { margin-block: 0 10px; }
+/* W90 토리 ①: 지우개 on the picked 시안, in the canvas area; the checkered ground shows what became transparent. */
+.dw-eraser { position: relative; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 0; overflow: hidden; }
+.dw-eraser-canvas {
+  max-width: 100%; max-height: 100%; cursor: none; touch-action: none; border-radius: 8px;
+  background: repeating-conic-gradient(#2a2a2a 0 25%, #1c1c1c 0 50%) 0 0 / 16px 16px;
+}
+.dw-eraser-ring { position: absolute; border: 1px solid #f2f2f2; border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; }

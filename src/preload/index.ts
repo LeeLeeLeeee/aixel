@@ -132,6 +132,7 @@ const stagesApi: AixelStagesApi = {
   readStage: (target) => ipcRenderer.invoke(STAGE_IPC.read, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   addDesignRender: (target, version, pick) => ipcRenderer.invoke(STAGE_IPC.addDesignRender, target, version, pick),
+  addErasedCandidate: (target, fromId, seenBlob, erased) => ipcRenderer.invoke(STAGE_IPC.addErasedCandidate, target, fromId, seenBlob, erased),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
   confirmStage: (target, hash, note, pixelization) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash, note, pixelization),
   skipClean: (target) => ipcRenderer.invoke(STAGE_IPC.skipClean, target),

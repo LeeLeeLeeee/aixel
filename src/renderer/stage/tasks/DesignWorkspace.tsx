@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import type { RunView } from '../../../shared/runs'
 import type { DesignCandidate, StageView } from '../../../shared/stages'
@@ -12,6 +12,7 @@ import type { useDesignImprove } from './DesignImprove'
 import type { StepPicture } from './DesignPixelize'
 import { PixelEngineField, PixelSizeDialog } from '../../common/PixelSize'
 import { DesignRenderPicker } from './DesignRenderPicker'
+import { DesignEraser, type EraserHandle, type EraserState } from './DesignEraser'
 import './designWorkspace.css'
 import { IconButton } from '../../common/IconButton'
 
@@ -86,11 +87,18 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const [prior, setPrior] = useState<number | 'pixel' | null>(null)
   const [showDraft, setShowDraft] = useState(false)
   const [sizeOpen, setSizeOpen] = useState(false)
+  // W90 토리 ①: 지우개 on the picked 시안, saved as a new 시안 beside it.
+  const [erasing, setErasing] = useState<string | null>(null)
+  const [eraser, setEraser] = useState<EraserState>({ changed: false, canUndo: false })
+  const [erasingSave, setErasingSave] = useState(false)
+  const eraserRef = useRef<EraserHandle>(null)
+  const onEraserState = useCallback((state: EraserState) => setEraser(state), [])
   const resultMenu = useId()
   const step: Step = !picked || (showDesign && !flow.edit) ? '시안 고르기' : model.view
   const open = (next: Step): void => {
     setPrior(null)
     setMakingRequest(false)
+    setErasing(null)
     setShowDraft(false)
     setShowDesign(next === '시안 고르기')
     sessionStorage.setItem(key, next === '시안 고르기' ? 'design' : 'flow')
@@ -167,6 +175,26 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     bar = <span>{title}</span>
     state = title
     canvas = pair({ name: title, src: oldPixel ? ('result' in oldPixel ? oldPixel.result : oldPixel.src) : version?.preview ?? null, pixel: !!oldPixel })
+  } else if (step === '시안 고르기' && picked && erasing === picked.id) {
+    const save = (): void => {
+      const erased = eraserRef.current?.erased()
+      if (!erased) return
+      setErasingSave(true)
+      void window.aixelStages.addErasedCandidate({ root: p.root, assetId: p.assetId, stageId: stage.def.id }, picked.id, picked.blob, erased).then((result) => {
+        if (!result.ok) return setRenderNote(result.error)
+        setErasing(null)
+        setRenderNote(result.message)
+      }).finally(() => setErasingSave(false))
+    }
+    next = action('새 시안으로 저장', save, erasingSave ? '저장 중' : locked ? '작업 중' : !eraser.changed ? '지운 곳 없음' : null)
+    state = `시안 ${picked.number} 지우는 중`
+    bar = (
+      <>
+        <button type="button" className="ws-btn" disabled={!eraser.canUndo || erasingSave} onClick={() => eraserRef.current?.undo()}>되돌리기</button>
+        <button type="button" className="ws-btn" disabled={erasingSave} onClick={() => setErasing(null)}>그만두기</button>
+      </>
+    )
+    canvas = picked.preview ? <DesignEraser key={picked.id} ref={eraserRef} src={picked.preview} name={picture(picked).name} onState={onEraserState} /> : null
   } else if (step === '시안 고르기') {
     const requestLabel = request.first ? '시안 요청' : '시안 다시 요청'
     const failure = latest?.failure
@@ -192,6 +220,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         ) : <button type="button" className="ws-btn" onClick={showRequest}>{candidates.length ? requestLabel : '요청 내용'}</button>}
         {!makingRequest && !running && (failed || canceled) && picked ? <button type="button" className="ws-btn"
           onClick={() => open('남길 특징')}>남길 특징으로</button> : null}
+        {!makingRequest && picked?.preview ? <button type="button" className="ws-btn" disabled={locked}
+          onClick={() => { setRenderNote(null); setErasing(picked.id) }}>지우개</button> : null}
         {makingRequest ? (
           <>
             {!request.first ? <label><input type="checkbox" checked={request.restart} disabled={!picked}
