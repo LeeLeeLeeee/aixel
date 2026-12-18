@@ -35,6 +35,7 @@ describe('W90 토리 ③ 라이브러리 시안에서 시작', () => {
 
     const listed = (await listLibraryDesigns(lib.root)).find(({ assetId }) => assetId === old.meta.assetId)
     expect(listed?.candidates.map(({ number }) => number)).toEqual([1, 2])
+    expect(listed?.profileVersion).toBeNull()
     const second = listed!.candidates[1]
     const pick = { assetId: old.meta.assetId, candidateId: second.candidateId, blob: second.blob }
 

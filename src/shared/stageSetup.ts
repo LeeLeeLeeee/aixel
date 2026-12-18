@@ -77,6 +77,8 @@ export interface LibraryDesign {
   assetId: string
   name: string
   kind: string
+  /** The game profile version it was made on (null: none), to tell two assets of one name apart. */
+  profileVersion: number | null
   candidates: { candidateId: string; number: number; blob: string }[]
 }
 

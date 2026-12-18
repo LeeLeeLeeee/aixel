@@ -125,8 +125,14 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
   const cut = choice?.pick?.design ?? (selected && { direction: selected.set.baseDirection, frame: 0 })
   const from = paste?.picture?.from
   const value = from ? designValue(from.pick) : paste?.picture ? 'pasted' : choice ? versionKey(choice.version) : ''
-  const libraryDesigns = paste ? designs.flatMap(({ assetId, name, candidates }) => candidates.map(({ candidateId, number, blob }) => ({
-    key: designValue({ assetId, candidateId }), pick: { assetId, candidateId, blob }, name, label: `${name} · 시안 ${number}` }))) : []
+  const libraryDesigns = paste ? designs.flatMap(({ assetId, name, profileVersion, candidates }) => {
+    // Two assets of one name (a character made again on a newer profile) are told apart by that profile, then by id.
+    const same = designs.filter((other) => other.name === name)
+    const twin = same.filter((other) => other.profileVersion === profileVersion).length > 1
+    const owner = same.length < 2 ? name : `${name} · ${profileVersion === null ? '프로필 없음' : `${profileVersion}판 기준`}${twin ? ` · ${assetId.slice(0, 4)}` : ''}`
+    return candidates.map(({ candidateId, number, blob }) => ({
+      key: designValue({ assetId, candidateId }), pick: { assetId, candidateId, blob }, name, label: `${owner} · 시안 ${number}` }))
+  }) : []
   const pickDesign = async (row: typeof libraryDesigns[number]): Promise<void> => {
     if (!paste) return
     setReading(true)

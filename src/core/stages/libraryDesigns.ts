@@ -15,7 +15,7 @@ export async function listLibraryDesigns(root: string): Promise<LibraryDesign[]>
     if (!asset) return null
     const candidates = await readCandidates(asset).catch(() => [])
     if (!candidates.length) return null
-    return { assetId, name: asset.meta.name, kind: asset.meta.kind,
+    return { assetId, name: asset.meta.name, kind: asset.meta.kind, profileVersion: asset.meta.profile?.version ?? null,
       candidates: candidates.map(({ id, number, blob }) => ({ candidateId: id, number, blob })) }
   }))
   return rows.filter((row) => row !== null)
