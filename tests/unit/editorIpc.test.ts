@@ -120,7 +120,7 @@ describe('editor IPC errors', () => {
 
     expect(result).toMatchObject({
       ok: false,
-      error: '캔버스 밖 픽셀 · 캔버스 안에서 편집',
+      error: '캔버스 밖 픽셀 · 캔버스 안에서 편집 · (-1, 2)',
       errorDetail: '캔버스 밖 칸: (-1, 2)',
       view: { layers: [{ id: layerId }] }
     })
