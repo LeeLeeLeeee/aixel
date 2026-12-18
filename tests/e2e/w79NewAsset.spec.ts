@@ -295,7 +295,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
 
         await outcome(page, names[1]).getByRole('button', { name: '디자인 고르기 열기' }).click()
         await waitForTaskScreen(page, '디자인 고르기')
-        await expect(page.locator('.ws-state')).toHaveText('시안 요청 실패')
+        await expect(page.locator('.ws-state')).toHaveText('실행 실패')
         await backToLibrary(page)
         await expect(outcome(page, names[1])).toContainText('만듦 · 시안 실패')
 
