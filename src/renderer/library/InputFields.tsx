@@ -75,6 +75,15 @@ export interface StartingPicture {
   from?: { pick: LibraryDesignPick; name: string; label: string }
 }
 
+/** The shortest start of the id (4 letters at least) that no other id in the list shares; the whole id if none does. */
+export function uniquePrefix(id: string, ids: readonly string[]): string {
+  for (let length = 4; length < id.length; length++) {
+    const start = id.slice(0, length)
+    if (ids.every((other) => other === id || !other.startsWith(start))) return start
+  }
+  return id
+}
+
 const designValue = ({ assetId, candidateId }: Pick<LibraryDesignPick, 'assetId' | 'candidateId'>): string => `design:${assetId}:${candidateId}`
 
 async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
@@ -128,8 +137,8 @@ export function DesignInput({ root, outputs, selected, onChange, paste, designs 
   const libraryDesigns = paste ? designs.flatMap(({ assetId, name, profileVersion, candidates }) => {
     // Two assets of one name (a character made again on a newer profile) are told apart by that profile, then by id.
     const same = designs.filter((other) => other.name === name)
-    const twin = same.filter((other) => other.profileVersion === profileVersion).length > 1
-    const owner = same.length < 2 ? name : `${name} · ${profileVersion === null ? '프로필 없음' : `${profileVersion}판 기준`}${twin ? ` · ${assetId.slice(0, 4)}` : ''}`
+    const twins = same.filter((other) => other.profileVersion === profileVersion).map((other) => other.assetId)
+    const owner = same.length < 2 ? name : `${name} · ${profileVersion === null ? '프로필 없음' : `${profileVersion}판 기준`}${twins.length > 1 ? ` · ${uniquePrefix(assetId, twins)}` : ''}`
     return candidates.map(({ candidateId, number, blob }) => ({
       key: designValue({ assetId, candidateId }), pick: { assetId, candidateId, blob }, name, label: `${owner} · 시안 ${number}` }))
   }) : []

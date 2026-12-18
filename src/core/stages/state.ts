@@ -386,6 +386,13 @@ export async function ensureDesign(ctx: StageContext): Promise<void> {
   })
 }
 
+/** Picks a 시안 of an asset still being made (not yet in the library, so no lock): W90 토리 ② publishes it picked. */
+export async function pickStartingCandidate(ctx: StageContext, candidateId: string): Promise<void> {
+  const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
+  if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다')
+  await pickInLock(ctx, candidate)
+}
+
 /** Makes a candidate the 디자인 draft; the caller holds the graph lock. */
 async function pickInLock(ctx: StageContext, candidate: CandidateRecord): Promise<void> {
   const old = await readDraft(ctx)

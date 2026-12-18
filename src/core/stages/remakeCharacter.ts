@@ -2,7 +2,7 @@ import { openAsset, type AssetHandle } from '../asset'
 import { assetProfileState, openLibrary } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
-import { pickCandidate, readCandidates } from './state'
+import { readCandidates } from './state'
 import { createCharacter, DESIGN, readCharacterSpec } from './character'
 
 /**
@@ -31,10 +31,10 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
     ...(old.meta.directionSet ? { directionSet: old.meta.directionSet } : {}),
     ...(old.meta.mannequin ? { mannequin: true } : {}),
     ...(spec.mannequinReference ? { mannequinReference: true } : {}),
-    startingDesign: { assetId, candidateId: candidate.id, blob: candidate.blob }
+    startingDesign: { assetId, candidateId: candidate.id, blob: candidate.blob },
+    // Picked while the new asset is still hidden: a failure leaves no half-made asset, and a retry makes no twin.
+    pickStart: true
   })
-  const added = (await readCandidates(made.asset)).at(-1)
-  if (added) await pickCandidate({ root, assetId: made.asset.meta.assetId, stageId: DESIGN }, added.id)
   return { assetId: made.asset.meta.assetId, note: `「${old.meta.name}」 시안 ${candidate.number}에서 ${profile.to}판 기준 새 에셋을 만들었습니다. 픽셀화부터 다시 합니다.` }
 }
 

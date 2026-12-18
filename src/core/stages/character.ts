@@ -27,7 +27,7 @@ import type { MannequinTemplate } from '../../shared/mannequin'
 import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
 import { chosenPalette, withPalette } from './paletteChoice'
 import { pinAssetStyle, withStyleLock } from '../styles'
-import { appendCandidates, graphLock } from './state'
+import { appendCandidates, graphLock, pickStartingCandidate } from './state'
 import type { AssetStyleSelection, StyleRef } from '../../shared/styles'
 import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -229,6 +229,8 @@ export interface CharacterRequest {
   startingPng?: Uint8Array
   /** W90 토리 ③: another asset's 시안, copied with its hash checked. */
   startingDesign?: LibraryDesignPick
+  /** W90 토리 ②: the start picture is picked before the asset shows in the library. */
+  pickStart?: true
   name: string
   request: string
   gameId: string | null
@@ -372,18 +374,19 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     } satisfies CharacterSpec)
     if (input.mannequinReference === true) await checkMannequinReference(staged)
     await writeAssetInputs(staged, input.assetInputs ?? [])
-    await addStartingPicture(staged, start?.bytes, start?.note)
+    await addStartingPicture(staged, start?.bytes, start?.note, input.pickStart)
   })
   const asset = await (styleRef ? withStyleLock(lib, create) : create())
   return { asset, defaults: sized }
 }
 
-export async function addStartingPicture(asset: AssetHandle, bytes?: Uint8Array, note = '붙여넣은 그림'): Promise<void> {
+export async function addStartingPicture(asset: AssetHandle, bytes?: Uint8Array, note = '붙여넣은 그림', pick?: true): Promise<void> {
   if (!bytes) return
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === DESIGN)
   const ctx = def && stageContextOf(asset, def)
   if (!ctx) throw new Error('시작할 그림을 넣을 디자인 단계가 없습니다')
-  await appendCandidates(ctx, [{ bytes, tool: 'asset', note }])
+  const [added] = await appendCandidates(ctx, [{ bytes, tool: 'asset', note }])
+  if (pick && added) await pickStartingCandidate(ctx, added.id)
 }
 
 /** The start picture asked for: pasted bytes, or another asset's 시안 read with its hash checked (W90 토리 ③). */

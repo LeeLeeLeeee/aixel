@@ -75,14 +75,35 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 이름표�
       expect(erased).toMatchObject({ tool: 'human', fromCandidate: source.id, note: '시안 1에서 지움', width: source.width, height: source.height })
       const before = decodePng(await asset.blobs.get({ hash: kept.blob, ext: 'png' }))
       const after = decodePng(await asset.blobs.get({ hash: erased.blob, ext: 'png' }))
-      let cleared = 0
+      // The first stroke (y 0.45) stays erased, the undone second one (y 0.55) is back, and nothing else changed.
+      const { width: w, height: h } = before
+      const radius = Math.max(2, Math.round(Math.max(w, h) / 48))
+      const firstY = Math.round(h * 0.45)
+      const secondY = Math.round(h * 0.55)
+      let firstRow = 0
+      let firstRowKept = 0
+      let secondRowCleared = 0
+      let outside = 0
       let changed = 0
-      for (let i = 0; i < before.data.length; i += 4) {
-        if (after.data[i + 3] === 0) {
-          if (before.data[i + 3] !== 0) cleared++
-        } else if (after.data[i] !== before.data[i] || after.data[i + 1] !== before.data[i + 1] || after.data[i + 2] !== before.data[i + 2] || after.data[i + 3] !== before.data[i + 3]) changed++
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4
+          const opaque = before.data[i + 3] !== 0
+          const cleared = opaque && after.data[i + 3] === 0
+          if (y === firstY && x >= w * 0.15 && x <= w * 0.85 && opaque) {
+            firstRow++
+            if (!cleared) firstRowKept++
+          }
+          if (y === secondY && cleared) secondRowCleared++
+          const inFirst = Math.abs(y - h * 0.45) <= radius + 2 && x >= w * 0.1 - radius - 2 && x <= w * 0.9 + radius + 2
+          if (cleared && !inFirst) outside++
+          if (!cleared && after.data.subarray(i, i + 4).some((value, k) => value !== before.data[i + k])) changed++
+        }
       }
-      expect(cleared).toBeGreaterThan(0)
+      expect(firstRow, '첫 획 아래 원본 칸').toBeGreaterThan(0)
+      expect(firstRowKept, '첫 획 아래 남은 칸').toBe(0)
+      expect(secondRowCleared, '되돌린 둘째 획 아래 지운 칸').toBe(0)
+      expect(outside, '획 밖에서 지운 칸').toBe(0)
       // Cells not erased keep their exact bytes.
       expect(changed).toBe(0)
 
@@ -120,15 +141,28 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 이름표�
       const last = read.view.candidates[source.id]?.pixelization.last
       if (last?.state !== 'ready' || !last.fit) throw new Error('맞출 변환이 없는 픽셀화 결과입니다.')
       const { fit } = last
-      const sourceImg = (await fitBox.getByRole('img', { name: '요청 당시 원본' }).boundingBox())!
-      const result = (await fitBox.boundingBox())!
-      const s = sourceImg.width / fit.sourceSize.width
-      const r = result.width / fit.resultSize.width
+      // Where each picture is actually drawn inside its element (object-fit), not only the element's box.
+      const drawn = (name: string) => fitBox.getByRole('img', { name, exact: true }).evaluate((img: HTMLImageElement) => {
+        const box = img.getBoundingClientRect()
+        const { objectFit } = getComputedStyle(img)
+        if (objectFit === 'fill') return { x: box.x, y: box.y, width: box.width, height: box.height, objectFit }
+        const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight)
+        const width = img.naturalWidth * scale
+        const height = img.naturalHeight * scale
+        return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height, objectFit }
+      })
+      const sourceImg = await drawn('요청 당시 원본')
+      const resultImg = await drawn(await fitBox.locator('img.dw-pixel').getAttribute('alt') ?? '')
+      expect(sourceImg.objectFit).toBe('fill')
+      const sx = sourceImg.width / fit.sourceSize.width
+      const sy = sourceImg.height / fit.sourceSize.height
+      const rx = resultImg.width / fit.resultSize.width
+      const ry = resultImg.height / fit.resultSize.height
       for (const [a, b] of [
-        [sourceImg.x + fit.source.x * s, result.x + fit.result.x * r],
-        [sourceImg.y + fit.source.y * s, result.y + fit.result.y * r],
-        [sourceImg.x + (fit.source.x + fit.source.width) * s, result.x + (fit.result.x + fit.result.width) * r],
-        [sourceImg.y + (fit.source.y + fit.source.height) * (sourceImg.height / fit.sourceSize.height), result.y + (fit.result.y + fit.result.height) * r]
+        [sourceImg.x + fit.source.x * sx, resultImg.x + fit.result.x * rx],
+        [sourceImg.y + fit.source.y * sy, resultImg.y + fit.result.y * ry],
+        [sourceImg.x + (fit.source.x + fit.source.width) * sx, resultImg.x + (fit.result.x + fit.result.width) * rx],
+        [sourceImg.y + (fit.source.y + fit.source.height) * sy, resultImg.y + (fit.result.y + fit.result.height) * ry]
       ]) expect(Math.abs(a - b)).toBeLessThan(2)
       await expect(page.getByRole('slider', { name: '밀기' })).toBeVisible()
     } finally {
