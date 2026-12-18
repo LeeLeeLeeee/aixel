@@ -171,7 +171,11 @@ function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: 
 describe('runner: one run, one AI draft', () => {
   it.each([
     [{ type: 'error', message: 'Selected model is at capacity. Please try a different model.' }, 'modelCapacity'],
-    [{ type: 'turn.failed', error: { message: 'Rate limit exceeded' } }, 'rateLimited']
+    [{ type: 'turn.failed', error: { message: 'Rate limit exceeded' } }, 'rateLimited'],
+    [{ type: 'error', message: 'Quota exceeded. Check your plan and billing details.' }, 'rateLimited'],
+    [{ type: 'error', message: 'Flex capacity unavailable.' }, 'modelCapacity'],
+    [{ type: 'error', message: 'Policy-restricted capacity is unavailable. Please try again later.' }, 'modelCapacity'],
+    [{ type: 'error', message: 'Your API project has reached its spend limit.' }, 'rateLimited']
   ] as const)('ends a terminal Codex error while the CLI is still running', async (event, issue) => {
     const s = await setup()
     const { runner } = await makeRunner()
@@ -188,27 +192,37 @@ describe('runner: one run, one AI draft', () => {
     }
   })
 
-  it.each([true, false])('ends a stuck Codex reconnect and lets a resumed run finish (resumed=%s)', async (resumed) => {
+  it.each([
+    { name: 'file change', item: { type: 'file_change', status: 'completed', changes: [] }, known: false },
+    { name: 'completed command', item: { type: 'command_execution', status: 'failed', command: 'printf ready', exit_code: 1 }, known: false },
+    { name: 'completed MCP call', item: { type: 'mcp_tool_call', status: 'failed', server: 'aixel', tool: 'pixel_read' }, known: false },
+    { name: 'network timeout', item: null, known: false },
+    { name: 'model capacity timeout', item: null, known: true }
+  ])('settles a Codex reconnect after $name', async ({ item, known }) => {
     const s = await setup()
     const { runner, changes } = await makeRunner({ codexReconnectMs: 500 })
-    const reconnect = (attempt: number) => ({ type: 'error', message: `Reconnecting... ${attempt}/5 (Selected model is at capacity.)` })
+    const network = { type: 'error', message: 'Reconnecting... waiting for network' }
+    const capacity = 'Selected model is at capacity.'
     process.env.FAKE_PLAN = JSON.stringify({ codexEvents: [
-      { event: reconnect(1) },
-      { delayMs: 40, event: reconnect(2) },
-      ...(resumed ? [
-        { delayMs: 40, event: { type: 'item.started', item: { type: 'command_execution', command: 'printf ready' } } },
+      { event: known ? { type: 'error', message: `Reconnecting... 1/5 (${capacity})` } : network },
+      { delayMs: 40, event: network },
+      ...(item ? [
+        { delayMs: 40, event: { type: 'item.completed', item } },
         { delayMs: 600, event: { type: 'turn.completed' } }
       ] : [])
-    ], holdMs: resumed ? 0 : 20_000 })
+    ], holdMs: item ? 0 : 20_000 })
     const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
     if (!reply.ok) throw new Error(reply.error)
     try {
-      await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject(resumed
+      const failure = known
+        ? { code: 'unknown', codexIssue: 'modelCapacity', detail: expect.stringContaining(capacity) }
+        : { code: 'timeout', codexIssue: 'reconnectTimeout' }
+      await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject(item
         ? { state: 'done', failure: null }
-        : { state: 'failed', failure: { code: 'timeout', codexIssue: 'reconnectTimeout' } }), { timeout: 3000 })
+        : { state: 'failed', failure }), { timeout: 3000 })
       expect(changes.some((run) => run.state === 'running' && run.progress.reconnecting)).toBe(true)
       expect(runner.get(reply.run.runId)?.progress.reconnecting).toBeUndefined()
-      if (resumed) expect(changes.at(-2)).toMatchObject({ progress: { reconnecting: undefined } })
+      if (item) expect(changes.at(-2)?.progress.reconnecting).toBeUndefined()
     } finally {
       await runner.stopAll('시험 끝')
     }

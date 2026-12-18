@@ -14,6 +14,7 @@ import { SCENE_STAGES } from '../../shared/scene'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CharacterTaskId, CharacterTaskVersion, CharacterTaskView } from '../../shared/characterTasks'
 import type { TaskActionKind } from './stageModel'
+import { resolvedCodexFailure } from '../workspace/runEndWords'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -69,6 +70,7 @@ export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
 export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
   const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)[0]
   if (!newest || (newest.state !== 'failed' && newest.state !== 'canceled')) return null
+  if (resolvedCodexFailure(newest, stage.versions.at(-1)?.committedAt)) return null
   return newest
 }
 

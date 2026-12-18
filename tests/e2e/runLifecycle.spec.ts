@@ -51,6 +51,59 @@ test('TERM closes an idle aixel', async () => {
   }
 })
 
+test('the idle deadline closes aixel if will-quit is vetoed after the window closes', async () => {
+  const fixture = await prepareTaskFixture('종료 상한 시험')
+  let child: ChildProcess | undefined
+  try {
+    const app = await electron.launch(fixture.launch)
+    child = app.process()
+    await app.firstWindow()
+    await app.evaluate(({ app }) => { app.on('will-quit', (event) => event.preventDefault()) })
+    expect(await termApp(child, 14_000)).toBeGreaterThanOrEqual(9900)
+  } finally {
+    await removeTestApp(child)
+    await fixture.dispose()
+  }
+})
+
+test('body sketch and the runs menu show the same Codex status', async () => {
+  const fixture = await prepareTaskFixture('몸 그림 재연결 시험')
+  let child: ChildProcess | undefined
+  try {
+    const dir = dirname(fixture.library.root)
+    const fake = await prepareFakeAi(dir)
+    const release = join(dir, 'report-error')
+    await fake.setPlan({ holdMs: 20_000, codexEvents: [
+      { event: { type: 'error', message: 'Reconnecting... waiting for network' } },
+      { waitForFile: release, event: { type: 'error', message: 'Quota exceeded. Check your plan and billing details.' } }
+    ] })
+    await writeTestSettings(fixture.userData, { agyDraw: false })
+    const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
+    child = app.process()
+    const page = await app.firstWindow()
+    await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+    await page.getByRole('button', { name: '그림으로 새 몸 틀', exact: true }).click()
+    const form = page.getByRole('form', { name: '몸 그림 요청' })
+    await form.getByLabel('몸 틀 이름').fill('거미 로봇')
+    await form.getByLabel('몸 설명').fill('다리가 여섯인 로봇')
+    await form.getByRole('button', { name: '몸 그림 요청', exact: true }).click()
+
+    const choices = page.getByRole('region', { name: '몸 그림 후보' })
+    const menu = page.getByRole('list', { name: '도는 실행' })
+    await expect(choices).toContainText('다시 시도 중')
+    await page.locator('.top-runs > button').click()
+    await expect(menu).toContainText('다시 시도 중')
+    await writeFile(release, '')
+    await expect(choices).toContainText('실행 실패 · 사용량 제한')
+    await expect(menu).toContainText('실행 실패 · 사용량 제한')
+    await expect(page.locator('.top-runs > button')).toContainText('조치 1개')
+    await termApp(child, 4000)
+  } finally {
+    await removeTestApp(child)
+    await fixture.dispose()
+  }
+})
+
 test('directions show a Codex reconnect and capacity failure, then TERM ends the retried process', async ({}, testInfo) => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('실행 시험')
@@ -75,9 +128,9 @@ test('directions show a Codex reconnect and capacity failure, then TERM ends the
 
     const fake = await prepareFakeAi(dir)
     const release = join(dir, 'report-error')
-    const capacity = 'Selected model is at capacity. Please try a different model.'
+    const capacity = 'Flex capacity unavailable.'
     await fake.setPlan({ savedOriginal: original, pidFile: firstPidFile, holdMs: 20_000, codexEvents: [
-      { event: { type: 'error', message: `Reconnecting... 1/5 (${capacity})` } },
+      { event: { type: 'error', message: 'Reconnecting... waiting for network' } },
       { waitForFile: release, event: { type: 'error', message: capacity } }
     ] })
     await writeTestSettings(fixture.userData, { agyDraw: false })

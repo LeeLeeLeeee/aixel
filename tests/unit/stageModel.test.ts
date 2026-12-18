@@ -7,6 +7,7 @@ import type { StageDef, StageGraph, StageView } from '../../src/shared/stages'
 import { AiNote } from '../../src/renderer/stage/AiNote'
 import { ResultCard } from '../../src/renderer/stage/Cards'
 import { confirmText, messageLine, nextStep, stageSituation, stageTraits, titleLine, type NextStepInput } from '../../src/renderer/stage/stageModel'
+import { lastStoppedRun } from '../../src/renderer/stage/words'
 
 // M22 R1: the stage screen's judgement, moved out of StageBody unchanged. Each expected value is what the screen
 // showed before the move (tests/e2e/stageSnapshot.spec.ts holds the screen itself).
@@ -50,6 +51,14 @@ const result = (extra: Partial<RunResult> = {}): RunResult => ({ finish: undefin
 
 const situation = (stage: StageView, runs: RunView[] = [], g: StageGraph = graph(), stages: StageView[] = [stage]) =>
   stageSituation(stage, g, stages, runs, labels)
+
+it('clears a Codex failure once the person confirms a newer stage version', () => {
+  const failed = run({ state: 'failed', endedAt: '2026-12-08T00:00:05Z', failure: { code: 'unknown', reason: '모델 용량 부족', detail: null, codexIssue: 'modelCapacity' } })
+  const before = view(TOUCH, { versions: [version(1)], draft: draft('new') })
+  const after = view(TOUCH, { versions: [version(1), version(2, { committedAt: '2026-12-08T00:00:10Z' })] })
+  expect(lastStoppedRun(before, [failed])).toBe(failed)
+  expect(lastStoppedRun(after, [failed])).toBeNull()
+})
 
 it('shows how to retry a joint conflict when there are no pixels to take', () => {
   const noop = (): void => {}

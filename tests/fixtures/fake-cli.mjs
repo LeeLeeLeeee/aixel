@@ -51,8 +51,10 @@ if (codex && plan.codexEvents) {
     if (delayMs) await sleep(delayMs)
     out(event)
   }
-  await sleep(plan.holdMs ?? 0)
-  process.exit(0)
+  if (!plan.continueCodexRun) {
+    await sleep(plan.holdMs ?? 0)
+    process.exit(0)
+  }
 }
 
 if (plan.waitBeforeOutputMs) await sleep(plan.waitBeforeOutputMs)

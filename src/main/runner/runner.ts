@@ -55,6 +55,7 @@ import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanu
 import { withStageLock } from '../../core/stageLock'
 import { prepareAgyPixelization } from './agy'
 import { createLineReader, oneLine, type LineEvent } from './activity'
+import { CODEX_FAILURES, watchCodexReconnect, type CodexFailure } from './codexReconnect'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
 import { claudeImageTurn, codexReviewServers, MCP_NAME, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
@@ -128,13 +129,6 @@ const REFUSED_MAX = 30
 const LOST = '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.'
 const REDO_CANCEL = '다시 요청으로 끊음'
 const USER_CANCEL = '사람이 취소함'
-// Allow a CLI reconnect cycle and its backoff, without waiting minutes for a stalled session.
-const CODEX_RECONNECT_MS = 60_000
-const CODEX_FAILURES: Record<RunCodexIssue, string> = {
-  modelCapacity: '모델 용량 부족',
-  rateLimited: '사용량 제한',
-  reconnectTimeout: '재연결 시간 초과'
-}
 
 /** run.json: the view the screens read, plus what the runner needs to go on after a restart. */
 interface RunRecord extends RunResultRecord<AnyRunView> {
@@ -294,9 +288,16 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       const readLine = createLineReader(tool)
       let end: LineEvent['end']
       let problem: string | undefined
+      let failure: CodexFailure | undefined
+      const reconnect = watchCodexReconnect((reason) => {
+        failure = reason
+        reconnect.clear()
+        stop()
+      })
       splitLines(child.stdout, (line) => {
         options.output?.(line)
         for (const event of readLine(line)) {
+          if (!failure && !signal.aborted && !timedOut) reconnect.read(event)
           if (event.end) end = event.end
           if (event.error) problem = event.error
           if (event.opened) opened.add(resolve(cwd, event.opened))
@@ -313,16 +314,20 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       child.on('exit', stop)
       child.on('close', (code) => {
         clearTimeout(timeout)
+        const pending = reconnect.pending()
+        reconnect.clear()
         if (killTimer) signalGroup(child, 'SIGKILL')
         clearTimeout(killTimer)
         signal.removeEventListener('abort', stop)
         options.ended?.()
         const unseen = pixelization
           ? unseenReason(end?.message ?? null) ?? cli.unopened?.({ images, opened, failed: new Map() }) : null
+        const codexFailure = failure ?? (pending?.issue !== 'reconnectTimeout' ? pending : undefined)
         if (signal.aborted) reject(signal.reason)
+        else if (codexFailure) reject(new Error(CODEX_FAILURES[codexFailure.issue], { cause: codexFailure.message }))
         else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : 'Codex 판단 시간이 초과됐습니다.'))
         else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
-          reject(new Error(problem ?? end?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).`))
+          reject(new Error(problem ?? end?.message ?? pending?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).`))
         } else if (unseen) reject(new Error(unseen))
         else complete(end.message ?? '')
       })
@@ -1173,28 +1178,28 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         child.stdin?.end(stdin)
       }
       process.child = child
-      let reconnectTimer: NodeJS.Timeout | undefined
-      let retryLimit: LineEvent['codexLimit']
-      const clearReconnect = (): boolean => {
-        if (!reconnectTimer) return false
-        clearTimeout(reconnectTimer)
-        reconnectTimer = undefined
-        retryLimit = undefined
-        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, reconnecting: undefined } }
+      const showReconnect = (reconnecting: boolean): boolean => {
+        if (Boolean(l.record.view.progress.reconnecting) === reconnecting) return false
+        l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, reconnecting: reconnecting || undefined } }
         return true
       }
-      const failCodex = (codexIssue: RunCodexIssue, message: string | null): void => {
+      const reconnect = watchCodexReconnect(({ issue, message }) => {
         if (l.cancelRequested || output.end?.forced) return
-        clearReconnect()
-        output.end = { ok: false, message, forced: true, codexIssue }
+        reconnect.clear()
+        output.end = { ok: false, message, forced: true, codexIssue: issue }
         if (process.token) void opts.keys.seal(process.token)
         terminate(l)
-      }
+      }, opts.codexReconnectMs)
       const finish = (): void => {
         if (process.child !== child) return
         if (process.killTimer) signalGroup(child, 'SIGKILL')
-        if (retryLimit && !output.end) output.end = { ok: false, message: output.lastError, codexIssue: retryLimit }
-        clearReconnect()
+        const pending = reconnect.pending()
+        if (pending && !output.end) {
+          if (pending.issue !== 'reconnectTimeout') output.end = { ok: false, message: pending.message, codexIssue: pending.issue }
+          else output.lastError ??= pending.message
+        }
+        reconnect.clear()
+        showReconnect(false)
         if (groupReviews && answers.length < groupReviews.length - 1) {
           void finishProcess(l, choice.tool, (answer) => {
             answers.push(answer)
@@ -1227,17 +1232,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           }
           if (e.error) output.lastError = e.error
           if (!l.cancelRequested && !output.end?.forced) {
-            if (e.reconnecting) {
-              retryLimit = e.codexLimit ?? retryLimit
-              if (!reconnectTimer) {
-                l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, reconnecting: true } }
-                reconnectTimer = setTimeout(() => failCodex('reconnectTimeout', output.lastError), opts.codexReconnectMs ?? CODEX_RECONNECT_MS)
-              }
-            } else if (e.codexLimit) {
-              failCodex(e.codexLimit, e.end?.message ?? e.error ?? null)
-            } else if (e.resumed || e.end) {
-              changed = clearReconnect() || changed
-            }
+            reconnect.read(e)
+            changed = showReconnect(Boolean(reconnect.pending())) || changed
           }
           if (e.opened && looking) {
             const file = resolve(l.workDir, e.opened)

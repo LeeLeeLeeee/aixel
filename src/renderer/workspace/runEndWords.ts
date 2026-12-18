@@ -18,3 +18,7 @@ export function runEndWords(end: RunEnd, run?: AnyRunView | null): string {
 export function reconnectingWords(run: AnyRunView | null | undefined): string | null {
   return run?.state === 'running' && !run.stopping && run.progress.reconnecting ? '다시 시도 중' : null
 }
+
+export function resolvedCodexFailure(run: AnyRunView, committedAt: string | undefined): boolean {
+  return run.state === 'failed' && !!run.failure?.codexIssue && !!run.endedAt && !!committedAt && committedAt > run.endedAt
+}

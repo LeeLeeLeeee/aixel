@@ -7,7 +7,7 @@ import type { RunCodexIssue } from '../../shared/runs'
 type CodexLimit = Exclude<RunCodexIssue, 'reconnectTimeout'>
 
 export interface LineEvent {
-  reconnecting?: true
+  reconnecting?: string
   resumed?: true
   codexLimit?: CodexLimit
   /** One readable line for the screen and the log. */
@@ -78,8 +78,8 @@ function deniedTool(name: string, input: unknown): string {
 }
 
 function codexLimit(message: string): CodexLimit | undefined {
-  if (/\b(?:model (?:is )?at capacity|model[_ ]capacity(?:[_ ]exceeded)?)\b/i.test(message)) return 'modelCapacity'
-  if (/\b(?:rate[_ -]limit(?:ed|s|_exceeded)?|too many requests|(?:usage|quota) limit|insufficient_quota|status (?:code )?429)\b/i.test(message)) return 'rateLimited'
+  if (/\b(?:model (?:is )?at capacity|model[_ ]capacity(?:[_ ]exceeded)?|flex capacity unavailable|policy-restricted capacity is unavailable)\b/i.test(message)) return 'modelCapacity'
+  if (/\b(?:rate[_ -]limit(?:ed|s|_exceeded)?|too many requests|(?:usage|quota) limit|insufficient_quota|status (?:code )?429|quota exceeded|your API (?:key|project|organization) has reached its spend limit)\b/i.test(message)) return 'rateLimited'
   return undefined
 }
 
@@ -140,10 +140,11 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
     if (e.type === 'thread.started') return [{ activity: '시작했습니다' }]
     if (e.type === 'error') {
       const message = text(e.message)
-      return [{
-        activity: `오류: ${oneLine(message)}`, error: message, codexLimit: codexLimit(message),
-        ...(/^Reconnecting\.\.\.\s+\d+\/\d+/i.test(message.trim()) ? { reconnecting: true } : {})
-      }]
+      const limit = codexLimit(message)
+      if (/^Reconnecting\.\.\.\s+(?:\d+\/\d+|waiting for network)\b/i.test(message.trim())) {
+        return [{ activity: oneLine(message), reconnecting: message, codexLimit: limit }]
+      }
+      return [{ activity: `오류: ${oneLine(message)}`, error: message, codexLimit: limit }]
     }
     if (e.type === 'turn.failed') {
       const message = isObject(e.error) ? text(e.error.message) : ''
@@ -168,14 +169,18 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
       const result = isObject(item.result) ? item.result : null
       const content = Array.isArray(result?.content) ? result.content.filter(isObject).map((p) => text(p.text)).join('\n') : ''
       const failed = item.status === 'failed' || result?.isError === true
-      if (!failed) return []
+      if (!failed) return [{ resumed: true }]
       const message = isObject(item.error) ? text(item.error.message) : text(item.error)
-      if (/\brequires approval\b/i.test(message || content)) return deny(text(item.id), `${text(item.server)}.${text(item.tool)}`)
-      return [{ activity: `주의: ${oneLine(message || content) || '도구 호출 실패'}` }]
+      if (/\brequires approval\b/i.test(message || content)) return [{ resumed: true }, ...deny(text(item.id), `${text(item.server)}.${text(item.tool)}`)]
+      return [{ resumed: true, activity: `주의: ${oneLine(message || content) || '도구 호출 실패'}` }]
     }
-    if (item.type === 'command_execution' && typeof item.exit_code === 'number' && item.exit_code !== 0) {
-      return [{ activity: `명령 실패(${item.exit_code}): ${oneLine(text(item.command))}` }]
+    if (item.type === 'command_execution') {
+      if (typeof item.exit_code === 'number' && item.exit_code !== 0) {
+        return [{ resumed: true, activity: `명령 실패(${item.exit_code}): ${oneLine(text(item.command))}` }]
+      }
+      return [{ resumed: true }]
     }
+    if (item.type === 'file_change') return [{ resumed: true, activity: item.status === 'failed' ? '파일 변경 실패' : '파일 변경 마침' }]
     return []
   }
 

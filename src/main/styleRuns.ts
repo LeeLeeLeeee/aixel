@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { canonicalJson } from '../core/hash'
 import { asInt, asString } from '../core/json'
-import { openLibrary } from '../core/library'
+import { libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
 import { refuseHeld } from '../core/migrationHold'
 import { readKindPixelization } from '../core/stages/kindPixelization'
@@ -39,13 +40,18 @@ function codexChoice(options: PrepareStageOptions): Omit<RunChoice, 'tool'> {
 }
 
 async function draw(
-  prompt: string, references: string[], dir: string, options: PrepareStageOptions, signal: AbortSignal, source?: string
+  root: string, prompt: string, references: string[], dir: string, options: PrepareStageOptions, signal: AbortSignal, source?: string
 ): Promise<Buffer> {
   const output = join(dir, 'out', 'candidate-1.png')
   await mkdir(join(dir, 'out'))
   const sheet = await styleReferenceSheet(dir, references, source ? 1 : 0)
   const design = source ? [source] : []
   const generationImages = [...design, ...(sheet ? [sheet.file] : references)]
+  const readPng = async (): Promise<Buffer> => {
+    const bytes = await readFile(output)
+    decodePng(bytes)
+    return bytes
+  }
   const result = await codexStyleDraw(codexChoice(options), dir, signal)({
     images: [...design, ...references],
     prompt: [
@@ -55,12 +61,23 @@ async function draw(
       prompt,
       `도구가 만든 PNG를 원본 크기 그대로 "${output}"에 복사합니다. 생성 또는 저장에 실패하면 원인을 답합니다.`
     ].filter(Boolean).join('\n\n')
+  }).catch(async (error: unknown) => {
+    signal.throwIfAborted()
+    const bytes = await readPng().catch(() => null)
+    if (!bytes) throw error
+    const folder = join(libraryPaths.styles(root), '.failed-draws')
+    const saved = join(folder, `${randomUUID()}.png`)
+    try {
+      await mkdir(folder, { recursive: true })
+      await writeFile(saved, bytes, { flag: 'wx' })
+    } catch (cause) {
+      throw new Error(`${errorText(error)} · 그린 PNG 보관 실패 (${errorText(cause)})`, { cause: error })
+    }
+    throw new Error(`${errorText(error)} · 그린 PNG를 ${saved}에 보관했습니다.`, { cause: error })
   })
   signal.throwIfAborted()
   try {
-    const bytes = await readFile(output)
-    decodePng(bytes)
-    return bytes
+    return await readPng()
   } catch {
     throw new Error(result.trim() ? `AI가 그린 PNG를 읽을 수 없습니다. ${result.trim().slice(0, 400)}` : 'AI가 그림을 보내지 않았습니다.')
   }
@@ -127,7 +144,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         }
         const images = await Promise.all(edit.representativeImages.map((image) => styleImagePath(lib, target, image)))
         const options = await getStageRunOptions()
-        const bytes = await draw([
+        const bytes = await draw(lib.root, [
           `시험 그림\n그릴 대상\n${subject}`,
           '대상 하나를 투명 배경으로 그립니다. 본체가 한 장에 들어가게 두고 사방에 여백을 둡니다.',
           styleDescription(edit),
@@ -196,7 +213,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
           ].filter(Boolean).join('\n\n')
           let bytes: Buffer
           try {
-            bytes = await draw(prompt, references, dir, options, signal, source)
+            bytes = await draw(asset.lib.root, prompt, references, dir, options, signal, source)
           } catch (error) {
             if (signal.aborted) return { state: 'canceled' }
             return { state: 'draw-failed', error: errorText(error) }
