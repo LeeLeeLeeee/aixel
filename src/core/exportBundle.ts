@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
+import { opaqueBox } from '../shared/mannequinHandles'
 import { exportRigFields } from './exportRig'
 import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
@@ -361,10 +362,19 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
   const previous = history.find((item) => item.exportVersion === exportVersion)?.stages ?? []
   if (!sameVersions(current, Object.fromEntries(previous.map(({ stageId, version }) => [stageId, version])))) return null
   const motions = selection.motions.filter(({ exclusion }) => !exclusion)
-  if (!motions.length) return exportVersion
+  if (!motions.length && !selection.directions?.document.directions) return exportVersion
   try {
     const bytes = await publishedFile(published, 'asset.json')
-    const layout = asRecord(asRecord(JSON.parse(bytes.toString()), 'asset.json').motions, 'asset.json motions')
+    const metadata = asRecord(JSON.parse(bytes.toString()), 'asset.json')
+    // The same confirmed art can be sent again if its direction grounding is missing or stale.
+    if (selection.directions?.document.directions) {
+      const directions = asRecord(metadata.directions, 'asset.json directions')
+      const ground = asRecord(directions.groundY, 'asset.json directions groundY')
+      const base = selection.directions.document.directions.base
+      const rigGround = selection.rigDoc ? rigGroundY(selection.rigDoc) : undefined
+      if (rigGround !== undefined && ground[base] !== rigGround) return null
+    }
+    const layout = asRecord(metadata.motions, 'asset.json motions')
     for (const { settings } of motions) {
       const { loop, dir, of } = asRecord(layout[settings.request.name], 'asset.json motion')
       const expected = motionLayoutSettings(settings)
@@ -378,9 +388,18 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
 
 export const alreadySent = (version: number, sent: number): string => `${version}판은 이미 게임에 보냈습니다 (${sent}번째 보냄).`
 
+function baseRigLayer(doc: PixelDocument): RigPartLayer | undefined {
+  return doc.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part' && layer.parts.length > 0)
+}
+
+function rigGroundY(doc: PixelDocument): number | undefined {
+  const y = baseRigLayer(doc)?.skeleton?.groundY
+  return y !== undefined && Number.isInteger(y) && y >= 0 && y < doc.height ? y : undefined
+}
+
 async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDocument) {
-  const layer = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
-  if (layer?.kind !== 'rig-part') throw new Error('확정한 부위 판에 부위 리그가 없습니다')
+  const layer = baseRigLayer(doc)
+  if (!layer) throw new Error('확정한 부위 판에 부위 리그가 없습니다')
   const baseFile = out.files.find(({ path }) => path === `${BASE_PICTURE}.png`)
   if (!baseFile) throw new Error('내보낼 기준 그림을 찾을 수 없습니다')
   const picture = await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
@@ -392,17 +411,25 @@ async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDo
       /weapon|sword|blade|dagger|axe|spear|staff|bow|club|hammer|mace|gun|rifle|shield|무기/i.test(`${id} ${name}`)),
     hasPartRig: true
   }
+  return picture
 }
 
-async function writeDirections(asset: AssetHandle, out: MethodExport, doc: PixelDocument): Promise<void> {
+async function writeDirections(asset: AssetHandle, out: MethodExport, doc: PixelDocument, basePicture: Rgba, rigGround?: number): Promise<void> {
   if (!doc.directions) return
   const { set, base, drawn, flip } = doc.directions
-  out.assetJson.directions = { set, base, drawn: [base, ...Object.keys(drawn)], flip }
+  const groundY: Record<string, number> = {}
+  const baseGround = rigGround ?? opaqueBox(basePicture)?.bottom
+  if (baseGround !== undefined) groundY[base] = baseGround
+  out.assetJson.directions = { set, base, drawn: [base, ...Object.keys(drawn)], flip, groundY }
   const ctx = { blobs: asset.blobs }
   for (const [name, frameId] of Object.entries(drawn)) {
     const path = `${BASE_PICTURE}-${name}.png`
     const previous = out.files.findIndex((file) => file.path === path)
-    const file = { path, bytes: encodePng(finished(asset, doc, await renderFrame(doc, ctx, frameId, BODY_KINDS))) }
+    // The 07 picture's foot row is also what skeletonFromModel reads. Finishing can add pixels below it.
+    const picture = await renderFrame(doc, ctx, frameId, BODY_KINDS)
+    const box = opaqueBox(picture)
+    if (box) groundY[name] = box.bottom
+    const file = { path, bytes: encodePng(finished(asset, doc, picture)) }
     if (previous < 0) out.files.push(file)
     else out.files[previous] = file
   }
@@ -460,9 +487,12 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   if (selection?.blockers.length) throw new Error(selection.blockers[0])
   const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
   const rigDoc = selection?.rigDoc ?? (isRig ? parsePixelDocument(version.document) : null)
-  if (rigDoc) await useRigPicture(asset, out, rigDoc)
+  const rigPicture = rigDoc ? await useRigPicture(asset, out, rigDoc) : null
   const directions = selection?.directions
-  if (directions) await writeDirections(asset, out, directions.document)
+  if (selection && directions?.document.directions) {
+    const basePicture = rigPicture ?? await renderFrame(selection.doc, ctx, selection.baseId, BODY_KINDS)
+    await writeDirections(asset, out, directions.document, basePicture, rigDoc ? rigGroundY(rigDoc) : undefined)
+  }
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
