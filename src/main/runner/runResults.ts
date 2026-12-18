@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTileRepairRequest, type RunTarget, type RunView } from '../../shared/runs'
+import { isEffectFrameRun, readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTileRepairRequest, type RunTarget, type RunView } from '../../shared/runs'
 import type { StageCheck } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { EFFECT_FRAMES_STAGE } from '../../shared/kinds'
-import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, extendEffectCuts, protectEffectRestart } from '../../core/kinds/effectBetween'
+import { betweenRedo, effectBetweenChanges, effectCutChanges, effectCutCountChanges, effectCutRedo, effectCutMark, extendEffectCuts, protectEffectCuts } from '../../core/kinds/effectBetween'
 import { framePng } from '../../core/kinds/run'
 import { isTileKind } from '../../core/kinds/tileStages'
 import { rejectedTileCells, tileProtectionChecks } from '../../core/kinds/tileProtection'
@@ -79,6 +79,7 @@ interface ResultDependencies<P, L> {
   openTarget(target: RunTarget): Promise<AssetHandle>
   savedPreparation(run: L): Promise<P | null>
   preparedOf(run: L): Promise<P>
+  assertCurrentEffectFrameRun(view: RunView): void
   decide(run: L, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult>
   refuse(message: string, view: RunView): RunActResult
 }
@@ -172,7 +173,7 @@ async function runSetup(asset: AssetHandle, view: RunView): Promise<PixelDocumen
 
 export function createRunResults<P extends PreparedRun, S extends ScriptResult, L extends RunResultSource<S>>(
   bridge: StageBridge<P, S>,
-  { openTarget, savedPreparation, preparedOf, decide, refuse }: ResultDependencies<P, L>
+  { openTarget, savedPreparation, preparedOf, assertCurrentEffectFrameRun, decide, refuse }: ResultDependencies<P, L>
 ) {
   async function readPixelComparison(l: L, { runId, view, asset }: ResultRead) {
     const ctx = { blobs: asset.blobs }
@@ -210,6 +211,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const prepared = await preparedOf(l)
     const guard = (): void => {
       if (l.record.view.decision !== 'waiting') throw new Error('이미 받아들였거나 버린 실행입니다')
+      assertCurrentEffectFrameRun(view)
     }
     const asset = await openTarget(view.target)
     return { view, request, prepared, asset, guard }
@@ -318,22 +320,42 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     return handlers.read(l, input)
   }
 
-  async function readEffectRestart(l: L, { view, asset }: ResultRead, draftHash: string, document: PixelDocument): Promise<RunResult['effectRestart']> {
-    if (view.target.stageId !== EFFECT_FRAMES_STAGE || asset.meta.kind !== 'effect' ||
-        view.task.kind !== 'redo' || view.task.redo.kind !== 'restart') return undefined
+  function requestedEffectDraft(prepared: P, draftHash: string): PixelDocument | undefined {
+    const draft = prepared.draft?.document
+    if (draftHash !== (draft ? documentHash(draft) : '')) {
+      throw new Error('요청한 뒤 작업본이 바뀌었습니다. 후보를 버리고 다시 요청해 주세요.')
+    }
+    return draft
+  }
+
+  async function readEffectDrawing(l: L, { view, asset }: ResultRead, draftHash: string, document: PixelDocument,
+    aiCells: RunResult['aiCells']): Promise<Partial<Pick<RunResult, 'effectDrawing' | 'effectPreviews' | 'canTakeUnderlay'>>> {
+    if (!isEffectFrameRun(view) || asset.meta.kind !== 'effect') return {}
     try {
       const prepared = await preparedOf(l)
-      if (draftHash !== (prepared.draft ? documentHash(prepared.draft.document) : '')) {
-        throw new Error('요청한 뒤 작업본이 바뀌었습니다. 후보를 버리고 다시 요청해 주세요.')
-      }
+      const draft = requestedEffectDraft(prepared, draftHash)
       await bridge.verifyStageInputs?.(prepared)
+      const candidate = protectEffectCuts(draft, document)
+      if (!l.record.fresh && view.worker.type !== 'app') {
+        const underlayCut = l.record.request.editorSelection?.frameId ?? document.frames[0].id
+        return {
+          effectPreviews: await effectPreviews(asset, document, [...new Set(aiCells.map(({ frameId }) => frameId))]),
+          ...(candidate.blockedWhy && { effectDrawing: { blockedWhy: candidate.blockedWhy } }),
+          ...((candidate.blockedWhy || (draft && effectCutMark(draft, underlayCut).locked)) && { canTakeUnderlay: false })
+        }
+      }
       const settings = (await readKindRequest(asset))?.settings
       if (settings?.kind !== 'effect') throw new Error('이펙트 요청을 읽을 수 없습니다.')
-      const protectedResult = protectEffectRestart(prepared.draft?.document, document)
-      return { view: await effectFramesView(asset, protectedResult.document, settings.effect.loop), blockedWhy: protectedResult.blockedWhy }
+      // The first one-cut app run opens its input as the draft before it has a result to take.
+      const initial = view.worker.type === 'app' && !l.record.request.seenDraftHash && document.frames.length === 1
+      return { effectDrawing: { view: await effectFramesView(asset, candidate.document, settings.effect.loop), blockedWhy: candidate.blockedWhy, initial } }
     } catch (error) {
-      return { blockedWhy: error instanceof Error ? error.message : String(error) }
+      return { effectDrawing: { blockedWhy: error instanceof Error ? error.message : String(error) } }
     }
+  }
+
+  async function effectPreviews(asset: AssetHandle, document: PixelDocument, ids: string[]): Promise<Record<string, string>> {
+    return Object.fromEntries(await Promise.all(ids.map(async (id) => [id, pngUrl(await framePng(asset, document, id, true))])))
   }
 
   // ---------- app scripts ----------
@@ -382,7 +404,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
-      effectRestart: await readEffectRestart(l, input, empty.draftHash, out),
+      ...await readEffectDrawing(l, input, empty.draftHash, out, cmp?.aiCells ?? []),
       ...(!original.methodScript ? await repairView(input.view, repair, original.document, script.checks) : {}),
       ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
@@ -440,11 +462,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const base = await readAiBase(asset, view.target.stageId, runId)
     const cutRedo = effectCutRedo(view.task.kind === 'redo' ? view.task.redo : null)
     if (cutRedo) {
-      const effectPreviews = Object.fromEntries(await Promise.all(cutRedo.frameIds.map(async (id) =>
-        [id, pngUrl(await framePng(asset, aiDraft.document, id, true))])))
       const changed = empty.draftHash !== l.record.request.seenDraftHash
       return {
-        ...empty, effectPreviews, aiHash: documentHash(aiDraft.document),
+        ...empty, effectPreviews: await effectPreviews(asset, aiDraft.document, cutRedo.frameIds), aiHash: documentHash(aiDraft.document),
         ...(changed && { pixelClashBlockedWhy: '요청한 뒤 작업본이 바뀌었습니다. 후보를 버리고 다시 요청해 주세요.' })
       }
     }
@@ -471,7 +491,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
-      effectRestart: await readEffectRestart(l, input, empty.draftHash, aiDraft.document),
+      ...await readEffectDrawing(l, input, empty.draftHash, aiDraft.document, cmp.aiCells),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),
@@ -588,7 +608,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const cutRedo = effectCutRedo(redo)
     if (cutRedo) {
       const { asset, prepared, guard } = acceptance
-      if (view.target.stageId !== '04-frames' || asset.meta.kind !== 'effect' || request.destination === 'underlay' || request.picks.length) {
+      if (view.target.stageId !== EFFECT_FRAMES_STAGE || asset.meta.kind !== 'effect' || request.destination === 'underlay' || request.picks.length) {
         return refuse('컷 후보는 요청한 작업본에 받습니다.', view)
       }
       if (request.draftHash !== l.record.request.seenDraftHash) {
@@ -626,6 +646,15 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ), guard)
       return decide(l, 'accepted', saved ? '다시 그린 부위를 작업본에 넣었습니다' : '그대로 둘 칸만 있어 작업본을 유지했습니다')
     }
+    if (!l.record.fresh && isEffectFrameRun(view) && acceptance.asset.meta.kind === 'effect') {
+      const draft = requestedEffectDraft(acceptance.prepared, request.draftHash)
+      const { blockedWhy } = protectEffectCuts(draft, aiDraft.document)
+      if (blockedWhy) return refuse(blockedWhy, view)
+      const underlayCut = l.record.request.editorSelection?.frameId ?? aiDraft.document.frames[0].id
+      if (request.destination === 'underlay' && draft && effectCutMark(draft, underlayCut).locked) {
+        return refuse('잠긴 컷에 밑바탕을 넣을 수 없습니다.', view)
+      }
+    }
     if (request.destination === 'underlay') return acceptUnderlay(l, acceptance, aiDraft.document)
     if (l.record.fresh) return acceptFresh(l, acceptance, aiDraft.document)
     return mergeAi(l, acceptance, aiStore, aiDraft)
@@ -661,6 +690,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       return handlersFor(l.record.method, view.worker).read(l, { runId, view, asset })
     },
     async accept(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
+      assertCurrentEffectFrameRun(view)
       if (request.destination === 'underlay' && !canTakeUnderlay(l.record)) return refuse('이 실행의 결과는 밑바탕으로 받을 수 없습니다', view)
       return handlersFor(l.record.method, view.worker).accept(l, view, request)
     },

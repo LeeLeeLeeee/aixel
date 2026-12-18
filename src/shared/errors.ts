@@ -44,6 +44,11 @@ export function imageModerationBlocked(raw: string): boolean {
   })
 }
 
+export function savedImageModerationBlocked(detail: string): boolean {
+  return imageModerationBlocked(detail) ||
+    /(?:^|[.!?]\s+)(?:prompt\.txt 전문을 전달했으나 )?(?:image_gen )?안전 필터가 출력을 차단했습니다\(moderation_blocked\)(?=[.!?](?:\s|$)|$)/i.test(detail)
+}
+
 export interface ErrorPoint { x: number; y: number }
 export interface ErrorBounds extends ErrorPoint { w: number; h: number }
 

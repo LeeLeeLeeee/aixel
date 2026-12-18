@@ -20,8 +20,8 @@ export function effectCutMarks(doc: PixelDocument) {
   return Object.fromEntries(doc.frames.map(({ id }) => [id, { ...effectCutMark(doc, id) }]))
 }
 
-/** A whole restart can replace unlocked cuts, but must carry over identical locked drawings. */
-export function protectEffectRestart(draft: PixelDocument | undefined, candidate: PixelDocument):
+/** Drawing results must carry over locked cuts and keep their drawings and positions. */
+export function protectEffectCuts(draft: PixelDocument | undefined, candidate: PixelDocument):
   { document: PixelDocument; blockedWhy?: string } {
   if (!draft) return { document: candidate }
   const drawing = (doc: PixelDocument, id: string) => hashJson(doc.layers.flatMap((layer, index) => {

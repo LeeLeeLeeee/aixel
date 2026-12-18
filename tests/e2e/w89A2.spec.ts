@@ -1,12 +1,14 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { prepareEffectWorkspace, setCutDurations } from '../../src/core/effectFrames'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { extendEffectCuts } from '../../src/core/kinds/effectBetween'
+import { framePng } from '../../src/core/kinds/run'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, openStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -39,6 +41,15 @@ async function state(page: Page, run: Awaited<ReturnType<typeof start>>) {
     .find((run) => run.runId === runId), { ...run.target, runId: run.runId })
 }
 
+async function take(page: Page, runId: string) {
+  return page.evaluate(async (runId) => {
+    const reply = await window.aixelRuns.runResult(runId)
+    if (!reply.ok || !reply.result) throw new Error('결과가 없습니다.')
+    const { aiHash, draftHash } = reply.result
+    return window.aixelRuns.acceptRun({ runId, aiHash, draftHash, picks: [] })
+  }, runId)
+}
+
 test.beforeEach(() => registerBuiltinMethods())
 
 test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐 작업본은 보존한다', async () => {
@@ -56,7 +67,9 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     await first.commitVersion('human')
     const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
     const fake = await prepareFakeAi(workDir(fixture))
-    await writeFile(join(workDir(fixture), 'bin', 'codex'), [
+    const codex = join(workDir(fixture), 'bin', 'codex')
+    const pixelCodex = await readFile(codex, 'utf8')
+    const sheetCodex = [
       '#!/bin/sh',
       'set -e',
       'mkdir -p out',
@@ -74,7 +87,8 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       'sheet.save("out/candidate-1.png")',
       'PYTHON',
       'printf \'%s\\n\' \'{"type":"turn.completed"}\''
-    ].join('\n') + '\n')
+    ].join('\n') + '\n'
+    await writeFile(codex, sheetCodex)
     app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
     const page = await openPage(app)
     const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
@@ -100,7 +114,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     await request.getByRole('button', { name: '그리기 요청' }).click()
     await expect(page.locator('.ws-state')).toHaveText('결과 받기 전')
     const candidates = page.locator('.wt-cut').filter({ hasText: '후보' })
-    await expect(candidates).toHaveCount(3)
+    await expect(candidates).toHaveCount(2)
     await candidates.first().click()
     await expect(page.getByRole('slider', { name: '후보와 작업본 비교' })).toBeVisible()
     await expect(page.locator('.ws-next')).toHaveText('받기')
@@ -114,6 +128,47 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     expect(acceptedDraft.frames[0].durationMs).toBe(180)
     expect(acceptedDraft.effectCuts?.[acceptedDraft.frames[0].id]).toEqual({ key: true, locked: true })
 
+    const secondId = acceptedDraft.frames[1].id
+    await fake.setPlan({ frame: secondId, edits: [[{ x: 6, y: 7, before: null, after: blue }]] })
+    await writeFile(codex, pixelCodex)
+    await showStage(page, '단계 화면으로 열기')
+    await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
+    await page.locator('.run-choice .run-pick select').first().selectOption('codex')
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('둘째 컷에 불씨를 더 그려 주세요.')
+    await button(page, 'Codex에 다시 요청').click()
+    await expect.poll(generated).toMatchObject({ state: 'done', decision: 'waiting', task: { kind: 'redo', redo: { kind: 'reason' } } })
+    await button(page, '프레임 작업 화면 열기').click()
+    await expect(page.locator('.ws-state')).toHaveText('결과 받기 전')
+    await expect(candidates).toHaveCount(1)
+    await expect(candidates.first()).toContainText('컷 2')
+    await candidates.first().click()
+    await expect(page.getByRole('slider', { name: '후보와 작업본 비교' })).toBeVisible()
+    await expect(page.locator('.ws-next')).toHaveText('받기')
+    await button(page, '받기').click()
+    await expect.poll(generated).toMatchObject({ state: 'done', decision: 'accepted', task: { kind: 'redo', redo: { kind: 'reason' } } })
+    await expect(candidates).toHaveCount(0)
+    const edited = (await frames.readDraft()).document
+    expect(pixelAt(decodePng(await framePng(asset, edited, secondId, true)), 6, 7)).toBe(blue)
+    const cuts = page.locator('.wt-cut')
+    await cuts.nth(1).click()
+    await button(page, '잠금').click()
+    await expect(button(page, '잠금 해제')).toBeVisible()
+    const secondLocked = documentHash((await frames.readDraft()).document)
+    await fake.setPlan({ frame: secondId, edits: [[{ x: 5, y: 7, before: null, after: blue }]] })
+    const lockedReason = await start(page, { target, worker: cli, seenDraftHash: secondLocked,
+      task: { kind: 'redo', redo: { kind: 'reason', reason: '잠긴 둘째 컷에 불씨를 보탭니다.' } } })
+    await expect(page.locator('.ws-state')).toHaveText('검사에서 멈춤')
+    await expect(page.locator('.ws-note')).toContainText('잠긴 컷 2')
+    expect(await take(page, lockedReason.runId)).toMatchObject({ ok: false, error: expect.stringContaining('잠긴 컷 2') })
+    expect(documentHash((await frames.readDraft()).document)).toBe(secondLocked)
+    await button(page, '버리기').click()
+    await expect.poll(() => state(page, lockedReason)).toMatchObject({ decision: 'discarded' })
+    await button(page, '잠금 해제').click()
+    await expect(button(page, '잠금')).toBeVisible()
+
+    await writeFile(codex, '#!/bin/sh\nexit 1\n')
+    const failedStage = await start(page, { target, worker: cli, seenDraftHash: null, task: { kind: 'stage' } })
+    await expect.poll(() => state(page, failedStage)).toMatchObject({ state: 'failed' })
     const existingFour = await frames.readDraft()
     const removedIds = [randomUUID(), randomUUID()]
     const six = extendEffectCuts(structuredClone(existingFour.document), removedIds)
@@ -123,10 +178,21 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     for (const id of [six.frames[1].id, ...removedIds]) layer.cels[id] = { ...firstCel }
     for (const id of removedIds) six.effectCuts![id] = { key: true, locked: true }
     await frames.replaceDraft(six, 'human', existingFour.origin!, existingFour)
+    await writeFile(codex, sheetCodex)
+    const stageRetry = await page.evaluate((runId) => window.aixelRuns.retryRun(runId), failedStage.runId)
+    expect(stageRetry).toMatchObject({ ok: true, run: { task: { kind: 'stage' } } })
+    if (!stageRetry.ok) throw new Error(stageRetry.error)
+    await expect(page.locator('.ws-state')).toHaveText('검사에서 멈춤')
+    await expect(page.locator('.ws-note')).toContainText('잠긴 컷 5, 6')
+    expect(await take(page, stageRetry.run.runId)).toMatchObject({ ok: false, error: expect.stringContaining('잠긴 컷 5, 6') })
+    expect(documentHash((await frames.readDraft()).document)).toBe(documentHash(six))
+    await button(page, '버리기').click()
+    await expect.poll(generated).toMatchObject({ runId: stageRetry.run.runId, decision: 'discarded' })
+
     const locked = await restart(documentHash(six))
     await expect.poll(() => state(page, locked), { timeout: 15_000 }).toMatchObject({ state: 'done', decision: 'waiting' })
-    const cuts = page.locator('.wt-cut')
     await expect(cuts.filter({ hasText: /컷 [56] · 삭제 예정/ })).toHaveCount(2)
+    await expect(candidates).toHaveCount(1)
     await expect(cuts.nth(1)).toHaveAttribute('title', /빈 후보/)
     await cuts.nth(1).click()
     const wipe = page.getByRole('slider', { name: '후보와 작업본 비교' })
@@ -135,13 +201,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       .toHaveCSS('clip-path', 'inset(0px 0px 0px 100%)')
     await expect(page.locator('.ws-state')).toHaveText('검사에서 멈춤')
     await expect(page.locator('.ws-note')).toContainText('잠긴 컷 5, 6')
-    const lockRefusal = await page.evaluate(async (runId) => {
-      const reply = await window.aixelRuns.runResult(runId)
-      if (!reply.ok || !reply.result) throw new Error('결과가 없습니다.')
-      const { aiHash, draftHash } = reply.result
-      return window.aixelRuns.acceptRun({ runId, aiHash, draftHash, picks: [] })
-    }, locked.runId)
-    expect(lockRefusal).toMatchObject({ ok: false, error: expect.stringContaining('잠긴 컷 5, 6') })
+    expect(await take(page, locked.runId)).toMatchObject({ ok: false, error: expect.stringContaining('잠긴 컷 5, 6') })
     expect(documentHash((await frames.readDraft()).document)).toBe(documentHash(six))
     await button(page, '버리기').click()
     await expect.poll(() => state(page, locked)).toMatchObject({ decision: 'discarded' })
@@ -163,12 +223,83 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
       firstDraft.origin ?? { inputs: [], startedFrom: null }, firstDraft)
     await first.commitVersion('human')
     const blocked = await page.evaluate((runId) => window.aixelRuns.runResult(runId), oldInput.runId)
-    expect(blocked).toMatchObject({ ok: true, result: { effectRestart: { blockedWhy: expect.stringContaining('앞 판이 바뀌었습니다') } } })
+    expect(blocked).toMatchObject({ ok: true, result: { effectDrawing: { blockedWhy: expect.stringContaining('앞 판이 바뀌었습니다') } } })
     if (!blocked.ok || !blocked.result) throw new Error('전체 컷 후보를 읽지 못했습니다.')
     const { aiHash, draftHash } = blocked.result
     const refused = await page.evaluate((request) => window.aixelRuns.acceptRun(request), { runId: oldInput.runId, aiHash, draftHash, picks: [] })
     expect(refused).toMatchObject({ ok: false, error: expect.stringContaining('앞 판이 바뀌었습니다') })
     expect(documentHash((await frames.readDraft()).document)).toBe(beforeInputChange)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('이펙트 프레임은 최근 재요청만 보여 주고 실패하거나 취소한 요청을 다시 보낸다', async () => {
+  const fixture = await prepareTaskFixture('이펙트 최근 요청')
+  let app: ElectronApplication | undefined
+  try {
+    const { root } = fixture.library
+    const { asset } = await createKindAsset({ root, name: '파편', request: '흩어지는 파편', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 2, durationMs: 120, loop: true } } })
+    const first = new StageStore<PixelDocument>(asset, '02-pixel')
+    const image = blankImage(16, 16)
+    setPixel(image, 7, 7, blue)
+    await first.createDraft(pixelDocument(16, 16, [blue], await asset.blobs.put(encodePng(image), 'png')), 'human')
+    await first.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
+    await prepareEffectWorkspace(target)
+    const frames = new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE)
+    const { document } = await frames.readDraft()
+    const secondId = document.frames[1].id
+    const seenDraftHash = documentHash(document)
+
+    const fake = await prepareFakeAi(workDir(fixture))
+    await fake.setPlan({ frame: secondId, edits: [[{ x: 5, y: 7, before: null, after: blue }]] })
+    app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
+    const page = await openPage(app)
+    const request = (reason: string) => ({ target, worker: cli, seenDraftHash, task: { kind: 'redo', redo: { kind: 'reason', reason } } }) as const
+    const latest = () => page.evaluate(({ root, assetId, stageId }) => window.aixelRuns.assetRuns(root, assetId)
+      .then((runs) => runs.find((run) => run.target.stageId === stageId)), target)
+    const older = await start(page, request('앞선 요청'))
+    await expect.poll(() => state(page, older)).toMatchObject({ state: 'done', decision: 'waiting' })
+    await button(page, '파편').click()
+    const classicFrames = page.locator('.strip-box[title="프레임"]')
+    await expect(page.locator('.ws').or(classicFrames).first()).toBeVisible()
+    if (await classicFrames.isVisible()) await classicFrames.click()
+    const status = page.locator('.ws-state')
+    const candidates = page.locator('.wt-cut').filter({ hasText: '후보' })
+    await expect(status).toHaveText('결과 받기 전')
+    await expect(candidates).toHaveCount(1)
+
+    const newer = request('뒤 요청의 이유를 그대로 보냅니다.')
+    await fake.setPlan({ edits: [], exitCode: 1, noEnd: true })
+    const failed = await start(page, newer)
+    await expect(status).toHaveText('실행 실패')
+    await expect(candidates).toHaveCount(0)
+    await expect(page.locator('.ws-next')).toHaveText('다시 요청')
+    expect(await take(page, older.runId)).toMatchObject({ ok: false, error: expect.stringContaining('더 최근 요청') })
+
+    await fake.setPlan({ edits: [], waitBeforeOutputMs: 15_000 })
+    await button(page, '다시 요청').click()
+    await expect.poll(latest).toMatchObject({ number: failed.number + 1, worker: failed.worker, task: newer.task })
+    await button(page, '그만두기').click()
+    await expect(status).toHaveText('그만둠')
+    await expect(candidates).toHaveCount(0)
+    await expect(page.locator('.ws-next')).toHaveText('다시 요청')
+    expect(await take(page, older.runId)).toMatchObject({ ok: false, error: expect.stringContaining('더 최근 요청') })
+
+    await fake.setPlan({ frame: secondId, edits: [[{ x: 6, y: 7, before: null, after: blue }]] })
+    await button(page, '다시 요청').click()
+    await expect.poll(latest).toMatchObject({ number: failed.number + 2, worker: failed.worker, task: newer.task, decision: 'waiting' })
+    await expect(status).toHaveText('결과 받기 전')
+    await expect(candidates).toHaveCount(1)
+    await expect(candidates.first()).toContainText('컷 2')
+    await button(page, '받기').click()
+    await expect.poll(latest).toMatchObject({ number: failed.number + 2, decision: 'accepted' })
+    const pixels = decodePng(await framePng(asset, (await frames.readDraft()).document, secondId, true))
+    expect(pixelAt(pixels, 6, 7)).toBe(blue)
+    expect(pixelAt(pixels, 5, 7)).toBeNull()
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -252,6 +383,21 @@ test('아이템 시안에서 명시적인 그림 생성 필터만 짧은 실패 
     expect(details).toMatchObject([{ action: { kind: 'retry-run', label: '다시 실행' } }, { action: { kind: 'login' } }])
     await button(page, '다시 요청').click()
     await expect(page.locator('.ws-next')).toHaveText('시안 요청 보내기')
+
+    await app.close()
+    app = undefined
+    const runId = 'legacy-moderation'
+    const failure = { code: 'result-missing', reason: '결과 없음', detail: '1단계 이미지 생성에서 중단됐습니다. prompt.txt 전문을 전달했으나 image_gen 안전 필터가 출력을 차단했습니다(moderation_blocked). 생성된 PNG가 없습니다.' }
+    await writeJsonAtomic(join(asset.dir, 'runs', runId, 'run.json'), {
+      version: 1, view: { ...structured, runId, number: structured.number + 1, state: 'failed', failure },
+      request: { target, worker: cli, task: { kind: 'stage' }, seenDraftHash: null }
+    })
+    app = await launchTaskApp(fixture.userData, root, fake.env, { agyDraw: false })
+    const reopened = await openPage(app)
+    await button(reopened, '물약').click()
+    await expect(reopened.locator('.ws-state')).toHaveText('실행 실패')
+    await expect(reopened.locator('.ws-note')).toContainText('그림 생성 필터에 막힘')
+    await expect.poll(() => state(reopened, { ...structured, runId })).toMatchObject({ failure })
   } finally {
     await app?.close()
     await fixture.dispose()

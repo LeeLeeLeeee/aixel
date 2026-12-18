@@ -2,7 +2,7 @@
 // A stand-in for Claude, Codex and agy in the runner tests. It finds the aixel MCP server the way
 // each CLI is told (Claude: --mcp-config JSON with the Authorization header; Codex: -c mcp_servers.aixel.url and
 // the key in AIXEL_RUN_KEY), reads, makes the edits in FAKE_PLAN, and prints the CLI's own stream lines.
-// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
+// FAKE_PLAN: { edits: [[{x,y,before,after}], ...], frame?, waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { deepStrictEqual, match, strictEqual } from 'node:assert'
 import { appendFile, copyFile, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -294,13 +294,13 @@ if (plan.modelPose) {
   process.exit(0)
 }
 
-let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { layer: 'body', region: plan.readRegion }))?.[1]
+let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { frame: plan.frame, layer: 'body', region: plan.readRegion }))?.[1]
 for (const { error, ...edit } of plan.rejectedEdits ?? []) {
   match(await call('pixel_set_cells', { ...edit, baseHash: hash, reason: '범위 밖 편집 시험' }), new RegExp(error))
 }
 for (const [i, cells] of plan.edits.entries()) {
   try {
-    const text = await call('pixel_set_cells', { layer: 'body', baseHash: hash, reason: `가짜 편집 ${i + 1}`, cells })
+    const text = await call('pixel_set_cells', { frame: plan.frame, layer: 'body', baseHash: hash, reason: `가짜 편집 ${i + 1}`, cells })
     hash = /baseHash\): (\w+)/.exec(text)?.[1] ?? hash
     out(codex ? { type: 'item.completed', item: { type: 'agent_message', text: `편집 ${i + 1}` } } : { type: 'assistant', message: { content: [{ type: 'text', text: `편집 ${i + 1}` }] } })
   } catch (error) {
