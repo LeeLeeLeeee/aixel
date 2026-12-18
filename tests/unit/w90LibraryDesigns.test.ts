@@ -2,12 +2,12 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter, openStage, pickCandidate } from '../../src/core/stages'
 import { listLibraryDesigns, readLibraryDesign } from '../../src/core/stages/libraryDesigns'
 import { remakeWithCurrentProfile } from '../../src/core/stages/remakeCharacter'
-import { readCandidates } from '../../src/core/stages/state'
+import { addErasedCandidate, readCandidates } from '../../src/core/stages/state'
 import { openAsset } from '../../src/core/asset'
 import { openLibrary } from '../../src/core/library'
 import type { Library } from '../../src/core/library'
@@ -77,5 +77,33 @@ describe('W90 토리 ② 지금 기준으로 새로 만들기', () => {
     const again = await openAsset(await openLibrary(lib.root), old.meta.assetId)
     expect(again.meta.profile).toEqual({ gameId: 'g', version: 4 })
     expect((await new StageStore(again, '01-design').readDraft()).origin?.candidateId).toBe(picked.id)
+  })
+})
+
+describe('W90 토리 ① 시안 지우개', () => {
+  it('지운 칸만 완전히 투명하게 한 새 시안을 원본 옆에 더한다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '토리', request: '도토리', gameId: null })
+    const design = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const image = blankImage(40, 48)
+    for (let y = 8; y < 40; y++) for (let x = 12; x < 28; x++) setPixel(image, x, y, RED)
+    // A half-transparent floor shadow under the feet.
+    for (let x = 8; x < 32; x++) image.data[(44 * 40 + x) * 4 + 3] = 128
+    const [source] = await appendDesignCandidates(design, [{ bytes: encodePng(image), tool: 'codex' }])
+    const erased = new Uint8Array(40 * 48)
+    for (let x = 0; x < 40; x++) erased[44 * 40 + x] = 1
+
+    await expect(addErasedCandidate(design, source.id, 'other', erased)).rejects.toThrow('그사이 바뀌었습니다')
+    await expect(addErasedCandidate(design, source.id, source.blob, new Uint8Array(10))).rejects.toThrow('크기가 시안과 다릅니다')
+    await expect(addErasedCandidate(design, source.id, source.blob, new Uint8Array(40 * 48))).rejects.toThrow('지운 칸이 없습니다')
+    const view = await addErasedCandidate(design, source.id, source.blob, erased)
+
+    const [kept, added] = view.design!.candidates
+    expect(kept.blob).toBe(source.blob)
+    expect(added).toMatchObject({ number: 2, tool: 'human', fromCandidate: source.id, note: '시안 1에서 지움', width: 40, height: 48 })
+    const out = decodePng(await asset.blobs.get({ hash: added.blob, ext: 'png' }))
+    expect(pixelAt(out, 20, 44)).toBeNull()
+    expect(pixelAt(out, 20, 20)).toBe(RED)
+    expect(Buffer.from(out.data.subarray(0, 44 * 40 * 4)).equals(Buffer.from(image.data.subarray(0, 44 * 40 * 4)))).toBe(true)
   })
 })
