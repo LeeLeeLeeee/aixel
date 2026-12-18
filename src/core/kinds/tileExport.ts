@@ -17,6 +17,7 @@ import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
+import { findPython } from '../pythonSetup'
 import type { VersionFile } from '../stage'
 import { stageArtifactsOf } from '../stages/state'
 import { runTileMode, type TileRunOptions } from './tileRun'
@@ -224,7 +225,8 @@ type RunOptions = TileRunOptions & { workRoot: string }
 export async function exportTileFiles(
   asset: AssetHandle, version: VersionFile<PixelDocument>, settings: TileKindSettings, finish: TileKindFinish | null, options: RunOptions
 ): Promise<TileExport> {
-  if (settings.kind === 'material') return exportMaterial(asset, version, settings, finish, options)
-  if (settings.kind === 'tileset') return exportTileset(asset, version, settings, finish, options)
-  return exportWall(asset, version, settings, finish)
+  if (settings.kind === 'wall') return exportWall(asset, version, settings, finish)
+  const pythonPath = options.pythonPath ?? (await findPython()).path
+  if (settings.kind === 'material') return exportMaterial(asset, version, settings, finish, { ...options, pythonPath })
+  return exportTileset(asset, version, settings, finish, { ...options, pythonPath })
 }

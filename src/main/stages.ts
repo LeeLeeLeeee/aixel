@@ -40,7 +40,7 @@ import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/che
 import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
-  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
+  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, RUN_TOOLS, type AnyRunView, type PixelLogicalSize, type RunAcceptRequest, type RunActResult, type RunResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -71,6 +71,7 @@ import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { wordJosa } from '../shared/korean'
+import { checkPython, findPython, pythonInstallCommand } from '../core/pythonSetup'
 
 /** W60l: the script stages whose 「다시 시작」 runs right away. */
 
@@ -95,6 +96,7 @@ const defaultSettings: StageSettings = {
   runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null }, agy: { model: null } }
 }
 let pythonProbe: { path: string; result: ReturnType<typeof checkPython> } | undefined
+let startupPythonPath: Promise<string | null> | undefined
 
 function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
   const read = (tool: 'claude' | 'codex') => {
@@ -119,7 +121,7 @@ function settingsView(settings: StageSettings): StageSettingsView {
   }
 }
 
-export async function getSettings(): Promise<StageSettings> {
+async function readSettings(): Promise<StageSettings> {
   const file = settingsPath()
   if (!(await exists(file))) return { ...defaultSettings }
   const saved = await readJson(file) as Partial<StageSettings>
@@ -130,6 +132,15 @@ export async function getSettings(): Promise<StageSettings> {
     defaultTool: saved.defaultTool && RUN_TOOLS.includes(saved.defaultTool) ? saved.defaultTool : defaultSettings.defaultTool,
     runDefaults: readRunDefaults(saved.runDefaults)
   }
+}
+
+async function activePythonPath(path: string): Promise<string> {
+  return path === defaultSettings.pythonPath ? (await startupPythonPath) ?? path : path
+}
+
+export async function getSettings(): Promise<StageSettings> {
+  const settings = await readSettings()
+  return { ...settings, pythonPath: await activePythonPath(settings.pythonPath) }
 }
 
 function probePython(path: string): ReturnType<typeof checkPython> {
@@ -1035,8 +1046,10 @@ export function registerStageIpc(): void {
   })
   handleErrorIpc(STAGE_SETUP_IPC.settings, '설정 불러오기', 'read-failed', async () => settingsView(await getSettings()))
   handleErrorIpc(STAGE_SETUP_IPC.saveSettings, '설정 저장', 'ipc-rejected', async (_event, settings: StageSettings) => {
+    const configuredPath = (await readSettings()).pythonPath
+    const path = settings.pythonPath.trim() || defaultSettings.pythonPath
     const saved = {
-      pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
+      pythonPath: path === await activePythonPath(configuredPath) ? configuredPath : path,
       agyDraw: settings.agyDraw === true,
       defaultTool: settings.defaultTool && RUN_TOOLS.includes(settings.defaultTool) ? settings.defaultTool : defaultSettings.defaultTool,
       runDefaults: readRunDefaults(settings.runDefaults)
@@ -1044,18 +1057,32 @@ export function registerStageIpc(): void {
     const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model) ?? modelProblem(saved.runDefaults.agy?.model ?? null)
     if (why) throw new Error(why)
     await writeJsonAtomic(settingsPath(), saved)
-    void probePython(saved.pythonPath)
-    return settingsView(saved)
+    const pythonPath = await activePythonPath(saved.pythonPath)
+    void probePython(pythonPath)
+    return settingsView({ ...saved, pythonPath })
   })
   handleErrorIpc(STAGE_SETUP_IPC.python, 'Python 검사', 'python-runtime', async () => {
-    const { pythonPath } = await getSettings()
+    const { pythonPath: configuredPath } = await readSettings()
+    const pythonPath = await activePythonPath(configuredPath)
     // A failed check is tried again, so Pillow and NumPy installed into the same Python are seen without a restart.
-    if (pythonProbe?.path === pythonPath && (await pythonProbe.result).ok) return pythonProbe.result
-    const status = await probePython(pythonPath)
-    if (!status.ok) captureError(status.error, { code: status.code })
-    return status
+    const cached = pythonProbe?.path === pythonPath ? await pythonProbe.result : null
+    const status = cached?.ok ? cached : await probePython(pythonPath)
+    if (status.ok) return { ...status, automatic: pythonPath !== configuredPath }
+    captureError(status.error, { code: status.code })
+    return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath, status.missing) }) }
   })
-  void getSettings().then(({ pythonPath }) => probePython(pythonPath)).then((status) => {
-    if (!status.ok) console.warn(status.error)
-  }).catch((error: unknown) => console.warn('Python 설정을 읽을 수 없습니다', error))
+  startupPythonPath = readSettings().then(async ({ pythonPath }) => {
+    if (pythonPath !== defaultSettings.pythonPath) {
+      const status = await probePython(pythonPath)
+      if (!status.ok) console.warn(status.error)
+      return null
+    }
+    const found = await findPython(pythonPath)
+    pythonProbe ??= { path: found.path, result: Promise.resolve(found.status) }
+    if (!found.status.ok) console.warn(found.status.error)
+    return found.path
+  }).catch((error: unknown) => {
+    console.warn('Python 설정을 읽을 수 없습니다', error)
+    return null
+  })
 }

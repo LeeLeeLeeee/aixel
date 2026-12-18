@@ -17,7 +17,7 @@ export async function runMigration(positional: string[], options: Record<string,
   try {
     // The tile kinds' bundle checks run the package's Python tools: out/main/cli.js → the package root.
     const resourceRoot = resolve(options.resources ?? resolve(dirname(process.argv[1] ?? '.'), '..', '..'))
-    const result = await runMigrationCommand(command, request, { resourceRoot, pythonPath: options.python ?? 'python3' })
+    const result = await runMigrationCommand(command, request, { resourceRoot, pythonPath: options.python })
     console.log(JSON.stringify(result, null, 2))
   } catch (error) {
     console.log(JSON.stringify({ ok: false, failed: error instanceof Error ? error.message : String(error) }, null, 2))

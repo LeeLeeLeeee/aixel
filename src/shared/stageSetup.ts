@@ -60,7 +60,15 @@ export interface StageSettingsView extends StageSettings {
   accounts: Record<AccountTool, { name: string; home: string }[]>
 }
 
-export type StagePythonStatus = { ok: true; version: string } | { ok: false; error: string }
+export type StagePythonModule = 'Pillow' | 'NumPy'
+export interface StagePythonImportFailure { module: StagePythonModule; reason: string }
+export type StagePythonStatus =
+  | { ok: true; version: string; automatic?: boolean }
+  | { ok: false; error: string; missing?: StagePythonModule[]; failedImports?: StagePythonImportFailure[]; installCommand?: string }
+
+export function pythonModuleProblems(missing: StagePythonModule[] = [], failedImports: StagePythonImportFailure[] = []): string[] {
+  return [...missing.map((module) => `${module} 없음`), ...failedImports.map(({ module, reason }) => `${module} 불러오기 실패 (${reason})`)]
+}
 
 /** M32: what a first-time user is told when the set Python lacks the picture tools (the notice and failed scripts). */
 export const PYTHON_TOOLS_NEEDED = '그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다'
