@@ -64,4 +64,6 @@ export interface CharacterSlots {
   body?: boolean
   /** 「고른 컷만 다시 요청」 from the edit menu: the picked cuts, or the shown cut when none is picked. */
   onRedoCuts?: (frameIds: string[]) => void
+  /** The current or just discarded candidate's fit findings, for the same draft. */
+  redoFitWarnings?: readonly string[]
 }

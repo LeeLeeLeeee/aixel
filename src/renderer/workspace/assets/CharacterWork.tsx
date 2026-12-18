@@ -12,6 +12,7 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
+import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
@@ -220,7 +221,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   /** 「자동 정리」 (보정) of the cuts the app builds again: on unless the person turns it off. */
   const [cleanup, setCleanup] = useState(making?.cleanup ?? true)
   /** 「고른 컷만 다시 요청」 being asked on the second line. */
-  const [ask, setAsk] = useState<{ frameIds: string[]; reason: string; overwrite: boolean } | null>(null)
+  const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean } | null>(null)
+  const [, refreshAskReason] = useState(0)
+  const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
   const [checksSeq, setChecksSeq] = useState(0)
   /** 「몸 틀」 over a motion cut. */
   const [body, setBody] = useState(false)
@@ -231,13 +234,18 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const pressing = rebuild?.going === true || !!read?.list.pick?.jobs.some((j) => j.running && j.stages.some(({ stageId }) => stageId === motionStage))
   const waitingRun = stageRuns.find((run) => (run.task.kind === 'redo' || (run.task.kind === 'stage' && !pressing)) && run.state === 'done' && run.decision === 'waiting') ?? null
   const candidate = useRunReview(waitingRun?.runId ?? null, `${draft}`)
+  const [discardedFit, setDiscardedFit] = useState<{ stageId: string; draftHash: string; warnings: string[] } | null>(null)
+  const pendingFit = waitingRun && !candidate.reading && candidate.result?.draftHash === draft
+    ? candidate.result.drawnFitWarnings : undefined
+  const redoFitWarnings = waitingRun ? pendingFit
+    : discardedFit?.stageId === motionStage && discardedFit.draftHash === draft ? discardedFit.warnings : undefined
   useEffect(() => { setAsk(null); setConfirmReason('') }, [motionStage])
   // W87: 「고른 컷만 다시 요청」 from elsewhere (the editor's 편집 menu, a 할 일) opens here with its cuts asked, once.
   const askedCuts = useRef(false)
   useEffect(() => {
     if (askedCuts.current || want.kind !== 'motion' || !want.frameIds?.length || motionStage !== want.stageId) return
     askedCuts.current = true
-    setAsk({ frameIds: want.frameIds, reason: '', overwrite: false })
+    setAsk({ frameIds: want.frameIds, overwrite: false })
   }, [motionStage])
   /** W87: 손질 겹침 고르기 (HandCarry): which conflict is shown, and the ones set to 「새 기준」. */
   const [handAt, setHandAt] = useState(0)
@@ -317,7 +325,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!answer.ok) setNote(answer.error)
   }
   /** 「고른 컷만 다시 요청」 sent from the second line; its candidate comes back over its cut. */
-  const sendRedo = async (frameIds: string[], hand: boolean): Promise<void> => {
+  const sendRedo = async (frameIds: string[], hand: boolean, reason: string): Promise<void> => {
     if (!motionTarget || !motion?.draftHash || !ask || busy) return
     setBusy('다시 요청 보내는 중')
     try {
@@ -326,10 +334,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       const seenDraftHash = await draftForCutRequest(motion, frameIds)
       const answer = await window.aixelRuns.startRun({
         target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash,
-        task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : ask.reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
+        task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
           ...(motion.model && { skipCutCleanup: !cleanup }) }
       })
       if (!answer.ok) throw new Error(answer.error)
+      clearMotionRedoDraft(askKey(frameIds))
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
     } catch (e) {
@@ -394,6 +403,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const discard = async (): Promise<void> => {
     if (!waitingRun || busy) return
     const answer = await window.aixelRuns.discardRun(waitingRun.runId)
+    if (answer.ok) setDiscardedFit(pendingFit?.length && motionStage && draft ? { stageId: motionStage, draftHash: draft, warnings: pendingFit } : null)
     setNote(answer.ok ? '후보를 버림' : answer.error)
   }
 
@@ -912,7 +922,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     live = !legacyRig && !sendOpen && poseWork.live && !!poseWork.state
   } else {
     const name = currentBase?.name ?? '동작'
-    const fresh = motion && motion.draftHash === draft ? motion : null
+    const fresh = motion && motion.stageId === motionStage && motion.draftHash === draft ? motion : null
     if (fresh) shownChecks.current = { stageId: fresh.stageId, checks: motionChecks(fresh) }
     const checks = shownChecks.current?.stageId === motionStage ? shownChecks.current.checks : []
     // The motion's own checks before 「○○ 확정」 (as on the motion screen): a picture review of this draft first.
@@ -927,11 +937,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // 「고른 컷만 다시 요청」: hand-edited drawn cuts go only when the person says so (as on the motion screen).
     const drawnMotion = fresh?.picture === 'drawn'
     const handCuts = ask && fresh && drawnMotion ? fresh.frames.filter((f) => ask.frameIds.includes(f.id) && f.drawn?.handEdited && f.drawn.state !== 'missing').map(({ id }) => id) : []
-    const sentCuts = ask ? ask.frameIds.filter((id) => ask.overwrite || !handCuts.includes(id)) : []
+    const sentCuts = ask && fresh ? fresh.frames.flatMap(({ id }) =>
+      ask.frameIds.includes(id) && (ask.overwrite || !handCuts.includes(id)) ? [id] : []) : []
     const turnedMotion = (fresh ?? motion)?.plan.kind === 'rig' && (fresh ?? motion)?.picture !== 'drawn'
+    const askReason = ask && fresh && !turnedMotion
+      ? readMotionRedoDraft(askKey(sentCuts), fresh.frames) ?? (sentCuts.length === ask.frameIds.length ? ask.reason : undefined)
+        ?? motionRedoReason(fresh, sentCuts, redoFitWarnings) : ''
     const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
-        : fresh.plan.kind !== 'rig' && !ask?.reason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
+        : fresh.plan.kind !== 'rig' && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
     const result = waitingRun && !candidate.reading ? candidate.result : null
     const takeWhy = !result ? (candidate.error ?? '후보 읽는 중') : candidate.picks === null ? `겹친 픽셀 ${candidate.picksMissing}개 고르기 먼저` : busy
     // The cuts a result holds: the asked ones, or every cut when the motion was built again.
@@ -1022,7 +1036,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       body,
       timelineRows,
       onRowVisible: (rowId, visible) => { if (rowId === 'body') setBody(visible) },
-      onRedoCuts: (frameIds) => { setSendOpen(false); setAsk({ frameIds, reason: '', overwrite: false }) },
+      onRedoCuts: (frameIds) => { setSendOpen(false); setAsk({ frameIds, overwrite: false }) },
+      redoFitWarnings,
       overlay: result?.afterPreview ? (at) => {
         // No cuts yet: the first built cut over the 부위 picture.
         const index = noCuts ? 0 : paintedCutIndex((fresh ?? motion)?.frames ?? [], at.frameId)
@@ -1036,8 +1051,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         <span className="wa-bar-text">컷 {cutWords(ask.frameIds)}</span>
         {/* 리뷰 4: a turned motion's cuts are built again from its plan; the request takes no words there (as the old screen). */}
         {turnedMotion ? <span className="wa-bar-text">계획대로 다시 지음 · 요청 글 없음</span>
-          : <input className="ws-input wa-ask" aria-label="고칠 곳과 이유" placeholder={(fresh ?? motion)?.plan.kind === 'rig' ? '고칠 곳과 이유 (선택)' : '고칠 곳과 이유'} maxLength={300} autoFocus value={ask.reason}
-            onChange={(e) => setAsk({ ...ask, reason: e.target.value })} />}
+          : <div className="wa-redo-reason">
+            <textarea className="ws-input" aria-label="고칠 곳과 이유" placeholder={(fresh ?? motion)?.plan.kind === 'rig' ? '고칠 곳과 이유 (선택)' : '고칠 곳과 이유'} autoFocus
+              disabled={!fresh || !sentCuts.length} value={askReason} onChange={(e) => {
+                if (!fresh) return
+                saveMotionRedoDraft(askKey(sentCuts), e.target.value, fresh.frames, sentCuts)
+                refreshAskReason((n) => n + 1)
+              }} />
+          </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
         <select className="ws-input" aria-label="다시 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
@@ -1079,7 +1100,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     live = !sendOpen && (!!ask || !!motionRun || !!waitingRun)
     if (sendOpen) slots.next = sendNext
     else if (ask) {
-      slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0), disabledWhy: askWhy }
+      slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0, askReason), disabledWhy: askWhy }
       slots.state = `고른 컷 ${cutWords(ask.frameIds)}`
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')

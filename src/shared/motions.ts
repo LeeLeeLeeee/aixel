@@ -423,6 +423,14 @@ export function reviewNoWords(report: string): string | null {
 
 /** The note a motion confirmed past a 「아니요」 review keeps (`ConfirmNote.checks`). */
 export const MOTION_REVIEW_CHECK = 'motion-review'
+export const MOTION_REVIEW_KINDS = ['rhythm', 'transition', 'weight', 'silhouette', 'features', 'direction', 'color', 'other'] as const
+export type MotionReviewIssue = {
+  kind: typeof MOTION_REVIEW_KINDS[number]
+  part: string
+  frame: number
+  obvious: boolean
+  note: string
+}
 
 export function isPictureRigIssue(issue: RigMotionIssue): boolean {
   if (issue.check !== undefined) return issue.check === 'drawn'
@@ -485,7 +493,7 @@ export interface MotionView extends MotionSummary {
   /** `drawn` (W71): set on every cut of a drawn motion. */
   frames: { id: string; durationMs: number; preview: string; cleanedCells?: number; drawn?: DrawnCutView }[]
   versions: number[]
-  review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[] } | null
+  review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[]; issues?: MotionReviewIssue[] } | null
   producer: 'claude' | 'codex' | null
   needsSourceChoice: boolean
   canRetryDraw: boolean

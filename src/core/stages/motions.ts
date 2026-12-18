@@ -5,7 +5,7 @@ import type { MannequinTemplate } from '../../shared/mannequin'
 import { partLabel, type PartNames } from '../../shared/partNames'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
-import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -634,11 +634,20 @@ export async function readMotionReview(stage: StageStore<PixelDocument>, hash: s
   if (!await exists(path)) return null
   const review = await readJson(path) as MotionView['review']
   const names = motionBodyNames(assetBodyTemplate(stage.asset.meta))
-  return review && names ? { ...review, report: motionPartText(review.report, names) } : review
+  if (!review || !names) return review
+  return {
+    ...review,
+    report: motionPartText(review.report, names),
+    ...(review.issues && { issues: review.issues.map((issue) => ({
+      ...issue,
+      part: motionPartText(issue.part, names),
+      note: motionPartText(issue.note, names)
+    })) })
+  }
 }
 
-export async function recordMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef, tool: MotionTool, report: string, measurements: MotionMeasurement[]): Promise<void> {
-  await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements })
+export async function recordMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef, tool: MotionTool, report: string, measurements: MotionMeasurement[], issues?: MotionReviewIssue[]): Promise<void> {
+  await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements, issues })
 }
 
 /**
