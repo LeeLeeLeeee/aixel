@@ -144,6 +144,39 @@ describe('게임에 보낼 판 미리 보기', () => {
     await expect(access(f.dir)).rejects.toThrow()
   })
 
+  it('sends the confirmed direction foot rows and can resend an older bundle without them', async () => {
+    const f = await fixture()
+    const confirmed = await f.drawDirections('ne')
+    const draftImage = blankImage(6, 4)
+    setPixel(draftImage, 1, 3, RED)
+    const draft = pixelDocument(6, 4, [DARK, RED], await f.asset.blobs.put(encodePng(draftImage), 'png'))
+    draft.directions = confirmed.document.directions
+    await f.directions.replaceDraft(draft, 'human', { inputs: [versionRef(f.asset, f.base)], startedFrom: null }, await f.directions.readDraft())
+    await setAssetFinish({ root: f.lib.root, assetId: f.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+
+    const send = async () => {
+      const preview = await f.preview()
+      return sendToGame(f.lib, f.assetId, 1, { expectedVersions: preview.expectedVersions })
+    }
+    const metadataPath = join(f.dir, 'asset.json')
+    const manifestPath = join(f.dir, 'export.json')
+    const expected = { groundY: { se: 2, ne: 1 }, flip: { sw: 'se', nw: 'ne' } }
+    await expect(send()).resolves.toMatchObject({ exportVersion: 1 })
+    const metadata = JSON.parse(await readFile(metadataPath, 'utf8'))
+    expect(metadata.directions).toMatchObject(expected)
+    expect(pixelAt(decodePng(await readFile(join(f.dir, '기준그림-ne.png'))), 1, 2)).not.toBeNull()
+    await expect(access(join(f.dir, '기준그림-nw.png'))).rejects.toThrow()
+    await expect(send()).rejects.toThrow('이미 게임에 보냈습니다')
+
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    delete metadata.directions.groundY
+    await writeJsonAtomic(metadataPath, metadata)
+    manifest.files['asset.json'] = sha256(await readFile(metadataPath))
+    await writeJsonAtomic(manifestPath, manifest)
+    await expect(send()).resolves.toMatchObject({ exportVersion: 2 })
+    expect(JSON.parse(await readFile(metadataPath, 'utf8')).directions).toMatchObject(expected)
+  })
+
   it('refuses changed finish and repeat settings without a new confirmed version', async () => {
     const f = await fixture()
     const walk = await f.addMotion('걷기')
