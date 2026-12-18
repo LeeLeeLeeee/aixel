@@ -312,6 +312,13 @@ def seam_issues(pieces, rooms=(*SAMPLE_ROOMS, LONG_ROOM)):
     return issues, pairs
 
 
+def seam_check(pieces):
+    """The `boxSeams` check row: no join between touching wall cells is broken."""
+    issues, pairs = seam_issues(pieces)
+    where = ", ".join(f"{a}–{b}" for a, b in sorted({tuple(issue["pieces"]) for issue in issues}))
+    return {"id": "boxSeams", "ok": not issues, "detail": f"이음 {pairs}곳 중 끊긴 곳 {len(issues)}곳" + (f" · {where}" if where else "")}
+
+
 def face_colours(pieces, settings=None):
     """{role: {face: mean RGB}} of each face's sloping part (no rim, foot or joined end columns), over the variants,
     and the same for the rim and the foot of the straight pieces."""

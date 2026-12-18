@@ -1,3 +1,4 @@
+import hashlib
 import sys
 import unittest
 from pathlib import Path
@@ -64,6 +65,10 @@ def failed(rows):
 
 
 class BoxRoleTest(unittest.TestCase):
+    def test_rule_file_is_the_one_game_workbench_reads_byte_for_byte(self):
+        rules = (box_wall.RULE_FOLDER / "boxWallRules.json").read_bytes()
+        self.assertEqual(hashlib.sha256(rules).hexdigest(), "5368260f75857bb66f0e39471f6617a567407f39fe9eb1c74d9470d397720813")
+
     def test_answers_every_floor_mask_like_game_workbench(self):
         digits = "0123456789ab"
         choices = [box_wall.box_role(mask) for mask in range(256)]
@@ -206,6 +211,10 @@ class CheckTest(unittest.TestCase):
         issues, _ = box_wall.seam_issues(pieces)
         self.assertTrue(issues)
         self.assertTrue(all("top" in issue["pieces"] for issue in issues))
+        row = box_wall.seam_check(pieces)
+        self.assertEqual((row["id"], row["ok"]), ("boxSeams", False))
+        self.assertIn("top", row["detail"])
+        self.assertTrue(box_wall.seam_check(box_wall.compose(brick(), 16))["ok"])
         flat = box_wall.compose(blue_stone(), 32)
         for tiles in flat:
             tiles["left"] = tiles["bottom"].transpose(1, 0, 2)[:, ::-1].copy()
