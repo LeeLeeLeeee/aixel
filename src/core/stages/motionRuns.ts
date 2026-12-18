@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { MotionKind, MotionMeasurement, MotionPose, RigMotionIssue } from '../../shared/motions'
+import { MOTION_REVIEW_KINDS, type MotionKind, type MotionMeasurement, type MotionPose, type MotionReviewIssue, type RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import { frontHeldArm } from '../../shared/heldArm'
 import { PoseRefusedError, type RunStartRequest, type RunTask } from '../../shared/runs'
@@ -517,7 +517,8 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
 방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
-한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "rhythm|weight|silhouette|features|direction|color|other 중 하나", "part": "${partWords}", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
+컷 재생 시간이나 박자는 rhythm, 두 컷의 자세가 이어지는 방식에만 해당하는 지적은 transition으로 표시하세요.
+한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "${MOTION_REVIEW_KINDS.join('|')} 중 하나", "part": "${partWords}", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
     }
   }
   await python(prepared, folder, 'guide')
@@ -620,28 +621,29 @@ export async function completeMotionCli(
   }
   const document = prepared.draft!.document
   const count = document.frames.length
-  const report = compareReviews(parseReview(first, count), parseReview(message, count))
+  const firstReview = parseReview(first, count)
+  const secondReview = parseReview(message, count)
+  const report = compareReviews(firstReview, secondReview)
+  const issues = [...firstReview.issues, ...secondReview.issues]
   const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
   const rigFailures = prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
   await graphLock(prepared.asset, async () => {
     guard()
     await assertMotionStart(prepared)
     if (rigFailures) await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], rigFailures.failures, rigFailures.skipped)
-    await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements)
+    await recordMotionReview(prepared.stage, documentHash(document), prepared.inputs[0], workerTool(prepared.worker)!, report, measurements, issues)
   })
   return null
 }
 
-type Issue = { kind: string; part: string; frame: number; obvious: boolean; note: string }
-type Review = { requested: boolean; natural: boolean; summary: string; issues: Issue[] }
+type Review = { requested: boolean; natural: boolean; summary: string; issues: MotionReviewIssue[] }
 
 function parseReview(message: string | null | undefined, count: number): Review {
   try {
     const raw = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as Partial<Review>
-    const kinds = ['rhythm', 'weight', 'silhouette', 'features', 'direction', 'color', 'other']
     const hasText = (value: unknown): boolean => typeof value === 'string' && !!value.trim()
     if (typeof raw.requested === 'boolean' && typeof raw.natural === 'boolean' && hasText(raw.summary) &&
-      Array.isArray(raw.issues) && raw.issues.every((issue) => issue && kinds.includes(issue.kind) && hasText(issue.part) &&
+      Array.isArray(raw.issues) && raw.issues.every((issue) => issue && MOTION_REVIEW_KINDS.includes(issue.kind) && hasText(issue.part) &&
         Number.isInteger(issue.frame) && issue.frame >= 1 && issue.frame <= count && typeof issue.obvious === 'boolean' && hasText(issue.note))) {
       return raw as Review
     }
@@ -659,13 +661,13 @@ export function reviewPartWords(doc: PixelDocument, labels?: PartNames): string 
 }
 
 function compareReviews(first: Review, second: Review): string {
-  const describe = ({ frame, part, note }: Issue): string => `${frame}번 컷 · ${part} · ${note}`
+  const describe = ({ frame, part, note }: MotionReviewIssue): string => `${frame}번 컷 · ${part} · ${note}`
   const describeReview = (review: Review, index: number): string => [
     `${index}번째 보기 · 요청대로 보임 ${review.requested ? '예' : '아니요'} · 자연스러움 ${review.natural ? '예' : '아니요'}`,
     review.summary,
     ...review.issues.map((issue) => `- ${describe(issue)} (${issue.obvious ? '바로 보임' : '작은 문제'})`)
   ].join('\n')
-  const part = (issue: Issue): string => issue.part.normalize('NFC').trim().toLowerCase().replace(/\s+/g, '')
+  const part = (issue: MotionReviewIssue): string => issue.part.normalize('NFC').trim().toLowerCase().replace(/\s+/g, '')
   const repeated = first.issues.flatMap((issue) => {
     const match = second.issues.find((other) => other.kind === issue.kind && part(other) === part(issue) &&
       Math.abs(other.frame - issue.frame) <= 1)

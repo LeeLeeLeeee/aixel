@@ -25,6 +25,27 @@
 .wa-candidate { position: absolute; left: 0; top: 0; pointer-events: none; }
 .wa-span { display: flex; align-items: center; height: 24px; margin: 0 -1px; padding: 0 8px; background: #3b2a1a; color: #e5d3b3; font-weight: 600; white-space: nowrap; overflow: visible; }
 .ws-input.wa-ask { width: 260px; padding: 1px 10px; resize: none; line-height: 16px; }
+.wa-redo-reason { position: relative; flex: 1 1 260px; min-width: 160px; height: 36px; }
+.wa-redo-reason .ws-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  resize: none;
+  padding: 9px 10px;
+  line-height: 16px;
+  overflow: hidden;
+}
+.ws-bar-tools:has(> .wa-redo-reason:focus-within) { overflow: visible; }
+.wa-redo-reason:focus-within { z-index: 25; }
+.wa-redo-reason .ws-input:focus {
+  field-sizing: content;
+  height: auto;
+  min-height: 36px;
+  max-height: calc(100vh - 100px);
+  overflow: auto;
+}
 .ws-timeline .wa-span { width: calc(100% + 2px); }
 .wa-candidate { overflow: hidden; }
 .wa-candidate img { position: absolute; image-rendering: pixelated; max-width: none; }

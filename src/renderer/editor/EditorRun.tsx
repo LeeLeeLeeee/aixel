@@ -9,7 +9,7 @@ import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
 import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
-import { motionRedoDraftKey, motionRedoDrafts, motionRedoReason } from '../stage/motionRedoReason'
+import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
 import { usePopClose } from '../stage/usePopClose'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
@@ -110,12 +110,13 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
   )
 }
 
-export function MotionEditorRun({ target, docHash, canvas, layer, selection, fitWarnings, ask, onStarted, back }: {
+export function MotionEditorRun({ target, docHash, canvas, layer, selection, checked, fitWarnings, ask, onStarted, back }: {
   target: EditorTarget & { stageId: string }
   docHash: string
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
   layer: EditorLayer | null
   selection: Rect | null
+  checked: readonly string[]
   fitWarnings?: readonly string[]
   /** W71 4-3: the pose section's 「다시 그리기」 opens this box with its cuts; a new `seq` opens it again. */
   ask?: (DrawAsk & { seq: number }) | null
@@ -128,8 +129,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, fit
   const [open, setOpen] = useState(false)
   const [pickedOnly, setPickedOnly] = useState(true)
   const [motion, setMotion] = useState<MotionView | null>(null)
-  const [paintedReason, setPaintedReason] = useState('')
-  const [editedReason, setEditedReason] = useState<{ key: string; text: string } | null>(null)
+  const [, refreshReason] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   /** W71: the cuts a 「다시 그리기」 button put in; null when the box was opened by its own button. */
@@ -163,20 +163,23 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, fit
   const rig = motion?.plan.kind === 'rig'
   const drawn = motion?.picture === 'drawn'
   const number = (id: string): number => motion ? motion.frames.findIndex((frame) => frame.id === id) + 1 : 0
-  const chosen = motion ? (drawn && asked ? motion.frames.filter(({ id }) => asked.cuts.includes(id)) : motion.frames) : []
-  const reasonKey = motionRedoDraftKey(root, assetId, stageId, asked?.cuts)
-  const suggested = open && motion?.stageId === stageId && motion.draftHash === docHash
-    ? motionRedoReason(motion, chosen.map(({ id }) => id), fitWarnings) : ''
-  const cutReason = (editedReason?.key === reasonKey ? editedReason.text : motionRedoDrafts.get(reasonKey)) ?? suggested
-  const reason = selectedLayer ? paintedReason : cutReason
-  const setReason = (text: string): void => {
-    if (selectedLayer) return setPaintedReason(text)
-    motionRedoDrafts.set(reasonKey, text)
-    setEditedReason({ key: reasonKey, text })
-  }
+  const pickedCuts = drawn && asked ? asked.cuts : checked.length ? checked : null
+  const chosen = motion?.frames.filter(({ id }) => !pickedCuts || pickedCuts.includes(id)) ?? []
   // W71 4-4 3: a hand-edited cut goes only when 「손질한 컷도 다시 그리기」 is on.
   const hand = drawn ? chosen.filter(({ drawn: cut }) => cut?.handEdited && cut.state !== 'missing') : []
   const frames = overwrite ? chosen : chosen.filter((frame) => !hand.includes(frame))
+  const frameIds = frames.map(({ id }) => id)
+  const reasonCuts = selectedLayer ? [frameId] : frameIds
+  const region = selectedLayer ? { layerId: selectedLayer.id, first: cells[0], last: cells[cells.length - 1] } : undefined
+  const reasonKey = motionRedoDraftKey(root, assetId, stageId, reasonCuts, region)
+  const fresh = motion?.stageId === stageId && motion.draftHash === docHash ? motion : null
+  const reason = open && fresh
+    ? readMotionRedoDraft(reasonKey, fresh.frames) ?? motionRedoReason(fresh, reasonCuts, fitWarnings) : ''
+  const setReason = (text: string): void => {
+    if (!fresh) return
+    saveMotionRedoDraft(reasonKey, text, fresh.frames, reasonCuts)
+    refreshReason((n) => n + 1)
+  }
   const numbers = frames.map(({ id }) => number(id))
   const cut = motion ? number(frameId) : 0
   const waiting = run?.state === 'done' && run.decision === 'waiting'
@@ -198,18 +201,14 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, fit
       saveTool(pick.choice.tool)
       const redo: RedoRequest = selectedLayer
         ? { kind: 'painted', reason: reason.trim(), cells }
-        : { kind: 'cuts', frameIds: frames.map(({ id }) => id), reason: rig && !drawn ? '' : reason.trim(), ...(overwrite && hand.length > 0 && { overwriteHand: true }) }
+        : { kind: 'cuts', frameIds, reason: rig && !drawn ? '' : reason.trim(), ...(overwrite && hand.length > 0 && { overwriteHand: true }) }
       const started = await window.aixelRuns.startRun({
         target, worker: { type: 'cli', choice: pick.choice }, seenDraftHash: docHash,
         task: { kind: 'redo', redo },
         ...(selectedLayer ? { editorSelection: { frameId, layerId: selectedLayer.id } } : {})
       })
       if (!started.ok) return setError(started.error)
-      if (selectedLayer) setPaintedReason('')
-      else {
-        motionRedoDrafts.delete(reasonKey)
-        setEditedReason(null)
-      }
+      clearMotionRedoDraft(reasonKey)
       setOpen(false)
       const scope = selectedLayer ? `컷 ${cut}의 고른 곳` : `컷 ${numbers.join(', ')}`
       onStarted(started.message ?? (drawn && !selectedLayer
@@ -229,7 +228,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, fit
         <>
           <p className="hint">{asked ? DRAWN_CUTS_TEXT : 'AI가 자세 그림을 보고 컷을 다시 그립니다. 결과는 동작 화면에서 지금 그림과 견줘 보고 받습니다.'}</p>
           <label className="field-label" htmlFor="ed-run-reason">고칠 까닭 (AI에게 함께 보냄)</label>
-          <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <textarea id="ed-run-reason" className="input textarea" disabled={!fresh} value={reason} onChange={(e) => setReason(e.target.value)} />
           {hand.length ? (
             <>
               <p className="hint hint-warn">{handEditedWords(hand.map(({ id }) => number(id)))}</p>
@@ -245,7 +244,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, fit
       ) : (
         <>
           <label className="field-label" htmlFor="ed-run-reason">고칠 곳과 이유</label>
-          <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <textarea id="ed-run-reason" className="input textarea" disabled={!fresh} value={reason} onChange={(e) => setReason(e.target.value)} />
         </>
       )}
       {cells.length ? (
@@ -253,14 +252,14 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, fit
           범위
           <select className="input input-sm" value={pickedOnly ? 'painted' : 'cuts'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
             <option value="painted">고른 곳만</option>
-            <option value="cuts">{drawn && asked ? `다시 그릴 컷 ${numbers.join(', ')}` : '모든 컷'}</option>
+            <option value="cuts">{drawn && asked ? `다시 그릴 컷 ${numbers.join(', ')}` : checked.length ? '고른 컷' : '모든 컷'}</option>
           </select>
         </label>
       ) : null}
       <RunChoiceFields pick={pick} />
       {motion ? <p className="strong">범위: {selectedLayer
         ? `고른 곳 ${cells.length}픽셀 · 컷 ${cut} · ${selectedLayer.name} 레이어`
-        : `${drawn && asked ? '다시 그릴' : '모든'} 컷 ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
+        : `${drawn && asked ? '다시 그릴' : checked.length ? '고른' : '모든'} 컷 ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
       <div className="settings-foot">
         <span className="hint" role="status">{(motion ? error : null) ?? why ?? (busy ? '보내는 중…' : '')}</span>
         {back && (waiting || noCuts) ? <button type="button" className="btn btn-sm" onClick={back.go}>{back.label}</button> : null}

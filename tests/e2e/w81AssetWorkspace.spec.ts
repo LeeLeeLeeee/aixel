@@ -1564,14 +1564,18 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
       const source = draft.origin!.inputs[0]
       await recordRigMotionChecks(stage, draft.document, source, [
         { frameId: 'c3', text: '3번: 19칸이 캔버스 밖으로 잘립니다', check: 'drawn', rule: 'fit', notice: true },
-        { frameId: 'c3', text: '2→3번: 너무 빨라 끊겨 보일 수 있음', check: 'plan', rule: 'continuity', notice: true }
+        { frameId: 'c3', text: '3번: 가장 낮은 칸이 59행 (바닥 62행)', check: 'drawn', rule: 'ground', notice: true },
+        { frameId: 'c3', text: '3번: 팔의 위치 변화가 두드러짐', check: 'drawn', rule: 'jitter', notice: true }
       ])
       await recordMotionReview(stage, documentHash(draft.document), source, 'claude', [
         '1번째 보기 · 요청대로 보임 예 · 자연스러움 예',
         '- 4번 컷 · 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀) (바로 보임)',
         '2번째 보기 · 요청대로 보임 예 · 자연스러움 예',
         '- 4번 컷 · 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀) (바로 보임)'
-      ].join('\n'), [])
+      ].join('\n'), [], [
+        { frame: 3, kind: 'transition', part: '앞팔', note: '2번에서 3번으로 이어질 때 팔 움직임이 갑작스럽습니다', obvious: true },
+        { frame: 4, kind: 'silhouette', part: '몸통', note: '몸 너비가 다른 컷보다 작음(11픽셀)', obvious: true }
+      ])
       await openTab(page, /^걷기/)
       await expectMotion(page, '걷기')
       const checks = page.locator('.ws-checks-btn')
@@ -1595,9 +1599,20 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
       }
       const pickedReason = page.getByRole('textbox', { name: '고칠 곳과 이유', exact: true })
       const closePicked = page.getByRole('button', { name: '그만두기', exact: true })
+      const thirdReason = /^컷 3: 19칸[^\n]+들어오게\n컷 3: 가장 낮은 칸이 59행[^\n]+바닥선에 맞게$/
       await third.check()
       await openPicked()
-      await expect(pickedReason).toHaveValue(/^컷 3: 19칸[^\n]+들어오게$/)
+      await expect(pickedReason).toHaveValue(thirdReason)
+      await pickedReason.blur()
+      const collapsed = (await pickedReason.boundingBox())!
+      const closePosition = await closePicked.boundingBox()
+      await pickedReason.click()
+      const expanded = (await pickedReason.boundingBox())!
+      expect(collapsed.height).toBe(36)
+      expect(expanded).toMatchObject({ x: collapsed.x, y: collapsed.y, width: collapsed.width })
+      expect(expanded.height).toBeGreaterThan(collapsed.height)
+      expect(await pickedReason.evaluate((field) => field.scrollHeight)).toBeLessThanOrEqual(Math.ceil(expanded.height))
+      expect(await closePicked.boundingBox()).toEqual(closePosition)
       await shot(page, 'w92-picked-redo')
       await pickedReason.fill('')
       await closePicked.click()
@@ -1610,17 +1625,62 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
       const fullReason = dialog.getByRole('textbox', { name: '고칠 까닭 (AI에게 함께 보냄)', exact: true })
       const editedFull = '컷 3: 왼쪽에 투명 여백을 두게\n컷 4: 몸 너비를 앞 컷에 맞게'
       await full.click()
+      await expect(dialog.getByText('범위: 고른 컷 3')).toBeVisible()
+      // Both entry points restore an edit for the same set of frame IDs.
+      await expect(fullReason).toHaveValue('')
+      await full.click()
+      await third.uncheck()
+
+      const areaReason = dialog.getByRole('textbox', { name: '고칠 곳과 이유', exact: true })
+      const activeCut = async (n: number) => {
+        await page.locator('.wt-cut').nth(n - 1).click()
+        await expect(page.locator('.ws-info')).toContainText(`컷 ${n}`)
+      }
+      await page.getByRole('button', { name: '사각형 선택', exact: true }).click()
+      const canvas = await box(page, '.ws-canvas-area canvas')
+      const pixel = canvas.width / 64
+      const select = async (x: number, y: number) => {
+        await page.keyboard.press('Escape')
+        await page.mouse.move(canvas.x + (x + 0.5) * pixel, canvas.y + (y + 0.5) * pixel)
+        await page.mouse.down()
+        await page.mouse.move(canvas.x + (x + 3.5) * pixel, canvas.y + (y + 3.5) * pixel, { steps: 4 })
+        await page.mouse.up()
+      }
+      await select(24, 24)
+      await full.click()
+      await expect(dialog.getByText(/고른 곳 \d+픽셀 · 컷 3/)).toBeVisible()
+      await expect(areaReason).toHaveValue(thirdReason)
+      await areaReason.fill('이 영역 테두리 한 칸 줄이기')
+      await full.click()
+      await select(36, 36)
+      await full.click()
+      await expect(areaReason).toHaveValue(thirdReason)
+      await full.click()
+      await activeCut(4)
+      await select(24, 24)
+      await full.click()
+      await expect(areaReason).toHaveValue(/^컷 4:[^\n]+11픽셀/)
+      await full.click()
+      await activeCut(3)
+      await select(24, 24)
+      await full.click()
+      await expect(areaReason).toHaveValue('이 영역 테두리 한 칸 줄이기')
+      await shot(page, 'w92-region-redo')
+      await full.click()
+      await page.keyboard.press('Escape')
+
+      await full.click()
       await expect(dialog.getByText('범위: 모든 컷 1, 2, 3, 4, 5, 6')).toBeVisible()
-      await expect(fullReason).toHaveValue(/^컷 3: 19칸[^\n]+\n컷 4: [^\n]+11픽셀[^\n]+\n컷 6: 그림 없음[^\n]+$/)
+      await expect(fullReason).toHaveValue(/^컷 3: 19칸[^\n]+\n컷 3: 가장 낮은 칸[^\n]+\n컷 4: [^\n]+11픽셀[^\n]+\n컷 6: 그림 없음[^\n]+$/)
       await shot(page, 'w92-all-redo')
       await fullReason.fill(editedFull)
       await full.click()
       await full.click()
       await expect(fullReason).toHaveValue(editedFull)
       await full.click()
-      await third.uncheck()
 
-      await page.getByRole('checkbox', { name: '컷 6 고르기', exact: true }).check()
+      const sixth = page.getByRole('checkbox', { name: '컷 6 고르기', exact: true })
+      await sixth.check()
       await openPicked()
       await expect(pickedReason).toHaveValue(/^컷 6: 그림 없음/)
       const editedPicked = '컷 6: 왼발은 바닥에 닿고 얼굴은 앞으로 향하게'
@@ -1640,6 +1700,7 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
       expect(after).toEqual({ ...before, c6: expect.any(Object) })
       await expect(checks).toContainText('막힘 0')
       await shot(page, 'w91-received-sixth')
+      await sixth.uncheck()
       await full.click()
       await expect(fullReason).toHaveValue(editedFull)
       await dialog.getByRole('button', { name: '다시 요청', exact: true }).click()
@@ -1650,6 +1711,45 @@ test('W91/W92 동작: 빠진 컷을 다시 받고 선택·전체 요청 글을 �
       await expect(page.locator('.ws-state')).toContainText('후보를 버림')
       await full.click()
       await expect(fullReason).toHaveValue(/컷 3: 받은 시트에서 그림이 칸 가장자리에 닿았습니다, 원본 시트 칸 가장자리에 투명 여백을 두게/)
+      await full.click()
+      await third.check()
+      await full.click()
+      await expect(dialog.getByText('범위: 고른 컷 3')).toBeVisible()
+      await fullReason.fill('컷 3: 투명 여백을 두고 그리게')
+      await shot(page, 'w92-checked-editor-redo')
+      await dialog.getByRole('button', { name: '다시 요청', exact: true }).click()
+      await expect.poll(async () => (await readRuns()).find(({ task }) => task.kind === 'redo' && task.redo.reason === '컷 3: 투명 여백을 두고 그리게')?.task)
+        .toMatchObject({ redo: { kind: 'cuts', frameIds: ['c3'], reason: '컷 3: 투명 여백을 두고 그리게' } })
+      await expect(next).toHaveText('받기', { timeout: 120_000 })
+      await page.getByRole('button', { name: '버리기', exact: true }).click()
+      await expect(page.locator('.ws-state')).toContainText('후보를 버림')
+
+      await activeCut(4)
+      await page.getByRole('button', { name: '연필', exact: true }).click()
+      const clean = await cels()
+      await page.mouse.click(canvas.x + 10.5 * pixel, canvas.y + 7.5 * pixel)
+      await expect.poll(async () => (await cels()).c4).not.toEqual(clean.c4)
+      const handDraft = await stage.readDraft()
+      await recordRigMotionChecks(stage, handDraft.document, source, [
+        { frameId: 'c3', text: '3번: 19칸이 캔버스 밖으로 잘립니다', check: 'drawn', rule: 'fit', notice: true },
+        { frameId: 'c4', text: '4번: 7칸이 캔버스 밖으로 잘립니다', check: 'drawn', rule: 'fit', notice: true }
+      ])
+      await openTab(page, /^걷기/)
+      await expectMotion(page, '걷기')
+      await third.check()
+      await page.getByRole('checkbox', { name: '컷 4 고르기', exact: true }).check()
+      await openPicked()
+      await expect(pickedReason).toHaveValue(/^컷 3: 19칸[^\n]*$/)
+      await page.getByRole('button', { name: '손질한 컷도', exact: true }).click()
+      await expect(pickedReason).toHaveValue(/^컷 3: 19칸[^\n]*\n컷 4: 7칸[^\n]*$/)
+      await closePicked.click()
+      await full.click()
+      await expect(dialog.getByText('범위: 고른 컷 3')).toBeVisible()
+      await expect(fullReason).toHaveValue(/^컷 3: 19칸[^\n]*$/)
+      await dialog.getByLabel('손질한 컷도 다시 그리기').check()
+      await expect(dialog.getByText('범위: 고른 컷 3, 4')).toBeVisible()
+      await expect(fullReason).toHaveValue(/^컷 3: 19칸[^\n]*\n컷 4: 7칸[^\n]*$/)
+      await shot(page, 'w92-include-hand-redo')
     })
   } finally {
     await fixture.dispose()

@@ -12,7 +12,7 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
-import { motionRedoDraftKey, motionRedoDrafts, motionRedoReason } from '../../stage/motionRedoReason'
+import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
@@ -222,6 +222,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const [cleanup, setCleanup] = useState(making?.cleanup ?? true)
   /** 「고른 컷만 다시 요청」 being asked on the second line. */
   const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean } | null>(null)
+  const [, refreshAskReason] = useState(0)
   const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
   const [checksSeq, setChecksSeq] = useState(0)
   /** 「몸 틀」 over a motion cut. */
@@ -337,7 +338,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           ...(motion.model && { skipCutCleanup: !cleanup }) }
       })
       if (!answer.ok) throw new Error(answer.error)
-      motionRedoDrafts.delete(askKey(ask.frameIds))
+      clearMotionRedoDraft(askKey(frameIds))
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
     } catch (e) {
@@ -936,10 +937,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // 「고른 컷만 다시 요청」: hand-edited drawn cuts go only when the person says so (as on the motion screen).
     const drawnMotion = fresh?.picture === 'drawn'
     const handCuts = ask && fresh && drawnMotion ? fresh.frames.filter((f) => ask.frameIds.includes(f.id) && f.drawn?.handEdited && f.drawn.state !== 'missing').map(({ id }) => id) : []
-    const sentCuts = ask ? ask.frameIds.filter((id) => ask.overwrite || !handCuts.includes(id)) : []
+    const sentCuts = ask && fresh ? fresh.frames.flatMap(({ id }) =>
+      ask.frameIds.includes(id) && (ask.overwrite || !handCuts.includes(id)) ? [id] : []) : []
     const turnedMotion = (fresh ?? motion)?.plan.kind === 'rig' && (fresh ?? motion)?.picture !== 'drawn'
-    const askReason = ask && !turnedMotion
-      ? motionRedoDrafts.get(askKey(ask.frameIds)) ?? ask.reason ?? (fresh ? motionRedoReason(fresh, ask.frameIds, redoFitWarnings) : '') : ''
+    const askReason = ask && fresh && !turnedMotion
+      ? readMotionRedoDraft(askKey(sentCuts), fresh.frames) ?? (sentCuts.length === ask.frameIds.length ? ask.reason : undefined)
+        ?? motionRedoReason(fresh, sentCuts, redoFitWarnings) : ''
     const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
         : fresh.plan.kind !== 'rig' && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
@@ -1048,12 +1051,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         <span className="wa-bar-text">컷 {cutWords(ask.frameIds)}</span>
         {/* 리뷰 4: a turned motion's cuts are built again from its plan; the request takes no words there (as the old screen). */}
         {turnedMotion ? <span className="wa-bar-text">계획대로 다시 지음 · 요청 글 없음</span>
-          : <textarea className="ws-input wa-ask" aria-label="고칠 곳과 이유" placeholder={(fresh ?? motion)?.plan.kind === 'rig' ? '고칠 곳과 이유 (선택)' : '고칠 곳과 이유'} autoFocus value={askReason}
-            onChange={(e) => {
-              const reason = e.target.value
-              motionRedoDrafts.set(askKey(ask.frameIds), reason)
-              setAsk({ ...ask, reason })
-            }} />}
+          : <div className="wa-redo-reason">
+            <textarea className="ws-input" aria-label="고칠 곳과 이유" placeholder={(fresh ?? motion)?.plan.kind === 'rig' ? '고칠 곳과 이유 (선택)' : '고칠 곳과 이유'} autoFocus
+              disabled={!fresh || !sentCuts.length} value={askReason} onChange={(e) => {
+                if (!fresh) return
+                saveMotionRedoDraft(askKey(sentCuts), e.target.value, fresh.frames, sentCuts)
+                refreshAskReason((n) => n + 1)
+              }} />
+          </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
         <select className="ws-input" aria-label="다시 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {

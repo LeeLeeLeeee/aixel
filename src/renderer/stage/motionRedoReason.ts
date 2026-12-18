@@ -4,7 +4,6 @@ type RedoFindings = Pick<MotionView, 'frames' | 'rigFailures' | 'drawnBlocks' | 
 
 // Keep room for a crop, a size or ground finding, and a picture review on the same cut.
 const PICTURE_LINES_PER_CUT = 3
-const BETWEEN_CUTS = /너무 빨라 끊겨|디딤이 바뀜|이웃 프레임과 한 칸도 겹치지 않/
 const BETWEEN_CUT_RULES = new Set(['continuity', 'swap', 'jitter', 'shimmer'])
 const CUT_PREFIX = /^(?:컷 (\d+)\s*[:·]?\s*|(\d+)번(?: 컷)?\s*[:·]\s*)/
 const GEOMETRY = /잘[림리렸]|캔버스 밖|시트에서 .*가장자리|크기|너비|폭|키가 계획보다|몸집|바닥/
@@ -61,7 +60,7 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
   })
   const pictureNotices = (motion.rigFailures ?? []).filter((issue) =>
     issue.notice && (isPictureRigIssue(issue) || (issue.check === undefined && issue.rule === 'gaps')) &&
-    !BETWEEN_CUT_RULES.has(issue.rule ?? '') && !BETWEEN_CUTS.test(issue.text))
+    !BETWEEN_CUT_RULES.has(issue.rule ?? ''))
     .map((issue) => located(issue.text, issue.cell?.frameId ?? issue.frameId))
   for (const warning of fitWarnings) {
     const { number, detail } = located(warning)
@@ -72,12 +71,10 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
   }
   // Give concrete crop and size findings first claim on the available lines.
   pictureNotices.filter(({ detail }) => GEOMETRY.test(detail)).forEach(addPictureNotice)
-  // The combined section repeats findings. Read the individual Claude or Codex passes.
-  const passes = motion.review?.report.split(/^\d+번째 보기 · /m).slice(1) ?? []
-  for (const pass of passes) {
-    for (const [, number, text] of pass.matchAll(/^- (\d+)번 컷 · (.+?) \((?:바로 보임|작은 문제)\)$/gm)) {
-      if (!BETWEEN_CUTS.test(text)) add(Number(number), text, false)
-    }
+  // Older reports have prose only, without the issue kinds needed here.
+  for (const { kind, frame, part, note } of motion.review?.issues ?? []) {
+    if (kind === 'rhythm' || kind === 'transition') continue
+    add(frame, `${part} · ${note}`, false)
   }
   pictureNotices.filter(({ detail }) => !GEOMETRY.test(detail)).forEach(addPictureNotice)
 
@@ -92,7 +89,29 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
   return lines.join('\n')
 }
 
-// A request's edited text (including a deliberate empty value) survives reopening in this app session.
-export const motionRedoDrafts = new Map<string, string>()
-export const motionRedoDraftKey = (root: string, assetId: string, stageId: string | null, frameIds?: readonly string[]): string =>
-  JSON.stringify([root, assetId, stageId, frameIds ? [...frameIds].sort() : null])
+type FrameIds = readonly { id: string }[]
+type Draft = { text: string; cutIds: Map<number, string> }
+const motionRedoDrafts = new Map<string, Draft>()
+
+export const motionRedoDraftKey = (root: string, assetId: string, stageId: string | null, frameIds: readonly string[],
+  region?: { layerId: string; first: { x: number; y: number }; last: { x: number; y: number } }): string =>
+  JSON.stringify([root, assetId, stageId, [...frameIds].sort(), region && [region.layerId, region.first.x, region.first.y, region.last.x, region.last.y]])
+
+export function saveMotionRedoDraft(key: string, text: string, frames: FrameIds, frameIds: readonly string[]): void {
+  const cutIds = new Map<number, string>()
+  frames.forEach(({ id }, index) => { if (frameIds.includes(id)) cutIds.set(index + 1, id) })
+  motionRedoDrafts.set(key, { text, cutIds })
+}
+
+export function readMotionRedoDraft(key: string, frames: FrameIds): string | undefined {
+  const draft = motionRedoDrafts.get(key)
+  return draft?.text.replace(/^컷 (\d+)([ \t]*:)/gm, (label: string, number: string, colon: string) => {
+    const id = draft.cutIds.get(Number(number))
+    const currentNumber = frames.findIndex((frame) => frame.id === id) + 1
+    return currentNumber ? `컷 ${currentNumber}${colon}` : label
+  })
+}
+
+export function clearMotionRedoDraft(key: string): void {
+  motionRedoDrafts.delete(key)
+}

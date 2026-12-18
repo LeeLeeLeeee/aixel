@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MotionView } from '../../src/shared/motions'
-import { motionRedoReason } from '../../src/renderer/stage/motionRedoReason'
+import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../src/renderer/stage/motionRedoReason'
 
 function findings(): Parameters<typeof motionRedoReason>[0] {
   const drawn = { state: 'drawn' as const, handEdited: false, poseChanged: false, pose: '' }
@@ -12,21 +12,18 @@ function findings(): Parameters<typeof motionRedoReason>[0] {
     rigFailures: [
       { frameId: 'c3', text: '3번: 가장 낮은 칸이 59행 (바닥 62행)', check: 'drawn', rule: 'ground' },
       { frameId: 'c3', text: '2→3번: 디딤이 바뀜', check: 'plan', rule: 'swap', notice: true },
-      { frameId: 'c3', text: '3번: 2→3번 사이 5칸 더 움직임 (떨림)', check: 'drawn', rule: 'jitter', notice: true },
-      { frameId: 'c3', text: '2→3번: 너무 빨라 끊겨 보일 수 있음', notice: true }
+      { frameId: 'c3', text: '3번: 팔의 위치 변화가 두드러짐', check: 'drawn', rule: 'jitter', notice: true }
     ],
     review: {
       tool: 'claude', measurements: [{ top: null, bottom: null, areaPercent: 0 }],
-      report: [
-        '자동으로 묶은 같은 지적',
-        '- 4번 컷 · 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀) / 4번 컷 · 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀)',
-        '1번째 보기 · 요청대로 보임 예 · 자연스러움 아니요',
-        '- 4번 컷 · 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀) (바로 보임)',
-        '- 3번 컷 · 전체 · 너무 빨라 끊겨 보일 수 있음 (작은 문제)',
-        '2번째 보기 · 요청대로 보임 예 · 자연스러움 아니요',
-        '- 4번 컷 · 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀) (바로 보임)',
-        '- 4번 컷 · 외곽선 · 팔 뒤에 선이 겹침 (작은 문제)'
-      ].join('\n')
+      report: '1번째 보기 · 요청대로 보임 예 · 자연스러움 아니요\n- 4번 컷 · 몸통 · 종류를 저장하지 않은 지적 (바로 보임)',
+      issues: [
+        { frame: 4, kind: 'transition', part: '전체', note: '2번에서 3번으로 이어질 때 팔 움직임이 갑작스럽습니다', obvious: true },
+        { frame: 4, kind: 'rhythm', part: '전체', note: '동작 중간에서 템포가 달라짐', obvious: true },
+        { frame: 4, kind: 'silhouette', part: '몸통', note: '몸 너비가 다른 컷보다 작음(11픽셀)', obvious: true },
+        { frame: 4, kind: 'silhouette', part: '몸통', note: '몸 너비가 다른 컷보다 작음(11픽셀)', obvious: true },
+        { frame: 4, kind: 'features', part: '외곽선', note: '팔 뒤에 선이 겹침', obvious: false }
+      ]
     }
   }
 }
@@ -62,5 +59,41 @@ describe('motionRedoReason', () => {
     expect(reason).toContain('19칸 잘림')
     expect(reason).toContain('외곽선 2칸')
     expect(reason).not.toContain('외곽선 3칸')
+  })
+
+  it('종류 정보가 없는 그림 검토 글을 추측해서 채우지 않는다', () => {
+    const view = findings()
+    delete view.review?.issues
+    expect(motionRedoReason(view, ['c4'])).toBe('')
+  })
+})
+
+describe('동작 재요청 글 보존', () => {
+  const scope = ['/root', 'asset', 'motion-id'] as const
+  const ids = (...order: string[]) => order.map((id) => ({ id }))
+
+  it('전체 컷 순서를 바꾸거나 고른 컷 앞의 컷을 지우면 줄 번호를 다시 붙인다', () => {
+    const all = motionRedoDraftKey(...scope, ['a', 'b', 'c'])
+    const only = motionRedoDraftKey(...scope, ['c'])
+    const frames = ids('a', 'b', 'c')
+    saveMotionRedoDraft(all, '컷 1: 외곽선 정리\n컷 3: 앞팔 길이 수정\n기준 그림도 참고', frames, ['a', 'b', 'c'])
+    saveMotionRedoDraft(only, '컷 3: 앞팔만 수정', frames, ['c'])
+    expect(motionRedoDraftKey(...scope, ['b', 'c', 'a'])).toBe(all)
+    expect(readMotionRedoDraft(all, ids('b', 'c', 'a'))).toBe('컷 3: 외곽선 정리\n컷 2: 앞팔 길이 수정\n기준 그림도 참고')
+    expect(readMotionRedoDraft(only, ids('b', 'c'))).toBe('컷 2: 앞팔만 수정')
+    clearMotionRedoDraft(only)
+    expect(readMotionRedoDraft(only, frames)).toBeUndefined()
+  })
+
+  it('빈 글도 같은 컷과 같은 레이어의 같은 영역에만 복원한다', () => {
+    const frames = ids('a', 'b')
+    const region = { layerId: 'ink', first: { x: 1, y: 2 }, last: { x: 3, y: 4 } }
+    const key = motionRedoDraftKey(...scope, ['a'], region)
+    saveMotionRedoDraft(key, '', frames, ['a'])
+    expect(readMotionRedoDraft(key, frames)).toBe('')
+    expect(readMotionRedoDraft(motionRedoDraftKey(...scope, ['a']), frames)).toBeUndefined()
+    expect(readMotionRedoDraft(motionRedoDraftKey(...scope, ['b'], region), frames)).toBeUndefined()
+    expect(readMotionRedoDraft(motionRedoDraftKey(...scope, ['a'], { ...region, layerId: 'fx' }), frames)).toBeUndefined()
+    expect(readMotionRedoDraft(motionRedoDraftKey(...scope, ['a'], { ...region, last: { x: 3, y: 5 } }), frames)).toBeUndefined()
   })
 })
