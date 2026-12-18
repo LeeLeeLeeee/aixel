@@ -181,8 +181,14 @@ export function runService(): RunService {
   onAiToolError((key, tool, message) => runner.noteRefused(key.runId, tool, message))
   service = {
     ...runner,
-    async stopAll(reason) {
-      await Promise.all([runner.stopAll(reason), stopStyleRuns()])
+    stopAll(reason) {
+      const runs = runner.stopAll(reason)
+      const styles = stopStyleRuns()
+      if (!runs) return styles
+      if (!styles) return runs
+      return Promise.allSettled([runs, styles]).then((results) => {
+        for (const result of results) if (result.status === 'rejected') throw result.reason
+      })
     },
     onChanged(listener) {
       listeners.add(listener)

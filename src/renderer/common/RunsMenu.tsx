@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { isMotionStage, type MotionAction } from '../../shared/motions'
-import { RUN_END_WORDS } from '../workspace/runEndWords'
-import { isAssetRun, isBodySketchTarget, type RunQueueView, type RunView } from '../../shared/runs'
+import { reconnectingWords, resolvedCodexFailure, RUN_END_WORDS, runEndWords } from '../workspace/runEndWords'
+import { isAssetRun, isBodySketchTarget, type AnyRunView, type RunQueueView, type RunView } from '../../shared/runs'
+import type { StageView } from '../../shared/stages'
 import { elapsedText, queueText, workerLabel } from '../stage/words'
 
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
@@ -56,20 +57,43 @@ export function useMotionActions(root: string | null): MotionAction[] {
   return snapshot?.root === root ? snapshot.items : noActions
 }
 
-/** Stage names per asset, read when the list opens (a motion stage is not in the list: it is called 동작). */
-function useStageLabels(root: string | null, assetIds: string[], on: boolean): Map<string, string> {
-  const [labels, setLabels] = useState(new Map<string, string>())
-  const key = assetIds.join('|')
+const assetStageKey = ({ assetId, stageId }: RunView['target']): string => `${assetId}/${stageId}`
+const targetKey = (run: AnyRunView): string | null => isAssetRun(run) ? assetStageKey(run.target)
+  : isBodySketchTarget(run.target) ? `sketch/${run.target.bodySketch.sketchId}` : null
+
+type StageStatus = { label: string; committedAt?: string }
+const noStages = new Map<string, StageStatus>()
+
+/** Follow confirmations even while the menu is closed, since they clear its action count. */
+function useRunStages(root: string | null, assetIds: string[]): Map<string, StageStatus> {
+  const [snapshot, setSnapshot] = useState<{ root: string; stages: Map<string, StageStatus> } | null>(null)
+  const key = assetIds.sort().join('|')
   useEffect(() => {
-    if (!on || !root) return
+    if (!root || !key) return
     let live = true
-    void Promise.all(assetIds.map((assetId) => window.aixelStages.listStages({ root, assetId }).then((r) =>
-      r.ok ? r.stages.map((stage) => [`${assetId}/${stage.def.id}`, stage.def.label] as const) : [], () => []))).then((lists) => {
-      if (live) setLabels(new Map(lists.flat()))
+    const ids = new Set(key.split('|'))
+    const stages = new Map<string, StageStatus>()
+    const pushed = new Set<string>()
+    const save = (stage: StageView, fromPush: boolean): void => {
+      const id = `${stage.assetId}/${stage.def.id}`
+      if (fromPush) pushed.add(id)
+      if (fromPush || !pushed.has(id)) stages.set(id, { label: stage.def.label, committedAt: stage.versions.at(-1)?.committedAt })
+    }
+    const publish = (): void => setSnapshot({ root, stages: new Map(stages) })
+    const off = window.aixelStages.onStageChanged((stage) => {
+      if (!ids.has(stage.assetId)) return
+      save(stage, true)
+      publish()
     })
-    return () => { live = false }
-  }, [on, root, key])
-  return labels
+    void Promise.all([...ids].map((assetId) => window.aixelStages.listStages({ root, assetId }).then((r) =>
+      r.ok ? r.stages : [], () => []))).then((lists) => {
+      if (!live) return
+      for (const stage of lists.flat()) save(stage, false)
+      publish()
+    })
+    return () => { live = false; off() }
+  }, [root, key])
+  return snapshot?.root === root ? snapshot.stages : noStages
 }
 
 /** 「실행 N개 도는 중」: with runs going it opens the list of them, each with a button to its screen. */
@@ -78,8 +102,18 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
   const actions = nav?.actions ?? noActions
-  const runs = queue ? [...queue.running, ...queue.waiting] : []
-  const labels = useStageLabels(root, [...new Set(runs.filter(isAssetRun).map(({ target }) => target.assetId))], open)
+  const active = queue ? [...queue.running, ...queue.waiting] : []
+  const recentTargets = new Set(active.map(targetKey))
+  const recentFailures = queue?.recent.filter((run) => {
+    const key = targetKey(run)
+    if (!key || recentTargets.has(key)) return false
+    recentTargets.add(key)
+    return run.state === 'failed' && !!run.failure?.codexIssue
+  }) ?? []
+  const stages = useRunStages(root, [...new Set([...recentFailures, ...(open ? active : [])].filter(isAssetRun).map(({ target }) => target.assetId))])
+  const failed = recentFailures.filter((run) => !isAssetRun(run) ||
+    !resolvedCodexFailure(run, stages.get(assetStageKey(run.target))?.committedAt))
+  const runs = [...active, ...failed]
   useEffect(() => {
     if (!open) return
     setNow(Date.now())
@@ -89,8 +123,9 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
   useEffect(() => {
     if (!runs.length && !actions.length) setOpen(false)
   }, [runs.length, actions.length])
-  const activity = !runs.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
-  const text = actions.length ? `${runs.length || localWork ? activity : '실행 중'} · 조치 ${actions.length}개` : activity
+  const activity = !active.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
+  const needsAction = actions.length + failed.length
+  const text = needsAction ? `${active.length || localWork ? activity : '실행 중'} · 조치 ${needsAction}개` : activity
   if (!nav || (!runs.length && !actions.length)) return <span className="top-runs">{text}</span>
   return (
     <span className="top-runs">
@@ -100,7 +135,8 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
           {runs.map((run) => {
             const asset = isAssetRun(run) ? run.target : null
             const here = !!asset && nav.current?.assetId === asset.assetId && nav.current.stageId === asset.stageId
-            const queued = run.state === 'queued'
+            const status = run.state === 'failed' ? runEndWords('failed', run) : run.state === 'queued' ? '기다리는 중'
+              : `${reconnectingWords(run) ?? '실행 중'} · ${elapsedText(run.startedAt, now)}`
             const go = (): void => {
               setOpen(false)
               if (isBodySketchTarget(run.target)) nav.openSketch(run.target.bodySketch.sketchId)
@@ -109,9 +145,9 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
             return (
               <li key={run.runId}>
                 <div>
-                  <p className="strong">{asset ? `${nav.nameOf(asset.assetId)} · ${labels.get(`${asset.assetId}/${asset.stageId}`) ?? '동작'}` : '몸 그림'}</p>
+                  <p className="strong">{asset ? `${nav.nameOf(asset.assetId)} · ${stages.get(assetStageKey(asset))?.label ?? '동작'}` : '몸 그림'}</p>
                   <p className="hint">
-                    실행 {run.number} · {workerLabel(run.worker, true)} · {queued ? '기다리는 중' : `실행 중 · ${elapsedText(run.startedAt, now)}`}{here ? ' · 지금 보는 화면' : ''}
+                    실행 {run.number} · {workerLabel(run.worker, true)} · {status}{here ? ' · 지금 보는 화면' : ''}
                   </p>
                 </div>
                 <button type="button" className="btn btn-sm" disabled={here} onClick={go}>{here ? '보는 중' : '그 화면으로'}</button>

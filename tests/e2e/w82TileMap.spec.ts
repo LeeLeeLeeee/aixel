@@ -1,6 +1,8 @@
 // W82 T1 · 시험 맵(맵 칠하기): 16장 타일셋에서 두 색으로 칠하기, 붓 · 연결 채우기 · 지우개 · 되돌리기, 크기 16 × 10 → 40 × 40,
 // 맞춰 보기와 확대, 칠한 칸이 한 프레임 안에 그려지는지, 1280×760에서 잘림 · 넘침 0.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import type { ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -15,7 +17,8 @@ import { TEST_MAP_FILE } from '../../src/core/kinds/tileTestMap'
 import { BASE_MAP_FILE } from '../../src/core/kinds/tileBaseMap'
 import { baseVariant, type BaseMapFile } from '../../src/shared/tileBaseMap'
 import { emptyTestMap, testMapPiece, testMapPlaces, testMapShape, testMapUpperCount, type TestMapFile } from '../../src/shared/tileTestMap'
-import { prepareTaskFixture } from './taskFixture'
+import { STAGE_IPC } from '../../src/shared/stages'
+import { pauseIpc, prepareTaskFixture } from './taskFixture'
 import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 import { frameFaults } from './frameFaults'
 
@@ -545,7 +548,7 @@ test('W82 Tfix2: 저장 못 하면 편집을 남기고 다시 시도, 재질을 
   test.setTimeout(120_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('바탕 저장 실패')
-  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  let child: ChildProcess | undefined
   const COLORS = ['#438575', '#5fa35a']
   let assetDir: string | null = null
   try {
@@ -565,7 +568,9 @@ test('W82 Tfix2: 저장 못 하면 편집을 남기고 다시 시도, 재질을 
     await new StageStore<PixelDocument>(asset, '05-material').createDraft(sheet, 'human')
     const read = async (): Promise<BaseMapFile | null> => JSON.parse(await readFile(join(asset.dir, BASE_MAP_FILE), 'utf8').catch(() => 'null')) as BaseMapFile | null
 
-    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
+    const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, QUIET_WINDOW: '1' } })
+    const electronProcess = app.process()
+    child = electronProcess
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '자갈밭', exact: true }).click()
@@ -602,19 +607,29 @@ test('W82 Tfix2: 저장 못 하면 편집을 남기고 다시 시도, 재질을 
     await expect(page.locator('.ws-state')).toHaveText('고정 칸 2')
     expect(await frameFaults(page)).toEqual([])
 
-    // Two stamps and the window closed at once: the saves still on their way are sent before it closes.
+    // The second stamp is still in the renderer when the first save is paused and the app is asked to quit twice.
+    const paused = await pauseIpc(app, STAGE_IPC.saveBaseMap, { before: true })
     await page.getByRole('button', { name: '찍을 무늬 · 변형 2' }).click()
     await stamp(3, 1)
     await stamp(4, 1)
-    await app.evaluate(({ BrowserWindow }) => new Promise<void>((done) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      win.once('closed', () => done())
-      win.close()
-    }))
+    await paused.wait()
+    await app.evaluate(({ app }) => {
+      app.quit()
+      app.quit()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10_200))
+    expect(electronProcess.exitCode).toBeNull()
+    expect((await read())?.pins).toEqual({ 17: 1, 18: 1 })
+    await paused.resume()
+    await expect.poll(() => electronProcess.exitCode, { timeout: 5000 }).toBe(0)
     expect((await read())?.pins).toEqual({ 17: 1, 18: 1, 19: 1, 20: 1 })
   } finally {
     if (assetDir) await chmod(assetDir, 0o755).catch(() => undefined)
-    await app?.close()
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await exited
+    }
     await fixture.dispose()
   }
 })

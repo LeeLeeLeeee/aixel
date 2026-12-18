@@ -5,7 +5,8 @@
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], frame?, waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { deepStrictEqual, match, strictEqual } from 'node:assert'
-import { appendFile, copyFile, readFile, realpath, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { appendFile, copyFile, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -36,6 +37,24 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (plan.loginRequired) {
   process.stderr.write('Not logged in · Please run /login\n')
   process.exit(1)
+}
+
+if (codex && plan.codexEvents) {
+  if (plan.savedOriginal) {
+    await mkdir('out', { recursive: true })
+    await copyFile(plan.savedOriginal, join('out', 'candidate-1.png'))
+  }
+  if (plan.ignoreTerm) process.on('SIGTERM', () => {})
+  if (plan.pidFile) await writeFile(plan.pidFile, String(process.pid))
+  for (const { delayMs, waitForFile, event } of plan.codexEvents) {
+    while (waitForFile && !existsSync(waitForFile)) await sleep(30)
+    if (delayMs) await sleep(delayMs)
+    out(event)
+  }
+  if (!plan.continueCodexRun) {
+    await sleep(plan.holdMs ?? 0)
+    process.exit(0)
+  }
 }
 
 if (plan.waitBeforeOutputMs) await sleep(plan.waitBeforeOutputMs)

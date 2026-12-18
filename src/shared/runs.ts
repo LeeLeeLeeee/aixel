@@ -178,9 +178,13 @@ export interface RunProgress {
   lastLine: string
   lastLineAt: string | null
   referenceNotice?: string
+  reconnecting?: true
 }
 
+export type RunCodexIssue = 'modelCapacity' | 'rateLimited' | 'reconnectTimeout'
+
 export interface RunFailure {
+  codexIssue?: RunCodexIssue
   code?: ErrorCode
   imageModeration?: true
   /** One plain Korean sentence: why it stopped. */

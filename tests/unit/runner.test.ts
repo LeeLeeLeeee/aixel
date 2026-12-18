@@ -9,7 +9,7 @@ import { startAiHttpServer, type AiHttpServer } from '../../src/core/ai/mcp'
 import { callTool, toolsFor } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import type { Library } from '../../src/core/library'
+import { libraryPaths, type Library } from '../../src/core/library'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -141,7 +141,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
 })
 
-async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
+async function makeRunner(opts: { limit?: number; termDelayMs?: number; codexReconnectMs?: number; bridge?: StageBridge<PreparedRun, ScriptResult> } = {}): Promise<{ runner: Runner; keys: KeyRing; changes: AnyRunView[] }> {
   await chmod(FAKE, 0o755)
   const keys = new KeyRing()
   const changes: AnyRunView[] = []
@@ -154,6 +154,7 @@ async function makeRunner(opts: { limit?: number; termDelayMs?: number; bridge?:
     mcpUrl: async () => server.url,
     limit: opts.limit,
     termDelayMs: opts.termDelayMs,
+    codexReconnectMs: opts.codexReconnectMs,
     stopGraceMs: 2000,
     toolPaths: { claude: FAKE, codex: FAKE },
     onChanged: (run) => changes.push(run)
@@ -168,6 +169,65 @@ function request(s: Setup, tool: 'claude' | 'codex', seen: string | null, task: 
 }
 
 describe('runner: one run, one AI draft', () => {
+  it.each([
+    [{ type: 'error', message: 'Selected model is at capacity. Please try a different model.' }, 'modelCapacity'],
+    [{ type: 'turn.failed', error: { message: 'Rate limit exceeded' } }, 'rateLimited'],
+    [{ type: 'error', message: 'Quota exceeded. Check your plan and billing details.' }, 'rateLimited'],
+    [{ type: 'error', message: 'Flex capacity unavailable.' }, 'modelCapacity'],
+    [{ type: 'error', message: 'Policy-restricted capacity is unavailable. Please try again later.' }, 'modelCapacity'],
+    [{ type: 'error', message: 'Your API project has reached its spend limit.' }, 'rateLimited']
+  ] as const)('ends a terminal Codex error while the CLI is still running', async (event, issue) => {
+    const s = await setup()
+    const { runner } = await makeRunner()
+    const png = await writeSamplePng(await tempDir())
+    process.env.FAKE_PLAN = JSON.stringify({ codexEvents: [{ event }], savedOriginal: png, holdMs: 20_000 })
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    try {
+      await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject({ state: 'failed', failure: { codexIssue: issue } }), { timeout: 3000 })
+      const original = join(libraryPaths.asset(s.lib.root, s.assetId), 'runs', reply.run.runId, 'work', 'out', 'candidate-1.png')
+      expect(await readFile(original)).toEqual(await readFile(png))
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
+  it.each([
+    { name: 'file change', item: { type: 'file_change', status: 'completed', changes: [] }, known: false },
+    { name: 'completed command', item: { type: 'command_execution', status: 'failed', command: 'printf ready', exit_code: 1 }, known: false },
+    { name: 'completed MCP call', item: { type: 'mcp_tool_call', status: 'failed', server: 'aixel', tool: 'pixel_read' }, known: false },
+    { name: 'network timeout', item: null, known: false },
+    { name: 'model capacity timeout', item: null, known: true }
+  ])('settles a Codex reconnect after $name', async ({ item, known }) => {
+    const s = await setup()
+    const { runner, changes } = await makeRunner({ codexReconnectMs: 500 })
+    const network = { type: 'error', message: 'Reconnecting... waiting for network' }
+    const capacity = 'Selected model is at capacity.'
+    process.env.FAKE_PLAN = JSON.stringify({ codexEvents: [
+      { event: known ? { type: 'error', message: `Reconnecting... 1/5 (${capacity})` } : network },
+      { delayMs: 40, event: network },
+      ...(item ? [
+        { delayMs: 40, event: { type: 'item.completed', item } },
+        { delayMs: 600, event: { type: 'turn.completed' } }
+      ] : [])
+    ], holdMs: item ? 0 : 20_000 })
+    const reply = await runner.start(request(s, 'codex', await hashOf(s.stage)))
+    if (!reply.ok) throw new Error(reply.error)
+    try {
+      const failure = known
+        ? { code: 'unknown', codexIssue: 'modelCapacity', detail: expect.stringContaining(capacity) }
+        : { code: 'timeout', codexIssue: 'reconnectTimeout' }
+      await vi.waitFor(() => expect(runner.get(reply.run.runId)).toMatchObject(item
+        ? { state: 'done', failure: null }
+        : { state: 'failed', failure }), { timeout: 3000 })
+      expect(changes.some((run) => run.state === 'running' && run.progress.reconnecting)).toBe(true)
+      expect(runner.get(reply.run.runId)?.progress.reconnecting).toBeUndefined()
+      if (item) expect(changes.at(-2)?.progress.reconnecting).toBeUndefined()
+    } finally {
+      await runner.stopAll('시험 끝')
+    }
+  })
+
   it('writes an irregular area without filling its gaps or listing its cells in the prompt', async () => {
     const dir = await tempDir()
     const cells = [{ x: 3, y: 4 }, { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3 }, { x: 1, y: 4 }, { x: 1, y: 4 }]

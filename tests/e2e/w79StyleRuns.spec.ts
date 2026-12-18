@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
+import { libraryPaths } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -123,6 +124,16 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(testCall.prompt).toContain(input.description.trim())
       expect(testCall.prompt).not.toMatch(pixelizationRule)
 
+      await ai.setPlan({ savedOriginal: raw, holdMs: 20_000, codexEvents: [
+        { event: { type: 'error', message: 'Flex capacity unavailable.' } }
+      ] })
+      const failedTrial = await page.evaluate((args) => window.aixelStyles.test(args), trial)
+      const recovered = join(libraryPaths.styles(root), '.failed-draws')
+      const [recoveredPng] = await readdir(recovered)
+      const recoveredPath = join(recovered, recoveredPng)
+      expect(failedTrial).toMatchObject({ ok: false, error: expect.stringContaining(`모델 용량 부족 · 그린 PNG를 ${recoveredPath}에 보관했습니다.`) })
+      expect(await readFile(recoveredPath)).toEqual(await readFile(raw))
+
       const saved = await publishStyleDraft(library, draft.draftId, input)
       const { asset, defaults } = await createCharacter(root, { name: '기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const requestPath = join(asset.dir, 'character-request.json')
@@ -234,7 +245,10 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(taken.use).toBe('preview')
 
       const px: PixelizationRequest = { ...redraw, runId: 'test-pixelize', source: 'improved', targetSize: { width: 64, height: 64, characterHeight: 48 } }
-      await ai.setPlan({ style: { pixelize: { cells: [{ x: 13, y: 31, after: '#c0602e' }] } } })
+      await ai.setPlan({ continueCodexRun: true, style: { pixelize: { cells: [{ x: 13, y: 31, after: '#c0602e' }] } }, codexEvents: [
+        { event: { type: 'error', message: 'Reconnecting... waiting for network' } },
+        { event: { type: 'item.completed', item: { type: 'file_change', status: 'completed', changes: [] } } }
+      ] })
       unwrap(await runPixelization(px))
       const pixelized = (await read()).pixelization.last
       if (pixelized?.state !== 'ready') throw new Error(JSON.stringify(pixelized))

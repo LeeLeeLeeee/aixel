@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { BODY_SKETCH_COUNT, type BodySketchCandidate, type BodySketchRunView, type BodySketchSummary, type BodySketchView } from '../../shared/bodySketchRuns'
 import { useFocusCount } from '../useFocus'
+import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 
 const RUN_WORDS = { queued: '대기 중', running: '그리는 중', done: '완료', failed: '실패', canceled: '중단됨' } as const
 const going = (run: BodySketchRunView): boolean => run.state === 'queued' || run.state === 'running'
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
+const runWords = (run: BodySketchRunView): string => reconnectingWords(run) ?? (run.failure?.codexIssue ? runEndWords('failed', run) : RUN_WORDS[run.state])
 
 export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onDraft }: {
   root: string
@@ -35,7 +37,11 @@ export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onDraf
     }
     read()
     const unsubscribe = window.aixelBodySketch.onRunChanged((run) => {
-      if (run.target.root === root && run.state !== 'running') read()
+      if (run.target.root !== root) return
+      if (run.state !== 'running') read()
+      else setItems((old) => old.map((item) =>
+        item.latestRun?.runId === run.runId && reconnectingWords(item.latestRun) !== reconnectingWords(run)
+          ? { ...item, latestRun: run } : item))
     })
     return () => { active = false; unsubscribe() }
   }, [root, focus, sketchId])
@@ -55,7 +61,7 @@ export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onDraf
       {recent.length ? <ul className="body-sketch-recent" aria-label="최근 몸 그림">
         {recent.map((item) => <li key={item.sketchId}>
           <button type="button" className="name name-link" style={{ minHeight: 36 }} aria-current={sketchId === item.sketchId ? 'true' : undefined} onClick={() => { setAdding(false); onSketch(item.sketchId) }}>{item.label}</button>
-          <span className="hint">{item.going ? '그림 요청 중' : item.candidateCount ? `후보 ${item.candidateCount}장` : item.latestRun ? RUN_WORDS[item.latestRun.state] : '후보 없음'}</span>
+          <span className="hint">{item.going ? reconnectingWords(item.latestRun) ?? '그림 요청 중' : item.candidateCount ? `후보 ${item.candidateCount}장` : item.latestRun ? runWords(item.latestRun) : '후보 없음'}</span>
         </li>)}
       </ul> : null}
       {error ? <SketchError error={error}>몸 그림 목록 읽기 실패</SketchError> : null}
@@ -212,7 +218,7 @@ function SketchChoices({ root, sketchId, onDraft, onClose }: {
         return (
           <div key={run.runId} className="body-sketch-run">
             <div className="body-sketch-heading">
-              <span className="field-label">실행 {run.number} · {run.stopping ? '중단 중' : RUN_WORDS[run.state]}</span>
+              <span className="field-label">실행 {run.number} · {run.stopping ? '중단 중' : runWords(run)}</span>
               {going(run) && <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel(run.runId)}>실행 중단</button>}
             </div>
             {run.task.kind === 'bodySketch' && run.task.reason ? <p className="hint">다시 요청한 이유 · {run.task.reason}</p> : null}

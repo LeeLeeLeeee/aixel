@@ -71,9 +71,10 @@ export async function cancelStyleInference(input: StyleInferenceCancelInput): Pr
   await Promise.allSettled([job.done])
 }
 
-export async function stopStyleRuns(): Promise<void> {
+export function stopStyleRuns(): Promise<void> | undefined {
   stopping = true
   const running = [...active.values()]
   for (const { abort } of running) abort.abort()
-  await Promise.allSettled(running.map(({ done }) => done))
+  if (!running.length) return undefined
+  return Promise.allSettled(running.map(({ done }) => done)).then(() => undefined)
 }
