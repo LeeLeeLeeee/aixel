@@ -9,7 +9,7 @@ import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, openLibrary } from '../../src/core/library'
 import { BASE_PICTURE } from '../../src/core/methods/pixel'
-import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore, type InputRef } from '../../src/core/stage'
@@ -28,9 +28,9 @@ async function fixture() {
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
   const base = await touch.commitVersion('human')
   const input = versionRef(asset, base)
-  const cut = async (x: number) => {
+  const cut = async (x: number, y = 1) => {
     const image = blankImage(6, 4)
-    setPixel(image, x, 1, RED)
+    setPixel(image, x, y, RED)
     return asset.blobs.put(encodePng(image), 'png')
   }
   const confirm = async (stage: StageStore<PixelDocument>, document: PixelDocument, inputs: InputRef[] = [input]) => {
@@ -38,10 +38,10 @@ async function fixture() {
     return stage.commitVersion('human')
   }
   const directions = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
-  const drawDirections = async (direction: 'ne' | 'nw', x = 1) => {
+  const drawDirections = async (direction: 'ne' | 'nw', x = 1, source = input) => {
     const doc = pixelDocument(6, 4, [DARK, RED], await cut(x))
     doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { [direction]: 'f1' }, flip: {} })
-    return confirm(directions, doc)
+    return confirm(directions, doc, [source])
   }
   const addMotion = async (name: string, variants: { dir?: 'ne'; of?: string; draft?: boolean; source?: InputRef } = {}) => {
     const current = await openAsset(lib, assetId)
@@ -65,19 +65,26 @@ async function fixture() {
   }
   const preview = () => readExportPreview(lib, assetId)
   const dir = libraryPaths.export(lib.root, assetId)
-  const addRig = async () => {
+  const addRig = async (lowWeapon = false) => {
     const current = await openAsset(lib, assetId)
     current.meta.partRig = 'biped'
     current.meta.partRigAdded = true
     await saveAssetMeta(current)
     const joints = await confirm(new StageStore<PixelDocument>(current, RIG_STAGES[0]), base.document)
     const parts = pixelDocument(6, 4, [DARK, RED], await cut(2))
-    parts.layers = [{
+    const rig: RigPartLayer = {
       id: 'rig', kind: 'rig-part', name: '부위', visible: true,
       parts: [{ id: 'torso', name: '몸통', parent: null, pivot: { x: 0, y: 0 }, anchor: { x: 0, y: 0 } }],
       shapes: [{ id: 'torso.base', name: '몸통', partId: 'torso', image: await cut(2) }],
       frames: { f1: [{ partId: 'torso', shapeId: 'torso.base', x: 0, y: 0, z: 0, swap: {} }] }
-    }]
+    }
+    if (lowWeapon) {
+      rig.skeleton = { body: 'biped', groundY: 1, height: 2, bones: [], ik: {}, tips: {}, rest: null }
+      rig.parts.push({ ...rig.parts[0], id: 'weapon', name: '검' })
+      rig.shapes.push({ id: 'weapon.base', name: '검', partId: 'weapon', image: await cut(3, 2) })
+      rig.frames.f1.push({ ...rig.frames.f1[0], partId: 'weapon', shapeId: 'weapon.base', z: 1 })
+    }
+    parts.layers = [rig]
     return versionRef(current, await confirm(new StageStore<PixelDocument>(current, RIG_STAGES[1]), parts, [versionRef(current, joints)]))
   }
   return { lib, assetId, asset, base, touch, directions, drawDirections, addMotion, addRig, confirm, preview, dir }
@@ -142,6 +149,63 @@ describe('게임에 보낼 판 미리 보기', () => {
     expect(await f.preview()).toMatchObject({ baseStageId: RIG_STAGES[1], baseVersion: 1 })
     await expect(sendToGame(f.lib, f.assetId, 1, { expectedVersions: first.expectedVersions })).rejects.toThrow('보내려던 사이')
     await expect(access(f.dir)).rejects.toThrow()
+  })
+
+  it('sends the confirmed direction foot rows and can resend an older bundle without them', async () => {
+    const f = await fixture()
+    const confirmed = await f.drawDirections('ne')
+    const draftImage = blankImage(6, 4)
+    setPixel(draftImage, 1, 3, RED)
+    const draft = pixelDocument(6, 4, [DARK, RED], await f.asset.blobs.put(encodePng(draftImage), 'png'))
+    draft.directions = confirmed.document.directions
+    await f.directions.replaceDraft(draft, 'human', { inputs: [versionRef(f.asset, f.base)], startedFrom: null }, await f.directions.readDraft())
+    await setAssetFinish({ root: f.lib.root, assetId: f.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+
+    const send = async () => {
+      const preview = await f.preview()
+      return sendToGame(f.lib, f.assetId, 1, { expectedVersions: preview.expectedVersions })
+    }
+    const metadataPath = join(f.dir, 'asset.json')
+    const manifestPath = join(f.dir, 'export.json')
+    const expected = { groundY: { se: 2, ne: 1 }, flip: { sw: 'se', nw: 'ne' } }
+    await expect(send()).resolves.toMatchObject({ exportVersion: 1 })
+    const metadata = JSON.parse(await readFile(metadataPath, 'utf8'))
+    expect(metadata.directions).toMatchObject(expected)
+    expect(pixelAt(decodePng(await readFile(join(f.dir, '기준그림-ne.png'))), 1, 2)).not.toBeNull()
+    await expect(access(join(f.dir, '기준그림-nw.png'))).rejects.toThrow()
+    await expect(send()).rejects.toThrow('이미 게임에 보냈습니다')
+
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    delete metadata.directions.groundY
+    await writeJsonAtomic(metadataPath, metadata)
+    manifest.files['asset.json'] = sha256(await readFile(metadataPath))
+    await writeJsonAtomic(manifestPath, manifest)
+    await expect(send()).resolves.toMatchObject({ exportVersion: 2 })
+    expect(JSON.parse(await readFile(metadataPath, 'utf8')).directions).toMatchObject(expected)
+  })
+
+  it('sends the confirmed rig foot row even when the weapon reaches below it', async () => {
+    const f = await fixture()
+    const source = await f.addRig(true)
+    await f.drawDirections('ne', 1, source)
+    const preview = await f.preview()
+    const send = () => sendToGame(f.lib, f.assetId, 1, { expectedVersions: preview.expectedVersions })
+    await expect(send()).resolves.toMatchObject({ exportVersion: 1 })
+    const picture = decodePng(await readFile(join(f.dir, '기준그림.png')))
+    expect(pixelAt(picture, 2, 1)).toBe(RED)
+    expect(pixelAt(picture, 3, 2)).toBe(RED)
+    const metadataPath = join(f.dir, 'asset.json')
+    const manifestPath = join(f.dir, 'export.json')
+    const metadata = JSON.parse(await readFile(metadataPath, 'utf8'))
+    expect(metadata.directions.groundY).toEqual({ se: 1, ne: 1 })
+
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    metadata.directions.groundY.se = 2
+    await writeJsonAtomic(metadataPath, metadata)
+    manifest.files['asset.json'] = sha256(await readFile(metadataPath))
+    await writeJsonAtomic(manifestPath, manifest)
+    await expect(send()).resolves.toMatchObject({ exportVersion: 2 })
+    expect(JSON.parse(await readFile(metadataPath, 'utf8')).directions.groundY.se).toBe(1)
   })
 
   it('refuses changed finish and repeat settings without a new confirmed version', async () => {
