@@ -157,13 +157,13 @@ export function missingCuts(doc: PixelDocument, record: DrawnRecord): number[] {
 }
 
 /** The checks a drawn draft stops confirming on (3-2 「그림 있음」, 「자세 그림 숨김」), in the person's words. */
-export function drawnBlocks(doc: PixelDocument, record: DrawnRecord): string[] {
+export function drawnBlocks(doc: PixelDocument, record: DrawnRecord, views: DrawnCutView[]): string[] {
   const missing = missingCuts(doc, record)
   const firstByCel = new Map<string, { number: number; pose: string }>()
   const duplicates = doc.frames.flatMap(({ id }, i) => {
     const cel = celHash(doc, id)
     if (!cel) return []
-    const pose = poseHash(doc, id)
+    const { pose } = views[i]
     const first = firstByCel.get(cel)
     if (!first) firstByCel.set(cel, { number: i + 1, pose })
     return first && first.pose !== pose ? [`컷 ${i + 1} 그림이 컷 ${first.number}의 그림과 같습니다`] : []
@@ -243,6 +243,7 @@ interface SheetSpec {
   size: number
   palette: string[]
   ground: 'floor' | 'none'
+  groundY?: number
   cuts: { number: number; cutId: string; air: boolean; model: boolean }[]
   neighbours?: { before: string | null; after: string | null }[]
   zoom?: number
@@ -273,6 +274,7 @@ export async function writeDrawnFiles(asset: AssetHandle, settings: MotionSettin
     size: Math.ceil(Math.sqrt(cells.length)),
     palette: source.palette,
     ground: rigPlan?.ground ?? 'floor',
+    groundY: layer?.skeleton?.groundY,
     cuts: await Promise.all(cells.map(async ({ cutId }, i) => {
       const model = modelFor(cutId)
       if (model) await writeFile(join(folder, `model-${i + 1}.png`), model)
@@ -388,7 +390,7 @@ export async function drawnReferences(folder: string): Promise<string[]> {
 interface FitReport {
   step: number
   cellStep: number
-  cuts: { number: number; drawn: boolean; sizeOff?: boolean; overlap?: number; clipped?: number; touches?: boolean }[]
+  cuts: { number: number; drawn: boolean; sizeOff?: boolean; overlap?: number; clipped?: number; touches?: boolean; belowFloor?: number }[]
 }
 
 /**
@@ -400,6 +402,7 @@ export function fitNotes(cut: FitReport['cuts'][number]): string[] {
     ...(cut.sizeOff ? ['크기가 기준과 다릅니다'] : []),
     ...(cut.touches ? ['받은 시트에서 그림이 칸 가장자리에 닿았습니다'] : []),
     ...(cut.clipped ? [`${cut.clipped}칸이 캔버스 밖으로 잘립니다`] : []),
+    ...(cut.belowFloor ? [`그림이 높아 캔버스 안에 넣으면 맨 아래가 바닥보다 ${cut.belowFloor}칸 내려갑니다`] : []),
     ...(cut.overlap !== undefined && cut.overlap < 0.7 ? [`자세 그림과 겹친 비율이 ${Math.round(cut.overlap * 100)}%입니다`] : [])
   ]
 }
@@ -472,7 +475,7 @@ export async function readDrawnResult(asset: AssetHandle, stage: StageStore<Pixe
     const cut = report.cuts[cell]
     const said = fitNotes(cut)
     if (said.length) notes[id] = said
-    if (cut.clipped || cut.touches || cut.sizeOff) fitWarnings.push(`${cutNumber(current, id)}번 컷 · ${said.join(' · ')}`)
+    if (cut.clipped || cut.touches || cut.sizeOff || cut.belowFloor) fitWarnings.push(`${cutNumber(current, id)}번 컷 · ${said.join(' · ')}`)
   }
   if (!pictures.some(Boolean)) throw new Error('받은 시트의 모든 칸이 비었습니다.')
   if (runId) await writeJsonAtomic(runNotesPath(stage, runId), { taken, notes, fitWarnings } as unknown as JsonValue)
@@ -496,24 +499,24 @@ export async function drawnAfterDocument(asset: AssetHandle, stageId: string, ru
 
 /**
  * Takes a drawing run's cuts (4-4 7): on the newest draft, not the one the run started from, so cuts a person painted
- * meanwhile stay. The sent cuts must still have the pose and picture they were sent with. One edit: the cuts' pictures,
+ * meanwhile stay. The cuts with returned pictures must still have the pose and picture they were sent with. One edit: the cuts' pictures,
  * an 「이전 그림」 reference per cut that had one, and `drawn.json`.
  */
 export async function acceptDrawnRun(asset: AssetHandle, stage: StageStore<PixelDocument>, run: DrawnRun, result: PixelDocument, runId: string, guard?: () => void): Promise<boolean> {
-  const current = (await stage.readDraft()).document
-  const changed = run.cuts.filter((id) => {
-    const sent = run.sent[id]
-    return !sent || poseHash(current, id) !== sent.pose || celHash(current, id) !== sent.cel
-  })
-  if (changed.length) {
-    throw new Error(`보낸 뒤 ${changed.map((id) => `${cutNumber(current, id)}번`).join(', ')} 컷을 고쳐 결과를 넣지 않았습니다. 다시 그려 주세요.`)
-  }
   const got = drawnLayer(result)
   const saved = await readRunNotes(stage, runId)
   // 리뷰 4: only the cuts that got a picture; a cut whose cell came back empty keeps its picture and record (and so a
   // painted cut stays painted). Without the run notes, a cut counts when its picture is not the one sent.
   const taken = run.cuts.filter((id) => got?.cels[id] && (saved ? saved.taken.includes(id) : celHash(result, id) !== run.sent[id]?.cel))
   if (!taken.length) return false
+  const current = (await stage.readDraft()).document
+  const changed = taken.filter((id) => {
+    const sent = run.sent[id]
+    return !sent || poseHash(current, id) !== sent.pose || celHash(current, id) !== sent.cel
+  })
+  if (changed.length) {
+    throw new Error(`보낸 뒤 ${changed.map((id) => `${cutNumber(current, id)}번`).join(', ')} 컷을 고쳐 결과를 넣지 않았습니다. 다시 그려 주세요.`)
+  }
   const next = asDrawnDocument(current)
   const layer = drawnLayer(next)!
   const at = new Date().toISOString()

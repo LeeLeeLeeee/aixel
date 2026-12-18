@@ -8,7 +8,7 @@ import type { HeldArm, HeldArmChoice } from './heldArm'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 /** W89 a1: a press stopped on a drawn cut's size or crop check (its run waits on 받기 or 버리기); found in `PickJob.stop.text`. */
-export const DRAWN_FIT_STOP = '그림 크기나 잘림을 확인해 주세요. 이 방향을 열어 결과를 비교한 뒤 받아들이거나 버려 주세요.'
+export const DRAWN_FIT_STOP = '그림 맞춤을 확인해 주세요. 이 방향을 열어 결과를 비교한 뒤 받아들이거나 버려 주세요.'
 export const RIG_PLAN_FAILURE = '동작 계획 검사에서 막혔습니다.'
 /** A character motion's name becomes `<name>.png`; what that file name cannot be (W55b: an AI 초안 is asked before). */
 export const motionFileNameBad = (raw: string): boolean => {

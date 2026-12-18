@@ -284,14 +284,16 @@ def draw_fit(folder):
             report.append({"number": i, "drawn": False})
             continue
         x0 = round((target[0] + target[2]) / 2 - (own[0] + own[2]) / 2)
-        y0 = target[3] - own[3]
+        grounded = not cut.get("air") and spec.get("ground", "floor") == "floor"
+        ground_y = spec.get("groundY") if grounded else None
+        target_bottom = ground_y + 1 if ground_y is not None else target[3]
+        target_y = target_bottom - own[3]
         # Keep the drawing inside whenever it fits. For an oversized drawing,
         # the same edge positions bound the search for the fewest lost pixels.
         left, right = sorted((-own[0], width - own[2]))
         top, bottom = sorted((-own[1], height - own[3]))
         x0 = min(right, max(left, x0))
-        y0 = min(bottom, max(top, y0))
-        grounded = not cut.get("air") and spec.get("ground", "floor") == "floor"
+        y0 = min(bottom, max(top, target_y))
         xs_near = range(max(left, x0 - reach), min(right, x0 + reach) + 1)
         ys_near = [y0] if grounded else range(max(top, y0 - reach), min(bottom, y0 + reach) + 1)
         best = None
@@ -307,6 +309,8 @@ def draw_fit(folder):
         row = {"number": i, "drawn": True, "ratio": round(ratio, 3) if ratio is not None else None, "step": round(step, 3),
                "sizeOff": any(abs(value / step - 1) > 0.2 for value in (ratio, tall_ratio, cell_step) if value is not None),
                "x": x, "y": y, "overlap": round(score, 3), "clipped": cut_cells, "touches": touches}
+        if grounded and y > target_y:
+            row["belowFloor"] = y - target_y
         Image.fromarray(frame).save(folder / f"frame-{i}.png")
         report.append(row)
     (folder / "import.json").write_text(json.dumps({"step": step, "cellStep": cell_step, "cuts": report}, ensure_ascii=False))

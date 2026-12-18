@@ -281,7 +281,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     since: drawnRecord.switchedAt ?? draft.createdAt,
     received: await drawnRunReceipts(stage)
   } : undefined
-  const drawnBlocks = draft && drawnRecord ? drawnBlockWords(draft.document, drawnRecord) : []
+  const drawnBlocks = draft && drawnRecord && drawnViews ? drawnBlockWords(draft.document, drawnRecord, drawnViews) : []
   const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }, i) => {
     // W74f: a drawn cut was not cleaned; the count belongs to the hidden pose picture.

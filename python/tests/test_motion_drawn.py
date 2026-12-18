@@ -96,6 +96,29 @@ def test_grounded_cut_keeps_the_floor_row(tmp_path):
     assert np.nonzero(frame[..., 3].any(1))[0][-1] == H - 1
 
 
+def test_fit_reports_when_the_drawing_cannot_fit_above_the_floor(tmp_path):
+    pose = figure(0, 5, height=H - 3)
+    drawn = figure(1, 5, height=H - 2)
+    size = setup(tmp_path, [pose, pose], air={2})
+    spec_path = tmp_path / "motion.json"
+    spec = json.loads(spec_path.read_text())
+    spec["groundY"] = H - 5
+    spec_path.write_text(json.dumps(spec))
+    ai_sheet(tmp_path, [drawn, drawn], size, 4, [(0, 0), (0, 0)])
+
+    draw_fit(tmp_path)
+
+    grounded, air = json.loads((tmp_path / "import.json").read_text())["cuts"]
+    assert grounded["belowFloor"] == 2
+    assert grounded["clipped"] == 0
+    assert grounded["touches"] is False
+    assert grounded["sizeOff"] is False
+    assert "belowFloor" not in air
+    alpha = np.asarray(opened_frame(tmp_path))[..., 3] > 0
+    assert np.count_nonzero(alpha) == np.count_nonzero(drawn[..., 3])
+    assert box_of(alpha)[3] == spec["groundY"] + 1 + grounded["belowFloor"]
+
+
 def test_air_cut_follows_its_pose_up_and_down(tmp_path):
     poses = [figure(H - 12, 5), figure(H - 16, 5)]
     size = setup(tmp_path, poses, air={2})
