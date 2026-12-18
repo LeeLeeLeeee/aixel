@@ -19,7 +19,7 @@ function wallFaces(wall: WallSettings): Uint8Array {
   if (wall.view === 'top-down') {
     for (const [i, [x, y]] of boxes.entries()) {
       for (let row = 0; row < wallPieceHeight(wall); row++) for (let col = 0; col < size; col++) {
-        faces[(y + row) * width + x + col] = topWallFace(wall, TOP_WALL_ORIGINALS[i], col, row)
+        faces[(y + row) * width + x + col] = topWallFace(wall, TOP_WALL_ORIGINALS[i], row)
       }
     }
     return faces

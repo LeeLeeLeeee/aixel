@@ -63,7 +63,7 @@ describe('참조 그림', () => {
   })
 })
 
-it.each([1, 2] as const)('위에서 본 %s칸 제작 틀에 방향과 안팎을 표시합니다', (frontHeight) => {
+it.each([1, 2] as const)('위에서 본 %s칸 제작 틀에 방향을 표시하고 모서리 칸을 채웁니다', (frontHeight) => {
   const wall = { view: 'top-down', tileSize: 32, frontHeight, actor: null } as const
   const { width, height, boxes } = wallSlots(wall)
   const scale = Math.floor(1024 / Math.max(width, height))
@@ -74,9 +74,22 @@ it.each([1, 2] as const)('위에서 본 %s칸 제작 틀에 방향과 안팎을 
     .toEqual(['#d4d4d4', '#d4d4d4', '#d4d4d4'])
   expect([color(0, 13, rise + 15), color(1, 13, rise + 17), color(2, 19, rise + 13)])
     .not.toContain('#d4d4d4')
-  expect([3, 4, 5, 6].map((i) => [color(i, 20, rise + 10), color(i, 20, rise + 21),
-    color(i, 28, rise + 4), color(i, 28, rise + 27)].map((pixel) => pixel === '#fa00fa')))
-    .toEqual([[false, true, false, true], [true, false, true, false], [false, false, false, true], [false, false, true, false]])
+  const logical = blankImage(width, height)
+  for (const i of [3, 4, 5, 6]) {
+    const [px, py] = boxes[i]
+    const raised = i === 3 || i === 5
+    for (let y = 0; y < 32 + rise; y++) {
+      const expected = raised && y >= 12 ? '#606060' : !raised && y < rise ? '#fa00fa' : '#a0a0a0'
+      expect(Array.from({ length: 32 }, (_, x) => color(i, x, y))).toEqual(Array(32).fill(expected))
+      if (expected !== '#fa00fa') for (let x = 0; x < 32; x++) setPixel(logical, px + x, py + y, expected)
+    }
+  }
+  const editable = tileEditableMask({ kind: 'wall', wall }, logical, undefined, [])
+  expect([3, 4, 5, 6].map((i) => {
+    const [px, py] = boxes[i]
+    const y = py + rise + (i % 2 ? 28 : 3)
+    return [editable[y * width + px + 28], editable[y * width + px + 31]]
+  })).toEqual([[1, 0], [1, 0], [1, 0], [1, 0]])
 })
 
 it.each([12, 6])('32px 위에서 본 벽의 %spx 윗면 경계를 보호합니다', (capHeight) => {

@@ -497,8 +497,7 @@ def render_top_rooms(pieces, settings, actor=None):
         def pos(x, y):
             return left + x * size, top + y * size
 
-        corners = {cell for cell, (role, _) in cells.items() if role.startswith(("outer-", "inner-"))}
-        for x, y in floor | corners:
+        for x, y in floor:
             px, py = pos(x, y)
             draw.rectangle((px, py, px + size - 1, py + size - 1), fill="#6a6259")
         labels = []

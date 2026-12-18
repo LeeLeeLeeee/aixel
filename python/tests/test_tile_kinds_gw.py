@@ -25,7 +25,7 @@ WALL = {"view": "quarter", "tileSize": 32, "height": 2, "layout": 6}
 WALL_COLORS = ["#a0a0a0", "#808080", "#606060", "#3c2d28", "#966e50"]
 
 from kinds_prop import run as finish_prop  # noqa: E402
-from kinds_wall import alpha_marks, normalize, run as finish_wall, top_room_role  # noqa: E402
+from kinds_wall import TOP_SAMPLE_ROOMS, alpha_marks, normalize, run as finish_wall, top_room_cells, top_room_role  # noqa: E402
 from pixel import load_rgba, to_palette  # noqa: E402
 from stage import Skips, tile_inspect  # noqa: E402
 from tile_quality import wall_brightness  # noqa: E402
@@ -61,10 +61,6 @@ def top_wall_logical(size, front_height, cap_height):
         else:
             y += size * (front_height - 1)
             sheet[y:y + size, x:x + size] = (160, 160, 160, 255)
-        if i in (3, 4, 5, 6):
-            cut = size // (2 if i in (3, 4) else 4)
-            floor_y = y + size * front_height - cut if i in (3, 5) else y
-            sheet[floor_y:floor_y + cut, x + size - cut:x + size] = 0
     return settings, sheet, boxes
 
 
@@ -111,12 +107,11 @@ class TileWallChecks(unittest.TestCase):
                 height, width = sheet.shape[:2]
                 self.assertEqual((width, height, len(boxes)), (144, (2 * front_height + 3) * 16, 7))
                 self.assertFalse(alpha_marks(sheet, settings).any())
-                cx, cy = boxes[5]
-                floor = (slice(cy + 16 * front_height - 4, cy + 16 * front_height), slice(cx + 12, cx + 16))
-                self.assertFalse(sheet[floor].any())
-                filled = sheet.copy()
-                filled[floor] = (96, 96, 96, 255)
-                self.assertEqual(int(alpha_marks(filled, settings).sum()), 16)
+                cx, cy = boxes[3]
+                quadrant = (slice(cy + 16 * front_height - 8, cy + 16 * front_height), slice(cx + 8, cx + 16))
+                cut = sheet.copy()
+                cut[quadrant] = 0
+                self.assertEqual(int(alpha_marks(cut, settings).sum()), 64)
                 source = np.repeat(np.repeat(sheet, 3, axis=0), 3, axis=1)
                 source[source[..., 3] == 0] = (250, 0, 250, 255)
                 fitted = normalize(source, settings, WALL_COLORS)
@@ -153,9 +148,17 @@ class TileWallChecks(unittest.TestCase):
                 strip = load_rgba(work / "out/walls.png")
                 self.assertEqual(strip.shape, (16 * front_height, 112, 4))
                 self.assertEqual(int(strip[0, 16, 3]), 255 if front_height == 1 else 0)
+                self.assertTrue((strip[-16:, :, 3] == 255).all())
                 self.assertEqual(previews["room.png"][1].size, (336, (7 + front_height) * 16))
                 preview = np.asarray(previews["room.png"][1])
                 self.assertTrue(((preview[..., 0] > 160) & (preview[..., 1] > 160) & (preview[..., 2] < 160)).any())
+                for i, sample in enumerate(TOP_SAMPLE_ROOMS):
+                    cells, _ = top_room_cells(sample)
+                    for (x, y), (role, _) in cells.items():
+                        if role.startswith(("outer-", "inner-")):
+                            px, py = (1 + 10 * i + x) * 16, (front_height + y) * 16
+                            corner = preview[py:py + 16, px:px + 16]
+                            self.assertTrue(np.isin(corner[..., 0], [96, 160]).all(), (role, x, y))
 
     def test_top_wall_seams_at_both_heights(self):
         for front_height in (1, 2):

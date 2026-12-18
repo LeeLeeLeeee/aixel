@@ -647,10 +647,7 @@ function w93WallPicture(wall: Extract<WallSettings, { view: 'top-down' }>) {
   for (const [i, [left, top]] of boxes.entries()) {
     const raised = i === 0 || i === 3 || i === 5
     const start = raised ? 0 : rise
-    const cut = i >= 5 ? 4 : i >= 3 ? 8 : 0
     for (let y = start; y < pieceHeight; y++) for (let x = 0; x < 16; x++) {
-      const floor = x >= 16 - cut && (i % 2 ? y >= pieceHeight - cut : y < start + cut)
-      if (floor) continue
       const color = x === i + 1 && y === rise + 8 ? colors[1] : !raised || y < 5 ? colors[0] : colors[2]
       for (let dy = 0; dy < scale; dy++) for (let dx = 0; dx < scale; dx++) {
         setPixel(image, (left + x) * scale + dx, (top + y) * scale + dy, color)
