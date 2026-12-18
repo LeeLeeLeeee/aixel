@@ -832,6 +832,19 @@ interface PixelizationPictures {
   draft: string
   result: string
   resultHash: string
+  /** W90 토리 ⑤: how this very source was put on this result; absent for results kept before it was saved. */
+  fit?: PixelizationFit
+}
+
+/**
+ * The source's kept body (`source`, in the source picture's cells) and where the conversion put it (`result`, in the
+ * result's cells), with both pictures' sizes: 밀어 보기 draws the source on the result's cells with it.
+ */
+export interface PixelizationFit {
+  source: { x: number; y: number; width: number; height: number }
+  result: { x: number; y: number; width: number; height: number }
+  sourceSize: { width: number; height: number }
+  resultSize: { width: number; height: number }
 }
 
 interface PixelizationResult {

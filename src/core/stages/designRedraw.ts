@@ -207,7 +207,11 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
 
 async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
   const [source, draft, result] = await Promise.all([saved.source, saved.draft, saved.result].map((ref) => blobUrl(asset, ref)))
-  return { runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultHash: saved.result.hash }
+  const fit = saved.fit && {
+    source: saved.fit.source, result: saved.fit.result,
+    sourceSize: { width: saved.source.width, height: saved.source.height }, resultSize: { width: saved.result.width, height: saved.result.height }
+  }
+  return { runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultHash: saved.result.hash, ...(fit && { fit }) }
 }
 
 async function pixelizationLast(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {

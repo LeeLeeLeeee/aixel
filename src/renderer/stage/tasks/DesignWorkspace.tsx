@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import type { RunView } from '../../../shared/runs'
-import type { DesignCandidate, StageView } from '../../../shared/stages'
+import type { DesignCandidate, PixelizationFit, StageView } from '../../../shared/stages'
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
 import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
@@ -127,7 +127,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     setShowDesign(false)
     sessionStorage.setItem(key, 'flow')
   }, [key, resultWoke])
-  const compare = step === '픽셀화' ? pixelComparison : comparison
+  // W90 토리 ⑤: 밀어 보기 and 겹쳐 보기 line the source up on the result's cells; a result kept without that is shown 나란히.
+  const shownFit = step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.fit ?? null : null
+  const unaligned = step === '픽셀화' && !!pixel.shown && !pixel.staleWhy && !shownFit
+  const compare = step === '픽셀화' ? (unaligned && overlays(pixelComparison) ? '나란히' : pixelComparison) : comparison
   const compareControls = (available: boolean): React.ReactNode => available ? (
     <>
       <select className="ws-btn" aria-label="비교 방식" value={compare}
@@ -138,7 +141,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             else setComparison(mode)
           }
         }}>
-        <option>나란히</option><option>번갈아 보기</option><option>밀어 보기</option><option>겹쳐 보기</option>
+        <option>나란히</option><option>번갈아 보기</option><option disabled={unaligned}>밀어 보기</option><option disabled={unaligned}>겹쳐 보기</option>
       </select>
       {compare === '번갈아 보기' ? <button className="ws-btn" type="button" onClick={() => setFlipped(!flipped)}>그림 바꾸기</button> : null}
       {compare === '겹쳐 보기' ? (
@@ -147,8 +150,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       ) : null}
     </>
   ) : null
-  const pair = (before: StepPicture, after?: StepPicture | null): React.ReactNode => (
-    <DesignPictures before={before} after={after} mode={compare} value={slider} onSlide={setSlider} flipped={flipped} />
+  const pair = (before: StepPicture, after?: StepPicture | null, fit?: PixelizationFit | null): React.ReactNode => (
+    <DesignPictures before={before} after={after} mode={compare} value={slider} onSlide={setSlider} flipped={flipped} fit={fit} />
   )
   const secondary = candidates.find((c) => c.id === otherId && c.id !== picked?.id) ?? candidates.find((c) => c.id !== picked?.id)
   const version = typeof prior === 'number' ? stage.versions.find((v) => v.version === prior) : null
@@ -312,7 +315,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     )
     const shown = pixel.staleWhy ? null : pixel.shown
     canvas = pair({ name: shown ? '요청 당시 원본' : sourceWord, src: shown?.source ?? pixel.sourcePicture },
-      shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null)
+      shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null, shownFit)
     if (pixel.state.kind === 'failed') detail = pixel.state.error
     else detail = pixel.staleWhy ?? pixel.heightWhy ?? detail
   }
@@ -332,7 +335,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     current: prior === item.version, open: () => setPrior(item.version)
   }))
   return (
-    <div className="dw" data-workspace-design="">
+    <div className={step === '시안 고르기' && makingRequest && prior === null ? 'dw dw-asking' : 'dw'} data-workspace-design="">
       <WorkspaceFrame root={p.root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
         tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
@@ -366,14 +369,84 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   )
 }
 
-function DesignPictures({ before, after, mode, value, onSlide, flipped }: {
+const overlays = (mode: Compare): boolean => mode === '밀어 보기' || mode === '겹쳐 보기'
+
+/** The box `width`×`height` takes inside `element` when fitted whole (object-fit: contain), in px. */
+function useContainBox(width: number, height: number): [React.RefObject<HTMLDivElement | null>, { width: number; height: number } | null] {
+  const ref = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const measure = (): void => {
+      const scale = Math.min(element.clientWidth / width, element.clientHeight / height)
+      setBox(scale > 0 ? { width: width * scale, height: height * scale } : null)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [width, height])
+  return [ref, box]
+}
+
+/**
+ * W90 토리 ⑤: 밀어 보기 · 겹쳐 보기 on the result's cells. The result fills the box; the source is scaled and moved so its
+ * kept body lands where the conversion put it (`fit`), so the line passes over the same part in both.
+ */
+function AlignedPictures({ before, after, mode, value, onSlide, fit }: {
+  before: StepPicture & { src: string }
+  after: StepPicture & { src: string }
+  mode: Compare
+  value: number
+  onSlide: (value: number) => void
+  fit: PixelizationFit
+}): React.JSX.Element {
+  const { resultSize: r, sourceSize: s } = fit
+  const [ref, box] = useContainBox(r.width, r.height)
+  const sx = fit.result.width / fit.source.width
+  const sy = fit.result.height / fit.source.height
+  const placed: React.CSSProperties = {
+    left: `${(fit.result.x - fit.source.x * sx) / r.width * 100}%`, top: `${(fit.result.y - fit.source.y * sy) / r.height * 100}%`,
+    width: `${s.width * sx / r.width * 100}%`, height: `${s.height * sy / r.height * 100}%`
+  }
+  const wipe = mode === '밀어 보기'
+  return (
+    <div className="dw-pictures">
+      <figure>
+        <div className="dw-overlay dw-aligned" ref={ref}>
+          {box ? <div className="dw-fit" data-aligned="" style={{ width: box.width, height: box.height }}>
+            <div className="dw-fit-layer" style={wipe ? { clipPath: `inset(0 ${100 - value}% 0 0)` } : undefined}>
+              <img src={before.src} alt={before.name} style={placed} draggable={false} />
+            </div>
+            <div className="dw-fit-layer" style={wipe ? { clipPath: `inset(0 0 0 ${value}%)` } : { opacity: value / 100 }}>
+              <img src={after.src} alt={after.name} className="dw-pixel" draggable={false} />
+            </div>
+            {wipe && <>
+              <span className="dw-wipe" style={{ left: `${value}%` }} aria-hidden="true" />
+              <input className="dw-wipe-input" type="range" aria-label="밀기" value={value}
+                onChange={(event) => onSlide(event.currentTarget.valueAsNumber)} />
+            </>}
+          </div> : null}
+        </div>
+        <figcaption>{before.name} · {after.name}</figcaption>
+      </figure>
+    </div>
+  )
+}
+
+function DesignPictures({ before, after, mode, value, onSlide, flipped, fit }: {
   before: StepPicture
   after?: StepPicture | null
   mode: Compare
   value: number
   onSlide: (value: number) => void
   flipped: boolean
+  fit?: PixelizationFit | null
 }): React.JSX.Element {
+  if (fit && overlays(mode) && before.src && after?.src) {
+    return <AlignedPictures before={{ ...before, src: before.src }} after={{ ...after, src: after.src }} mode={mode} value={value} onSlide={onSlide} fit={fit} />
+  }
   const image = (p: StepPicture, style?: React.CSSProperties) => p.src ? (
     <img src={p.src} alt={p.name} className={p.pixel ? 'dw-pixel' : undefined} style={style} draggable={false} />
   ) : null

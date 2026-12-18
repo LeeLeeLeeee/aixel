@@ -3,6 +3,12 @@
 .dw .ws-bar-tools .run-pick { margin: 0; }
 .dw .ws-bar-tools .input, .dw .ws-bar-tools select { height: 36px; }
 .dw .dw-request { flex: 1 1 180px; min-width: 120px; max-width: 380px; }
+/* W90 토리 ④: 「시안 다시 요청」 puts 실행할 AI·계정·모델 with their names above them on the bar; the bar grows to hold
+   name and field (18 + 4 + 36), only while the request is open, so the picture keeps its room otherwise. */
+.dw-asking .ws { grid-template-rows: 40px 72px minmax(0, 1fr) 180px 40px; }
+.dw-asking .ws.ws-no-timeline { grid-template-rows: 40px 72px minmax(0, 1fr) 0 40px; }
+.dw-asking .ws-bar-tools { align-self: stretch; }
+.dw .ws-bar-tools .run-choice { flex: 0 1 auto; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(96px, 150px); }
 .dw-canvas { height: 100%; padding: 18px 24px; box-sizing: border-box; }
 .dw-empty { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; }
 .dw-pictures, .dw-candidates { display: flex; align-items: center; justify-content: safe center; gap: 16px; height: 100%; overflow: auto; }
@@ -62,3 +68,9 @@
   background: repeating-conic-gradient(#2a2a2a 0 25%, #1c1c1c 0 50%) 0 0 / 16px 16px;
 }
 .dw-eraser-ring { position: absolute; border: 1px solid #f2f2f2; border-radius: 50%; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+/* W90 토리 ⑤: the source lined up on the result's cells (DesignWorkspace AlignedPictures). */
+.dw-aligned { display: flex; align-items: center; justify-content: center; background: #191919; }
+.dw-fit { position: relative; flex: none; overflow: hidden; }
+.dw-fit-layer { position: absolute; inset: 0; }
+.dw-fit-layer img { position: absolute; display: block; max-width: none; border-radius: 0; background: transparent; }
+.dw-fit-layer img.dw-pixel { inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
