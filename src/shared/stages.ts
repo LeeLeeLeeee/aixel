@@ -582,6 +582,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
   addDesignRender(target: StageTarget, version: InputVersionRef, pick: PictureSetPick): Promise<StageResult>
+  /** W90 토리 ①: the 시안 `fromId` (picture `seenBlob`) with the cells `erased` (1 byte a cell) cleared, as a new 시안 beside it. */
+  addErasedCandidate(target: StageTarget, fromId: string, seenBlob: string, erased: Uint8Array): Promise<StageResult>
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
   confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult>
@@ -724,6 +726,7 @@ export const STAGE_IPC = {
   read: 'stages:read',
   pickCandidate: 'stages:pick-candidate',
   addDesignRender: 'stages:add-design-render',
+  addErasedCandidate: 'stages:add-erased-candidate',
   confirm: 'stages:confirm',
   skipClean: 'stages:skip-clean',
   chooseUpstream: 'stages:choose-upstream',
@@ -829,6 +832,19 @@ interface PixelizationPictures {
   draft: string
   result: string
   resultHash: string
+  /** W90 토리 ⑤: how this very source was put on this result; absent for results kept before it was saved. */
+  fit?: PixelizationFit
+}
+
+/**
+ * The source's kept body (`source`, in the source picture's cells) and where the conversion put it (`result`, in the
+ * result's cells), with both pictures' sizes: 밀어 보기 draws the source on the result's cells with it.
+ */
+export interface PixelizationFit {
+  source: { x: number; y: number; width: number; height: number }
+  result: { x: number; y: number; width: number; height: number }
+  sourceSize: { width: number; height: number }
+  resultSize: { width: number; height: number }
 }
 
 interface PixelizationResult {

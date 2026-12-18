@@ -16,7 +16,7 @@ import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../cor
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
-import { addDesignRender, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
+import { addDesignRender, addErasedCandidate, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
 import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
@@ -53,6 +53,8 @@ import { currentLayerPictureRun, newLayerPictureRunId, readLayerPictureRuns, sav
 import { effectMethodFor } from '../core/effectAssets'
 import { hashJson } from '../core/hash'
 import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
+import { libraryDesignPreview, listLibraryDesigns } from '../core/stages/libraryDesigns'
+import { remakeWithCurrentProfile } from '../core/stages/remakeCharacter'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -659,6 +661,11 @@ export function registerStageIpc(): void {
       if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 렌더를 추가해 주세요.')
     }), () => '3D 렌더를 시안에 추가했습니다.', openStageReadOnly)
   )
+  ipcMain.handle(STAGE_IPC.addErasedCandidate, (_event, ...[target, fromId, seenBlob, erased]: Parameters<AixelStagesApi['addErasedCandidate']>) =>
+    act(target, () => addErasedCandidate(target, fromId, seenBlob, erased, () => {
+      if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 저장해 주세요.')
+    }), () => '지운 그림을 새 시안으로 더했습니다.', openStageReadOnly)
+  )
   ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
@@ -939,6 +946,24 @@ export function registerStageIpc(): void {
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
       return { ok: true, outputs: outputs.filter((row) => row !== null) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.listLibraryDesigns, async (_event, root: string) => {
+    try {
+      return { ok: true, designs: await listLibraryDesigns(root) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.libraryDesignPreview, async (_event, ...[root, pick]: Parameters<AixelStageSetupApi['libraryDesignPreview']>) =>
+    libraryDesignPreview(root, pick).catch(() => null))
+  handleErrorIpc(STAGE_SETUP_IPC.remakeWithCurrentProfile, '작업 저장', 'ipc-rejected', async (_event, ...[root, assetId]: Parameters<AixelStageSetupApi['remakeWithCurrentProfile']>) => {
+    try {
+      return { ok: true, ...await remakeWithCurrentProfile(root, assetId) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

@@ -8,6 +8,7 @@ import type { LibraryStyle, StyleImageRef, StyleRef } from '../../shared/styles'
 import type { PaletteRef } from '../../shared/palettes'
 import { handleStyleImagePaste } from '../common/StyleImageInput'
 import { styleKey } from './libraryModel'
+import type { LibraryDesign, LibraryDesignPick } from '../../shared/stageSetup'
 
 export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
   directions: { id: PictureSetDirection; frames: { durationMs: number; png?: string | null }[] }[]
@@ -70,7 +71,20 @@ function versionKey(ref: InputVersionRef): string {
 export interface StartingPicture {
   png: Uint8Array
   preview: string
+  /** W90 토리 ③: another asset's 시안; it is copied by the app with its hash checked, `png` is then empty. */
+  from?: { pick: LibraryDesignPick; name: string; label: string }
 }
+
+/** The shortest start of the id (4 letters at least) that no other id in the list shares; the whole id if none does. */
+export function uniquePrefix(id: string, ids: readonly string[]): string {
+  for (let length = 4; length < id.length; length++) {
+    const start = id.slice(0, length)
+    if (ids.every((other) => other === id || !other.startsWith(start))) return start
+  }
+  return id
+}
+
+const designValue = ({ assetId, candidateId }: Pick<LibraryDesignPick, 'assetId' | 'candidateId'>): string => `design:${assetId}:${candidateId}`
 
 async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
   const bitmap = await createImageBitmap(image)
@@ -89,9 +103,11 @@ async function pictureFromBlob(image: Blob): Promise<StartingPicture> {
   return { preview, png: Uint8Array.from(bytes, (byte) => byte.charCodeAt(0)) }
 }
 
-export function DesignInput({ root, outputs, selected, onChange, paste }: {
+export function DesignInput({ root, outputs, selected, onChange, paste, designs = [] }: {
   root: string; outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void
   paste?: { picture: StartingPicture | null; onPicture: (picture: StartingPicture | null) => void }
+  /** W90 토리 ③: the library's 시안 (with `paste`), confirmed or not. */
+  designs?: LibraryDesign[]
 }) {
   const [pasteStatus, setPasteStatus] = useState('')
   const [reading, setReading] = useState(false)
@@ -116,7 +132,28 @@ export function DesignInput({ root, outputs, selected, onChange, paste }: {
   }
   const choice = selected?.choice
   const cut = choice?.pick?.design ?? (selected && { direction: selected.set.baseDirection, frame: 0 })
-  const value = paste?.picture ? 'pasted' : choice ? versionKey(choice.version) : ''
+  const from = paste?.picture?.from
+  const value = from ? designValue(from.pick) : paste?.picture ? 'pasted' : choice ? versionKey(choice.version) : ''
+  const libraryDesigns = paste ? designs.flatMap(({ assetId, name, profileVersion, candidates }) => {
+    // Two assets of one name (a character made again on a newer profile) are told apart by that profile, then by id.
+    const same = designs.filter((other) => other.name === name)
+    const twins = same.filter((other) => other.profileVersion === profileVersion).map((other) => other.assetId)
+    const owner = same.length < 2 ? name : `${name} · ${profileVersion === null ? '프로필 없음' : `${profileVersion}판 기준`}${twins.length > 1 ? ` · ${uniquePrefix(assetId, twins)}` : ''}`
+    return candidates.map(({ candidateId, number, blob }) => ({
+      key: designValue({ assetId, candidateId }), pick: { assetId, candidateId, blob }, name, label: `${owner} · 시안 ${number}` }))
+  }) : []
+  const pickDesign = async (row: typeof libraryDesigns[number]): Promise<void> => {
+    if (!paste) return
+    setReading(true)
+    try {
+      const preview = await window.aixelStageSetup.libraryDesignPreview(root, row.pick)
+      if (!preview) return setPasteStatus('시안 읽기 실패 · 목록을 다시 열어 주세요')
+      onChange(null)
+      paste.onPicture({ png: new Uint8Array(), preview, from: { pick: row.pick, name: row.name, label: row.label } })
+    } finally {
+      setReading(false)
+    }
+  }
   const sets = outputs.flatMap(({ assetId, name, output, version, kind, propPalette }) =>
     output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, propPalette, propPicture: kind === 'prop' && version.stageId === PROP_FINISH_STAGE, key: versionKey(version) }] : [])
   const pinned = choice && !sets.some((row) => row.key === value) ? choice : null
@@ -127,23 +164,28 @@ export function DesignInput({ root, outputs, selected, onChange, paste }: {
     <label htmlFor="new-design-source">시작할 그림</label>
     <select id="new-design-source" className="input" value={value} disabled={reading} onChange={(event) => {
       if (event.target.value === value) return
-      paste?.onPicture(null)
       setPasteStatus('')
+      const design = libraryDesigns.find(({ key }) => key === event.target.value)
+      if (design) return void pickDesign(design)
+      paste?.onPicture(null)
       const row = sets.find(({ key }) => key === event.target.value)
       if (!row) return onChange(null)
       onChange({ choice: { slot: 'design', assetId: row.assetId, name: row.name, version: row.version, pick: allPictures(row.set) }, set: row.set, propPicture: row.propPicture, propPalette: row.propPalette })
     }}>
       <option value="">고르지 않음</option>
-      {paste?.picture ? <option value="pasted">붙여넣은 그림</option> : null}
+      {paste?.picture && !from ? <option value="pasted">붙여넣은 그림</option> : null}
       {pinned ? <option value={value}>{pinned.name ?? '선택한 그림'} · {pinned.version.version}판</option> : null}
       {sets.map(({ key, name, version }) => <option key={key} value={key}>{name} · {version.version}판</option>)}
+      {libraryDesigns.length ? <optgroup label="라이브러리 시안">
+        {libraryDesigns.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+      </optgroup> : null}
     </select>
     {paste ? <div className="pill-row new-picture-paste">
       <button type="button" className="btn" disabled={reading} onClick={() => void readPicture()}>붙여넣기</button>
       <span className="hint" role="status">{pasteStatus}</span>
     </div> : null}
     {paste?.picture ? <div className="new-design-preview">
-      <img src={paste.picture.preview} alt="붙여넣은 시작 그림" />
+      <img src={paste.picture.preview} alt={from ? `시작 그림 · ${from.label}` : '붙여넣은 시작 그림'} />
       <button className="btn" type="button" disabled={reading} onClick={() => { paste.onPicture(null); setPasteStatus('') }}>그림 빼기</button>
     </div> : null}
     {selected && cut ? <DesignPreview key={`${value}/${cut.direction}/${cut.frame}`} root={root} selected={selected} cut={cut} /> : null}

@@ -14,7 +14,7 @@ import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6a
 import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
-import { boardForHeight, type CharacterSize, type RigBody } from '../../shared/stageSetup'
+import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
 import { joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
@@ -293,6 +293,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
+  const [libraryDesigns, setLibraryDesigns] = useState<LibraryDesign[]>([])
   const [selectedDesign, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
   const [pastedPicture, setPastedPicture] = useState<StartingPicture | null>(null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
@@ -471,6 +472,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     void window.aixelStageSetup.listAssetOutputs(root).then((result) => {
       if (active && result.ok) setOutputs(result.outputs)
     })
+    void window.aixelStageSetup.listLibraryDesigns(root).then((result) => {
+      if (active && result.ok) setLibraryDesigns(result.designs)
+    })
     return () => { active = false }
   }, [loadProfiles, focus, profileRefresh, paletteRev, root, setupRetry])
 
@@ -609,7 +613,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sourceName = characterStart && !body.name && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
+    : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? pasted.from?.name ?? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight)
   const sizeBase = chosen ?? NO_PROFILE_DEFAULTS
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
@@ -873,7 +877,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const assetInputs = settings ? [] : [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
     const asked = { root, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
       ...(styleEnabled ? { styleRef: pickedStyle ? styleRef(pickedStyle) : null } : {}),
-      ...(pasted ? { startingPng: pasted.png } : {}),
+      ...(pasted ? pasted.from ? { startingDesign: pasted.from.pick } : { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
       ? await window.aixelStageSetup.createAsset({ ...asked, settings: settings ?? other.settings, ...(painting ? { method: 'paint' } : {}),
@@ -1183,7 +1187,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
 
           {normal ? <Section title="만들 것">
             <DesignInput root={root} outputs={designOutputs} selected={design} onChange={setDesign}
-              paste={styleEnabled ? { picture: pasted, onPicture: setPastedPicture } : undefined} />
+              paste={styleEnabled ? { picture: pasted, onPicture: setPastedPicture } : undefined} designs={libraryDesigns} />
             <div className="pill-row new-batch-pick" role="group" aria-label="만들 개수">
               <button type="button" className="pill" aria-pressed={!batchMode} disabled={busy} onClick={() => pickBatch(false)}>하나만</button>
               <button type="button" className="pill" aria-pressed={batchMode} disabled={busy || !batchable} aria-describedby="new-batch-why"

@@ -65,12 +65,29 @@ export type StagePythonStatus = { ok: true; version: string } | { ok: false; err
 export const PYTHON_TOOLS_NEEDED = '그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다'
 export const PYTHON_TOOLS_NEXT = '「설정」에서 Pillow와 NumPy가 있는 Python 3.10 이상의 경로를 고르거나, 쓰는 Python에 설치해 주세요(pip install pillow numpy). 앱이 대신 설치하지는 않습니다.'
 
+/** W90 토리 ③: a 시안 of another asset in the library, with the hash of its picture (checked again when it is copied). */
+export interface LibraryDesignPick {
+  assetId: string
+  candidateId: string
+  blob: string
+}
+
+/** An asset's 시안 for 「시작할 그림」, confirmed or not. */
+export interface LibraryDesign {
+  assetId: string
+  name: string
+  kind: string
+  /** The game profile version it was made on (null: none), to tell two assets of one name apart. */
+  profileVersion: number | null
+  candidates: { candidateId: string; number: number; blob: string }[]
+}
+
 export interface AixelStageSetupApi {
   /**
    * `size`: the canvas and character height the person typed; null or left out uses the profile or the defaults.
    * `profileVersion`: the profile version shown; a different one in the library refuses the request.
    */
-  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; sizeTimes?: number }): Promise<
+  createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; startingDesign?: LibraryDesignPick; sizeTimes?: number }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
   mannequinReference(target: { root: string; assetId: string }, enabled?: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }>
@@ -78,6 +95,11 @@ export interface AixelStageSetupApi {
   createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }>
   designPreview(root: string, ref: InputVersionRef, cut: PictureSetPick['design']): Promise<string | null>
   listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>
+  /** W90 토리 ③: the library's 시안 by asset, and one 시안's picture (null when it changed or is gone). */
+  listLibraryDesigns(root: string): Promise<{ ok: true; designs: LibraryDesign[] } | { ok: false; error: string }>
+  libraryDesignPreview(root: string, pick: LibraryDesignPick): Promise<string | null>
+  /** W90 토리 ②: a new character on the profile as it is now, from the old one's picked 시안. */
+  remakeWithCurrentProfile(root: string, assetId: string): Promise<{ ok: true; assetId: string; note: string } | { ok: false; error: string }>
   choosePictureSet(folder: boolean): Promise<string | null>
   importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
   watchProfiles(root: string | null): void
@@ -97,6 +119,9 @@ export const STAGE_SETUP_IPC = {
   profilesChanged: 'stage-setup:profiles-changed',
   listAssetOutputs: 'stage-setup:list-asset-outputs',
   designPreview: 'stage-setup:design-preview',
+  listLibraryDesigns: 'stage-setup:list-library-designs',
+  libraryDesignPreview: 'stage-setup:library-design-preview',
+  remakeWithCurrentProfile: 'stage-setup:remake-with-current-profile',
   choosePictureSet: 'stage-setup:choose-picture-set',
   importPictureSet: 'stage-setup:import-picture-set',
   settings: 'stage-setup:settings',

@@ -14,7 +14,8 @@ import { type GameProfile } from '../profile'
 import { wordJosa } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
 import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
-import { boardForHeight, characterSizeProblem, type CharacterSize } from '../../shared/stageSetup'
+import { boardForHeight, characterSizeProblem, type CharacterSize, type LibraryDesignPick } from '../../shared/stageSetup'
+import { readLibraryDesign } from './libraryDesigns'
 import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
@@ -26,7 +27,7 @@ import type { MannequinTemplate } from '../../shared/mannequin'
 import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
 import { chosenPalette, withPalette } from './paletteChoice'
 import { pinAssetStyle, withStyleLock } from '../styles'
-import { appendCandidates, graphLock } from './state'
+import { appendCandidates, graphLock, pickStartingCandidate } from './state'
 import type { AssetStyleSelection, StyleRef } from '../../shared/styles'
 import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -226,6 +227,10 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 export interface CharacterRequest {
   assetInputs?: AssetInputChoice[]
   startingPng?: Uint8Array
+  /** W90 토리 ③: another asset's 시안, copied with its hash checked. */
+  startingDesign?: LibraryDesignPick
+  /** W90 토리 ②: the start picture is picked before the asset shows in the library. */
+  pickStart?: true
   name: string
   request: string
   gameId: string | null
@@ -324,7 +329,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const name = input.name.trim()
   const request = input.request.trim()
   const startsFromPicture = input.assetInputs?.some(({ slot, pick }) => slot === 'design' && !!pick?.design)
-  if (!name || (!request && !startsFromPicture && !input.startingPng)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!name || (!request && !startsFromPicture && !input.startingPng && !input.startingDesign)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
@@ -334,6 +339,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     const name = gameLabel(profile)
     throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
+  const start = await startingPicture(root, input)
   const base = defaultsFor(profile)
   const palette = await chosenPalette(lib, input.palette, base)
   const defaults = withSize(withPalette(base, palette), input.size ?? null)
@@ -368,18 +374,26 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     } satisfies CharacterSpec)
     if (input.mannequinReference === true) await checkMannequinReference(staged)
     await writeAssetInputs(staged, input.assetInputs ?? [])
-    await addStartingPicture(staged, input.startingPng)
+    await addStartingPicture(staged, start?.bytes, start?.note, input.pickStart)
   })
   const asset = await (styleRef ? withStyleLock(lib, create) : create())
   return { asset, defaults: sized }
 }
 
-export async function addStartingPicture(asset: AssetHandle, bytes?: Uint8Array): Promise<void> {
+export async function addStartingPicture(asset: AssetHandle, bytes?: Uint8Array, note = '붙여넣은 그림', pick?: true): Promise<void> {
   if (!bytes) return
   const def = (await stageGraph(asset)).stages.find(({ id }) => id === DESIGN)
   const ctx = def && stageContextOf(asset, def)
   if (!ctx) throw new Error('시작할 그림을 넣을 디자인 단계가 없습니다')
-  await appendCandidates(ctx, [{ bytes, tool: 'asset', note: '붙여넣은 그림' }])
+  const [added] = await appendCandidates(ctx, [{ bytes, tool: 'asset', note }])
+  if (pick && added) await pickStartingCandidate(ctx, added.id)
+}
+
+/** The start picture asked for: pasted bytes, or another asset's 시안 read with its hash checked (W90 토리 ③). */
+export async function startingPicture(root: string, input: { startingPng?: Uint8Array; startingDesign?: LibraryDesignPick }): Promise<{ bytes: Uint8Array; note?: string } | null> {
+  if (input.startingPng && input.startingDesign) throw new Error('시작할 그림을 하나만 골라 주세요')
+  if (input.startingDesign) return readLibraryDesign(root, input.startingDesign)
+  return input.startingPng ? { bytes: input.startingPng } : null
 }
 
 /** Reads a profile's reference PNG; refuses files outside the profiles folder, links included. */

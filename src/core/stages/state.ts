@@ -386,6 +386,13 @@ export async function ensureDesign(ctx: StageContext): Promise<void> {
   })
 }
 
+/** Picks a 시안 of an asset still being made (not yet in the library, so no lock): W90 토리 ② publishes it picked. */
+export async function pickStartingCandidate(ctx: StageContext, candidateId: string): Promise<void> {
+  const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
+  if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다')
+  await pickInLock(ctx, candidate)
+}
+
 /** Makes a candidate the 디자인 draft; the caller holds the graph lock. */
 async function pickInLock(ctx: StageContext, candidate: CandidateRecord): Promise<void> {
   const old = await readDraft(ctx)
@@ -441,6 +448,32 @@ export async function addDesignRender(target: StageTarget, version: InputVersion
     const otherInputs = (await initialDesignInputs(ctx)).filter(({ slot }) => slot !== pin.slot)
     const style = await readAssetStyleSnapshot(ctx.asset)
     await seedDesign(ctx, pin, [...otherInputs, pin], guard, style?.snapshotId)
+  })
+  return viewStage(ctx)
+}
+
+/**
+ * W90 토리 ①: 「새 시안으로 저장」 after 지우개 on a 시안. `erased` has one byte per cell of the 시안 (row-major, not 0 =
+ * erased): those cells become fully transparent, every other cell keeps its exact bytes. The picture joins the list as a
+ * new 시안 next to its source (same size, same inputs); the source stays as it is. `seenBlob`: the picture erased on.
+ */
+export async function addErasedCandidate(target: StageTarget, fromId: string, seenBlob: string, erased: Uint8Array, guard?: () => void): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== DESIGN) throw new Error('디자인 단계에서 시안을 지울 수 있습니다.')
+  await graphLock(ctx.asset, async () => {
+    if (await redrawRunning(ctx.asset)) throw new Error('이미지 개선과 픽셀화가 끝난 뒤 저장해 주세요.')
+    const source = (await readCandidates(ctx.asset)).find(({ id }) => id === fromId)
+    if (!source || source.blob !== seenBlob) throw new Error('지우던 시안이 그사이 바뀌었습니다. 다시 열어 주세요.')
+    const image = decodePng(await ctx.asset.blobs.get({ hash: source.blob, ext: 'png' }))
+    if (erased.length !== image.width * image.height) throw new Error('지운 곳의 크기가 시안과 다릅니다. 다시 열어 주세요.')
+    let count = 0
+    for (let i = 0; i < erased.length; i++) {
+      if (!erased[i] || image.data[i * 4 + 3] === 0) continue
+      image.data.fill(0, i * 4, i * 4 + 4)
+      count++
+    }
+    if (!count) throw new Error('지운 칸이 없습니다.')
+    await appendCandidates(ctx, [{ bytes: encodePng(image), tool: 'human', fromCandidate: fromId, note: `시안 ${source.number}에서 지움`, inputs: source.inputs }], guard)
   })
   return viewStage(ctx)
 }
