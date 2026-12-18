@@ -25,6 +25,11 @@ export function designTabs(design: CharacterTabState | undefined, root: string, 
   }]))
 }
 
+/** W90 토리 ②: the design screen opens at `tab` (a remade character starts at 픽셀화). */
+export function askDesignStep(root: string, assetId: string, tab: CharacterTab): void {
+  sessionStorage.setItem(designStepKey(root, assetId), tab)
+}
+
 /** The step a design tab elsewhere asked for, once. */
 export function takeDesignStep(root: string, assetId: string): CharacterTab | null {
   const key = designStepKey(root, assetId)

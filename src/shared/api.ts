@@ -20,8 +20,11 @@ export interface AssetRow {
   problem: string | null
   /** The bundle version last sent to the game (게임에 보낸 판 vN), or null. Added in M3. */
   exportVersion?: number | null
-  /** The game profile the asset was made with, in words; `changed` when the library's copy is not that version. */
-  profile?: { text: string; changed: boolean } | null
+  /**
+   * The game profile the asset was made with, in words; `changed` when the library's copy is not that version.
+   * `remake` (W90 토리 ②): a pixel character 「지금 기준으로 새로 만들기」 can make again on the profile as it is now.
+   */
+  profile?: { text: string; changed: boolean; remake?: true } | null
   /** M26. A warning when the library palette the asset was made with has moved on or is gone; null otherwise. */
   palette?: string | null
   roomWarning?: string

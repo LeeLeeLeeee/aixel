@@ -5,6 +5,7 @@ import { PaletteCard } from './PaletteCard'
 import { PathCard } from '../effects/PathCard'
 import { EffectSetCard } from '../effects/EffectSetCard'
 import { fixLeftPick, justMadeFirst, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
+import { askDesignStep } from '../workspace/characterTabs'
 import { OUTCOME_CHIPS } from './BatchRows'
 import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
@@ -131,6 +132,19 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
     setStyleEditor(null)
   }
   const library = result?.ok ? result.library : null
+  // W90 토리 ②: 「지금 기준으로 새로 만들기」 on a row whose game profile changed; its error stays on that row.
+  const [remake, setRemake] = useState<RemakeState | null>(null)
+  const remakeAsset = async (root: string, assetId: string): Promise<void> => {
+    if (remake?.busy) return
+    setRemake({ assetId, busy: true, error: null })
+    const made = await window.aixelStageSetup.remakeWithCurrentProfile(root, assetId)
+    if (!made.ok) return setRemake({ assetId, busy: false, error: made.error })
+    setRemake(null)
+    setJustMade((ids) => [made.assetId, ...ids])
+    askDesignStep(root, made.assetId, 'pixelize')
+    onOpen({ assetId: made.assetId, stageId: '01-design', note: made.note })
+    void window.aixel.currentLibrary().then(onResult)
+  }
   const { views, exportStages, read } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent].filter(isAssetRun) : []), [queue])
@@ -277,7 +291,7 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
             {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
             {library.assets.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setFilter('all') }}>모든 에셋 보기</button></div> : null}
-            {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} /> : null}
+            {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} remake={remake} onRemake={(assetId) => void remakeAsset(library.root, assetId)} /> : null}
           </div>
         ) : null}
       </main>
@@ -455,7 +469,16 @@ function EmptyLibraryNote({ root, onNew }: { root: string; onNew: () => void }):
   )
 }
 
-function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status: AssetStatus | null }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[] }): React.JSX.Element {
+interface RemakeState {
+  assetId: string
+  busy: boolean
+  error: string | null
+}
+
+function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
+  rows: { row: AssetRow; status: AssetStatus | null }[]; onOpen: (t: OpenTarget) => void; justMade: readonly string[]
+  remake: RemakeState | null; onRemake: (assetId: string) => void
+}): React.JSX.Element {
   return (
     <table className="assets">
       <thead>
@@ -482,6 +505,9 @@ function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status:
                   {row.name}
                 </button>
                 <div className={row.profile?.changed ? 'hint-warn' : 'dim'}>{row.profile?.text ?? (row.problem ? '에셋 읽기 실패' : '프로필 없음')}{justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}</div>
+                {row.profile?.remake ? <button type="button" className="btn btn-sm lib-remake" disabled={!!remake?.busy}
+                  onClick={() => onRemake(row.assetId)}>{remake?.assetId === row.assetId && remake.busy ? '만드는 중' : '지금 기준으로 새로 만들기'}</button> : null}
+                {remake?.assetId === row.assetId && remake.error ? <div className="hint-warn" role="status">{remake.error}</div> : null}
                 {row.palette ? <div className="hint-warn">{row.palette}</div> : null}
               </td>
               <td>{row.kindLabel}</td>
