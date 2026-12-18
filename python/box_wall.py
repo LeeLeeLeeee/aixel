@@ -248,38 +248,115 @@ def face_samples(strip, size, settings=None):
     return samples
 
 
-def face_gain(size, face, settings=None):
-    """Brightness of a face per depth row, as a share of the material's own colour.
+def lip_rows(size, rim):
+    """Rows of the rim next to the face that catch the light: the wall's upper edge. A rim one row deep has none."""
+    return min(rim - 1, max(1, whole(size * SYNTHESIS["rim"]["lip"]["width"])))
 
-    The rim is the wall's flat top, lit the same on every wall. Below it each face has its own share (light from the
-    upper left: the top wall's face is darkest, then left, right, and the bottom wall's brightest), sloping a little
-    darker toward the floor, and ends in the dark foot line. Nothing is brighter than the material, so no colour clips
-    and its hue stays.
+
+def scaled(rgb, gain):
+    """Colours times a brightness. One that would pass white stops where its brightest channel reaches it, so the
+    hue stays."""
+    room = 255 / np.maximum(rgb.max(axis=-1, keepdims=True), 1)
+    return rgb * np.minimum(np.asarray(gain, float)[..., None], room)
+
+
+def toned(strip):
+    """The material at the brightness the light needs. A material darker than `tone.floor` on average is lifted by a
+    gamma that brings its mean there: dark colours rise most and none passes white, so the pattern stays and the
+    darkest face still has room under it for the foot line and for the steps of a game palette. Every colour keeps
+    its hue. A brighter material stays as it is."""
+    floor = SYNTHESIS["tone"]["floor"]
+    light = strip @ LUMA / 255
+    mean = float(light.mean())
+    if not 0 < mean < floor:
+        return strip
+    return scaled(strip, np.maximum(light, 1 / 255) ** (math.log(floor) / math.log(mean) - 1))
+
+
+def line_rows(size, settings=None):
+    """(lip, foot): the depth rows drawn as plain lines, the lit upper edge of the wall and its dark foot."""
+    rim, foot = bands(size, settings)
+    return slice(rim - lip_rows(size, rim), rim), slice(size - foot, size)
+
+
+def line_colour(strip):
+    """The colour the plain lines are drawn in: the one colour of the material nearest its mean."""
+    colours = strip.reshape(-1, 3)
+    return colours[((colours - colours.mean(axis=0)) ** 2).sum(axis=1).argmin()]
+
+
+def band_level(samples, mean, size, settings=None):
+    """Per depth row, the share that brings the row's band (the rim above the lip, the face) to the material's
+    `mean` brightness.
+
+    The two bands read different depths of the material. A dark streak of the pattern under the rim would undo the
+    light; levelled, the rim is brighter than the face by the rule's shares whatever the material. Inside a band the
+    pattern is untouched. The lip and the foot are plain lines and need no levelling.
+    """
+    lip, foot = line_rows(size, settings)
+    rows = (np.stack(samples) @ LUMA).mean(axis=(0, 2))
+    level = np.ones(size)
+    for band in (slice(0, lip.start), slice(lip.stop, foot.start)):
+        if rows[band].size and rows[band].mean() > 0:
+            level[band] = mean / rows[band].mean()
+    return level
+
+
+def face_gain(size, face, settings=None):
+    """Brightness of a face per depth row, as a share of the material's mean brightness.
+
+    The rim is the wall's flat top, lit the same on every wall; its rows next to the face are the lit upper edge
+    (`lip`). Below it each face has its own share (light from the upper left: the top wall's face is darkest, then
+    left, right, and the bottom wall's brightest), sloping a little darker toward the floor. The foot line where the
+    wall meets the floor is the same dark share on every wall.
     """
     spec = SYNTHESIS
     rim, foot = bands(size, settings)
     depth = np.arange(size)
     inner = np.clip((depth - rim) / max(1, size - foot - rim - 1), 0, 1)
     gain = spec["faces"][face] * (1 + (spec["slope"] - 1) * inner)
-    gain[depth >= size - foot] *= spec["foot"]["gain"]
+    gain[depth >= size - foot] = spec["foot"]["gain"]
     gain[:rim] = spec["rim"]["gain"]
+    gain[rim - lip_rows(size, rim):rim] = spec["rim"]["lip"]["gain"]
     return 1 - (settings or {}).get("light", 1) * (1 - gain)
 
 
 def compose(material, size, variants=None, settings=None):
-    """The wall pieces: a list with one {role: RGBA piece} per variant, every pixel opaque. A pixel on a corner's
-    diagonal takes the mean light of its two faces."""
+    """The wall pieces: a list with one {role: RGBA piece} per variant, every pixel opaque.
+
+    The lip, the foot and a corner's diagonal are plain lines in one colour of the material (`line_colour`): a line a
+    pixel or a few deep reads as a line only when the pattern does not break it up. Between the lip and the foot the
+    diagonal is the crease of an outer corner, darker than the darker of its two faces, or the edge of an inner one,
+    brighter than the brighter.
+    """
     variants = variants or RULES["variants"]["max"]
-    strip = material_strip(material, size, variants, (settings or {}).get("band", .5))
-    gains = np.stack([face_gain(size, face, settings) for face in FACES])
+    strip = toned(material_strip(material, size, variants, (settings or {}).get("band", .5)))
+    samples = face_samples(strip, size, settings)
+    mean = float((np.stack(samples) @ LUMA).mean())
+    line = line_colour(strip)
+    plain = mean / max(float(line @ LUMA), 1)
+    level = band_level(samples, mean, size, settings)
+    shares = np.stack([face_gain(size, face, settings) for face in FACES])
+    lip, foot = line_rows(size, settings)
+    rows = np.arange(size)
+    lines = ((rows >= lip.start) & (rows < lip.stop)) | (rows >= foot.start)
+    between = (rows >= lip.stop) & (rows < foot.start)
     opaque = np.full((size, size, 1), 255.)
     pieces = []
-    for sample in face_samples(strip, size, settings):
+    for sample in samples:
         tiles = {}
         for role in ROLES:
             face, depth, along, mate = face_map(role, size)
-            rgb = half_up(sample[depth, along] * ((gains[face, depth] + gains[mate, depth]) / 2)[..., None])
-            tiles[role] = np.concatenate((np.clip(rgb, 0, 255), opaque), axis=2).astype(np.uint8)
+            diagonal = (mate != face) & between[depth]
+            pair = np.stack((shares[face, depth], shares[mate, depth]))
+            if role.startswith("outer"):
+                crossing = pair.min(axis=0) * SYNTHESIS["corner"]["outer"]
+            else:
+                crossing = pair.max(axis=0) * SYNTHESIS["corner"]["inner"]
+            share = np.where(diagonal, crossing, pair.mean(axis=0))
+            drawn = lines[depth] | diagonal
+            rgb = scaled(np.where(drawn[..., None], line, sample[depth, along]), share * np.where(drawn, plain, level[depth]))
+            tiles[role] = np.concatenate((half_up(rgb), opaque), axis=2).astype(np.uint8)
         pieces.append(tiles)
     return pieces
 
@@ -443,7 +520,9 @@ def light_checks(pieces, floor=None, settings=None):
     if floor is None:
         return rows
     ground = floor_tile(floor, size)[..., :3].reshape(-1, 3).astype(float).mean(axis=0)
-    near = [role for role in STRAIGHT if float(np.linalg.norm(oklab(faces[role][role]) - oklab(ground))) < limits["floor"]]
+    # A face the colour of the floor still stands apart when the foot line between them is clearly darker than both.
+    near = [role for role in STRAIGHT if float(np.linalg.norm(oklab(faces[role][role]) - oklab(ground))) < limits["floor"]
+            and not clearly(min(light[role], float(ground @ LUMA)), float(feet[role] @ LUMA), limits["foot"])]
     light_feet = [role for role in STRAIGHT if float(feet[role] @ LUMA) >= float(ground @ LUMA)]
     return [*rows,
             {"id": "boxFloor", "ok": not near, "detail": "바닥과 색이 가까운 면 · " + (", ".join(near) or "없음")},

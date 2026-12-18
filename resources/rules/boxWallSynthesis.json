@@ -1,8 +1,10 @@
 {
+  "tone": { "floor": 0.375 },
   "faces": { "top": 0.42, "left": 0.54, "right": 0.66, "bottom": 0.8 },
-  "rim": { "gain": 1, "width": 0.15625 },
+  "rim": { "gain": 1, "width": 0.15625, "lip": { "gain": 1.25, "width": 0.0625 } },
   "slope": 0.88,
-  "foot": { "gain": 0.62, "width": 0.09375 },
+  "corner": { "outer": 0.7, "inner": 1.15 },
+  "foot": { "gain": 0.25, "width": 0.09375 },
   "taper": 0.84,
   "join": 0.09375,
   "tie": 1e-9,
