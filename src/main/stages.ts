@@ -53,6 +53,8 @@ import { currentLayerPictureRun, newLayerPictureRunId, readLayerPictureRuns, sav
 import { effectMethodFor } from '../core/effectAssets'
 import { hashJson } from '../core/hash'
 import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
+import { libraryDesignPreview, listLibraryDesigns } from '../core/stages/libraryDesigns'
+import { remakeWithCurrentProfile } from '../core/stages/remakeCharacter'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -939,6 +941,24 @@ export function registerStageIpc(): void {
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
       return { ok: true, outputs: outputs.filter((row) => row !== null) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.listLibraryDesigns, async (_event, root: string) => {
+    try {
+      return { ok: true, designs: await listLibraryDesigns(root) }
+    } catch (error) {
+      captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.libraryDesignPreview, async (_event, ...[root, pick]: Parameters<AixelStageSetupApi['libraryDesignPreview']>) =>
+    libraryDesignPreview(root, pick).catch(() => null))
+  handleErrorIpc(STAGE_SETUP_IPC.remakeWithCurrentProfile, '작업 저장', 'ipc-rejected', async (_event, ...[root, assetId]: Parameters<AixelStageSetupApi['remakeWithCurrentProfile']>) => {
+    try {
+      return { ok: true, ...await remakeWithCurrentProfile(root, assetId) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: messageOf(error) }

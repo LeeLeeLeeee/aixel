@@ -1,0 +1,47 @@
+import { openAsset, type AssetHandle } from '../asset'
+import { assetProfileState, openLibrary } from '../library'
+import type { PixelDocument } from '../methods/pixel/document'
+import { StageStore } from '../stage'
+import { pickCandidate, readCandidates } from './state'
+import { createCharacter, DESIGN, readCharacterSpec } from './character'
+
+/**
+ * W90 토리 ②: 「지금 기준으로 새로 만들기」. A new character from the old one's request and body, on the game profile as it
+ * is now, starting from the old one's picked 시안 (or the 시안 of its newest confirmed design), picked so 픽셀화 is next.
+ * The old asset and what was sent to a game stay as they are.
+ */
+export async function remakeWithCurrentProfile(root: string, assetId: string): Promise<{ assetId: string; note: string }> {
+  const lib = await openLibrary(root)
+  const old = await openAsset(lib, assetId)
+  if (old.meta.kind !== 'character' || old.meta.method !== 'pixel') throw new Error('픽셀 캐릭터만 지금 기준으로 새로 만들 수 있습니다.')
+  const profile = await assetProfileState(old)
+  if (profile.state !== 'changed') throw new Error('게임 프로필이 바뀐 에셋이 아닙니다.')
+  const candidate = await oldPicked(old)
+  if (!candidate) throw new Error('옛 에셋에 고른 시안이 없습니다. 시안을 골라 둔 뒤 다시 눌러 주세요.')
+  const spec = await readCharacterSpec(old)
+  const plan = old.meta.bodyPlan
+  const made = await createCharacter(root, {
+    name: old.meta.name,
+    request: spec.request,
+    gameId: profile.gameId,
+    ...(spec.defaults.personSize ? { size: { characterHeight: spec.defaults.characterHeight, ...spec.defaults.canvas } } : {}),
+    ...(spec.palette?.paletteId !== undefined ? { palette: { paletteId: spec.palette.paletteId, version: spec.palette.version } } : {}),
+    ...(spec.styleRef ? { styleRef: spec.styleRef } : {}),
+    ...(plan ? { bodyPlan: plan } : old.meta.partRig ? { partRig: old.meta.partRig } : {}),
+    ...(old.meta.directionSet ? { directionSet: old.meta.directionSet } : {}),
+    ...(old.meta.mannequin ? { mannequin: true } : {}),
+    ...(spec.mannequinReference ? { mannequinReference: true } : {}),
+    startingDesign: { assetId, candidateId: candidate.id, blob: candidate.blob }
+  })
+  const added = (await readCandidates(made.asset)).at(-1)
+  if (added) await pickCandidate({ root, assetId: made.asset.meta.assetId, stageId: DESIGN }, added.id)
+  return { assetId: made.asset.meta.assetId, note: `「${old.meta.name}」 시안 ${candidate.number}에서 ${profile.to}판 기준 새 에셋을 만들었습니다. 픽셀화부터 다시 합니다.` }
+}
+
+async function oldPicked(asset: AssetHandle) {
+  const candidates = await readCandidates(asset)
+  const stage = new StageStore<PixelDocument>(asset, DESIGN)
+  const picked = await stage.hasDraft() ? (await stage.readDraft()).origin?.candidateId : undefined
+  const confirmed = (await stage.latestVersion())?.candidateId
+  return candidates.find(({ id }) => id === picked) ?? candidates.find(({ id }) => id === confirmed) ?? null
+}

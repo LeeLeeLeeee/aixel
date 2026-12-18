@@ -38,7 +38,7 @@ import { layeredProblems } from '../../shared/layered/validate'
 import { START_SHAPES } from '../../shared/effects/params'
 import { createEffectValues } from '../methods/effectValues'
 import { effectLayersDocument, layeredStageView } from '../kinds/layeredStages'
-import { addStartingPicture, characterGraph, defaultsFor, profilePicture } from './character'
+import { addStartingPicture, characterGraph, defaultsFor, profilePicture, startingPicture } from './character'
 import { pngUrl } from './pictures'
 import { tileMotionView, type TileMotionRun } from './tileMotion'
 import { chosenPalette, withPalette } from './paletteChoice'
@@ -112,7 +112,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const kind = input.settings.kind
   const method = getMethod(input.method ?? 'pixel')
   const effectValues = method.id === EFFECT_VALUES_METHOD
-  if (!name || (!request && !effectValues && !input.startingPng)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!name || (!request && !effectValues && !input.startingPng && !input.startingDesign)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (method.kindSettingsProblem) {
     const problem = method.kindSettingsProblem(kind, input.settings)
     if (problem) throw new Error(problem)
@@ -124,6 +124,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
   const lib = await openLibrary(input.root)
+  const start = await startingPicture(input.root, input)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
     const name = gameLabel(profile)
@@ -169,7 +170,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
       await new StageStore<PixelDocument>(staged, PROP_LAYERS_STAGE).createDraft(effectLayersDocument(file as KindRequestFile, defaults.palette ?? []), 'human')
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
-    await addStartingPicture(staged, input.startingPng)
+    await addStartingPicture(staged, start?.bytes, start?.note)
   })
   const asset = await (styleRef ? withStyleLock(lib, create) : create())
   return { asset, defaults }
