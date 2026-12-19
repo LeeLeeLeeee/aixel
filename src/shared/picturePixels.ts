@@ -1,0 +1,102 @@
+import type { PixelizationDraftMethod, StylePixelization } from './styles'
+
+// All PNG paths are absolute, local to this run. Boxes are fractions of one
+// source picture (or one uncropped sheet cell), measured from its top left.
+export interface PictureBox { x: number; y: number; width: number; height: number }
+export interface PictureRegion {
+  id: string
+  box: PictureBox
+  outline?: [number, number][] // inner contour in the same coordinates as box, required for editing
+  part: 'face' | 'hand' | 'color' | 'foot'
+}
+export interface PictureCut {
+  cutId: string
+  cell: number // 1-based, row major; independent of the stable cutId
+  grounded: boolean
+  poseText: string
+  supportFoot?: string
+  before?: string
+  after?: string
+  regions?: PictureRegion[]
+}
+export interface PicturePixelsInput {
+  kind: 'character' | 'motion'
+  source: { path: string; hash: string }
+  style?: StylePixelization
+  features?: { id: string; name: string; note: string; sample?: PictureBox & { erase?: PictureBox[] } }[]
+  width: number
+  height: number
+  characterHeight: number
+  groundY: number | null
+  palette: { colors: string[]; revision?: string } | { maxColors: number }
+  draftMethod: PixelizationDraftMethod
+  rows: number
+  columns: number
+  loop: boolean
+  cuts: PictureCut[]
+  previousScale?: { step: number; cellStep: number }
+  featureColors?: Record<string, number[]>
+  rulesVersion?: string
+}
+export interface PictureCutResult {
+  cutId: string
+  cell: number
+  drawn: boolean
+  regions?: PictureRegion[]
+  draft?: string
+  result?: string
+  x?: number
+  y?: number
+  grid?: { step: number; offset: [number, number]; contrast: number; method: 'grid' | 'area' }
+  fit?: { source: PictureBox; result: PictureBox } // pixel bounds on the large picture and draft
+  clipped: number
+  touches: boolean
+  sizeOff: boolean
+  belowFloor?: number
+  changed: number
+  reverted: number
+  warnings: string[]
+}
+export interface PicturePixelsResult {
+  inputHash: string
+  picture: { path: string; hash: string }
+  palette: string[]
+  featureColors: Record<string, number[]>
+  step: number // source pixels per output pixel
+  cellStep: number // sheet cell width / longest canvas side
+  cuts: PictureCutResult[] // input order, including empty cells
+}
+export interface PicturePixelsServices {
+  folder: string
+  resourceRoot: string
+  pythonPath: string
+  picture: (signal: AbortSignal) => Promise<string>
+  progress?: (text: string) => void
+}
+export type PicturePixels = (input: PicturePixelsInput, services: PicturePixelsServices, signal: AbortSignal) => Promise<PicturePixelsResult>
+
+// Main supplies the AI services. Bind src/main/picturePixels.runPicturePixels
+// (asset, stageId, choice, input, services, signal) to obtain a PicturePixels.
+export const picturePixelsExample: { input: PicturePixelsInput; result: PicturePixelsResult } = {
+  input: {
+    kind: 'motion', source: { path: '/run/base.png', hash: 'base' },
+    width: 64, height: 64, characterHeight: 48, groundY: 62,
+    palette: { colors: ['#223344', '#eccbaa'] }, draftMethod: 'area',
+    rows: 1, columns: 2, loop: true,
+    cuts: [
+      { cutId: 'f7', cell: 1, grounded: true, poseText: '왼발 디딤' },
+      { cutId: 'f2', cell: 2, grounded: false, poseText: '뛰어오름' }
+    ]
+  },
+  result: {
+    inputHash: 'input', picture: { path: '/run/out/candidate-1.png', hash: 'sheet' },
+    palette: ['#223344', '#eccbaa'], featureColors: {}, step: 6, cellStep: 6,
+    cuts: [
+      { cutId: 'f7', cell: 1, drawn: true, draft: '/run/draft-1.png', result: '/run/result-1.png',
+        x: 0, y: 1, grid: { step: 6, offset: [0, 2], contrast: 0.18, method: 'grid' },
+        clipped: 0, touches: false, sizeOff: false, changed: 1, reverted: 0, warnings: [] },
+      { cutId: 'f2', cell: 2, drawn: false, clipped: 0, touches: false, sizeOff: false,
+        changed: 0, reverted: 0, warnings: ['빈 칸입니다.'] }
+    ]
+  }
+}

@@ -66,6 +66,20 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
 }
 
 /**
+ * W99 B01·B02: why the game's palette cannot start a new asset here: it cannot be read, this library has no palette of
+ * that ID, or only versions older than the game's (its colours are not the game's). The same words Workbench shows; the
+ * game picks the palette again (or lets it go) there. null when it fits.
+ */
+export function profilePaletteProblem(profile: StageDefaults | null, palettes: PaletteListItem[], unreadable: readonly string[]): string | null {
+  const ref = profile?.paletteRef
+  if (!ref) return null
+  if (unreadable.includes(ref.paletteId)) return '게임 팔레트 읽기 실패'
+  const found = palettes.find((p) => p.paletteId === ref.paletteId)
+  if (!found) return `게임 팔레트 「${ref.paletteId}」 ${ref.version}판 · 이 라이브러리에 없음 · Workbench에서 팔레트 다시 고르기`
+  return found.version < ref.version ? `게임 ${ref.version}판 · 여기엔 ${found.version}판까지 · Workbench에서 팔레트 다시 고르기` : null
+}
+
+/**
  * The picked option, or the default when the pick is gone (another profile, a removed palette): the profile's, else the
  * one last picked for this game (W66 U16, `remembered`), else (`library`) the library palette the game's assets use most,
  * else none. A remembered palette that is gone goes back to none, as does a game none of whose assets use a palette.

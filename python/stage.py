@@ -258,20 +258,24 @@ def box_bounds(length, cells):
     return starts, ends
 
 
-def apply_dominant_colors(source, draft, palette):
-    """Vote with opaque source pixels inside each draft cell, preserving the draft mask."""
-    height, width = source.shape[:2]
-    rows, cols = draft.shape[:2]
-    left, right = box_bounds(width, cols)
-    top, bottom = box_bounds(height, rows)
-
+def map_palette(source, palette):
     # Bound the temporary distance matrix in to_palette for large source images.
     flat = source.reshape(-1, 1, 4)
     mapped = np.empty_like(flat)
     for start in range(0, len(flat), 16384):
         chunk = slice(start, start + 16384)
         mapped[chunk] = pixel.to_palette(flat[chunk], palette)
-    mapped = mapped.reshape(source.shape)
+    return mapped.reshape(source.shape)
+
+
+def apply_dominant_colors(source, draft, palette=None):
+    """Vote with opaque source pixels inside each draft cell, preserving the draft mask."""
+    height, width = source.shape[:2]
+    rows, cols = draft.shape[:2]
+    left, right = box_bounds(width, cols)
+    top, bottom = box_bounds(height, rows)
+
+    mapped = map_palette(source, palette) if palette else source
     for row, col in zip(*np.nonzero(draft[..., 3])):
         block = mapped[top[row]:bottom[row], left[col]:right[col]]
         colors, counts = np.unique(block[block[..., 3] > 0, :3], axis=0, return_counts=True)

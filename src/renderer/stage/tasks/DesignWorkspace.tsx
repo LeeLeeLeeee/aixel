@@ -336,10 +336,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       </>
     )
     const shown = pixel.staleWhy ? null : pixel.shown
-    canvas = pair({ name: shown ? '요청 당시 원본' : sourceWord, src: shown?.source ?? pixel.sourcePicture },
+    canvas = pair({ name: shown?.picture ? '큰 그림' : shown ? '요청 당시 원본' : sourceWord, src: shown?.picture ?? shown?.source ?? pixel.sourcePicture },
       shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null, shownFit)
     if (pixel.state.kind === 'failed') detail = pixel.state.error
-    else detail = pixel.staleWhy ?? pixel.heightWhy ?? detail
+    else detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)
   }
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
@@ -391,7 +391,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             toggle={showDraft} onClick={() => setShowDraft(!showDraft)} /> : null}
         </>}
         canvas={<div className="dw-canvas">
-          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? <aside className="dw-features">{flow.features}</aside> : null}
+          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
           {canvas}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}

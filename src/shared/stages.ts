@@ -841,6 +841,8 @@ export interface DesignStyleSeen {
 }
 
 interface PixelizationPictures {
+  warnings?: string[]
+  picture?: string
   source: string
   sourceHash: string
   draft: string

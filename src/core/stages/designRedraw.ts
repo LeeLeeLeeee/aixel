@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { PictureRegion } from '../../shared/picturePixels'
 import { gameLabel } from '../../shared/stages'
 import type {
   DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignReference, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
@@ -7,6 +8,7 @@ import type { AssetStyleSnapshot, PixelizationRequest, PixelizationTargetSize, S
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
+import { hashJson } from '../hash'
 import { isBlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
@@ -38,6 +40,13 @@ type StoredOutcome =
   | { state: 'canceled' }
 
 interface PixelizationPictures {
+  picture?: StyleImageRef
+  pictureFit?: DesignFit
+  regions?: PictureRegion[]
+  inputHash?: string
+  featureColors?: Record<string, number[]>
+  warnings?: string[]
+  paletteHash?: string
   source: StyleImageRef
   draft: StyleImageRef
   result: StyleImageRef
@@ -55,6 +64,7 @@ type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state
 type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationTargetSize }
 
 interface StoredPixelization {
+  cachedPicture?: { key: string; image: StyleImageRef }
   running: DesignPixelizationView['running']
   last: (PixelizationRecord & PixelizationOutcome) | null
   received: (PixelizationRecord & PixelizationPictures) | null
@@ -104,7 +114,7 @@ function designWorkRunning(asset: AssetHandle, file: RedrawFile): boolean {
   return pixelLive.has(asset.dir) || Object.values(file.candidates).some((r) => r.running && live.has(r.running.runId))
 }
 
-const isBox = (box: unknown): boolean => {
+export const isBox = (box: unknown): boolean => {
   if (!box || typeof box !== 'object') return false
   const { x, y, width, height } = box as Record<string, unknown>
   return [x, y, width, height].every((n) => typeof n === 'number' && Number.isFinite(n)) &&
@@ -122,7 +132,11 @@ export function cleanFeatures(features: unknown): DesignFeature[] {
         typeof f.note !== 'string' || !isBox(f.box)) return []
     seen.add(f.id)
     const box = f.box as DesignFeature['box']
+    const sample = f.sample as DesignFeature['sample']
+    const erase = Array.isArray(sample?.erase) ? sample.erase.filter(isBox) : []
     return [{ id: f.id, name: f.name.trim().slice(0, 40), note: f.note.slice(0, 80), box: { x: box.x, y: box.y, width: box.width, height: box.height },
+      ...(sample && isBox(sample) && { sample: { x: sample.x, y: sample.y, width: sample.width, height: sample.height,
+        ...(erase.length && { erase }) } }),
       ...(f.added === true ? { added: true as const } : {}) }]
   })
 }
@@ -210,12 +224,16 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
 
 async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
   const [source, draft, result] = await Promise.all([saved.source, saved.draft, saved.result].map((ref) => blobUrl(asset, ref)))
-  const fit = saved.fit && {
+  const { pictureFit, picture } = saved
+  const fit = pictureFit && picture ? { ...pictureFit, sourceSize: { width: picture.width, height: picture.height },
+    resultSize: { width: saved.result.width, height: saved.result.height } } : saved.fit && {
     source: saved.fit.source, result: saved.fit.result,
     sourceSize: { width: saved.source.width, height: saved.source.height }, resultSize: { width: saved.result.width, height: saved.result.height }
   }
   return {
     runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result,
+    ...(picture && picture.hash !== saved.source.hash && { picture: await blobUrl(asset, picture) }),
+    ...(saved.warnings?.length && { warnings: saved.warnings }),
     resultHash: saved.result.hash, ...(saved.draftMethod && { draftMethod: saved.draftMethod }), ...(fit && { fit })
   }
 }
@@ -395,7 +413,17 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
     switch (action.kind) {
       case 'features':
         if (runningHere || pixelRunningHere) throw new Error('이미지 개선이나 픽셀화 중에는 남길 특징을 고칠 수 없습니다.')
-        record.features = cleanFeatures(action.features)
+        const next = cleanFeatures(action.features)
+        const pixels = record.pixelization
+        if (pixels && hashJson(next) !== hashJson(record.features ?? [])) {
+          if (pixels.last?.state === 'ready' && !pixels.last.targetSize.kind) pixels.last = null
+          if (pixels.received && !pixels.received.targetSize.kind) {
+            pixels.previous = pixels.received
+            pixels.received = null
+            record.use = 'preview'
+          }
+        }
+        record.features = next
         record.removed = cleanFeatures(action.removed)
         break
       case 'start':
@@ -459,7 +487,8 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
 /** Record progress and the decision, while the app works on a separate AI draft. */
 export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
-  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>
+  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>,
+    picture: (key: string, draw: () => Promise<StyleImageRef>) => Promise<StyleImageRef>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>
 ): Promise<void> {
   const { candidateId, runId, tool = 'codex' } = input
   const update = (change: (record: CandidateRecord, file: RedrawFile) => void) => graphLock(asset, async () => {
@@ -468,6 +497,7 @@ export async function runDesignPixelization(
     change(record, file)
     await writeJsonAtomic(filePath(asset), { ...file, candidates: { ...file.candidates, [candidateId]: record } } satisfies RedrawFile)
   })
+  let cached: StoredPixelization['cachedPicture']
   let source = design
   let started = false
   try {
@@ -479,6 +509,7 @@ export async function runDesignPixelization(
         source = improved.original
       }
       const at = new Date().toISOString()
+      cached = record.pixelization?.cachedPicture
       const { last, received, previous } = record.pixelization ?? emptyPixelization()
       const replaced = last?.state === 'ready' ? last
         : received && (!previous || received.at > previous.at) ? received : previous
@@ -503,7 +534,14 @@ export async function runDesignPixelization(
           running.phase = 'ai'
           running.phaseAt = new Date().toISOString()
         }
-      }))
+      }), async (key, draw) => {
+        if (cached?.key === key && await asset.blobs.has(cached.image)) return cached.image
+        const image = await draw()
+        await update((record) => {
+          if (record.pixelization) record.pixelization.cachedPicture = { key, image }
+        })
+        return image
+      })
       outcome = { state: 'ready', source, sourceKind: input.source, draftMethod: input.draftMethod, ...pictures }
     } catch (error) {
       outcome = { state: 'failed', error: messageOf(error) }
@@ -625,6 +663,12 @@ export async function receivedRedraw(asset: AssetHandle, candidateId: string, ru
 }
 
 async function pixelizationPicture(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures): Promise<RedrawPicture> {
+  if (saved.paletteHash) {
+    const { defaults, palette } = await readCharacterSpec(asset)
+    if (saved.paletteHash !== hashJson([defaults.palette, defaults.maxColors, palette])) {
+      throw new Error('팔레트가 바뀌었습니다. 다시 픽셀화해 주세요.')
+    }
+  }
   const picture = await redrawPicture(asset, saved.runId, saved.result, saved.palette)
   if (saved.fit) picture.referenceFit = {
     ...saved.fit, sourceHash: saved.source.hash, width: picture.image.width, height: picture.image.height
@@ -658,8 +702,7 @@ export async function pendingPixelization(
 }
 
 function receivePixelization(record: CandidateRecord, pixelization: StoredPixelization, saved: PixelizationRecord & PixelizationPictures): void {
-  const { runId, targetSize, source, sourceKind, settingsHash, draftMethod, draft, result, palette, fit } = saved
-  pixelization.received = { runId, targetSize, source, sourceKind, settingsHash, draftMethod, draft, result, palette, fit, at: new Date().toISOString() }
+  pixelization.received = { ...saved, at: new Date().toISOString() }
   pixelization.last = null
   record.use = 'redraw'
 }

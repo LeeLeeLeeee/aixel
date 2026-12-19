@@ -349,7 +349,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await page.setViewportSize({ width: 1024, height: 960 })
       const comparison = page.getByLabel('비교 방식')
       await comparison.selectOption('겹쳐 보기')
-      const layers = await pictures.locator('.dw-overlay img').evaluateAll((imgs) => imgs.map((img) => {
+      const layers = await pictures.locator('.dw-overlay .dw-fit-layer').evaluateAll((imgs) => imgs.map((img) => {
         const r = img.getBoundingClientRect()
         return [r.x, r.y, r.width, r.height]
       }))

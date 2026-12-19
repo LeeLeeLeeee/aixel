@@ -29,6 +29,32 @@ if (args[0] === 'mcp' && args[1] === 'list') {
   process.stdout.write(JSON.stringify(reviewServers.map((name) => ({ name, enabled: true }))))
   process.exit(0)
 }
+if (prompt?.includes('픽셀화용 영역을 찾습니다') || (codex && prompt?.includes('큰 픽셀 그림'))) {
+  if (prompt.includes('큰 픽셀 그림')) {
+    await mkdir('out', { recursive: true })
+    await copyFile(args[args.indexOf('-i') + 1], join('out', 'candidate-1.png'))
+    if (process.env.AIXEL_FAKE_STYLE_CALLS) await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, '{"kind":"picture"}\n')
+  } else {
+    const regions = [{ id: 'face', part: 'face', box: { x: .35, y: .25, width: .3, height: .35 }, outline: [[.36,.26],[.63,.26],[.63,.57],[.38,.57]] }]
+    const { cuts } = JSON.parse(prompt.split('\n').find((line) => line.startsWith('{"rows":')))
+    const text = JSON.stringify(cuts.map(({ cutId }) => ({ cutId, regions })))
+    if (!codex) {
+      if (agy) {
+        deepStrictEqual(JSON.parse(await readFile(join('.agents', 'mcp_config.json'), 'utf8')).mcpServers, {})
+        strictEqual(prompt.includes('image-generator'), false)
+        for (const file of ['reference-1.png', 'reference-2.png']) strictEqual(existsSync(file) && prompt.includes(file), true)
+      }
+      const call = { kind: 'locate', tool: agy ? 'agy' : 'claude' }
+      if (process.env.AIXEL_FAKE_STYLE_CALLS) await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify(call) + '\n')
+      process.stdout.write(JSON.stringify(agy ? { event: 'result', result: { status: 'SUCCESS', response: text } }
+        : { type: 'result', subtype: 'success', result: text }) + '\n')
+      process.exit(0)
+    }
+    process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } }) + '\n')
+  }
+  process.stdout.write(JSON.stringify({ type: 'turn.completed' }) + '\n')
+  process.exit(0)
+}
 if (plan.expectedEffort) strictEqual(effort, plan.expectedEffort)
 if (plan.expectedModel) strictEqual(model, plan.expectedModel)
 if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
@@ -255,9 +281,13 @@ if (stylePixelization) {
     strictEqual(option('--permission-mode'), 'dontAsk')
     strictEqual(option('--tools'), 'Read')
     strictEqual(option('--setting-sources'), '')
-    deepStrictEqual(args.slice(args.indexOf('--allowedTools') + 1), [`Read(/${design})`, 'mcp__aixel'])
-    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'design', name: 'Read', input: { file_path: design } }] } })
-    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'design', content: [{ type: 'image' }] }] } })
+    const picture = join(process.cwd(), 'picture.png')
+    const images = existsSync(picture) ? [design, picture] : [design]
+    deepStrictEqual(args.slice(args.indexOf('--allowedTools') + 1), [...images.map((path) => `Read(/${path})`), 'mcp__aixel'])
+    for (const file_path of images) {
+      out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: file_path, name: 'Read', input: { file_path } }] } })
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: file_path, content: [{ type: 'image' }] }] } })
+    }
   }
   await realpath(design)
   const exposed = await withMcp((client) => client.listTools())
