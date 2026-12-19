@@ -202,6 +202,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
     const rigScope = await rigJobScope(ctx, request, draft)
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
+    const wallTone = task.kind === 'stage' || task.kind === 'redo' ? task.wallTone : undefined
+    if (wallTone !== undefined && (tile?.fit !== 'box-wall' || ctx.id !== PIXEL || start.aiDraft?.from !== 'document'
+        || (wallTone !== 'auto' && wallTone !== 'preserve'))) {
+      throw new Error('상자 벽을 시안에서 합성할 때 재질 밝기를 고를 수 있습니다.')
+    }
     const tilePalette = task.kind === 'stage' || task.kind === 'redo' ? task.tilePalette : undefined
     if (tilePalette !== undefined) {
       if (!tile || ctx.id !== PIXEL || start.aiDraft?.from !== 'document') {
@@ -1100,6 +1105,15 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   // A design taken from a 3D render is shrunk to the profile height, not searched for a pixel grid.
   const fromScene = fromDesign && !tile && await designFromScene(ctx, (await readPinned(ctx.asset, prepared.inputs[0])).candidateId)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
+  const box = tile?.fit === 'box-wall'
+  const boxLines = box && ctx.id === CLEAN && baseDocument.paletteLater === true
+  const wallTone = box && fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.wallTone : undefined
+  const boxMaterial = boxLines ? await cleanupReference(prepared) : undefined
+  if (boxMaterial) await writeFile(join(runDir, 'box-material.png'), await designPng(ctx, boxMaterial))
+  // The optional floor guides the foot colour. Finish reports any error reading that floor.
+  const floor = boxLines && tile.settings.kind === 'wall'
+    ? await (await import('./wallRoom')).wallFloor(ctx.asset, tile.settings).catch(() => null) : null
+  if (floor) await writeFile(join(runDir, 'floor.png'), floor.png)
   const cleanupReview = isCleanupReviewStage(prepared) && !tile
   const skip = skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial())
   const inputSpec = {
@@ -1108,6 +1122,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
+    ...(box && { wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial }),
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     skip,
     cleanupReview: cleanupReview || undefined,

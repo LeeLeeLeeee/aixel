@@ -101,10 +101,11 @@ async function expectBoxBundle(dir: string): Promise<void> {
 }
 
 /**
- * 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed. `atTouch` runs on 손질 before it is confirmed; `atFinish` after
- * 마무리 was run and before its result is taken (it leaves a 마무리 run going).
+ * 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed. `atPixel` runs before synthesis, `atTouch` before its stage is
+ * confirmed, and `atFinish` after 마무리 was run and before its result is taken (it leaves a 마무리 run going).
  */
-async function throughFinish(page: Page, shot: (name: string) => Promise<void>, hooks: { atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
+async function throughFinish(page: Page, shot: (name: string) => Promise<void>,
+  hooks: { atPixel?: () => Promise<void>; atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
   for (const [index, step] of ['픽셀', '정리', '손질', '마무리'].entries()) {
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     // The button is there before the confirmed stage has settled; a press that came too early is made again.
@@ -112,6 +113,7 @@ async function throughFinish(page: Page, shot: (name: string) => Promise<void>, 
       if (!(await currentStage(page).innerText()).includes(step)) await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
       await expect(currentStage(page)).toContainText(step, { timeout: 2_000 })
     }).toPass({ timeout: 20_000 })
+    if (step === '픽셀') await hooks.atPixel?.()
     if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
     if (step === '마무리') await hooks.atFinish?.()
     if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
@@ -184,8 +186,20 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     let clean: Rgba | undefined
     await throughFinish(page, shot, {
+      atPixel: async () => {
+        await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+        await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+        const dialog = page.getByRole('dialog', { name: '작업 값·실행' })
+        const tone = dialog.getByLabel('재질 밝기')
+        await expect(tone).toHaveValue('auto')
+        await tone.selectOption({ label: '그대로' })
+        await shot('02-재질-밝기')
+        await dialog.getByRole('button', { name: '닫기' }).click()
+      },
       // 손질: a piece's edge column painted another colour breaks its joins.
       atTouch: async () => {
+        const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target('02-pixel'))
+        expect(runs.find((run) => run.target.stageId === '02-pixel')?.task).toMatchObject({ wallTone: 'preserve' })
         await expect.poll(() => touch.hasDraft(), { timeout: 20_000 }).toBe(true)
         const { document } = await touch.readDraft()
         const picture = clean = decodePng(await framePng(asset, document))

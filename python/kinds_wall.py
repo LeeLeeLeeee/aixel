@@ -529,7 +529,7 @@ def render_top_rooms(pieces, settings, actor=None):
 BOX_LABELS = {
     "materialOpaque": "재질 불투명", "materialRepeat": "재질 반복", "materialTexture": "재질 무늬",
     "boxLight": "면 밝기 순서", "boxFaces": "모서리 면 밝기", "boxRim": "윗단과 벽 밑 줄", "boxSeams": "조각 이음",
-    "boxFloor": "바닥 대비", "boxFoot": "벽 밑 줄과 바닥",
+    "boxDiagonal": "모서리 대각선", "boxFloor": "바닥 대비", "boxFoot": "벽 밑 줄과 바닥",
 }
 BOX_ROOM_LABEL = "견본 방 · 十자 방과 네 방향 문 방"
 
@@ -630,18 +630,34 @@ def box_guides(size, count):
     return lines
 
 
-def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
-    """`boxLight`, `boxFaces`, `boxRim`, `boxSeams` (and the two floor checks with a floor) measured on an atlas as it
-    is: after composing, after the palette step or after a person's touch. A broken join carries its cells."""
+def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, palette=None):
+    """The light, diagonal and join checks on the atlas as it is, plus floor checks when there is a floor."""
     import box_wall
     pieces = box_wall.from_atlas(picture, size)
     wanted = lambda check_id: skips is None or skips.wants(check_id, BOX_LABELS[check_id], level)
-    checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor) if wanted(row["id"])]
+    checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor, palette=palette) if wanted(row["id"])]
     for index, row in enumerate(checks):
         if row["id"] == "boxRim" and not row["ok"]:
             # The rim and the foot the check measured: where to look in 손질.
             rim, foot = box_bands(size, len(pieces))
             checks[index] = tile_location_check("boxRim", row["label"], row["text"], rim | foot, level=level, amount=row["amount"])
+    if wanted("boxDiagonal"):
+        lip, foot = box_wall.line_rows(size)
+        slope = slice(lip.stop, foot.start)
+        marks = np.zeros(picture.shape[:2], bool)
+        mixed = []
+        for column, role in enumerate(box_wall.ROLES):
+            face, depth, _, mate = box_wall.face_map(role, size)
+            diagonal = box_wall.diagonal_cells(face, depth, mate, slope)
+            if not diagonal.any():
+                continue
+            for variant, tiles in enumerate(pieces):
+                colors = tiles[role][diagonal, :3]
+                if np.any(colors != colors[0]):
+                    marks[variant * size:(variant + 1) * size, column * size:(column + 1) * size] = diagonal
+                    mixed.append(f"{role} {variant + 1}")
+        detail = f"대각선에 색이 섞인 조각: {box_wall.named(mixed)}" if mixed else "모서리 대각선마다 한 색을 썼습니다."
+        checks.append(tile_location_check("boxDiagonal", BOX_LABELS["boxDiagonal"], detail, marks, level=level, amount=f"{len(mixed)}곳"))
     if not wanted("boxSeams"):
         return checks
     issues, _ = box_wall.seam_issues(pieces)
@@ -656,13 +672,16 @@ def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
     return [*checks, seams]
 
 
-def box_to_palette(image, colors):
+def box_to_palette(image, colors, size=None, floor=None, material=None):
     """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
     rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
     samples = np.full((len(rgb), 1, 4), 255, np.uint8)
     samples[:, 0, :3] = rgb
     mapped = image.copy()
     mapped[..., :3] = to_palette(samples, colors)[:, 0, :3][inverse.reshape(-1)].reshape(image.shape[0], image.shape[1], 3)
+    if size is not None:
+        import box_wall
+        return box_wall.palette_pieces(image, mapped, size, colors, floor, material)
     return mapped
 
 
@@ -714,7 +733,7 @@ def run_box(folder, settings, colors, args, review, skips):
             if not row["ok"]:
                 row["text"] += " 04 손질에서 고쳐 주세요."
         return checks, {}
-    checks.extend(box_piece_checks(source, size, floor, skips=skips))
+    checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors))
     if floor is None:
         checks.extend(check(check_id, BOX_LABELS[check_id], True, "바닥을 고르지 않아 보지 않음", "보지 않음")
                       for check_id in ("boxFloor", "boxFoot"))

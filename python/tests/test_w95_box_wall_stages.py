@@ -14,7 +14,7 @@ sys.path.insert(0, str(PYTHON))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import box_wall
-from test_w95_box_wall import blue_stone, ground
+from test_w95_box_wall import EARTH, PaletteTest, blue_stone, dark_earth, ground
 
 T = 16
 
@@ -35,16 +35,21 @@ class Tools(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def stage(self, name, picture, **spec):
+    def stage(self, name, picture, *, floor=None, material=None, size=T, **spec):
         """Runs stage.py on `picture`; returns (exit code, checks.json or None, result picture or None)."""
         folder = self.root / name
         folder.mkdir()
         Image.fromarray(picture).save(folder / "input.png")
+        if floor is not None:
+            Image.fromarray(floor).save(folder / "floor.png")
+        if material is not None:
+            Image.fromarray(material).save(folder / "box-material.png")
         (folder / "input.json").write_text(json.dumps({
-            "width": 12 * T, "height": 4 * T, "characterHeight": 4 * T, "maxColors": 32, "widen": False, "check": False,
+            "width": 12 * size, "height": 4 * size, "characterHeight": 4 * size, "maxColors": 32, "widen": False, "check": False,
             "palette": None, "outline": "darkest", "fromDesign": False, "fromScene": False, "cells": None, "reason": None,
-            "inputs": [], "fit": "box-wall", "skip": [], "requiredColors": [],
-            "kindSpec": {"kind": "wall", "wall": {"view": "top-down", "shape": "box", "tileSize": T}}, **spec,
+            "inputs": [], "fit": "box-wall", "skip": [], "requiredColors": [], "boxFloor": floor is not None,
+            "boxLines": spec.get("stageId") == "03-clean", "boxMaterial": material is not None,
+            "kindSpec": {"kind": "wall", "wall": {"view": "top-down", "shape": "box", "tileSize": size}}, **spec,
         }))
         run = subprocess.run([sys.executable, "-B", str(PYTHON / "stage.py"), str(folder)], capture_output=True, text=True)
         report = json.loads((folder / "checks.json").read_text()) if (folder / "checks.json").exists() else None
@@ -73,11 +78,98 @@ class Tools(unittest.TestCase):
         """The atlas after 02 and 03, with the palette 02 suggested."""
         material = opaque(blue_stone())
         _, report, composed = self.stage("pixel", material, stageId="02-pixel", fromDesign=True)
-        _, _, clean = self.stage("clean", composed, stageId="03-clean", palette=report["palette"])
+        _, _, clean = self.stage("clean", composed, stageId="03-clean", palette=report["palette"], material=material)
         return material, report, composed, clean
 
 
 class PixelStageTest(Tools):
+    def test_the_only_8px_rim_row_uses_the_material_family(self):
+        size = 8
+        stripe = ["#92772a", "#f05252", "#c06862", "#92772a", "#92772a", "#466233", "#50832a", "#92772a"]
+        material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (size, 1, 1))
+        palette = ["#231b09", "#473715", "#654f1b", "#806326", "#d3776f", "#dbb23f"]
+        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, size=size, palette=palette)
+        _, report, clean = self.stage("clean", raw, stageId="03-clean", size=size, palette=palette, material=material)
+        self.assertEqual(np.unique(clean[0, :size], axis=0).tolist(), [hex_rgba("#806326")])
+        checks = {row["id"]: row for row in report["checks"]}
+        for name in ("boxRim", "boxSeams"):
+            self.assertTrue(checks[name]["ok"], name)
+
+    def test_low_saturation_is_classified_before_the_foot_is_rounded(self):
+        stripe = ["#625656", "#7e6d6d", "#443f3f", "#625656"]
+        material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (T, 1, 1))
+        palette = ["#080707", "#1a1717", "#272222", "#342e2e", "#473e3e", "#534949", "#807070", "#808080"]
+        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, palette=palette)
+        lip, foot = box_wall.line_rows(T)
+        self.assertEqual(raw[foot.start, T // 2].tolist(), hex_rgba("#1a1717"))
+        _, _, clean = self.stage("clean", raw, stageId="03-clean", palette=palette, material=material)
+        self.assertEqual(clean[lip.start, T // 2].tolist(), hex_rgba("#807070"))
+
+    def test_03_draws_a_legacy_diagonal_in_one_color(self):
+        material = opaque(dark_earth())
+        palette = [f"#{value:02x}{value:02x}{value:02x}" for value in range(0, 256, 8)]
+        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, palette=palette)
+        role = "outer-top-left"
+        face, depth, _, mate = box_wall.face_map(role, T)
+        lip, foot = box_wall.line_rows(T)
+        diagonal = (face != mate) & (depth >= lip.stop) & (depth < foot.start)
+        # Old 02 atlases had a depth gradient along the crease.
+        legacy = raw.copy()
+        tile = box_wall.from_atlas(legacy, T)[0][role]
+        tile[diagonal, :3] = np.linspace(8, 36, diagonal.sum(), dtype=np.uint8)[:, None]
+
+        _, report, clean = self.stage("clean", legacy, stageId="03-clean", palette=palette, material=material)
+        tile = box_wall.from_atlas(clean, T)[0][role]
+        self.assertEqual(len(np.unique(tile[diagonal], axis=0)), 1)
+        self.assertTrue(next(row for row in report["checks"] if row["id"] == "boxDiagonal")["ok"])
+
+    def test_a_bright_orange_in_the_palette_does_not_replace_the_earth_coloured_lip(self):
+        material = opaque(dark_earth())
+        palette = [*EARTH, "#b5622f"]
+        _, _, composed = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, palette=palette)
+        _, _, clean = self.stage("clean", composed, stageId="03-clean", palette=palette)
+        lip, _ = box_wall.line_rows(T)
+        self.assertEqual(clean[lip.start, T // 2].tolist(), hex_rgba("#a8845a"))
+
+    def test_an_unavailable_colour_family_falls_back_to_the_nearest_eligible_hue(self):
+        material = opaque(dark_earth())
+        palette = PaletteTest.PALETTE
+        _, _, composed = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, palette=palette)
+        _, _, clean = self.stage("clean", composed, stageId="03-clean", palette=palette)
+        lip, foot = box_wall.line_rows(T)
+        pieces = box_wall.from_atlas(clean, T)
+        brightest = box_wall.straight_lights(pieces, T, slice(lip.stop, foot.start)).max()
+        self.assertEqual(clean[lip.start, T // 2].tolist(), hex_rgba("#2c4a86"))
+        self.assertGreaterEqual(float(clean[lip.start, T // 2, :3] @ box_wall.LUMA), brightest * 1.10)
+
+    def test_clean_without_a_composed_input_keeps_existing_palette_colours(self):
+        _, report, _, clean = self.cleaned()
+        painted = clean.copy()
+        lip, _ = box_wall.line_rows(T)
+        painted[lip.start, T // 2] = hex_rgba(report["palette"][0])
+        _, _, repeated = self.stage("clean-painted", painted, stageId="03-clean", palette=report["palette"], boxLines=False)
+        np.testing.assert_array_equal(repeated, painted)
+
+    def test_preserving_dark_material_keeps_the_faces_darker_and_passes_through_finish(self):
+        material = opaque(dark_earth())
+        palette = ["#080403", "#17100d", *EARTH, "#b5622f"]
+        floor = ground(T, (88, 70, 52))
+        lip, foot = box_wall.line_rows(T)
+        faces = slice(lip.stop, foot.start)
+        brightness = {}
+        for mode in ("auto", "preserve"):
+            run, pixel, raw = self.stage(f"pixel-{mode}", material, stageId="02-pixel", fromDesign=True,
+                                         wallTone=mode, palette=palette)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            _, clean, picture = self.stage(f"clean-{mode}", raw, stageId="03-clean", palette=palette, floor=floor)
+            _, touch, _ = self.stage(f"touch-{mode}", picture, stageId="04-touch", check=True, palette=palette)
+            _, finish, _ = self.finish(f"finish-{mode}", picture, palette, floor)
+            for report in (pixel["checks"], clean["checks"], touch["checks"], finish.values()):
+                self.assertEqual([row["id"] for row in report if row["level"] == "block" and not row["ok"]], [])
+            brightness[mode] = [box_wall.straight_lights(box_wall.from_atlas(atlas, T), T, faces).mean()
+                                for atlas in (raw, picture)]
+        self.assertTrue(all(dark < auto for dark, auto in zip(brightness["preserve"], brightness["auto"])), brightness)
+
     def test_02_composes_the_atlas_in_the_materials_own_colours_and_leaves_the_palette_to_03(self):
         material, report, composed, clean = self.cleaned()
         self.assertTrue(np.array_equal(composed, box_wall.atlas(box_wall.compose(material, T))))
@@ -87,7 +179,7 @@ class PixelStageTest(Tools):
         for name in ("canvas", "alpha", "materialOpaque", "materialRepeat", "materialTexture"):
             self.assertEqual((rows[name]["ok"], rows[name]["level"]), (True, "block"), name)
         # The light and join checks 05 blocks on are told early, as notices.
-        for name in ("boxLight", "boxFaces", "boxRim", "boxSeams"):
+        for name in ("boxLight", "boxFaces", "boxRim", "boxDiagonal", "boxSeams"):
             self.assertEqual((rows[name]["ok"], rows[name]["level"]), (True, "notice"), name)
         # The suggested colours come from the composed atlas, so the darkened faces are among them.
         _, after, _ = self.stage("clean-again", composed, stageId="03-clean", palette=report["palette"])
@@ -188,6 +280,28 @@ class PixelStageTest(Tools):
 
 
 class FinishStageTest(Tools):
+    def test_05_blocks_a_diagonal_painted_with_a_second_palette_color(self):
+        _, report, _, clean = self.cleaned()
+        palette = report["palette"]
+        painted = clean.copy()
+        role = "outer-top-left"
+        lip, _ = box_wall.line_rows(T)
+        y, x = lip.stop, box_wall.ROLES.index(role) * T + lip.stop
+        painted[y, x] = next(hex_rgba(color) for color in palette if hex_rgba(color) != clean[y, x].tolist())
+        _, checks, _ = self.finish("finish-painted", painted, palette)
+        self.assertTrue(checks["palette"]["ok"])
+        self.assertIn("boxDiagonal", checks)
+        row = checks["boxDiagonal"]
+        self.assertEqual((row["ok"], row["level"]), (False, "block"))
+        self.assertIn(f"{role} 1", row["text"])
+        self.assertIn({"x": x, "y": y, "width": 1, "height": 1}, row["areas"])
+
+    def test_the_foot_check_explains_when_the_palette_has_no_colour_darker_than_the_floor(self):
+        _, report, _, clean = self.cleaned()
+        _, checks, _ = self.finish("dark-floor", clean, report["palette"], ground(T, (0, 0, 0)))
+        self.assertEqual((checks["boxFoot"]["ok"], checks["boxFoot"]["level"]), (False, "block"))
+        self.assertEqual(checks["boxFoot"]["text"], "팔레트에 바닥보다 어두운 색이 없습니다.")
+
     def test_guides_only_gives_the_lines_where_the_rim_ends_and_the_foot_begins(self):
         """리뷰 7: 손질 draws them over the atlas. A straight top piece has one line under its rim and one over its foot."""
         _, report, _, clean = self.cleaned()
@@ -211,7 +325,7 @@ class FinishStageTest(Tools):
         self.assertTrue(np.array_equal(shade, box_wall.shade_atlas(box_wall.shade_pieces(T))))
         self.assertEqual([row["file"] for row in result["review"]], ["review/room.png"])
         self.assertIn("견본 방", result["review"][0]["label"])
-        for name in ("palette", "boxLight", "boxFaces", "boxRim", "boxSeams", "boxFloor", "boxFoot"):
+        for name in ("palette", "boxLight", "boxFaces", "boxRim", "boxDiagonal", "boxSeams", "boxFloor", "boxFoot"):
             self.assertEqual((checks[name]["ok"], checks[name]["level"]), (True, "block"), name)
 
     def test_without_a_floor_the_floor_checks_say_they_were_not_made(self):

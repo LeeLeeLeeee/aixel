@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, TILESET_FINISH_STAGE, isBoxWall, tilesetCanvas, type TileKindSettings, type TileTransform } from '../../shared/tileKinds'
+import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, isBoxWall, tilesetCanvas, type TileKindSettings, type TileTransform } from '../../shared/tileKinds'
 import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
@@ -437,6 +437,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const changedWords = !changedInput ? null : changedInput.asset
     ? `${stage.assetInputs?.find(({ slot }) => slot === changedInput.asset?.slot)?.label ?? '입력'} 새 판` : '앞 판 바뀜'
   const wallBlock = pieces.length && layout !== 'room' ? blocked.find((item) => item.level === 'block' && (item.areas?.length || item.cells.length)) : undefined
+  const wallFootBlock = boxWall && stageId === WALL_FINISH_STAGE ? blocked.find(({ id }) => id === 'boxFoot') : undefined
   const blockMarks = wallBlock ? marksOf(wallBlock) : []
   const blockPiece = wallBlock ? markedPiece(pieces, blockMarks) : -1
   const sheetPicture = wallSheetPicture({ resultShown: resultPicture, resultPicture: result?.afterPreview, checkPicture: wallBlock?.pictureUrl, cutPicture: cut?.preview })
@@ -747,7 +748,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     checkActions={p.onRecheck ? [{ id: 'recheck', label: '다시 검사', run: p.onRecheck, disabledWhy: locked ? '처리하는 중입니다' : null }] : undefined}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: !canEdit || !work?.undo || !!p.candidate ? '되돌릴 편집 없음' : null, run: () => void edit({ kind: 'undo' }) }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
-    note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
+    note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || wallFootBlock?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
     info={reading ? '' : failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
       : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">

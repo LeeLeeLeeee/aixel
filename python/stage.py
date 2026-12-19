@@ -547,7 +547,7 @@ def box_wall_pixelize(source, spec, skips):
             "이 재질로는 끊김 없는 벽 면을 만들 수 없습니다.",
             "디자인 단계에서 다른 재질을 고르거나 재질 시안을 다시 요청해 주세요.",
         )
-    image = np.ascontiguousarray(box_wall.atlas(box_wall.compose(source, size)))
+    image = np.ascontiguousarray(box_wall.atlas(box_wall.compose(source, size, settings={"tone": spec.get("wallTone")})))
     colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
     return image, colors, skips.keep([box_check(row) for row in rows])
 
@@ -1036,7 +1036,12 @@ def main(run_dir):
             image = source.copy()
         elif box:
             from kinds_wall import box_to_palette
-            image = box_to_palette(source, colors)
+            composed = (spec["stageId"] == "03-clean" and spec.get("boxLines")
+                        and source.shape[:2] == (spec["height"], spec["width"]) and np.all(source[..., 3] == 255))
+            size = spec["kindSpec"]["wall"]["tileSize"] if composed else None
+            floor = pixel.load_rgba(run_dir / "floor.png") if composed and spec.get("boxFloor") else None
+            material = pixel.load_rgba(run_dir / "box-material.png") if composed and spec.get("boxMaterial") else None
+            image = box_to_palette(source, colors, size, floor, material)
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:
