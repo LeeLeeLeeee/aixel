@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { TileInk } from '../../../shared/tileWorkspace'
+import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, usePixelViewport } from '../../editor/pixelCanvas'
 import { lineCells } from './TestMapCanvas'
 
 /**
@@ -21,42 +22,61 @@ export function PiecePixels(p: {
   onPickColor(color: string): void
   onLocked(): void
 }): React.JSX.Element {
+  const surface = useRef<HTMLDivElement>(null)
+  const source = useRef<HTMLCanvasElement>(null)
   const canvas = useRef<HTMLCanvasElement | null>(null)
   const pixels = useRef<ImageData | null>(null)
   const stroke = useRef<Map<string, TileInk> | null>(null)
   const last = useRef<{ x: number; y: number } | null>(null)
-  const [, redraw] = useState(0)
   const w = p.size, h = p.height ?? p.size
+  const shown = w * p.scale, shownH = h * p.scale
+  const area = usePixelViewport(surface, null, shown, shownH)
+  const redraw = useCallback(() => {
+    if (!area) return
+    const draw = beginPixelDraw(canvas.current, area)
+    if (!draw || !source.current) return
+    drawPixelImage(draw.ctx, source.current, area.width, area.height, draw.clip)
+    drawPixelGrid(draw.ctx, area, draw.clip, w, h, ['#00000027', '#00000027'])
+  }, [area, w, h])
+  const redrawRef = useRef(redraw)
+  useLayoutEffect(() => {
+    redrawRef.current = redraw
+    redraw()
+  }, [redraw])
   const mask = useRef<Uint8Array>(new Uint8Array())
   useEffect(() => { mask.current = Uint8Array.from(atob(p.editable), (c) => c.charCodeAt(0)) }, [p.editable])
   useEffect(() => {
     const image = new Image()
     image.onload = () => {
-      const ctx = canvas.current?.getContext('2d')
-      if (!ctx) return
-      ctx.clearRect(0, 0, w, h)
+      const bitmap = document.createElement('canvas')
+      bitmap.width = w
+      bitmap.height = h
+      const ctx = bitmap.getContext('2d')!
       ctx.drawImage(image, 0, 0)
       pixels.current = ctx.getImageData(0, 0, w, h)
-      redraw((n) => n + 1)
+      source.current = bitmap
+      redrawRef.current()
     }
     image.src = p.picture
+    return () => { image.onload = null }
   }, [p.picture, w, h])
   const at = (event: React.PointerEvent) => {
-    const rect = canvas.current!.getBoundingClientRect()
-    return { x: Math.floor((event.clientX - rect.left) / rect.width * w), y: Math.floor((event.clientY - rect.top) / rect.height * h) }
+    return pixelCell(event, surface.current!.getBoundingClientRect(), w, h, window.devicePixelRatio)
   }
   const paint = (x: number, y: number, quiet = false): void => {
     if (x < 0 || y < 0 || x >= w || y >= h || !p.color || !stroke.current) return
     if (!mask.current[y * w + x]) return quiet ? undefined : p.onLocked()
     stroke.current.set(`${x},${y}`, { x, y, color: p.color })
-    const ctx = canvas.current!.getContext('2d')!
+    const ctx = source.current?.getContext('2d')
+    if (!ctx) return
     ctx.fillStyle = p.color
     ctx.fillRect(x, y, 1, 1)
+    redraw()
   }
-  const shown = w * p.scale, shownH = h * p.scale
-  return <div className="tm-pixels" style={{ width: shown, height: shownH }}>
-    <canvas ref={canvas} width={w} height={h} role="img" aria-label="조각 픽셀" className="tm-pixels-canvas"
-      style={{ width: shown, height: shownH, cursor: p.disabledWhy ? 'not-allowed' : p.tool === 'picker' ? 'copy' : 'crosshair' }}
+  const bitmap = area ? pixelCanvasProps(area) : null
+  return <div ref={surface} className="tm-pixels" style={{ width: shown, height: shownH }}>
+    <canvas ref={canvas} {...bitmap} role="img" aria-label="조각 픽셀" className="tm-pixels-canvas"
+      style={{ ...bitmap?.style, cursor: p.disabledWhy ? 'not-allowed' : p.tool === 'picker' ? 'copy' : 'crosshair' }}
       onPointerDown={(event) => {
         if (p.disabledWhy || event.button !== 0) return
         const { x, y } = at(event)
@@ -88,9 +108,5 @@ export function PiecePixels(p: {
         stroke.current = null
         if (cells.length) p.onPaint(cells)
       }} />
-    <svg className="tm-pixels-grid" width={shown} height={shownH} aria-hidden="true">
-      {Array.from({ length: w - 1 }, (_, i) => <line key={`x${i}`} x1={(i + 1) * p.scale + 0.5} y1={0} x2={(i + 1) * p.scale + 0.5} y2={shownH} />)}
-      {Array.from({ length: h - 1 }, (_, i) => <line key={`y${i}`} x1={0} y1={(i + 1) * p.scale + 0.5} x2={shown} y2={(i + 1) * p.scale + 0.5} />)}
-    </svg>
   </div>
 }

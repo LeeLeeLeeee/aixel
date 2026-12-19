@@ -25,13 +25,13 @@ function screenBounds(rect: DOMRect, ratio: number) {
 }
 
 export function usePixelViewport(
-  surface: RefObject<HTMLElement | null>, scroll: RefObject<HTMLElement | null>, width: number, height: number, enabled = true
+  surface: RefObject<HTMLElement | null>, scroll: RefObject<HTMLElement | null> | null, width: number, height: number, enabled = true
 ): PixelViewport | null {
   const [area, setArea] = useState<PixelViewport | null>(null)
   const [ratio, setRatio] = useState(() => window.devicePixelRatio)
   useLayoutEffect(() => {
     const art = surface.current
-    const pane = scroll.current
+    const pane = scroll?.current ?? art
     if (!enabled || !art || !pane) return
     const update = () => {
       const ratio = window.devicePixelRatio
@@ -172,20 +172,18 @@ export function drawPixelGrid(
   ctx: CanvasRenderingContext2D, area: PixelViewport, clip: Rect, columns: number, rows: number, colors: [string, string], flip = false
 ): void {
   const line = Math.max(1, Math.round(area.ratio))
-  const total = Math.max(line + 1, Math.round(2 * area.ratio))
-  const firstX = Math.max(1, pixelIndex(clip.x - total, area.width, columns))
-  const lastX = Math.min(columns - 1, pixelIndex(clip.x + clip.width + total, area.width, columns) + 1)
-  const firstY = Math.max(1, pixelIndex(clip.y - total, area.height, rows))
-  const lastY = Math.min(rows - 1, pixelIndex(clip.y + clip.height, area.height, rows) + 1)
+  const firstX = Math.max(1, pixelIndex(clip.x - line, area.width, columns))
+  const lastX = Math.min(columns - 1, pixelIndex(clip.x + clip.width + line, area.width, columns) + 1)
+  const firstY = Math.max(1, pixelIndex(clip.y - line, area.height, rows))
+  const lastY = Math.min(rows - 1, pixelIndex(clip.y + clip.height + line, area.height, rows) + 1)
   for (const [i, color] of colors.entries()) {
-    const size = i === 0 ? line : total - line
-    const offset = i === 0 ? 0 : line
+    const offset = i === 0 ? -line : 0
     ctx.fillStyle = color
     for (let x = firstX; x <= lastX; x++) {
-      ctx.fillRect(pixelEdge(x, area.width, columns) + (flip ? -offset - size : offset), clip.y, size, clip.height)
+      ctx.fillRect(pixelEdge(x, area.width, columns) + (flip ? -offset - line : offset), clip.y, line, clip.height)
     }
     for (let y = firstY; y <= lastY; y++) {
-      ctx.fillRect(clip.x, pixelEdge(y, area.height, rows) + offset, clip.width, size)
+      ctx.fillRect(clip.x, pixelEdge(y, area.height, rows) + offset, clip.width, line)
     }
   }
 }
