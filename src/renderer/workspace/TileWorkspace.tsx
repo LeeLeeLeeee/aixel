@@ -224,10 +224,17 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }, [p.kind, readMap, root, assetId])
   const room = work?.room ?? (!p.candidate ? stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))?.image : null)
   const placements = shownWork?.placements ?? []
+  const cutsById = new Map(cuts.map((piece) => [piece.id, piece]))
+  const roomParts = placements.flatMap((position, roomIndex) => {
+    const id = roomCutAt(placements, placed, roomIndex, !!pair)
+    const picture = cutsById.get(id) ?? cutsById.get(position.cut)
+    return picture ? [{ ...position, cut: picture.id, picture, roomIndex }] : []
+  })
   const locked = p.busy || p.going || editing || (!!stage.heldWhy && !p.candidate)
   const canEdit = !!work && !locked && (!p.waiting || !!p.candidate)
-  const finishWhy = !canEdit || !hash ? '지금 작업본을 고칠 수 없음' : checkingOrientation || previewOrientation ? '타일 비교 중' : null
-  const paintWhy = variantPicked ? '변형 안쪽은 칠할 수 없음' : checkingOrientation || previewOrientation ? '타일 비교 중' : null
+  const compareWhy = checkingOrientation || previewOrientation ? '타일 비교 중' : null
+  const finishWhy = !canEdit || !hash ? '지금 작업본을 고칠 수 없음' : compareWhy
+  const paintWhy = variantPicked ? '변형 안쪽은 칠할 수 없음' : compareWhy
   const canRegion = canEdit && !p.candidate && !!p.onRegion
   useEffect(() => {
     if (focusWeight && !finishWhy) {
@@ -291,6 +298,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     void editFinish(
       (seen) => id ? window.aixelStages.removeTileVariant(target, side, id, seen) : window.aixelStages.addTileVariant(target, side, seen),
       (next) => {
+        if (id) setPlaced((all) => Object.fromEntries(Object.entries(all).filter(([, cut]) => cut !== id)))
         if (selectionRevision.current !== selectionAtStart) return
         pick(id ? variantRow(next, side)[0] : next.variants[side].at(-1) ?? variantRow(next, side)[0])
       }
@@ -319,10 +327,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   let repeatCanvas = false
   const repairMode = mode === 'protected-repair' && !!cut?.protectedRepair
   const activeTool = repairMode ? mode : p.candidate || mode === 'protected-repair' ? 'paint' : mode
-  let canvasMode: TileCanvasMode = canEdit && !paintWhy ? activeTool : 'view'
+  const activeToolWhy = activeTool === 'arrange' ? compareWhy : paintWhy
   const crop = canEdit && mode === 'crop' ? work?.crop : null
   const compose = stage.def.candidates && designPicture?.tileJoinCorrections !== undefined
   const resultPicture = !!result && !p.candidate
+  const showTileRoom = !resultPicture && settings?.kind === 'tileset' && placements.length > 0 && layout !== 'cut'
+  const arrangeRoom = showTileRoom && layout === 'room' && !pair
+  let canvasMode: TileCanvasMode = canEdit && !activeToolWhy && (activeTool !== 'arrange' || arrangeRoom) ? activeTool : 'view'
   if (compose || (designPicture && !work)) {
     background = designPicture.preview ?? undefined
     canvasMode = 'view'
@@ -338,22 +349,15 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     parts = Array.from({ length: repeat ** 2 }, (_, i) => ({ cut: cut.id, x: i % repeat * cut.width, y: Math.floor(i / repeat) * cut.height, picture: cut }))
     canvasLabel = `재질 ${repeat}×${repeat} 반복`
     repeatCanvas = true
-  } else if (!resultPicture && settings?.kind === 'tileset' && placements.length && layout !== 'cut') {
+  } else if (showTileRoom) {
     ;({ width, height } = tilesetCanvas(settings.tileset))
-    parts = placements.flatMap((position, index) => {
-      const id = placed[index] ?? position.cut
-      const picture = cuts.find(({ id: value }) => value === id)
-      return picture ? [{ ...position, cut: id, picture }] : []
-    })
+    parts = roomParts
     canvasLabel = settings.tileset.view === 'quarter' ? '쿼터뷰 견본 방' : '타일셋 견본 방'
   }
   if (resultPicture && result.tileResultSize) ({ width, height } = result.tileResultSize)
   if (pair && placements.length && settings?.kind === 'tileset') {
     ;({ width, height } = tilesetCanvas(settings.tileset))
-    parts = placements.flatMap((position) => {
-      const picture = cuts.find(({ id }) => id === position.cut)
-      return picture ? [{ ...position, picture }] : []
-    })
+    parts = roomParts
   }
   // W82 Tkind: a tileset's pieces sit in an 8-column grid beside the 견본 방, which first fits beside it (맞춰 보기).
   const referenceCrop = work?.referenceCrop ?? work?.crop
@@ -419,7 +423,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const paints = canEdit && (canvasMode === 'paint' || canvasMode === 'protected-repair' || canvasMode === 'horizontal' || canvasMode === 'vertical')
   // W82: 시안 and pieces are not time: they are a list in the right column (176), each with its picture and its words
   // (고름 · 지금, 견본 방 쓰임, 검사). The timeline stays for 움직이는 타일 only.
-  const useCount = (id: string): number => placements.filter((_, index) => roomCutAt(placements, placed, index, !!pair) === id).length
+  const useCount = (id: string): number => roomParts.filter(({ cut }) => cut === id).length
   const listItems = stage.def.candidates ? design.map(({ id, number, preview }) => ({ id, name: `시안 ${number}`, preview,
     words: id === stage.design?.pickedId ? '고름' : '', current: id === stage.design?.pickedId }))
     : motion || p.kind === 'material' || pieceGrid ? [] : cuts.map(({ id, preview }, i) => ({ id, name: columns[i]?.label ?? `조각 ${i + 1}`, preview, current: id === cut?.id,
@@ -437,7 +441,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       <span className="tw-list-words">{item.words}</span>
     </button>)}
   </div> : null
-  const uses = !stage.def.candidates && !variantPicked && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
+  const uses = !stage.def.candidates && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
   const designStage = p.stages.find(({ def }) => def.candidates && def.id !== stageId)
   // W82 Tkind (KindWall): a wall's blocking check with marks: which piece it is in, and its cells on that piece.
   const pieces = wallPieces(settings)
@@ -565,13 +569,6 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       <IconButton icon="stack" label="위아래 뒤집기" disabledWhy={orientationWhy}
         onClick={() => void showOrientation({ cut: picked, rotate: 0, flipX: false, flipY: true })} />
     </div>
-    {rebuildNote ? <div className="tw-rebuild-note">
-      <span role="status">{rebuildNote}</span>
-      {rebuildNote === REBUILD_WEIGHTS_LOST ? <button type="button" className="ws-btn" onClick={() => {
-        if (!variantRow(finish, 'upper').includes(picked) && !variantRow(finish, 'lower').includes(picked)) pick(variantRow(finish, 'upper')[0])
-        setFocusWeight(true)
-      }}>비율 정하기</button> : null}
-    </div> : null}
   </div> : null
   return <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={tasks}
@@ -623,11 +620,14 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     </div>}
     tools={<>
       {tools.map(({ id, label, icon }) => <IconButton key={id} icon={icon} label={label} tip="right" pressed={activeTool === id}
-        disabledWhy={paintWhy ?? (canEdit ? null : !work ? '작업본 없음' : locked ? '다른 일 진행 중' : '결과를 받거나 버린 뒤')} onClick={() => {
+        disabledWhy={(id === 'arrange' ? compareWhy : paintWhy) ?? (canEdit ? null : !work ? '작업본 없음' : locked ? '다른 일 진행 중' : '결과를 받거나 버린 뒤')} onClick={() => {
         setMode(id)
         setNote('')
         if ((id === 'region' || id === 'paint') && p.kind === 'wall') setLayout('sheet')
-        if (id === 'arrange' && placements.length) setLayout('room')
+        if (id === 'arrange' && placements.length) {
+          setPickedCheck(null)
+          setLayout('room')
+        }
         if (id === 'protected-repair' && cut?.protectedRepair) {
           setPickedCheck(null)
           setLayout('sheet')
@@ -654,7 +654,16 @@ export function TileWorkspace(p: Props): React.JSX.Element {
             setNote('')
             setReason(why)
           }} /> : null}
-        {finish ? <div className="tw-room-bar">{layoutButtons}</div> : null}
+        {finish ? <div className="tw-room-bar">
+          {layoutButtons}
+          {rebuildNote ? <div className="tw-rebuild-note">
+            <span role="status">{rebuildNote}</span>
+            {rebuildNote === REBUILD_WEIGHTS_LOST ? <button type="button" className="ws-btn" onClick={() => {
+              if (!variantRow(finish, 'upper').includes(picked) && !variantRow(finish, 'lower').includes(picked)) pick(variantRow(finish, 'upper')[0])
+              setFocusWeight(true)
+            }}>비율 정하기</button> : null}
+          </div> : null}
+        </div> : null}
         {checkingOrientation ? <div className="tw-empty" role="status">타일 검사 중</div>
         : previewOrientation && cut ? <div className="tw-preview">
           <PieceCompare before={cut.preview} after={previewOrientation.result.image}
@@ -678,17 +687,15 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         : parts.length || background || sheetCheck ? <TileCanvas reference={reference} referenceRepeat={repeatCanvas ? repeat : undefined}
           referenceFraming={crop ? null : cropReference} label={canvasLabel} width={width} height={height}
           scale={canvasScale} grid={repeatCanvas ? grid : undefined} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? sheetCheck?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}
-          selected={cut?.id ?? null} editable={canEdit && !paintWhy} color={ink} crop={crop} check={sheetCheck} focus={focus} region={region}
+          selected={cut?.id ?? null} editable={canEdit && !activeToolWhy} color={ink} crop={crop} check={sheetCheck} focus={focus} region={region}
           corrections={corrections ? designPicture?.tileJoinCorrections : undefined} scroll={scroll.current}
           guides={!resultPicture && !p.candidate ? work?.guides : undefined}
-          marked={pieceGrid && layout === 'room' && !variantPicked ? cut?.id ?? null : null} outline={shownPiece >= 0 ? pieces[shownPiece] : null}
+          marked={pieceGrid && layout === 'room' ? cut?.id ?? null : null} outline={shownPiece >= 0 ? pieces[shownPiece] : null}
           onScroll={(left, top) => { scroll.current = { left, top }; hold(finish ? picked : cut?.id ?? '', zoom) }}
           onSelect={pick} onRegion={(_id, cells) => setRegion(cells)} onCrop={(x, y) => { if (cut) void edit({ kind: 'crop', cut: cut.id, x, y }) }}
-          onArrange={(index) => {
-            const at = placements[index]
-            if (!at || paintWhy) return
-            if (cuts.some(({ id }) => id === selected)) setPlaced((all) => ({ ...all, [index]: selected }))
-            else pick(placed[index] ?? at.cut)
+          onArrange={(index, id) => {
+            if (cutsById.has(selected)) setPlaced((all) => ({ ...all, [index]: selected }))
+            else pick(id)
           }}
           onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam, ...(repairMode && { repairProtected: true }) })}
           onProtected={() => setNote(repairMode ? '검사에 나온 보호 칸을 골라 주세요.' : '보호 칸이나 투명 칸에는 칠할 수 없습니다.')} />
@@ -742,7 +749,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       </aside> : null}
       {pieceGrid ? <PieceGrid pieces={sheetPieces} picked={finish ? picked : cut?.id ?? null} uses={useCount} counted={placements.length > 0}
         columns={finish?.tiles.length === 16 ? 4 : undefined} onPick={pickItem}>
-        {finish ? <TilesetVariantRows finish={finish} names={variantNames} picked={picked} preview={previewOf} why={finishWhy}
+        {finish ? <TilesetVariantRows finish={finish} names={variantNames} picked={picked} preview={previewOf}
+          uses={placements.length ? useCount : undefined} why={finishWhy}
           onPick={pickItem} onAdd={changeVariant} /> : null}
       </PieceGrid> : null}
     </div>}

@@ -28,11 +28,12 @@ function variantName(side: VariantSide, index: number): string {
   return `${SIDES[side]} ${index ? `변형 ${index}` : '기본'}`
 }
 
-export function TilesetVariantRows({ finish, names, picked, preview, why, onPick, onAdd }: {
+export function TilesetVariantRows({ finish, names, picked, preview, uses, why, onPick, onAdd }: {
   finish: TilesetFinish
   names: Record<VariantSide, string | undefined>
   picked: string
   preview(id: string): string | undefined
+  uses?(id: string): number
   why: string | null
   onPick(id: string): void
   onAdd(side: VariantSide): void
@@ -50,7 +51,7 @@ export function TilesetVariantRows({ finish, names, picked, preview, why, onPick
             const image = preview(id)
             const weight = weights[index]
             return <button key={id} type="button" className="tw-variant-tile" aria-label={name} aria-pressed={id === picked}
-              title={`${name} · 비율 ${weight}`} onClick={() => onPick(id)}>
+              title={`${name} · 비율 ${weight}${uses ? ` · 방에서 ${uses(id)}곳` : ''}`} onClick={() => onPick(id)}>
               <span className="tw-piece-cell">{image ? <img src={image} alt="" /> : null}</span>
               <span>{index ? `변형 ${index}` : '기본'}</span>
               <span className="tw-variant-weight">{weight}{id === picked ? ' · 고름' : ''}</span>
