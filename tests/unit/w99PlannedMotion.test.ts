@@ -8,9 +8,10 @@ import { createLibrary, openLibrary, type Library } from '../../src/core/library
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { documentHash, type StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
+import { findMotions, openMotion, readMotion, rebaseMotion } from '../../src/core/stages/motions'
+import { PARTS } from '../../src/core/stages/character'
 import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
@@ -195,6 +196,29 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first] } })).rejects.toThrow('손질한 컷 1번')
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first], overwriteHand: true } }, '',
       { columns: 1, rows: 1, painted: [1], cell: 128, color: source.palette[1], size: source })).resolves.toBeTruthy()
+  }, 120_000)
+
+  it('새 기준을 고르면 모든 컷을 새 기준 그림으로 시트 한 장에 다시 그린다', async () => {
+    const stageId = await createPlannedMotion(target(), { name: '숨쉬기', description: '', loop: true, reference: { name: '없음' } })
+    const { stage, asset } = await stageOf('숨쉬기')
+    await run(stageId, stage, { kind: 'motionPlan' }, JSON.stringify({ cuts: [{ durationMs: 200, poseText: '숨 들이쉼', grounded: true }, { durationMs: 200, poseText: '숨 내쉼', grounded: true }] }))
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const sheet = { columns: 2, rows: 1, painted: [1, 2], cell: 128, color: source.palette[1], size: source }
+    await (await run(stageId, stage, { kind: 'stage' }, '', sheet)).accept()
+    const old = (await readMotion(stage)).source
+    // 이미 그린 동작은 같은 기준으로 다시 「그림 만들기」를 보내지 않는다.
+    await expect(run(stageId, stage, { kind: 'stage' })).rejects.toThrow('이미 그린 동작입니다')
+    await new StageStore<PixelDocument>(asset, PARTS).commitVersion('human')
+    await rebaseMotion({ ...target(), stageId })
+    const fresh = (await readMotion(stage)).source
+    expect(fresh).not.toEqual(old)
+    const redraw = await run(stageId, stage, { kind: 'stage' }, '', sheet)
+    expect(redraw.prepared.planned).toMatchObject({ send: (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId), rebase: true })
+    await redraw.accept()
+    const draft = await stage.readDraft()
+    expect(draft.origin?.inputs[0]).toEqual(fresh)
+    expect(draft.history.done).toEqual([])
+    expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ stale: [], handCuts: [] })
   }, 120_000)
 
   it('계획 답이 형식에 맞지 않으면 계획을 쓰지 않는다', async () => {

@@ -308,7 +308,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       const leave = () => page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await asset.click()
       await expectNewMotion(page)
-      await next.click()
+      await makeFromModel(page)
       await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expectMotion(page, '걷기', 60_000)
       const handle = await openAsset(fixture.library, assetId)
@@ -431,7 +431,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       // 늦게 온 응답은 그 동작의 것: 걷기의 답을 기다리는 사이 대기로 옮기면 대기 화면은 그대로다.
       await pickMenu(page, '새 동작 · 대기')
       await expectNewMotion(page)
-      await next.click()
+      await makeFromModel(page)
       await expectMotion(page, '대기', 300_000)
       const idleId = `motion-${(await openAsset(fixture.library, assetId)).meta.motions['대기']}`
       await leave()
