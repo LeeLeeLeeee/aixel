@@ -169,6 +169,11 @@ export async function getStageRunOptions(request?: RunStartRequest): Promise<Pre
   return { ...await getSettings(), resourceRoot: app.getAppPath(), inputVersion: request?.inputVersion }
 }
 
+export async function getExportOptions(): Promise<{ resourceRoot: string; pythonPath?: string }> {
+  const { pythonPath } = await readSettings()
+  return { resourceRoot: app.getAppPath(), pythonPath: pythonPath === defaultSettings.pythonPath ? undefined : pythonPath }
+}
+
 function withRun(root: string, stage: StageView): StageView {
   const run = runs?.active({ root, assetId: stage.assetId, stageId: stage.def.id })
   if (!run) return stage

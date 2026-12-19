@@ -4,15 +4,18 @@ import { isPictureRigIssue, type MotionRedoRuleFile, type MotionView } from '../
 type RedoFindings = Pick<MotionView, 'frames' | 'rigFailures' | 'drawnBlocks' | 'review' | 'model'>
 
 const CUT_PREFIX = /^(?:컷 (\d+)\s*[:·]?\s*|(\d+)번(?: 컷)?\s*[:·]\s*)/
+const MAX_FINDING_LENGTH = 512
 const nonEmpty = z.string().min(1)
+// These bundled patterns use no quantified groups. Reject them before compiling to avoid nested repetition.
+const rulePattern = nonEmpty.refine((pattern) => !/\)(?:[+*?]|\{\d)/.test(pattern)).transform((pattern) => new RegExp(pattern))
 const rulesSchema = z.object({
   pictureLinesPerCut: z.number().int().positive(),
   betweenCutRules: z.array(nonEmpty),
   excludedReviewKinds: z.array(nonEmpty),
   emptyCutSummaryPrefix: nonEmpty,
-  geometry: nonEmpty.transform((pattern) => new RegExp(pattern)),
+  geometry: rulePattern,
   instructions: z.array(z.object({
-    pattern: nonEmpty.transform((pattern) => new RegExp(pattern)),
+    pattern: rulePattern,
     text: nonEmpty
   })).min(1),
   fallback: nonEmpty
@@ -36,12 +39,16 @@ export function getMotionRedoRules(): RulesResult {
 }
 
 function instruction(finding: string, rules: Rules): string {
-  const text = finding.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
+  const long = finding.length > MAX_FINDING_LENGTH
+  const excerpt = finding.slice(0, MAX_FINDING_LENGTH).trim().replace(/\s+/g, ' ')
+  const text = long ? excerpt + '…' : excerpt.replace(/[.!?]+$/, '')
   const fill = (template: string, matches?: RegExpExecArray): string =>
     template.replace(/\$(\d+)/g, (_token, n: string) => n === '0' ? text : matches?.[Number(n)] ?? '')
-  for (const { pattern, text: template } of rules.instructions) {
-    const match = pattern.exec(text)
-    if (match) return fill(template, match)
+  if (!long) {
+    for (const { pattern, text: template } of rules.instructions) {
+      const match = pattern.exec(text)
+      if (match) return fill(template, match)
+    }
   }
   return fill(rules.fallback)
 }
@@ -91,13 +98,15 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
     if (number > 0) add(number, detail, false)
   }
   // Give concrete crop and size findings first claim on the available lines.
-  pictureNotices.filter(({ detail }) => rules.geometry.test(detail)).forEach(addPictureNotice)
+  const geometry = ({ detail }: (typeof pictureNotices)[number]) =>
+    detail.length <= MAX_FINDING_LENGTH && rules.geometry.test(detail)
+  pictureNotices.filter(geometry).forEach(addPictureNotice)
   // Older reports have prose only, without the issue kinds needed here.
   for (const { kind, frame, part, note } of motion.review?.issues ?? []) {
     if (rules.excludedReviewKinds.includes(kind)) continue
     add(frame, `${part} · ${note}`, false)
   }
-  pictureNotices.filter(({ detail }) => !rules.geometry.test(detail)).forEach(addPictureNotice)
+  pictureNotices.filter((notice) => !geometry(notice)).forEach(addPictureNotice)
 
   const lines = motion.frames.flatMap(({ id }, index) => {
     if (!picked.has(id)) return []

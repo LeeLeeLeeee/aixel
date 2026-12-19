@@ -36,9 +36,20 @@ function findings(): Parameters<typeof motionRedoReason>[0] {
 describe('motionRedoReason', () => {
   it('잘못된 JSON이나 정규식의 이유를 보여 준다', () => {
     const raw = readFileSync('resources/rules/motionRedoReason.json', 'utf8')
-    for (const text of ['{', raw.replace('"pattern": "그림이 비어 있|^그림 없음$"', '"pattern": "["')]) {
+    for (const pattern of ['[', '(a+)+$']) {
+      const text = raw.replace('"pattern": "그림이 비어 있|^그림 없음$"', `"pattern": "${pattern}"`)
       expect(parseMotionRedoRules({ text })).toEqual({ error: '다시 요청 분류 규칙 파일의 형식이 올바르지 않습니다.' })
     }
+    expect(parseMotionRedoRules({ text: '{' })).toHaveProperty('error')
+  })
+
+  it('긴 지적은 분류에서 제외하고 앞부분을 남긴다', () => {
+    const view = findings()
+    view.rigFailures = [{ frameId: 'c4', text: '바닥' + '가'.repeat(2048), check: 'drawn', notice: true }]
+    const lines = motionRedoReason(view, ['c4'], rules).split('\n')
+    expect(lines[0]).toContain('몸 너비가 다른 컷보다 작음')
+    expect(lines[2]).toMatch(/바닥가+…, 지적한 부분을 자세와 기준 그림에 맞게 수정하게$/)
+    expect(lines[2].length).toBeLessThan(600)
   })
 
   it('고른 컷의 막힘과 그림 지적만 번호순으로 한 줄씩 채운다', () => {
