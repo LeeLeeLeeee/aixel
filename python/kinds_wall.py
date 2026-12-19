@@ -685,7 +685,7 @@ def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, pa
     return [*checks, seams]
 
 
-def quarter_checks(image, size, count, *, level="block", skips=None):
+def quarter_checks(image, size, count, *, level="block", skips=None, material=None, material_scale=None, reference=None):
     import box_wall
     import quarter_box_synthesis as q
     from stage import check
@@ -700,11 +700,19 @@ def quarter_checks(image, size, count, *, level="block", skips=None):
                           "벽 밑 줄, 어두운 면, 밝은 면, 윗단 끝 순으로 밝아져야 합니다.",
                           "맞음" if ok else "밝기 확인", level=level))
     if skips is None or skips.wants("boxSeams", BOX_LABELS["boxSeams"], level):
-        marks = q.seam_marks(image, joins)
+        side_joins = ((joins > 0) & ((bands == q.EAST) | (bands == q.WEST))
+                      if material_scale is not None else None)
+        marks = q.seam_marks(image, joins, side_joins, reference)
         heights = q.height_marks(image, bands, size, count)
         row = tile_location_check("boxSeams", BOX_LABELS["boxSeams"],
                                   "모서리와 벽이 맞닿는 높이와 끝 열의 색을 확인해 주세요.", marks | heights, level=level)
         row["restoreAreas"] = [] if heights.any() else row["areas"]
+        if material is not None and material_scale is not None:
+            repeat = next(row for row in q.material_checks(material, size, material_scale) if row["id"] == "materialRepeat")
+            if not repeat["ok"]:
+                row["ok"] = False
+                row["amount"] = "재질 이음 확인"
+                row["text"] = f'{repeat["detail"]} · 디자인 단계에서 재질을 확인해 주세요.'
         rows.append(row)
     return rows
 
@@ -717,7 +725,7 @@ def box_alpha(image, settings, fits):
     return image[..., 3] != (bands > 0) * 255
 
 
-def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None, material_tile_size=None):
+def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None, material_scale=None):
     """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
     rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
     samples = np.full((len(rgb), 1, 4), 255, np.uint8)
@@ -729,10 +737,10 @@ def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_
         mapped[image[..., 3] == 0] = 0
         if size is None:
             return mapped
-        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material, material_tile_size)
+        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material, material_scale)
     if size is not None:
         import box_wall
-        return box_wall.palette_pieces(image, mapped, size, colors, floor, material, material_tile_size)
+        return box_wall.palette_pieces(image, mapped, size, colors, floor, material, material_scale=material_scale)
     return mapped
 
 
@@ -783,6 +791,12 @@ def run_box(folder, settings, colors, args, review, skips):
         if fits:
             samples()
         return [], {}
+    scale = args.get("boxMaterialScale") if quarter else None
+    quarter_input = {
+        "material_scale": scale,
+        "material": load_rgba(folder / "box-material.png") if scale is not None else None,
+        "reference": load_rgba(folder / "box-reference.png") if scale is not None and (folder / "box-reference.png").exists() else None,
+    }
     holes = box_alpha(source, settings, fits)
     off = (source[..., 3] == 255) & ~np.isin(colour_keys(source), [int(color[1:], 16) for color in colors])
     checks = [
@@ -796,10 +810,10 @@ def run_box(folder, settings, colors, args, review, skips):
             if not row["ok"]:
                 row["text"] += " 04 손질에서 고쳐 주세요."
         if quarter and fits and holes.any():
-            checks.extend(quarter_checks(source, size, count, skips=skips))
+            checks.extend(quarter_checks(source, size, count, skips=skips, **quarter_input))
         return checks, {}
     if quarter:
-        checks.extend(quarter_checks(source, size, count, skips=skips))
+        checks.extend(quarter_checks(source, size, count, skips=skips, **quarter_input))
     else:
         checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors))
     if not quarter and floor is None:

@@ -309,6 +309,8 @@ export interface PixelDocument {
    * Its cells are not held to the palette yet. Only on that 02 picture: 03's result does not carry it.
    */
   paletteLater?: true
+  /** The material PNG and scale fixed by box-wall synthesis. Quarter walls carry the 03 atlas for seam checks. */
+  boxWallTexture?: { material: BlobRef; scale: number; reference?: BlobRef }
   /** Pinned mortar cells in canvas coordinates (row-major indices), by frame id. */
   tileMortar?: Record<string, number[]>
   materialCrop?: { x: number; y: number }
@@ -391,6 +393,16 @@ function readPixelDocument(value: unknown): PixelDocument {
   }
   if (raw.tileContactsPrepared === true) doc.tileContactsPrepared = true
   if (raw.paletteLater === true) doc.paletteLater = true
+  if (raw.boxWallTexture != null) {
+    const { material, scale, reference } = asRecord(raw.boxWallTexture, 'boxWallTexture')
+    if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0) {
+      throw new Error('벽 재질 배율을 읽을 수 없습니다.')
+    }
+    doc.boxWallTexture = {
+      material: blob(material, 'boxWallTexture.material'), scale,
+      ...(reference != null && { reference: blob(reference, 'boxWallTexture.reference') })
+    }
+  }
   if (raw.materialCrop != null) {
     const crop = asRecord(raw.materialCrop, 'materialCrop')
     doc.materialCrop = { x: asInt(crop.x, 'materialCrop.x', 0), y: asInt(crop.y, 'materialCrop.y', 0) }
