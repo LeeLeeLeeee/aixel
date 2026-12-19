@@ -136,11 +136,11 @@ export function registerStyleRunHandlers(handlers: Partial<AixelStyleRunApi>): v
 }
 
 function registerRun<K extends keyof AixelStyleRunApi>(
-  key: K, invoke: (api: Partial<AixelStyleRunApi>, input: Parameters<AixelStyleRunApi[K]>[0]) => ReturnType<AixelStyleRunApi[K]> | undefined
+  key: K, invoke: (api: Partial<AixelStyleRunApi>, input: Parameters<AixelStyleRunApi[K]>[0], event: Electron.IpcMainInvokeEvent) => ReturnType<AixelStyleRunApi[K]> | undefined
 ): void {
-  ipcMain.handle(STYLE_RUN_IPC[key], async (_event, input: Parameters<AixelStyleRunApi[K]>[0]) => {
+  ipcMain.handle(STYLE_RUN_IPC[key], async (event, input: Parameters<AixelStyleRunApi[K]>[0]) => {
     try {
-      return await invoke(runHandlers, input) ?? { ok: false, error: '아직 화풍 요청을 보낼 수 없습니다.' }
+      return await invoke(runHandlers, input, event) ?? { ok: false, error: '아직 화풍 요청을 보낼 수 없습니다.' }
     } catch (error) {
       captureError(error)
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -189,6 +189,8 @@ export function registerStyleIpc(): void {
   registerRun('suggestFeatures', (api, input) => api.suggestFeatures?.(input))
   registerRun('redraw', (api, input) => api.redraw?.(input))
   registerRun('cancelRedraw', (api, input) => api.cancelRedraw?.(input))
-  registerRun('pixelize', (api, input) => api.pixelize?.(input))
+  registerRun('pixelize', (api, input, { sender }) => api.pixelize?.(input, (display) => {
+    if (!sender.isDestroyed()) sender.send(STYLE_IPC.pixelizeProgress, input.runId, display)
+  }))
   registerRun('cancelPixelize', (api, input) => api.cancelPixelize?.(input))
 }

@@ -276,8 +276,8 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
   try {
     const stage = await operation()
-    // The effect workspace uses this reply for the next edit's hash. A pending watcher read may still hold the old draft.
-    if (target.stageId === EFFECT_FRAMES_STAGE) notifyStageChanged(target)
+    // Discard watcher reads of the previous design selection or effect draft before the renderer uses this reply.
+    if (target.stageId === EFFECT_FRAMES_STAGE || target.stageId === DESIGN) notifyStageChanged(target)
     return { ok: true, stage: withRun(target.root, stage), message: message() }
   } catch (error) {
     captureError(error)

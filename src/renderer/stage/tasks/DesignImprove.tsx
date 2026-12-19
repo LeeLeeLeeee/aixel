@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RUN_TOOLS, type RunTool, type RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
-import { DEFAULT_PIXELIZATION_TOOL, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
+import { DEFAULT_PIXELIZATION_TOOL, type PixelizationDisplay, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
 import { useStageSettings } from '../../common/StageSettings'
 import {
   boxToShare, ErrorDetail, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, mapBox, runRedraw, SideBySideToggle,
@@ -72,7 +72,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const record = picked ? redraw.view?.candidates[picked] ?? null : null
   const redrawing = Object.values(redraw.view?.candidates ?? {}).some(({ running }) => running !== null)
   // A 픽셀화 asked here and not yet seen running in the asset still holds the screen.
-  const [pxAsked, setPxAsked] = useState<{ candidateId: string; runId: string; startedAt: number } | null>(null)
+  const [pxAsked, setPxAsked] = useState<{ candidateId: string; runId: string; startedAt: number; display?: PixelizationDisplay } | null>(null)
   const pixelizing = pxAsked !== null || Object.values(redraw.view?.candidates ?? {}).some(({ pixelization }) => pixelization?.running)
   const [edit, setEdit] = useState<FeatureEdit | null>(null)
   const [redrawError, setRedrawError] = useState<string | null>(null)
@@ -114,7 +114,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [running?.runId, pixelizing])
-  // 픽셀화 answers once it ends; how it goes (초안, Codex 손질) is read from the asset meanwhile.
+  // Reopening a running request picks up its progress from the asset.
   useEffect(() => {
     if (!pixelizing) return
     const timer = setInterval(() => redraw.refresh(), 1000)
@@ -227,7 +227,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     setPxAsked({ candidateId: picked, runId, startedAt })
     try {
       const r = await window.aixelStyles.pixelize({ root, assetId, stageId, candidateId: picked, runId, source, tool: pxTool,
-        features: featurePixels(), ...(editTarget ? { draftMethod, ...(targetPick && { targetSize: targetPick }) } : {}) })
+        features: featurePixels(), ...(editTarget ? { draftMethod, ...(targetPick && { targetSize: targetPick }) } : {}) },
+      (display) => setPxAsked((current) => current?.runId === runId ? { ...current, display } : current))
       if (!r.ok) setPxError(r.error)
     } catch (e) {
       setPxError(errorText(e))
@@ -442,8 +443,11 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     : improveState.kind === 'failed' ? '이미지 개선하지 못함'
       : improveState.kind === 'canceled' ? (improved ? '이미지 개선 그만둠 · 받은 시안 그대로' : '이미지 개선 그만둠') : null
   const pxNewer = pxError !== null || (pxLast !== null && (skipped || !last || Date.parse(pxLast.at) >= Date.parse(last.at)))
+  const active = pxAskedHere ? pxAsked.display ?? pxRunning : pxRunning
+  const progress = active?.progress ?? (pxRunning?.phase === 'ai' ? '손질 1/1' : editTarget ? '큰 그림 확인 중' : '초안 만드는 중')
   const statusWords = editing ?? (running ? `이미지 개선 중 · ${seconds(running.startedAt)}초`
-    : pxState.kind === 'draft' || pxState.kind === 'ai' || pxState.kind === 'ready' ? `픽셀화 · ${pxWord}`
+    : pxState.kind === 'draft' || pxState.kind === 'ai' ? `${progress} · ${pxState.seconds}초`
+    : pxState.kind === 'ready' ? `픽셀화 · ${pxWord}`
       : improvedReady ? '이미지 개선 · 받기 전'
         : (pxNewer ? pxEnded ?? improveEnded : improveEnded ?? pxEnded)
           ?? (useRedraw ? '픽셀화 결과 받음'
@@ -463,7 +467,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
         received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
-        target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool, draftMethod,
+        target: dialogTarget, words: targetText(pxTarget, source), selectTarget,
+        defaults: settings?.runDefaults, runningEngine: active?.engine, tool: pxRunning?.tool ?? pxTool, selectTool: pickPxTool, draftMethod,
         why: pxWhy, takeWhy, staleWhy: resultStaleWhy(pxShown), heightWhy, takeLabel, start: startPixelize, stop: stopPixelize, decide: decidePixelize }
     }
   }

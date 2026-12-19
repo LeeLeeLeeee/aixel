@@ -124,12 +124,20 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await expect(next(page)).toHaveText('픽셀화 중')
       await button(page, '그만두기').click()
       await expect(state(page)).toContainText('픽셀화 그만둠', { timeout: 30_000 })
+      const engine = page.locator('.ws-bar-tools').getByLabel('픽셀화 AI')
+      await engine.selectOption('claude')
+      await expect(engine.locator('option:checked')).toHaveText('Claude · opus · high')
+      await engine.selectOption('codex')
       await ai.setPlan({ style: { pixelize: { waitMs: 3000 } } })
       await next(page).click()
-      await expect(next(page)).toHaveText('픽셀화 중')
+      await expect(state(page)).toContainText('손질 1/1', { timeout: 30_000 })
       await button(page, '라이브러리').click()
       await button(page, '돌쥐').click()
       await expect(source).toHaveValue('design')
+      await expect(state(page)).toContainText('손질 1/1')
+      expect((await redrawView(page, target)).candidates[candidate.id].pixelization.running).toMatchObject({
+        engine: { tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, progress: '손질 1/1'
+      })
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
       await expect(page.getByLabel('비교 방식')).toHaveValue('밀어 보기')
       const wipe = page.getByRole('slider', { name: '밀기' })
@@ -192,6 +200,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await ai.setPlan({ style: { pixelize: { waitMs: 4000 } } })
       await next(page).click()
       await expect(retry).toHaveText('그만두기')
+      await expect(page.locator('.ws-note')).not.toContainText('다시 픽셀화')
       for (const height of [760, 800]) {
         await page.setViewportSize({ width: 1280, height })
         expect(await positions()).toEqual(before)
@@ -498,6 +507,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
           await button(page, '건너뛰기').click()
         }
         await expect(toolbar).toContainText(size)
+        await expect(toolbar.getByLabel('픽셀화 AI').locator('option:checked')).toHaveText('Codex · gpt-6.2-sol · high')
         if (kind === 'prop') {
           await page.setViewportSize({ width: 1280, height: 760 })
           await ai.setPlan({ style: { pixelize: { error: '팔레트를 적용하지 못했습니다. AI 응답을 재확인하세요.' } } })
@@ -512,9 +522,10 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
             return { noteFits: note.scrollWidth === note.clientWidth, footerFits: row.scrollWidth === row.clientWidth,
               names: info.textContent?.split(name).length }
           }, palette.name)).toEqual({ noteFits: true, footerFits: true, names: 2 })
-          await ai.setPlan({ style: { pixelize: {} } })
         }
+        await ai.setPlan({ style: { pixelize: { waitMs: 700 } } })
         await next(page).click()
+        await expect(page.locator('header.top')).toContainText('픽셀화 중')
         await expect(next(page)).toHaveText(/^받기 · /, { timeout: 30_000 })
         if (kind === 'prop') {
           await page.setViewportSize({ width: 2048, height: 900 })
@@ -528,13 +539,21 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
             return text.measureText(node.selectedOptions[0].text).width <= available + 1
           })).toBe(true)
           await page.getByLabel('비교 방식').selectOption('번갈아 보기')
+          await page.setViewportSize({ width: 2800, height: 900 })
           const large = await page.addStyleTag({ content: '.dw .ws-bar-tools { font-size: 20px; }' })
+          const engine = toolbar.getByLabel('픽셀화 AI')
+          await expect(engine).toHaveCSS('font-size', '20px')
           const tab = toolbar.locator('.ws-tab:not([aria-current="step"])').first()
+          await expect(tab).toBeVisible()
           await tab.focus()
           await expect(tab).toBeFocused()
           await page.setViewportSize({ width: 1280, height: 760 })
           await expect(toolbar.locator('.ws-task')).toBeFocused()
+          if (process.env.W97_WALK_SHOTS) await page.screenshot({ path: join(process.env.W97_WALK_SHOTS, 'prop-large.png'), scale: 'css' })
+          await expect(engine).toBeInViewport({ ratio: 1 })
+          await expect.poll(() => toolbar.locator('.ws-state').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
           await expect.poll(() => toolbar.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+          await expect.poll(() => toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
           await button(page, '그림 바꾸기').click({ trial: true })
           await large.evaluate((node) => node.parentNode?.removeChild(node))
         }
@@ -603,7 +622,9 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
       await expect(page.locator('.dw-candidates').getByRole('button', { name: '시안 1', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await openStage(page, /^픽셀화$/)
       await expect(next(page)).toHaveText('픽셀화 요청')
+      expect(await page.getByLabel('픽셀화 원본').getAttribute('title')).toBe('시안 1')
       await next(page).click()
+      expect((await store.readDraft())?.origin?.candidateId).toBe(candidate.id)
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 60_000 })
       const ready = (await redrawView(page, target)).candidates[candidate.id]?.pixelization.last
       if (ready?.state !== 'ready') throw new Error('받을 픽셀화 결과를 읽지 못했습니다.')

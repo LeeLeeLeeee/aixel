@@ -250,9 +250,20 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
       })
 
-      await test.step('「픽셀화」 → 「픽셀화 원본」 → 「크기」 → 「픽셀화 요청」 → 「받기 · 픽셀 손질로」', async () => {
+      await test.step('「픽셀화」 → 「픽셀화 원본」 → 「크기」 → 「픽셀화 AI」 → 「픽셀화 요청」 → 「받기 · 픽셀 손질로」', async () => {
         const source = page.getByLabel('픽셀화 원본')
+        const engine = page.locator('.ws-bar-tools').getByLabel('픽셀화 AI')
         await source.selectOption('design')
+        await engine.selectOption('claude')
+        await expect(engine.locator('option:checked')).toHaveText('Claude · opus · high')
+        await fixture.ai.setPlan({ style: { redraw: { png: redraw, waitMs: 30_000 }, pixelize: {} } })
+        await control('픽셀화 요청').click()
+        await expect(page.locator('.ws-state')).toContainText('큰 그림 준비 중')
+        await shot(page, '05-큰-그림-준비')
+        await expect(engine.locator('option:checked')).toHaveText('Codex · 기본 모델 · medium')
+        await control('그만두기').click()
+        await expect(engine.locator('option:checked')).toHaveText('Claude · opus · high')
+        await engine.selectOption('codex')
         await source.selectOption('improved')
         const size = page.getByRole('button', { name: /\d+\s*[×x]\s*\d+/ }).first()
         await size.click()
@@ -270,7 +281,27 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await dialog.getByRole('button', { name: '크기 적용' }).click()
         await expect(size).toContainText('72×68')
         const take = control('받기 · 픽셀 손질로')
+        await shot(page, '05-픽셀화-요청')
+        await expect(engine.locator('option:checked')).toHaveText('Codex · gpt-6.2-sol · high')
+        await fixture.ai.setPlan({ style: { pixelize: { waitMs: 2000 } } })
+        const watch = await page.locator('.ws-state').evaluateHandle((element) => {
+          const steps: string[] = []
+          const observer = new MutationObserver(() => steps.push(element.textContent ?? ''))
+          observer.observe(element, { subtree: true, childList: true, characterData: true })
+          return { observer, steps }
+        })
         await control('픽셀화 요청').click()
+        await expect(page.locator('.ws-next')).toHaveText('픽셀화 중')
+        await shot(page, '05-픽셀화-진행')
+        await expect(page.locator('header.top')).toContainText('픽셀화 중')
+        await expect(page.locator('.ws-state')).toContainText('손질 1/1', { timeout: 30_000 })
+        await expect(engine.locator('option:checked')).toHaveText('Codex · gpt-6.2-sol · high')
+        await shot(page, '05-픽셀화-손질')
+        const steps = await watch.evaluate(({ observer, steps }) => {
+          observer.disconnect()
+          return steps
+        })
+        expect(steps.join(' ')).toMatch(/큰 그림.*격자 복원.*색.*손질 1\/1/)
         await expect(take).toBeEnabled({ timeout: 90_000 })
         const area = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last
         if (area?.state !== 'ready') throw new Error('A 초안을 읽을 수 없습니다.')

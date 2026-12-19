@@ -68,8 +68,13 @@
 .dw-wipe-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .dw-overlay:focus-within { outline: 2px solid var(--ws-orange); }
 .dw-opacity { width: 70px; }
-.dw .ws-bar-tools .dw-pixel-retry { min-width: max(96px, calc(5.5em + 26px)); }
-.dw .ws-bar-tools .dw-pixel-source { flex: 0 1 auto; min-width: 132px; }
+.dw-canvas:has(> .dw-pixel-view) { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+.dw-pixel-view { display: flex; gap: 6px; align-items: center; }
+.dw .ws-bar-tools:has(.dw-pixel-engine) > .ws-btn { padding-inline: 6px; }
+/* 탭 측정에는 원본 이름 전체를 쓰고, 배치할 때는 원본부터 줄여 AI 선택 상자를 남긴다. */
+.dw .ws-bar-tools:not(.ws-bar-tools-measuring) .dw-pixel-source { flex: 1; width: 96px; max-width: max-content; }
+.dw .ws-bar-tools .dw-pixel-engine { margin-left: auto; max-width: 17em; }
+.dw .ws-bar-tools .dw-pixel-retry { min-width: max(96px, calc(5.5em + 14px)); }
 .dw .ws-info { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .dw .ws-status:has(.ws-note:not(:empty)) .ws-info { max-width: 50%; }
 .dw-result-menu-button { anchor-name: --pixel-result-menu; }
