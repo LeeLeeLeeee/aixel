@@ -3,7 +3,7 @@ import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExportPreview, 
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
-import type { AssetFinishView } from '../../../shared/stages'
+import type { AssetFinishView, StageView } from '../../../shared/stages'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
 import { FinishSetting } from '../FinishSetting'
 import { OldMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
@@ -137,7 +137,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   root: string
   assetId: string
   assetName: string
-  view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>
+  view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'> | null
   onLibrary: () => void
   onMotions: () => void
   onFixOld?: (stageId: string) => void
@@ -149,10 +149,10 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   onSend: () => void
   onSaved: () => void
 }): React.JSX.Element {
-  const { stages } = view
   const gameName = useSendGameName(root, assetId)
   const runs = useAssetRuns(root, assetId)
   const [read, setRead] = useState<PlanRead>({ state: 'reading', preview: null })
+  const [listedStages, setListedStages] = useState<StageView[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [attempt, setAttempt] = useState<SendAttempt | null>(null)
   const [ask, setAsk] = useState(false)
@@ -162,6 +162,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   const [finishError, setFinishError] = useState<string | null>(null)
   const [folderError, setFolderError] = useState<string | null>(null)
   const once = useSendOnce(setSending)
+  const stages = view?.stages ?? listedStages
   const labels = useMemo(() => new Map(stages.map(({ def }) => [def.id, def.label])), [stages])
 
   const reload = useCallback(async (signal?: AbortSignal, askOld = false) => {
@@ -178,6 +179,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
       setRead({ state: 'ready', preview })
       if (askOld && preview.olderSourceMotions.length && !preview.blockers.length) setAsk(true)
     } else setRead((old) => ({ state: 'failed', preview: old.preview, error: result.error }))
+    if (settings?.ok) setListedStages(settings.stages)
     setFinish(settings?.ok ? settings.graph.finish ?? null : null)
     if (!settings?.ok) setFinishError('덧그리기 설정을 읽지 못했습니다. 다시 읽어 주세요.')
   }, [root, assetId])
@@ -255,7 +257,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     <div className="app task-screen send-task">
       <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]} />
       <CharacterTaskAssetLine name={assetName} />
-      <AssetTaskStrip view={view} runs={runs} place="send" onTask={onTask} onSend={onSend} onMotions={onMotions} />
+      {view ? <AssetTaskStrip view={view} runs={runs} place="send" onTask={onTask} onSend={onSend} onMotions={onMotions} /> : null}
       <div className="task-body">
         <main className="task-main">
           <div className="task-head"><h1>게임에 보내기</h1></div>

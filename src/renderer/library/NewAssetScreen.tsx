@@ -717,7 +717,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ? doorWallChoices(outputs, chosen).filter(({ boxWall }) => boxWall?.view === prop.view && boxWall.tileSize === prop.tileSize) : []
   const recommendDoor = matchingWalls.length ? () => {
     pickKind('door')
-    if (matchingWalls.length === 1) setTileForm((form) => ({ ...form, doorWall: matchingWalls[0] }))
+    setTileForm((form) => ({ ...form, doorWall: matchingWalls.length === 1 ? matchingWalls[0] : null }))
   } : undefined
   const roomWarning = other ? roomCompatibilityWarning(chosen, other.settings) : null
   const typedHeight = typed && typed !== 'missing' ? typed.characterHeight : null

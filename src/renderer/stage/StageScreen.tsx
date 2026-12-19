@@ -200,16 +200,16 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       </div>
     )
   }
-  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
-  const taskId = taskScreenFor(tasks.read.view, props.stageId)
   const { root, assetId, assetName, onLibrary, onMotions, stageId } = props
   const onSend = props.onSend ?? (() => undefined)
   if (props.sending) {
-    return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.view}
+    return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.state === 'read' ? tasks.read.view : null}
       onLibrary={onLibrary} onMotions={onMotions} onBack={props.onSendBack ?? (() => props.onStage(stageId))}
       onFixOld={props.onFixOld} confirmOld={props.confirmOld} onTask={(id) => props.onStage(id)}
       onSend={onSend} onSaved={tasks.reload} />
   }
+  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
+  const taskId = taskScreenFor(tasks.read.view, stageId)
   if (!taskId) return <StagesScreen {...stageProps} />
   return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
     refreshing={tasks.refreshing} onSend={onSend} />

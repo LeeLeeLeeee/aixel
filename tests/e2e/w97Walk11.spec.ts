@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AssetHandle } from '../../src/core/asset'
@@ -9,6 +9,8 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import type { AssetOutputChoice } from '../../src/shared/assetInputs'
+import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
 
@@ -271,6 +273,77 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
         })
       }
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+async function useAssetOutputs(app: ElectronApplication, outputs: AssetOutputChoice[]) {
+  await app.evaluate(({ ipcMain }, { channel, outputs }) => {
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, () => ({ ok: true, outputs }))
+  }, { channel: STAGE_SETUP_IPC.listAssetOutputs, outputs })
+}
+
+test('W98 리뷰 · 문틀 벌 권유에서 크기가 다른 벽을 비우고 벽을 직접 고른다', async () => {
+  const fixture = await lnFixture('문틀 벌의 벽 선택')
+  try {
+    await topGame(fixture.library)
+    await fixture.run(async (page, app) => {
+      await useAssetOutputs(app, [32, 16, 16].map((tileSize, index) => {
+        const assetId = `wall-${index}`
+        return { assetId, name: `벽 ${index + 1}`, kind: 'wall', output: null,
+          version: { assetId, stageId: '05-wall', version: 1, hash: `wall-hash-${index}` }, boxWall: { tileSize, view: 'top-down' } }
+      }))
+      await button(page, '새 에셋 만들기').click()
+      await page.getByLabel('게임 프로필').selectOption('top-down')
+      await button(page, '문틀 벌').click()
+      const walls = page.getByLabel('벽 세트', { exact: true })
+      await walls.selectOption({ label: '벽 1 · 1판 · 32px' })
+      await button(page, '소품').click()
+      await page.getByLabel('방 출구 문틀').check()
+      await button(page, '문틀 벌 만들기').click()
+      await expect(walls).toHaveValue('')
+      await walls.selectOption({ label: '벽 3 · 1판 · 16px' })
+      await expect(walls.locator('option:checked')).toHaveText('벽 3 · 1판 · 16px')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W98 리뷰 · 긴 벌 이름 충돌에도 양쪽 안내 높이가 고정되고 전체 이름을 볼 수 있다', async () => {
+  const fixture = await lnFixture('문틀 벌의 이름 안내')
+  const owner = '눈 덮인 산길을 지나 만나는 오래된 돌문 '.repeat(12).trim()
+  const exitSet = 'long_exit_set_name_already_used'
+  try {
+    await topGame(fixture.library)
+    await fixture.run(async (page, app) => {
+      await useAssetOutputs(app, [{ assetId: 'long-door', name: owner, kind: 'door', version: null, output: null, exitSet }])
+      await button(page, '새 에셋 만들기').click()
+      await page.getByLabel('게임 프로필').selectOption('top-down')
+      for (const kind of ['소품', '문틀 벌']) {
+        await test.step(kind, async () => {
+          await button(page, kind).click()
+          const prop = kind === '소품'
+          if (prop) await page.getByLabel('방 출구 문틀').check()
+          const input = page.getByLabel(prop ? '문틀 벌 이름' : '벌 이름', { exact: true })
+          const note = page.locator(prop ? '#prop-set-name-note' : '#door-set-name-note')
+          await expect(note).toBeEmpty()
+          const height = () => note.evaluate((el) => el.getBoundingClientRect().height)
+          const initialHeight = await height()
+          await input.fill(exitSet)
+          await expect(note).toContainText(owner)
+          expect(await height()).toBe(initialHeight)
+          await expect(note).toHaveCSS('text-overflow', 'ellipsis')
+          expect(await note.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+          expect(await note.getAttribute('title')).toContain(owner)
+          await input.clear()
+          await expect(note).toBeEmpty()
+          expect(await height()).toBe(initialHeight)
+        })
+      }
+    }, 760)
   } finally {
     await fixture.dispose()
   }

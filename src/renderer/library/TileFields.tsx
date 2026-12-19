@@ -246,7 +246,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange, e
       <label>벌 이름
         <input className="input" aria-label="벌 이름" aria-describedby="door-set-name-note" aria-invalid={!!exitSetTaken} placeholder="예: root_gate" maxLength={32} value={form.exitSet ?? ''} onChange={(e) => onChange({ ...form, exitSet: e.target.value })} />
       </label>
-      <p className="hint exit-set-note" id="door-set-name-note" aria-live="polite">{exitSetTaken}</p>
+      <p className="hint exit-set-note" id="door-set-name-note" aria-live="polite" title={exitSetTaken ?? undefined}>{exitSetTaken}</p>
       <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽{wallView(profile) === 'quarter' ? ' · 앞벽 낮게 아래·오른쪽' : ''} · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
     </div>
   }

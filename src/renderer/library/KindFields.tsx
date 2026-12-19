@@ -213,7 +213,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
           <label className="size-field kind-wide"><span className="hint">문틀 벌 이름</span>
             <input className="input input-sm" aria-describedby="prop-set-name-note" aria-invalid={!!exitSetTaken} value={form.exitSet} maxLength={32} onChange={(e) => set({ exitSet: e.target.value })} />
           </label>
-          <p className="hint kind-wide exit-set-note" id="prop-set-name-note" aria-live="polite">{exitSetTaken}</p>
+          <p className="hint kind-wide exit-set-note" id="prop-set-name-note" aria-live="polite" title={exitSetTaken ?? undefined}>{exitSetTaken}</p>
         </div> : null}
         <p className="hint">{why ?? (canvas ? `캔버스 ${canvas.width}×${canvas.height}px` : '')}</p>
       </div>
