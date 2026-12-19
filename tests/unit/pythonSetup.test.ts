@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { findPython } from '../../src/core/pythonSetup'
 
@@ -59,4 +62,18 @@ it('Python 후보를 세 개씩 검사하고 통과한 묶음 뒤의 후보는 �
   finish({ stdout: '3.12.0\n' })
   await expect(result).resolves.toEqual({ path: first[0], status: { ok: true, version: '3.12.0' } })
   expect(checked()).toEqual(['python3', ...first])
+})
+
+it('자동 탐색 설정이 없거나 깨졌으면 후보를 실행하기 전에 이유를 알린다', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'aixel-python-rules-'))
+  try {
+    await expect(findPython(undefined, root)).rejects.toThrow('Python 자동 탐색 설정 파일이 없습니다.')
+    const rules = join(root, 'resources', 'rules')
+    await mkdir(rules, { recursive: true })
+    await writeFile(join(rules, 'pythonDiscovery.json'), '{}')
+    await expect(findPython(undefined, root)).rejects.toThrow('Python 자동 탐색 설정 파일의 형식이 올바르지 않습니다.')
+    expect(checked()).toEqual([])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
 })

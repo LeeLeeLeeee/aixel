@@ -12,7 +12,7 @@ import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
 import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
-import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
@@ -948,9 +948,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const sentCuts = ask && fresh ? fresh.frames.flatMap(({ id }) =>
       ask.frameIds.includes(id) && (ask.overwrite || !handCuts.includes(id)) ? [id] : []) : []
     const turnedMotion = (fresh ?? motion)?.plan.kind === 'rig' && (fresh ?? motion)?.picture !== 'drawn'
+    const redoRules = ask && fresh && !turnedMotion ? getMotionRedoRules() : null
     const askReason = ask && fresh && !turnedMotion
       ? readMotionRedoDraft(askKey(sentCuts), fresh.frames) ?? (sentCuts.length === ask.frameIds.length ? ask.reason : undefined)
-        ?? motionRedoReason(fresh, sentCuts, redoFitWarnings) : ''
+        ?? (redoRules && 'rules' in redoRules ? motionRedoReason(fresh, sentCuts, redoRules.rules, redoFitWarnings) : '') : ''
     const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
         : fresh.plan.kind !== 'rig' && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
@@ -1110,6 +1111,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     else if (ask) {
       slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0, askReason), disabledWhy: askWhy }
       slots.state = `고른 컷 ${cutWords(ask.frameIds)}`
+      if (redoRules && 'error' in redoRules) slots.note = redoRules.error
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
         : motionRun.task.kind === 'redo' ? '컷 그리는 중' : 'AI 실행 중')

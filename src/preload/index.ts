@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { resolve } from 'node:path'
+import { readRuleFile } from '../core/ruleFile'
 import { IPC, type AixelApi, type LibraryResult } from '../shared/api'
 import { errorRaw, redactError } from '../shared/errorRedaction'
 
@@ -254,6 +256,7 @@ import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
 import type { StageTarget } from '../shared/stages'
 
 const motionsApi: AixelMotionsApi = {
+  redoRules: readRuleFile(resolve(__dirname, '../..'), 'motionRedoReason.json', '다시 요청 분류 규칙'),
   actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
   onActionsChanged: (listener) => {
     ipcRenderer.on(MOTIONS_IPC.actionsChanged, listener)

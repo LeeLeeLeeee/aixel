@@ -1,31 +1,52 @@
-import { isPictureRigIssue, type MotionView } from '../../shared/motions'
+import { z } from 'zod'
+import { isPictureRigIssue, type MotionRedoRuleFile, type MotionView } from '../../shared/motions'
 
 type RedoFindings = Pick<MotionView, 'frames' | 'rigFailures' | 'drawnBlocks' | 'review' | 'model'>
 
-// Keep room for a crop, a size or ground finding, and a picture review on the same cut.
-const PICTURE_LINES_PER_CUT = 3
-const BETWEEN_CUT_RULES = new Set(['continuity', 'swap', 'jitter', 'shimmer'])
 const CUT_PREFIX = /^(?:컷 (\d+)\s*[:·]?\s*|(\d+)번(?: 컷)?\s*[:·]\s*)/
-const GEOMETRY = /잘[림리렸]|캔버스 밖|시트에서 .*가장자리|크기|너비|폭|키가 계획보다|몸집|바닥/
-const EMPTY_CUT = '그림 없음, 자세 그림에 맞춰 그리게'
+const nonEmpty = z.string().min(1)
+const rulesSchema = z.object({
+  pictureLinesPerCut: z.number().int().positive(),
+  betweenCutRules: z.array(nonEmpty),
+  excludedReviewKinds: z.array(nonEmpty),
+  emptyCutSummaryPrefix: nonEmpty,
+  geometry: nonEmpty.transform((pattern) => new RegExp(pattern)),
+  instructions: z.array(z.object({
+    pattern: nonEmpty.transform((pattern) => new RegExp(pattern)),
+    text: nonEmpty
+  })).min(1),
+  fallback: nonEmpty
+})
 
-function instruction(finding: string): string {
-  const text = finding.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
-  if (/그림이 비어 있|^그림 없음$/.test(text)) return EMPTY_CUT
-  const clipped = /^(\d+칸)이 캔버스 밖으로 잘립니다$/.exec(text)
-  if (clipped) return `${clipped[1]} 잘림, 캔버스 안에 들어오게`
-  if (/잘[림리렸]|캔버스 밖/.test(text)) return `${text}, 그림이 캔버스 안에 들어오게`
-  if (/시트에서 .*가장자리/.test(text)) return `${text}, 원본 시트 칸 가장자리에 투명 여백을 두게`
-  if (/바닥|^디딘 .*계획보다/.test(text)) return `${text}, 디딘 곳을 자세 그림의 바닥선에 맞게`
-  if (/(?:너비|폭|크기).*다른 컷/.test(text)) return `${text}, 몸의 크기를 다른 컷과 맞게`
-  if (/너비|폭|크기|키가 계획보다|몸집/.test(text)) return `${text}, 몸의 크기를 자세 그림에 맞게`
-  if (/같은 자세인데 그림이/.test(text)) return `${text}, 같은 자세의 컷과 그림을 맞추게`
-  if (/그림이 .*그림과 같/.test(text)) return `${text}, 이 컷의 자세에 맞춰 따로 그리게`
-  if (/^자세 그림 레이어가 켜져/.test(text)) return `${text}, 자세 그림을 결과에서 숨기게`
-  return `${text}, 지적한 부분을 자세와 기준 그림에 맞게 수정하게`
+type Rules = z.output<typeof rulesSchema>
+type RulesResult = { rules: Rules } | { error: string }
+let loadedRules: RulesResult | undefined
+
+export function parseMotionRedoRules(file: MotionRedoRuleFile): RulesResult {
+  if ('error' in file) return file
+  try {
+    return { rules: rulesSchema.parse(JSON.parse(file.text)) }
+  } catch {
+    return { error: '다시 요청 분류 규칙 파일의 형식이 올바르지 않습니다.' }
+  }
 }
 
-export function motionRedoReason(motion: RedoFindings, frameIds: readonly string[], fitWarnings: readonly string[] = []): string {
+export function getMotionRedoRules(): RulesResult {
+  return loadedRules ??= parseMotionRedoRules(window.aixelMotions.redoRules)
+}
+
+function instruction(finding: string, rules: Rules): string {
+  const text = finding.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
+  const fill = (template: string, matches?: RegExpExecArray): string =>
+    template.replace(/\$(\d+)/g, (_token, n: string) => n === '0' ? text : matches?.[Number(n)] ?? '')
+  for (const { pattern, text: template } of rules.instructions) {
+    const match = pattern.exec(text)
+    if (match) return fill(template, match)
+  }
+  return fill(rules.fallback)
+}
+
+export function motionRedoReason(motion: RedoFindings, frameIds: readonly string[], rules: Rules, fitWarnings: readonly string[] = []): string {
   const picked = new Set(frameIds)
   const blocks = new Map<number, Set<string>>()
   const pictures = new Map<number, Set<string>>()
@@ -33,7 +54,7 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
     if (!text.trim()) return
     const rows = block ? blocks : pictures
     const findings = rows.get(number) ?? new Set<string>()
-    findings.add(instruction(text))
+    findings.add(instruction(text, rules))
     rows.set(number, findings)
   }
   const located = (text: string, frameId?: string): { number: number; detail: string } => {
@@ -45,7 +66,7 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
 
   for (const text of [...(motion.drawnBlocks ?? []), ...(motion.model?.blocks ?? [])]) {
     // Each empty cut gets its own row, below.
-    if (text.startsWith('아직 안 그린 컷 ')) continue
+    if (text.startsWith(rules.emptyCutSummaryPrefix)) continue
     const { number, detail } = located(text)
     add(number, detail, true)
   }
@@ -60,7 +81,7 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
   })
   const pictureNotices = (motion.rigFailures ?? []).filter((issue) =>
     issue.notice && (isPictureRigIssue(issue) || (issue.check === undefined && issue.rule === 'gaps')) &&
-    !BETWEEN_CUT_RULES.has(issue.rule ?? ''))
+    !rules.betweenCutRules.includes(issue.rule ?? ''))
     .map((issue) => located(issue.text, issue.cell?.frameId ?? issue.frameId))
   for (const warning of fitWarnings) {
     const { number, detail } = located(warning)
@@ -70,19 +91,19 @@ export function motionRedoReason(motion: RedoFindings, frameIds: readonly string
     if (number > 0) add(number, detail, false)
   }
   // Give concrete crop and size findings first claim on the available lines.
-  pictureNotices.filter(({ detail }) => GEOMETRY.test(detail)).forEach(addPictureNotice)
+  pictureNotices.filter(({ detail }) => rules.geometry.test(detail)).forEach(addPictureNotice)
   // Older reports have prose only, without the issue kinds needed here.
   for (const { kind, frame, part, note } of motion.review?.issues ?? []) {
-    if (kind === 'rhythm' || kind === 'transition') continue
+    if (rules.excludedReviewKinds.includes(kind)) continue
     add(frame, `${part} · ${note}`, false)
   }
-  pictureNotices.filter(({ detail }) => !GEOMETRY.test(detail)).forEach(addPictureNotice)
+  pictureNotices.filter(({ detail }) => !rules.geometry.test(detail)).forEach(addPictureNotice)
 
   const lines = motion.frames.flatMap(({ id }, index) => {
     if (!picked.has(id)) return []
     const number = index + 1
     const required = blocks.get(number) ?? new Set<string>()
-    const optional = [...(pictures.get(number) ?? [])].filter((line) => !required.has(line)).slice(0, PICTURE_LINES_PER_CUT)
+    const optional = [...(pictures.get(number) ?? [])].filter((line) => !required.has(line)).slice(0, rules.pictureLinesPerCut)
     return [...required, ...optional].map((line) => `컷 ${number}: ${line}`)
   })
   if (frameIds.length) lines.push(...[...(blocks.get(0) ?? [])].map((line) => `전체: ${line}`))

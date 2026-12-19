@@ -53,8 +53,8 @@ export async function tallCopy(name: string) {
   }
   await writeTestSettings(fixture.userData, { agyDraw: false })
   const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH ?? ''}`, CODEX_HOME: join(dir, 'codex-account'), CLAUDE_CONFIG_DIR: join(dir, 'claude-account'), QUIET_WINDOW: '1' } }
-  const open = async (work: (page: Page, app: ElectronApplication) => Promise<void>) => {
-    const app = await electron.launch(launch)
+  const open = async (work: (page: Page, app: ElectronApplication) => Promise<void>, cwd?: string) => {
+    const app = await electron.launch({ ...launch, cwd })
     try {
       const page = await app.firstWindow()
       page.setDefaultTimeout(10_000)
