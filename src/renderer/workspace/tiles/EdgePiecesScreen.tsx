@@ -652,7 +652,9 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     : phase === 'checking' || phase === 'accepting' || phase === 'loading' ? null
     : { id: 'ask', label: 'AI에게 맡기기', run: startAsk, disabledWhy: askWhy }
 
-  const checks: WorkspaceCheck[] | null = report && (phase === 'result' || phase === 'blocked') ? [
+  const pixelFailure = phase === 'stopped' && accepted?.stopped?.step === 'pixel' ? accepted.stopped.reason : null
+  const checks: WorkspaceCheck[] = pixelFailure ? [{ id: 'accept-pixel', level: 'block', label: '픽셀 맞춤 실패', where: '', text: pixelFailure }]
+    : report && (phase === 'result' || phase === 'blocked') ? [
     ...blocked.map((piece) => ({ id: `piece-${piece.piece}`, level: 'block' as const, label: '막힌 조각',
       where: [piece.empty > piece.closed ? `띠 안 빈 픽셀 ${piece.empty - piece.closed}` : '', piece.closed ? `닫힌 빈 곳 ${piece.closed}픽셀` : '', piece.offPalette ? `팔레트 밖 ${piece.offPalette}` : '', piece.seams ? `맞닿음 ${piece.seams}` : ''].filter(Boolean).join(' · ') })),
     ...report.fitProblems.map((problem, i) => ({ id: `fit-${i}`, level: 'block' as const, label: '픽셀 맞춤', where: problem })),
@@ -695,14 +697,14 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     palette={right}
     canvas={canvas}
     checks={checks}
-    checked={resultShown}
+    checked={resultShown || !!pixelFailure}
     onCheck={(check) => {
       const i = blocked.findIndex(({ piece }) => `piece-${piece}` === check.id)
       if (i >= 0) { setAt(i); setFixing(true) }
     }}
     undo={{ id: 'undo', label: '되돌리기', disabledWhy: undoWhy, run: undoFix }}
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: '다시 할 바꿈 없음', run: () => undefined }}
-    note={note || checkError || (phase === 'prep' ? (sendWhy ? '그림 없는 재질은 AI에게 보낼 수 없음' : '띠 밖은 경계 모양 그대로 · 바깥 줄은 띠에서 뺌')
+    note={pixelFailure ? (asked ? '픽셀 맞춤 실패 · 다시 요청' : '픽셀 맞춤 실패 · 이어서 하기') : note || checkError || (phase === 'prep' ? (sendWhy ? '그림 없는 재질은 AI에게 보낼 수 없음' : '띠 밖은 경계 모양 그대로 · 바깥 줄은 띠에서 뺌')
       : phase === 'asking' ? '요청 중에는 보낸 값이 잠김' : phase === 'failed' ? p.run.failed?.reason
       : phase === 'blocked' ? '막힘이 남으면 받기 대신 고치기' : phase === 'changed' ? '받은 16조각 그림은 그대로 · 새 모양으로 다시 요청'
       : phase === 'checking' ? '띠 밖은 모양대로 되돌린 뒤 검사' : '')}

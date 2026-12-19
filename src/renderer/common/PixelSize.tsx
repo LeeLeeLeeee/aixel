@@ -154,9 +154,9 @@ export function PixelSizeDialog({ target, game, picture, palette, tool, onTool, 
   </dialog>
 }
 
-export function PixelEngineField({ tool, onChange }: { tool: RunTool; onChange: (tool: RunTool) => void }) {
+export function PixelEngineField({ tool, onChange, disabled }: { tool: RunTool; onChange: (tool: RunTool) => void; disabled?: boolean }) {
   return <label className="pixel-size-engine">픽셀화 AI
-    <select className="input" value={tool} onChange={(event) => {
+    <select className="input" value={tool} disabled={disabled} onChange={(event) => {
       const selected = RUN_TOOLS.find((option) => option === event.currentTarget.value)
       if (selected) onChange(selected)
     }}>

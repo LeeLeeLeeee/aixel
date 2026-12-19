@@ -159,6 +159,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
         await expect(next(page)).toHaveText('픽셀화 요청')
       }
       const openPrevious = async (result: string) => {
+        await button(page, '결과 더').click()
         await button(page, '이전 결과 열기').click()
         await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', result)
         await next(page).click()
@@ -177,9 +178,33 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await next(page).click()
       await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 60_000 })
       await openPrevious(second.result)
-      await ai.setPlan({ style: { pixelize: {} } })
+      const viewport = page.viewportSize()!
+      const bar = page.locator('.ws-bar-tools')
+      const retry = bar.locator('.dw-pixel-retry')
+      const more = button(page, '결과 더')
+      const positions = async () => {
+        await expect.poll(() => bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        return Promise.all([retry.boundingBox(), more.boundingBox(), next(page).boundingBox()])
+      }
+      await page.setViewportSize({ width: 1280, height: 760 })
+      const before = await positions()
+      await ai.setPlan({ style: { pixelize: { waitMs: 4000 } } })
       await next(page).click()
+      await expect(retry).toHaveText('그만두기')
+      for (const height of [760, 800]) {
+        await page.setViewportSize({ width: 1280, height })
+        expect(await positions()).toEqual(before)
+        await more.click()
+        await expect(button(page, '이전 결과 열기')).toBeVisible()
+        await page.keyboard.press('Escape')
+      }
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
+      for (const height of [760, 800]) {
+        await page.setViewportSize({ width: 1280, height })
+        expect(await positions()).toEqual(before)
+        await retry.click({ trial: true })
+      }
+      await page.setViewportSize(viewport)
       const third = await ready()
       expect(third.targetSize.width).toBe(first.targetSize.width + 16)
       await openPrevious(second.result)

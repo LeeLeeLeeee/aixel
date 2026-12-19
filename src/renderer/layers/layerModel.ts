@@ -34,11 +34,12 @@ export function kindChip(layer: LoopLayer): string {
 }
 
 /** One line of state under the layer name, in words (테두리 대신 글자). */
-export function layerState(layer: LoopLayer): string {
+export function layerState(layer: LoopLayer, compact = false): string {
   const { body } = layer
-  if (layer.base) return '바탕 · 손질 그림'
-  if (isEmptyLayer(layer)) return body.kind === 'frames' ? '비어 있음 · 그림 요청이나 파일로 채움' : '비어 있음'
+  if (layer.base) return compact ? '바탕 · 손질' : '바탕 · 손질 그림'
+  if (isEmptyLayer(layer)) return compact ? '그림 없음' : body.kind === 'frames' ? '비어 있음 · 그림 요청이나 파일로 채움' : '비어 있음'
   if (body.kind === 'still') return '정지 그림'
+  if (compact) return `${ms(loopMs(layer))} · ${body.kind === 'frames' ? `${body.cuts.length}컷` : '반복'}`
   if (body.kind === 'frames') return `${body.cuts.length}컷 · ${ms(loopMs(layer))}`
   if (body.kind === 'scroll') return `${ms(loopMs(layer))} · 저절로 이어짐${body.mask ? '' : ' · 모양 없음'}`
   return `${ms(loopMs(layer))} · 저절로 이어짐`

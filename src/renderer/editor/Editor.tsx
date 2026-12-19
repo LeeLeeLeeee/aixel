@@ -1849,7 +1849,8 @@ export function Editor({
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}
       </>}
-      state={stateText}
+      state={stateText.replace(/^작업본에 저장됨 · (\d+)판 뒤로 고친 것 있음$/, '작업본 저장 · $1판 뒤 수정')}
+      stateDetail={character?.state === stateText ? character?.stateDetail : stateText}
       next={nextStep && comparing ? { ...nextStep, disabledWhy: '비교 끄기 먼저' } : nextStep}
       tools={(() => {
         // W82: 아이콘 + 툴팁(이름 · 키). 그리기 · 고르기 · 색 묶음; 시간표가 있으면 색 묶음을 한 단추로 접는다.

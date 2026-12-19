@@ -33,6 +33,7 @@ export function WorkspaceFrame(p: {
   toolWidth?: number
   /** 지금 상태 (170 wide, one line). */
   state: string
+  stateDetail?: string
   /** The one next action (orange). */
   next: WorkspaceCommand | null
   tools: React.ReactNode
@@ -121,7 +122,7 @@ export function WorkspaceFrame(p: {
       <div className="ws-bar" role="toolbar" aria-label="단계와 도구 값">
         <StageTabs groups={p.tasks} fallback={p.task} toolWidth={p.toolWidth ?? 0} open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
         <div className="ws-bar-tools">{p.bar}</div>
-        <span className="ws-state" role="status" title={p.state}>{p.state}</span>
+        <span className="ws-state" role="status" title={p.stateDetail ?? p.state}>{p.state}</span>
         {p.next ? (
           <button type="button" className="ws-next" disabled={!!p.next.disabledWhy} title={p.next.disabledWhy ?? undefined} onClick={p.next.run}>
             {p.next.label}
@@ -345,11 +346,12 @@ function TaskMenu({ groups, head, done }: { groups: WorkspaceTaskGroup[]; head: 
  * 긴 행 목록: the timeline's rows (40 each) under a fixed head (40). The name column (240) and the head stay while the
  * rows and cells scroll, and the selected row is scrolled until all of it shows.
  */
-export function WorkspaceRows({ head, columns, rows, selectedId, label = '행' }: {
+export function WorkspaceRows({ head, columns, headEnd, rows, selectedId, label = '행' }: {
   /** The head's left cell (240): play, speed, repeat (B). */
   head: React.ReactNode
   /** The head over the cells: cut numbers and lengths (B). */
   columns?: React.ReactNode
+  headEnd?: React.ReactNode
   rows: WorkspaceRow[]
   selectedId: string | null
   label?: string
@@ -366,7 +368,7 @@ export function WorkspaceRows({ head, columns, rows, selectedId, label = '행' }
     if (box.scrollTop > top) box.scrollTop = top
     else if (box.scrollTop < bottom) box.scrollTop = bottom
   }, [selectedId, rows.length])
-  return (
+  const grid = (
     <div className="ws-rows" ref={scrollRef} role="grid" aria-label={label}>
       <div className="ws-rows-head" role="row">
         <div className="ws-rows-name" role="columnheader">{head}</div>
@@ -380,4 +382,5 @@ export function WorkspaceRows({ head, columns, rows, selectedId, label = '행' }
       ))}
     </div>
   )
+  return headEnd ? <div className="ws-rows-with-tools">{grid}{headEnd}</div> : grid
 }

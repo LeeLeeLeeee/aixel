@@ -290,6 +290,7 @@
 .ws-check-none { padding: 8px; color: #a3a3a3; }
 
 /* 긴 행 목록: one scroll box; the head sticks to the top and the name column to the left. */
+.ws-rows-with-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: 100%; }
 .ws-rows { height: 100%; overflow: auto; position: relative; }
 .ws-rows-head, .ws-row { display: flex; min-width: 100%; width: max-content; }
 .ws-rows-head { position: sticky; top: 0; z-index: 2; height: 40px; background: #0a0a0a; border-bottom: 1px solid #262626; }

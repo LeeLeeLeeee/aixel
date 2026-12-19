@@ -356,7 +356,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) },
       ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', status: '', open: () => onClassic(stageId) }] : [])
     ] }]}
-    state={status} next={next}
+    state={status} next={next} toolWidth={730}
     bar={<>
       {/* 한 자리, 세 가지: 「캐릭터 참고」 줄을 고르면 그 줄의 장면(공격자 · 시작 컷 · 보는 쪽), 비교 중이면 비교 방식, 아니면 고른 컷의 조작. */}
       <div className="fx-slot">{showReferenceRow ? <>
@@ -408,17 +408,17 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
           <option value="">{prior ? '비교 끄기' : '이전 판 비교'}</option>
           <option value={previousVersion.version}>{previousVersion.version}판과 비교</option>
         </select>
-        : current ? <span className="fx-prior-status" role="status">비교할 이전 컷 없음</span> : null}
+        : current ? <span className="fx-prior-status" role="status">이전 컷 없음</span> : null}
       {cutActive && run.cutRun ? <button type="button" className="ws-btn" disabled={run.busy}
         onClick={() => void run.cancel(run.cutRun!)}>그만두기</button> : null}
       {!cutActive && !cutWaiting && workCuts[0]?.visibleDrawing && workCuts.slice(1).every(({ blank }) => blank)
         ? <button type="button" className="ws-btn" disabled={readOnly} onClick={openWhole}>전체 컷 요청</button> : null}
-      {cutWaiting && run.cutRun ? <>
+      {cutWaiting && run.cutRun ? <div className="fx-candidate-actions">
         {partial ? <button type="button" className="ws-btn" disabled={run.busy || !run.result || !!candidateBlocked} title={candidateBlocked}
           onClick={() => void run.take()}>후보 받기</button> : null}
         <button type="button" className="ws-btn" disabled={run.busy}
           onClick={() => void run.discard(run.cutRun!)}>{partial ? '후보 버리기' : '버리기'}</button>
-      </> : null}
+      </div> : null}
     </>}
     tools={<>
       <DesignReferenceButton control={reference} />
@@ -442,7 +442,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       <button type="button" key={swatch} className="ws-swatch" aria-label={swatch} aria-pressed={swatch === ink}
         style={{ backgroundColor: swatch }} onClick={() => setColor(swatch)} />
     ))}</div> : null}
-    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns, columnWidth: 126 }} selection={{ cutId: selected ?? null, rowId }} draftHash={readOnly ? undefined : hash}
+    timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns, columnWidth: 150 }} selection={{ cutId: selected ?? null, rowId }} draftHash={readOnly ? undefined : hash}
       playback={{ ...play, sceneMs }} onCommand={onTimeline} headAction={<>
         <IconButton icon="onion_prev" label="앞 컷 겹치기" tip="above" toggle={before && !onionBlocked && !!previousCut}
           disabledWhy={onionBlocked ?? (previousCut ? null : '앞 컷 없음')} onClick={() => setBefore(!before)} />

@@ -32,6 +32,8 @@ export interface SourceCard {
   choice: Choice
   title: string
   kind: string
+  version?: number
+  aiDraft?: boolean
   doc: MotionDoc
   parts: ReturnType<typeof matchedParts>
   otherBody: boolean
@@ -102,6 +104,7 @@ export interface MotionSource {
   checks: WorkspaceCheck[]
   next: WorkspaceCommand
   state: string
+  stateDetail?: string
   name: string
   /** A cut is being tried: nothing else is made meanwhile, whatever source is shown. */
   trying: boolean
@@ -151,7 +154,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
         choice: { kind: 'default', id }, title: doc.name, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template: null
       })),
       ...pick.options.map((option): SourceCard => ({
-        choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option),
+        choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option), version: option.version, aiDraft: option.aiDraft,
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
@@ -436,8 +439,12 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       : card?.problem ? card.problem
         : card?.otherBody ? `움직일 부위 ${card.parts.match}개 · 빠진 부위 ${missing.length}개${missing.length ? `(${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ' 등' : ''})` : ''}`
           : card ? `${card.kind} · ${count}컷 · ${seconds(total)}` : '고른 동작 없음')
+  const blockedByFoot = tryBlocked?.match(/(왼발|오른발)이 바닥에 닿지 않음/)?.[1]
+  const shortState = !grabNote && !trying && tried && tryBlocked ? `컷 ${tried.cut + 1} · ${blockedByFoot ? `${blockedByFoot} 뜸` : '시험 막힘 · 검사 보기'}`
+    : !grabNote && !trying && !tried && card?.version !== undefined && !card.problem && !card.otherBody
+      ? `${card.aiDraft ? 'AI 초안' : '내 동작'} ${card.version}판 · ${count}컷 · ${seconds(total)}` : state
   return {
-    items, heldItems, values: valuesBar, timeline, overlay, checks, state, name, trying: !!tryRun,
+    items, heldItems, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
       : { id: 'make', label: `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: buildWhy },
