@@ -16,6 +16,7 @@ export interface EditorStart {
   tool?: RigTool | 'pencil'
   showHidden?: boolean
   frameId?: string
+  checkedCuts?: string[]
   issueCell?: RigMotionIssueCell
 }
 
@@ -50,6 +51,7 @@ export type MotionOrigin = {
   assetId: string
   stageId: string | null
   frameIds?: string[]
+  currentCut?: boolean
   todoFocus?: TodoFocus
   /** Reset the motion form when starting a new cut redraw selection. */
   redo?: number

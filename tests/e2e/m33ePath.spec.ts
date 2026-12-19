@@ -98,7 +98,7 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     expect(await canvas.boundingBox()).toEqual(box)
 
     const shots = process.env.M33E_SHOTS
-    await page.getByLabel('경로 이름').fill('큰 베기')
+    await page.getByLabel('경로 이름').fill('큰 베기 궤적')
     if (shots) await page.screenshot({ path: join(shots, 'path-drawn.png') })
     await page.getByRole('button', { name: '판으로 저장' }).click()
     await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
@@ -107,6 +107,10 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     await page.getByRole('button', { name: '이 경로로 값 이펙트 만들기' }).click()
     await expect.poll(() => effectValuesAssets(root)).toHaveLength(1)
     const [made] = await effectValuesAssets(root)
+    const meta = JSON.parse(await readFile(join(root, 'assets', made, 'meta.json'), 'utf8')) as { name: string }
+    expect(meta.name).toBe('큰 베기 궤적')
+    await expect(page.getByText('큰 베기 궤적', { exact: true }).first()).toBeVisible()
+    if (shots) await page.screenshot({ path: join(shots, 's1-f11-path-name.png') })
     const draft = JSON.parse(await readFile(join(root, 'assets', made, 'stages', 'values', 'draft.json'), 'utf8')) as { document: { layers: { style: string; path: { revision: number } }[] } }
     expect(draft.document.layers.map((l) => [l.style, l.path.revision])).toEqual([['stroke', 1]])
     // 발밑 기준 길은 층을 보정해 공격자 중심에 붙입니다.
@@ -121,7 +125,7 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨 · 불꽃 밑그림에서 열림')
     if (shots) await page.screenshot({ path: join(shots, 'path-target.png') })
     await page.getByRole('button', { name: '저장하고 불꽃 밑그림으로 붙이기' }).click()
-    await expect.poll(async () => JSON.parse(await readFile(join(root, 'assets', frameAsset, 'kind-request.json'), 'utf8')).guide?.name).toBe('큰 베기')
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'assets', frameAsset, 'kind-request.json'), 'utf8')).guide?.name).toBe('큰 베기 궤적')
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

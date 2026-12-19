@@ -37,6 +37,7 @@ interface Saved {
   touched: boolean
   baseHash?: string
   hashes?: Record<string, string>
+  acceptedSheetHash?: string
   previous?: BlockAnswer
 }
 interface Book {
@@ -49,6 +50,17 @@ const invalid = '덩어리 이름과 연결, 도형과 칠한 위치를 확인�
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
 const key = (d: Pick<BlockDirection, 'direction' | 'pictureUrl'>) => hashJson([d.direction, d.pictureUrl])
 const blocksDir = (asset: AssetHandle) => join(asset.dir, 'blocks', 'v1')
+const bookFile = (asset: AssetHandle, touch: InputRef) => join(blocksDir(asset), touch.version + '-' + touch.hash, 'book.json')
+
+export async function readBlockProgress(asset: AssetHandle, touch: InputRef | null): Promise<'accepted' | 'draft' | null> {
+  if (!touch) return null
+  const file = bookFile(asset, touch)
+  if (!await exists(file)) return null
+  const { book, view } = await load(asset)
+  const received = view.directions.filter(direction => !direction.mirrorOf && book.sheets[key(direction)]?.previous)
+  return received.length && received.every(direction => matchesAcceptedSheet(direction, book.sheets[key(direction)]))
+    ? 'accepted' : 'draft'
+}
 
 export async function hasSavedBlocks(asset: AssetHandle): Promise<boolean> {
   const dir = blocksDir(asset)
@@ -65,6 +77,18 @@ function sidePairs(asset: AssetHandle) {
 }
 const hashes = (d: BlockDirection) => Object.fromEntries(d.sheet.items.map(i =>
   [i.id, hashJson([i, d.ink.filter(c => d.check.owners[c] === i.id)])]))
+
+function matchesAcceptedSheet(direction: BlockDirection, saved?: Saved): boolean {
+  if (!saved?.previous) return false
+  return saved.acceptedSheetHash
+    ? saved.acceptedSheetHash === hashJson(direction.sheet)
+    : !!saved.hashes && hashJson(saved.hashes) === hashJson(hashes(direction))
+}
+
+function rememberAcceptedSheet(book: Book, direction: BlockDirection): void {
+  const saved = book.sheets[key(direction)]
+  if (saved && !saved.acceptedSheetHash && matchesAcceptedSheet(direction, saved)) saved.acceptedSheetHash = hashJson(direction.sheet)
+}
 
 export function initialItems(asset: AssetHandle): BlockItem[] {
   const plan = assetBodyPlan(asset.meta)
@@ -118,7 +142,7 @@ async function load(asset: AssetHandle) {
   if (!s.selectedTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
   const touch = s.selectedTouch
   const doc = (await readPinned(asset, touch)).document
-  const file = join(blocksDir(asset), touch.version + '-' + touch.hash, 'book.json')
+  const file = bookFile(asset, touch)
   const book: Book = await exists(file) ? await readJson(file) as Book : { items: initialItems(asset), sheets: {} }
   const dirs = await store(asset, DIRECTIONS_STAGE).latestVersion()
   const set = dirs?.document.directions
@@ -168,8 +192,9 @@ async function load(asset: AssetHandle) {
     add(direction, src.source, src.frameId, pic, src)
   }
   const hash = hashJson([s.sourceHash, touch, { ...s.choices, recut: undefined, guideAttempt: undefined }, other, dirs && versionRef(asset, dirs), book.items, book.sheets])
+  const accepted = matchesAcceptedSheet(directions[0], book.sheets[key(directions[0])])
   const view: BlockView = { hash, base, touch, directions, sidePairs: sidePairs(asset), runId: book.pending?.runId ?? null, candidate: null,
-    accepted: !!book.sheets[key(directions[0])]?.previous }
+    accepted }
   return { s, doc, file, book, view }
 }
 type Loaded = Awaited<ReturnType<typeof load>>
@@ -260,6 +285,7 @@ async function receive(asset: AssetHandle, state: Loaded, d: BlockDirection, pos
 function applyTransfers(state: Loaded, input: BlockJob, transfers: BlockResult['transfers']) {
   transfers.forEach((answer, i) => {
     const dest = input.transfers[i]
+    rememberAcceptedSheet(state.book, dest)
     state.book.sheets[key(dest)] = { ...state.book.sheets[key(dest)], paint: { brush: transferBrush(dest, answer), shapes: [] },
       baseHash: hashJson(hashes(input.base)), touched: false }
   })
@@ -327,7 +353,7 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
         const pose = input.pose
         await replaceBlocks(asset.dir, d.direction === view.base ? poseStages : [directionPartsStage(d.direction)], file, async () => {
           if (await receive(asset, state, d, pose, answer, candidate, req, options)) {
-            book.sheets[key(d)] = { ...book.sheets[key(d)], hashes: hashes(d), previous: answer }
+            book.sheets[key(d)] = { ...book.sheets[key(d)], hashes: hashes(d), acceptedSheetHash: hashJson(d.sheet), previous: answer }
             applyTransfers(state, input, transfers)
           } else {
             const recut = (await snapshot(asset)).choices.recut?.ask.sourceHash
@@ -347,6 +373,8 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
       validateSheet(req.sheet, selected, initialItems(asset))
       const sheet = selected === d ? req.sheet : mirrorSheet(req.sheet, d.width, sidePairs(asset))
       if (d !== base && hashJson(sheet.items) !== hashJson(book.items)) throw new Error('기준 방향에서 목록을 고쳐 주세요.')
+      // Preserve the accepted input of older books before changing the sheet or its shared item list.
+      for (const direction of view.directions) if (!direction.mirrorOf) rememberAcceptedSheet(book, direction)
       book.items = sheet.items
       const ids = new Set(sheet.items.map(i => i.id))
       for (const other of view.directions) {

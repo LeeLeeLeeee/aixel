@@ -126,7 +126,7 @@ export function PaletteCard({ root, assets, onOpen, onChanged }: {
       </div>
       <div className="mannequin-start">
         <input className="input" aria-label="새 팔레트 이름" placeholder="새 팔레트 이름" value={name} onChange={(e) => setName(e.target.value)} />
-        <select className="input" aria-label="새 팔레트의 시작" value={source} onChange={(e) => setSource(e.target.value)}>
+        <select className="input" aria-label="새 팔레트의 시작" value={source} onChange={(e) => { setSource(e.target.value); setError('') }}>
           <option value="">빈 팔레트 · 흑백 2색</option>
           <optgroup label="확정한 에셋의 팔레트">
             {assets.map((a) => <option key={a.assetId} value={a.assetId}>{a.name}</option>)}

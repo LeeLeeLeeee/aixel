@@ -155,19 +155,23 @@ export type StripPlace = CharacterTaskId | 'send' | 'motion'
 /**
  * B7: the same 일 줄 on the task screen, 동작 and 게임에 보내기, so each goes to the others and back.
  */
-export function AssetTaskStrip({ view, runs, place, onTask, onSend, onMotions }: {
+export function AssetTaskStrip({ view, runs, place, onTask, onSend, onMotions, hasMotions = true }: {
   view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>
   runs: RunView[]
   place: StripPlace
+  hasMotions?: boolean
   onTask: (stageId: string) => void
   onSend: () => void
   onMotions: () => void
 }): React.JSX.Element {
   const labels = new Map(view.stages.map((s) => [s.def.id, s.def.label]))
   const words = laterWords(view, labels)
+  const touchOnly = place === 'send' && !hasMotions && !view.tasks.some(({ id }) => id === 'pose')
   const later: LaterCard[] = [
     { name: '게임에 보내기', ...words.send, on: place === 'send', onOpen: onSend },
-    { name: '동작 만들기 · 선택', ...words.motion, on: place === 'motion', onOpen: onMotions }
+    touchOnly
+      ? { name: '손질로 돌아가기', sub: '몸 틀 없음', lockedWhy: null, onOpen: () => onTask('04-touch') }
+      : { name: '동작 만들기 · 선택', ...words.motion, on: place === 'motion', onOpen: onMotions }
   ]
   const current = place === 'send' || place === 'motion' ? null : place
   return <TaskStrip tasks={view.tasks} stages={view.stages} runs={runs} current={current}

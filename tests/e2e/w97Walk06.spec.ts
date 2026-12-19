@@ -58,7 +58,30 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         await expect(cuts.nth(1)).toHaveAttribute('title', '시험함', { timeout: 60_000 })
         await expect(page.locator('.ms-tried img')).toBeVisible()
         await shot('02-walk-trial')
-        await button('걷기 만들기').click()
+        await writeFile(hold, '')
+        try {
+          await button('걷기 만들기').click()
+          await expect(next).toHaveText('그만두기')
+          const name = page.getByRole('textbox', { name: '만들 동작 이름' })
+          await expect(name).toHaveValue('걷기')
+          await expect(name).toHaveAttribute('readonly', '')
+          const runs = page.locator('.top-runs button')
+          const active = page.getByRole('list', { name: '도는 실행' })
+          await runs.click()
+          await expect(active).toContainText('톨 · 걷기')
+          const menuBox = (await active.boundingBox())!
+          const nextBox = (await next.boundingBox())!
+          expect(menuBox.y).toBeGreaterThanOrEqual(nextBox.y + nextBox.height)
+          await shot('02-walk-runs')
+          await page.keyboard.press('Escape')
+          await expect(active).toHaveCount(0)
+          await runs.click()
+          await expect(active).toBeVisible()
+          await page.locator('.ws-state').click()
+          await expect(active).toHaveCount(0)
+        } finally {
+          await rm(hold, { force: true })
+        }
         await expectMotion(page, '걷기', 90_000)
         await expect(cuts).toHaveCount(6)
         await expect(next).toHaveText(/검토 요청/)

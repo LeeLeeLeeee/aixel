@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdir, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { mkdir, readFile, readdir, rename, stat, utimes, writeFile } from 'node:fs/promises'
+import { basename, join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCheckSettings, readLibraryCheckDefaults } from '../../src/core/checkSettings'
 import { previewCleanup } from '../../src/core/cleanup'
@@ -8,6 +8,7 @@ import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
+import { importScene } from '../../src/core/methods/scene/import'
 import { createPalette, readPalette, readPaletteFile } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
@@ -15,6 +16,7 @@ import { StageStore } from '../../src/core/stage'
 import { confirmStage, createCharacter, openStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
+import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { openNewAsset } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, onboarding, rows, tab } from './w74LnFixture'
@@ -23,6 +25,7 @@ type Fixture = Awaited<ReturnType<typeof lnFixture>>
 const names = (page: Page) => rows(page).locator('.name-link')
 const row = (page: Page, name: string) => rows(page).filter({ has: button(page, name) })
 const colors = ['#14121a', '#c0602e']
+const fox = resolve('tests/fixtures/m9-3d/Fox.glb')
 
 async function picture(fixture: Fixture, name: string, confirm: boolean) {
   const image = blankImage(48, 48)
@@ -68,6 +71,9 @@ test('L01 라이브러리 탭, 폴더 취소, 검색과 상태 거르기', async
       await search.fill('톨')
       await expect(names(page)).toHaveText(['톨'])
       await button(page, /^내 차례 [1-9]/).click()
+      await expect(names(page)).toHaveText(['톨'])
+      await expect(row(page, '톨')).toContainText('걷기 확정 전')
+      await search.fill('없는 에셋')
       await expect(rows(page)).toHaveCount(0)
       await button(page, '모든 에셋 보기').click()
       await expect(search).toHaveValue('')
@@ -121,11 +127,16 @@ test('L02 에셋 이름과 줄을 열고 돌아오면 단계와 줄 위치가 �
   }
 })
 
-test('L03 대기 중인 톨 한 판만 보관함으로 보낸다', async () => {
+test('L03 보낼 수 있는 확정 판을 확인한 뒤 에셋별로 보낸다', async () => {
   const fixture = await lnFixture('내보내기 한 건')
   try {
     const tol = await picture(fixture, '톨', true)
     const sent = await picture(fixture, '이미 보낸 그림', true)
+    const scene = await importScene(fixture.library, { file: fox, name: '3D 여우' })
+    const model = await new StageStore<SceneDocument>(scene, SCENE_STAGES.model).commitVersion('human')
+    const versions = join(new StageStore(scene, SCENE_STAGES.render).dir, 'versions')
+    await mkdir(versions, { recursive: true })
+    await writeFile(join(versions, 'v1.json'), JSON.stringify({ ...model, stageId: SCENE_STAGES.render }))
     await sendToGame(fixture.library, sent.meta.assetId, 1, { pythonPath: process.env.AIXEL_TEST_PYTHON })
     const exports = libraryPaths.exports(fixture.library.root)
     const before = await readdir(exports)
@@ -135,7 +146,16 @@ test('L03 대기 중인 톨 한 판만 보관함으로 보낸다', async () => {
       await card.getByText('내보내기 폴더 펼쳐 보기', { exact: true }).click()
       await expect(card).toContainText(exports)
       await expect(card).toContainText('톨 · 보낼 확정 판 있음')
+      await expect(card).not.toContainText('3D 여우 · 보낼 확정 판 있음')
       await button(page, '안 보낸 판 1개 보내기').click()
+      await expect(button(page, '1개 보내기 확인')).toBeVisible()
+      expect(await readdir(exports)).toEqual(before)
+      const shots = process.env.W97_WALK_SHOTS
+      if (shots) await page.screenshot({ path: join(shots, 's1-f02-confirm.png') })
+      await button(page, '취소').click()
+      expect(await readdir(exports)).toEqual(before)
+      await button(page, '안 보낸 판 1개 보내기').click()
+      await button(page, '1개 보내기 확인').click()
       await expect(card).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요', { timeout: 20_000 })
       await expect(button(page, '안 보낸 판 없음')).toBeDisabled()
       expect((await readdir(exports)).filter((entry) => !before.includes(entry))).toEqual([tol.meta.assetId])
@@ -147,7 +167,10 @@ test('L03 대기 중인 톨 한 판만 보관함으로 보낸다', async () => {
         await page.reload()
         await tab(page, '내보내기').click()
         await button(page, '안 보낸 판 2개 보내기').click()
+        await button(page, '2개 보내기 확인').click()
         await expect(button(page, '안 보낸 판 없음')).toBeDisabled({ timeout: 20_000 })
+        await expect(card.locator('.export-facts dd').nth(1)).toHaveText('없음')
+        if (shots) await page.screenshot({ path: join(shots, 's1-f02-sent.png') })
         expect((await readdir(exports)).filter((entry) => !previous.includes(entry)).sort()).toEqual([a.meta.assetId, b.meta.assetId].sort())
         for (const { meta } of [a, b]) expect(await readdir(fixture.bundleDir(meta.assetId))).toContain('asset.json')
       })
@@ -343,16 +366,30 @@ test('L07 그림과 빈 팔레트에서 시작하고 끌어서 고친 판을 보
   const fixture = await lnFixture('팔레트 시작')
   try {
     const confirmed = await picture(fixture, '확정 그림', true)
-    const draft = await picture(fixture, '미확정 그림', false)
+    await picture(fixture, '미확정 그림', false)
+    await createEdgeProp(fixture.library)
+    await importScene(fixture.library, { file: fox, name: '3D 여우' })
     await fixture.run(async (page) => {
       await tab(page, '팔레트').click()
       const card = paletteCard(page)
       const source = card.getByLabel('새 팔레트의 시작')
       const name = card.getByLabel('새 팔레트 이름')
-      await source.selectOption(draft.meta.assetId)
-      await name.fill('미확정에서 시작')
-      await button(page, '만들기').click()
-      await expect(card).toContainText(/확정한.*(그림|판)/)
+      await expect(source.locator('option')).toHaveText(['빈 팔레트 · 흑백 2색', '확정 그림'])
+      await source.selectOption(confirmed.meta.assetId)
+      const stage = new StageStore(confirmed, '04-touch').dir
+      const savedStage = join(fixture.dir, 'saved-touch')
+      await rename(stage, savedStage)
+      try {
+        await name.fill('원본에서 시작')
+        await button(page, '만들기').click()
+        await expect(card.getByRole('status')).toContainText('확정한 픽셀 그림이 없어')
+        await source.selectOption('')
+        await expect(card.getByRole('status')).not.toContainText('확정한 픽셀 그림이 없어')
+        const shots = process.env.W97_WALK_SHOTS
+        if (shots) await page.screenshot({ path: join(shots, 's1-f04-palette.png') })
+      } finally {
+        await rename(savedStage, stage)
+      }
       await source.selectOption(confirmed.meta.assetId)
       await name.fill('그림 색')
       await button(page, '만들기').click()

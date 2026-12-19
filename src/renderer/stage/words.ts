@@ -212,7 +212,7 @@ export function oldMotionsText(names: readonly string[]): string {
 }
 
 /** `oldMotions` (W60m): confirmed motions built on an older 기준 그림; with nothing else to do they are the row's 할 일. */
-export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = [], now?: number): AssetStatus | null {
+export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = [], now?: number, pendingMotions: readonly string[] = []): AssetStatus | null {
   if (stages.length === 0) return null
   const labels = new Map(stages.map((stage) => [stage.def.id, stage.def.label]))
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
@@ -225,7 +225,10 @@ export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: re
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
     const old = oldMotions.length > 0
-    return { stageLabel: '모두 확정', stageSub: `${last.def.label} ${latestVersion(last) ?? 0}판`, chip: old ? chip('changed') : null, text: old ? oldMotionsText(oldMotions) : '할 일 없음', openStageId: last.def.id }
+    const pending = pendingMotions.map((name) => `${name} 확정 전`)
+    const todo = [...pending, ...(old ? [oldMotionsText(oldMotions)] : [])]
+    return { stageLabel: '모두 확정', stageSub: `${last.def.label} ${latestVersion(last) ?? 0}판`, chip: pending.length ? chip('mine') : old ? chip('changed') : null,
+      text: todo.join(' · ') || '할 일 없음', openStageId: last.def.id }
   }
   const staged = stageRun(current, runs)
   const run = staged && !isEnded(staged) ? staged : liveRun(current) ?? staged ?? lastStoppedRun(current, runs)

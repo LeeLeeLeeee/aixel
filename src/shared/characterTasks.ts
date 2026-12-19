@@ -40,6 +40,7 @@ export interface CharacterTasksView {
   tasks: CharacterTaskView[]
   pixel: PixelTaskView | null
   pose: PoseTaskView | null
+  blocks?: 'accepted' | 'draft' | null
   pixelUpstream: PixelUpstream | null
 }
 
