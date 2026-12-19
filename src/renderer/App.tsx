@@ -54,6 +54,8 @@ type LibraryScreen = {
   kind: 'library'
   fromRender?: { root: string; design: DesignSelection }
   fromBody?: { root: string; fields: SketchCharacterFields }
+  /** W96: 「이 벽에 맞는 문틀 벌 만들기」: 새 에셋 opens as 문틀 벌 with this wall set picked. */
+  fromWall?: { root: string; assetId: string }
   sketchId?: string
   /** W66 (U2): the tab the library opens on (a palette editor goes back to 팔레트). */
   tab?: LibTab
@@ -422,6 +424,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
+    initialDoorWall={libraryScreen?.fromWall?.root === library?.root ? libraryScreen?.fromWall?.assetId : undefined}
     sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
@@ -492,6 +495,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           readLibrary()
           open(target)
         }}
+        onCreateDoorSet={() => setScreen({ kind: 'library', fromWall: { root: library.root, assetId } })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {

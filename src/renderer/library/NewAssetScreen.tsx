@@ -249,7 +249,7 @@ function sizeFrom(size: SizeForm, own: boolean): CharacterSize | null | 'missing
  * W66g: what the list asks the screen to show when it opens it: the 스킬 그림 묶음 tab's 「새 묶음 만들기」, or 「남은 줄 고치기」
  * (리뷰 2) with the kind, effect way and 그림 방식 the lines were made as and their table. `n` counts up per ask.
  */
-export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean }
+export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean; doorWall?: string }
 
 /** W66g 리뷰 1: what stays off while assets are being made, and why. */
 
@@ -464,7 +464,16 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const askedMethod = METHODS.find((m) => m === ask.method)
     if (askedMethod) setMethod(askedMethod)
     if (ask.batch !== undefined) setBatch(ask.batch)
+    askedWall.current = ask.doorWall ?? null
   }, [ask?.n])
+  // W96: the wall set a 문틀 벌 was asked for, picked once the outputs list has it.
+  const askedWall = useRef<string | null>(null)
+  useEffect(() => {
+    const wall = askedWall.current && outputs.find((row) => row.assetId === askedWall.current && row.boxWall && row.version)
+    if (!wall) return
+    askedWall.current = null
+    setTileForm((form) => ({ ...form, doorWall: wall }))
+  }, [outputs, ask?.n])
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
     if (id !== gameId) {
