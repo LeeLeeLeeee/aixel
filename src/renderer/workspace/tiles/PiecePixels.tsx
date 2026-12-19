@@ -65,15 +65,18 @@ export function PiecePixels(p: {
   const at = (event: React.PointerEvent) => {
     return pixelCell(event, surface.current!.getBoundingClientRect(), w, h, window.devicePixelRatio)
   }
-  const paint = (x: number, y: number, quiet = false): void => {
-    if (x < 0 || y < 0 || x >= w || y >= h || !p.color || !stroke.current) return
-    if (!mask.current[y * w + x]) return quiet ? undefined : p.onLocked()
+  const paint = (x: number, y: number, quiet = false): boolean => {
+    if (x < 0 || y < 0 || x >= w || y >= h || !p.color || !stroke.current) return false
+    if (!mask.current[y * w + x]) {
+      if (!quiet) p.onLocked()
+      return false
+    }
     stroke.current.set(`${x},${y}`, { x, y, color: p.color })
     const ctx = source.current?.getContext('2d')
-    if (!ctx) return
+    if (!ctx) return false
     ctx.fillStyle = p.color
     ctx.fillRect(x, y, 1, 1)
-    redraw()
+    return true
   }
   const bitmap = area ? pixelCanvasProps(area) : null
   return <div ref={surface} className="tm-pixels" style={{ width: shown, height: shownH }}>
@@ -91,7 +94,7 @@ export function PiecePixels(p: {
         event.currentTarget.setPointerCapture(event.pointerId)
         stroke.current = new Map()
         last.current = { x, y }
-        paint(x, y)
+        if (paint(x, y)) redraw()
       }}
       onPointerMove={(event) => {
         if (!stroke.current) return
@@ -101,8 +104,11 @@ export function PiecePixels(p: {
         last.current = { x, y }
         // A fast drag skips pixels between two pointer events: the line between them is painted too (locked ones
         // on the way are left quietly; only the pixel under the pointer says it is locked).
-        for (const cell of lineCells(from.x, from.y, x, y).slice(1, -1)) paint(cell.x, cell.y, true)
-        paint(x, y)
+        let changed = false
+        for (const cell of lineCells(from.x, from.y, x, y).slice(1, -1)) {
+          changed = paint(cell.x, cell.y, true) || changed
+        }
+        if (paint(x, y) || changed) redraw()
       }}
       onPointerUp={() => {
         last.current = null

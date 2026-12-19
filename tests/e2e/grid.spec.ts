@@ -4,7 +4,10 @@ import { dirname, join } from 'node:path'
 import { PNG } from 'pngjs'
 import { importPicture } from '../../src/core/importPicture'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { openAsset } from '../../src/core/asset'
+import { StageStore } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { prepareTaskFixture } from './taskFixture'
 
 const columns = 31
@@ -40,11 +43,16 @@ test('pixel grid follows the painted cells in the workspace', async () => {
       await page.getByRole('button', { name: '보기', exact: true }).click()
       await page.getByRole(checkbox ? 'menuitemcheckbox' : 'menuitem', { name, exact: true }).click()
     }
+    await page.getByRole('button', { name: light, exact: true }).click()
+    await page.keyboard.press('b')
+    const store = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), '04-touch')
     const settings = [[1.25, 1251, 821], [2, 1167, 787], [1, 1201, 805]]
+    let flip = false
     for (const mode of ['fractional', 'fit', 'integer']) {
       if (mode === 'fit') await menu('화면에 맞추기')
       if (mode === 'integer') await menu('크게 보기')
-      for (const [step, [ratio, width, height]] of settings.entries()) {
+      const sizes = mode === 'fractional' ? [...settings, [1.25, 1249, 823]] : settings
+      for (const [step, [ratio, width, height]] of sizes.entries()) {
         await page.setViewportSize({ width, height })
         await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: ratio, mobile: false })
         // CDP sets the device scale independently of Electron's screen and resize events.
@@ -61,7 +69,10 @@ test('pixel grid follows the painted cells in the workspace', async () => {
           await page.mouse.up({ button: 'middle' })
           await expect.poll(() => scroll.evaluate((element) => element.scrollLeft)).toBeGreaterThan(previous)
         }
-        if (step === 2) await menu('좌우 뒤집어 보기', true)
+        if (flip !== (step >= 2)) {
+          await menu('좌우 뒤집어 보기', true)
+          flip = !flip
+        }
         const box = await hit.boundingBox()
         const viewport = await scroll.evaluate((element) => {
           const { x, y } = element.getBoundingClientRect()
@@ -96,8 +107,10 @@ test('pixel grid follows the painted cells in the workspace', async () => {
           const fixed = Math.round((horizontal ? box.y + box.height / rows * 2.5 : box.x + box.width / columns * 2.5) * ratio)
           const red = (image: PNG, at: number) => image.data[(horizontal ? fixed * image.width + at : at * image.width + fixed) * 4]
           const offsets: number[] = []
+          const edges = new Map<number, number>()
           const start = (horizontal ? viewport.x : viewport.y) * ratio
-          const end = start + (horizontal ? viewport.width : viewport.height) * ratio
+          // Ignore the controls over the bottom of the scroll pane.
+          const end = start + (horizontal ? viewport.width : viewport.height - 40) * ratio
           for (let i = 3; i < count - 3; i++) {
             const expected = Math.round((origin + span / count * i) * ratio)
             if (expected - 8 < start || expected + 8 >= end) continue
@@ -105,25 +118,43 @@ test('pixel grid follows the painted cells in the workspace', async () => {
             const edge = range.find((at) => Math.abs(red(artImage, at) - red(artImage, at - 1)) > 80)
             const halfCell = Math.floor(span / count * ratio / 2)
             const colors = [red(artImage, expected - halfCell), red(artImage, expected + halfCell)]
-            expect(range.every((at) => colors.includes(red(artImage, at)))).toBe(true)
+            expect(range.map((at) => red(artImage, at)).filter((red) => !colors.includes(red)),
+              `art ${mode} ${horizontal ? 'x' : 'y'} edge ${i}, DPR ${ratio}, flipped ${flip}, colors ${colors}`).toEqual([])
             const rail = range.filter((at) => red(artImage, at) !== red(withGrid, at))
             expect(edge, `art ${horizontal ? 'x' : 'y'} edge ${i}, DPR ${ratio}`).toBeDefined()
             expect(rail.length).toBeGreaterThan(0)
+            edges.set(i, edge!)
             offsets.push((rail[0] + rail[rail.length - 1] + 1) / 2 - edge!)
           }
           expect(offsets.length).toBeGreaterThan(8)
-          return Math.max(...offsets.map(Math.abs))
+          return { offset: Math.max(...offsets.map(Math.abs)), edges }
         }
-        const xOffset = verifyAxis(true), yOffset = verifyAxis(false)
+        const { offset: xOffset, edges: xEdges } = verifyAxis(true)
+        const { offset: yOffset, edges: yEdges } = verifyAxis(false)
         if (process.env.AIXEL_GRID_SHOTS) {
           const phase = process.env.AIXEL_GRID_PHASE ?? 'after'
           console.log(`${phase} 04-touch ${mode} ${zoom} ${ratio} ${width}x${height} ${xOffset} ${yOffset}`)
-          if (mode === 'fractional' && ratio === 1.25) {
+          if (mode === 'fractional' && step === 0) {
             await writeFile(join(process.env.AIXEL_GRID_SHOTS, `grid-editor-${phase}.png`), gridImage)
             await writeFile(join(process.env.AIXEL_GRID_SHOTS, `art-editor-${phase}.png`), artPng)
           }
         }
         expect.soft([xOffset, yOffset], `${mode} on DPR ${ratio}`).toEqual([0, 0])
+        if (mode === 'fractional') {
+          const screenColumn = 4 + 2 * step
+          const x = flip ? columns - 1 - screenColumn : screenColumn
+          const y = 4
+          await page.mouse.click((xEdges.get(screenColumn)! + 0.5) / ratio, (yEdges.get(y)! + 0.5) / ratio)
+          await expect.poll(async () => {
+            const { document } = await store.readDraft()
+            const layer = document.layers.find((item) => item.kind === 'pixel')
+            const cel = layer?.kind === 'pixel' ? Object.values(layer.cels)[0] : undefined
+            if (!cel) throw new Error('Missing paint layer')
+            const image = decodePng(await store.asset.blobs.get(cel.image))
+            return [pixelAt(image, x - cel.x, y - cel.y), pixelAt(image, x - cel.x - 1, y - cel.y - 1)]
+              .map((color) => color?.slice(0, 7))
+          }).toEqual([light, dark])
+        }
       }
     }
   } finally {

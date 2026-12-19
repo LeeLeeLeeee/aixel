@@ -358,7 +358,18 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     const pixelAt_ = (x: number) => ({ x: grid.x + (x + 0.5) * grid.width / 16, y: grid.y + 7.5 * grid.height / 16 })
     await page.mouse.move(pixelAt_(4).x, pixelAt_(4).y)
     await page.mouse.down()
+    const pieceCanvas = page.getByRole('img', { name: '조각 픽셀' })
+    await pieceCanvas.evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!
+      const clearRect = ctx.clearRect.bind(ctx)
+      canvas.dataset.redraws = '0'
+      ctx.clearRect = (...args) => {
+        canvas.dataset.redraws = String(Number(canvas.dataset.redraws) + 1)
+        clearRect(...args)
+      }
+    })
     await page.mouse.move(pixelAt_(11).x, pixelAt_(11).y, { steps: 1 })
+    await expect(pieceCanvas).toHaveAttribute('data-redraws', '1')
     await page.mouse.up()
     await page.getByRole('button', { name: '같은 맵으로 다시 검사' }).click()
     const savedRow = async () => {

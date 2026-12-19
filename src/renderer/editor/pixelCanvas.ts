@@ -1,4 +1,4 @@
-import { createContext, useLayoutEffect, useState, type RefObject } from 'react'
+import { createContext, useCallback, useLayoutEffect, useState, type RefObject } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 
 export interface PixelGeometry {
@@ -29,32 +29,37 @@ export function usePixelViewport(
 ): PixelViewport | null {
   const [area, setArea] = useState<PixelViewport | null>(null)
   const [ratio, setRatio] = useState(() => window.devicePixelRatio)
+  const update = useCallback(() => {
+    const art = surface.current
+    const pane = scroll?.current ?? art
+    if (!enabled || !art || !pane) return
+    const ratio = window.devicePixelRatio
+    setRatio(ratio)
+    const rect = art.getBoundingClientRect()
+    const full = screenBounds(rect, ratio)
+    const frame = pane.getBoundingClientRect()
+    const left = frame.left + pane.clientLeft
+    const top = frame.top + pane.clientTop
+    const padded = screenBounds(new DOMRect(left - SCROLL_MARGIN, top - SCROLL_MARGIN,
+      pane.clientWidth + 2 * SCROLL_MARGIN, pane.clientHeight + 2 * SCROLL_MARGIN), ratio)
+    const x = Math.max(0, padded.x - full.x)
+    const y = Math.max(0, padded.y - full.y)
+    const w = Math.min(full.width, padded.x + padded.width - full.x) - x
+    const h = Math.min(full.height, padded.y + padded.height - full.y) - y
+    if (w <= 0 || h <= 0) { setArea(null); return }
+    const offsetX = full.x / ratio - rect.left
+    const offsetY = full.y / ratio - rect.top
+    setArea((old) => old && old.ratio === ratio && old.width === full.width && old.height === full.height
+      && old.offsetX === offsetX && old.offsetY === offsetY && old.clip.x === x && old.clip.y === y
+      && old.clip.width === w && old.clip.height === h
+      ? old : { ratio, width: full.width, height: full.height, offsetX, offsetY, clip: { x, y, width: w, height: h } })
+  }, [surface, scroll, enabled])
+  // A layout change can move the art without resizing either observed box.
+  useLayoutEffect(() => { update() })
   useLayoutEffect(() => {
     const art = surface.current
     const pane = scroll?.current ?? art
     if (!enabled || !art || !pane) return
-    const update = () => {
-      const ratio = window.devicePixelRatio
-      setRatio(ratio)
-      const rect = art.getBoundingClientRect()
-      const full = screenBounds(rect, ratio)
-      const frame = pane.getBoundingClientRect()
-      const left = frame.left + pane.clientLeft
-      const top = frame.top + pane.clientTop
-      const padded = screenBounds(new DOMRect(left - SCROLL_MARGIN, top - SCROLL_MARGIN,
-        pane.clientWidth + 2 * SCROLL_MARGIN, pane.clientHeight + 2 * SCROLL_MARGIN), ratio)
-      const x = Math.max(0, padded.x - full.x)
-      const y = Math.max(0, padded.y - full.y)
-      const w = Math.min(full.width, padded.x + padded.width - full.x) - x
-      const h = Math.min(full.height, padded.y + padded.height - full.y) - y
-      if (w <= 0 || h <= 0) { setArea(null); return }
-      const offsetX = full.x / ratio - rect.left
-      const offsetY = full.y / ratio - rect.top
-      setArea((old) => old && old.ratio === ratio && old.width === full.width && old.height === full.height
-        && old.offsetX === offsetX && old.offsetY === offsetY && old.clip.x === x && old.clip.y === y
-        && old.clip.width === w && old.clip.height === h
-        ? old : { ratio, width: full.width, height: full.height, offsetX, offsetY, clip: { x, y, width: w, height: h } })
-    }
     const query = window.matchMedia(`(resolution: ${ratio}dppx)`)
     const observer = new ResizeObserver(update)
     observer.observe(pane)
@@ -62,14 +67,13 @@ export function usePixelViewport(
     query.addEventListener('change', update)
     window.addEventListener('resize', update)
     pane.addEventListener('scroll', update)
-    update()
     return () => {
       observer.disconnect()
       query.removeEventListener('change', update)
       window.removeEventListener('resize', update)
       pane.removeEventListener('scroll', update)
     }
-  }, [surface, scroll, width, height, enabled, ratio])
+  }, [surface, scroll, width, height, enabled, ratio, update])
   return enabled ? area : null
 }
 
