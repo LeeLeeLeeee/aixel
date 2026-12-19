@@ -291,17 +291,27 @@ export async function actPixelTask(target: CharacterTaskTarget, action: PixelTas
       const plan = await planTaskCleanup(ctx, work.source.document, work.design, options)
       const initial = cleanupReviewStart(plan)
       const review = withCleanupSelection(initial, keepChoices(initial))
-      const previous = work.hand && !work.restored ? work.previous?.base : null
-      const base = work.switched && !work.clean ? work.source.document : previous ?? work.clean?.document ?? work.source.document
-      const pinnedPixel = work.cleanPixel && await readPinned(work.asset, work.cleanPixel).catch(() => null)
-      const sameSource = pinnedPixel &&
-        pinnedPixel.documentHash === documentHash(work.source.document) &&
-        pinnedPixel.inputs.some((ref) => hashJson(ref) === hashJson(work.design))
-      const needsRebase = !!work.touch && !sameSource && documentHash(base) !== documentHash(work.source.document)
-      await saveSelection(work, {
-        schemaVersion: 1, sourceHash: work.sourceHash, review, base,
-        proposal: needsRebase ? { review: { ...review, previewRevision: 1 }, base: work.source.document } : null,
-        ...(needsRebase && { needsRebase: true as const })
+      await mkdir(work.touchStage.dir, { recursive: true })
+      await withStageLock(join(work.touchStage.dir, '.lock'), async () => {
+        // The person can paint while Python prepares candidates from the source.
+        const current = await pixelWork(ctx)
+        if (!current || current.sourceHash !== work.sourceHash || current.hand?.origin?.pending) {
+          throw new Error('픽셀 원본이나 손질 작업본이 바뀌었습니다. 다시 확인해 주세요.')
+        }
+        if (current.state) return
+        const previous = current.hand && !current.restored ? current.previous?.base : null
+        const source = current.source.document
+        const base = current.switched && !current.clean ? source : previous ?? current.clean?.document ?? source
+        const pinnedPixel = current.cleanPixel && await readPinned(asset, current.cleanPixel).catch(() => null)
+        const sameSource = pinnedPixel &&
+          pinnedPixel.documentHash === documentHash(source) &&
+          pinnedPixel.inputs.some((ref) => hashJson(ref) === hashJson(current.design))
+        const needsRebase = !!current.touch && !sameSource && documentHash(base) !== documentHash(source)
+        await writeJsonAtomic(statePath(asset), {
+          schemaVersion: 1, sourceHash: current.sourceHash, review, base,
+          proposal: needsRebase ? { review: { ...review, previewRevision: 1 }, base: source } : null,
+          ...(needsRebase && { needsRebase: true as const })
+        } satisfies CleanupState)
       })
       return
     }

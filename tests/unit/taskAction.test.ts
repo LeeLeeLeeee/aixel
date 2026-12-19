@@ -32,6 +32,7 @@ function run(extra: Partial<RunView>): RunView {
 
 describe('which screen a stage opens', () => {
   const view = { tasks: [DESIGN, PIXEL, POSE] }
+  const graph = { kind: 'character', method: 'pixel', stages: [] }
   it('opens 디자인 고르기 and 픽셀 손질 on the task screen from any of their stages', () => {
     expect(taskScreenFor(view, '01-design')).toBe('design')
     expect(taskScreenFor(view, '02-pixel')).toBe('pixel')
@@ -49,10 +50,16 @@ describe('which screen a stage opens', () => {
     expect(taskScreenFor(null, '01-design')).toBeNull()
   })
   it('opens a task on its first stage with work left, else on its representative stage', () => {
-    expect(taskEntryStage(POSE, [stage('mannequin', 'confirmed'), stage('05-joints', 'review'), stage('06-parts')])).toBe('05-joints')
-    expect(taskEntryStage(PIXEL, [stage('02-pixel', 'confirmed'), stage('03-clean', 'confirmed'), stage('04-touch', 'confirmed')])).toBe('04-touch')
+    expect(taskEntryStage(POSE, { graph, stages: [stage('mannequin', 'confirmed'), stage('05-joints', 'review'), stage('06-parts')] })).toBe('05-joints')
+    expect(taskEntryStage(PIXEL, { graph, stages: [stage('02-pixel', 'confirmed'), stage('03-clean', 'confirmed'), stage('04-touch', 'confirmed')] })).toBe('04-touch')
     // A stage the graph does not have (no 모형) is passed over.
-    expect(taskEntryStage(POSE, [stage('05-joints', 'confirmed'), stage('06-parts', 'review')])).toBe('06-parts')
+    expect(taskEntryStage(POSE, { graph, stages: [stage('05-joints', 'confirmed'), stage('06-parts', 'review')] })).toBe('06-parts')
+  })
+  it('opens a confirmed character pose in the workspace when the model is on an older touch version', () => {
+    const stages = [stage('mannequin', 'upstream-changed'), stage('05-joints', 'confirmed'), stage('06-parts', 'confirmed')]
+    const pose = { ...POSE, versions: [version(1, [], true)] }
+    expect(taskEntryStage(pose, { graph, stages })).toBe('06-parts')
+    expect(taskEntryStage(pose, { graph: { ...graph, kind: 'prop' }, stages })).toBe('mannequin')
   })
 })
 

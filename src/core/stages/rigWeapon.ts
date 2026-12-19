@@ -8,13 +8,13 @@ import { HELD_ARM_WORDS, hasArms, heldInRequest, type HeldArm } from '../../shar
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { StageCheck, StageTarget, StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
-import type { Point, RigSkeleton } from '../methods/pixel/document'
+import type { PixelDocument, Point, RigPartLayer, RigSkeleton } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { setWeaponBone } from '../methods/pixel/rigChanges'
 import { armHands, defaultWeapon, findHeldItems, weaponBoneOf, type HeldItem, type WeaponArm } from '../methods/pixel/weaponBone'
 import type { Rgba } from '../png'
-import { documentHash, type InputRef, type PoseDraftInputs } from '../stage'
+import { documentHash, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { JOINTS, readCharacterSpec, stageContext, TOUCH, type StageContext } from './character'
 import { body } from './pictures'
 import { rigCheck, rigLayer } from './rigStages'
@@ -47,7 +47,7 @@ export async function weaponFacts(asset: AssetHandle, fit: MannequinFit | null, 
 }
 
 /** The 모형 a 05 draft was filled from and the 04 picture it was fitted to, from its inputs; null without a 모형. */
-export async function weaponInputs(ctx: StageContext, inputs: InputRef[], pose?: PoseDraftInputs): Promise<{ fit: MannequinFit | null; picture: Rgba | null }> {
+export async function weaponInputs(ctx: Pick<StageContext, 'id' | 'asset'>, inputs: InputRef[], pose?: PoseDraftInputs): Promise<{ fit: MannequinFit | null; picture: Rgba | null }> {
   if (pose) {
     const { model, setup } = await resolvePoseRigInputs(ctx.asset, ctx.id, pose)
     return { fit: model, picture: model ? await body(ctx.asset, setup) : null }
@@ -69,9 +69,17 @@ export function autoWeapon(facts: WeaponFacts): HeldItem | null {
 }
 
 /** What 「무기 더하기」 makes: the found item on the chosen arm, else a bone down from that hand's end. */
-export function weaponToAdd(facts: WeaponFacts, skeleton: RigSkeleton, canvasHeight: number): Pick<HeldItem, 'hand' | 'grip' | 'tip'> | null {
-  const arm = facts.heldArm === 'right' || facts.heldArm === 'left' ? facts.heldArm : facts.items[0]?.arm ?? facts.requestedArm
+export function weaponToAdd(facts: WeaponFacts, skeleton: RigSkeleton, canvasHeight: number, selectedArm?: WeaponArm): Pick<HeldItem, 'hand' | 'grip' | 'tip'> | null {
+  const arm = selectedArm ?? (facts.heldArm === 'right' || facts.heldArm === 'left' ? facts.heldArm : facts.items[0]?.arm ?? facts.requestedArm)
   return facts.items.find((item) => item.arm === arm) ?? defaultWeapon(skeleton, arm, canvasHeight)
+}
+
+export async function addRigWeaponChanges(ctx: Pick<StageContext, 'id' | 'asset'>, doc: PixelDocument, layer: RigPartLayer, origin?: DraftOrigin, arm?: WeaponArm) {
+  if (!layer.skeleton) throw new Error('무기 관절을 만들려면 두 팔이 필요합니다')
+  const { fit, picture } = await weaponInputs(ctx, origin?.inputs ?? [], activePoseInputs(ctx.id, origin))
+  const add = weaponToAdd(await weaponFacts(ctx.asset, fit, picture, layer.skeleton), layer.skeleton, doc.height, arm)
+  if (!add) throw new Error('무기 관절을 만들려면 두 팔이 필요합니다')
+  return setWeaponBone(doc, layer.id, { add })
 }
 
 /**
@@ -132,13 +140,8 @@ export async function setRigWeapon(target: StageTarget, request: RigWeaponReques
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== request.documentHash || !layer?.skeleton) {
     throw new Error('관절 작업본이 바뀌었습니다. 다시 읽어 주세요')
   }
-  let changes
-  if (request.add) {
-    const { fit, picture } = await weaponInputs(ctx, draft.origin?.inputs ?? [], activePoseInputs(ctx.id, draft.origin))
-    const add = weaponToAdd(await weaponFacts(ctx.asset, fit, picture, layer.skeleton), layer.skeleton, draft.document.height)
-    if (!add) throw new Error('무기 관절을 만들려면 두 팔이 필요합니다')
-    changes = setWeaponBone(draft.document, layer.id, { add })
-  } else changes = setWeaponBone(draft.document, layer.id, { remove: true, handEnd: await modelHandEnd(ctx, draft.origin?.inputs ?? [], layer.skeleton, activePoseInputs(ctx.id, draft.origin)) })
+  const changes = request.add ? await addRigWeaponChanges(ctx, draft.document, layer, draft.origin)
+    : setWeaponBone(draft.document, layer.id, { remove: true, handEnd: await modelHandEnd(ctx, draft.origin?.inputs ?? [], layer.skeleton, activePoseInputs(ctx.id, draft.origin)) })
   await store(ctx).applyEdit({ author: 'human', reason: request.add ? '무기 더하기' : '무기 빼기', baseHash: request.documentHash, changes })
   return viewStage(ctx)
 }

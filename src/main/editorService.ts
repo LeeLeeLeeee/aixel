@@ -18,6 +18,7 @@ import { recutPartFence, assertAppliedRigGuides, rigGuideHash, setupGuideState, 
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
+import { armHands, weaponBoneOf } from '../core/methods/pixel/weaponBone'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { motionReferenceImage, readMotion, settingsPath, type MotionSettings } from '../core/stages/motions'
 import { celHash, cutStatus, DRAWN_FILE, drawnLayer, ensureDrawnFile, isDrawn, modelPictures, poseHash, readDrawn, type DrawnCut, type DrawnRecord } from '../core/stages/drawnCuts'
@@ -26,7 +27,9 @@ import { hashJson } from '../core/hash'
 import type { JsonValue } from '../core/json'
 import { pngUrl } from '../core/stages/pictures'
 import { readPinned, versionRef } from '../core/stages/state'
+import { JOINTS } from '../core/stages/character'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
+import { addRigWeaponChanges } from '../core/stages/rigWeapon'
 import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../shared/bodyPlan'
 import { bodyPartNames, stageBody } from '../shared/bodyWords'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
@@ -145,7 +148,7 @@ function directionsText(doc: PixelDocument): string | null {
 }
 
 /** The rig motion plan (공중, 전환, 손) is kept by cut order, so a cut added or moved here would take another cut's plan. */
-const RIG_STRUCTURE_WHY = '캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다'
+const RIG_STRUCTURE_WHY = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
 /** M6a: 06 자세 holds one cut per pose (m6a-kinds.md 2-1). */
 const POSE_CUTS_WHY = '자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
 const EFFECT_FIRST_CUT_WHY = '첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요'
@@ -382,7 +385,7 @@ export class EditorSession {
       timeline,
       restoreWhy: drawn ? whyOf(await this.drawnRestore(draft, frameId, latest))
         : this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
-      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : null,
+      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : rig?.structureWhy ?? null,
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
@@ -583,15 +586,21 @@ export class EditorSession {
       return fit ? bodyPlanFor(fit).parts : []
     }).catch(() => []) : [] // A stale or unavailable model still leaves the existing joints editable.
     const labels = new Map(modelParts.map(({ id, label }) => [id, label]))
+    const hands = sk && kind === 'joints' && !weaponBoneOf(sk) ? armHands(sk) : []
     const joints = sk
       ? [
           ...sk.bones.map((b) => ({ kind: 'pivot' as const, name: b.id, x: b.pivot.x, y: b.pivot.y, from: b.parent })),
           ...Object.entries(sk.ik).map(([name, c]) => ({ kind: 'end' as const, name, x: c.end.x, y: c.end.y, from: c.bones[1] })),
           ...Object.entries(sk.tips).map(([name, p]) => ({ kind: 'tip' as const, name, x: p.x, y: p.y, from: name }))
-        ].map((joint) => ({
-          ...joint,
-          label: jointLabel(joint.kind, joint.name, labels.get(joint.kind === 'end' ? joint.from : joint.name))
-        }))
+        ].map((joint) => {
+          const wrist = hands.find(({ hand, lower }) =>
+            (joint.kind === 'pivot' && hand === joint.name) || (joint.kind === 'end' && lower === joint.from))
+          return {
+            ...joint,
+            label: jointLabel(joint.kind, joint.name, labels.get(joint.kind === 'end' ? joint.from : joint.name)),
+            ...(wrist && { weaponArm: wrist.arm })
+          }
+        })
       : []
     const pose = layer.poses?.[frameId]
     const source = kind === 'motion'
@@ -885,6 +894,13 @@ export class EditorSession {
         const edit = { [action.name]: { before: action.before, after: action.after } }
         const edits = action.kind === 'pivot' ? { pivots: edit } : action.kind === 'end' ? { ends: edit } : { tips: edit }
         return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${eul(partLabel(action.name, planNames))} (${action.after.x}, ${action.after.y})로 옮김` }
+      }
+      case 'rigAddWeapon': {
+        if (this.stage.stageId !== JOINTS) throw new Error('무기 관절은 관절 단계에서 고칠 수 있습니다')
+        if (origin?.pending || documentHash(doc) !== action.expectedHash) throw new Error(STALE)
+        const changes = await withLibraryScope(this.root, () =>
+          addRigWeaponChanges({ asset: this.asset, id: JOINTS }, doc, layer, origin, action.arm))
+        return { changes, reason: '무기 관절 만들기' }
       }
       case 'rigRamp':
         return { changes: await setRamp(doc, this.ctx, action.name, action.before, action.after), reason: `램프 ${action.name} 고침` }
