@@ -361,7 +361,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     try {
       const answer = await window.aixelRuns.acceptRun({ runId: waitingRun.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: candidate.picks, destination: 'cells' })
       if (!answer.ok) throw new Error(answer.error)
-      setNote('후보를 받음')
+      // W99 k4: after a planned motion's first sheet the state place goes on to its next step (검토, 확정).
+      if (!plan.firstDrawing) setNote('후보를 받음')
       void load()
     } catch (e) {
       setNote(messageOf(e))
@@ -961,7 +962,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       disabledWhy: motionRun ? '실행 중' : !fresh?.draftHash ? '동작 읽는 중' : busy }
     // 「고른 컷만 다시 요청」: hand-edited drawn cuts go only when the person says so (as on the motion screen).
     const drawnMotion = fresh?.picture === 'drawn'
-    const handCuts = ask && fresh && drawnMotion ? fresh.frames.filter((f) => ask.frameIds.includes(f.id) && f.drawn?.handEdited && f.drawn.state !== 'missing').map(({ id }) => id) : []
+    const handCuts = ask && fresh && drawnMotion ? fresh.frames.filter((f) => ask.frameIds.includes(f.id) && f.drawn?.handEdited && f.drawn.state !== 'missing').map(({ id }) => id)
+      : ask && fresh?.aiPlan ? ask.frameIds.filter((id) => fresh.aiPlan!.handCuts.includes(id)) : []
     const sentCuts = ask && fresh ? fresh.frames.flatMap(({ id }) =>
       ask.frameIds.includes(id) && (ask.overwrite || !handCuts.includes(id)) ? [id] : []) : []
     const turnedMotion = (fresh ?? motion)?.plan.kind === 'rig' && (fresh ?? motion)?.picture !== 'drawn'

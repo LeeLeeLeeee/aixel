@@ -18,11 +18,13 @@ import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { appWithRules, writeTestSettings } from './taskFixture'
-import { tallCopy } from './w81AssetFixture'
+import { SWING_PLAN, tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
+import { planAndDraw } from './stageScreen'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const cutStructureWhy = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
+// W99 k4: an AI-planned motion's cuts are added, deleted and moved in the plan (the cut row's buttons).
+const planStructureWhy = '계획한 동작의 컷 수와 순서는 작업 화면 컷 줄의 「컷 추가」 「컷 삭제」 ◀ ▶로 바꿉니다.'
 const shot = (page: Page, info: TestInfo, name: string) => {
   const file = `07-${name}.png`
   const output = process.env.W97_WALK_SHOTS
@@ -36,7 +38,7 @@ async function chooseMotion(page: Page, name: string | RegExp) {
 
 async function makeWalk(page: Page) {
   await button(page, '톨').first().click()
-  await page.locator('.ws-next').click()
+  await planAndDraw(page, '걷기')
   await expectMotion(page, '걷기', 90_000)
 }
 
@@ -74,10 +76,11 @@ async function confirmPose(page: Page, words: string) {
   await expect(state).toHaveText(/^자세 확정(?! 전)/, { timeout: 30_000 })
 }
 
-async function makeSwing(page: Page) {
+async function makeSwing(page: Page, setPlan: (plan: typeof SWING_PLAN) => Promise<void>) {
+  await setPlan(SWING_PLAN)
   await chooseMotion(page, '새 동작 · 공격')
   await page.getByRole('textbox', { name: '만들 동작 이름' }).fill('등불 휘두르기')
-  await page.locator('.ws-next').click()
+  await planAndDraw(page, '등불 휘두르기')
   await expectMotion(page, '등불 휘두르기', 90_000)
 }
 
@@ -202,12 +205,12 @@ exec "$(cat "$dir/python-path")" "$@"
 
 test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({}, testInfo) => {
   test.setTimeout(150_000)
-  const { fixture, assetId, open } = await tallCopy('W97 휘두르기 컷 복제')
+  const { fixture, assetId, open, setPlan } = await tallCopy('W97 휘두르기 컷 복제')
   try {
     await open(async page => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await makeWalk(page)
-      await makeSwing(page)
+      await makeSwing(page, setPlan)
       const asset = await openAsset(fixture.library, assetId)
       const store = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['등불 휘두르기'])
       const cuts = page.locator('.wt-cut')
@@ -217,13 +220,10 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
       await button(page, '편집').click()
       const duplicate = page.getByRole('menuitem', { name: '컷 복제', exact: true })
       await expect(duplicate).toBeDisabled()
-      const note = page.getByRole('menu', { name: '편집' }).getByText(cutStructureWhy, { exact: true })
-      await expect(note).toBeInViewport()
+      await expect(duplicate).toHaveAttribute('title', planStructureWhy)
       for (const name of ['빈 컷 추가', '컷을 앞으로 옮기기', '컷을 뒤로 옮기기', '컷 삭제']) {
         await expect(page.getByRole('menuitem', { name, exact: true })).toBeDisabled()
       }
-      await duplicate.scrollIntoViewIfNeeded()
-      await expect(note).toBeInViewport()
       await shot(page, testInfo, '03-swing-controls-disabled')
       await button(page, '편집').click()
       await expect(button(page, '컷 더하기')).toBeDisabled()
@@ -301,7 +301,7 @@ test('7-5. 관절 편집기에서 무기 관절 만들기', async ({}, testInfo)
 
 test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, testInfo) => {
   test.setTimeout(420_000)
-  const { fixture, assetId, open } = await tallCopy('W97 토리와 동작 고치기')
+  const { fixture, assetId, open, setPlan } = await tallCopy('W97 토리와 동작 고치기')
   try {
     const stage = async (id: string) => new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), id)
     await open(async (page, app) => {
@@ -331,7 +331,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
 
       await makeWalk(page)
       await confirmWalk(page)
-      await makeSwing(page)
+      await makeSwing(page, setPlan)
 
       await test.step('「손질」 → 「픽셀 손질 확정」 → 「새 판 쓰기 · 편집 유지」, 「이전 판 그대로」, 「처음부터 다시」', async () => {
         await openStage(page, /^손질/)
@@ -468,18 +468,16 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await page.locator('.ws-bar-tools').getByRole('button', { name: '새 기준 고르기', exact: true }).click()
         await expect(next).toHaveText('새 기준으로 만들기')
         await capture('02-new-basis')
+        // W99 k4: 계획한 동작은 새 기준 그림으로 시트 한 장을 다시 그린다(이어서 만들기 없음).
         await action('새 기준으로 만들기').click()
         await action('받기').click({ timeout: 60_000 })
-        const resume = action('이어서 만들기 · 6컷')
-        await expect(resume).toBeVisible({ timeout: 60_000 })
+        await expect(next).toHaveText(/검토 요청/, { timeout: 30_000 })
         // Inspection becomes available when the motion and editor have both read the accepted draft.
         await page.locator('.ws-checks-btn').click()
         const checks = page.getByRole('dialog', { name: '검사 목록' })
         await expect(checks.getByRole('button', { name: '다시 검사', exact: true })).toBeEnabled()
         await checks.getByRole('button', { name: '닫기', exact: true }).click()
-        await resume.click()
-        await action('받기').click({ timeout: 60_000 })
-        await expect(cuts).toHaveCount(6)
+        await expect(cuts).toHaveCount(8)
         await expect(next).not.toHaveText(/새 기준|이어서 만들기|받기/)
         expect((await store.readDraft()).origin?.inputs).toContainEqual(newBasis)
       })
@@ -497,8 +495,9 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const store = await stage('motion-' + (await openAsset(fixture.library, assetId)).meta.motions['등불 휘두르기'])
         const asset = store.asset
         const before = await store.readDraft()
-        await expect(await edit('컷 복제')).toBeDisabled()
-        await expect(page.getByText(cutStructureWhy, { exact: true })).toBeInViewport()
+        const copy = await edit('컷 복제')
+        await expect(copy).toBeDisabled()
+        await expect(copy).toHaveAttribute('title', planStructureWhy)
         await expect(cuts).toHaveCount(4)
         await button('편집').click()
         await (await edit('레이어 더하기')).click()
@@ -614,7 +613,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
           }
           await expect.poll(async () => (await store.latestVersion())?.version).toBe(version)
           const accepted = await store.latestVersion()
-          expect(accepted?.document.frames).toHaveLength(motion === '걷기' ? 6 : 4)
+          expect(accepted?.document.frames).toHaveLength(motion === '걷기' ? 8 : 4)
           if (view.pictureIssueCount) expect(accepted?.pictureIssueOverride).toMatchObject({ accepted: true, count: view.pictureIssueCount })
           const openTori = await reopen()
           await openTori()

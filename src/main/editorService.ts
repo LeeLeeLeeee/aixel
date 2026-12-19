@@ -149,6 +149,8 @@ function directionsText(doc: PixelDocument): string | null {
 
 /** The rig motion plan (공중, 전환, 손) is kept by cut order, so a cut added or moved here would take another cut's plan. */
 const RIG_STRUCTURE_WHY = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
+/** W99 k4: an AI-planned motion's cuts are the plan's cuts (by id), so they are added, deleted and moved in the plan. */
+const PLAN_STRUCTURE_WHY = '계획한 동작의 컷 수와 순서는 작업 화면 컷 줄의 「컷 추가」 「컷 삭제」 ◀ ▶로 바꿉니다.'
 /** M6a: 06 자세 holds one cut per pose (m6a-kinds.md 2-1). */
 const POSE_CUTS_WHY = '자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
 const EFFECT_FIRST_CUT_WHY = '첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요'
@@ -385,7 +387,7 @@ export class EditorSession {
       timeline,
       restoreWhy: drawn ? whyOf(await this.drawnRestore(draft, frameId, latest))
         : this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
-      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : rig?.structureWhy ?? null,
+      cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : rig?.structureWhy ?? (await this.planned() ? PLAN_STRUCTURE_WHY : null),
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
       directionsText: directionsText(doc),
@@ -403,6 +405,12 @@ export class EditorSession {
       rig,
       ...(drawn && { drawn })
     }
+  }
+
+  /** W99 k4: whether this is an AI-planned motion (its cuts are the plan's cuts). */
+  private async planned(): Promise<boolean> {
+    if (!MOTION_STAGE.test(this.stage.stageId) || !(await exists(settingsPath(this.stage)))) return false
+    return !!(await readMotion(this.stage)).aiPlan
   }
 
   /** W71: the motion's settings when it is a drawn motion (새로 그리기 동작); null for every other picture and old motions. */
@@ -730,6 +738,7 @@ export class EditorSession {
     const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
     if (structure && this.stage.stageId === ITEM_POSES_STAGE) throw new Error(POSE_CUTS_WHY)
+    if (structure && await this.planned()) throw new Error(PLAN_STRUCTURE_WHY)
     const keepCutMarks = (changes: EditChange[]): EditChange[] => {
       if (!changes.length || this.stage.stageId !== EFFECT_FRAMES_STAGE || doc.effectCuts) return changes
       return [...changes, { type: 'value', path: ['effectCuts'], before: null, after: effectCutMarks(doc) }]

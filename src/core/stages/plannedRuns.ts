@@ -10,7 +10,6 @@ import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices } f
 import { planKeys, planProblems } from '../../shared/motionPlan'
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
-import { isValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { sha256 } from '../hash'
 import type { JsonValue } from '../json'
@@ -24,7 +23,7 @@ import {
 } from './motions'
 import {
   cutPictureChecks, draftForPlan, drawnKeys, placePlannedResult, planChecksPath, planPixelInput, planPrompt, readPlanChecks, readPlanRules,
-  savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
+  handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -32,7 +31,8 @@ import { graphLock, readPinned, versionRef } from './state'
 export type RunPicturePixels = (asset: AssetHandle, stageId: string, choice: RunChoice, input: PicturePixelsInput, services: PicturePixelsServices, signal: AbortSignal) => Promise<PicturePixelsResult>
 
 /** What a planned drawing run sends: the cuts, and the scale of the sheet the draft's other cuts came from. */
-export interface PlannedRun { send: string[]; previousScale?: { step: number; cellStep: number } }
+/** `rebase`: 「새 기준으로 만들기」 — every cut drawn again from the new 기준 그림, the draft started over on it. */
+export interface PlannedRun { send: string[]; previousScale?: { step: number; cellStep: number }; rebase?: true }
 
 interface PlannedPrepared {
   asset: AssetHandle
@@ -66,8 +66,11 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
   }
   const previousScale = await exists(scalePath(stage)) ? await readJson(scalePath(stage)) as { step: number; cellStep: number } : undefined
   if (task.kind === 'stage') {
-    if (draft) throw new Error('이미 그린 동작입니다. 바뀐 컷은 「다시 그리기」로 보냅니다.')
-    return { send: plan.cuts.map(({ cutId }) => cutId) }
+    const all = plan.cuts.map(({ cutId }) => cutId)
+    if (!draft) return { send: all }
+    // The draft was drawn on an older 기준 그림 and the new one was picked (「새 기준 고르기」): one new sheet.
+    if (draft.origin?.inputs[0] && !sameSource(draft.origin.inputs[0], settings.source)) return { send: all, rebase: true }
+    throw new Error('이미 그린 동작입니다. 바뀐 컷은 「다시 그리기」로 보냅니다.')
   }
   if (task.kind !== 'redo' || task.redo.kind !== 'cuts' || !draft) throw new Error('다시 그릴 컷을 골라 주세요.')
   const { frameIds } = task.redo
@@ -79,28 +82,6 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     if (hand.length) throw new Error(`손질한 컷 ${hand.map((id) => `${plan.cuts.findIndex(({ cutId }) => cutId === id) + 1}번`).join(', ')}이 들어 있습니다. 「손질한 컷도」를 켜야 덮어씁니다.`)
   }
   return { send: frameIds, ...(previousScale && { previousScale }) }
-}
-
-/** The sent cuts a person painted since the run that drew them (their cel is not the one a run put there). */
-async function handEditedCuts(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>, cuts: readonly string[]): Promise<string[]> {
-  const out = new Set<string>()
-  for (const id of [...draft.history.done]) {
-    const edit = await stage.readEdit(id)
-    if (edit.author !== 'human' || edit.reason === '동작 계획 고침') continue
-    for (const change of edit.changes) {
-      if (isValueChange(change)) {
-        const [top, , field, frame] = change.path
-        if (top === 'layers' && field === 'cels' && typeof frame === 'string' && cuts.includes(frame)) out.add(frame)
-        // A whole cel table or layer changed by hand: every sent cut may be in it.
-        if (top === 'layers' && (field === undefined || (field === 'cels' && frame === undefined))) for (const cut of cuts) out.add(cut)
-        continue
-      }
-      const frame = 'frameId' in change && typeof change.frameId === 'string' ? change.frameId : null
-      if (frame === null) for (const cut of cuts) out.add(cut)
-      else if (cuts.includes(frame)) out.add(frame)
-    }
-  }
-  return cuts.filter((id) => out.has(id))
 }
 
 async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Uint8Array }> {
@@ -241,22 +222,24 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const layer = next.layers.find((item) => item.kind === 'pixel' && item.visible)
     if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
     for (const id of run.send) {
-      for (const item of next.layers) if (item.kind === 'pixel' && item.visible && (take.includes(id) || !current)) delete item.cels[id]
+      for (const item of next.layers) if (item.kind === 'pixel' && item.visible && (take.includes(id) || !current || run.rebase)) delete item.cels[id]
       if (!take.includes(id)) continue
       const cel = document.layers.flatMap((item) => item.kind === 'pixel' && item.visible && item.cels[id] ? [item.cels[id]] : [])[0]
       if (cel) layer.cels[id] = structuredClone(cel)
     }
     await writeJsonAtomic(producerPath(stage, runId), { tool: 'codex', kind: 'draw', frameIds: next.frames.map(({ id }) => id), poses: settings.aiPlan.cuts.map(({ poseText }) => poseText) })
-    if (!current) {
-      await stage.replaceDraft(next, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, null, guard)
+    if (!current || run.rebase) {
+      await stage.replaceDraft(next, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, current, guard)
     } else if (documentHash(next) !== documentHash(current.document)) {
       const changes = changesBetween(current.document, next)
       await stage.saveEdit({ author: `run:${runId}`, reason: '계획한 컷 그리기', baseHash: documentHash(current.document), changes, guard })
     }
-    const nextSettings: MotionSettings = { ...settings, aiPlan: { ...settings.aiPlan, drawn: drawnKeys(settings.aiPlan, settings.request.loop, take.filter((id) => celOf(next, id))) } }
+    // A rebase starts the drawn record over: the cuts of the old 기준 그림 are no longer in the draft.
+    const drawnFrom = run.rebase ? { ...settings.aiPlan, drawn: {} } : settings.aiPlan
+    const nextSettings: MotionSettings = { ...settings, aiPlan: { ...settings.aiPlan, drawn: drawnKeys(drawnFrom, settings.request.loop, take.filter((id) => celOf(next, id))) } }
     await writeJsonAtomic(settingsPath(stage), nextSettings as unknown as JsonValue)
     if (record) {
-      const saved = await readPlanChecks(stage)
+      const saved = run.rebase ? {} : await readPlanChecks(stage)
       for (const id of take) if (record.checks[id]) saved[id] = record.checks[id]
       await writeJsonAtomic(planChecksPath(stage), saved as unknown as JsonValue)
       await writeJsonAtomic(scalePath(stage), record.scale as unknown as JsonValue)

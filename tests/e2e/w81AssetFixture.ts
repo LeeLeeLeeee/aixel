@@ -31,7 +31,7 @@ if [ -f "$dir/base.png" ] && [ -f "$(dirname "$0")/plan-answer.json" ]; then
 fi`
 
 /** W99 k4: the stand-in AI's plan of a walk (8 cuts, 100ms each). */
-export const WALK_PLAN = {
+export const WALK_PLAN: { cuts: { durationMs: number; poseText: string; grounded: boolean; supportFoot?: string }[]; loopText?: string } = {
   cuts: ['왼발 뒤꿈치 디딤', '왼발로 체중 받음', '왼발 지나감', '오른발 앞으로', '오른발 뒤꿈치 디딤', '오른발로 체중 받음', '오른발 지나감', '왼발 앞으로']
     .map((poseText, i) => ({ durationMs: 100, poseText, grounded: true, supportFoot: i < 4 ? 'left' : 'right' })),
   loopText: '왼발 뒤꿈치 디딤으로 이어짐'
@@ -83,5 +83,12 @@ export async function tallCopy(name: string) {
       await app.close()
     }
   }
-  return { fixture, assetId, open }
+  /** The plan the next 「계획 요청」 gets. */
+  const setPlan = (plan: typeof WALK_PLAN) => writeFile(join(bin, 'plan-answer.json'), JSON.stringify({ edits: [], message: JSON.stringify(plan) }))
+  return { fixture, assetId, open, setPlan }
+}
+
+/** W99 k4: a swing of 4 cuts (the plan a 공격 gets in the walkthrough). */
+export const SWING_PLAN = {
+  cuts: ['오른팔 뒤로 들어 올림', '오른팔 머리 위', '오른팔 앞으로 휘두름', '오른팔 아래로 내림'].map((poseText) => ({ durationMs: 90, poseText, grounded: true }))
 }

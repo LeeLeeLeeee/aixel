@@ -489,7 +489,9 @@ export interface MotionView extends MotionSummary {
    * W99 k4 ②안: the AI's plan of this motion as edited in the cut row. `stale`: cuts whose picture no longer matches
    * the plan (they wait on 「다시 그리기」). Absent: the motion was made another way.
    */
-  aiPlan?: Pick<AiMotionPlan, 'state' | 'loopText' | 'reference'> & { cuts: AiPlanCut[]; stale: string[]; plannedAt?: string }
+  aiPlan?: Pick<AiMotionPlan, 'state' | 'loopText' | 'reference'> & { cuts: AiPlanCut[]; stale: string[]; plannedAt?: string
+    /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
+    handCuts: string[] }
   /** W99 k4: an AI-planned motion's cut checks: `block` (누락, 잘림, 크기, 등록 밖 색, 바뀐 계획) stops confirming. */
   planChecks?: { cutId: string; level: 'block' | 'note'; text: string }[]
   /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */

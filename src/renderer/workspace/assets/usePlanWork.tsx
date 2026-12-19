@@ -54,6 +54,8 @@ export interface PlanWorkArgs {
 
 export interface PlanWork {
   planned: boolean
+  /** Planned and not drawn yet (the first sheet is still to come or waiting to be taken). */
+  firstDrawing: boolean
   /** Before the first drawing: the plan as the timeline, and the 기준 그림 with the selected cut's words over it. */
   timeline: React.ReactNode | null
   overlay: ((at: CanvasAt) => React.ReactNode) | undefined
@@ -163,7 +165,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [] }
+  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [] }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -247,7 +249,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw }
+  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */

@@ -14,7 +14,7 @@ import {
 import type { PicturePixelsInput, PicturePixelsResult } from '../../shared/picturePixels'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
-import type { EditChange, ValueChange } from '../edits'
+import { isValueChange, type EditChange, type ValueChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import type { JsonValue } from '../json'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
@@ -383,3 +383,24 @@ export function drawnKeys(plan: AiMotionPlan, loop: boolean, taken: readonly str
   return { ...(plan.drawn ?? {}), ...Object.fromEntries(taken.map((id) => [id, keys[id]])) }
 }
 
+/** The sent cuts a person painted since the run that drew them (their cel is not the one a run put there). */
+export async function handEditedCuts(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>, cuts: readonly string[]): Promise<string[]> {
+  const out = new Set<string>()
+  for (const id of [...draft.history.done]) {
+    const edit = await stage.readEdit(id)
+    if (edit.author !== 'human' || edit.reason === '동작 계획 고침') continue
+    for (const change of edit.changes) {
+      if (isValueChange(change)) {
+        const [top, , field, frame] = change.path
+        if (top === 'layers' && field === 'cels' && typeof frame === 'string' && cuts.includes(frame)) out.add(frame)
+        // A whole cel table or layer changed by hand: every sent cut may be in it.
+        if (top === 'layers' && (field === undefined || (field === 'cels' && frame === undefined))) for (const cut of cuts) out.add(cut)
+        continue
+      }
+      const frame = 'frameId' in change && typeof change.frameId === 'string' ? change.frameId : null
+      if (frame === null) for (const cut of cuts) out.add(cut)
+      else if (cuts.includes(frame)) out.add(frame)
+    }
+  }
+  return cuts.filter((id) => out.has(id))
+}

@@ -68,6 +68,20 @@ export async function makeFromModel(page: Page): Promise<void> {
   await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '모형 자세 그대로 만들기(예전 방식)', exact: true }).click()
 }
 
+/** W99 k4: 「계획 요청」 → the plan as it came → 「그림 만들기」 → 「받기」: the motion's first drawn cuts. */
+export async function planAndDraw(page: Page, name: string): Promise<void> {
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText('계획 요청')
+  await next.click()
+  await expect(page.locator('.ws-crumb-menu').first()).toContainText(name, { timeout: 60_000 })
+  await expect(page.locator('.ws-state')).toHaveText(/^계획 확인 · /, { timeout: 60_000 })
+  await expect(next).toHaveText('그림 만들기')
+  await next.click()
+  await expect(next).toHaveText('받기', { timeout: 90_000 })
+  await next.click()
+  await expect(next).toHaveText(/검토 요청/, { timeout: 30_000 })
+}
+
 export async function buildMotionSource(page: Page, clip: string): Promise<void> {
   await page.locator('.ws-crumb-menu').first().click()
   const source = new RegExp(`^(새 동작|내 동작) · ${clip}( · |$)`)
