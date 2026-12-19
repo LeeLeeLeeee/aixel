@@ -17,7 +17,18 @@ class QuarterStagesTest(Tools):
     def test_transition_and_end_columns_at_every_size(self):
         for size in range(8, 65, 2):
             dim = q.geometry(size)
+            n = size // 2
+            along = np.arange(.25, n, .5)
+            start, end = np.zeros_like(along), np.full_like(along, n - 1e-6)
             for role in q.RULES["transition"]:
+                high, low = (start, end) if role.startswith("outer") else (end, start)
+                top = "top" in role
+                high_edge = (high, along) if top else (along, high)
+                low_edge = (along, low) if top else (low, along)
+                np.testing.assert_array_equal(q.elevation(role, size, True, *high_edge),
+                                              (along >= n / 2) * dim["highHeight"])
+                np.testing.assert_array_equal(q.elevation(role, size, True, *low_edge),
+                                              (along < n / 2) * dim["lowHeight"])
                 heights = set(q.elevation(role, size, True, *q.plane(size)).flat)
                 self.assertTrue({dim["highHeight"], dim["lowHeight"]} <= heights)
                 if size == 32:
@@ -26,11 +37,29 @@ class QuarterStagesTest(Tools):
             image = q.compose(dark_earth(), size, count)
             bands, joins = q.masks(size, count)
             self.assertFalse(q.seam_marks(image, joins).any())
+            self.assertFalse(q.height_marks(image, bands, size, count).any())
             self.assertTrue(np.array_equal(image[..., 3], (bands > 0) * 255))
             self.assertEqual(box_wall.shade_atlas(q.shade_pieces(size)).shape, (size // 2, size * 4, 4))
             for col in [0, 2, 4, 8]:
                 top, low = np.split(image[:, col * size:(col + 1) * size], 2)
                 np.testing.assert_array_equal(top, low)
+
+    def test_seams_reject_steps_along_low_contact_even_when_colours_match(self):
+        from kinds_wall import quarter_checks
+        size = 32
+        image = q.compose(dark_earth(), size, 1)
+        elevation = q.elevation
+
+        def stepped(role, size, low, u, v):
+            heights = elevation(role, size, low, u, v)
+            if low and role == "outer-bottom-left":
+                return np.where((u > size / 2 - .01) & (v < size / 8), 48, heights)
+            return heights
+
+        with patch.object(q, "elevation", stepped):
+            checks = {row["id"]: row for row in quarter_checks(image, size, 1)}
+        self.assertFalse(checks["boxSeams"]["ok"])
+        self.assertFalse(checks["boxSeams"]["restoreAreas"])
 
     def test_unfit_cells_count_once_across_all_views(self):
         cases = FIXTURE["cases"]
@@ -71,6 +100,13 @@ class QuarterStagesTest(Tools):
         _, checks, _ = self.finish("join", broken, EARTH, wall=wall)
         self.assertFalse(checks["boxSeams"]["ok"])
         self.assertTrue(checks["boxSeams"]["restoreAreas"])
+        broken = image.copy()
+        corner = broken[size * 2 * count:size * 2 * (count + 1), 5 * size:6 * size]
+        y, x = np.argwhere(corner[..., 3])[0]
+        corner[y, x] = 0
+        _, checks, _ = self.finish("height", broken, EARTH, wall=wall)
+        self.assertFalse(checks["boxSeams"]["ok"])
+        self.assertFalse(checks["alpha"]["ok"])
         broken = image.copy()
         low = slice(size * 2 * count, None)
         broken[low][bands[low] == q.WEST] = image[bands == q.LIP][0]

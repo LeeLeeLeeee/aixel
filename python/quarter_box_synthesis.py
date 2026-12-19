@@ -33,11 +33,15 @@ def elevation(role, size, low, u, v):
     inside &= (np.all if outer else np.any)([bands[side] for side in sides], axis=0)
     height = high
     if low and role in RULES["transition"]:
-        # The first and last sample centres are a quarter pixel from the ends of the overlap.
         a, b = (u, v) if "top" in sides else (v, u)
-        t = np.clip((a - .25) / (w - .5), 0, 1)
-        if not outer:
-            t = np.where(b >= n - w, 1 - t, 1)
+        if outer:
+            # The two contacts are perpendicular. Keep the first sample (.25) along each
+            # edge level, giving the low wall the shared tip when both distances tie.
+            start = np.maximum(a - .25, 0)
+            end = np.maximum(n - b - .25, 0)
+            t = np.divide(start, start + end, out=np.where(a < n - b, 0., 1.), where=start + end > 0)
+        else:
+            t = np.where(b >= n - w, 1 - np.clip((a - .25) / (w - .5), 0, 1), 1)
         steps = RULES["cornerSteps"]
         height = box.half_up(high + (front - high) * box.half_up(t * steps) / steps)
     elif low and all(side in RULES["front"] for side in sides):
@@ -166,6 +170,32 @@ def palette_pieces(source, mapped, size, count, colors, floor, material):
     mapped[foot, :3] = box.palette_foot(light, lights, line, raw_foot, floor, size)
     mapped[lip, :3] = line(raw_lip, light + box.TIE >= lights.max() * LIMITS["rim"], light.argmax())
     return mapped
+
+
+def height_marks(image, bands, size, count):
+    """Compare each corner edge with the opposite edge of its straight neighbour."""
+    marks = image[..., 3] != (bands > 0) * 255
+    n = size // 2
+    along = np.arange(.25, n, .5)
+    edges = (np.zeros_like(along), np.full_like(along, np.nextafter(float(n), 0)))
+    for col, role in enumerate(box.ROLES):
+        if "-" not in role:
+            continue
+        kind, horizontal, vertical = role.split("-")
+        for bank, name in enumerate(RULES["banks"]):
+            low = name == "low"
+            near, far = edges if kind == "outer" else edges[::-1]
+            u, other_u = (near, far) if vertical == "right" else (far, near)
+            v, other_v = (near, far) if horizontal == "bottom" else (far, near)
+            if (np.array_equal(elevation(role, size, low, u, along),
+                               elevation(horizontal, size, low, other_u, along))
+                    and np.array_equal(elevation(role, size, low, along, v),
+                                       elevation(vertical, size, low, along, other_v))):
+                continue
+            rows = count * 2 * size
+            at = (slice(bank * rows, (bank + 1) * rows), slice(col * size, (col + 1) * size))
+            marks[at] |= bands[at] > 0
+    return marks
 
 
 def seam_marks(image, joins):

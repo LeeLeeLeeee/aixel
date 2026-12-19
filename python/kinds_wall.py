@@ -701,9 +701,10 @@ def quarter_checks(image, size, count, *, level="block", skips=None):
                           "맞음" if ok else "밝기 확인", level=level))
     if skips is None or skips.wants("boxSeams", BOX_LABELS["boxSeams"], level):
         marks = q.seam_marks(image, joins)
+        heights = q.height_marks(image, bands, size, count)
         row = tile_location_check("boxSeams", BOX_LABELS["boxSeams"],
-                                  "높은 벌과 낮춘 벌에서 같은 면의 끝 열을 잇습니다.", marks, level=level)
-        row["restoreAreas"] = row["areas"]
+                                  "모서리와 벽이 맞닿는 높이와 끝 열의 색을 확인해 주세요.", marks | heights, level=level)
+        row["restoreAreas"] = [] if heights.any() else row["areas"]
         rows.append(row)
     return rows
 
@@ -794,6 +795,8 @@ def run_box(folder, settings, colors, args, review, skips):
         for row in checks:
             if not row["ok"]:
                 row["text"] += " 04 손질에서 고쳐 주세요."
+        if quarter and fits and holes.any():
+            checks.extend(quarter_checks(source, size, count, skips=skips))
         return checks, {}
     if quarter:
         checks.extend(quarter_checks(source, size, count, skips=skips))
