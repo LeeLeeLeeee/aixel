@@ -185,7 +185,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     // words change again and every time changes: only cut 2 is taken, with the newest times.
     const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [worded[1].cutId, worded[3].cutId] } }, '',
       { columns: 2, rows: 1, painted: [1, 2], cell: 256, color, size: source })
-    expect(redo.cli?.images?.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'neighbor-1.png', 'neighbor-3.png', 'neighbor-5.png'])
+    expect(redo.cli?.images?.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'target-2.png', 'neighbor-1.png', 'neighbor-3.png', 'neighbor-5.png'])
     expect(asked[1].previousScale).toEqual({ step: asked[0].previousScale?.step ?? expect.any(Number), cellStep: expect.any(Number) })
     const latest = worded.map((cut, i) => ({ ...cut, durationMs: 200 + i, ...(i === 3 && { poseText: '오른발 높이 들기' }) }))
     await savePlannedCuts({ ...target(), stageId }, latest, limits)

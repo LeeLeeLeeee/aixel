@@ -36,9 +36,17 @@ export interface AiMotionPlan {
    * (or is missing) waits on 「다시 그리기」; a time change alone never changes the key.
    */
   drawn?: Record<string, string>
+  /**
+   * Cuts a person painted that were kept when the draft started over on a new 기준 그림 (its edit record starts over):
+   * 「다시 그리기」 still asks before it paints over them, as it does for a cut painted since a run.
+   */
+  handKept?: string[]
 }
 
 export type PlanProblem = { cutId: string | null; field: 'cuts' | 'durationMs' | 'poseText'; text: string }
+
+/** How a planned drawing run's pixel-step progress line begins; the state place says what follows it. */
+export const PLAN_PIXEL_PHASE = '픽셀 처리 · '
 
 export const PLAN_FOOT_WORDS: Record<'left' | 'right', string> = { left: '왼발', right: '오른발' }
 

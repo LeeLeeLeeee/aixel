@@ -197,7 +197,10 @@ export async function pickInfo(asset: AssetHandle, python?: PythonOptions): Prom
   const libraryOptions = options.filter(({ id, doc }) => drafted.has(id) || !defaultDocuments.has(hashJson({ ...doc, name: '' })))
   return { ...model, directions, ready, ...(defaults.length ? { defaults } : {}), options: libraryOptions.map((o) => drafted.has(o.id) ? { ...o, aiDraft: true as const } : o),
     why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs,
-    ...(held ? { held } : {}), ...(weapon ? { weapon } : {}), ...(drafts.length ? { drafts } : {}) }
+    ...(held ? { held } : {}), ...(weapon ? { weapon } : {}), ...(drafts.length ? { drafts } : {}),
+    // W99 k4 리뷰 12: before the 자세 is first confirmed, the AI plan opens on the 기준 판 alone. A confirmed 자세 being
+    // edited holds 새 동작 until it is worked out again (W81 리뷰 1), as before.
+    ...(ready[2].version === null ? await planOnly(asset) : {}) }
 }
 
 /**

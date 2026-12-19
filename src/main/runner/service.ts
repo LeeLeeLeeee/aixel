@@ -101,10 +101,10 @@ export function stagesBridge(
       }
       return await prepareRigStageCli(prepared, runDir) ?? await prepareKindStageCli(prepared, runDir)
     },
-    async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
+    async completeStageCli(prepared, runDir, message, guard, first, runId, note, live) {
       if ('methodScript' in prepared) return null
       // W99 k4: an AI-planned motion's sheet goes through the shared pixel step (px-core).
-      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, runPicturePixels)
+      if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, runPicturePixels, live)
       if (prepared.task.kind === 'motionDraft') {
         guard()
         const { record, notices } = await saveMotionDraft(prepared.asset, prepared.task, message ?? '', runId ?? '')

@@ -490,6 +490,13 @@ export interface MotionView extends MotionSummary {
    */
   sendVersion: number | null
   selectedSourceVersion: number
+  /**
+   * W99 k4 리뷰 7: the draft's 판 is the chosen one, and the chosen one the newest; versions alone cannot say it once an
+   * AI-planned motion moves from 04 to 06 (each stage counts its own). `latestSourceLabel` names the newest one's stage.
+   */
+  sourceIsSelected: boolean
+  selectedIsLatest: boolean
+  latestSourceLabel: string
   draftHash: string | null
   /** W71: missing on a motion that is not a rig motion; `parts` on a rig motion made before W71. */
   picture?: MotionPicture
@@ -499,7 +506,9 @@ export interface MotionView extends MotionSummary {
    */
   aiPlan?: Pick<AiMotionPlan, 'state' | 'loopText' | 'reference'> & { cuts: AiPlanCut[]; stale: string[]; plannedAt?: string
     /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
-    handCuts: string[] }
+    handCuts: string[]
+    /** The 기준 그림's feet were not found (no 부위 뼈대, no 모형): its lowest row is the floor, for a person to check. */
+    groundGuess?: true }
   /** W99 k4: an AI-planned motion's cut checks: `block` (누락, 잘림, 크기, 등록 밖 색, 바뀐 계획) stops confirming. */
   planChecks?: { cutId: string; level: 'block' | 'note'; text: string }[]
   /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */

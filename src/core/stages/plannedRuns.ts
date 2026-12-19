@@ -8,7 +8,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices } from '../../shared/picturePixels'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { planKeys, planProblems } from '../../shared/motionPlan'
+import { PLAN_PIXEL_PHASE, planKeys, planProblems } from '../../shared/motionPlan'
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -20,19 +20,22 @@ import { encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile } from '../stage'
 import { agyDrawSteps } from './agyDraw'
 import {
-  latestReference, motionReferenceImage, motionSourceKind, producerPath, readMotion, sameSource, settingsPath, type MotionSettings
+  drawnTool, motionReference, motionReferenceImage, producerPath, readMotion, sameSource, settingsPath, type MotionSettings
 } from './motions'
 import {
-  cutPictureChecks, draftForPlan, drawnKeys, placePlannedResult, planChecksPath, planPixelInput, planPrompt, readPlanChecks, readPlanRules,
-  handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
+  celKey, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
+  readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
 import { graphLock, readPinned, versionRef } from './state'
 
 /** main's shared pixel step, bound per run (`src/main/picturePixels.runPicturePixels`). */
 export type RunPicturePixels = (asset: AssetHandle, stageId: string, choice: RunChoice, input: PicturePixelsInput, services: PicturePixelsServices, signal: AbortSignal) => Promise<PicturePixelsResult>
 
-/** What a planned drawing run sends: the cuts, and the scale of the sheet the draft's other cuts came from. */
-/** `rebase`: 「새 기준으로 만들기」 — every cut drawn again from the new 기준 그림, the draft started over on it. */
+/**
+ * What a planned drawing run sends: the cuts, and the scale of the sheet the draft's other cuts came from. `rebase`:
+ * 「새 기준으로 만들기」 — the cuts drawn again from the new 기준 그림, the draft started over on it (a cut a person
+ * painted is kept as it is unless 「손질한 컷도」 was asked).
+ */
 export interface PlannedRun { send: string[]; previousScale?: { step: number; cellStep: number }; rebase?: true }
 
 interface PlannedPrepared {
@@ -52,7 +55,8 @@ interface PlannedPrepared {
 
 const scalePath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'plan-scale.json')
 const runRecordPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'plan-runs', `${runId}.json`)
-type RunRecord = { checks: PlanCheckFile; scale: { step: number; cellStep: number } }
+/** `drawn`: the sent cuts that got a new picture (an empty cell or a failed touch-up keeps the cut as it was). */
+type RunRecord = { checks: PlanCheckFile; scale: { step: number; cellStep: number }; drawn?: string[] }
 
 /** The cuts a 「그림 만들기」 or 「다시 그리기」 sends, checked against the plan (nothing is drawn from a plan with problems). */
 export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<PlannedRun> {
@@ -69,9 +73,13 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
   if (task.kind === 'stage') {
     const all = plan.cuts.map(({ cutId }) => cutId)
     if (!draft) return { send: all }
-    // The draft was drawn on an older 기준 그림 and the new one was picked (「새 기준 고르기」): one new sheet.
-    if (draft.origin?.inputs[0] && !sameSource(draft.origin.inputs[0], settings.source)) return { send: all, rebase: true }
-    throw new Error('이미 그린 동작입니다. 바뀐 컷은 「다시 그리기」로 보냅니다.')
+    if (!draft.origin?.inputs[0] || sameSource(draft.origin.inputs[0], settings.source)) throw new Error('이미 그린 동작입니다. 바뀐 컷은 「다시 그리기」로 보냅니다.')
+    // The draft was drawn on an older 기준 그림 and the new one was picked (「새 기준 고르기」): one new sheet. A cut a
+    // person painted is painted over only when they asked (「손질한 컷도」); else it stays as it is.
+    const hand = task.overwriteHand ? [] : await handEditedCuts(stage, draft, all)
+    const send = all.filter((id) => !hand.includes(id))
+    if (!send.length) throw new Error('모든 컷을 손질했습니다. 「손질한 컷도」를 켜야 새 기준으로 다시 그립니다.')
+    return { send, rebase: true }
   }
   if (task.kind !== 'redo' || task.redo.kind !== 'cuts' || !draft) throw new Error('다시 그릴 컷을 골라 주세요.')
   const { frameIds } = task.redo
@@ -113,38 +121,41 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     // A confirmed 모형, when the character has one, goes along as a reference for the body's proportions.
     const model = await modelPicture(prepared.asset)
     if (model) await writeFile(join(folder, 'model.png'), model)
-    const prompt = await planPrompt(prepared.resourceRoot, settings, plan.reference.name, readPlanRules(prepared.resourceRoot), !!model)
+    const prompt = await planPrompt(prepared.resourceRoot, settings, plan.reference.name, readPlanRules(prepared.resourceRoot), !!model, await heldArmLine(prepared.asset))
     await writeFile(join(folder, 'prompt.txt'), prompt)
     return { images: [join(folder, 'base.png'), ...(model ? [join(folder, 'model.png')] : [])], imagesOnly: true, prompt }
   }
   const run = prepared.planned!
   await writeFile(join(folder, 'reference-01.png'), base.png)
   const references = [join(folder, 'reference-01.png')]
-  // A redraw shows the cuts around the ones sent (a loop's last and first are neighbours), read only.
-  if (prepared.draft && prepared.task.kind === 'redo') {
-    const ids = plan.cuts.map(({ cutId }) => cutId)
-    const near = new Set<string>()
-    for (const id of run.send) {
-      const i = ids.indexOf(id)
-      for (const j of [i - 1, i + 1]) {
-        const k = settings.request.loop ? (j + ids.length) % ids.length : j
-        if (k >= 0 && k < ids.length && !run.send.includes(ids[k])) near.add(ids[k])
-      }
-    }
-    for (const id of ids.filter((cut) => near.has(cut))) {
-      const image = await renderFrame(prepared.draft.document, { blobs: prepared.asset.blobs }, id, PREVIEW_KINDS)
-      const file = join(folder, `neighbor-${ids.indexOf(id) + 1}.png`)
-      await writeFile(file, encodePng(image))
-      references.push(file)
-    }
+  const ids = plan.cuts.map(({ cutId }) => cutId)
+  const render = async (id: string, name: string): Promise<string | null> => {
+    if (!prepared.draft || !celKey(prepared.draft.document, id)) return null
+    const file = join(folder, `${name}-${ids.indexOf(id) + 1}.png`)
+    await writeFile(file, encodePng(await renderFrame(prepared.draft.document, { blobs: prepared.asset.blobs }, id, PREVIEW_KINDS)))
+    return file
   }
+  // A redraw shows each sent cut as it is now (what to fix) with the person's words.
+  const redo = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'cuts' ? prepared.task.redo : null
+  const targets: string[] = []
+  if (redo) for (const id of run.send) { const file = await render(id, 'target'); if (file) targets.push(file) }
+  // The cuts around the ones sent that are not sent with them (a loop's last and first are neighbours), read only.
+  const neighbours: string[] = []
+  const around = planNeighbours(plan, run.send, settings.request.loop)
+  const near = new Set(Object.values(around).flatMap(({ before, after }) => [before, after]).filter((id): id is string => !!id && id !== 'sent'))
+  for (const id of ids.filter((cut) => near.has(cut))) { const file = await render(id, 'neighbor'); if (file) neighbours.push(file) }
+  references.push(...targets, ...neighbours)
   const guide = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-sheet.md'), 'utf8')
   const { request } = settings
+  const names = (files: string[]): string => files.map((file) => file.split('/').at(-1)).join(', ')
   const prompt = [
     guide.trim(), '',
     `동작: 「${request.name}」 · 반복 ${request.loop ? '예' : '아니요'}${plan.loopText && request.loop ? ` · 끝에서 처음으로: ${plan.loopText}` : ''}`,
+    await heldArmLine(prepared.asset) ?? '',
     sheetTable(plan, run.send),
-    references.length > 1 ? `이웃 컷(읽기만): ${references.slice(1).map((file) => file.split('/').at(-1)).join(', ')}` : '',
+    redo?.reason.trim() ? `고칠 점: ${redo.reason.trim()}` : '',
+    targets.length ? `다시 그릴 컷의 지금 그림(고칠 대상): ${names(targets)}` : '',
+    neighbours.length ? `이웃 컷(읽기만): ${names(neighbours)}` : '',
     '생성한 시트를 out/candidate-1.png에 저장합니다.'
   ].filter(Boolean).join('\n')
   await writeFile(join(folder, 'prompt.txt'), prompt)
@@ -164,7 +175,10 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
  * The plan answer saved as the plan, or the sheet through the shared pixel step: its cuts put on the run's document
  * (cut ids, not sheet order) and its checks and scale kept with the run for 받기.
  */
-export async function completePlannedCli(prepared: PlannedPrepared, folder: string, message: string | null, guard: () => void, runId: string | undefined, pixels: RunPicturePixels | undefined): Promise<PixelDocument | null> {
+export async function completePlannedCli(
+  prepared: PlannedPrepared, folder: string, message: string | null, guard: () => void, runId: string | undefined, pixels: RunPicturePixels | undefined,
+  live?: PlannedLive
+): Promise<PixelDocument | null> {
   if (prepared.task.kind === 'motionPlan') {
     await savePlanAnswer(prepared.stage, prepared.asset, message, readPlanRules(prepared.resourceRoot), runId ?? '', guard)
     return null
@@ -176,37 +190,45 @@ export async function completePlannedCli(prepared: PlannedPrepared, folder: stri
   const run = prepared.planned!
   const base = await baseImage(prepared)
   const reference = join(folder, 'reference-01.png')
+  // Each sent cut's real neighbours: one sent with it is the step's own result; another is its picture now, or none.
+  const ids = prepared.settings.aiPlan!.cuts.map(({ cutId }) => cutId)
+  const picture = async (id: string | null | 'sent'): Promise<string | undefined> => {
+    if (id === 'sent') return undefined
+    const file = id && join(folder, `neighbor-${ids.indexOf(id) + 1}.png`)
+    return file && await exists(file) ? file : ''
+  }
+  const near: Record<string, { before?: string; after?: string }> = {}
+  for (const [id, { before, after }] of Object.entries(planNeighbours(prepared.settings.aiPlan!, run.send, prepared.settings.request.loop))) {
+    const [b, a] = [await picture(before), await picture(after)]
+    near[id] = { ...(b !== undefined && { before: b }), ...(a !== undefined && { after: a }) }
+  }
   const input = planPixelInput({
     plan: prepared.settings.aiPlan!, send: run.send, loop: prepared.settings.request.loop,
     reference: { path: reference, hash: sha256(base.png) }, width: base.document.width, height: base.document.height,
-    base: base.image, palette: base.document.palette, ...(run.previousScale && { previousScale: run.previousScale })
+    base: base.image, ground: await planGround(prepared.asset, base.document, base.image), palette: base.document.palette, near,
+    ...(run.previousScale && { previousScale: run.previousScale })
   })
-  const abort = new AbortController()
   const result = await pixels(prepared.asset, prepared.stage.stageId, prepared.worker.choice, input, {
     folder: join(folder, 'pixels'), resourceRoot: prepared.resourceRoot, pythonPath: prepared.pythonPath,
     // The sheet is drawn already: the step reads it, it never asks for another (pxdesign 「실행」).
-    picture: async () => sheet
-  }, abort.signal)
+    picture: async () => sheet,
+    progress: (text) => live?.progress?.(`${PLAN_PIXEL_PHASE}${text}`)
+  }, live?.signal ?? new AbortController().signal)
   guard()
   if (prepared.aiDraft?.from !== 'document') throw new Error('그림을 넣을 동작 작업본을 찾을 수 없습니다.')
   const placed = await placePlannedResult(prepared.asset, prepared.aiDraft.document, result, run.send)
-  if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), { checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep } } satisfies RunRecord as unknown as JsonValue)
+  if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), { checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn } satisfies RunRecord as unknown as JsonValue)
   return placed.document
 }
 
-const celOf = (document: PixelDocument | undefined, cutId: string): string | null => {
-  for (const layer of document?.layers ?? []) {
-    if (layer.kind === 'pixel' && layer.visible && layer.cels[cutId]) {
-      const { image, x, y } = layer.cels[cutId]
-      return `${image.hash}:${x}:${y}`
-    }
-  }
-  return null
-}
+/** The run's stop and its progress lines (the shared step's phases: 부위 찾기, 격자 복원, 색, 컷별 손질). */
+export interface PlannedLive { signal?: AbortSignal; progress?: (text: string) => void }
 
 /**
- * 받기: the sent cuts whose plan picture side and picture are still as at the start are put on the draft as it is now
- * (its latest times and order); the rest are left and named. A first drawing makes the draft.
+ * 받기: the sent cuts whose plan picture side and picture (every visible layer) are still as at the start are put on
+ * the draft as it is now (its latest times and order); the rest are left as they are and named. A cut the step drew no
+ * new picture for keeps its own. A first drawing makes the draft; a new 기준 그림's starts it over, keeping the cuts not
+ * taken (a painted one stays marked as painted).
  */
 export async function acceptPlannedRun(prepared: PlannedPrepared, document: PixelDocument, runId: string, guard?: () => void): Promise<string[]> {
   const { asset, stage } = prepared
@@ -216,7 +238,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
   await graphLock(asset, async () => {
     guard?.()
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
+    const latest = await motionReference(asset, settings)
     if (!latest || !sameSource(prepared.latestAtStart ?? prepared.inputs[0], versionRef(asset, latest)) || !sameSource(settings.source, prepared.settings.source)) {
       throw new Error('실행 중에 기준 그림이 바뀌었습니다. 다시 그려 주세요.')
     }
@@ -225,33 +247,43 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const thenKeys = planKeys(frozen.cuts, prepared.settings.request.loop)
     const current = await stage.hasDraft() ? await stage.readDraft() : null
     if (!!current !== !!prepared.draft) throw new Error('실행 중에 작업본이 바뀌었습니다. 다시 그려 주세요.')
-    const take = run.send.filter((id) => nowKeys[id] && nowKeys[id] === thenKeys[id] && celOf(current?.document, id) === celOf(prepared.draft?.document, id))
+    const take = run.send.filter((id) => nowKeys[id] && nowKeys[id] === thenKeys[id] && celKey(current?.document, id) === celKey(prepared.draft?.document, id))
     left = run.send.filter((id) => !take.includes(id))
     if (!take.length) throw new Error('보낸 뒤 계획이나 그림이 바뀌어 받을 컷이 없습니다. 바뀐 컷을 다시 그려 주세요.')
     const record = await exists(runRecordPath(stage, runId)) ? await readJson(runRecordPath(stage, runId)) as RunRecord : null
+    const drew = new Set(record?.drawn ?? take)
+    // Painted cuts, read before the draft starts over on a new 기준 그림 (its edit record goes with it).
+    const hand = run.rebase && current ? await handEditedCuts(stage, current, current.document.frames.map(({ id }) => id)) : []
     const start = current?.document ?? document
     const next = draftForPlan(start, settings.aiPlan.cuts, settings.request.name, settings.request.loop, current ? 'draft' : 'plan')
     const layer = next.layers.find((item) => item.kind === 'pixel' && item.visible)
     if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
-    for (const id of run.send) {
-      for (const item of next.layers) if (item.kind === 'pixel' && item.visible && (take.includes(id) || !current || run.rebase)) delete item.cels[id]
-      if (!take.includes(id)) continue
+    const clear = (id: string): void => { for (const item of next.layers) if (item.kind === 'pixel' && item.visible) delete item.cels[id] }
+    // A first drawing keeps no cut drawn from a plan that changed meanwhile.
+    if (!current) left.forEach(clear)
+    for (const id of take) {
+      if (!drew.has(id)) continue
+      clear(id)
       const cel = document.layers.flatMap((item) => item.kind === 'pixel' && item.visible && item.cels[id] ? [item.cels[id]] : [])[0]
       if (cel) layer.cels[id] = structuredClone(cel)
     }
-    await writeJsonAtomic(producerPath(stage, runId), { tool: 'codex', kind: 'draw', frameIds: next.frames.map(({ id }) => id), poses: settings.aiPlan.cuts.map(({ poseText }) => poseText) })
+    await writeJsonAtomic(producerPath(stage, runId), { tool: drawnTool(prepared.worker), kind: 'draw', frameIds: next.frames.map(({ id }) => id), poses: settings.aiPlan.cuts.map(({ poseText }) => poseText) })
     if (!current || run.rebase) {
       await stage.replaceDraft(next, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, current, guard)
     } else if (documentHash(next) !== documentHash(current.document)) {
       const changes = changesBetween(current.document, next)
       await stage.saveEdit({ author: `run:${runId}`, reason: '계획한 컷 그리기', baseHash: documentHash(current.document), changes, guard })
     }
-    // A rebase starts the drawn record over: the cuts of the old 기준 그림 are no longer in the draft.
-    const drawnFrom = run.rebase ? { ...settings.aiPlan, drawn: {} } : settings.aiPlan
-    const nextSettings: MotionSettings = { ...settings, aiPlan: { ...settings.aiPlan, drawn: drawnKeys(drawnFrom, settings.request.loop, take.filter((id) => celOf(next, id))) } }
+    // A rebase starts the drawn record over but for the painted cuts kept: the others of the old 기준 그림 wait on
+    // 「다시 그리기」. A painted cut drawn again (「손질한 컷도」) is no longer kept as painted.
+    const taken = take.filter((id) => drew.has(id) && celKey(next, id))
+    const handKept = run.rebase ? hand.filter((id) => !taken.includes(id)) : (settings.aiPlan.handKept ?? []).filter((id) => !taken.includes(id))
+    const earlier = run.rebase ? Object.fromEntries(Object.entries(settings.aiPlan.drawn ?? {}).filter(([id]) => handKept.includes(id))) : settings.aiPlan.drawn
+    const { handKept: _old, ...plan } = settings.aiPlan
+    const nextSettings: MotionSettings = { ...settings, aiPlan: { ...plan, drawn: drawnKeys({ ...plan, drawn: earlier }, settings.request.loop, taken), ...(handKept.length > 0 && { handKept }) } }
     await writeJsonAtomic(settingsPath(stage), nextSettings as unknown as JsonValue)
     if (record) {
-      const saved = run.rebase ? {} : await readPlanChecks(stage)
+      const saved = await readPlanChecks(stage)
       for (const id of take) if (record.checks[id]) saved[id] = record.checks[id]
       await writeJsonAtomic(planChecksPath(stage), saved as unknown as JsonValue)
       await writeJsonAtomic(scalePath(stage), record.scale as unknown as JsonValue)
@@ -285,18 +317,23 @@ export async function recordPlannedNotes(asset: AssetHandle, stage: StageStore<P
     if (!settings.aiPlan || !(await stage.hasDraft())) return
     const draft = await stage.readDraft()
     const used = draft.origin?.inputs[0] ?? settings.source
-    const base = await motionReferenceImage(asset, (await readPinned(asset, used)).document)
+    const source = (await readPinned(asset, used)).document
+    const base = await motionReferenceImage(asset, source)
+    const ground = await planGround(asset, source, base)
     const saved = await readPlanChecks(stage)
     const notes: PlanCheckFile = {}
     for (const cut of settings.aiPlan.cuts) {
       const image = await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS)
-      const own = cutPictureChecks(image, cut, draft.document.palette, base, rules).filter(({ level }) => level === 'note')
-      const key = celOf(draft.document, cut.cutId)
-      const earlier = saved[cut.cutId]?.image === key ? saved[cut.cutId].items.filter((item) => !own.some((o) => o.text === item.text)) : []
-      notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own] }
+      const key = celKey(draft.document, cut.cutId)
+      const same = saved[cut.cutId]?.image === key
+      // The cut's foot row as the shared step found it, while the cut is still that picture.
+      const footY = same ? saved[cut.cutId].footY : undefined
+      const own = cutPictureChecks(image, cut, draft.document.palette, base, ground, rules, footY).filter(({ level }) => level === 'note')
+      const earlier = same ? saved[cut.cutId].items.filter((item) => !own.some((o) => o.text === item.text)) : []
+      notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY }) }
     }
     await writeJsonAtomic(planChecksPath(stage), notes as unknown as JsonValue)
   })
 }
 
-const isAppNote = (text: string): boolean => /^(키 \d+칸|발 접점 \d+칸|뜬 컷인데)/.test(text)
+const isAppNote = (text: string): boolean => /^(키 \d+칸|발 접점 \d+칸|뜬 컷인데|발을 찾지 못함)/.test(text)

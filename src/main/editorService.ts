@@ -208,6 +208,9 @@ async function confirmedPartsOrigin(stage: StageStore<PixelDocument>, latest: Ve
   return { ...origin, inputs: [touch], pose }
 }
 
+/** A draft's newest edit step (its count and id): changes with every step, a linked-only one included. */
+const historyTop = (draft: { history: { done: string[] } }): string => `${draft.history.done.length}:${draft.history.done.at(-1) ?? ''}`
+
 /**
  * One open editor: an asset's 04 손질 draft. People's edits are applied on top of whatever the draft is now, so
  * an AI edit elsewhere on the picture does not block them; only edits to the same cells are refused (their
@@ -217,6 +220,11 @@ export class EditorSession {
   private watcher: FSWatcher | null = null
   private timer: NodeJS.Timeout | null = null
   private lastHash = ''
+  /**
+   * W99 k4 리뷰 6: the draft's newest edit step as last seen. A step that changes only linked files (an AI-planned
+   * motion's words) leaves the picture as it was; the editor still reads the record again, so undo takes that step.
+   */
+  private lastTop = ''
   private cutPreviews: { hash: string; byLayer: Map<string, Record<string, string>> } | null = null
   /** This session's own save while it runs: the watcher waits for it, so a save slow to return is not an outside change. */
   private saving: Promise<unknown> | null = null
@@ -353,6 +361,7 @@ export class EditorSession {
     const latest = await this.stage.latestVersion()
     const same = latest !== null && latest.documentHash === hash
     this.lastHash = hash
+    this.lastTop = historyTop(draft)
     const timeline = doc.frames.length > 1 || MOTION_STAGE.test(this.stage.stageId) || parseLayerPaintStage(this.stage.stageId)?.part === 'cuts'
     const frames: EditorFrame[] = []
     const planOrders = rig ? await this.planOrders() : []
@@ -1061,18 +1070,24 @@ export class EditorSession {
 
   /** Runs one of this session's own saves; `save` sets `lastHash` itself, before the watcher looks again. */
   private async own<T>(save: Promise<T>): Promise<T> {
-    this.saving = save
+    // The save's own step is taken as seen before the watcher may look (a step of linked files only changes no picture).
+    const done = save.finally(async () => { this.lastTop = await this.stage.readDraft().then(historyTop, () => this.lastTop) })
+    this.saving = done
     try {
-      return await save
+      return await done
     } finally {
-      if (this.saving === save) this.saving = null
+      if (this.saving === done) this.saving = null
     }
   }
 
   private async checkOutside(onOutside: () => void): Promise<void> {
     try {
       while (this.saving) await this.saving.catch(() => undefined)
-      if (documentHash(await this.document()) !== this.lastHash) onOutside()
+      const draft = await this.stage.readDraft()
+      const top = historyTop(draft)
+      if (documentHash(draft.document) === this.lastHash && top === this.lastTop) return
+      this.lastTop = top
+      onOutside()
     } catch {
       // draft.json is replaced by rename; a read in between can fail. The next event reads it again.
     }

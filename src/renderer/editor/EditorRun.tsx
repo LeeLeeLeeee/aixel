@@ -187,7 +187,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   const numbers = frames.map(({ id }) => number(id))
   const cut = motion ? number(frameId) : 0
   const waiting = run?.state === 'done' && run.decision === 'waiting'
-  const noCuts = !!motion && (!motion.draftHash || motion.sourceVersion !== motion.selectedSourceVersion)
+  const noCuts = !!motion && (!motion.draftHash || !motion.sourceIsSelected)
   const why = !motion ? (error ?? '동작 읽는 중…')
     : run?.state === 'queued' || run?.state === 'running' ? drawn ? '컷 그리는 중' : '실행 중'
       : waiting ? '동작 화면에서 결과 확인 필요'

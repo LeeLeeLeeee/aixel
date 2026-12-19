@@ -268,13 +268,13 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
         return
     x, y = (width-tw)//2, (height-th)//2
     floor = spec["groundY"]
+    feet = [] if character else np.nonzero(mask(2) & visible)[0]
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())
         y = height-th-1
         result["fit"] = dict(source=source,
                              result=dict(x=x+int(sx.min()), y=y, width=int(sx.max()-sx.min()+1), height=th))
     elif cut["grounded"] and floor is not None:
-        feet = np.nonzero(mask(2) & visible)[0]
         if len(feet):
             y = floor - int(feet.max())
         else:
@@ -290,6 +290,8 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
                   belowFloor=max(0, int(dy.max())-floor) if floor is not None else 0,
                   sizeOff=bool(abs((int(sy.max()-sy.min())+1)/spec["characterHeight"]-1) > rules["sizeTolerance"]),
                   allowed=(dy[allowed]*width+dx[allowed]).tolist())
+    if len(feet):
+        result["footY"] = int(feet.max()) + y
 
 
 def process(spec, source, picture, folder):

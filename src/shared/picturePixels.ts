@@ -53,6 +53,7 @@ export interface PictureCutResult {
   touches: boolean
   sizeOff: boolean
   belowFloor?: number
+  footY?: number // canvas row of the lowest foot pixel, when the cut's feet were found (`part: 'foot'`)
   changed: number
   reverted: number
   warnings: string[]

@@ -300,8 +300,13 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   // W99 k4 ②안: a new motion (기본 동작) is planned by the AI first; the picked motion goes along as a reference only.
   // A motion of the library (내 동작, 다른 몸 틀) is still built from its own cuts as before.
   const plans = !!card && card.choice.kind !== 'library'
+  // 리뷰 12: the AI plan needs the 기준 판 only, not what the 모형 ways wait on (자세 확정, 부위). 리뷰 8: a direction other
+  // than the base one is made from the 모형's direction, the old way; the plan is not asked for it on the base picture.
+  const planWhyNow = !card ? '고른 동작 없음' : !name.trim() ? '동작 이름 필요' : job?.running ? '이 동작 만드는 중'
+    : job?.steps?.some((s) => s.redo) ? '컷 재요청 결과를 받거나 버리기 먼저'
+    : existing ? '이미 있는 이름' : tryRun ? '시험 중' : a.dir ? `${direction?.label ?? '이 방향'} 동작은 「모형 자세 그대로 만들기(예전 방식)」로 만듭니다` : a.planWhy
   const requestPlan = async (): Promise<void> => {
-    if (!card || buildWhy) return
+    if (!card || planWhyNow) return
     a.setBusy(`${name} 계획 요청 중`)
     try {
       const answer = await window.aixelMotions.planMotion({ root: a.root, assetId: a.assetId }, {
@@ -476,7 +481,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     items, heldItems, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
-      : { id: 'make', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: buildWhy },
+      : { id: 'make', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: plans ? planWhyNow : buildWhy },
     openEditor,
     buildModel: plans ? { id: 'build-model', label: '모형 자세 그대로 만들기(예전 방식)', run: () => void build(true), disabledWhy: openDraft ? '이미 있는 이름' : buildWhy } : null
   }

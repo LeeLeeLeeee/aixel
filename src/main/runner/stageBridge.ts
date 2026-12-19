@@ -79,7 +79,9 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */
     draws?: number
   } | null>
-  completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void): Promise<PixelDocument | null>
+  completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void,
+    /** The run's stop and a progress line, for work done after the CLI answered (W99 k4: the shared pixel step). */
+    live?: { signal: AbortSignal; progress: (text: string) => void }): Promise<PixelDocument | null>
   motionPreview?(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string>
   /** W71 리뷰 6: a drawn motion run's 「적용 후」 document, on the newest draft as accepting makes it. */
   motionAfterDocument?(asset: AssetHandle, stageId: string, runId: string, result: PixelDocument): Promise<PixelDocument>

@@ -6,6 +6,8 @@
  */
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
+import { HELD_ARM_WORDS } from '../../shared/heldArm'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { MotionPose } from '../../shared/motions'
 import {
   newPlanCutId, parsePlanAnswer, planKeys, PLAN_FOOT_WORDS,
@@ -19,13 +21,16 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import type { JsonValue } from '../json'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import type { PixelDocument } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, type Rgba } from '../png'
 import { readRuleFile } from '../ruleFile'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
+import { heldArmOf } from './heldArm'
 import { basisReference, latestReference, motionContext, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
+import { rigLayer } from './rigStages'
 import { graphLock, readPinned, versionRef } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -109,8 +114,21 @@ export async function createPlannedMotion(target: AssetTarget, input: { name: st
   }))
 }
 
+/**
+ * The arm the person set to hold the character's item (「잡는 팔」), as a line of the plan and sheet requests, or null
+ * when no arm holds anything. Read from the confirmed 부위 like the 기본 동작 do; a character without one keeps the
+ * person's own choice.
+ */
+export async function heldArmLine(asset: AssetHandle): Promise<string | null> {
+  const parts = await latestReference(asset, 'rig')
+  const layer = parts ? rigLayer(parts.document) : undefined
+  const held = layer?.skeleton ? await heldArmOf(asset, layer) : asset.meta.heldArm ? { arm: asset.meta.heldArm, item: null } : null
+  if (!held || held.arm === 'none') return null
+  return `잡는 팔: ${HELD_ARM_WORDS[held.arm]}${held.item ? ` · ${held.item}` : ''} (이 팔은 컷마다 물건을 쥔 채로 둡니다)`
+}
+
 /** The plan run's request: the rules file, the motion and the reference motion's beat, as words. */
-export async function planPrompt(resourceRoot: string, settings: MotionSettings, reference: string | null, limits: AiPlanLimits, withModel = false): Promise<string> {
+export async function planPrompt(resourceRoot: string, settings: MotionSettings, reference: string | null, limits: AiPlanLimits, withModel = false, held: string | null = null): Promise<string> {
   const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'motion-plan.md'), 'utf8')
   const { request } = settings
   return [
@@ -120,6 +138,7 @@ export async function planPrompt(resourceRoot: string, settings: MotionSettings,
     `컷 수: 1–${limits.maxCuts}컷, 컷 시간: ${limits.minMs}–${limits.maxMs}ms`,
     ...(reference ? [`참고 동작(따를 필요 없음): ${reference}`] : []),
     ...(settings.aiPlan?.reference.body ? [`몸 종류: ${settings.aiPlan.reference.body}`] : []),
+    ...(held ? [held] : []),
     ...(withModel ? ['모형 그림(model.png): 몸의 비율과 관절 위치 참고용입니다. 모형의 자세를 따를 필요는 없습니다.'] : [])
   ].join('\n')
 }
@@ -187,7 +206,8 @@ function documentChanges(before: PixelDocument, after: PixelDocument): ValueChan
 
 /**
  * The cut row's edits (time, words, footing, add, delete, order). Kept as they are, problems included. With a draft,
- * its frames follow in the same undoable step (times only: no cut needs drawing again).
+ * every edit is one undoable step of the draft (its frames follow; words and footing change the plan only), so undo
+ * goes back one edit at a time and never takes a later one with it.
  */
 export async function savePlannedCuts(target: StageTarget, raw: unknown, limits: AiPlanLimits): Promise<void> {
   const { asset, stage: motionStage } = await motionContext(target)
@@ -197,20 +217,18 @@ export async function savePlannedCuts(target: StageTarget, raw: unknown, limits:
     const cuts = cleanCuts(raw, settings.aiPlan.cuts, limits)
     const ids = new Set(cuts.map(({ cutId }) => cutId))
     const drawn = settings.aiPlan.drawn && Object.fromEntries(Object.entries(settings.aiPlan.drawn).filter(([id]) => ids.has(id)))
+    const handKept = settings.aiPlan.handKept?.filter((id) => ids.has(id))
     const next: MotionSettings = {
       ...settings, request: { ...settings.request, frameCount: cuts.length }, plan: { kind: 'draw', rows: planRows(cuts) },
-      aiPlan: { ...settings.aiPlan, cuts, ...(drawn && { drawn }) }
+      aiPlan: { ...settings.aiPlan, cuts, ...(drawn && { drawn }), ...(handKept && { handKept }) }
     }
+    if (JSON.stringify(next) === JSON.stringify(settings)) return
     const draft = await motionStage.hasDraft() ? await motionStage.readDraft() : null
     if (!draft) {
       await writeJsonAtomic(settingsPath(motionStage), next as unknown as JsonValue)
       return
     }
     const changes: EditChange[] = documentChanges(draft.document, draftForPlan(draft.document, cuts, settings.request.name, settings.request.loop))
-    if (!changes.length) {
-      await writeJsonAtomic(settingsPath(motionStage), next as unknown as JsonValue)
-      return
-    }
     await motionStage.saveEdit({
       author: 'human', reason: '동작 계획 고침', baseHash: documentHash(draft.document), changes,
       linked: [{ name: 'motion.json', after: next as unknown as JsonValue }]
@@ -233,33 +251,80 @@ export function paintedBox(image: Rgba): { top: number; bottom: number; left: nu
   return top < 0 ? null : { top, bottom, left, right }
 }
 
+/** A 기준 그림's floor: the row its feet stand on, and whether it was only guessed from its lowest painted row. */
+export interface PlanGround { row: number; guessed: boolean }
+
+/**
+ * The foot row of a 기준 판 (W99 k4 리뷰 14), never a sword tip below the feet: the 부위 뼈대's `groundY` (06), else the
+ * confirmed 모형's floor point (fitted to the 04 picture, in cell edges), else the picture's lowest painted row, said
+ * as guessed so a person checks it.
+ */
+export function groundRow(doc: PixelDocument, picture: Rgba, fit: Pick<MannequinFit, 'ground'> | null): PlanGround | null {
+  const inside = (y: number | undefined): y is number => y !== undefined && Number.isInteger(y) && y >= 0 && y < doc.height
+  const rig = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
+  const bone = rig?.kind === 'rig-part' ? rig.skeleton?.groundY : undefined
+  if (inside(bone)) return { row: bone, guessed: false }
+  const floor = fit ? Math.ceil(fit.ground.y) - 1 : undefined
+  if (inside(floor)) return { row: floor, guessed: false }
+  const box = paintedBox(picture)
+  return box ? { row: box.bottom, guessed: true } : null
+}
+
+/** `groundRow` of the 기준 판 `source` (a 04 one reads the character's confirmed 모형 for its floor point). */
+export async function planGround(asset: AssetHandle, source: PixelDocument, picture?: Rgba): Promise<PlanGround | null> {
+  const model = asset.meta.mannequin ? await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion() : null
+  const fit = model ? mannequinLayer(model.document)?.layer.mannequin ?? null : null
+  return groundRow(source, picture ?? await motionReferenceImage(asset, source), fit)
+}
+
 /**
  * W99 k4: the foot row a planned motion is sent with (asset.json `motions[name].directionGroundY`, the field the game's
- * layout already keeps per sheet): the bottom of the 기준 판 picture its cuts were placed on (the pixel step's `groundY`).
+ * layout already keeps per sheet): the 기준 판's foot row its cuts' feet were placed on (the pixel step's `groundY`).
  * A planned motion has no checked hand or part points, so only this row goes along; other motions send none.
  */
 export async function plannedGroundY(asset: AssetHandle, settings: MotionSettings, version: { inputs: readonly InputRef[]; document: PixelDocument }): Promise<number | undefined> {
   if (!settings.aiPlan || !version.inputs[0]) return undefined
-  const source = (await readPinned(asset, version.inputs[0])).document
-  const y = paintedBox(await motionReferenceImage(asset, source))?.bottom
+  const y = (await planGround(asset, (await readPinned(asset, version.inputs[0])).document))?.row
   return y !== undefined && y < version.document.height ? y : undefined
 }
 
-/** The shared pixel step's input for the cuts `send` (a redraw keeps the earlier scale and the cut ids). */
+/**
+ * The shared pixel step's input for the cuts `send` (a redraw keeps the earlier scale and the cut ids). `near`: each
+ * sent cut's real neighbours in the plan that are not sent with it, as pictures (`''`: none), so cuts sent apart are
+ * not taken for each other's neighbours.
+ */
 export function planPixelInput(args: {
   plan: AiMotionPlan; send: readonly string[]; loop: boolean; reference: { path: string; hash: string }
-  width: number; height: number; base: Rgba; palette: string[]; previousScale?: { step: number; cellStep: number }
+  width: number; height: number; base: Rgba; ground: PlanGround | null; palette: string[]; previousScale?: { step: number; cellStep: number }
+  near?: Record<string, { before?: string; after?: string }>
 }): PicturePixelsInput {
   const box = paintedBox(args.base)
   const cuts = args.plan.cuts.filter(({ cutId }) => args.send.includes(cutId))
   const { columns, rows } = sheetLayout(cuts.length)
   return {
     kind: 'motion', source: args.reference, width: args.width, height: args.height,
-    characterHeight: box ? box.bottom - box.top + 1 : args.height, groundY: box ? box.bottom : null,
+    characterHeight: box ? box.bottom - box.top + 1 : args.height, groundY: args.ground?.row ?? null,
     palette: { colors: args.palette }, draftMethod: 'area', rows, columns, loop: args.loop,
-    cuts: cuts.map((cut, i) => ({ cutId: cut.cutId, cell: i + 1, grounded: cut.grounded, poseText: cut.poseText, ...(cut.supportFoot && { supportFoot: cut.supportFoot }) })),
+    cuts: cuts.map((cut, i) => ({ cutId: cut.cutId, cell: i + 1, grounded: cut.grounded, poseText: cut.poseText, ...(cut.supportFoot && { supportFoot: cut.supportFoot }), ...args.near?.[cut.cutId] })),
     ...(args.previousScale && { previousScale: args.previousScale })
   }
+}
+
+/**
+ * Each sent cut's neighbours in the plan (a loop's last and first are neighbours): `sent` when it goes in the same
+ * sheet (the step's own result is its neighbour), the cut id when it does not, null when there is none.
+ */
+export function planNeighbours(plan: AiMotionPlan, send: readonly string[], loop: boolean): Record<string, { before: string | null | 'sent'; after: string | null | 'sent' }> {
+  const ids = plan.cuts.map(({ cutId }) => cutId)
+  const at = (i: number): string | null => {
+    const k = loop ? (i + ids.length) % ids.length : i
+    return k >= 0 && k < ids.length ? ids[k] : null
+  }
+  const side = (id: string | null, self: string): string | null | 'sent' => id === null || id === self ? null : send.includes(id) ? 'sent' : id
+  return Object.fromEntries(send.map((id) => {
+    const i = ids.indexOf(id)
+    return [id, { before: side(at(i - 1), id), after: side(at(i + 1), id) }]
+  }))
 }
 
 /** The sheet table of the drawing request (cell, cut, words, footing, time). */
@@ -277,7 +342,8 @@ export function sheetTable(plan: AiMotionPlan, send: readonly string[]): string 
 export const PLAN_RESULT_TEXT = {
   missing: '누락 · 그려지지 않음', size: '크기 규격 오류', palette: (n: number) => `등록 밖 색 ${n}칸`, clipped: (n: number) => `잘림 ${n}칸`,
   touches: '칸 경계 닿음', below: (n: number) => `바닥 아래 ${n}칸`, foot: (n: number) => `발 접점 ${n}칸 어긋남`,
-  air: '뜬 컷인데 바닥에 닿음', height: (h: number, base: number) => `키 ${h}칸(기준 ${base}칸)`
+  air: '뜬 컷인데 바닥에 닿음', height: (h: number, base: number) => `키 ${h}칸(기준 ${base}칸)`,
+  noFeet: '발을 찾지 못함 · 맨 아래 줄로 봄', kept: '새 그림 없음 · 이전 컷 유지', ground: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함'
 } as const
 
 /** What stops confirming that the app sees in a cut's picture itself: nothing painted, colors off the palette. */
@@ -293,23 +359,31 @@ export function cutPictureBlocks(image: Rgba, cut: AiPlanCut, palette: readonly 
   return off && allowed.size ? [{ cutId: cut.cutId, level: 'block', text: PLAN_RESULT_TEXT.palette(off) }] : []
 }
 
-/** What a person looks at in a cut (not judged by overlap with a pose): height and footing against the 기준 그림. */
-export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>): PlanCheck[] {
+/**
+ * What a person looks at in a cut (not judged by overlap with a pose): height against the 기준 그림, and footing against
+ * its foot row (`ground`). `footY`: the cut's own foot row as the shared step found it; without one the lowest painted
+ * row stands in for the feet, and the cut says so.
+ */
+export function cutPictureNotes(image: Rgba, cut: AiPlanCut, base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number): PlanCheck[] {
   const box = paintedBox(image)
   const ref = paintedBox(base)
   if (!box || !ref) return []
   const out: PlanCheck[] = []
+  const note = (text: string): void => { out.push({ cutId: cut.cutId, level: 'note', text }) }
   const height = box.bottom - box.top + 1
   const baseHeight = ref.bottom - ref.top + 1
-  if (Math.abs(height - baseHeight) > rules.heightTolerance) out.push({ cutId: cut.cutId, level: 'note', text: PLAN_RESULT_TEXT.height(height, baseHeight) })
-  const gap = Math.abs(box.bottom - ref.bottom)
-  if (cut.grounded && gap > rules.footTolerance) out.push({ cutId: cut.cutId, level: 'note', text: PLAN_RESULT_TEXT.foot(gap) })
-  if (!cut.grounded && box.bottom >= ref.bottom) out.push({ cutId: cut.cutId, level: 'note', text: PLAN_RESULT_TEXT.air })
+  if (Math.abs(height - baseHeight) > rules.heightTolerance) note(PLAN_RESULT_TEXT.height(height, baseHeight))
+  if (!ground) return out
+  const feet = footY ?? box.bottom
+  const gap = Math.abs(feet - ground.row)
+  if (cut.grounded && gap > rules.footTolerance) note(PLAN_RESULT_TEXT.foot(gap))
+  if (!cut.grounded && feet >= ground.row) note(PLAN_RESULT_TEXT.air)
+  if (footY === undefined && (cut.grounded || feet >= ground.row)) note(PLAN_RESULT_TEXT.noFeet)
   return out
 }
 
-export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>): PlanCheck[] =>
-  [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, rules)]
+export const cutPictureChecks = (image: Rgba, cut: AiPlanCut, palette: readonly string[], base: Rgba, ground: PlanGround | null, rules: Pick<PlanRules, 'heightTolerance' | 'footTolerance'>, footY?: number): PlanCheck[] =>
+  [...cutPictureBlocks(image, cut, palette), ...cutPictureNotes(image, cut, base, ground, rules, footY)]
 
 /** What the shared pixel step said of a cut, as the cut's checks (missing, clipped and size stop confirming). */
 export function resultChecks(cut: PicturePixelsResult['cuts'][number]): PlanCheck[] {
@@ -324,22 +398,20 @@ export function resultChecks(cut: PicturePixelsResult['cuts'][number]): PlanChec
   return out
 }
 
-/** `plan-checks.json`: per cut, the cel the checks were made on and the shared step's own checks of it. */
-export type PlanCheckFile = Record<string, { image: string | null; items: PlanCheck[] }>
+/** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
+export type PlanCheckFile = Record<string, { image: string | null; items: PlanCheck[]; footY?: number }>
 
 export async function readPlanChecks(stage: StageStore<PixelDocument>): Promise<PlanCheckFile> {
   return await exists(planChecksPath(stage)) ? await readJson(planChecksPath(stage)) as PlanCheckFile : {}
 }
 
-const celKey = (document: PixelDocument, cutId: string): string | null => {
-  for (const layer of document.layers) {
-    if (layer.kind === 'pixel' && layer.visible && layer.cels[cutId]) {
-      const cel = layer.cels[cutId]
-      return `${cel.image.hash}:${cel.x}:${cel.y}`
-    }
-  }
-  return null
-}
+/** A cut's picture as every visible pixel layer holds it (a cel painted on any of them changes it), or null. */
+export const celKey = (document: PixelDocument | undefined, cutId: string): string | null =>
+  (document?.layers ?? []).flatMap((layer, i) => {
+    if (layer.kind !== 'pixel' || !layer.visible || !layer.cels[cutId]) return []
+    const cel = layer.cels[cutId]
+    return [`${i}:${cel.image.hash}:${cel.x}:${cel.y}`]
+  }).join('|') || null
 
 /**
  * Every cut's checks on the draft now: what stops confirming is read from each picture, the rest (the shared step's
@@ -367,29 +439,36 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
 
 /**
  * A finished sheet's result for the cuts `send`, put on `base` (the empty planned cuts of a first drawing, or the draft
- * of a redraw). A cut the step left out (`drawn: false`) stays empty under its own id; nothing moves up into its place.
+ * of a redraw). A cut the step left out (`drawn: false`: an empty cell, a failed touch-up) keeps the picture it had, or
+ * stays empty under its own id; nothing moves up into its place. `drawn`: the cuts that got a new picture.
  */
-export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[]): Promise<{ document: PixelDocument; checks: PlanCheckFile }> {
+export async function placePlannedResult(asset: AssetHandle, base: PixelDocument, result: PicturePixelsResult, send: readonly string[]): Promise<{ document: PixelDocument; checks: PlanCheckFile; drawn: string[] }> {
   const document = structuredClone(base)
   const layer = document.layers.find((item) => item.kind === 'pixel' && item.visible)
   if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
   const checks: PlanCheckFile = {}
+  const drawn: string[] = []
   const byId = new Map(result.cuts.map((cut) => [cut.cutId, cut]))
   for (const cutId of send) {
     if (!document.frames.some(({ id }) => id === cutId)) throw new Error('결과의 컷이 작업본에 없습니다.')
     const cut = byId.get(cutId)
     if (!cut) throw new Error('공통 처리 결과에 보낸 컷이 빠졌습니다.')
-    for (const item of document.layers) if (item.kind === 'pixel' && item.visible) delete item.cels[cutId]
-    if (cut.drawn && cut.result) {
-      const bytes = await readFile(cut.result)
-      const image = decodePng(bytes)
-      const full = image.width === document.width && image.height === document.height
-      if (!full && (image.width > document.width || image.height > document.height)) throw new Error(`${cutId} 컷의 결과가 캔버스보다 큽니다.`)
-      layer.cels[cutId] = { image: await asset.blobs.put(bytes, 'png'), x: full ? 0 : cut.x ?? 0, y: full ? 0 : cut.y ?? 0, z: 0 }
+    if (!cut.drawn || !cut.result) {
+      const kept = celKey(document, cutId) !== null
+      const items = resultChecks(cut)
+      checks[cutId] = { image: celKey(document, cutId), items: kept ? [{ cutId, level: 'note', text: PLAN_RESULT_TEXT.kept }, ...items.filter(({ text }) => text !== PLAN_RESULT_TEXT.missing)] : items }
+      continue
     }
-    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut) }
+    for (const item of document.layers) if (item.kind === 'pixel' && item.visible) delete item.cels[cutId]
+    const bytes = await readFile(cut.result)
+    const image = decodePng(bytes)
+    const full = image.width === document.width && image.height === document.height
+    if (!full && (image.width > document.width || image.height > document.height)) throw new Error(`${cutId} 컷의 결과가 캔버스보다 큽니다.`)
+    layer.cels[cutId] = { image: await asset.blobs.put(bytes, 'png'), x: full ? 0 : cut.x ?? 0, y: full ? 0 : cut.y ?? 0, z: 0 }
+    drawn.push(cutId)
+    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut), ...(cut.footY !== undefined && { footY: cut.footY }) }
   }
-  return { document, checks }
+  return { document, checks, drawn }
 }
 
 /** Keys the cuts were drawn from, merged over the earlier ones (a redraw changes only its own cuts). */
@@ -398,9 +477,12 @@ export function drawnKeys(plan: AiMotionPlan, loop: boolean, taken: readonly str
   return { ...(plan.drawn ?? {}), ...Object.fromEntries(taken.map((id) => [id, keys[id]])) }
 }
 
-/** The sent cuts a person painted since the run that drew them (their cel is not the one a run put there). */
+/**
+ * The sent cuts a person painted since the run that drew them (their cel is not the one a run put there), and the
+ * painted cuts kept when the draft started over on a new 기준 그림 (`handKept`).
+ */
 export async function handEditedCuts(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>, cuts: readonly string[]): Promise<string[]> {
-  const out = new Set<string>()
+  const out = new Set<string>((await readMotion(stage)).aiPlan?.handKept ?? [])
   for (const id of [...draft.history.done]) {
     const edit = await stage.readEdit(id)
     if (edit.author !== 'human' || edit.reason === '동작 계획 고침') continue

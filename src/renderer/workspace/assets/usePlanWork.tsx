@@ -4,8 +4,8 @@
  * draws one sheet from it. Before the first drawing the plan is the timeline itself; after it, its rows join the
  * editor's cut row under the drawn cuts (the editor's own time edits are the plan's times).
  */
-import { useEffect, useMemo, useState } from 'react'
-import { newPlanCutId, PLAN_FOOT_WORDS, planLength, planProblems, type AiPlanCut, type AiPlanLimits, type PlanProblem } from '../../../shared/motionPlan'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { newPlanCutId, PLAN_FOOT_WORDS, PLAN_PIXEL_PHASE, planLength, planProblems, type AiPlanCut, type AiPlanLimits, type PlanProblem } from '../../../shared/motionPlan'
 import type { MotionView } from '../../../shared/motions'
 import type { RunView, RunWorker } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
@@ -68,6 +68,11 @@ export interface PlanWork {
   checks: WorkspaceCheck[]
   /** Cuts to draw again (plan changed or missing), for 「다시 그리기」. */
   redraw: string[]
+  /**
+   * The plan saves started so far, or null while one waits: a motion read begun before a save, or ending while one
+   * waits, holds an older plan than the screen's.
+   */
+  saves: () => number | null
 }
 
 const problemAt = (problems: PlanProblem[], cutId: string, field: PlanProblem['field']): string | null =>
@@ -93,18 +98,36 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const selIndex = sel ? cuts.indexOf(sel) : -1
   const editWhy = a.busy ?? (a.run ? '실행 중' : !limits ? ('error' in rules ? rules.error : null) : null)
 
-  const save = async (next: AiPlanCut[], framesChange: boolean): Promise<void> => {
-    if (!a.target) return
+  // 리뷰 5: saves go one at a time, the newest list only (each holds every cut); a slower earlier save never lands
+  // after a later one, and the motion read back is taken only once nothing is waiting. Drawing and asking again wait
+  // for the saves first.
+  const saving = useRef<{ chain: Promise<void>; seq: number; frames: boolean; waiting: number }>({ chain: Promise.resolve(), seq: 0, frames: false, waiting: 0 })
+  const saves = (): number | null => saving.current.waiting ? null : saving.current.seq
+  const save = (next: AiPlanCut[], framesChange: boolean): Promise<void> => {
+    const target = a.target
+    if (!target) return saving.current.chain
     setCuts(next)
-    try {
-      const view = await window.aixelMotions.editPlan(a.target, next)
-      a.onView(view)
-      a.clearNote()
-      if (framesChange && view.draftHash) a.onFrames()
-    } catch (e) {
-      a.setNote(`계획 저장 안 됨 · ${messageOf(e)}`)
-      setCuts(plan?.cuts ?? [])
-    }
+    const queue = saving.current
+    const seq = ++queue.seq
+    queue.frames ||= framesChange
+    queue.waiting++
+    queue.chain = queue.chain.then(async () => {
+      if (seq !== queue.seq) return
+      try {
+        const view = await window.aixelMotions.editPlan(target, next)
+        if (seq !== queue.seq) return
+        a.onView(view)
+        a.clearNote()
+        if (queue.frames && view.draftHash) a.onFrames()
+        queue.frames = false
+      } catch (e) {
+        if (seq !== queue.seq) return
+        queue.frames = false
+        a.setNote(`계획 저장 안 됨 · ${messageOf(e)}`)
+        setCuts(plan?.cuts ?? [])
+      }
+    }).finally(() => { queue.waiting-- })
+    return queue.chain
   }
   const change = (cutId: string, patch: Partial<AiPlanCut>, framesChange = false): void => {
     const next = cuts.map((cut) => {
@@ -115,14 +138,15 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     })
     void save(next, framesChange)
   }
+  // 리뷰 13: an empty plan (saved before this rule) takes a first cut again; the last cut is not deleted.
   const add = (): void => {
-    if (!sel || !limits) return
-    const cut: AiPlanCut = { cutId: newPlanCutId(cuts.map(({ cutId }) => cutId)), durationMs: sel.durationMs, poseText: '', grounded: sel.grounded }
+    if (!limits) return
+    const cut: AiPlanCut = { cutId: newPlanCutId(cuts.map(({ cutId }) => cutId)), durationMs: sel?.durationMs ?? limits.minMs, poseText: '', grounded: sel?.grounded ?? true }
     setSelected(cut.cutId)
     void save([...cuts.slice(0, selIndex + 1), cut, ...cuts.slice(selIndex + 1)], true)
   }
   const remove = (): void => {
-    if (!sel) return
+    if (!sel || cuts.length <= 1) return
     setSelected(cuts[selIndex + 1]?.cutId ?? cuts[selIndex - 1]?.cutId ?? null)
     void save(cuts.filter(({ cutId }) => cutId !== sel.cutId), true)
   }
@@ -165,7 +189,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [] }
+  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -189,8 +213,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   )
   const bar = plan?.state === 'ready' ? <div className="wa-bar-group" role="group" aria-label="계획 컷">
     <span className="wa-bar-text">{sel ? `${selIndex + 1}번 컷` : '컷 없음'}</span>
-    <button type="button" className="ws-btn" disabled={!!editWhy || !sel || (!!limits && cuts.length >= limits.maxCuts)} onClick={add}>컷 추가</button>
-    <button type="button" className="ws-btn" disabled={!!editWhy || !sel} onClick={remove}>컷 삭제</button>
+    <button type="button" className="ws-btn" disabled={!!editWhy || (!!limits && cuts.length >= limits.maxCuts)} onClick={add}>컷 추가</button>
+    <button type="button" className="ws-btn" disabled={!!editWhy || !sel || cuts.length <= 1} title={cuts.length === 1 ? '마지막 컷은 지우지 않습니다' : undefined} onClick={remove}>컷 삭제</button>
     <button type="button" className="ws-btn" aria-label="앞으로 옮기기" disabled={!!editWhy || selIndex <= 0} onClick={() => move(-1)}>◀</button>
     <button type="button" className="ws-btn" aria-label="뒤로 옮기기" disabled={!!editWhy || selIndex < 0 || selIndex >= cuts.length - 1} onClick={() => move(1)}>▶</button>
   </div> : null
@@ -200,7 +224,9 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     ...problems.map((p, i): WorkspaceCheck => ({ id: `plan-${i}`, level: 'block', label: p.text, where: p.cutId ? `컷 ${cuts.findIndex(({ cutId }) => cutId === p.cutId) + 1}` : '계획' })),
     // What stops confirming is in the motion's own check list (drawnBlocks); the notes are added here.
     ...(a.view?.planChecks ?? []).filter(({ level }) => level === 'note').map((c, i): WorkspaceCheck => ({ id: `plan-check-${i}`, level: 'warn', label: c.text,
-      where: `컷 ${cuts.findIndex(({ cutId }) => cutId === c.cutId) + 1}` }))
+      where: `컷 ${cuts.findIndex(({ cutId }) => cutId === c.cutId) + 1}` })),
+    // 리뷰 14: the floor sent with the motion was not found from the feet; a person checks it.
+    ...(plan?.groundGuess ? [{ id: 'plan-ground', level: 'warn' as const, label: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함', where: '기준 그림' }] : [])
   ]
   const redraw = drawn ? (plan?.stale ?? []).filter((id) => cuts.some(({ cutId }) => cutId === id)) : []
   const length = `${cuts.length}컷 · ${seconds(planLength(cuts))}`
@@ -208,6 +234,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target || !a.view) return
     a.setBusy('그림 요청 보내는 중')
     try {
+      await saving.current.chain
       const answer = await window.aixelRuns.startRun({ target: a.target, task: { kind: 'stage' }, worker: a.worker(), seenDraftHash: a.view.draftHash })
       if (!answer.ok) throw new Error(answer.error)
     } catch (e) {
@@ -220,6 +247,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target) return
     a.setBusy('계획 요청 보내는 중')
     try {
+      await saving.current.chain
       const answer = await window.aixelMotions.requestPlan(a.target, a.worker())
       if (answer.error) throw new Error(answer.error)
     } catch (e) {
@@ -232,6 +260,9 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   // ── the state place and the next button, in the flow's order (계획 중 → 계획 확인 → 그리는 중 → 확인 필요) ──
   let next: WorkspaceCommand | null = null
   let state: string | null = null
+  // 리뷰 15: the shared pixel step's phase (부위 찾기, 격자 복원, 색, 컷별 손질) as it goes.
+  const line = a.run?.progress.lastLine
+  const phase = line?.startsWith(PLAN_PIXEL_PHASE) ? line.slice(PLAN_PIXEL_PHASE.length) : null
   if (planning) {
     state = a.run?.state === 'queued' ? '계획 대기 중' : '계획 중'
     next = { id: 'draw', label: '그림 만들기', run: () => undefined, disabledWhy: state }
@@ -241,15 +272,15 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     next = { id: 'plan-again', label: '계획 다시 요청', run: () => void askPlan(), disabledWhy: a.busy ?? (a.run ? '실행 중' : a.workerWhy) }
   } else if (plan && !drawn) {
     const drawing = a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')
-    state = drawing ? (a.run!.state === 'queued' ? '그리기 대기 중' : `그리는 중 · ${length}`) : `계획 확인 · ${length}`
+    state = drawing ? (a.run!.state === 'queued' ? '그리기 대기 중' : `그리는 중 · ${phase ?? length}`) : `계획 확인 · ${length}`
     next = { id: 'draw', label: '그림 만들기', run: () => void draw(),
       disabledWhy: drawing ? state : a.busy ?? (a.run ? '실행 중' : problems[0] ? where(problems[0]) : a.workerWhy ?? ('error' in rules ? rules.error : null)) }
   } else if (plan && a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')) {
-    state = a.run.state === 'queued' ? '그리기 대기 중' : '그리는 중'
+    state = a.run.state === 'queued' ? '그리기 대기 중' : `그리는 중${phase ? ` · ${phase}` : ''}`
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw }
+  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */

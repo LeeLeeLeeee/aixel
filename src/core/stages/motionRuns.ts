@@ -25,7 +25,7 @@ import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste } from '../png'
 import { documentHash, type DraftFile, type StageStore } from '../stage'
 import {
-  latestReference, motionContext, motionSourceKind, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
+  drawnTool, motionContext, motionReference, motionSourceKind, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
   poseNotePath, poseOverridesPath, poseReviewPath, readPoseOverrides, recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
   type MotionSettings, type MotionTool, type PoseRejection
 } from './motions'
@@ -46,7 +46,7 @@ import {
 } from './drawnCuts'
 import { checkMotionCuts } from './motionCheck'
 import { isPlanned, readPlanRules } from './plannedMotion'
-import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedRun, type RunPicturePixels } from './plannedRuns'
+import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
 interface MotionRunSnapshot {
   motion: true
@@ -82,9 +82,6 @@ const cutIds = (task: RunTask): string[] => task.kind === 'redo' && task.redo.ki
 const shortParts = (task: RunTask): string[] | null => task.kind === 'stage' && task.rig?.job === 'draw-short' ? task.rig.parts : null
 const workerTool = (worker: RunStartRequest['worker']): MotionTool | null =>
   worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? worker.choice.tool : null
-/** W71 2-4: who drew a drawn motion's cuts. Codex and Claude both draw with Codex image generation; agy is left unnamed so either reviews. */
-const drawnTool = (worker: RunStartRequest['worker']): MotionTool | null =>
-  worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? 'codex' : null
 
 export function serializeMotionRun({ asset: _asset, stage: _stage, ...snapshot }: PreparedMotionRun): MotionRunSnapshot {
   return snapshot
@@ -146,7 +143,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
+    const latest = await motionReference(asset, settings)
     const tool = workerTool(worker)
     if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
     const resourceRoot = options.resourceRoot ?? process.cwd()
@@ -173,7 +170,8 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     }
     if (task.kind === 'motionPlan') {
       if (!settings.aiPlan || settings.aiPlan.state !== 'planning') throw new Error('계획을 기다리는 동작이 아닙니다. 컷 줄에서 계획을 고쳐 주세요.')
-      if (!tool) throw new Error('계획할 모델을 골라 주세요.')
+      // The plan is words only: agy may answer it too (its words are read the same way).
+      if (!tool && !(worker.type === 'cli' && worker.choice.tool === 'agy')) throw new Error('계획할 모델을 골라 주세요.')
       return snapshot
     }
     if (task.kind === 'check') {
@@ -583,11 +581,11 @@ function poseAnswer(message: string | null): { ok: boolean; note: string } {
 
 export async function completeMotionCli(
   prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string,
-  pixels?: RunPicturePixels
+  pixels?: RunPicturePixels, live?: PlannedLive
 ) {
   // The drawing run painted its shapes through the tools: the AI draft is the result.
   if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
-  if (prepared.task.kind === 'motionPlan' || prepared.planned) return completePlannedCli(prepared, folder, message, guard, runId, pixels)
+  if (prepared.task.kind === 'motionPlan' || prepared.planned) return completePlannedCli(prepared, folder, message, guard, runId, pixels, live)
   if (prepared.drawn) {
     await python(prepared, folder, 'draw-fit')
     guard()
@@ -709,7 +707,7 @@ function compareReviews(first: Review, second: Review): string {
 
 async function assertMotionInputs(prepared: PreparedMotionRun): Promise<void> {
   const { asset, stage, settings } = prepared
-  const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
+  const latest = await motionReference(asset, settings)
   if (!latest || !sameSource(prepared.latestAtStart ?? prepared.inputs[0], versionRef(asset, latest)) ||
       hashJson(await readMotion(stage)) !== hashJson(settings)) {
     throw new Error('실행 중에 기준 그림이나 동작 계획이 바뀌었습니다.')

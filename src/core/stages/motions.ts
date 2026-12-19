@@ -8,8 +8,9 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
-import { handEditedCuts, planChecks, planWithDraftTimes } from './plannedMotion'
+import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
+import type { RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
 import { checkTrial, offRowsFor, readCheckSettings } from '../checkSettings'
@@ -142,6 +143,18 @@ export async function basisReference(asset: AssetHandle) {
   return (asset.meta.partRig ? await latestReference(asset, 'rig') : null) ?? await latestReference(asset)
 }
 
+/**
+ * The newest 기준 판 a motion is held to (its 「앞이 바뀜」 and 「새 기준 고르기」): an AI-planned motion follows the
+ * character's 기준 판 (`basisReference`), so one planned on 04 is told when 06 is first confirmed; others their kind's.
+ */
+export function motionReference(asset: AssetHandle, settings: Pick<MotionSettings, 'plan' | 'aiPlan' | 'dir'>) {
+  return settings.aiPlan ? basisReference(asset) : latestReference(asset, motionSourceKind(settings), settings.dir)
+}
+
+/** W71 2-4: who drew a drawn motion's cuts. Codex and Claude both draw with Codex image generation; agy is left unnamed so either reviews. */
+export const drawnTool = (worker: RunWorker): MotionTool | null =>
+  worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? 'codex' : null
+
 export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '부위' : '손질'
 
 export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument) {
@@ -223,7 +236,7 @@ export async function oldBaseMotions(asset: AssetHandle, motions?: FoundMotion[]
   const out: { stageId: string; name: string; label: string; rebuilt: boolean }[] = []
   for (const { stage, settings, latest } of motions ?? await findMotions(asset)) {
     if (!latest) continue
-    const newest = await latestReference(asset, motionSourceKind(settings), settings.dir)
+    const newest = await motionReference(asset, settings)
     if (!newest) continue
     const ref = versionRef(asset, newest)
     if (sameSource(latest.inputs[0], ref) || sameSource(settings.keptThrough, ref)) continue
@@ -245,7 +258,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const motions = await Promise.all(found.map(async (item) => {
     const { stage, settings, latest: version } = item
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const upstream = await latestReference(asset, motionSourceKind(settings), settings.dir)
+    const upstream = await motionReference(asset, settings)
     const source = draft?.origin?.inputs[0] ?? settings.source
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
@@ -279,7 +292,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const { asset, stage } = await motionContext(target)
   const settings = await readMotion(stage)
   const [latest, versions, draft, confirmed] = await Promise.all([
-    latestReference(asset, motionSourceKind(settings), settings.dir), stage.listVersions(),
+    motionReference(asset, settings), stage.listVersions(),
     (async () => await stage.hasDraft() ? await stage.readDraft() : null)(), stage.latestVersion()
   ])
   const used = draft?.origin?.inputs[0] ?? settings.source
@@ -306,6 +319,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const stale = aiPlan && draft ? planStaleCuts(aiPlan, settings.request.loop) : []
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
   const handCuts = aiPlan && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
+  // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
+  const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
   drawnBlocks.push(...plannedChecks.filter(({ level }) => level === 'block').map(({ cutId, text }) => `${cutNumber(cutId)}번 컷 · ${text}`))
   const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
@@ -363,7 +378,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
-    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }) } }),
+    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
     ...(aiPlan && draft && { planChecks: plannedChecks }),
     ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),
@@ -372,6 +387,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     hasDraft: draft !== null,
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
+    sourceIsSelected: sameSource(used, settings.source), selectedIsLatest: !newest || sameSource(settings.source, newest),
+    latestSourceLabel: settings.aiPlan ? motionSourceLabel(newest?.stageId === TOUCH ? 'draw' : 'rig') : motionSourceLabel(motionSourceKind(settings), settings.dir),
     sendVersion: (await new StageStore(asset, await exportStageOf(asset)).latestVersion())?.version ?? null,
     reference,
     planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
@@ -519,10 +536,15 @@ export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
+    const latest = await motionReference(asset, settings)
     if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요`)
     const { keptThrough: _kept, ...rest } = settings
-    await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest) })
+    // An AI-planned motion moves to the 기준 판 it now follows (04 → 06 once 06 is confirmed).
+    const aiPlan = rest.aiPlan && (() => {
+      const { basis: _basis, ...plan } = rest.aiPlan
+      return latest.stageId === PARTS ? plan : { ...plan, basis: 'draw' as const }
+    })()
+    await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest), ...(aiPlan && { aiPlan }) })
   })
   return openMotion(target)
 }
@@ -538,7 +560,7 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(stage)
-    const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
+    const latest = await motionReference(asset, settings)
     if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요`)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const source = draft?.origin?.inputs[0] ?? settings.source

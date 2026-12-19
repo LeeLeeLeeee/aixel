@@ -1542,9 +1542,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
       }
       const notes: string[] = []
+      // Work after the CLI answered (the shared pixel step) stops with the run and says its phase as it goes.
+      const abort = new AbortController()
+      l.process.abort = abort
       const document = l.prepared && await opts.bridge.completeStageCli?.(
-        l.prepared, l.workDir, answer, guard, first, view.runId, (note) => notes.push(note)
-      )
+        l.prepared, l.workDir, answer, guard, first, view.runId, (note) => notes.push(note),
+        { signal: abort.signal, progress: (line) => { note(l, line); emit(l) } }
+      ).finally(() => { if (l.process.abort === abort) l.process.abort = null })
       if (l.cancelRequested) return await finishCanceled(l)
       if (document) {
         if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
