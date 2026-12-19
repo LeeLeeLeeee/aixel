@@ -59,6 +59,7 @@ test('L10 팔레트 취소 다음에 경로를 그리고 점 이동을 되돌린
       expect(await position(save)).toEqual(savePosition)
       await save.click()
       await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
+      await page.getByRole('dialog', { name: '이 경로 사용' }).getByRole('button', { name: '닫기' }).click()
       await button(page, '돌아가기').click()
       await expect(tab(page, '경로')).toHaveAttribute('aria-selected', 'true')
       const path = (await listPaths(fixture.library.root)).paths.find(({ name }) => name === '투사체 곡선')
@@ -67,6 +68,7 @@ test('L10 팔레트 취소 다음에 경로를 그리고 점 이동을 되돌린
       await button(page, '투사체 곡선').click()
       await expect(page.getByLabel('경로 뜻')).toHaveValue('불덩이가 위로 휘어 날아가는 길')
       await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
+      await expect(button(page, '이 경로 사용')).toBeEnabled()
     })
   } finally {
     await fixture.dispose()
@@ -102,6 +104,7 @@ test('L11 불덩이 묶음의 생성 개수, 날아감 길과 사라짐의 판�
       const savePosition = await save.boundingBox()
       await expect(save).toBeDisabled()
       await test.step('날아감 길 교체와 실행 취소', async () => {
+        await button(page, '날아감').click()
         await travel.getByRole('button', { name: '길 고르기', exact: true }).click()
         await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 1판 · 투사체' })
         await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
@@ -120,10 +123,11 @@ test('L11 불덩이 묶음의 생성 개수, 날아감 길과 사라짐의 판�
         expect((await readEffectSetVersion(lib, id, 2)).phases.travel?.path).toEqual({ pathId: path.id, revision: 1 })
       })
       await test.step('사라짐 교체', async () => {
+        await button(page, '사라짐').click()
         await end.getByRole('button', { name: '새로', exact: true }).click()
         await end.getByLabel('사라짐 시작 모양').selectOption({ label: '바닥 먼지' })
         await end.getByRole('button', { name: '만들어 넣기', exact: true }).click()
-        await expect(end).toContainText('불덩이 시험 사라짐')
+        await expect(button(page, '사라짐')).toContainText('불덩이 시험 사라짐')
         expect(await save.boundingBox()).toEqual(savePosition)
         await save.click()
         await expect(head).toContainText('3판')
@@ -135,8 +139,9 @@ test('L11 불덩이 묶음의 생성 개수, 날아감 길과 사라짐의 판�
       await tab(page, '스킬 그림 묶음').click()
       await button(page, '불덩이 시험').click()
       await expect(head).toContainText('3판')
+      await button(page, '날아감').click()
       await expect(straight).toHaveText('길 · 포물선 1판')
-      await expect(end).toContainText('불덩이 시험 사라짐')
+      await expect(button(page, '사라짐')).toContainText('불덩이 시험 사라짐')
     })
   } finally {
     await fixture.dispose()

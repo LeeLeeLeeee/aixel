@@ -1,6 +1,6 @@
 /**
  * M33e 경로 그리기(설계 3-7절). 쓰임 셋(무기 끝 길, 투사체 길, 이펙트 모양), 그리는 법 셋(끌어서 그리기, 컷마다 찍기, 리그 무기 끝
- * 따라가기), 「경로 사용」 셋(베기 궤적, 밑그림, 날아감 길). 다른 화면에서 열면 머리에 「저장하고 ○○에 붙이기」가 있습니다.
+ * 따라가기), 「이 경로 사용」 셋(베기 궤적, 밑그림, 날아감 길). 다른 화면에서 열면 머리에 「저장하고 ○○에 붙이기」가 있습니다.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TIP_NO_POSES, TIP_NO_RIG, TIP_NO_TIPS } from '../../core/rigTipTrack'
@@ -82,6 +82,8 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const [setId, setSetId] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [usingPath, setUsingPath] = useState(false)
+  const useDialog = useRef<HTMLDialogElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
   const drag = useRef<{ kind: 'draw'; start: number; samples: TimedPoint[]; clipped: boolean } | { kind: 'move'; index: number } | null>(null)
@@ -91,6 +93,13 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const durations = useMemo(() => motion?.frames.map((f) => f.durationMs) ?? [], [motion])
   const motionRest = durations.length ? durations.reduce((s, d) => s + d, 0) - cutStartMs(durations, work.startCut) : 0
   const sceneLength = timed ? Math.max(length, motionRest, 1) : 1
+
+  useEffect(() => {
+    if (!usingPath) return
+    const dialog = useDialog.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [usingPath])
 
   const setWork = (next: PathWork, record = true): void => {
     if (record) setHistory((h) => ({ past: [...h.past.slice(-99), work], future: [] }))
@@ -387,12 +396,18 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     setBase({ pathId: r.value.id, latest: r.value.revision, saved: JSON.stringify(work) })
     return { pathId: r.value.id, revision: r.value.revision }
   }
-  const save = (): void => {
+  const save = async (): Promise<void> => {
     setBusy(true)
-    void ensureSaved().then((ref) => {
+    try {
+      const ref = await ensureSaved()
+      if (!ref) return
+      setMessage('')
+      setUsingPath(true)
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : String(error))
+    } finally {
       setBusy(false)
-      if (ref) setMessage(`${ref.revision}판 저장`)
-    })
+    }
   }
   const attach = (to: PathTarget): void => {
     setBusy(true)
@@ -412,6 +427,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
       }
       setMessage(`${targetWords(to)} · 붙임`)
       await onAttached?.(result)
+      setUsingPath(false)
     })().catch((error: unknown) => setMessage(error instanceof Error ? error.message : String(error))).finally(() => setBusy(false))
   }
 
@@ -435,12 +451,17 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
           <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
           <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetWords(target)}에서 열림` : ''}`}</span>
-          <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={save}>판으로 저장</button>
+          <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={() => void save()}>판으로 저장</button>
+          <button type="button" className="btn btn-sm" disabled={busy || !base || dirty || !drafted.ok} onClick={() => {
+            setMessage('')
+            setUsingPath(true)
+          }}>이 경로 사용</button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}>돌아가기</button>
           {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>
             {newEffectTarget ? '저장하고 붙이기' : `저장하고 ${targetWords(target)}${uro(targetWords(target))} 붙이기`}
           </button> : null}
         </div>
+        <p className="hint path-message" role="status" data-testid="path-message">{busy ? '저장 중' : message || (drafted.ok ? '' : drafted.why)}</p>
         <div className="path-rows">
           <Pills label="쓰임" values={PATH_USES} value={work.use} words={(v) => PATH_USE_WORDS[v]} onPick={pickUse} />
           <span className="hint why-slot">{work.points.length ? `캔버스 유형을 바꾸면 경로 점 ${work.points.length}개 지움` : ''}</span>
@@ -531,7 +552,6 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
               <input className="input" aria-label="경로 뜻" maxLength={300} value={work.meaning} onChange={(e) => setWork({ ...work, meaning: e.target.value }, false)} />
             </label>
           </section>
-
           <section className="path-middle" aria-label="경로 캔버스">
             <div className="path-head">
               <span className="strong">경로 캔버스</span>
@@ -559,8 +579,14 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             <p className="hint why-slot" data-testid="path-timing">{timed ? motionWhy || timingLine(durations, work.startCut, length) : `점 ${work.points.length}개 · ${work.closed ? '닫힌 선' : '열린 선'}`}</p>
           </section>
 
-          <section className="card path-side" aria-label="경로 사용">
-            <h3>경로 사용</h3>
+        </div>
+
+        {usingPath ? (
+          <dialog ref={useDialog} className="card path-use-dialog" aria-labelledby="path-use-title" onCancel={(event) => {
+            event.preventDefault()
+            if (!busy) setUsingPath(false)
+          }}>
+            <h2 id="path-use-title">이 경로 사용</h2>
             <button type="button" className="btn" disabled={busy || !drafted.ok} onClick={() => attach({ kind: 'valueLayer', assetId: null, name: '새 값 이펙트' })}>이 경로로 값 이펙트 만들기</button>
             <label className="path-field"><span className="hint">붙일 컷 그림 이펙트</span>
               <select className="input input-sm" aria-label="붙일 컷 그림 이펙트" value={frameAsset} onChange={(e) => setFrameAsset(e.target.value)}>
@@ -579,9 +605,10 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             <button type="button" className="btn" disabled={busy || !drafted.ok || !timed || !setId}
               onClick={() => attach({ kind: 'setTravel', setId, name: sets?.find((s) => s.setId === setId)?.name ?? '묶음' })}>투사체 경로로 쓰기</button>
             <p className="hint why-slot">{travelWhy || '게임에서는 곧게 날아갑니다'}</p>
-            <p className="hint why-slot path-message" role="status" data-testid="path-message">{busy ? '저장 중' : message || (drafted.ok ? '' : drafted.why)}</p>
-          </section>
-        </div>
+            <p className="hint path-message" role="status">{busy ? '경로 붙이는 중' : message}</p>
+            <button type="button" className="btn" disabled={busy} onClick={() => setUsingPath(false)}>닫기</button>
+          </dialog>
+        ) : null}
       </main>
     </div>
   )

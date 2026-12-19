@@ -69,6 +69,16 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     const card = page.getByRole('region', { name: '경로', exact: true })
     await expect(card).toContainText('경로 없음')
     await card.getByRole('button', { name: '새 경로 그리기' }).click()
+    const pathTypes = page.getByRole('group', { name: '쓰임' })
+    await expect(pathTypes.getByRole('button')).toHaveCount(3)
+    for (const name of ['무기 끝 경로', '투사체 경로', '이펙트 모양']) {
+      await expect(pathTypes.getByRole('button', { name, exact: true })).toBeVisible()
+    }
+    await expect(page.getByRole('heading', { name: '경로 사용', exact: true })).toHaveCount(0)
+    const usePath = page.getByRole('dialog', { name: '이 경로 사용' })
+    const openUse = page.getByRole('button', { name: '이 경로 사용', exact: true })
+    await expect(usePath).toHaveCount(0)
+    await expect(openUse).toBeDisabled()
 
     // 바탕: 첫 캐릭터와 동작. 리그가 없어 따라가기는 꺼지고 까닭이 글로.
     await expect(page.getByLabel('공격자')).toHaveValue(/.+/)
@@ -99,12 +109,30 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
 
     const shots = process.env.M33E_SHOTS
     await page.getByLabel('경로 이름').fill('큰 베기 궤적')
-    if (shots) await page.screenshot({ path: join(shots, 'path-drawn.png') })
+    for (const [width, height] of [[1440, 900], [1280, 760]]) {
+      await page.setViewportSize({ width, height })
+      await expect(canvas).toBeInViewport({ ratio: 1 })
+      await expect(page.getByRole('button', { name: '컷 ▶', exact: true })).toBeInViewport({ ratio: 1 })
+      if (shots) await page.screenshot({ path: join(shots, `path-drawn-${width}.png`) })
+    }
     await page.getByRole('button', { name: '판으로 저장' }).click()
     await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
+    await expect(usePath).toBeVisible({ timeout: 2_000 })
+    for (const [width, height] of [[1280, 760], [1440, 900]]) {
+      await page.setViewportSize({ width, height })
+      await expect(usePath).toBeInViewport({ ratio: 1 })
+      await expect(usePath.getByRole('button', { name: '밑그림으로 쓰기' })).toBeDisabled()
+      await expect(usePath.getByRole('button', { name: '투사체 경로로 쓰기' })).toBeDisabled()
+      if (shots) await page.screenshot({ path: join(shots, `path-use-${width}.png`) })
+    }
+    await page.keyboard.press('Escape')
+    await expect(usePath).toHaveCount(0)
+    await openUse.click()
+    await expect(usePath).toBeVisible()
 
     // 베기 궤적 만들기 → 새 값 이펙트에 경로 선 층, 미리 보기 설정은 공격자 동작과 시작 컷.
-    await page.getByRole('button', { name: '이 경로로 값 이펙트 만들기' }).click()
+    await usePath.getByRole('button', { name: '이 경로로 값 이펙트 만들기' }).click()
+    await expect(usePath).toHaveCount(0)
     await expect.poll(() => effectValuesAssets(root)).toHaveLength(1)
     const [made] = await effectValuesAssets(root)
     const meta = JSON.parse(await readFile(join(root, 'assets', made, 'meta.json'), 'utf8')) as { name: string }

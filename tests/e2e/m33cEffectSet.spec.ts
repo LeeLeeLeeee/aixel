@@ -55,23 +55,35 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
       const head = page.getByTestId('set-head')
       await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 템플릿 「불덩이」에서 시작')
+      const phaseStrip = page.getByRole('group', { name: '묶음 단계' })
+      await expect(phaseStrip.getByRole('button')).toHaveCount(4, { timeout: 2_000 })
       const travel = page.getByRole('region', { name: '날아감' })
-      await expect(travel.getByText('새 2판 있음')).toBeVisible()
+      const travelTab = phaseStrip.getByRole('button', { name: '날아감', exact: true })
+      await expect(travel).toHaveCount(0)
+      await expect(travelTab).toContainText('새 2판')
+      await travelTab.click()
       await expect(travel.getByText('값 · 1판을 씀')).toBeVisible()
-      await expect(page.getByRole('region', { name: '사라짐' }).getByText('없어도 보낼 수 있음')).toBeVisible()
-      await expect(page.getByRole('region', { name: '알림' }).getByText('날아감: 불덩이 몸통에 새 2판이 있습니다')).toBeVisible()
-      // M34a: 1440×900 첫 화면에 네 칸과 이어 보기 무대, 재생 줄이 스크롤 없이 함께 보입니다. 무대는 네 칸 오른쪽입니다.
-      await expect(page.getByTestId('effect-stage-canvas')).toBeVisible()
-      const firstScreen = await Promise.all([page.getByRole('region', { name: '사라짐' }), page.getByTestId('effect-stage-canvas'),
-        page.getByRole('region', { name: '이어 보기' }).locator('.fxs-play')].map(async (l) => l.boundingBox()))
-      expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0)
-      for (const b of firstScreen) expect(b!.y + b!.height).toBeLessThanOrEqual(900)
-      expect(firstScreen[1]!.x).toBeGreaterThan(firstScreen[0]!.x + firstScreen[0]!.width)
-      await shot(page, 'm33c-set')
+      await expect(page.getByRole('region', { name: '시전' })).toHaveCount(0)
+      const canvas = page.getByTestId('effect-stage-canvas')
+      const save = page.getByRole('button', { name: '판으로 저장', exact: true })
+      const send = page.getByRole('button', { name: '게임에 보내기', exact: true })
+      for (const [width, height] of [[1280, 760], [1440, 900]]) {
+        await page.setViewportSize({ width, height })
+        await shot(page, `m33c-set-${width}`)
+        for (const control of [phaseStrip, canvas, save, send, travel.getByRole('button', { name: '편집', exact: true }),
+          travel.getByRole('button', { name: '길 그리기', exact: true })]) {
+          await expect(control).toBeInViewport({ ratio: 1 })
+        }
+        const stage = await box(canvas)
+        const phases = await Promise.all((await phaseStrip.getByRole('button').all()).map(box))
+        for (const phase of phases) expect(phase.y).toBe(phases[0].y)
+        expect(phases[0].y).toBeGreaterThan(stage.y + stage.height)
+      }
       await travel.getByRole('button', { name: '편집', exact: true }).click()
       await expect(page.locator('.ws .crumb').getByText('불덩이 몸통', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 템플릿 「불덩이」에서 시작')
+      await travelTab.click()
 
       // 이어 보기: stepping through the chain, the caption names the phases in order.
       const preview = page.getByRole('region', { name: '이어 보기' })
@@ -107,14 +119,16 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       expect(await box(page.getByTestId('effect-stage-canvas'))).toEqual(stagePlace)
 
       // 판 비교, then 올리기: the set's version changes only now, and 되돌리기 takes it back.
+      await page.setViewportSize({ width: 1280, height: 760 })
       await travel.getByRole('button', { name: '1판과 2판 비교', exact: true }).click()
       await expect(preview.getByRole('heading', { name: '날아감 · 1판과 2판 비교' })).toBeVisible()
+      await expect(phaseStrip).toBeInViewport({ ratio: 1 })
       await travel.getByRole('button', { name: '2판으로 올리기', exact: true }).click()
+      await page.setViewportSize({ width: 1440, height: 900 })
       await expect(travel.getByText('값 · 2판')).toBeVisible()
-      const save = page.getByRole('button', { name: '판으로 저장', exact: true })
       await expect(save).toBeEnabled()
       await page.getByRole('button', { name: '되돌리기', exact: true }).click()
-      await expect(travel.getByText('새 2판 있음')).toBeVisible()
+      await expect(travelTab).toContainText('새 2판')
       await expect(save).toBeDisabled()
       await page.getByRole('button', { name: '다시 하기', exact: true }).click()
       await save.click()
@@ -142,20 +156,27 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
       // 사라짐 [새로]: a start shape becomes a new value effect in the phase.
       const end = page.getByRole('region', { name: '사라짐' })
+      const endTab = phaseStrip.getByRole('button', { name: '사라짐', exact: true })
+      await endTab.click()
+      await expect(travel).toHaveCount(0)
       await end.getByRole('button', { name: '새로', exact: true }).click()
       await end.getByLabel('사라짐 시작 모양').selectOption({ label: '바닥 먼지' })
       await end.getByRole('button', { name: '만들어 넣기', exact: true }).click()
-      await expect(end.getByText('불덩이 사라짐')).toBeVisible()
+      await expect(endTab).toContainText('불덩이 사라짐')
       await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 600ms', '맞음 380ms', '사라짐 420ms'])
 
       // 묶음 색 변형: a new set 「원본: 불덩이」 opens.
+      await page.setViewportSize({ width: 1280, height: 760 })
       await page.getByText('묶음 색 변형 만들기').click()
       const variant = page.getByRole('region', { name: '묶음 색 변형' })
       await variant.getByRole('button', { name: '→ 얼음', exact: true }).click()
       await variant.getByLabel('새 묶음 이름').fill('얼음덩이')
+      await expect.poll(() => page.locator('.effect-set-details').evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      for (const control of [canvas, save, send]) await expect(control).toBeInViewport({ ratio: 1 })
+      await shot(page, 'm33c-set-scrolled-1280')
       await variant.getByRole('button', { name: '얼음덩이 만들기', exact: true }).click()
       await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 원본: 불덩이')
-      await expect(page.getByRole('region', { name: '날아감' }).getByText('불덩이 몸통 (얼음덩이)')).toBeVisible()
+      await expect(travelTab).toContainText('불덩이 몸통 (얼음덩이)')
       await shot(page, 'm33c-variant')
 
       // 시작 모양 관리: 기본은 지우지 못하고, 복제한 것은 바로 아래에서 이름을 바꾸고 올린다.
