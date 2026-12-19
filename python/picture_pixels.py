@@ -268,17 +268,29 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
         return
     x, y = (width-tw)//2, (height-th)//2
     floor = spec["groundY"]
-    feet = [] if character else np.nonzero(mask(2) & visible)[0]
+    foot_y = None
+    if not character:
+        # Only the marked contact counts, even if a blade touches the shoe.
+        feet = mask(2) & visible
+        if feet.any():
+            foot_y = int(np.nonzero(feet)[0].max())
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())
         y = height-th-1
         result["fit"] = dict(source=source,
                              result=dict(x=x+int(sx.min()), y=y, width=int(sx.max()-sx.min()+1), height=th))
     elif cut["grounded"] and floor is not None:
-        if len(feet):
-            y = floor - int(feet.max())
+        if foot_y is not None:
+            y = floor - foot_y
         else:
             result["warnings"].append("지지발 위치를 확인해 주세요.")
+    if not character:
+        # Stay as close to the requested position as the painted bounds allow.
+        # Oversized cuts keep their clipping count so the caller can reject them.
+        def fit(offset, coords, size):
+            low, high = -int(coords.min()), size-1-int(coords.max())
+            return min(high, max(low, offset)) if low <= high else offset
+        x, y = fit(x, sx, width), fit(y, sy, height)
     dx, dy = sx+x, sy+y
     inside = (dx >= 0) & (dy >= 0) & (dx < width) & (dy < height)
     canvas = np.zeros((height, width, 4), np.uint8)
@@ -290,8 +302,8 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
                   belowFloor=max(0, int(dy.max())-floor) if floor is not None else 0,
                   sizeOff=bool(abs((int(sy.max()-sy.min())+1)/spec["characterHeight"]-1) > rules["sizeTolerance"]),
                   allowed=(dy[allowed]*width+dx[allowed]).tolist())
-    if len(feet):
-        result["footY"] = int(feet.max()) + y
+    if foot_y is not None:
+        result["footY"] = foot_y + y
 
 
 def process(spec, source, picture, folder):

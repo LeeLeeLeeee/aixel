@@ -215,7 +215,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!motionStage || motionRun) return
     let live = true
     const timer = setTimeout(() => {
-      window.aixelMotions.open({ root, assetId, stageId: motionStage }).then((view) => { if (live) setMotion(view) }, () => undefined)
+      const before = planSaves.current()
+      window.aixelMotions.open({ root, assetId, stageId: motionStage }).then((view) => {
+        if (live && before !== null && planSaves.current() === before) takeView(view)
+      }, () => undefined)
     }, 300)
     return () => { live = false; clearTimeout(timer) }
   }, [root, assetId, motionStage, draft, !!motionRun])
@@ -282,7 +285,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     : discardedFit?.stageId === motionStage && discardedFit.draftHash === draft ? discardedFit.warnings : undefined
   /** W99 k4 리뷰 1: an AI-planned motion made again on a new 기준 paints over the person's painted cuts only when asked. */
   const [rebaseHand, setRebaseHand] = useState(false)
-  useEffect(() => { setAsk(null); setConfirmReason(''); setRebaseHand(false) }, [motionStage])
+  const [copy, setCopy] = useState<{ dir: Direction; name: string } | null>(null)
+  useEffect(() => { setCopy(null); setAsk(null); setConfirmReason(''); setRebaseHand(false) }, [motionStage])
   // W87: 「고른 컷만 다시 요청」 from elsewhere (the editor's 편집 menu, a 할 일) opens here with its cuts asked, once.
   const askedCuts = useRef(false)
   useEffect(() => {
@@ -348,7 +352,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!motionTarget || !motion?.draftHash || busy) return
     setBusy('확정 중')
     try {
-      const next = await window.aixelMotions.confirm(motionTarget, motion.draftHash, leavePictureIssues, confirmReason)
+      const next = await plan.order.run(async () => {
+        const hash = motion.aiPlan ? await plan.order.hash() : motion.draftHash
+        if (!hash) throw new Error('확정할 작업본이 없습니다.')
+        return window.aixelMotions.confirm(motionTarget, hash, leavePictureIssues, confirmReason)
+      })
       takeView(next)
       setConfirmReason('')
       setNote(`${next.name} ${next.version}판 확정${leavePictureIssues ? ` · 그림 검사 지적 ${motion.pictureIssueCount}건 남김` : ''}`)
@@ -372,13 +380,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!motionTarget || !motion?.draftHash || !ask || busy) return
     setBusy('다시 요청 보내는 중')
     try {
-      saveTool(runChoice.choice.tool)
-      const turned = motion.plan.kind === 'rig' && motion.picture !== 'drawn'
-      const seenDraftHash = await draftForCutRequest(motion, frameIds)
-      const answer = await window.aixelRuns.startRun({
-        target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash,
-        task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
-          ...(motion.model && { skipCutCleanup: !cleanup }) }
+      const answer = await plan.order.run(async () => {
+        saveTool(runChoice.choice.tool)
+        const turned = motion.plan.kind === 'rig' && motion.picture !== 'drawn'
+        const seenDraftHash = motion.aiPlan ? await plan.order.hash() : await draftForCutRequest(motion, frameIds)
+        return window.aixelRuns.startRun({
+          target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash,
+          task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
+            ...(motion.model && { skipCutCleanup: !cleanup }) }
+        })
       })
       if (!answer.ok) throw new Error(answer.error)
       clearMotionRedoDraft(askKey(frameIds))
@@ -396,15 +406,17 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!waitingRun || !result || candidate.picks === null || busy) return
     setBusy('받는 중')
     try {
-      const answer = await window.aixelRuns.acceptRun({ runId: waitingRun.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: candidate.picks, destination: 'cells' })
+      const picks = candidate.picks
+      const answer = await plan.order.run(() => window.aixelRuns.acceptRun({ runId: waitingRun.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks, destination: 'cells' }))
       if (!answer.ok) throw new Error(answer.error)
       clearReceiveErrors()
       // W99 k4: after a planned motion's first sheet the state place goes on to its next step (검토, 확정). 리뷰 2: a cut
       // whose plan or picture changed while the result waited is not taken; it is named and waits on 「다시 그리기」.
-      const sent = waitingRun.task.kind === 'redo' && waitingRun.task.redo.kind === 'cuts' ? waitingRun.task.redo.frameIds : []
-      const after = sent.length && motionTarget && motion?.aiPlan ? await window.aixelMotions.open(motionTarget).catch(() => null) : null
-      const left = after ? after.frames.flatMap(({ id }, i) => sent.includes(id) && after.aiPlan?.stale.includes(id) ? [i + 1] : []) : []
-      if (!plan.firstDrawing) setNote(left.length ? `후보를 받음 · 보낸 뒤 바뀐 컷 ${left.join(', ')} 받지 않음` : '후보를 받음')
+      const skipped = answer.skippedCuts
+      const notes = ['후보를 받음']
+      if (skipped?.changed.length) notes.push(`보낸 뒤 바뀐 컷 ${skipped.changed.join(', ')} 받지 않음`)
+      if (skipped?.empty.length) notes.push(`새 그림 없는 컷 ${skipped.empty.join(', ')}`)
+      if (!plan.firstDrawing || notes.length > 1) setNote(notes.join(' · '))
       void load()
     } catch (e) {
       localStorage.setItem(receiveKey, messageOf(e))
@@ -421,7 +433,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!motionTarget || busy) return
     setBusy(words)
     try {
-      const next = await act()
+      const next = await plan.order.run(act)
       if (next) takeView(next)
       if (done) setNote(done)
       void load()
@@ -440,7 +452,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const worker: RunWorker = cuts ? picked : view.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : view.model?.template ? TEMPLATE_BUILD
       : drawn && runChoice.choice.tool === 'agy' ? { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } : picked
     if (worker === picked) saveTool(runChoice.choice.tool)
-    const seenDraftHash = cuts ? await draftForCutRequest(view, cuts) : view.draftHash
+    const seenDraftHash = view.aiPlan ? await plan.order.hash() : cuts ? await draftForCutRequest(view, cuts) : view.draftHash
     const answer = await window.aixelRuns.startRun({ target: motionTarget, worker, seenDraftHash,
       task: { kind: 'stage', ...(cuts && { drawCuts: { cuts } }), ...(view.model && { skipCutCleanup: !cleanup }), ...(view.aiPlan && rebaseHand && { overwriteHand: true }) } })
     if (!answer.ok) throw new Error(answer.error)
@@ -606,7 +618,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   useEffect(() => { if (place?.kind !== 'joints') setPickParts(false) }, [place?.kind])
   // A motion with no cuts yet (its 자세 검토 refused at the first build) is settled over the 부위 picture.
   const noCuts = place?.kind === 'motion' && noCutsYet(read?.list.motions.find(({ stageId }) => stageId === place.stageId))
-  const editorStage = place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS : PARTS
+  const editorStage = place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS
+    : !posePrepared && (noCuts || place?.kind === 'new') ? '04-touch' : PARTS
   const workStage = motionStage ?? (place?.kind === 'joints' || place?.kind === 'pose' ? editorStage : null)
     ?? (place?.kind === 'new' ? place.stageId : null)
   useEffect(() => onWorkPlace(workStage ? { assetId, stageId: workStage } : null), [assetId, onWorkPlace, workStage])
@@ -833,9 +846,21 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     ...(place.kind === 'new' && !continuing ? [source?.openEditor, source?.buildModel].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
   if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
+  const copyDirection = (dir: Direction, name: string): void => {
+    if (!pathBase) return
+    void motionAct('계획 복사 중', async () => {
+      const stageId = await window.aixelMotions.planDirection({ root, assetId, stageId: pathBase.stageId }, dir, name)
+      setCopy(null)
+      await load()
+      setSendOpen(false)
+      setDir(dir)
+      setPlace({ kind: 'motion', stageId })
+    })
+  }
   const dirMenu: WorkspaceCommand[] = directions.map((d) => {
     const there = pathBase ? motionIn(list, pathBase.name, d.dir) : null
-    const pending = d.dir !== null && !!pathJob?.later.includes(d.dir)
+    const copyPlan = plan.planned && !!pathBase?.version
+    const pending = d.dir !== null && (copyPlan || !!pathJob?.later.includes(d.dir))
     const ready = d.dir !== null && pending && directionReady(list, d.dir)
     return {
       id: d.dir ?? 'base', label: ready && !there ? `${d.label} 이어서 만들기` : d.label, on: d.dir === shownDir,
@@ -843,6 +868,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         : pending ? '부위 확정 먼저' : '이 방향 동작 없음' : null,
       run: () => {
         if (there) return openMotion(there.stageId)
+        if (copyPlan && ready && pathBase && d.dir) {
+          const name = `${pathBase.name}-${d.dir}`
+          setCopy({ dir: d.dir, name })
+          return
+        }
         setDir(d.dir)
         if (ready && pathBase) {
           setSendOpen(false)
@@ -1079,7 +1109,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot ? null
       : (ended.end === 'failed' || savedSheet) && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? '저장한 시트로 다시 처리' : '다시 요청', disabledWhy: rescueWhy,
         run: () => void motionAct('다시 요청 보내는 중', async () => {
-          if (savedSheet) await plan.waitForSaves()
           const answer = await window.aixelRuns.retryRun(ended.run.runId)
           if (!answer.ok) throw new Error(answer.error)
         }, undefined, ended.run.runId) }
@@ -1142,7 +1171,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       } : noCuts ? plan.overlay : undefined,
       // W87: 고르기 전(새 기준, 손질 겹침)에는 그리기 도구를 끈다.
       ...(conflict || mustChoose || rejection || noCuts ? { tools: [] } : {}),
-      bar: ask ? <>
+      bar: copy ? <>
+        <label>{directions.find((d) => d.dir === copy.dir)?.label} 동작 이름 <input className="ws-input" aria-label="방향 동작 이름" autoFocus value={copy.name}
+          onChange={(e) => setCopy({ ...copy, name: e.currentTarget.value })} /></label>
+        <button type="button" className="ws-btn" disabled={!!busy} onClick={() => setCopy(null)}>그만두기</button>
+      </> : ask ? <>
         <select className="ws-input" aria-label="범위" value={ask.all ? 'all' : 'cuts'}
           onChange={(e) => setAsk({ ...ask, all: e.currentTarget.value === 'all' })}>
           <option value="cuts">{ask.current ? '현재 컷' : '고른 컷'} {cutWords(ask.frameIds)}</option>
@@ -1205,6 +1238,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     }
     live = !sendOpen && (!!ask || !!motionRun || !!waitingRun)
     if (sendOpen) slots.next = sendNext
+    else if (copy) slots.next = { id: 'copy-plan', label: '확정한 계획 복사', disabledWhy: busy ?? (copy.name.trim() ? null : '이름 먼저'),
+      run: () => copyDirection(copy.dir, copy.name) }
     else if (ask) {
       slots.next = { id: 'ask', label: `다시 요청 · ${sentCuts.length}컷`, run: () => void sendRedo(sentCuts, handCuts.length > 0, askReason), disabledWhy: askWhy }
       slots.state = `${askLabel} ${cutWords(askedCuts)}`
@@ -1295,13 +1330,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
+  if (plan.saveError) slots.state = plan.saveError
   // Several motions going on at once: said and stopped in the same two places as one motion being made.
   if (rebuild?.going && !sendOpen && !ask && (place.kind === 'motion' || (place.kind === 'new' && !job?.running))) {
     slots.next = stopRebuild
     slots.state = ['새 기준으로 만드는 중', rebuild.progress?.name, '이전 그림은 참고용으로 남음'].filter(Boolean).join(' · ')
   }
 
-  if (place.kind === 'joints' ? !jointsPrepared : !posePrepared && place.kind !== 'motion') {
+  if (place.kind === 'joints' ? !jointsPrepared : !posePrepared && place.kind !== 'motion' && !(place.kind === 'new' && canPlan)) {
     // W81 joint 첫 맞춤: no 관절 yet. The 모형 over the picture, fitted by the AI (its candidate laid over it) or used as
     // it is; the 관절 and 부위 are worked out from it, and the 관절 place opens on them.
     const model = tasks.stages.find(({ def }) => def.id === 'mannequin')
@@ -1335,7 +1371,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       onStage={null}
       workspace
       start={startFrame || checkedCuts ? { frameId: startFrame, checkedCuts } : undefined}
-      character={{ ...slots, onRecutGuides: onRecut, onLost }}
+      character={{ ...slots, onRecutGuides: onRecut, onLost, planOrder: plan.planned ? plan.order : undefined }}
       onOpenStage={onOld}
       motionCutEditor={motionCutEditor}
     />

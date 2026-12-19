@@ -3,7 +3,7 @@ import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
-import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
+import { createPlannedDirection, createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import type { AiPlanCut } from '../shared/motionPlan'
 import { readLibraryVersion } from '../core/mannequinLibrary'
 import { findRigLayer } from '../core/methods/pixel/rigChanges'
@@ -99,8 +99,10 @@ export function registerMotionsIpc(): void {
     const started = await runService().start({ target, task: { kind: 'motionPlan' }, worker, seenDraftHash: null })
     return { error: started.ok ? null : started.error }
   })
+  ipcMain.handle(MOTIONS_IPC.planDirection, (_event, target: StageTarget, dir: Direction, name?: string) =>
+    withMotionActions(createPlannedDirection(target, dir, name)))
   ipcMain.handle(MOTIONS_IPC.editPlan, async (_event, target: StageTarget, cuts: AiPlanCut[]) => {
-    await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot))
+    await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot), 'draft')
     return openMotion(target)
   })
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>

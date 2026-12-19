@@ -12,7 +12,7 @@ import type { StageTarget } from '../../../shared/stages'
 import type { WorkspaceCheck, WorkspaceCommand } from '../contract'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import type { TimelineColumn, TimelineRow } from '../timeline/types'
-import type { CanvasAt } from './types'
+import type { CanvasAt, CharacterSlots } from './types'
 
 const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -73,11 +73,21 @@ export interface PlanWork {
    * waits, holds an older plan than the screen's.
    */
   saves: () => number | null
-  waitForSaves: () => Promise<void>
+  saveError: string | null
+  order: NonNullable<CharacterSlots['planOrder']>
 }
 
 const problemAt = (problems: PlanProblem[], cutId: string, field: PlanProblem['field']): string | null =>
   problems.find((p) => p.cutId === cutId && p.field === field)?.text ?? null
+
+interface PlanSaves {
+  current: Promise<void>
+  locked: number
+  seq: number
+  frames: boolean
+  pending: AiPlanCut[] | null
+  error: string | null
+}
 
 export function usePlanWork(args: PlanWorkArgs): PlanWork {
   // The motion is not read again while a run goes on: its plan stays shown (read only) from the last reading.
@@ -88,77 +98,103 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const planning = a.run?.task.kind === 'motionPlan'
   const rules = useMemo(planLimits, [])
   const limits = 'limits' in rules ? rules.limits : null
-  const [cuts, setCuts] = useState<AiPlanCut[]>(plan?.cuts ?? [])
   const [selected, setSelected] = useState<string | null>(null)
-  const planKey = JSON.stringify(plan?.cuts ?? null)
-  // The plan as last read (another window, a time changed in the editor) replaces the local copy.
-  useEffect(() => { setCuts(plan?.cuts ?? []) }, [planKey, a.view?.stageId])
+  // A save belongs to its motion even after the person switches away and back.
+  const queues = useRef(new Map<string, PlanSaves>())
+  const key = JSON.stringify([a.target?.root, a.target?.assetId, a.target?.stageId])
+  const active = useRef(key)
+  active.current = key
+  if (!queues.current.has(key)) queues.current.set(key, { current: Promise.resolve(), locked: 0, seq: 0, frames: false, pending: null, error: null })
+  const queue = queues.current.get(key)!
+  const [, refresh] = useState(0)
+  const cuts = queue.pending ?? plan?.cuts ?? []
+  const planKey = JSON.stringify(cuts)
   const problems = limits && plan?.state === 'ready' ? planProblems(cuts, limits) : []
   const drawn = !!a.view?.draftHash
   const sel = cuts.find(({ cutId }) => cutId === selected) ?? cuts[0] ?? null
   const selIndex = sel ? cuts.indexOf(sel) : -1
-  const editWhy = a.busy ?? (a.run ? '실행 중' : !limits ? ('error' in rules ? rules.error : null) : null)
+  const editWhy = a.busy ?? (queue.locked ? '편집 처리 중' : a.run ? '실행 중' : !limits ? ('error' in rules ? rules.error : null) : null)
 
-  // 리뷰 5: saves go one at a time, the newest list only (each holds every cut); a slower earlier save never lands
-  // after a later one, and the motion read back is taken only once nothing is waiting. Drawing and asking again wait
-  // for the saves first.
-  const saving = useRef<{ chain: Promise<void>; seq: number; frames: boolean; waiting: number }>({ chain: Promise.resolve(), seq: 0, frames: false, waiting: 0 })
-  const waitForSaves = () => saving.current.chain
-  const saves = (): number | null => saving.current.waiting ? null : saving.current.seq
-  const save = (next: AiPlanCut[], framesChange: boolean): Promise<void> => {
+  // The editor, plan saves and actions consuming the draft share one order. While a history step is pending,
+  // no full list assembled from the old view can slip in behind it.
+  const run = <T,>(action: () => Promise<T>, history = false): Promise<T> => {
+    if (!plan) return action()
+    queue.locked++
+    refresh((n) => n + 1)
+    const result = queue.current.then(async () => {
+      if (queue.error) throw new Error(queue.error)
+      const value = await action()
+      if (history && a.target) {
+        const view = await window.aixelMotions.open(a.target)
+        queue.seq++
+        if (active.current === key) a.onView(view)
+      }
+      return value
+    }).finally(() => {
+      queue.locked--
+      if (active.current === key) refresh((n) => n + 1)
+    })
+    queue.current = result.then(() => undefined, () => undefined)
+    return result
+  }
+  const order = { queue, run, hash: async () => (await window.aixelMotions.open(a.target!)).draftHash }
+  const saves = (): number | null => queue.pending && !queue.error ? null : queue.seq
+  const save = (next: AiPlanCut[], framesChange: boolean): void => {
     const target = a.target
-    if (!target) return saving.current.chain
-    setCuts(next)
-    const queue = saving.current
-    const seq = ++queue.seq
+    if (!target) return
+    queue.pending = next
+    queue.error = null
     queue.frames ||= framesChange
-    queue.waiting++
-    queue.chain = queue.chain.then(async () => {
+    refresh((n) => n + 1)
+    const seq = ++queue.seq
+    queue.current = queue.current.then(async () => {
       if (seq !== queue.seq) return
       try {
         const view = await window.aixelMotions.editPlan(target, next)
         if (seq !== queue.seq) return
-        a.onView(view)
-        a.clearNote()
-        if (queue.frames && view.draftHash) a.onFrames()
+        queue.pending = null
+        if (active.current === key) {
+          a.onView(view)
+          a.clearNote()
+          if (queue.frames && view.draftHash) a.onFrames()
+        }
         queue.frames = false
       } catch (e) {
         if (seq !== queue.seq) return
-        queue.frames = false
-        a.setNote(`계획 저장 안 됨 · ${messageOf(e)}`)
-        setCuts(plan?.cuts ?? [])
+        queue.error = `계획 저장 안 됨 · ${messageOf(e)} · 컷을 고쳐 다시 저장해 주세요`
+        if (active.current === key) refresh((n) => n + 1)
       }
-    }).finally(() => { queue.waiting-- })
-    return queue.chain
+    })
   }
   const change = (cutId: string, patch: Partial<AiPlanCut>, framesChange = false): void => {
-    const next = cuts.map((cut) => {
+    const next = (queue.pending ?? cuts).map((cut) => {
       if (cut.cutId !== cutId) return cut
       const merged = { ...cut, ...patch }
       if (!merged.grounded) delete merged.supportFoot
       return merged
     })
-    void save(next, framesChange)
+    save(next, framesChange)
   }
   // 리뷰 13: an empty plan (saved before this rule) takes a first cut again; the last cut is not deleted.
   const add = (): void => {
     if (!limits) return
     const cut: AiPlanCut = { cutId: newPlanCutId(cuts.map(({ cutId }) => cutId)), durationMs: sel?.durationMs ?? limits.minMs, poseText: '', grounded: sel?.grounded ?? true }
     setSelected(cut.cutId)
-    void save([...cuts.slice(0, selIndex + 1), cut, ...cuts.slice(selIndex + 1)], true)
+    const latest = queue.pending ?? cuts
+    save([...latest.slice(0, selIndex + 1), cut, ...latest.slice(selIndex + 1)], true)
   }
   const remove = (): void => {
     if (!sel || cuts.length <= 1) return
     setSelected(cuts[selIndex + 1]?.cutId ?? cuts[selIndex - 1]?.cutId ?? null)
-    void save(cuts.filter(({ cutId }) => cutId !== sel.cutId), true)
+    save((queue.pending ?? cuts).filter(({ cutId }) => cutId !== sel.cutId), true)
   }
   const move = (by: -1 | 1): void => {
     const to = selIndex + by
     if (!sel || to < 0 || to >= cuts.length) return
-    const next = [...cuts]
-    next.splice(selIndex, 1)
-    next.splice(to, 0, sel)
-    void save(next, true)
+    const next = [...(queue.pending ?? cuts)]
+    const [moved] = next.splice(selIndex, 1)
+    next.splice(to, 0, moved)
+    save(next, true)
   }
 
   // ── cells: 자세 글 (saved when it is left), 디딤 and 지지발, what stops drawing in that cut ──
@@ -191,7 +227,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, waitForSaves }
+  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, order, saveError: queue.error }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -236,8 +272,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target || !a.view) return
     a.setBusy('그림 요청 보내는 중')
     try {
-      await waitForSaves()
-      const answer = await window.aixelRuns.startRun({ target: a.target, task: { kind: 'stage' }, worker: a.worker(), seenDraftHash: a.view.draftHash })
+      const target = a.target
+      const answer = await run(async () => window.aixelRuns.startRun({ target, task: { kind: 'stage' }, worker: a.worker(), seenDraftHash: await order.hash() }))
       if (!answer.ok) throw new Error(answer.error)
     } catch (e) {
       a.setNote(messageOf(e))
@@ -249,8 +285,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target) return
     a.setBusy('계획 요청 보내는 중')
     try {
-      await waitForSaves()
-      const answer = await window.aixelMotions.requestPlan(a.target, a.worker())
+      const target = a.target
+      const answer = await run(() => window.aixelMotions.requestPlan(target, a.worker()))
       if (answer.error) throw new Error(answer.error)
     } catch (e) {
       a.setNote(messageOf(e))
@@ -283,7 +319,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, waitForSaves }
+  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, order, saveError: queue.error }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */

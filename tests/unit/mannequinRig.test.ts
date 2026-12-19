@@ -253,3 +253,11 @@ describe('모형에서 05·06 (M10c)', () => {
     await confirmStage(target('06-parts'), hash(await openStage(target('06-parts'))))
   }, 120_000)
 })
+
+it('검 끝이 발 아래까지 내려가도 06 뼈대의 바닥 줄은 맞춘 발에 둔다', () => {
+  const fit = biped()
+  const picture = box()
+  for (let y = 40; y < 64; y++) setPixel(picture, 38, y, '#c0602e')
+  fit.ground.y = 60
+  expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(59)
+})

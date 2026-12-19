@@ -1,3 +1,4 @@
+import type { SkippedCuts } from './motionPlan'
 import type { ErrorCode } from './errors'
 import type { TileMotionView } from './tileKinds'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
@@ -524,7 +525,7 @@ export interface RunAcceptRequest {
   detail?: unknown
 }
 
-export type RunActResult<V extends AnyRunView = RunView> = { ok: true; run: V; message: string | null } | { ok: false; error: string; run: V | null }
+export type RunActResult<V extends AnyRunView = RunView> = { ok: true; run: V; message: string | null; skippedCuts?: SkippedCuts } | { ok: false; error: string; run: V | null }
 export type RunAcceptResult = RunActResult & ({ ok: false } | { ok: true; stage: StageView | null })
 
 // ── 대기열 ─────────────────────────────────────────────────

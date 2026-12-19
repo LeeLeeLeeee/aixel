@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -61,5 +61,30 @@ test('W99 k4: 모형이 없는 캐릭터도 계획을 받아 그림까지 만든
     const cels = (draft.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
     expect(draft.frames).toHaveLength(8)
     expect(draft.frames.every(({ id }) => !!cels[id])).toBe(true)
+  })
+})
+
+for (const model of [false, true]) test(`W99 k4: ${model ? '모형' : '기준 그림'}만 확정하고 첫 동작 계획을 요청한다`, async () => {
+  test.setTimeout(120_000)
+  const { fixture, assetId, open } = await tallCopy('W99 부위 없이 계획')
+  const asset = join(fixture.library.root, 'assets', assetId)
+  for (const id of ['05-joints', '06-parts', ...(model ? [] : ['mannequin'])]) {
+    await rm(join(asset, 'stages', id), { recursive: true, force: true })
+  }
+  if (!model) {
+    const path = join(asset, 'meta.json')
+    const meta = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+    delete meta.partRig
+    delete meta.mannequin
+    await writeFile(path, JSON.stringify(meta))
+  }
+  await open(async (page) => {
+    await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await expect(page.locator('.ws-task')).toBeVisible()
+    await openStage(page, model ? '첫 동작 만들기' : /^동작$/)
+    await expect(page.locator('.ws-next')).toHaveText('계획 요청')
+    await page.locator('.ws-next').click()
+    await expect(page.locator('.ws-next')).toHaveText('그림 만들기', { timeout: 60_000 })
   })
 })

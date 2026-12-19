@@ -14,6 +14,7 @@ import {
   type AiMotionPlan, type AiPlanCut, type AiPlanLimits
 } from '../../shared/motionPlan'
 import type { PicturePixelsInput, PicturePixelsResult } from '../../shared/picturePixels'
+import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { isValueChange, type EditChange, type ValueChange } from '../edits'
@@ -29,7 +30,7 @@ import { documentHash, StageStore, type DraftFile, type InputRef } from '../stag
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
 import { heldArmOf } from './heldArm'
-import { basisReference, latestReference, motionContext, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
+import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { rigLayer } from './rigStages'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -77,25 +78,56 @@ export function sheetLayout(count: number): { columns: number; rows: number } {
   return { columns, rows: Math.max(1, Math.ceil(count / columns)) }
 }
 
-/**
- * 「계획 요청」: the character motion is made at once with an empty plan waiting on the plan run (so the plan is kept
- * with the motion and found again after the app opens again). Built on the 부위's 기준 그림, as a drawn motion is.
- */
-export async function createPlannedMotion(target: AssetTarget, input: { name: string; description: string; loop: boolean; reference: AiMotionPlan['reference'] }): Promise<string> {
-  const name = input.name.trim().normalize('NFC')
-  if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
-    throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요')
+type PlanInput = { name: string; description: string; loop: boolean; reference: AiMotionPlan['reference'] }
+
+export function createPlannedMotion(target: AssetTarget, input: PlanInput): Promise<string> {
+  return registerPlan(target, input)
+}
+
+export function createPlannedDirection(target: StageTarget, dir: Direction, name?: string): Promise<string> {
+  return registerPlan(target, { stageId: target.stageId, dir, name })
+}
+
+/** Copy the base motion's confirmed plan and times. Its pictures and hand edits belong to the original direction. */
+async function directionPlan(target: StageTarget, dir: Direction, name?: string) {
+  const { asset, stage } = await motionContext(target)
+  const { request, dir: parent } = await readMotion(stage)
+  if (!asset.meta.directionParts?.includes(dir)) throw new Error('캐릭터에 없는 방향입니다')
+  const version = await stage.latestVersion()
+  if (parent || !version) throw new Error('기준 방향 동작을 먼저 확정해 주세요')
+  const path = join(stage.dir, 'plans', `${version.version}.json`)
+  const plan = await exists(path) ? await readJson(path) as AiMotionPlan : null
+  if (plan?.state !== 'ready') throw new Error('이 판에 계획 기록이 없습니다. 기준 방향 동작을 다시 확정해 주세요.')
+  if ((await findMotions(asset)).some(({ settings }) => settings.dir === dir && settings.of === request.name)) {
+    throw new Error('이미 이 방향의 동작이 있습니다.')
   }
-  const description = input.description.trim() || name
-  if (description.length > 4000) throw new Error('동작 설명은 4000자까지입니다')
+  const { cuts, loopText, reference } = plan
+  return {
+    name: name ?? `${request.name}-${dir}`, loop: request.loop, of: request.name, dir,
+    description: `${request.description} · ${DIRECTION_WORDS[dir]} 방향`,
+    aiPlan: { state: 'ready' as const, cuts, reference, ...(loopText && { loopText }) }
+  }
+}
+
+async function registerPlan(target: AssetTarget, request: PlanInput | { stageId: string; dir: Direction; name?: string }): Promise<string> {
   const first = await stageAsset(target)
   return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
+    const input = 'dir' in request ? await directionPlan({ ...target, stageId: request.stageId }, request.dir, request.name) : request
+    const name = input.name.trim().normalize('NFC')
+    if (name.length > 80) throw new Error('동작 이름은 80자까지입니다')
+    if (!name || name === BASE_PICTURE || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
+      throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요')
+    }
+    const description = input.description.trim() || name
+    if (description.length > 4000) throw new Error('동작 설명은 4000자까지입니다')
     // W99 k4: no 모형 is needed; the 기준 판 is the one the bundle goes out from (`basisReference`).
-    const source = await basisReference(asset)
+    const source = 'dir' in input ? await latestReference(asset, 'rig', input.dir) : await basisReference(asset)
     const base = await latestReference(asset)
     if (!source) throw new Error('기준 그림을 먼저 확정해 주세요')
-    const rig = source.stageId === PARTS
+    const aiPlan: AiMotionPlan = 'dir' in input ? input.aiPlan : {
+      state: 'planning', cuts: [], reference: input.reference, ...(source.stageId !== PARTS && { basis: 'draw' as const })
+    }
     if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
       .some((other) => other.toLowerCase() === name.toLowerCase())) {
       throw new Error('같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요')
@@ -103,10 +135,11 @@ export async function createPlannedMotion(target: AssetTarget, input: { name: st
     const stageId = motionStageId(motionIdFor(asset.meta, name))
     const stage = new StageStore<PixelDocument>(asset, stageId)
     const settings: MotionSettings = {
-      request: { name, description, frameCount: 0, loop: input.loop },
+      request: { name, description, frameCount: aiPlan.cuts.length, loop: input.loop },
+      ...('dir' in input && { dir: input.dir, of: input.of }),
       source: versionRef(asset, source),
-      plan: { kind: 'draw', rows: [] },
-      aiPlan: { state: 'planning', cuts: [], reference: input.reference, ...(!rig && { basis: 'draw' as const }) }
+      plan: { kind: 'draw', rows: planRows(aiPlan.cuts) },
+      aiPlan
     }
     await writeJsonAtomic(settingsPath(stage), settings as unknown as JsonValue)
     await saveAssetMeta(asset)
@@ -209,12 +242,15 @@ function documentChanges(before: PixelDocument, after: PixelDocument): ValueChan
  * every edit is one undoable step of the draft (its frames follow; words and footing change the plan only), so undo
  * goes back one edit at a time and never takes a later one with it.
  */
-export async function savePlannedCuts(target: StageTarget, raw: unknown, limits: AiPlanLimits): Promise<void> {
+export async function savePlannedCuts(target: StageTarget, raw: unknown, limits: AiPlanLimits, times: 'plan' | 'draft' = 'plan'): Promise<void> {
   const { asset, stage: motionStage } = await motionContext(target)
   await graphLock(asset, async () => {
     const settings = await readMotion(motionStage)
     if (!settings.aiPlan || settings.aiPlan.state !== 'ready') throw new Error('고칠 AI 계획이 없습니다')
-    const cuts = cleanCuts(raw, settings.aiPlan.cuts, limits)
+    const draft = await motionStage.hasDraft() ? await motionStage.readDraft() : null
+    const edited = cleanCuts(raw, settings.aiPlan.cuts, limits)
+    // After drawing the editor owns the times. Its latest drag may not have reached the plan row yet.
+    const cuts = draft && times === 'draft' ? planWithDraftTimes({ ...settings.aiPlan, cuts: edited }, draft.document).cuts : edited
     const ids = new Set(cuts.map(({ cutId }) => cutId))
     const drawn = settings.aiPlan.drawn && Object.fromEntries(Object.entries(settings.aiPlan.drawn).filter(([id]) => ids.has(id)))
     const handKept = settings.aiPlan.handKept?.filter((id) => ids.has(id))
@@ -223,7 +259,6 @@ export async function savePlannedCuts(target: StageTarget, raw: unknown, limits:
       aiPlan: { ...settings.aiPlan, cuts, ...(drawn && { drawn }), ...(handKept && { handKept }) }
     }
     if (JSON.stringify(next) === JSON.stringify(settings)) return
-    const draft = await motionStage.hasDraft() ? await motionStage.readDraft() : null
     if (!draft) {
       await writeJsonAtomic(settingsPath(motionStage), next as unknown as JsonValue)
       return
@@ -254,25 +289,22 @@ export function paintedBox(image: Rgba): { top: number; bottom: number; left: nu
 /** A 기준 그림's floor: the row its feet stand on, and whether it was only guessed from its lowest painted row. */
 export interface PlanGround { row: number; guessed: boolean }
 
-/**
- * The foot row of a 기준 판 (W99 k4 리뷰 14), never a sword tip below the feet: the 부위 뼈대's `groundY` (06), else the
- * confirmed 모형's floor point (fitted to the 04 picture, in cell edges), else the picture's lowest painted row, said
- * as guessed so a person checks it.
- */
+/** 06/08 keep their pinned skeleton's floor. Only a plain picture uses the model as a fallback. */
 export function groundRow(doc: PixelDocument, picture: Rgba, fit: Pick<MannequinFit, 'ground'> | null): PlanGround | null {
   const inside = (y: number | undefined): y is number => y !== undefined && Number.isInteger(y) && y >= 0 && y < doc.height
   const rig = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
   const bone = rig?.kind === 'rig-part' ? rig.skeleton?.groundY : undefined
-  if (inside(bone)) return { row: bone, guessed: false }
   const floor = fit ? Math.ceil(fit.ground.y) - 1 : undefined
+  if (inside(bone)) return { row: bone, guessed: false }
   if (inside(floor)) return { row: floor, guessed: false }
   const box = paintedBox(picture)
   return box ? { row: box.bottom, guessed: true } : null
 }
 
 /** `groundRow` of the 기준 판 `source` (a 04 one reads the character's confirmed 모형 for its floor point). */
-export async function planGround(asset: AssetHandle, source: PixelDocument, picture?: Rgba): Promise<PlanGround | null> {
-  const model = asset.meta.mannequin ? await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion() : null
+export async function planGround(asset: AssetHandle, source: PixelDocument, picture?: Rgba, dir?: Direction): Promise<PlanGround | null> {
+  const plain = !source.layers.some((layer) => layer.kind === 'rig-part')
+  const model = plain && !dir && asset.meta.mannequin ? await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion() : null
   const fit = model ? mannequinLayer(model.document)?.layer.mannequin ?? null : null
   return groundRow(source, picture ?? await motionReferenceImage(asset, source), fit)
 }
@@ -284,7 +316,7 @@ export async function planGround(asset: AssetHandle, source: PixelDocument, pict
  */
 export async function plannedGroundY(asset: AssetHandle, settings: MotionSettings, version: { inputs: readonly InputRef[]; document: PixelDocument }): Promise<number | undefined> {
   if (!settings.aiPlan || !version.inputs[0]) return undefined
-  const y = (await planGround(asset, (await readPinned(asset, version.inputs[0])).document))?.row
+  const y = (await planGround(asset, (await readPinned(asset, version.inputs[0])).document, undefined, settings.dir))?.row
   return y !== undefined && y < version.document.height ? y : undefined
 }
 
@@ -410,7 +442,7 @@ export const celKey = (document: PixelDocument | undefined, cutId: string): stri
   (document?.layers ?? []).flatMap((layer, i) => {
     if (layer.kind !== 'pixel' || !layer.visible || !layer.cels[cutId]) return []
     const cel = layer.cels[cutId]
-    return [`${i}:${cel.image.hash}:${cel.x}:${cel.y}`]
+    return [`${i}:${cel.image.hash}:${cel.x}:${cel.y}${cel.dither?.length ? ':' + JSON.stringify(cel.dither) : ''}`]
   }).join('|') || null
 
 /**
@@ -479,18 +511,30 @@ export function drawnKeys(plan: AiMotionPlan, loop: boolean, taken: readonly str
 
 /**
  * The sent cuts a person painted since the run that drew them (their cel is not the one a run put there), and the
- * painted cuts kept when the draft started over on a new 기준 그림 (`handKept`).
+ * painted cuts kept on a new 기준 그림 (`handKept`).
  */
 export async function handEditedCuts(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>, cuts: readonly string[]): Promise<string[]> {
   const out = new Set<string>((await readMotion(stage)).aiPlan?.handKept ?? [])
   for (const id of [...draft.history.done]) {
     const edit = await stage.readEdit(id)
+    if (edit.author.startsWith('run:')) {
+      const path = producerPath(stage, edit.author.slice(4))
+      const record = await exists(path) ? await readJson(path) as { taken?: string[] } : null
+      for (const cut of record?.taken ?? []) out.delete(cut)
+      continue
+    }
     if (edit.author !== 'human' || edit.reason === '동작 계획 고침') continue
     for (const change of edit.changes) {
       if (isValueChange(change)) {
         const [top, , field, frame] = change.path
         if (top === 'layers' && field === 'cels' && typeof frame === 'string' && cuts.includes(frame)) out.add(frame)
-        // A whole cel table or layer changed by hand: every sent cut may be in it.
+        // Adding an empty or reference layer also rewrites the entire list. Only protect changed pictures.
+        if (top === 'layers' && change.path.length === 1) {
+          const picture = (layers: JsonValue, id: string) => JSON.stringify((layers as unknown as PixelDocument['layers'])
+            .flatMap((layer) => layer.kind === 'pixel' && layer.visible && layer.cels[id] ? [layer.cels[id]] : []))
+          for (const cut of cuts) if (picture(change.before, cut) !== picture(change.after, cut)) out.add(cut)
+          continue
+        }
         if (top === 'layers' && (field === undefined || (field === 'cels' && frame === undefined))) for (const cut of cuts) out.add(cut)
         continue
       }

@@ -1,3 +1,4 @@
+import type { SkippedCuts } from '../../shared/motionPlan'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
 import type { PartNames } from '../../shared/partNames'
 import { execFile } from 'node:child_process'
@@ -201,7 +202,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (isPlanned(settings)) {
       if (!tool && !(worker.type === 'cli' && worker.choice.tool === 'agy')) throw new Error('시트를 그릴 모델을 골라 주세요.')
       const planned = await preparePlannedDraw(snapshot)
-      const document = draft?.document ?? await plannedDocument(asset, settings, validatePlan(settings, settings.plan), null, null)
+      const document = draft && !planned.rebase ? draft.document : await plannedDocument(asset, settings, validatePlan(settings, settings.plan), null, null)
       return { ...snapshot, generationKind: 'draw', aiDraft: { from: 'document', document, inputs }, planned }
     }
     if (task.kind === 'stage' && task.drawCuts && !isDrawn(settings)) throw new Error('새로 그리는 동작에서만 컷을 그립니다.')
@@ -737,11 +738,8 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
 
 export async function acceptMotion(
   prepared: PreparedMotionRun, document: PixelDocument, runId: string, guard?: () => void
-): Promise<void> {
-  if (prepared.planned) {
-    await acceptPlannedRun(prepared, document, runId, guard)
-    return
-  }
+): Promise<void | SkippedCuts> {
+  if (prepared.planned) return acceptPlannedRun(prepared, document, runId, guard)
   let drew = false
   await graphLock(prepared.asset, async () => {
     guard?.()

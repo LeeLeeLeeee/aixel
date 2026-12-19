@@ -1,6 +1,6 @@
 import { CodedError } from './errorCauses'
 import { SendCheckError } from './sendCheckError'
-import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGE_LABELS, RIG_STAGES } from '../shared/rig'
+import { DIRECTIONS_STAGE, RIG_STAGE_LABELS, RIG_STAGES } from '../shared/rig'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -22,7 +22,7 @@ import { blankImage, encodePng, paste, type Rgba } from './png'
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf, readTileRequest } from './stages/kinds'
-import { findMotions, motionSourceKind, sameSource, type MotionSettings } from './stages/motions'
+import { findMotions, motionReference, sameSource, type MotionSettings } from './stages/motions'
 import { plannedGroundY } from './stages/plannedMotion'
 import { heldArmOf } from './stages/heldArm'
 import { StageStore, type InputRef, type VersionFile } from './stage'
@@ -259,8 +259,8 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       motions.push({ ...item, exclusion: { kind: 'missing-direction', reason: '함께 보낼 방향 그림이 없습니다.' } })
       continue
     }
-    const source = motionSourceKind(settings) !== 'rig' ? await latestOf(baseSource.stageId) ?? baseSource
-      : dir ? await latestOf(directionPartsStage(dir)) ?? version : version
+    const source = await motionReference(asset, settings) ?? version
+    latestByStage.set(source.stageId, source)
     const direct = { source: latest.inputs[0], latestSource: ref(source), olderSource: !sameSource(latest.inputs[0], ref(source)) }
     if (foldedNames.has(name.toLowerCase())) blockers.push(`같은 이름의 동작이 있습니다: ${name}`)
     names.add(name)

@@ -19,6 +19,8 @@ export interface AiPlanLimits {
   maxPoseText: number
 }
 
+export interface SkippedCuts { changed: number[]; empty: number[] }
+
 /** `motion.json`'s record of the plan path (absent: the motion was made another way). */
 export interface AiMotionPlan {
   /** `planning`: the plan run has not answered yet; `ready`: cuts are there to edit and draw. */
@@ -37,7 +39,7 @@ export interface AiMotionPlan {
    */
   drawn?: Record<string, string>
   /**
-   * Cuts a person painted that were kept when the draft started over on a new 기준 그림 (its edit record starts over):
+   * Cuts painted by hand and kept across a change of 기준 그림.
    * 「다시 그리기」 still asks before it paints over them, as it does for a cut painted since a run.
    */
   handKept?: string[]

@@ -315,6 +315,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
               id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
               current: other.id === taskId, open: () => p.onStage(taskEntryStage(other, view))
             })),
+            ...(view.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0)
+              ? [{ id: 'motion', label: '동작', status: '', open: p.onMotions }] : []),
             { id: 'send', label: '게임에 보내기', status: '', open: p.onSend }
           ],
           cancel: cancelButton ? { id: 'cancel', label: '그만두기', disabledWhy: run?.stopping ? '멈추는 중' : null, run: () => void cancel() } : null,
