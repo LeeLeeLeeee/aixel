@@ -974,7 +974,7 @@ export function registerStageIpc(): void {
           ...(settings?.kind === 'material' && { view: settings.material.view }),
           // W95: a box wall's floor is a top-down material or tileset.
           ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
-          ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize } }),
+          ...(settings?.kind === 'wall' && settings.wall.view === 'top-down' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize } }),
           ...(propPalette?.length ? { propPalette } : {}),
           ...(exitSets.has(assetId) && { exitSet: exitSets.get(assetId) }),
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }

@@ -9,7 +9,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import type { StageCheck } from '../../shared/stages'
-import { isBoxWall, type TileKindFinish, type TileKindSettings, type TileMotion } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, isBoxWall, type TileKindFinish, type TileKindSettings, type TileMotion } from '../../shared/tileKinds'
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { readJson, writeJsonAtomic } from '../fsx'
@@ -79,7 +79,7 @@ export function tileStageSpec(settings: TileKindSettings, edge?: TileEdgeRun | n
   }
   if (isBoxWall(settings.wall)) {
     const { view, shape, tileSize } = settings.wall
-    return { kind: 'wall', wall: { view, shape, tileSize } }
+    return { kind: 'wall', wall: { view, shape, tileSize, ...(view === 'quarter' && { variants: settings.wall.variants ?? BOX_WALL_VARIANTS }) } }
   }
   const { actor: _actor, ...wall } = settings.wall
   return { kind: 'wall', wall }

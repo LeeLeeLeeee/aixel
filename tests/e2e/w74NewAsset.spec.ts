@@ -98,6 +98,10 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await expect(cancel).toBeInViewport({ ratio: 1 })
       await expect(make(page)).toBeInViewport({ ratio: 1 })
       await page.getByLabel(/방 출구 문틀/).press('Tab')
+      for (const label of ['문틀 방향', '문틀 상태', '문틀 벌 이름']) {
+        await expect(page.getByLabel(label)).toBeFocused()
+        await page.keyboard.press('Tab')
+      }
       await expect(cancel).toBeFocused()
       await cancel.press('Enter')
       await expect(page.locator('.lib-main')).toBeVisible()
@@ -216,6 +220,7 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await expect(still.getByText('선택')).toBeHidden()
       await button(page, '벽 세트').click()
       await expect(button(page, '흐르는 물')).toBeHidden()
+      await button(page, '기존 조각').click()
       await page.getByLabel('높이 (칸)').selectOption('4')
       await page.getByLabel('조각 수').selectOption('10')
       await expect(page.getByLabel('높이 (칸)')).toHaveValue('4')

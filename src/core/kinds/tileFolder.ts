@@ -80,7 +80,7 @@ export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; ban
 /** W96: a door set's spec: its cell and states; the wall atlas, the leaf and the floor arrive as pictures. */
 type DoorStageSpec = Pick<DoorSettings, 'view' | 'tileSize' | 'states'>
 type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<FrontWallSettings, 'actor'>
-  | Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize'>
+  | Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize' | 'variants'>
 
 /** `input.json.kindSpec` for 02–04 of a tile kind: game-workbench `spec.json` fields as the ported 02 reads them. */
 export type TileStageSpec =

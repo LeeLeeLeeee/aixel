@@ -535,12 +535,15 @@ BOX_ROOM_LABEL = "견본 방 · 十자 방과 네 방향 문 방"
 
 
 def is_box(settings):
-    return settings.get("view") == "top-down" and settings.get("shape") == "box"
+    return settings.get("view") in ("top-down", "quarter") and settings.get("shape") == "box"
 
 
 def box_size(settings):
     import box_wall
     size = settings["tileSize"]
+    if settings["view"] == "quarter":
+        count = settings.get("variants", box_wall.RULES["variants"]["max"])
+        return len(box_wall.ROLES) * size, len(box_wall.RULES["quarter"]["banks"]) * count * size * 2
     return len(box_wall.ROLES) * size, box_wall.RULES["variants"]["max"] * size
 
 
@@ -612,21 +615,31 @@ def box_bands(size, count):
     return rim, foot
 
 
-def box_guides(size, count):
+def box_guides(size, count, quarter=False):
     """Guide lines for 손질: where the rim ends and where the foot begins in every piece, as [x1, y1, x2, y2] between
     cell corners of the atlas."""
     from kinds_tileset import mask_spans
     lines = {}
-    for name, band in zip(("rim", "foot"), box_bands(size, count)):
+    if quarter:
+        import quarter_box_synthesis as q
+        labels, _ = q.masks(size, count)
+        bands = ((labels == q.RIM) | (labels == q.LIP), labels == q.FOOT)
+    else:
+        bands = box_bands(size, count)
+    for name, band in zip(("rim", "foot"), bands):
         across = np.zeros(band.shape, bool)
         across[1:] = band[1:] != band[:-1]
         down = np.zeros(band.shape, bool)
         down[:, 1:] = band[:, 1:] != band[:, :-1]
         # A piece's own edge is no guide: the next piece's band begins there.
-        across[::size] = False
+        across[::(size * 2 if quarter else size)] = False
         down[:, ::size] = False
         lines[name] = ([[x1, y, x2, y] for y, x1, x2 in mask_spans(across)]
                        + [[x, y1, x, y2] for x, y1, y2 in mask_spans(down.T)])
+    if quarter:
+        h, w = labels.shape
+        lines["pieces"] = ([[x, 0, x, h] for x in range(size, w, size)]
+                           + [[0, y, w, y] for y in range(2 * size, h, 2 * size)])
     return lines
 
 
@@ -672,13 +685,51 @@ def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, pa
     return [*checks, seams]
 
 
-def box_to_palette(image, colors, size=None, floor=None, material=None):
+def quarter_checks(image, size, count, *, level="block", skips=None):
+    import box_wall
+    import quarter_box_synthesis as q
+    from stage import check
+    bands, joins = q.masks(size, count)
+    rows = []
+    lights = q.face_lights(image, bands, size, count)
+    dark = (image[bands == q.FOOT, :3] @ box_wall.LUMA).max()
+    bright = (image[bands == q.LIP, :3] @ box_wall.LUMA).min()
+    if skips is None or skips.wants("boxLight", BOX_LABELS["boxLight"], level):
+        ok = q.ordered(lights, dark, bright)
+        rows.append(check("boxLight", BOX_LABELS["boxLight"], ok,
+                          "벽 밑 줄, 어두운 면, 밝은 면, 윗단 끝 순으로 밝아져야 합니다.",
+                          "맞음" if ok else "밝기 확인", level=level))
+    if skips is None or skips.wants("boxSeams", BOX_LABELS["boxSeams"], level):
+        marks = q.seam_marks(image, joins)
+        heights = q.height_marks(image, bands, size, count)
+        row = tile_location_check("boxSeams", BOX_LABELS["boxSeams"],
+                                  "모서리와 벽이 맞닿는 높이와 끝 열의 색을 확인해 주세요.", marks | heights, level=level)
+        row["restoreAreas"] = [] if heights.any() else row["areas"]
+        rows.append(row)
+    return rows
+
+
+def box_alpha(image, settings, fits):
+    if settings["view"] != "quarter" or not fits:
+        return image[..., 3] != 255
+    import quarter_box_synthesis as q
+    bands, _ = q.masks(settings["tileSize"], settings.get("variants", q.box.RULES["variants"]["max"]))
+    return image[..., 3] != (bands > 0) * 255
+
+
+def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None):
     """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
     rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
     samples = np.full((len(rgb), 1, 4), 255, np.uint8)
     samples[:, 0, :3] = rgb
     mapped = image.copy()
     mapped[..., :3] = to_palette(samples, colors)[:, 0, :3][inverse.reshape(-1)].reshape(image.shape[0], image.shape[1], 3)
+    if quarter_count is not None:
+        import quarter_box_synthesis as q
+        mapped[image[..., 3] == 0] = 0
+        if size is None:
+            return mapped
+        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material)
     if size is not None:
         import box_wall
         return box_wall.palette_pieces(image, mapped, size, colors, floor, material)
@@ -714,30 +765,49 @@ def run_box(folder, settings, colors, args, review, skips):
     floor = load_rgba(floor_file) if floor_file.exists() else None
     width, height = box_size(settings)
     fits = source.shape == (height, width, 4)
+    quarter = settings["view"] == "quarter"
+    count = settings.get("variants", box_wall.RULES["variants"]["max"])
+
+    def samples():
+        actor = room_actor(folder)
+        if not quarter:
+            return box_rooms(source, size, floor, actor, review), []
+        import quarter_box_synthesis as q
+        sheet, shades, unfit = q.rooms(source, size, count, floor, actor or sample_actor(size))
+        review("room.png", "견본 방 · 사각·ㄱ자·십자 방", sheet)
+        return shades, unfit
+
     if args.get("guidesOnly"):
-        return [], {"guides": box_guides(size, height // size)}
+        return [], {"guides": box_guides(size, count, quarter)}
     if args.get("roomOnly"):
         if fits:
-            box_rooms(source, size, floor, room_actor(folder), review)
+            samples()
         return [], {}
-    holes = source[..., 3] != 255
-    off = ~holes & ~np.isin(colour_keys(source), [int(color[1:], 16) for color in colors])
+    holes = box_alpha(source, settings, fits)
+    off = (source[..., 3] == 255) & ~np.isin(colour_keys(source), [int(color[1:], 16) for color in colors])
     checks = [
-        check("fits", "크기", fits, f"조각 {len(box_wall.ROLES)}개 × 변형 {height // size}장 · {width}×{height}px",
+        check("fits", "크기", fits, f"조각 {len(box_wall.ROLES)}개 × 변형 {count}장 · {width}×{height}px",
               f"{source.shape[1]}×{source.shape[0]}", level="block"),
-        tile_location_check("alpha", "빈 칸", f"불투명하지 않은 칸 {int(holes.sum())}개", holes, level="block"),
+        tile_location_check("alpha", "빈 칸", f"투명도가 맞지 않는 칸 {int(holes.sum())}개", holes, level="block"),
         tile_location_check("palette", "팔레트", f"팔레트 밖 색 {int(off.sum())}개", off, level="block"),
     ]
     if not all(row["ok"] for row in checks):
         for row in checks:
             if not row["ok"]:
                 row["text"] += " 04 손질에서 고쳐 주세요."
+        if quarter and fits and holes.any():
+            checks.extend(quarter_checks(source, size, count, skips=skips))
         return checks, {}
-    checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors))
-    if floor is None:
+    if quarter:
+        checks.extend(quarter_checks(source, size, count, skips=skips))
+    else:
+        checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors))
+    if not quarter and floor is None:
         checks.extend(check(check_id, BOX_LABELS[check_id], True, "바닥을 고르지 않아 보지 않음", "보지 않음")
                       for check_id in ("boxFloor", "boxFoot"))
-    shades = box_rooms(source, size, floor, room_actor(folder), review)
+    shades, unfit = samples()
+    if unfit:
+        checks.append(check("boxUnfit", "견본 방", False, f"그릴 수 없는 벽 칸 {len(unfit)}칸 · 소품으로", f"{len(unfit)}칸"))
     out = folder / "out"
     Image.fromarray(source).save(out / "walls.png")
     Image.fromarray(box_wall.shade_atlas(shades)).save(out / "shade.png")

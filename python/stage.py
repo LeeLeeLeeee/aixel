@@ -540,7 +540,8 @@ def box_wall_pixelize(source, spec, skips):
     import box_wall
     from kinds_wall import box_check
 
-    size = spec["kindSpec"]["wall"]["tileSize"]
+    wall = spec["kindSpec"]["wall"]
+    size = wall["tileSize"]
     rows = box_wall.material_checks(source, size)
     failed = [row["detail"] for row in rows if not row["ok"]]
     if failed:
@@ -549,7 +550,11 @@ def box_wall_pixelize(source, spec, skips):
             "이 재질로는 끊김 없는 벽 면을 만들 수 없습니다.",
             "디자인 단계에서 다른 재질을 고르거나 재질 시안을 다시 요청해 주세요.",
         )
-    image = np.ascontiguousarray(box_wall.atlas(box_wall.compose(source, size, settings={"tone": spec.get("wallTone")})))
+    if wall["view"] == "quarter":
+        import quarter_box_synthesis as q
+        image = q.compose(source, size, wall.get("variants", box_wall.RULES["variants"]["max"]), spec.get("wallTone"))
+    else:
+        image = np.ascontiguousarray(box_wall.atlas(box_wall.compose(source, size, settings={"tone": spec.get("wallTone")})))
     colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
     return image, colors, skips.keep([box_check(row) for row in rows])
 
@@ -589,23 +594,30 @@ def box_door_notices(image, spec, run_dir):
 
 
 def box_wall_inspect(image, spec, colors, skips, palette=True):
-    """02–04 checks of a box wall: the atlas size, every cell opaque, and from 03 on the palette. The light and join
+    """02–04 checks of a box wall or door: atlas size, silhouette and from 03 on the palette. The light and join
     checks 05 blocks on are told here early, as notices, on the picture as it is now."""
-    from kinds_wall import box_piece_checks
+    from kinds_wall import box_alpha, box_piece_checks, quarter_checks
+    import box_wall
+    wall = spec["kindSpec"].get("wall")
 
     width, height = spec["width"], spec["height"]
     fits = image.shape[:2] == (height, width)
-    holes = image[..., 3] != 255
+    holes = box_alpha(image, wall, fits) if wall else image[..., 3] != 255
     checks = [
         check("canvas", "캔버스", fits, f"캔버스 기준은 {width}×{height}입니다.", f"{image.shape[1]}×{image.shape[0]}", level="block"),
-        check("alpha", "빈 칸", not holes.any(), "벽 조각은 빈 칸 없이 불투명하게 채웁니다.", f"{holes.sum()}칸", level="block", mask=holes),
+        check("alpha", "빈 칸", not holes.any(), "벽 조각의 윤곽에 맞게 채워 주세요.", f"{holes.sum()}칸", level="block", mask=holes),
     ]
     if palette:
-        off = ~holes & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
+        off = (image[..., 3] == 255) & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
         checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.",
                             f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
-    if fits and not holes.any() and "wall" in spec["kindSpec"]:
-        checks.extend(box_piece_checks(image, spec["kindSpec"]["wall"]["tileSize"], level="notice", skips=skips))
+    if not wall or not fits or holes.any():
+        return checks
+    if wall["view"] == "quarter":
+        count = wall.get("variants", box_wall.RULES["variants"]["max"])
+        checks.extend(quarter_checks(image, wall["tileSize"], count, level="notice", skips=skips))
+    else:
+        checks.extend(box_piece_checks(image, wall["tileSize"], level="notice", skips=skips))
     return checks
 
 
@@ -1077,13 +1089,16 @@ def main(run_dir):
         elif spec["fit"] == "island":
             image = source.copy()
         elif box:
+            import box_wall
             from kinds_wall import box_to_palette
-            composed = (spec["stageId"] == "03-clean" and spec.get("boxLines")
-                        and source.shape[:2] == (spec["height"], spec["width"]) and np.all(source[..., 3] == 255))
-            size = spec["kindSpec"]["wall"]["tileSize"] if composed else None
+            wall = spec["kindSpec"].get("wall")
+            count = wall.get("variants", box_wall.RULES["variants"]["max"]) if wall and wall["view"] == "quarter" else None
+            composed = (wall is not None and spec["stageId"] == "03-clean" and spec.get("boxLines")
+                        and source.shape[:2] == (spec["height"], spec["width"]) and (count or np.all(source[..., 3] == 255)))
+            size = wall["tileSize"] if composed else None
             floor = pixel.load_rgba(run_dir / "floor.png") if composed and spec.get("boxFloor") else None
             material = pixel.load_rgba(run_dir / "box-material.png") if composed and spec.get("boxMaterial") else None
-            image = box_to_palette(source, colors, size, floor, material)
+            image = box_to_palette(source, colors, size, floor, material, count)
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:

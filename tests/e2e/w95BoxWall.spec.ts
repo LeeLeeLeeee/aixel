@@ -7,6 +7,7 @@ import boxWallRules from '../../resources/rules/boxWallRules.json'
 import type { AssetHandle } from '../../src/core/asset'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { validQuarterBoxWallOutput } from '../../src/core/kinds/tileExport'
 import { framePng } from '../../src/core/kinds/run'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -61,9 +62,9 @@ async function material(lib: Library, name: string, tiles: Rgba[]): Promise<Asse
   return asset
 }
 
-async function topGame(lib: Library): Promise<void> {
+async function topGame(lib: Library, camera: 'top-down' | 'quarter' = 'top-down'): Promise<void> {
   await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'top-game.json'), {
-    schemaVersion: 1, gameId: 'top-game', name: '위에서 본 게임', version: 1, view: 'top', camera: 'top-down',
+    schemaVersion: 1, gameId: 'top-game', name: '위에서 본 게임', version: 1, view: 'top', camera,
     tileSize: { width: T, height: T }, palette: null, style: null, referenceHeight: null, characters: [], items: []
   })
 }
@@ -105,7 +106,7 @@ async function expectBoxBundle(dir: string): Promise<void> {
  * confirmed, and `atFinish` after 마무리 was run and before its result is taken (it leaves a 마무리 run going).
  */
 async function throughFinish(page: Page, shot: (name: string) => Promise<void>,
-  hooks: { atPixel?: () => Promise<void>; atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
+  hooks: { atRoom?: () => Promise<void>; atPixel?: () => Promise<void>; atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
   for (const [index, step] of ['픽셀', '정리', '손질', '마무리'].entries()) {
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     // The button is there before the confirmed stage has settled; a press that came too early is made again.
@@ -122,9 +123,12 @@ async function throughFinish(page: Page, shot: (name: string) => Promise<void>,
     await expect(confirm).toBeEnabled()
     if (step === '마무리') {
       await button(page, '견본 방').click()
-      const room = page.getByAltText('견본 방 · 十자 방과 네 방향 문 방')
-      // Two rooms side by side, a cell apart: 9 + 1 + 8 cells wide.
-      await expect.poll(() => room.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([18 * T, 9 * T])
+      if (hooks.atRoom) await hooks.atRoom()
+      else {
+        const room = page.getByAltText('견본 방 · 十자 방과 네 방향 문 방')
+        // Two rooms side by side, a cell apart: 9 + 1 + 8 cells wide.
+        await expect.poll(() => room.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([18 * T, 9 * T])
+      }
       await shot('05-room')
       await button(page, '조각 시트').click()
     }
@@ -396,6 +400,82 @@ test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 0
       await mkdir(out, { recursive: true })
       for (const name of ['wall.json', 'walls.png', 'shade.png']) await writeFile(join(out, name), await readFile(join(bundle, name)))
     }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 앞벽 높이, 판 3 내보내기', async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 합성과 검사에 Python이 필요합니다')
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('쿼터뷰 상자 안 벽')
+  let app: Awaited<ReturnType<typeof launch>> | undefined
+  try {
+    const lib = fixture.library
+    await topGame(lib, 'quarter')
+    await material(lib, '세 빛 돌', [stone([170, 80, 70], 1), stone([80, 150, 90], 2), stone([80, 100, 180], 3)])
+    const before = new Set(await listAssetIds(lib))
+    app = await launch(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    const shot = shotter(page)
+    await openNewAsset(page)
+    await page.locator('#new-profile').selectOption('top-game')
+    await button(page, '벽 세트').click()
+    await page.getByLabel('변형 수').selectOption('3')
+    await page.getByLabel('재질', { exact: true }).selectOption({ label: '세 빛 돌 · 1판' })
+    await shot('00-quarter')
+    await button(page, '에셋 만들기').click()
+    await expect(currentStage(page)).toContainText('디자인', { timeout: 20_000 })
+    const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
+    expect(made).toHaveLength(1)
+    await button(page, '시안 1로 확정').click()
+    await throughFinish(page, shot, {
+      atTouch: async () => {
+        await button(page, '조각 시트').click()
+        await expect(page.locator('.tw-guide-pieces')).toHaveAttribute('d', /M16 0L16 192/)
+      },
+      atRoom: async () => {
+        const room = page.locator('canvas.tw-quarter-room')
+        const pixels = () => room.evaluate((c: HTMLCanvasElement) => c.toDataURL())
+        const low = button(page, '앞벽 낮게')
+        await expect(low).toHaveAttribute('aria-pressed', 'false')
+        await expect.poll(() => room.evaluate((c: HTMLCanvasElement) => c.width)).not.toBe(300)
+        await shot('05-high')
+        const high = await pixels()
+        await low.click()
+        await expect.poll(pixels).not.toBe(high)
+        await shot('05-low')
+        await button(page, 'ㄱ자 방').click()
+        const { x, y, width, height } = (await room.boundingBox())!
+        await page.mouse.move(x + width / 2, y + height / 2)
+        await page.mouse.down()
+        await room.dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 2, button: 0, clientX: x + width / 2 + 100 })
+        await page.mouse.up()
+        await expect(room).toHaveAttribute('aria-label', '견본 방 · ㄱ자 방 · 0°')
+        for (const angle of [90, 180, 270, 0]) {
+          const before = await pixels()
+          await page.mouse.move(x + width / 2, y + height / 2)
+          await page.mouse.down()
+          await page.mouse.move(x + width / 2 + 50, y + height / 2)
+          await page.mouse.up()
+          await expect(room).toHaveAttribute('aria-label', `견본 방 · ㄱ자 방 · ${angle}°`)
+          await expect.poll(pixels).not.toBe(before)
+          await shot(`05-angle-${angle}`)
+        }
+        await button(page, '십자 방').click()
+        await expect(room).toHaveAttribute('aria-label', '견본 방 · 십자 방 · 0°')
+      }
+    })
+    await expect(button(page, '이 벽에 맞는 문틀 벌 만들기')).toHaveCount(0)
+    await button(page, '게임에 보내기').click()
+    const bundle = fixture.bundleDir(made[0])
+    await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
+    const json = JSON.parse(await readFile(join(bundle, 'wall.json'), 'utf8'))
+    const walls = decodePng(await readFile(join(bundle, 'walls.png')))
+    const shade = decodePng(await readFile(join(bundle, 'shade.png')))
+    expect(validQuarterBoxWallOutput(json, T, 3, walls, shade)).toBe(true)
   } finally {
     await app?.close()
     await fixture.dispose()

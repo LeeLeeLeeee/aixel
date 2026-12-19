@@ -298,8 +298,8 @@ export function TileCanvas(p: {
           {showGrid && <canvas ref={gridCanvas} aria-hidden="true" className="tw-raster tw-grid" {...bitmap} />}
         </> : <canvas ref={canvas} aria-label={p.label} data-mode={p.mode} width={p.width} height={p.height} style={{ width, height }} />}
         {p.guides && !repeat ? <svg className="tw-guides" aria-hidden="true" viewBox={`0 0 ${p.width} ${p.height}`} style={{ width, height }}>
-          {(['rim', 'foot'] as const).map((band) => <path key={band} className={`tw-guide-${band}`}
-            d={p.guides![band].map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('')} />)}
+          {(['rim', 'foot', 'pieces'] as const).map((band) => <path key={band} className={`tw-guide-${band}`}
+            d={p.guides![band]?.map(([x1, y1, x2, y2]) => `M${x1} ${y1}L${x2} ${y2}`).join('')} />)}
         </svg> : null}
       </div>
     </div>

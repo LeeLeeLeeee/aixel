@@ -4,7 +4,7 @@
  * holes a fill closed.
  */
 import type { StageCheck, StageView } from '../../../shared/stages'
-import { doorCanvas, tilesetCanvas, tilesetTileSize, wallPieceHeight, wallSlots, type TileKindSettings } from '../../../shared/tileKinds'
+import { doorCanvas, isBoxWall, tilesetCanvas, tilesetTileSize, wallPieceHeight, wallSlots, type TileKindSettings } from '../../../shared/tileKinds'
 import type { TileWorkspacePlacement } from '../../../shared/tileWorkspace'
 
 /** A part of a picture, in its own pixels. */
@@ -23,7 +23,7 @@ export function targetOf(settings: TileKindSettings): { width: number; height: n
     return { width, height, columns: width / settings.door.tileSize, rows: height / settings.door.tileSize }
   }
   const { width, height } = wallSlots(settings.wall)
-  return { width, height, columns: Math.round(width / settings.wall.tileSize), rows: Math.round(height / settings.wall.tileSize) }
+  return { width, height, columns: Math.round(width / settings.wall.tileSize), rows: Math.round(height / (isBoxWall(settings.wall) ? wallPieceHeight(settings.wall) : settings.wall.tileSize)) }
 }
 
 /** W82 Tkind (KindWall): each wall piece's box on the sheet (its top face and its front faces). */

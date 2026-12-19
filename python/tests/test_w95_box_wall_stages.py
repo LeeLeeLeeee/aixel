@@ -56,7 +56,7 @@ class Tools(unittest.TestCase):
         result = np.asarray(Image.open(folder / "result.png").convert("RGBA")) if (folder / "result.png").exists() else None
         return run, report, result
 
-    def finish(self, name, picture, colors, floor=None, args=None):
+    def finish(self, name, picture, colors, floor=None, args=None, wall=None):
         """Runs kinds.py mode `wall`; returns (result.json, checks by id, the out folder)."""
         folder = self.root / name
         folder.mkdir()
@@ -65,7 +65,7 @@ class Tools(unittest.TestCase):
             Image.fromarray(floor).save(folder / "floor.png")
         (folder / "in.json").write_text(json.dumps({
             "mode": "wall", "sourceHash": "x", "args": args or {},
-            "spec": {"kind": "wall", "char": "walls", "wall": {"view": "top-down", "shape": "box", "tileSize": T},
+            "spec": {"kind": "wall", "char": "walls", "wall": wall or {"view": "top-down", "shape": "box", "tileSize": T},
                      "criteria": {"palette": {"colors": colors}}},
         }))
         subprocess.run([sys.executable, "-B", str(PYTHON / "kinds.py"), str(folder)], capture_output=True, text=True, check=True)

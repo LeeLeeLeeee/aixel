@@ -173,7 +173,7 @@ describe('W95 상자 벽 설정과 내보내기 값', () => {
 
   it('상자 안은 재질과 바닥을 받고, 앞면만과 쿼터뷰는 그대로다', () => {
     expect(tileKindSettingsProblem({ kind: 'wall', wall: box })).toBeNull()
-    expect(tileKindSettingsProblem({ kind: 'wall', wall: { ...box, material: { source: 'words', description: ' ' } } })).toBe('재질을 고르거나 말로 설명해 주세요.')
+    expect(tileKindSettingsProblem({ kind: 'wall', wall: { ...box, material: { source: 'words' as const, description: ' ' } } })).toBe('재질을 고르거나 말로 설명해 주세요.')
     expect(tileKindSettingsProblem({ kind: 'wall', wall: { view: 'top-down', tileSize: 16, frontHeight: 2, capHeight: 5, actor: null } })).toBeNull()
     expect(tileKindSettingsProblem({ kind: 'wall', wall: { view: 'top-down', shape: 'front', tileSize: 16, frontHeight: 1, actor: null } })).toBeNull()
     expect(tileKindSettingsProblem({ kind: 'wall', wall: { view: 'quarter', tileSize: 32, height: 2, layout: 6, actor: null } })).toBeNull()
