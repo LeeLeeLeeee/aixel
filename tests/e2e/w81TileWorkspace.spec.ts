@@ -532,11 +532,16 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
     const room = page.getByLabel('타일셋 견본 방')
     await expect(room).toBeVisible()
     const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
-    await button(page, '칸 배치').click()
-    for (const [index, n] of [49, 50].entries()) {
-      const use = button(page, `조각 ${n}`)
+    const arrange = button(page, '칸 배치')
+    for (const [index, side] of ['위', '아래'].entries()) {
+      const use = page.getByRole('group', { name: `${side} 재질`, exact: true })
+        .getByRole('button', { name: `${side} 변형 1`, exact: true })
       await expect(use).toHaveAttribute('title', /방에서 0곳/)
-      await button(page, `조각 ${n}`).click()
+      await use.click()
+      await expect(use).toHaveAttribute('aria-pressed', 'true')
+      await expect(button(page, '픽셀 칠하기')).toBeDisabled()
+      await expect(arrange).toBeEnabled()
+      await arrange.click()
       await room.click({ position: { x: (8 + index * 16) * scale, y: 8 * scale } })
       await expect(use).toHaveAttribute('title', /방에서 1곳/)
     }
