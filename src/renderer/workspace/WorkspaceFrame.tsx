@@ -22,6 +22,7 @@ export function WorkspaceFrame(p: {
   side?: React.ReactNode
   /** 「편집」 and 「보기」 menus of the first line. Empty: the menu is left out. */
   editMenu?: WorkspaceCommand[]
+  editMenuNote?: string | null
   viewMenu?: WorkspaceCommand[]
   /** The 묶음 단추's name when the current group has no title. */
   task?: string
@@ -100,7 +101,7 @@ export function WorkspaceFrame(p: {
   const menu = (which: 'edit' | 'view', label: string, items?: WorkspaceCommand[]): React.ReactNode => items?.length ? (
     <div className="ws-menu-wrap" data-ws-menu>
       <button type="button" className="ws-menu-btn" aria-haspopup="menu" aria-expanded={open === which} onClick={() => toggle(which)}>{label}</button>
-      {open === which ? <CommandMenu label={label} items={items} done={() => setOpen(null)} /> : null}
+      {open === which ? <CommandMenu label={label} items={items} note={which === 'edit' ? p.editMenuNote : null} done={() => setOpen(null)} /> : null}
     </div>
   ) : null
   return (
@@ -209,7 +210,7 @@ function WsCommand({ command, icon }: { command: WorkspaceCommand; icon: 'undo' 
     disabledWhy={command.disabledWhy} onClick={command.run} />
 }
 
-function CommandMenu({ label, items, done }: { label: string; items: WorkspaceCommand[]; done: () => void }): React.JSX.Element {
+function CommandMenu({ label, items, note, done }: { label: string; items: WorkspaceCommand[]; note?: string | null; done: () => void }): React.JSX.Element {
   return (
     <div className="ws-menu" role="menu" aria-label={label}>
       {items.map((item) => (
@@ -221,6 +222,7 @@ function CommandMenu({ label, items, done }: { label: string; items: WorkspaceCo
           <span className="ws-key">{item.key ?? ''}</span>
         </button>
       ))}
+      {note ? <div className="ws-menu-note">{note}</div> : null}
     </div>
   )
 }

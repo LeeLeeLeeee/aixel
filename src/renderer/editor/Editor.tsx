@@ -1729,6 +1729,7 @@ export function Editor({
     deselect()
   }
   const picked = jointDrag ?? rig?.joints.find((j) => j.name === pickedJoint?.name && j.kind === pickedJoint.kind) ?? null
+  const weaponArm = picked?.weaponArm
   const pickJoint = (joint: EditorRigJoint): void => {
     setPickedJoint({ kind: joint.kind, name: joint.name })
     setFocusedJointId(joint.kind === 'pivot' ? joint.name : undefined)
@@ -1755,6 +1756,7 @@ export function Editor({
       crumbMenus={character?.crumbMenus}
       side={character?.side}
       editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
+      editMenuNote={rig?.structureWhy}
       viewMenu={viewMenu}
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
@@ -1771,6 +1773,8 @@ export function Editor({
         </> : character?.bar}
         {character?.legacyRig ? <button type="button" className="ws-btn" disabled={comparing}
           onClick={fixRig}>직접 고치기</button> : null}
+        {poseView === 'joints' && weaponArm ? <button type="button" className="ws-btn" disabled={comparing}
+          onClick={() => act({ type: 'rigAddWeapon', arm: weaponArm, expectedHash: view.docHash })}>무기 관절 만들기</button> : null}
         {partStage ? <>
           <button type="button" className="ws-btn" aria-haspopup="dialog" aria-expanded={partPopup === 'range'}
             onClick={() => togglePartPopup('range')}>부위 범위</button>
