@@ -211,10 +211,6 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         await expect(page.locator('.ed-rig-layers.is-expanded')).toBeVisible()
         await control(/부위 펼쳐 보기/).click()
         const confirm = await recheckPose(page, target)
-        if (!(await confirm.isEnabled())) {
-          await control('라이브러리').click()
-          await openCharacterStage(page, /^자세$/)
-        }
         await expect(confirm).toBeEnabled()
         const painted = await hash(parts)
         await confirm.click()
@@ -297,8 +293,11 @@ test('W97 05 열린 화면에서 재검사 직후 자세 확정이 활성화된�
       await paintHiddenForearm(page, pose)
       const confirm = await recheckPose(page, pose.target)
       await test.step('열린 자세 화면에서 재검사 직후 「자세 확정」 활성화 확인', async () => {
-        test.fail(true, 'walk-findings 5.3: 저장된 검사를 통과해도 열린 화면의 자세 확정 버튼이 잠겨 있음')
-        await expect(confirm).toBeEnabled()
+        try {
+          await expect(confirm).toBeEnabled()
+        } finally {
+          await shot(page, '03-재검사-직후')
+        }
       })
     })
   } finally {

@@ -8,11 +8,12 @@ const going = (run: BodySketchRunView): boolean => run.state === 'queued' || run
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const runWords = (run: BodySketchRunView): string => reconnectingWords(run) ?? (run.failure?.codexIssue ? runEndWords('failed', run) : RUN_WORDS[run.state])
 
-export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onDraft }: {
+export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onClose, onDraft }: {
   root: string
   sketchId?: string
   startRequest: boolean
   onSketch: (id?: string) => void
+  onClose: () => void
   onDraft: (id: string) => void
 }): React.JSX.Element {
   const [adding, setAdding] = useState(startRequest)
@@ -66,8 +67,8 @@ export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onDraf
       </ul> : null}
       {error ? <SketchError error={error}>몸 그림 목록 읽기 실패</SketchError> : null}
       <div ref={content}>
-        {adding && !sketchId ? <SketchRequest root={root} onStarted={onSketch} onClose={() => setAdding(false)} /> : null}
-        {sketchId ? <SketchChoices key={sketchId} root={root} sketchId={sketchId} onDraft={onDraft} onClose={() => onSketch()} /> : null}
+        {adding && !sketchId ? <SketchRequest root={root} onStarted={onSketch} onClose={() => { setAdding(false); onClose() }} /> : null}
+        {sketchId ? <SketchChoices key={sketchId} root={root} sketchId={sketchId} onDraft={onDraft} onClose={onClose} /> : null}
       </div>
     </section>
   )
