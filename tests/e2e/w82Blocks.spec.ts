@@ -312,6 +312,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(next).toHaveText('받기')
 
       // 받기 → 관절 탭, 자세 작업본이 이 실행에서.
+      const candidate = (await open(page, target)).candidate!
       await next.click()
       // 톨은 이미 자른 부위가 있어 이전 편집을 어떻게 할지 묻는다: 취소하면 후보가 그대로 남고, 새로 자르면 받는다.
       await expect(state).toContainText('처음 자른 부위를 찾지 못함', { timeout: 120_000 })
@@ -322,16 +323,18 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(page.locator('.bk-picture')).toHaveCount(1)
       await next.click()
       await expect(state).toContainText('처음 자른 부위를 찾지 못함', { timeout: 120_000 })
-      // 다음 질문(옮기지 못한 편집)에도 새로 자르기로 답하면 받는다.
-      for (let i = 0; i < 3 && await page.locator('.bk-picture').count(); i++) {
-        await next.click()
-        await expect(next).not.toHaveText(/새로 자르기/, { timeout: 60_000 }).catch(() => undefined)
-      }
-      await expect(page.locator('.bk-picture')).toHaveCount(0)
-      const runId = (await page.evaluate((t) => window.aixelRuns.assetRuns(t.root, t.assetId), target))
-        .find((r) => r.task.kind === 'blocks' && r.state === 'done')!.runId
+      await page.getByRole('button', { name: '새로 자르기', exact: true }).click()
+      const discardRemaining = page.getByRole('button', { name: /^새로 자르기 · .+ 버림$/ })
+      const editJoints = page.getByRole('rowheader', { name: '목 밑', exact: true })
+      // 받는 중에 기본 단추가 바뀌어도, 다음 질문 또는 관절·부위 화면을 기다린다.
+      await expect(discardRemaining.or(editJoints)).toBeVisible({ timeout: 60_000 })
+      if (await discardRemaining.isVisible()) await discardRemaining.click()
+      await expect(editJoints).toBeVisible({ timeout: 60_000 })
+      const received = await open(page, target)
+      expect(received.accepted).toBe(true)
+      expect(received.candidate).toBeNull()
       const pose = await snapshot(await openAsset(copy.fixture.library, copy.assetId))
-      expect([pose.joints, pose.parts].map((x) => x?.origin?.runId)).toEqual([runId, runId])
+      expect([pose.joints, pose.parts].map((x) => x?.origin?.runId)).toEqual([candidate.runId, candidate.runId])
       await shot(page, '7-accepted')
     })
   } finally {
