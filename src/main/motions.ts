@@ -99,8 +99,8 @@ export function registerMotionsIpc(): void {
     const started = await runService().start({ target, task: { kind: 'motionPlan' }, worker, seenDraftHash: null })
     return { error: started.ok ? null : started.error }
   })
-  ipcMain.handle(MOTIONS_IPC.planDirection, (_event, target: StageTarget, dir: Direction) =>
-    withMotionActions(createPlannedDirection(target, dir)))
+  ipcMain.handle(MOTIONS_IPC.planDirection, (_event, target: StageTarget, dir: Direction, name?: string) =>
+    withMotionActions(createPlannedDirection(target, dir, name)))
   ipcMain.handle(MOTIONS_IPC.editPlan, async (_event, target: StageTarget, cuts: AiPlanCut[]) => {
     await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot), 'draft')
     return openMotion(target)

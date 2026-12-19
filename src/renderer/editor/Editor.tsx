@@ -295,7 +295,8 @@ export function Editor({
    * values come from what the person saw, so a cell the AI changes mid-stroke is refused, not overwritten.
    */
   const stroke = useRef<{ samples: Point[]; start: Point; layer?: EditorLayer; paint?: PaintColor; colors?: Map<string, string | null | undefined>; draw?: 'pencil' | 'eraser'; frameId?: string } | null>(null)
-  const queue = useRef<Promise<void>>(Promise.resolve())
+  const editorQueue = useRef<Promise<void>>(Promise.resolve())
+  const queue = character?.planOrder?.queue ?? editorQueue
   // M19: bumped after a check is turned off or back on, so the check list is read again.
   const [checksRevision, setChecksRevision] = useState(0)
   const [checkBusy, setCheckBusy] = useState(false)
@@ -348,20 +349,16 @@ export function Editor({
 
   /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
   const send = useCallback(
-    (call: () => Promise<EditorResult>, settled?: () => void) => {
-      queue.current = queue.current.then(async () => {
-        try {
-          accept(await call())
-        } catch (error) {
-          const text = error instanceof Error ? error.message : String(error)
-          if (mounted.current) setNote({ text, refused: true })
-          else characterRef.current?.onLost?.(text)
-        } finally {
-          settled?.()
-        }
-      })
+    (call: () => Promise<EditorResult>, settled?: () => void, step?: 'history' | 'commit') => {
+      const order = characterRef.current?.planOrder
+      const result = order && step ? order.run(call, step === 'history') : queue.current.then(call)
+      queue.current = result.then(accept).catch((error) => {
+        const text = error instanceof Error ? error.message : String(error)
+        if (mounted.current) setNote({ text, refused: true })
+        else characterRef.current?.onLost?.(text)
+      }).finally(settled)
     },
-    [accept]
+    [accept, queue]
   )
   // M51: 「판 확정」 on a motion whose review said 「아니요」 asks for the reason here; a new draft asks again.
   const [reasonFor, setReasonFor] = useState<string | null>(null)
@@ -373,14 +370,16 @@ export function Editor({
     confirming.current = true
     setConfirmingDraft(true)
     send(async () => {
-      const result = await window.aixelEditor.editorCommit(target, view.docHash, why)
+      const hash = character?.planOrder ? await character.planOrder.hash() : view.docHash
+      if (!hash) throw new Error('확정할 작업본이 없습니다.')
+      const result = await window.aixelEditor.editorCommit(target, hash, why)
       if (result.ok) setReasonFor(result.reasonFor ?? null)
       if (result.ok && !result.reasonFor) setReason('')
       return result
     }, () => {
       confirming.current = false
       if (mounted.current) setConfirmingDraft(false)
-    })
+    }, 'commit')
   }
   const editingLocked = useRef(false)
   const act = useCallback((action: EditorAction, settled?: () => void) => {
@@ -940,7 +939,7 @@ export function Editor({
     setDither({ layerId: paintLayer.id, partId: paintRig ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
-  const undo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorUndo(target)) }
+  const undo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorUndo(target), undefined, 'history') }
   /**
    * M18b 「그 칸 보기」: picks the check, moves to its cut, and zooms so its cells and what is around them fill the
    * space above the open drawer; the canvas then scrolls them to the middle of that space.
@@ -1004,7 +1003,7 @@ export function Editor({
     setManualZoom(Math.min(close, Math.max(zoom, Math.min(24, close))))
     setSpot({ checkId: id, area, key: Date.now() })
   }
-  const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target)) }
+  const redo = (): void => { if (!editingLocked.current) send(() => window.aixelEditor.editorRedo(target), undefined, 'history') }
   const openShortcuts = (): void => {
     setPop(null)
     setShortcutsOpen(true)

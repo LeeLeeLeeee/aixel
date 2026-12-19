@@ -194,7 +194,9 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   const old = check ? baseDocument : draft
   const oldLayer = old && rigLayer(old)
   if (check && !oldLayer?.parts.length) throw new Error('검사할 부위 작업본을 먼저 만들어 주세요')
-  const skeleton = oldLayer?.skeleton ?? skeletonFromModel(fit, kind, picture)
+  // Recut corrects older floors measured at a weapon tip, preserving edited joints. A check reads the draft as is.
+  const skeleton = oldLayer?.skeleton ? structuredClone(oldLayer.skeleton) : skeletonFromModel(fit, kind, picture)
+  if (!check && oldLayer?.skeleton) skeleton.groundY = skeletonFromModel(fit, kind, picture).groundY
   const moves = oldLayer?.moves ?? []
   const joints: RigPartLayer = { id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, skeleton }
   const files = check && old && oldLayer

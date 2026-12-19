@@ -156,12 +156,22 @@ export class StageStore<D = unknown> {
     return join(this.dir, 'edits', `${id}.linked.json`)
   }
 
+  private linkedFile(name: string): string {
+    if (!/^[\w.-]+\.json$/.test(name) || name === 'draft.json') throw new Error('편집과 함께 바꿀 수 없는 파일입니다')
+    return join(this.dir, name)
+  }
+
   /** Writes each linked stage file's `before` or `after` side. */
   private async writeLinked(id: string, side: 'before' | 'after'): Promise<void> {
     if (!(await exists(this.linkedPath(id)))) return
     for (const file of asArray(await readJson(this.linkedPath(id)), 'linked')) {
       const item = asRecord(file, 'linked')
-      await writeJsonAtomic(join(this.dir, asString(item.name, 'linked name')), item[side])
+      const path = this.linkedFile(asString(item.name, 'linked name'))
+      if (side === 'before' && item.missing) {
+        if (await exists(path)) await unlink(path)
+        continue
+      }
+      await writeJsonAtomic(path, item[side])
     }
   }
 
@@ -305,7 +315,7 @@ export class StageStore<D = unknown> {
       if (input.guard) await input.guard()
       const reason = reasonFor(input.author, input.reason)
       const linked = input.linked ?? []
-      if (linked.some(({ name }) => !/^[\w.-]+\.json$/.test(name) || name === 'draft.json')) throw new Error('편집과 함께 바꿀 수 없는 파일입니다')
+      for (const { name } of linked) this.linkedFile(name)
       if ('changes' in input && input.changes.length === 0 && !linked.length) throw new Error('바꿀 내용이 없습니다')
       const draft = await this.readDraft()
       const beforeHash = documentHash(draft.document)
@@ -342,7 +352,10 @@ export class StageStore<D = unknown> {
       if (input.guard) await input.guard()
       await writeJsonAtomic(this.editPath(bundle.id), bundle, input.guard ? { beforeRename: input.guard } : undefined)
       if (linked.length) {
-        const sides = await Promise.all(linked.map(async ({ name, after }) => ({ name, before: await readJson(join(this.dir, name)), after })))
+        const sides = await Promise.all(linked.map(async ({ name, after }) => {
+          const path = this.linkedFile(name)
+          return await exists(path) ? { name, before: await readJson(path), after } : { name, missing: true, after }
+        }))
         await writeJsonAtomic(this.linkedPath(bundle.id), sides)
       }
       await this.writeDraft({

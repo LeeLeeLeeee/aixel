@@ -618,7 +618,7 @@ export interface AixelMotionsApi {
   /** W99 k4: asks the plan again for a motion still waiting on one (the last request failed or was stopped). */
   requestPlan(target: StageTarget, worker: RunWorker): Promise<{ error: string | null }>
   /** W99 k4: the cut row's plan edits (times, words, footing, add, delete, order); a draft follows in the same step. */
-  planDirection(target: StageTarget, dir: Direction): Promise<string>
+  planDirection(target: StageTarget, dir: Direction, name?: string): Promise<string>
   editPlan(target: StageTarget, cuts: AiPlanCut[]): Promise<MotionView>
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void

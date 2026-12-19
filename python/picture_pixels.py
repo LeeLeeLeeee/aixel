@@ -270,12 +270,9 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
     floor = spec["groundY"]
     foot_y = None
     if not character:
-        # The foot box can stop inside the shoe. Follow its painted columns
-        # to the sole, ignoring lower, separate pixels such as a sword tip.
+        # Only the marked contact counts, even if a blade touches the shoe.
         feet = mask(2) & visible
         if feet.any():
-            for row in range(1, len(feet)):
-                feet[row] |= feet[row-1] & visible[row]
             foot_y = int(np.nonzero(feet)[0].max())
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())

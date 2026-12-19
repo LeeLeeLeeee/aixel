@@ -233,6 +233,13 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     expect(layer.skeleton!.bones.find(({ id }) => id === 'arm_r_up')!.side).toBe('near')
     expect(layer.skeleton!.bones.find(({ id }) => id === 'arm_l_up')!.side).toBe('far')
     expect(layer.parts.length).toBeGreaterThan(8)
+    const again = await prepareStageRun({ target: target('08-parts-ne'), worker: prepared.worker, task: { kind: 'stage' }, seenDraftHash: view.draft!.documentHash }, { pythonPath })
+    const old = rigIn(again.draft!.document).skeleton!
+    old.groundY = layer.skeleton!.groundY - 1
+    old.bones.find(({ id }) => id === 'arm_r_up')!.pivot.x++
+    const rebuilt = await runPixelStage(again, await mkdtemp(join(root, 'rebuild-')))
+    expect(rigIn(rebuilt.document).skeleton!.bones).toEqual(old.bones)
+    expect(rigIn(rebuilt.document).skeleton!.groundY).toBe(layer.skeleton!.groundY)
     await confirmStage(target('08-parts-ne'), view.draft!.documentHash)
   }, 600_000)
 

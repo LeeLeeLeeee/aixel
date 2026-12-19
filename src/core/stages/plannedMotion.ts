@@ -30,7 +30,7 @@ import { documentHash, StageStore, type DraftFile, type InputRef } from '../stag
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
 import { heldArmOf } from './heldArm'
-import { basisReference, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
+import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { rigLayer } from './rigStages'
 import { graphLock, readPinned, versionRef } from './state'
 
@@ -84,31 +84,39 @@ export function createPlannedMotion(target: AssetTarget, input: PlanInput): Prom
   return registerPlan(target, input)
 }
 
-export function createPlannedDirection(target: StageTarget, dir: Direction): Promise<string> {
-  return registerPlan(target, { stageId: target.stageId, dir })
+export function createPlannedDirection(target: StageTarget, dir: Direction, name?: string): Promise<string> {
+  return registerPlan(target, { stageId: target.stageId, dir, name })
 }
 
-/** Copy the base motion's current plan and times. Its pictures and hand edits belong to the original direction. */
-async function directionPlan(target: StageTarget, dir: Direction) {
+/** Copy the base motion's confirmed plan and times. Its pictures and hand edits belong to the original direction. */
+async function directionPlan(target: StageTarget, dir: Direction, name?: string) {
   const { asset, stage } = await motionContext(target)
-  const { aiPlan, request, dir: parent } = await readMotion(stage)
+  const { request, dir: parent } = await readMotion(stage)
   if (!asset.meta.directionParts?.includes(dir)) throw new Error('캐릭터에 없는 방향입니다')
-  if (parent || aiPlan?.state !== 'ready' || !await stage.latestVersion()) throw new Error('기준 방향 동작을 먼저 확정해 주세요')
-  const { cuts, loopText, reference } = planWithDraftTimes(aiPlan, (await stage.readDraft()).document)
+  const version = await stage.latestVersion()
+  if (parent || !version) throw new Error('기준 방향 동작을 먼저 확정해 주세요')
+  const path = join(stage.dir, 'plans', `${version.version}.json`)
+  const plan = await exists(path) ? await readJson(path) as AiMotionPlan : null
+  if (plan?.state !== 'ready') throw new Error('이 판에 계획 기록이 없습니다. 기준 방향 동작을 다시 확정해 주세요.')
+  if ((await findMotions(asset)).some(({ settings }) => settings.dir === dir && settings.of === request.name)) {
+    throw new Error('이미 이 방향의 동작이 있습니다.')
+  }
+  const { cuts, loopText, reference } = plan
   return {
-    name: `${request.name}-${dir}`, loop: request.loop, of: request.name, dir,
+    name: name ?? `${request.name}-${dir}`, loop: request.loop, of: request.name, dir,
     description: `${request.description} · ${DIRECTION_WORDS[dir]} 방향`,
     aiPlan: { state: 'ready' as const, cuts, reference, ...(loopText && { loopText }) }
   }
 }
 
-async function registerPlan(target: AssetTarget, request: PlanInput | { stageId: string; dir: Direction }): Promise<string> {
+async function registerPlan(target: AssetTarget, request: PlanInput | { stageId: string; dir: Direction; name?: string }): Promise<string> {
   const first = await stageAsset(target)
   return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
-    const input = 'dir' in request ? await directionPlan({ ...target, stageId: request.stageId }, request.dir) : request
+    const input = 'dir' in request ? await directionPlan({ ...target, stageId: request.stageId }, request.dir, request.name) : request
     const name = input.name.trim().normalize('NFC')
-    if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
+    if (name.length > 80) throw new Error('동작 이름은 80자까지입니다')
+    if (!name || name === BASE_PICTURE || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) {
       throw new Error('PNG 파일 이름으로 쓸 수 있는 동작 이름을 입력해 주세요')
     }
     const description = input.description.trim() || name
@@ -281,25 +289,22 @@ export function paintedBox(image: Rgba): { top: number; bottom: number; left: nu
 /** A 기준 그림's floor: the row its feet stand on, and whether it was only guessed from its lowest painted row. */
 export interface PlanGround { row: number; guessed: boolean }
 
-/**
- * The foot row of a 기준 판 (W99 k4 리뷰 14), never a sword tip below the feet: the confirmed 모형's floor point
- * (older skeletons included the sword), else the 부위 뼈대's `groundY`, else the picture's lowest painted row, said
- * as guessed so a person checks it.
- */
+/** 06/08 keep their pinned skeleton's floor. Only a plain picture uses the model as a fallback. */
 export function groundRow(doc: PixelDocument, picture: Rgba, fit: Pick<MannequinFit, 'ground'> | null): PlanGround | null {
   const inside = (y: number | undefined): y is number => y !== undefined && Number.isInteger(y) && y >= 0 && y < doc.height
   const rig = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
   const bone = rig?.kind === 'rig-part' ? rig.skeleton?.groundY : undefined
   const floor = fit ? Math.ceil(fit.ground.y) - 1 : undefined
-  if (inside(floor)) return { row: floor, guessed: false }
   if (inside(bone)) return { row: bone, guessed: false }
+  if (inside(floor)) return { row: floor, guessed: false }
   const box = paintedBox(picture)
   return box ? { row: box.bottom, guessed: true } : null
 }
 
 /** `groundRow` of the 기준 판 `source` (a 04 one reads the character's confirmed 모형 for its floor point). */
 export async function planGround(asset: AssetHandle, source: PixelDocument, picture?: Rgba, dir?: Direction): Promise<PlanGround | null> {
-  const model = !dir && asset.meta.mannequin ? await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion() : null
+  const plain = !source.layers.some((layer) => layer.kind === 'rig-part')
+  const model = plain && !dir && asset.meta.mannequin ? await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion() : null
   const fit = model ? mannequinLayer(model.document)?.layer.mannequin ?? null : null
   return groundRow(source, picture ?? await motionReferenceImage(asset, source), fit)
 }

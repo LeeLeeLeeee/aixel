@@ -16,6 +16,11 @@ export interface CanvasAt {
  * edits; the character gives the path's choices (동작 ▾ · 방향 ▾), its tasks, the one next action and the send box.
  */
 export interface CharacterSlots {
+  planOrder?: {
+    queue: { current: Promise<void> }
+    run: <T>(action: () => Promise<T>, history?: boolean) => Promise<T>
+    hash: () => Promise<string | null>
+  }
   crumbMenus: WorkspaceCrumbMenu[]
   task: string
   poseView?: 'joints' | 'parts' | 'pose'

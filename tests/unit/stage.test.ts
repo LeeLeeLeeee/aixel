@@ -33,6 +33,18 @@ async function cellColor(stage: StageStore<PixelDocument>, x: number, y: number)
 const paintRed = (x: number, y: number, before: string | null) => ({ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x, y, before, after: RED }] })
 
 describe('stage store', () => {
+  it('검사나 배율 파일이 없던 작업본은 받기를 되돌리면 파일도 사라진다', async () => {
+    const { stage } = await setup()
+    const baseHash = documentHash((await stage.readDraft()).document)
+    const name = 'plan-scale.json'
+    const after = { step: 7, cellStep: 2 }
+    await stage.saveEdit({ author: 'human', baseHash, changes: [], linked: [{ name, after }] })
+    await stage.undoEdit()
+    expect(await readdir(stage.dir)).not.toContain(name)
+    await stage.redo()
+    expect(JSON.parse(await readFile(join(stage.dir, name), 'utf8'))).toEqual(after)
+  })
+
   it('serializes concurrent creation of the same draft', async () => {
     const { stage } = await setup()
     const { document } = await stage.readDraft()

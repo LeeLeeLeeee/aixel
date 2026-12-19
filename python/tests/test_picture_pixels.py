@@ -84,7 +84,7 @@ class PicturePixels(unittest.TestCase):
         self.assertEqual(assigned["a"], [1, 2, 0])
         self.assertFalse(warnings)
 
-    def test_grounded_shoe_continues_past_support_box(self):
+    def test_short_support_box_never_clips_shoe(self):
         # Same 5-pixel sole, with the foot box ending 0, 1 or 2 rows above it.
         image = np.zeros((64, 64, 4), np.uint8)
         image[14:62, 24:29] = [75, 100, 125, 255]
@@ -93,10 +93,11 @@ class PicturePixels(unittest.TestCase):
             cut = self.run_sheet(image, cuts=[dict(cell=1, cutId="a", grounded=True, regions=[foot])])["cuts"][0]
             with self.subTest(short=short):
                 self.assertEqual(cut["clipped"], 0)
-                self.assertEqual(cut["footY"], 62)
-                self.assertEqual(cut["belowFloor"], 0)
+                bottom = min(63, 62 + short)
+                self.assertEqual(cut["footY"], bottom - short)
+                self.assertEqual(cut["belowFloor"], bottom - 62)
                 ys = np.nonzero(np.array(Image.open(cut["draft"]))[..., 3])[0]
-                self.assertEqual((ys.max(), len(ys)), (62, 48*5))
+                self.assertEqual((ys.max(), len(ys)), (bottom, 48*5))
 
     def test_taller_than_canvas_cannot_be_placed(self):
         image = np.zeros((64, 64, 4), np.uint8)
@@ -120,6 +121,11 @@ class PicturePixels(unittest.TestCase):
         self.assertEqual(clipped["clipped"], 0)
         self.assertEqual(clipped["footY"], 61)
         self.assertEqual(clipped["belowFloor"], 1)
+        # A blade that touches the support foot inside its columns.
+        a[55:57, 26:28] = [75, 100, 125, 255]
+        attached = self.run_sheet(a, groundY=57, **args)["cuts"][0]
+        self.assertEqual(attached["y"], 2)
+        self.assertEqual(attached["belowFloor"], 1)
         prior = self.run_sheet(a, previousScale=dict(step=3, cellStep=2), **args)
         self.assertEqual(prior["step"], 1.5)
 

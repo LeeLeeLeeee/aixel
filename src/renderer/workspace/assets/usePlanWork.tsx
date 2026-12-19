@@ -12,7 +12,7 @@ import type { StageTarget } from '../../../shared/stages'
 import type { WorkspaceCheck, WorkspaceCommand } from '../contract'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import type { TimelineColumn, TimelineRow } from '../timeline/types'
-import type { CanvasAt } from './types'
+import type { CanvasAt, CharacterSlots } from './types'
 
 const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -74,14 +74,15 @@ export interface PlanWork {
    */
   saves: () => number | null
   saveError: string | null
-  waitForSaves: () => Promise<void>
+  order: NonNullable<CharacterSlots['planOrder']>
 }
 
 const problemAt = (problems: PlanProblem[], cutId: string, field: PlanProblem['field']): string | null =>
   problems.find((p) => p.cutId === cutId && p.field === field)?.text ?? null
 
 interface PlanSaves {
-  chain: Promise<void>
+  current: Promise<void>
+  locked: number
   seq: number
   frames: boolean
   pending: AiPlanCut[] | null
@@ -103,7 +104,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const key = JSON.stringify([a.target?.root, a.target?.assetId, a.target?.stageId])
   const active = useRef(key)
   active.current = key
-  if (!queues.current.has(key)) queues.current.set(key, { chain: Promise.resolve(), seq: 0, frames: false, pending: null, error: null })
+  if (!queues.current.has(key)) queues.current.set(key, { current: Promise.resolve(), locked: 0, seq: 0, frames: false, pending: null, error: null })
   const queue = queues.current.get(key)!
   const [, refresh] = useState(0)
   const cuts = queue.pending ?? plan?.cuts ?? []
@@ -112,19 +113,31 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const drawn = !!a.view?.draftHash
   const sel = cuts.find(({ cutId }) => cutId === selected) ?? cuts[0] ?? null
   const selIndex = sel ? cuts.indexOf(sel) : -1
-  const editWhy = a.busy ?? (a.run ? '실행 중' : !limits ? ('error' in rules ? rules.error : null) : null)
+  const editWhy = a.busy ?? (queue.locked ? '편집 처리 중' : a.run ? '실행 중' : !limits ? ('error' in rules ? rules.error : null) : null)
 
-  // 리뷰 5: saves go one at a time, the newest list only (each holds every cut); a slower earlier save never lands
-  // after a later one, and the motion read back is taken only once nothing is waiting. Drawing and asking again wait
-  // for the saves first.
-  const waitForSaves = async (): Promise<void> => {
-    let chain: Promise<void>
-    do {
-      chain = queue.chain
-      await chain
-    } while (chain !== queue.chain)
-    if (queue.error) throw new Error(queue.error)
+  // The editor, plan saves and actions consuming the draft share one order. While a history step is pending,
+  // no full list assembled from the old view can slip in behind it.
+  const run = <T,>(action: () => Promise<T>, history = false): Promise<T> => {
+    if (!plan) return action()
+    queue.locked++
+    refresh((n) => n + 1)
+    const result = queue.current.then(async () => {
+      if (queue.error) throw new Error(queue.error)
+      const value = await action()
+      if (history && a.target) {
+        const view = await window.aixelMotions.open(a.target)
+        queue.seq++
+        if (active.current === key) a.onView(view)
+      }
+      return value
+    }).finally(() => {
+      queue.locked--
+      if (active.current === key) refresh((n) => n + 1)
+    })
+    queue.current = result.then(() => undefined, () => undefined)
+    return result
   }
+  const order = { queue, run, hash: async () => (await window.aixelMotions.open(a.target!)).draftHash }
   const saves = (): number | null => queue.pending && !queue.error ? null : queue.seq
   const save = (next: AiPlanCut[], framesChange: boolean): void => {
     const target = a.target
@@ -134,7 +147,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     queue.frames ||= framesChange
     refresh((n) => n + 1)
     const seq = ++queue.seq
-    queue.chain = queue.chain.then(async () => {
+    queue.current = queue.current.then(async () => {
       if (seq !== queue.seq) return
       try {
         const view = await window.aixelMotions.editPlan(target, next)
@@ -214,7 +227,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, waitForSaves, saveError: queue.error }
+  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, order, saveError: queue.error }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -259,8 +272,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target || !a.view) return
     a.setBusy('그림 요청 보내는 중')
     try {
-      await waitForSaves()
-      const answer = await window.aixelRuns.startRun({ target: a.target, task: { kind: 'stage' }, worker: a.worker(), seenDraftHash: a.view.draftHash })
+      const target = a.target
+      const answer = await run(async () => window.aixelRuns.startRun({ target, task: { kind: 'stage' }, worker: a.worker(), seenDraftHash: await order.hash() }))
       if (!answer.ok) throw new Error(answer.error)
     } catch (e) {
       a.setNote(messageOf(e))
@@ -272,8 +285,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target) return
     a.setBusy('계획 요청 보내는 중')
     try {
-      await waitForSaves()
-      const answer = await window.aixelMotions.requestPlan(a.target, a.worker())
+      const target = a.target
+      const answer = await run(() => window.aixelMotions.requestPlan(target, a.worker()))
       if (answer.error) throw new Error(answer.error)
     } catch (e) {
       a.setNote(messageOf(e))
@@ -306,7 +319,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, waitForSaves, saveError: queue.error }
+  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, order, saveError: queue.error }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */
