@@ -240,8 +240,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     run: () => { if (hash && id) void change(() => window.aixelStages.editLayerHistory(target, { type, id, hash })) }
   })
   return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]}
-    task="레이어 편집" tasks={[{ tasks: [{ id: 'layers', label: '레이어 편집', status: '지금', current: true, open: () => {} },
-      ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', status: '', open: () => onClassic(stageId) }] : [])] }]}
+    task="레이어 편집" tasks={[{ tasks: [{ id: 'layers', label: '레이어 편집', status: '지금', current: true, open: () => {} }] }]}
+    viewMenu={onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : undefined}
     state={asking ? '그림 요청 중' : review ? review.current ? '후보 확인' : '작업본이 바뀐 후보' : label}
     next={review ? { id: 'accept', label: '후보 받기', disabledWhy: writable ?? (!review.current ? '요청 뒤에 작업본이 바뀌었습니다.' : null), run: accept }
       : version !== undefined && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', disabledWhy: stage.sendWhy ?? null, run: () => void send() }

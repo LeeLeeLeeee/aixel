@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type {
-  AssetPaletteSnapshot, AssetPaletteState, LibraryPalette, PaletteColorUsage, PaletteDeleteResult,
-  PaletteEdit, PaletteListItem, PaletteSavePreview, PaletteUsage
+import {
+  palettePictureStageIds, type AssetPaletteSnapshot, type AssetPaletteState, type LibraryPalette,
+  type PaletteColorUsage, type PaletteDeleteResult, type PaletteEdit, type PaletteListItem, type PaletteSavePreview, type PaletteUsage
 } from '../shared/palettes'
 import { DIRECTIONS_STAGE } from '../shared/rig'
 import { openAsset, type AssetHandle } from './asset'
@@ -262,10 +262,7 @@ export async function readPalettePicture(asset: AssetHandle, includeDraft = fals
   if (asset.meta.method !== 'pixel') return null
   const graph = await stageGraph(asset)
   const exportStage = graph.exportStage ?? await bundleStage(asset)
-  const exportIndex = graph.stages.findIndex(({ id }) => id === exportStage)
-  const earlier = graph.stages.slice(0, exportIndex < 0 ? graph.stages.length : exportIndex)
-    .reverse().filter((stage) => !stage.candidates)
-  const stores = [exportStage, ...earlier.map(({ id }) => id)].map((id) => new StageStore<PixelDocument>(asset, id))
+  const stores = palettePictureStageIds(graph.stages, exportStage).map((id) => new StageStore<PixelDocument>(asset, id))
   for (const store of stores) {
     const version = await store.latestVersion()
     if (version) return version.document

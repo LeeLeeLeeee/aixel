@@ -26,6 +26,8 @@ import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { StyleLibrary } from './StyleLibrary'
 import { StyleEditor } from './StyleEditor'
 import type { LibraryStyle, StyleTarget } from '../../shared/styles'
+import { palettePictureStageIds } from '../../shared/palettes'
+import { SCENE_METHOD } from '../../shared/scene'
 
 export type { SketchCharacterFields } from './NewAssetScreen'
 
@@ -56,10 +58,16 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
     for (const row of asked) {
       void window.aixelStages.listStages({ root: library.root, assetId: row.assetId }).then((result) => {
         if (!live) return
-        if (result.ok) {
-          setViews((map) => new Map(map).set(row.assetId, result.stages))
-          if (result.graph.method !== 'picture-set') setExportStages((map) => new Map(map).set(row.assetId, result.graph.exportStage ?? '04-touch'))
-        }
+        setViews((map) => new Map(map).set(row.assetId, result.ok ? result.stages : []))
+        setExportStages((map) => {
+          const next = new Map(map)
+          if (result.ok && result.graph.method !== 'picture-set' && result.graph.method !== SCENE_METHOD) {
+            next.set(row.assetId, result.graph.exportStage ?? '04-touch')
+          } else {
+            next.delete(row.assetId)
+          }
+          return next
+        })
       }).finally(() => {
         left -= 1
         if (live && left === 0) setReadFor(library)
@@ -160,6 +168,12 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
   const runNav = useContext(RunNavContext)
   const motionActions = runNav?.actions
   const { views, exportStages, read } = useStageViews(library)
+  const paletteSources = read && tab === 'palettes' ? library?.assets.filter((row) => {
+    if (row.problem || row.method !== 'pixel') return false
+    const stages = views.get(row.assetId) ?? []
+    const stageIds = palettePictureStageIds(stages.map(({ def }) => def), exportStages.get(row.assetId) ?? '04-touch')
+    return stages.some(({ def, versions }) => versions.length > 0 && stageIds.includes(def.id))
+  }) ?? [] : []
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent].filter(isAssetRun) : []), [queue])
   const [now, setNow] = useState(Date.now)
@@ -300,8 +314,9 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
             aria-controls="lib-tab-panel" className="lib-tab" onClick={() => { if (id !== tab) setSketchBackTab(null); setTab(id) }}>{id === 'assets' ? `${label} ${library.assets.length}` : label}<span className="lib-picked" aria-hidden="true"> · 선택</span></button>)}
         </div> : null}
         {library && tab !== 'assets' ? <div id="lib-tab-panel" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
-          {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSets={() => setTab('sets')} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
-          {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
+          {tab === 'export' ? <ExportCard key={JSON.stringify([library.root, library.libraryId])} library={library} views={views} exportStages={exportStages}
+            read={read} onSets={() => setTab('sets')} onSent={() => window.aixel.currentLibrary().then(onResult)} /> : null}
+          {tab === 'palettes' ? <PaletteCard key={library.root} root={library.root} assets={paletteSources} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
           {tab === 'styles' ? <StyleLibrary key={`${library.root}:${styleRev}`} root={library.root}
             onOpenStyle={(styleId, showUsage) => setStyleEditor({ target: { styleId }, showUsage })}
             onNewStyle={() => setStyleEditor({})} onOpenDraft={(draftId) => setStyleEditor({ target: { draftId } })} /> : null}
@@ -604,12 +619,19 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-function ExportCard({ library, views, exportStages, onSent, onSets }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void; onSets: () => void }): React.JSX.Element {
+function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
+  library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; read: boolean
+  onSent: () => Promise<void>; onSets: () => void
+}): React.JSX.Element {
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState<string | null>(null)
   const [said, setSaid] = useState<{ text: string; failed: boolean; done: number } | null>(null)
+  const ready = read && !busy
   // W65 리뷰 4: an asset sent on its own stays in the sent list, even once a tileset or set holds it.
-  const sent = library.assets.filter((row) => row.exportVersion != null)
-  const unsent = unsentVersions(library, views, exportStages)
+  const sent = ready ? library.assets.filter((row) => row.exportVersion != null) : []
+  const unsent = ready ? unsentVersions(library, views, exportStages) : []
+  const sendKey = JSON.stringify(unsent.map(({ assetId, version }) => [assetId, version]))
+  const confirm = ready && unsent.length > 0 && confirming === sendKey
   // W65: sets go out from their own screen; the card lists them so an unsent set does not vanish with its members.
   const [sets, setSets] = useState<EffectSetSummary[]>([])
   const focus = useFocusCount()
@@ -622,7 +644,9 @@ function ExportCard({ library, views, exportStages, onSent, onSets }: { library:
   const unsentSets = sets.filter((set) => !set.sent || set.sent.current === false)
 
   const sendAll = async (): Promise<void> => {
+    if (!confirm) return
     setBusy(true)
+    setConfirming(null)
     setSaid(null)
     const failed: string[] = []
     const older: string[] = []
@@ -637,7 +661,7 @@ function ExportCard({ library, views, exportStages, onSent, onSets }: { library:
       const status = !failed.length ? SENT_SUCCESS
         : done ? `${done}개 보냄 · ${failed.length}개 보내기 실패 · ${failed.join(' · ')}` : `${failed.length}개 보내기 실패 · ${failed.join(' · ')}`
       setSaid({ text: older.length ? `${status} · 이전 기준으로 확정한 동작 포함 · ${older.join(', ')}` : status, failed: failed.length > 0, done })
-      onSent()
+      await onSent()
     } finally {
       setBusy(false)
     }
@@ -648,9 +672,9 @@ function ExportCard({ library, views, exportStages, onSent, onSets }: { library:
       <h2>내보내기</h2>
       <dl className="export-facts">
         <dt>게임에 보낸 것</dt>
-        <dd>{sent.length || sentSets.length ? [sent.length ? `에셋 ${sent.length}개` : '', sentSets.length ? `묶음 ${sentSets.length}개` : ''].filter(Boolean).join(' · ') : '없음'}</dd>
+        <dd>{!ready ? '읽는 중…' : sent.length || sentSets.length ? [sent.length ? `에셋 ${sent.length}개` : '', sentSets.length ? `묶음 ${sentSets.length}개` : ''].filter(Boolean).join(' · ') : '없음'}</dd>
         <dt>안 보낸 판</dt>
-        <dd>{unsent.length ? `${unsent.length}개` : '없음'}</dd>
+        <dd>{!ready ? '읽는 중…' : unsent.length ? `${unsent.length}개` : '없음'}</dd>
         {sets.length ? <><dt>스킬 그림 묶음</dt>
           <dd>{unsentSets.length ? `안 보냄 ${unsentSets.length}개` : '모두 보냄'} {unsentSets.length ? <button type="button" className="btn" onClick={onSets}>묶음 화면으로</button> : null}</dd></> : null}
       </dl>
@@ -673,19 +697,23 @@ function ExportCard({ library, views, exportStages, onSent, onSets }: { library:
               묶음 {set.name} · {setSentText(set.sent)}
             </li>
           ))}
-          {sent.length + unsent.length + sets.length === 0 ? <li className="dim">보낸 에셋 없음</li> : null}
+          {ready && sent.length + unsent.length + sets.length === 0 ? <li className="dim">보낸 에셋 없음</li> : null}
         </ul>
       </details>
       {unsent.map(({ assetId, name, roomWarning }) => roomWarning
         ? <p key={assetId} className="hint hint-warn">「{name}」 {roomWarning}</p> : null)}
-      <button type="button" className="btn" disabled={busy || unsent.length === 0} onClick={() => void sendAll()}>
-        {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
-      </button>
+      {confirm ? <>
+        <p className="hint" role="status">확정 판 {unsent.length}개를 게임에 보냅니다. {unsent.map(({ name }) => name).join(', ')}</p>
+        <button type="button" className="btn-primary" onClick={() => void sendAll()}>{unsent.length}개 보내기 확인</button>
+        <button type="button" className="btn" onClick={() => setConfirming(null)}>취소</button>
+      </> : <button type="button" className="btn" disabled={!ready || unsent.length === 0} onClick={() => setConfirming(sendKey)}>
+        {busy ? '보내는 중…' : !read ? '안 보낸 판 읽는 중…' : unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
+      </button>}
       <p className={said?.failed ? 'hint hint-warn' : 'hint'}>
-        {busy ? '보내는 중…' : said?.text ?? (unsent.length ? '확정한 기준 그림·방향 그림·동작을 에셋별로 보냄 · 타일셋에 재질, 스킬 그림 묶음에 이펙트 포함'
-          : sent.length + sentSets.length === 0 ? '에셋 확정 필요' : '확정 판 모두 보냄')}
+        {ready ? said?.text ?? (unsent.length ? '확정한 기준 그림·방향 그림·동작을 에셋별로 보냄 · 타일셋에 재질, 스킬 그림 묶음에 이펙트 포함'
+          : sent.length + sentSets.length === 0 ? '에셋 확정 필요' : '확정 판 모두 보냄') : null}
       </p>
-      {!busy && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed} /> : null}
+      {ready && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed} /> : null}
     </section>
   )
 }

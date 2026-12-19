@@ -140,7 +140,8 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
   }, [runs.length, actions.length])
   const activity = !active.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
   const needsAction = actions.length + failed.length
-  const text = needsAction ? `${active.length || localWork ? activity : '실행 중'} · 조치 ${needsAction}개` : activity
+  const actionText = needsAction ? `조치 ${needsAction}개` : ''
+  const text = needsAction && !active.length && !localWork ? actionText : [activity, actionText].filter(Boolean).join(' · ')
   if (!nav || (!runs.length && !actions.length)) return <span className="top-runs">{text}</span>
   return (
     <span className="top-runs" ref={menu}>

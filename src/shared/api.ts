@@ -8,6 +8,7 @@ export interface AssetRow {
   assetId: string
   name: string
   kindLabel: string
+  method?: string
   methodLabel: string
   stageLabel: string
   migrationState: MigrationHold['state'] | null
