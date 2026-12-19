@@ -31,6 +31,8 @@ export function WorkspaceFrame(p: {
   bar?: React.ReactNode
   /** Width of the widest tool arrangement in this stage, including gaps. */
   toolWidth?: number
+  /** Measure the tool row when its controls depend on the current result or source label. */
+  measureTools?: boolean
   /** 지금 상태 (170 wide, one line). */
   state: string
   stateDetail?: string
@@ -119,8 +121,9 @@ export function WorkspaceFrame(p: {
           {menu('view', '보기', p.viewMenu)}
         </TopBar>
       </div>
-      <div className="ws-bar" role="toolbar" aria-label="단계와 도구 값">
-        <StageTabs groups={p.tasks} fallback={p.task} toolWidth={p.toolWidth ?? 0} open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
+      <div className={p.measureTools ? 'ws-bar ws-bar-measured' : 'ws-bar'} role="toolbar" aria-label="단계와 도구 값">
+        <StageTabs groups={p.tasks} fallback={p.task} toolWidth={p.toolWidth ?? 0} measureTools={p.measureTools}
+          open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
         <div className="ws-bar-tools">{p.bar}</div>
         <span className="ws-state" role="status" title={p.stateDetail ?? p.state}>{p.state}</span>
         {p.next ? (
@@ -192,9 +195,9 @@ export function WorkspaceFrame(p: {
         <WsCommand command={p.redo} icon="redo" />
         {p.history ? <span data-ws-menu className="ws-icon-slot"><IconButton icon="history" label="편집 기록" tip="above" toggle={open === 'history'}
           aria-expanded={open === 'history'} onClick={() => toggle('history')} /></span> : null}
-        <span className="ws-note" role="status">{issue?.message ?? p.note}</span>
+        <span className="ws-note" role="status" title={issue?.message ?? (typeof p.note === 'string' ? p.note : undefined)}>{issue?.message ?? p.note}</span>
         {issue && <button type="button" className="ws-btn" disabled={issue.busy} onClick={() => void issue.retry()}>다시 시도</button>}
-        <span className="ws-info">{p.info}</span>
+        <span className="ws-info" title={p.info}>{p.info}</span>
       </footer>
       {p.children}
     </div>
@@ -226,10 +229,11 @@ function CommandMenu({ label, items, done }: { label: string; items: WorkspaceCo
  * 둘째 줄 왼쪽: 단계 탭(이름 아래 끝 · 지금 · 남음 · 건너뜀). With 7 or more 단계 (결정 4) a 묶음 단추 comes first; the tabs
  * are then its group's. When the toolbar needs room, the same menu keeps the stages that do not fit available.
  */
-function StageTabs({ groups, fallback, toolWidth, open, toggle, done }: {
+function StageTabs({ groups, fallback, toolWidth, measureTools, open, toggle, done }: {
   groups: WorkspaceTaskGroup[]
   fallback?: string
   toolWidth: number
+  measureTools?: boolean
   open: boolean
   toggle: () => void
   done: () => void
@@ -237,6 +241,7 @@ function StageTabs({ groups, fallback, toolWidth, open, toggle, done }: {
   const { grouped, group: currentGroup, tabs, steps, current } = stageTabs(groups)
   const ruler = useRef<HTMLDivElement>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
+  const moveFocus = useRef(false)
   const [visible, setVisible] = useState<string[] | null>(null)
   const signature = JSON.stringify(tabs.map(({ id, label }) => [id, label]))
   const currentId = tabs.find((task) => task.current)?.id
@@ -248,11 +253,17 @@ function StageTabs({ groups, fallback, toolWidth, open, toggle, done }: {
     const style = getComputedStyle(bar)
     const gap = parseFloat(style.columnGap)
     const menuWidth = 118 + gap
-    const reserved = (bar.querySelector('.ws-state')?.getBoundingClientRect().width ?? 0)
-      + (bar.querySelector('.ws-next, .ws-next-space')?.getBoundingClientRect().width ?? 0)
-    const fixedWidth = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 3 * gap + reserved + toolWidth
+    const tools = measureTools ? bar.querySelector<HTMLElement>('.ws-bar-tools') : null
     const fit = (): void => {
-      const width = bar.clientWidth - fixedWidth
+      const stateWidth = parseFloat(style.getPropertyValue('--ws-state-width'))
+      const reserved = stateWidth + (bar.querySelector('.ws-next, .ws-next-space')?.getBoundingClientRect().width ?? 0)
+      let toolsWidth = toolWidth
+      if (tools) {
+        tools.classList.add('ws-bar-tools-measuring')
+        toolsWidth = tools.getBoundingClientRect().width
+        tools.classList.remove('ws-bar-tools-measuring')
+      }
+      const width = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 3 * gap - reserved - toolsWidth
       const measured = measure.getBoundingClientRect().width
       const full = measured + (grouped ? menuWidth : 0)
       let kept: string[] | null = null
@@ -265,19 +276,34 @@ function StageTabs({ groups, fallback, toolWidth, open, toggle, done }: {
         const preferred = items.find((item) => item.dataset.tab === currentId) ?? items[0]
         for (const item of preferred ? [preferred, ...items.filter((item) => item !== preferred)] : []) {
           const needed = item.getBoundingClientRect().width + (kept.length ? tabGap : 0)
-          if (item !== preferred && needed > left) continue
+          if (needed > left && (measureTools || item !== preferred)) continue
           kept.push(item.dataset.tab ?? '')
           left -= needed
         }
       }
+      const active = document.activeElement?.closest<HTMLElement>('.ws-tab[data-tab]')
+      if (active && measure.parentElement?.contains(active) && kept && !kept.includes(active.dataset.tab ?? '')) moveFocus.current = true
       setVisible((previous) => JSON.stringify(previous) === JSON.stringify(kept) ? previous : kept)
     }
     fit()
     const observer = new ResizeObserver(fit)
-    observer.observe(bar)
-    observer.observe(measure)
-    return () => observer.disconnect()
-  }, [signature, currentId, grouped, toolWidth])
+    const observeTools = () => {
+      observer.disconnect()
+      observer.observe(bar)
+      observer.observe(measure)
+      if (!tools) return
+      observer.observe(tools)
+      Array.from(tools.children).forEach((control) => observer.observe(control))
+    }
+    const changes = tools ? new MutationObserver(() => { observeTools(); fit() }) : null
+    observeTools()
+    if (tools) changes?.observe(tools, { childList: true, characterData: true, subtree: true })
+    return () => { observer.disconnect(); changes?.disconnect() }
+  }, [signature, currentId, grouped, toolWidth, measureTools])
+  useLayoutEffect(() => {
+    if (moveFocus.current) menuButton.current?.focus()
+    moveFocus.current = false
+  }, [visible])
   if (!tabs.length && !grouped) return null
   const shown = visible ? tabs.filter((task) => visible.includes(task.id)) : tabs
   return (
@@ -310,7 +336,7 @@ function StageTab({ task }: { task: WorkspaceTask }): React.JSX.Element {
   return (
     <span className="ic-wrap" ref={(node) => { anchor.current = node }} onPointerEnter={handlers.onPointerEnter}
       onPointerLeave={handlers.onPointerLeave} onPointerDown={handlers.onPointerDown}>
-      <button type="button" className="ws-tab" aria-current={task.current ? 'step' : undefined} disabled={!task.current && !!why}
+      <button type="button" className="ws-tab" data-tab={task.id} aria-current={task.current ? 'step' : undefined} disabled={!task.current && !!why}
         onFocus={handlers.onFocus} onBlur={handlers.onBlur} onClick={() => { if (!task.current) task.open?.() }}>
         <span className="ws-tab-name">{task.label}</span>
         <span className={`ws-tab-word ws-tab-${word}`}>{word}</span>

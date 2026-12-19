@@ -23,6 +23,7 @@
 .ws-top > .top { height: 40px; padding: 0 16px; }
 .ws-top .runs-menu { top: 40px; }
 .ws-bar {
+  --ws-state-width: 170px;
   grid-area: bar;
   display: flex;
   align-items: center;
@@ -40,9 +41,12 @@
   gap: 6px;
   overflow: hidden;
 }
+.ws-bar-measured .ws-bar-tools { min-width: min-content; }
+.ws-bar-measured .ws-state { flex: 0 1 var(--ws-state-width); min-width: 0; }
+.ws-bar-tools-measuring { flex: none; width: max-content; }
 .ws-state {
   flex: none;
-  width: 170px;
+  width: var(--ws-state-width);
   text-align: right;
   font-size: 12px;
   color: #a3a3a3;

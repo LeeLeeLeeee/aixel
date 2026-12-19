@@ -48,8 +48,10 @@
 .dw-wipe-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .dw-overlay:focus-within { outline: 2px solid var(--ws-orange); }
 .dw-opacity { width: 70px; }
-.dw .ws-bar-tools .dw-pixel-retry { width: 96px; }
-.dw .ws-bar-tools .dw-pixel-source { width: 132px; }
+.dw .ws-bar-tools .dw-pixel-retry { min-width: max(96px, calc(5.5em + 26px)); }
+.dw .ws-bar-tools .dw-pixel-source { flex: 0 1 auto; min-width: 132px; }
+.dw .ws-info { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.dw .ws-status:has(.ws-note:not(:empty)) .ws-info { max-width: 50%; }
 .dw-result-menu-button { anchor-name: --pixel-result-menu; }
 .dw-result-menu {
   position: fixed;

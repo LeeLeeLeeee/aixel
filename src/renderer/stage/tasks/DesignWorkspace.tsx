@@ -350,7 +350,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             onAdded={(message) => { setRenderPicker(false); setRenderNote(message); open('시안 고르기') }} />
         </section> : showSettings ? <section className="dw-side"><button className="ws-btn" type="button" onClick={() => setShowSettings(false)}>닫기</button>
           {p.settings}{flow.useSeg}</section> : undefined}
-        bar={bar} toolWidth={step === '픽셀화' ? 650 : step === '시안 고르기' ? 670 : undefined}
+        bar={bar} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 : undefined}
         state={state.replace('이미지 개선 그만둠 · 받은 시안 그대로', '이미지 개선 그만둠 · 시안 유지')} stateDetail={state} next={next}
         tools={<>
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />
@@ -365,7 +365,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}
         redo={redo} note={detail ?? p.note ?? renderNote}
-        info={[step === '픽셀화' ? `팔레트 · ${pixel.paletteName}` : '', provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
+        info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', step === '픽셀화' ? `팔레트 · ${pixel.paletteName}${assets?.palette ? ` · ${assets.palette.colors.length}색` : ''}` : assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}
         {step === '픽셀화' && sizeOpen && pixel.target && <PixelSizeDialog target={pixel.target} game={pixel.pixelSizeGame}
           picture={pixel.sourcePicture} palette={pixel.paletteName} tool={pixel.tool} onTool={pixel.selectTool} onApply={pixel.selectTarget}
