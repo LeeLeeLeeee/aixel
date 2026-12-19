@@ -47,6 +47,8 @@ type Props = {
   onLibrary(): void
   onStage(id: string): void
   onClassic?: () => void
+  /** W96: 「이 벽에 맞는 문틀 벌 만들기」 on a confirmed box wall set's 05: 새 에셋 as 문틀 벌 with this wall set picked. */
+  onMakeDoorSet?: () => void
   onPick(id: string): void
   onEdit(view: StageView): void
   onRegion?: (cut: string, layer: string, cells: CellPoint[], reason: string) => void
@@ -65,7 +67,7 @@ type Props = {
   }
 }
 
-const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트' }
+const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
 // W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
 const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 
@@ -594,6 +596,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         {pieces.map((_, i) => <option key={i} value={i}>조각 {i + 1}</option>)}
       </select> : null}
       {changedWords ? <button className="ws-btn" onClick={() => setShowSettings(true)}>새 판 고르기</button> : null}
+      {boxWall && stageId === WALL_FINISH_STAGE && stage.state === 'confirmed' && p.onMakeDoorSet
+        ? <button type="button" className="ws-btn" onClick={p.onMakeDoorSet}>이 벽에 맞는 문틀 벌 만들기</button> : null}
       {cut && brokenSeams ? <button className="ws-btn" disabled={!canEdit} onClick={() => void edit({ kind: 'restore-seams', cut: cut.id })}>이음 되돌리기</button> : null}
       {cut && p.candidate?.onFillHoles && !boxWall ? <button className="ws-btn" disabled={!canEdit} onClick={() => {
         setFillBefore(result?.afterPreview ?? null)

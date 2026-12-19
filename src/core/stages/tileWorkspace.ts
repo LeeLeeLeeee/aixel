@@ -121,7 +121,7 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
   const base = protectedBase ? decodePng(await framePng(ctx.asset, protectedBase, edit.cut)) : image
   const maskDoc = protectedBase ?? doc
   const savedMortar = maskDoc.tileMortar?.[edit.cut]
-  const mortar = savedMortar ?? (settings.kind === 'tileset' || paintsEveryCell(settings) ? undefined : tileMortarCells(settings, base))
+  const mortar = savedMortar ?? (settings.kind === 'tileset' || settings.kind === 'door' || paintsEveryCell(settings) ? undefined : tileMortarCells(settings, base))
   const editable = tileEditableMask(settings, base, maskDoc.finish?.kind === 'tileset' ? maskDoc.finish.tiles.indexOf(edit.cut) : undefined, mortar, !!protectedBase)
   const repairProtected = edit.repairProtected === true
   const repair = repairProtected && settings.kind === 'wall' && !edit.seam

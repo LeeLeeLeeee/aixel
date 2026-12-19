@@ -1,4 +1,5 @@
 import { stat } from 'node:fs/promises'
+import { doorCellId } from './kinds/doorExport'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
@@ -345,7 +346,7 @@ export async function inspectLayeredProp(lib: Library, assetId: string, version:
 /** Compare saved production settings to the game's current rules. */
 export async function assetRoomWarning(asset: AssetHandle, gameId = asset.meta.profile?.gameId): Promise<string | null> {
   const { kind, method } = asset.meta
-  if (!gameId || (kind !== 'prop' && kind !== 'material' && kind !== 'tileset' && kind !== 'wall')) return null
+  if (!gameId || (kind !== 'prop' && kind !== 'material' && kind !== 'tileset' && kind !== 'wall' && kind !== 'door')) return null
   try {
     const profile = await readProfile(asset.lib, gameId)
     const settings = kind !== 'prop' ? (await readTileRequest(asset))?.settings
@@ -359,7 +360,9 @@ export async function assetRoomWarning(asset: AssetHandle, gameId = asset.meta.p
 
 /** The bundle last published in `exports/<assetId>/`, or null when the asset was never sent. */
 export async function lastExport(lib: Library, assetId: string): Promise<{ exportVersion: number; at: string } | null> {
-  const path = join(libraryPaths.export(lib.root, assetId), 'export.json')
+  // W96: a door set has no bundle of its own; every one of its sends publishes the 「위 닫힘」 cell.
+  const own = join(libraryPaths.export(lib.root, assetId), 'export.json')
+  const path = await exists(own) ? own : join(libraryPaths.export(lib.root, doorCellId(assetId, 'up', 'closed')), 'export.json')
   if (!(await exists(path))) return null
   return {
     exportVersion: asInt(asRecord(await readJson(path), 'export.json').exportVersion, 'exportVersion', 1),

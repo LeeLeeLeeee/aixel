@@ -1,4 +1,4 @@
-import { BOX_WALL_MATERIAL_SLOT, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, isBoxWall } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, isBoxWall } from '../../shared/tileKinds'
 import { join } from 'node:path'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
@@ -155,6 +155,13 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
       saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
       continue
     }
+    if (request?.settings.kind === 'door') {
+      // W96: the door set's own wall set and leaf material, as its settings name them.
+      const { door } = request.settings
+      if (choice.assetId !== (slot.id === DOOR_WALL_SLOT ? door.wall : door.leaf)) throw new Error(`${slot.label}의 에셋을 확인해 주세요`)
+      saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
+      continue
+    }
     if (request?.settings.kind !== 'tileset' || (slot.id !== 'upper' && slot.id !== 'lower')) throw new Error('재질을 쓸 자리를 골라 주세요')
     const settings = request.settings.tileset
     const side = settings[slot.id]
@@ -163,7 +170,7 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
     for (const color of output.palette) palette.add(color)
     saved.push({ slot: choice.slot, assetId: choice.assetId, version: choice.version, name: source.meta.name })
   }
-  if (slots.some((slot) => slot.required && !seen.has(slot.id))) throw new Error(request?.settings.kind === 'wall' ? '재질의 확정 판을 골라 주세요' : '위아래 재질의 확정 판을 골라 주세요')
+  if (slots.some((slot) => slot.required && !seen.has(slot.id))) throw new Error(request?.settings.kind === 'wall' ? '재질의 확정 판을 골라 주세요' : request?.settings.kind === 'door' ? '벽 세트와 문짝 재질의 확정 판을 골라 주세요' : '위아래 재질의 확정 판을 골라 주세요')
   if (palette.size > 64) throw new Error('프로필과 재질의 팔레트를 합하면 64색이 넘습니다')
   if (saved.length) await writeJsonAtomic(inputPath(asset), { schemaVersion: 1, choices: saved } satisfies AssetInputsFile)
 }

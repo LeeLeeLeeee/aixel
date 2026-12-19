@@ -111,6 +111,8 @@ export interface StageScreenProps {
   onLibrary: () => void
   /** Starts a character from the cut being viewed in a confirmed 04 render. */
   onCreateFromRender: (source: { version: InputVersionRef; set: SceneSetView; cut: SceneCutKey }) => void
+  /** W96: 새 에셋 as 문틀 벌 for this (box wall) asset. */
+  onCreateDoorSet?: () => void
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
@@ -1850,7 +1852,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     return <><TileWorkspace edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
-      onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined}
+      onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
         ...(kind === 'wall' && run?.worker.type === 'app' && result.tileChecks?.some(({ id, ok }) => id === 'alpha' && !ok) && {

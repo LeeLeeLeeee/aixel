@@ -307,6 +307,7 @@ export async function exportTileFiles(
   asset: AssetHandle, version: VersionFile<PixelDocument>, settings: TileKindSettings, finish: TileKindFinish | null, options: RunOptions
 ): Promise<TileExport> {
   if (settings.kind === 'wall') return exportWall(asset, version, settings, finish)
+  if (settings.kind === 'door') throw new Error('문틀 벌은 칸마다 소품 묶음으로 보냅니다.')
   const pythonPath = options.pythonPath ?? (await findPython()).path
   if (settings.kind === 'material') return exportMaterial(asset, version, settings, finish, { ...options, pythonPath })
   return exportTileset(asset, version, settings, finish, { ...options, pythonPath })

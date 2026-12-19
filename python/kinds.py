@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 
+import kinds_door
 import kinds_item
 import kinds_material
 import kinds_poses
@@ -23,6 +24,7 @@ MODES = {
     "tileset-check": kinds_tileset.check_tiles,
     "tileset-motion": kinds_tileset.bake_motion,
     "wall": kinds_wall.run,
+    "door": kinds_door.run,
 }
 
 
