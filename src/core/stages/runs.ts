@@ -183,9 +183,12 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
   const { tile, kindRequest } = run
-  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}`
-    : ctx.id === PIXEL && tile ? tile.settings.kind === 'wall' ? '02-pixel-wall' : '02-pixel-tiles'
-      : isDirectionParts(ctx.id) ? PARTS : ctx.id
+  const tileKind = tile?.settings.kind
+  const tileGuide = tileKind === 'material' || tileKind === 'tileset' ? 'tiles' : tileKind
+  let guideName: string = isDirectionParts(ctx.id) ? PARTS : ctx.id
+  if (ctx.id === DESIGN && (kindRequest || tile)) guideName = `01-${(kindRequest ?? tile)!.settings.kind}`
+  else if (ctx.id === PIXEL && tileGuide) guideName = `02-pixel-${tileGuide}`
+  else if (ctx.id === TOUCH && (tileGuide === 'tiles' || tileGuide === 'wall')) guideName = `04-touch-${tileGuide}`
   // W95: a box wall asks for its material only (a repeating swatch); its pieces are composed by the app.
   const wall = guideName === '01-wall' && tile?.settings.kind === 'wall' ? tile.settings.wall : null
   const guide = wall && isFrontWall(wall) ? topWallDesignGuide(wall)

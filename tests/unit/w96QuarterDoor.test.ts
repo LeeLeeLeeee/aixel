@@ -102,7 +102,7 @@ async function quarterDoorSet() {
   const { asset } = await createKindAsset({ root: lib.root, name: '돌문', request: '돌문', gameId: null, settings,
     assetInputs: [{ slot: DOOR_WALL_SLOT, assetId: wall.meta.assetId, version: wallRef },
       { slot: DOOR_LEAF_SLOT, assetId: leaf.asset.meta.assetId, version: leaf.ref }] })
-  return { lib, asset, settings, ...stages(lib, asset) }
+  return { lib, asset, wall, settings, ...stages(lib, asset) }
 }
 
 describe('W96 쿼터뷰 문틀 벌 설정과 칸', () => {
@@ -136,6 +136,26 @@ describe('W96 쿼터뷰 문틀 벌 설정과 칸', () => {
 })
 
 describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
+  it('벽 손질에 벽 면 규칙을 쓰고 문틀 픽셀 검사에 재질·타일셋 규칙을 쓰지 않는다', async () => {
+    const d = await quarterDoorSet()
+    const worker: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
+    const touch = stages(d.lib, d.wall).target('04-touch')
+    const repair = await prepareStageRun({ target: touch, worker,
+      task: { kind: 'redo', redo: { kind: 'painted', reason: '이음새를 잇기', cells: [{ x: 0, y: 0 }] } },
+      seenDraftHash: hash(await openStage(touch)) }, { pythonPath })
+    expect.soft(repair.prompt).toContain('같은 방향을 향한 면의 밝기를 맞춥니다.')
+    expect.soft(repair.prompt).not.toContain('몸의 바깥선은 한 칸으로 닫고')
+
+    await openStage(d.target('01-design'))
+    await d.confirm('01-design')
+    await d.run('02-pixel')
+    const check = await prepareStageRun({ target: d.target('02-pixel'), worker,
+      task: { kind: 'check', question: '문틀을 확인해 주세요.' }, seenDraftHash: null }, { pythonPath })
+    expect(check.prompt).toContain('문틀 픽셀 검사')
+    expect(check.prompt).toContain('문틀을 확인해 주세요.')
+    expect(check.prompt).not.toContain('재질·타일셋 픽셀 검사')
+  })
+
   it('쿼터뷰 벽 세트로 그리고 05를 지나 높이마다 소품 묶음으로 나간다', async () => {
     const d = await quarterDoorSet()
     await openStage(d.target('01-design'))

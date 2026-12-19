@@ -7,7 +7,7 @@ import type { BaseMapFile, BaseMapView } from './tileBaseMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
-import type { KindPixelizationSize, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
+import type { KindPixelizationSize, PixelizationDraftMethod, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -846,6 +846,7 @@ interface PixelizationPictures {
   draft: string
   result: string
   resultHash: string
+  draftMethod?: PixelizationDraftMethod
   /** W90 토리 ⑤: how this very source was put on this result; absent for results kept before it was saved. */
   fit?: PixelizationFit
 }

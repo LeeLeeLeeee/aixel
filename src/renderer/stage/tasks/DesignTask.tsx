@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CharacterTaskView, DesignPreview } from '../../../shared/characterTasks'
 import type { PixelLogicalSize, RunView } from '../../../shared/runs'
 import type { StageTarget, StageView } from '../../../shared/stages'
-import type { PixelizationTargetSize } from '../../../shared/styles'
+import type { PixelizationDraftMethod, PixelizationTargetSize } from '../../../shared/styles'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { DesignBatchCard, RedoCard, StartCard } from '../Cards'
 import { usePixelGridPick } from '../PixelGridPick'
@@ -169,12 +169,12 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const run = stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   // 받기 on a 픽셀화 결과: take it, confirm the 시안 with it, and go on to 픽셀 손질 (the details are fixed there by hand).
-  const takePixelization = async (runId: string, { targetSize, source }: { targetSize: PixelizationTargetSize; source: 'improved' | 'design' }): Promise<void> => {
+  const takePixelization = async (runId: string, { targetSize, source, draftMethod }: { targetSize: PixelizationTargetSize; source: 'improved' | 'design'; draftMethod: PixelizationDraftMethod }): Promise<void> => {
     // A character's 픽셀화 결과 is made for its 키 (an item's, a prop's or an effect's size is never asked here).
     if (!takeHash || targetSize.kind !== undefined) return
     setBusy(true)
     try {
-      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: takeHash, redrawRunId: runId, pixelization: { targetSize, source } })
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: takeHash, redrawRunId: runId, pixelization: { targetSize, source, draftMethod } })
       if (!r.ok) return setFailed(r.error)
       if (r.handedOff === false) {
         reload()
