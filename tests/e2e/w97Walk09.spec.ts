@@ -68,7 +68,8 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await expect(box).toContainText('aixel 보관함 → ' + gameName)
         await expect(box.getByText('받는 곳', { exact: true })).toBeVisible()
         await expect(box.getByText('보낼 판', { exact: true })).toBeVisible()
-        await expect(box.getByText('방향', { exact: true })).toHaveCount(0)
+        await expect(box.locator('dt')).toHaveText(['받는 곳', '보낼 판', '동작', '방향'])
+        await expect(box).toContainText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')
         await shot('01-pose-only')
         await box.getByRole('button', { name: '닫기' }).click()
         for (const motion of ['걷기', '등불 휘두르기']) {
@@ -88,6 +89,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await next.click()
         await expect(box).toContainText('걷기 1판 · 6컷')
         await expect(box).toContainText('등불 휘두르기 1판 · 4컷')
+        await expect(box).toContainText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')
         await shot('01-motions')
         await box.getByRole('button', { name: '닫기' }).click()
       })
