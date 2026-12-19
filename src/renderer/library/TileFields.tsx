@@ -278,7 +278,7 @@ export function TileFields({ root, kind, form, profile, profiles, outputs, onCha
     {sizeField}
     {kind === 'wall' ? <div>
       <div className="field-label">시점</div>
-      <span>{wallView(profile) === 'top-down' ? '위에서 봄' : VIEWS[wallView(profile)]}</span>
+      <span>{wallView(profile) === 'top-down' ? '위에서 봄' : VIEWS[wallView(profile)]}{profile ? <span className="hint"> · 게임 제작 시점 따름</span> : null}</span>
     </div> : viewField}
     {kind === 'tileset' ? <>
       {/* The reason sits on the label line, so picking 빈 곳 moves nothing below. */}

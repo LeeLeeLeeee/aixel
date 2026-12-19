@@ -5,7 +5,7 @@ import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { Band } from '../stage/TileMotionCard'
-import { MaterialPatternNotice } from '../stage/MaterialPatternNotice'
+import { MaterialPatternNotice, useWallMaterialDense, WallMaterialNotice } from '../stage/MaterialPatternNotice'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
@@ -72,6 +72,23 @@ type Props = {
 }
 
 const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
+
+/**
+ * W99 g3 (B17): the 맵 칠하기 tab's state word. A tileset's map is optional: left empty it is 건너뜀, not 남음. A material's
+ * 바탕과 장식 is ended by confirming it, so it stays 남음 until then.
+ */
+export function mapTabStatus(kind: Props['kind'], open: boolean, painted: boolean): '지금' | '끝' | '남음' | '건너뜀' {
+  return open ? '지금' : painted ? '끝' : kind === 'tileset' ? '건너뜀' : '남음'
+}
+
+/**
+ * W99 g3 (B04): what 「다시 요청」 sends in the AI 영역 tool. A material redraws all its variants together, so with no cell
+ * picked (as when 「굵은 무늬로 다시 요청」 brought the person here from a wall) it asks for the whole cut, not 0칸.
+ */
+export function regionRequest(kind: Props['kind'], region: CellPoint[], cut: { width: number; height: number }): { label: string; cells: CellPoint[] } {
+  if (region.length || kind !== 'material') return { label: `선택한 ${region.length}칸 다시 요청`, cells: region }
+  return { label: '전체 다시 요청', cells: Array.from({ length: cut.width * cut.height }, (_, i) => ({ x: i % cut.width, y: Math.floor(i / cut.width) })) }
+}
 // W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
 const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 
@@ -442,6 +459,11 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // W82 Tkind (KindWall): a wall's blocking check with marks: which piece it is in, and its cells on that piece.
   const pieces = wallPieces(settings)
   const boxWall = settings?.kind === 'wall' && isBoxWall(settings.wall)
+  // W99 g3 (B04): the box wall's material, as its stages used it, checked at the wall's size on every wall stage.
+  const asked = cut ? regionRequest(p.kind, region, cut) : null
+  const wallMaterialInput = boxWall ? p.stages.flatMap(({ assetInputs }) => assetInputs ?? []).find(({ source }) => source?.kind === 'material') : undefined
+  const wallMaterialDense = useWallMaterialDense(root, wallMaterialInput ? wallMaterialInput.used ?? wallMaterialInput.latest : null,
+    settings?.kind === 'wall' && isBoxWall(settings.wall) ? settings.wall : null)
   // W95 5-5: 손질 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them.
   const brokenSeams = boxWall && stageId === '04-touch' && !p.candidate && !p.waiting && !!stage.checks?.checks.some(({ id, ok }) => id === BOX_SEAMS_CHECK && !ok)
   // W95 리뷰 6: an input that changed is said in the state word (「재질 새 판」, 「앞 판 바뀜」); 「새 판 고르기」 opens 작업 값·실행,
@@ -506,7 +528,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const wordsEdge = inPieces && !edgeAsk && edgeOn
   const stageTabs = p.stages.flatMap((item) => !piecesTab || !pieceStages.includes(item) ? [stageTab(item)] : item === pieceStages[0] ? [piecesTab] : [])
   const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '맵 칠하기', current: mapOpen,
-    status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []
+    status: mapTabStatus(p.kind, mapOpen, painted), open: () => openMap(true) }] : []
   const edgeTab = edgeOn && p.kind === 'tileset' ? [{ id: 'edge-shape', label: '경계 모양', current: edgeShown,
     status: edgeShown ? '지금' : edgeSaved ? '끝' : '남음', open: () => openEdge(true) }] : []
   // W83 E1: 맵 칠하기 · 경계 모양 · 16조각. Seven steps make the 묶음 단추 (결정 4): the map and the shape are one group, the
@@ -616,9 +638,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         setCompare(true)
       }}>구멍 메우기</button> : null}
       {mode === 'region' && !paintWhy ? <span className="tw-region"><input aria-label="손질할 내용" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <button className="ws-btn" disabled={!cut || !work?.layerId || !region.length || !reason.trim() || !canRegion} onClick={() => {
-          if (cut && work?.layerId) p.onRegion?.(cut.id, work.layerId, region, reason.trim())
-        }}>선택한 {region.length}칸 다시 요청</button></span> : null}
+        <button className="ws-btn" disabled={!cut || !work?.layerId || !asked?.cells.length || !reason.trim() || !canRegion} onClick={() => {
+          if (cut && work?.layerId && asked) p.onRegion?.(cut.id, work.layerId, asked.cells, reason.trim())
+        }}>{asked?.label ?? `선택한 ${region.length}칸 다시 요청`}</button></span> : null}
     </div>}
     tools={<>
       {tools.map(({ id, label, icon }) => <IconButton key={id} icon={icon} label={label} tip="right" pressed={activeTool === id}
@@ -645,6 +667,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     canvas={<div className="tw-layout">
       <ErrorCanvasArrival root={root} assetId={assetId} stageId={stageId} />
       <div className="tw-main-picture">
+        {boxWall ? <WallMaterialNotice dense={!!wallMaterialDense} /> : null}
         {stageId === MATERIAL_FINISH_STAGE ? <MaterialPatternNotice
           checks={p.waiting ? result?.tileChecks : stage.checks?.checks} disabled={!canRegion || !!paintWhy}
           onRedo={(why) => {

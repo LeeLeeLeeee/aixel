@@ -63,7 +63,7 @@ describe('M6a 종류 단계', () => {
     await expect(createKindAsset({ root: lib.root, name: '칼', request: '칼', gameId: null, settings: item(false, potion.meta.assetId) }))
       .rejects.toThrow('손에 드는 물건일 때만')
     await expect(createKindAsset({ root: lib.root, name: '불', request: '불', gameId: null, settings: { kind: 'effect', effect: { ...effect.effect, frameCount: 65 } } }))
-      .rejects.toThrow('프레임 수는 1부터 64장까지')
+      .rejects.toThrow('컷 수는 1부터 64까지')
   })
 
   it('소품은 차지하는 칸과 위쪽 여유로 캔버스를 정하고 마무리를 보냅니다', async () => {

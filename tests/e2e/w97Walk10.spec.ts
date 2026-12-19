@@ -228,7 +228,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await expect(next).toBeEnabled({ timeout: 30_000 })
         await button('굵은 무늬로 다시 요청').click()
         await expect(page.getByLabel('손질할 내용')).toHaveValue(materialPattern.redo.reason)
-        await expect(button('선택한 0칸 다시 요청')).toBeDisabled()
+        await expect(button('전체 다시 요청')).toBeEnabled()
         await expect(page.locator('.ws-state')).toHaveText('작업본')
         await shot('03b-material-redo')
         const store = new StageStore<PixelDocument>(asset, '05-material')
