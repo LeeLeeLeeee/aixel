@@ -736,21 +736,29 @@ def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_
     return mapped
 
 
-def box_rooms(picture, size, floor, actor, review):
-    """The two sample rooms side by side, a cell apart, the actor standing on the middle floor cell of each."""
-    import box_wall
-    pieces, shades = box_wall.from_atlas(picture, size), box_wall.shade_pieces(size)
-    rooms = [Image.fromarray(box_wall.render_room(pieces, shades, rows, floor)) for rows in box_wall.SAMPLE_ROOMS]
+def box_room_sheet(plans, render, size, actor, extent=0):
+    """Draw top-down room plans with the actor on the middle cell and a one-cell margin."""
+    rooms = [Image.fromarray(render(rows)) for rows in plans]
     if actor is None:
         actor = sample_actor(size)
-    sheet = Image.new("RGBA", (sum(room.width for room in rooms) + (len(rooms) + 1) * size, max(room.height for room in rooms) + 2 * size), "#242836")
-    left = size
-    for room, rows in zip(rooms, box_wall.SAMPLE_ROOMS):
+    width = max(extent, sum(room.width for room in rooms)) + (len(rooms) + 1) * size
+    height = max(extent, max(room.height for room in rooms)) + 2 * size
+    sheet = Image.new("RGBA", (width, height), "#242836")
+    left = (width - sum(room.width for room in rooms) - (len(rooms) - 1) * size) // 2
+    for room, rows in zip(rooms, plans):
         top = (sheet.height - room.height) // 2
         sheet.paste(room, (left, top))
         x, y = len(rows[0]) // 2, len(rows) // 2
         sheet.alpha_composite(actor, (left + x * size + (size - actor.width) // 2, max(0, top + (y + 1) * size - actor.height)))
         left += room.width + size
+    return sheet
+
+
+def box_rooms(picture, size, floor, actor, review):
+    import box_wall
+    pieces, shades = box_wall.from_atlas(picture, size), box_wall.shade_pieces(size)
+    sheet = box_room_sheet(box_wall.SAMPLE_ROOMS, lambda rows: box_wall.render_room(pieces, shades, rows, floor),
+                           size, actor)
     review("room.png", BOX_ROOM_LABEL, sheet)
     return shades
 

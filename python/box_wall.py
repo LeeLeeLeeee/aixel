@@ -601,6 +601,12 @@ def shade_atlas(shades):
     return np.concatenate([shades[role] for role in SHADE_ROLES], axis=1)
 
 
+def turn_room(rows, turns):
+    for _ in range(turns % 4):
+        rows = ["".join(row) for row in zip(*reversed(rows))]
+    return rows
+
+
 def render_room(pieces, shades, rows, floor=None):
     """A sample room put together the way the game draws it: floor, shade, then walls. Exits stay empty."""
     size = pieces[0][ROLES[0]].shape[0]

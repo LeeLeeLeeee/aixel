@@ -182,12 +182,21 @@ class QuarterDoorTest(unittest.TestCase):
         atlas, doors = setup(16)
         sheet = door.review(atlas, doors, 16)
         closed, opened = door.rooms(atlas, doors, 16, "closed"), door.rooms(atlas, doors, 16, "open")
-        self.assertEqual(sheet.size, (2 * closed.width, closed.height))
-        self.assertGreater(int((np.asarray(closed) != np.asarray(opened)).any(axis=-1).sum()), 0)
+        locked = door.rooms(atlas, doors, 16, "locked")
+        self.assertEqual(sheet.size, (3 * closed.width, closed.height))
+        width = closed.width // 4
+        for turn in range(4):
+            for state, room in enumerate((closed, opened, locked)):
+                x = (turn * 3 + state) * width
+                np.testing.assert_array_equal(np.asarray(sheet)[:, x:x + width],
+                                              np.asarray(room)[:, turn * width:(turn + 1) * width])
+        self.assertFalse(np.array_equal(np.asarray(closed), np.asarray(opened)))
+        self.assertFalse(np.array_equal(np.asarray(closed), np.asarray(locked)))
         # Turning the room and lowering its front walls changes which frames stand where.
-        cells = np.asarray(closed).reshape(len(q.LIGHT["rooms"]) * 2, closed.height // 6, 4, closed.width // 4, 4)
-        self.assertFalse(np.array_equal(cells[0, :, 0], cells[1, :, 0]))
-        self.assertFalse(np.array_equal(cells[0, :, 0], cells[0, :, 1]))
+        height = closed.height // (2 * len(q.LIGHT["rooms"]))
+        first = np.asarray(closed)[:height, :width]
+        self.assertFalse(np.array_equal(first, np.asarray(closed)[height:2 * height, :width]))
+        self.assertFalse(np.array_equal(first, np.asarray(closed)[:height, width:2 * width]))
 
 
 class QuarterDoorStageTest(unittest.TestCase):
@@ -247,7 +256,8 @@ class QuarterDoorStageTest(unittest.TestCase):
         self.assertEqual([row["id"] for row in checks if not row["ok"]], [])
         self.assertTrue({"doorPassage", "doorLight", "doorLeaf", "doorLines", "doorStates"} <= {row["id"] for row in checks})
         room = next((folder / "out").rglob("room.png"))
-        self.assertEqual(Image.open(room).width % 8, 0)
+        with Image.open(room) as image:
+            self.assertEqual(image.width % 8, 0)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ from PIL import Image
 import box_door
 import box_wall as box
 import quarter_box_synthesis as q
-from quarter_box_wall import RULES as WALL, geometry, positions, room_pieces
+from quarter_box_wall import RULES as WALL, geometry, positions
 
 RULES = box_door.RULES["quarter"]
 SIDES = box_door.SIDES
@@ -510,67 +510,25 @@ def door_side(rows, x, y):
 def rooms(atlas, doors, size, state, floor=None, actor=None, plans=None):
     """The wall set's sample rooms with every door frame in `state`: one column per clockwise turn, the rooms high and
     with the front walls low in turn. The frames are those a room picks: the screen side, low only on a lowered front."""
-    atlas = np.asarray(atlas)
-    count = wall_count(atlas, size)
-    plans = plans or q.LIGHT["rooms"]
-    n, high = size // 2, geometry(size)["highHeight"]
-    extent = max(len(rows) + len(rows[0]) for rows in plans)
-    width, height = extent * n + size, high + (extent * n + 1) // 2 + size
-    sheet = Image.new("RGBA", (4 * width, len(plans) * 2 * height))
-    walls = Image.fromarray(atlas)
-    tiles = {(i, j): walls.crop((i * size, j * 2 * size, (i + 1) * size, (j + 1) * 2 * size))
-             for i in range(len(box.ROLES)) for j in range(count * 2)}
     pictures = {key: Image.fromarray(np.ascontiguousarray(frames[state])) for key, frames in doors.items()}
-    shadows = [Image.fromarray(piece) for piece in (q.shade_pieces(size)[role] for role in box.SHADE_ROLES)]
-    square = box.floor_tile(floor, size)
-    grounds = {offset: Image.fromarray(q.project_floor(square, size, offset)) for offset in ((0, .5) if n % 2 else (0,))}
-    for plan, rows in enumerate(plans):
-        cells = [(x, y) for y, row in enumerate(rows) for x, ch in enumerate(row) if ch == "."]
-        centre = min(cells, key=lambda p: (2 * p[0] - len(rows[0]) + 1) ** 2 + (2 * p[1] - len(rows) + 1) ** 2)
-        for turns in range(4):
-            for low in (False, True):
-                room = room_pieces(rows, turns, low, count)
-                w, h = len(room.rows[0]), len(room.rows)
-                left = (width - (w + h) * n) // 2
-                top = high + (height - high - (w + h) * n // 2) // 2
-                picture = Image.new("RGBA", (width, height))
-                floor_cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
-                for x, y in floor_cells:
-                    px, py = positions(size, h, x, y)["shade"]
-                    picture.alpha_composite(grounds[py - (x + y) * n / 2], (left + px, top + py))
-                    if (x, y) in room.shades:
-                        picture.alpha_composite(shadows[room.shades[x, y]], (left + px, top + py))
-                standing = {at: ("wall", at) for at in room.pieces}
-                for x, y in floor_cells:
-                    if room.rows[y][x] in "Dd" and door_side(room.rows, x, y):
-                        standing[x, y] = ("door", door_side(room.rows, x, y))
-                standing[centre] = ("actor", None)
-                for (x, y), (what, data) in sorted(standing.items(), key=lambda item: sum(item[0])):
-                    pos = positions(size, h, x, y)
-                    if what == "actor":
-                        if actor is not None:
-                            px, py = pos["shade"]
-                            picture.alpha_composite(actor, (left + px + n - actor.width // 2, top + py + (n + 1) // 2 - actor.height))
-                        continue
-                    px, py = pos["wall"] if what == "wall" else pos["frame"]
-                    if what == "wall":
-                        picture.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
-                        continue
-                    side, role = data
-                    bank = BANKS[1] if low and role in WALL["front"] else BANKS[0]
-                    picture.alpha_composite(pictures[side, bank], (left + px, top + py))
-                sheet.paste(picture, (turns * width, (2 * plan + low) * height))
-            centre = (h - 1 - centre[1], centre[0])
+
+    def frame_at(rows, x, y, low):
+        direction = door_side(rows, x, y)
+        if direction is None:
+            return None
+        side, role = direction
+        bank = BANKS[1] if low and role in WALL["front"] else BANKS[0]
+        return pictures[side, bank]
+
+    atlas = np.asarray(atlas)
+    sheet, _, _ = q.rooms(atlas, size, wall_count(atlas, size), floor, actor, plans, frame_at)
     return sheet
 
-
 def review(atlas, doors, size, floor=None, actor=None):
-    """05's sample rooms: the `rooms` sheet's layout (one column per turn, rooms high and low in turn), each room shown
-    closed and open side by side, so the wall set's turnable room view shows both."""
-    states = [state for state in ("closed", "open") if all(state in frames for frames in doors.values())]
+    """The wall sets' sheet layout, with a column for each door state within each turn."""
+    states = next(iter(doors.values())).keys()
     sheets = [rooms(atlas, doors, size, state, floor, actor) for state in states]
-    plans = len(q.LIGHT["rooms"])
-    width, height = sheets[0].width // 4, sheets[0].height // (2 * plans)
+    width = sheets[0].width // 4
     out = Image.new("RGBA", (4 * width * len(sheets), sheets[0].height))
     for column in range(4):
         for k, sheet in enumerate(sheets):

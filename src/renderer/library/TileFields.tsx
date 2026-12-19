@@ -76,6 +76,10 @@ const wallView = (profile: StageDefaults | null): TileView => profile ? profileV
 export function doorWallFits(wall: AssetOutputChoice | null | undefined, profile: StageDefaults | null): boolean {
   return !wall?.boxWall || wall.boxWall.view === wallView(profile)
 }
+export function doorWallChoices(outputs: AssetOutputChoice[], profile: StageDefaults | null): AssetOutputChoice[] {
+  return outputs.filter((row) => row.kind === 'wall' && row.version && row.boxWall && doorWallFits(row, profile))
+}
+
 const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
 const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
@@ -155,8 +159,9 @@ function otherGameNote(row: AssetOutputChoice, profile: StageDefaults | null, vi
   return `${otherGame ? '다른 게임' : '다른 시점'} 재질 · ${materialGame(row, profiles)}${added ? ` · 게임 팔레트 밖 ${added}색 더함` : ''}`
 }
 
-export function TileFields({ kind, form, profile, profiles, outputs, onChange }: {
+export function TileFields({ kind, form, profile, profiles, outputs, onChange, exitSetTaken }: {
   kind: TileKind; form: TileForm; profile: StageDefaults | null; profiles: readonly StageDefaults[]; outputs: AssetOutputChoice[]; onChange: (next: TileForm) => void
+  exitSetTaken?: string | null
 }) {
   const size = form.size ? Number(form.size) : defaultSize(profile)
   const materials = outputs.filter(({ kind }) => kind === 'material')
@@ -220,7 +225,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
     </div>
   }
   if (kind === 'door') {
-    const walls = outputs.filter(({ kind, version, boxWall }) => kind === 'wall' && version && boxWall?.view === (wallView(profile) === 'quarter' ? 'quarter' : 'top-down'))
+    const walls = doorWallChoices(outputs, profile)
     const value = (row: AssetOutputChoice | null | undefined) => row ? `${row.assetId}/${row.version?.version}` : ''
     return <div className="kind-fields">
       <label>벽 세트
@@ -239,8 +244,9 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
       </label>
       <label className="check"><input type="checkbox" checked={!!form.locked} onChange={(e) => onChange({ ...form, locked: e.target.checked })} /> 잠김도 만들기</label>
       <label>벌 이름
-        <input className="input" aria-label="벌 이름" placeholder="예: root_gate" maxLength={32} value={form.exitSet ?? ''} onChange={(e) => onChange({ ...form, exitSet: e.target.value })} />
+        <input className="input" aria-label="벌 이름" aria-describedby="door-set-name-note" aria-invalid={!!exitSetTaken} placeholder="예: root_gate" maxLength={32} value={form.exitSet ?? ''} onChange={(e) => onChange({ ...form, exitSet: e.target.value })} />
       </label>
+      <p className="hint exit-set-note" id="door-set-name-note" aria-live="polite">{exitSetTaken}</p>
       <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽{wallView(profile) === 'quarter' ? ' · 앞벽 낮게 아래·오른쪽' : ''} · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
     </div>
   }

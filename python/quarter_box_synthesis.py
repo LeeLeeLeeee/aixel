@@ -239,14 +239,14 @@ def shade_pieces(size):
     return {role: project_floor(piece, size) for role, piece in box.shade_pieces(size // 2).items()}
 
 
-def rooms(picture, size, count, floor, actor):
+def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
     """Review sheet: one column per clockwise turn, two rows (high, low) per plan."""
     from PIL import Image
     from quarter_box_wall import positions, room_pieces
 
     n = size // 2
     high = geometry(size)["highHeight"]
-    plans = LIGHT["rooms"]
+    plans = plans or LIGHT["rooms"]
     extent = max(len(rows) + len(rows[0]) for rows in plans)
     width, height = extent * n + size, high + (extent * n + 1) // 2 + size
     sheet = Image.new("RGBA", (4 * width, len(plans) * 2 * height))
@@ -282,22 +282,35 @@ def rooms(picture, size, count, floor, actor):
                 top = high + (height - high - (w + h) * n // 2) // 2
                 frame = Image.new("RGBA", (width, height))
                 cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
+                frames = {}
                 for x, y in cells:
                     px, py = positions(size, h, x, y)["shade"]
-                    floor_image, doors = floors[py - (x + y) * n / 2]
-                    tile = floor_image if room.rows[y][x] == "." else doors[int(y in (0, h - 1))]
+                    floor_image, thresholds = floors[py - (x + y) * n / 2]
+                    is_door = room.rows[y][x] != "."
+                    tile = thresholds[int(y in (0, h - 1))] if is_door and frame_at is None else floor_image
                     frame.alpha_composite(tile, (left + px, top + py))
                     if (x, y) in room.shades:
                         frame.alpha_composite(shadows[room.shades[x, y]], (left + px, top + py))
-                for x, y in sorted([*room.pieces, centre], key=sum):
+                    if not is_door or frame_at is None:
+                        continue
+                    door_frame = frame_at(room.rows, x, y, low)
+                    if door_frame is not None:
+                        frames[x, y] = door_frame
+                standing = [*room.pieces, *frames]
+                if actor is not None:
+                    standing.append(centre)
+                for x, y in sorted(standing, key=sum):
                     pos = positions(size, h, x, y)
                     if (x, y) == centre:
                         px, py = pos["shade"]
                         frame.alpha_composite(actor, (left + px + n - actor.width // 2,
                                                       top + py + (n + 1) // 2 - actor.height))
-                        continue
-                    px, py = pos["wall"]
-                    frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
+                    elif (x, y) in frames:
+                        px, py = pos["frame"]
+                        frame.alpha_composite(frames[x, y], (left + px, top + py))
+                    else:
+                        px, py = pos["wall"]
+                        frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
                 sheet.paste(frame, (turns * width, (2 * plan + low) * height))
             centre = (h - 1 - centre[1], centre[0])
     return sheet, shades, unfit

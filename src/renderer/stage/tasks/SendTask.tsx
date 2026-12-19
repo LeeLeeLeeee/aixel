@@ -7,6 +7,7 @@ import type { AssetFinishView } from '../../../shared/stages'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
 import { FinishSetting } from '../FinishSetting'
 import { OldMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
+import { useSendGameName } from '../useSendGameName'
 import { useSendOnce } from '../useSendOnce'
 import type { ChipTone } from '../words'
 import { TaskAction } from './TaskAction'
@@ -132,13 +133,15 @@ const actions: Record<SendActionKind, { state: string; tone: ChipTone; title: st
   ready: { state: '보낼 수 있음', tone: 'mine', title: '보낼 판 준비됨' }
 }
 
-export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions, onBack, onTask, onSend, onSaved }: {
+export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions, onBack, onTask, onSend, onSaved, onFixOld, confirmOld = false }: {
   root: string
   assetId: string
   assetName: string
   view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>
   onLibrary: () => void
   onMotions: () => void
+  onFixOld?: (stageId: string) => void
+  confirmOld?: boolean
   /** The task screen this was opened from. */
   onBack: () => void
   /** B7: the 일 줄 at the top opens a task (its stage) or 동작. */
@@ -147,6 +150,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   onSaved: () => void
 }): React.JSX.Element {
   const { stages } = view
+  const gameName = useSendGameName(root, assetId)
   const runs = useAssetRuns(root, assetId)
   const [read, setRead] = useState<PlanRead>({ state: 'reading', preview: null })
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -160,7 +164,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   const once = useSendOnce(setSending)
   const labels = useMemo(() => new Map(stages.map(({ def }) => [def.id, def.label])), [stages])
 
-  const reload = useCallback(async (signal?: AbortSignal) => {
+  const reload = useCallback(async (signal?: AbortSignal, askOld = false) => {
     setAsk(false)
     setRead((old) => ({ ...old, state: 'reading' }))
     setFinishError(null)
@@ -169,16 +173,19 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
       window.aixelStages.listStages({ root, assetId }).catch(() => null)
     ])
     if (signal?.aborted) return
-    if (result.ok) setRead({ state: 'ready', preview: result.preview })
-    else setRead((old) => ({ state: 'failed', preview: old.preview, error: result.error }))
+    if (result.ok) {
+      const { preview } = result
+      setRead({ state: 'ready', preview })
+      if (askOld && preview.olderSourceMotions.length && !preview.blockers.length) setAsk(true)
+    } else setRead((old) => ({ state: 'failed', preview: old.preview, error: result.error }))
     setFinish(settings?.ok ? settings.graph.finish ?? null : null)
     if (!settings?.ok) setFinishError('덧그리기 설정을 읽지 못했습니다. 다시 읽어 주세요.')
   }, [root, assetId])
   useEffect(() => {
     const abort = new AbortController()
-    void reload(abort.signal)
+    void reload(abort.signal, confirmOld)
     return () => abort.abort()
-  }, [reload])
+  }, [reload, confirmOld])
 
   const { preview } = read
   const kind = sendActionKind(read.state === 'ready' ? preview : null, attempt)
@@ -242,7 +249,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   const sendLabel = sending ? '보내는 중' : completed ? '보냄' : kind === 'retry' ? '다시 보내기' : '게임에 보내기'
   const actionText = ask ? '동작마다 쓰는 기준 판이 다릅니다.'
     : !sending && attempt?.kind === 'records-pending' ? '묶음은 aixel 보관함에 있습니다.'
-    : '대상 · aixel 보관함 → game-workbench'
+    : `대상 · aixel 보관함 → ${gameName}`
 
   return (
     <div className="app task-screen send-task">
@@ -264,7 +271,13 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
         <aside className="task-side">
           <TaskAction chip={{ tone: action.tone, text: action.state }} title={action.title} text={actionText}>
             {ask ? <OldMotionsAsk names={oldMotions} className="send-action-buttons" sendDisabled={locked} showPrompt={false}
-              onSend={send} onFix={() => { setAsk(false); onMotions() }} />
+              onSend={send} onFix={() => {
+                setAsk(false)
+                const row = rows.find(({ kind, direction, olderSource }) => kind === 'motion' && !direction && olderSource)
+                  ?? rows.find(({ kind, olderSource }) => kind === 'motion' && olderSource)
+                if (row && onFixOld) onFixOld(row.stageId)
+                else onMotions()
+              }} />
               : <div className="send-action-buttons">
                 <button className="btn btn-primary" type="button" disabled={locked} onClick={send}>
                   {sendLabel}
@@ -292,7 +305,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
           {recent ? <section className="card" aria-label="aixel 보관함">
             <h2>aixel 보관함 · {recent}번째 묶음</h2>
             <button type="button" className="btn btn-sm" onClick={() => void openArchive()}>보관함에서 보기</button>
-            <p className="hint">game-workbench · 「aixel에서 가져오기」</p>
+            <p className="hint">{gameName} · 「aixel에서 가져오기」</p>
             {folderError ? <details><summary>보관함을 열지 못했습니다</summary><p className="hint">{folderError}</p></details> : null}
           </section> : null}
           <details className="card send-more">

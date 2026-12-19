@@ -154,12 +154,13 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace }: {
+export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails }: {
   root: string
   assetId: string
   want: CharacterWant
   onWorkPlace: (current: { assetId: string; stageId: string } | null) => void
   onLibrary: () => void
+  onSendDetails: (confirmOld: boolean) => void
   /** A task the work screen does not draw yet (디자인, 픽셀): its own screen. */
   onOld: (stageId: string) => void
   /** The 울타리 changed: the pose task cuts the parts again (its choices and comparison). */
@@ -794,11 +795,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
 
   // ── 자리마다 다른 것 ──
   const sendBox = sendOpen ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
-    onFixMotions={(names: string[]) => {
-      const m = motions.find((x) => names.includes(x.name))
-      if (m) openMotion(m.stageId)
-      else setSendOpen(false)
-    }}
+    onDetails={onSendDetails}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
   const sendNext: WorkspaceCommand = { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true), disabledWhy: sendOpen ? '확인 칸에서 보내기' : null }
   // W82: 몸과 동작 묶음의 탭(관절·부위 · 자세 · 동작 · 보내기); the motions are in the 묶음 메뉴.
