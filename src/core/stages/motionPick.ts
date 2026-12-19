@@ -9,11 +9,11 @@ import { dirname, join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction, type RigStageId } from '../../shared/rig'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
 import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
-import { bodyPlanFor } from '../../shared/bodyPlan'
+import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { cutPose, motionLength, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
-import { followsValues, templateById } from '../../shared/motionTemplates'
-import type { PickInfo, PickJob, PickReplan, PickReplanCut, PickRequest, PickStep, PickTry } from '../../shared/motions'
+import { followsValues, MOTION_TEMPLATES, templateById, templatesFor } from '../../shared/motionTemplates'
+import { MODEL_FIRST, type PickInfo, type PickJob, type PickReplan, type PickReplanCut, type PickRequest, type PickStep, type PickTry } from '../../shared/motions'
 import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -144,11 +144,28 @@ function pendingDirections(asset: AssetHandle, job: PickJob): Direction[] {
 }
 
 /** The 「동작 고르기」 part of the motion list, or undefined for a character without a 모형. */
+/**
+ * W99 k4: without a confirmed 모형, a new motion is still planned by the AI from the confirmed 기준 그림 (부위, or 손질
+ * without a confirmed 부위). The body kind, when there is one, names the 기본 동작 offered as references.
+ */
+async function planOnly(asset: AssetHandle): Promise<Pick<PickInfo, 'planOnly'>> {
+  const basis = (asset.meta.partRig ? await latestReference(asset, 'rig') : null) ?? await latestReference(asset)
+  if (!basis) return {}
+  const ref = assetBodyPlan(asset.meta)
+  const own = ref ? templatesFor(ref) : []
+  const names = own.length ? own.map(({ id, name, label, loop }) => ({ id, name, label, loop }))
+    : MOTION_TEMPLATES.filter((t, i) => MOTION_TEMPLATES.findIndex(({ name }) => name === t.name) === i).map(({ id, name, loop }) => ({ id, name, label: name, loop }))
+  return { planOnly: { names, body: ref ? bodyPlan(ref.template, ref.templateVersion)?.label ?? null : null } }
+}
+
 export async function pickInfo(asset: AssetHandle, python?: PythonOptions): Promise<PickInfo | undefined> {
-  if (!asset.meta.partRig || !asset.meta.mannequin) return undefined
+  if (!asset.meta.partRig || !asset.meta.mannequin) {
+    const plan = await planOnly(asset)
+    return plan.planOnly ? { fit: null, canvas: null, directions: [], ready: [], options: [], why: MODEL_FIRST, jobs: [], ...plan } : undefined
+  }
   const ready = await readySteps(asset)
   const model = await screenModel(asset)
-  if (!model) return { fit: null, canvas: null, directions: [], ready, options: [], why: '모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 미리 봅니다', jobs: [] }
+  if (!model) return { fit: null, canvas: null, directions: [], ready, options: [], why: '모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 미리 봅니다', jobs: [], ...await planOnly(asset) }
   const { fit } = model
   const defaults = pickDefaults(fit)
   // M10f: the drawn directions turn the model from the direction 07 drew first (its base).

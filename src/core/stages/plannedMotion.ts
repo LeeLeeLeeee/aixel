@@ -86,10 +86,11 @@ export async function createPlannedMotion(target: AssetTarget, input: { name: st
   const first = await stageAsset(target)
   return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
-    if (!asset.meta.partRig) throw new Error('부위 리그가 있는 캐릭터만 AI 계획으로 동작을 만듭니다')
-    const source = await latestReference(asset, 'rig')
-    if (!source) throw new Error('부위에서 기준 그림을 먼저 확정해 주세요')
+    // W99 k4: no 모형 is needed; the 기준 그림 is the confirmed 부위, or the 손질 판 when there is no confirmed 부위.
+    const rig = asset.meta.partRig ? await latestReference(asset, 'rig') : null
     const base = await latestReference(asset)
+    const source = rig ?? base
+    if (!source) throw new Error('기준 그림을 먼저 확정해 주세요')
     if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
       .some((other) => other.toLowerCase() === name.toLowerCase())) {
       throw new Error('같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요')
@@ -100,7 +101,7 @@ export async function createPlannedMotion(target: AssetTarget, input: { name: st
       request: { name, description, frameCount: 0, loop: input.loop },
       source: versionRef(asset, source),
       plan: { kind: 'draw', rows: [] },
-      aiPlan: { state: 'planning', cuts: [], reference: input.reference }
+      aiPlan: { state: 'planning', cuts: [], reference: input.reference, ...(!rig && { basis: 'draw' as const }) }
     }
     await writeJsonAtomic(settingsPath(stage), settings as unknown as JsonValue)
     await saveAssetMeta(asset)
@@ -109,7 +110,7 @@ export async function createPlannedMotion(target: AssetTarget, input: { name: st
 }
 
 /** The plan run's request: the rules file, the motion and the reference motion's beat, as words. */
-export async function planPrompt(resourceRoot: string, settings: MotionSettings, reference: string | null, limits: AiPlanLimits): Promise<string> {
+export async function planPrompt(resourceRoot: string, settings: MotionSettings, reference: string | null, limits: AiPlanLimits, withModel = false): Promise<string> {
   const guide = await readFile(join(resourceRoot, 'resources', 'stages', 'motion-plan.md'), 'utf8')
   const { request } = settings
   return [
@@ -117,7 +118,9 @@ export async function planPrompt(resourceRoot: string, settings: MotionSettings,
     `동작: 「${request.name}」 ${request.description === request.name ? '' : request.description}`.trim(),
     `반복: ${request.loop ? '예' : '아니요'}`,
     `컷 수: 1–${limits.maxCuts}컷, 컷 시간: ${limits.minMs}–${limits.maxMs}ms`,
-    ...(reference ? [`참고 동작(따를 필요 없음): ${reference}`] : [])
+    ...(reference ? [`참고 동작(따를 필요 없음): ${reference}`] : []),
+    ...(settings.aiPlan?.reference.body ? [`몸 종류: ${settings.aiPlan.reference.body}`] : []),
+    ...(withModel ? ['모형 그림(model.png): 몸의 비율과 관절 위치 참고용입니다. 모형의 자세를 따를 필요는 없습니다.'] : [])
   ].join('\n')
 }
 

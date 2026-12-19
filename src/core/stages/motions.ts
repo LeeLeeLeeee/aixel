@@ -66,7 +66,7 @@ export interface MotionSettings {
 }
 
 /** The plan kind a motion's 기준 그림 is looked up by: an AI-planned motion of a rig character builds on 부위. */
-export const motionSourceKind = (settings: Pick<MotionSettings, 'plan' | 'aiPlan'>): MotionKind => settings.aiPlan ? 'rig' : settings.plan.kind
+export const motionSourceKind = (settings: Pick<MotionSettings, 'plan' | 'aiPlan'>): MotionKind => settings.aiPlan ? settings.aiPlan.basis ?? 'rig' : settings.plan.kind
 
 export const motionStageId = (id: string): string => `motion-${id}`
 export const settingsPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'motion.json')

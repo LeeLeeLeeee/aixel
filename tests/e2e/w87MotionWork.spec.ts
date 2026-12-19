@@ -591,7 +591,8 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
-      await expectMotion(page, made)
+      // 1280px에서 요청 줄이 열리면 단계 탭은 줄의 폭 규칙대로 메뉴로 접힐 수 있어, 동작 이름으로 확인한다.
+      await expect(crumb(page)).toContainText(made)
       await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
       await expect(next).toHaveText('다시 요청 · 1컷')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()

@@ -1,0 +1,65 @@
+import { expect, test } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { StageStore } from '../../src/core/stage'
+import { tallCopy } from './w81AssetFixture'
+import { currentStage, expectNewMotion, openStage } from './w82Tabs'
+import { planAndDraw } from './stageScreen'
+
+// W99 k4 (사용자 결정): the new way (계획 요청 → 컷 줄 → 그림 만들기) opens with a confirmed 기준 그림 only. A character
+// without a confirmed 모형 still plans and draws; the ways that need the 모형 say 「모형을 먼저 맞춰 주세요」 when picked.
+test('W99 k4: 모형이 없는 캐릭터도 계획을 받아 그림까지 만든다', async ({}, testInfo) => {
+  test.setTimeout(180_000)
+  const { fixture, assetId, open } = await tallCopy('W99 모형 없이 계획')
+  // 톨 without its 모형: the 몸 구조 (부위) stays, so its body kind still names the 기본 동작.
+  const metaPath = join(fixture.library.root, 'assets', assetId, 'meta.json')
+  const { mannequin: _dropped, ...meta } = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>
+  await writeFile(metaPath, JSON.stringify(meta, null, 2))
+
+  await open(async (page) => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const next = page.locator('.ws-next')
+    const state = page.locator('.ws-state')
+    const shot = (name: string) => {
+      const output = process.env.W97_WALK_SHOTS
+      return page.screenshot({ path: output ? join(output, `nomodel-${name}.png`) : testInfo.outputPath(`nomodel-${name}.png`) })
+    }
+
+    await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
+    await page.getByRole('row').filter({ has: button('톨') }).getByRole('button', { name: '톨', exact: true }).click()
+    // 모형이 없으면 캐릭터는 자세 자리에서 열리고, 동작은 단계 메뉴의 「첫 동작 만들기」로 간다.
+    await expect(currentStage(page)).toHaveText('자세', { timeout: 15_000 })
+    await openStage(page, '첫 동작 만들기')
+    await expectNewMotion(page, 15_000)
+    await expect(state).toContainText('모형 없이 AI 계획으로 · 걷기')
+    await expect(next).toHaveText('계획 요청')
+    await expect(next).toBeEnabled()
+
+    // The 모형 ways are there but say why when picked: 예전 방식, 방향별, 잡는 팔.
+    await page.locator('.ws-crumb-menu').first().click()
+    const menu = page.getByRole('menu', { name: '동작' })
+    await expect(menu.getByRole('menuitemcheckbox', { name: '새 동작 · 걷기', exact: true })).toBeVisible()
+    const old = menu.getByRole('menuitem', { name: '모형 자세 그대로 만들기(예전 방식)', exact: true })
+    await expect(old).toBeDisabled()
+    await expect(old).toHaveAttribute('title', '모형을 먼저 맞춰 주세요')
+    await shot('01-source-menu')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '기준 방향', exact: true }).click()
+    const byDir = page.getByRole('menuitem', { name: '방향별 동작', exact: true })
+    await expect(byDir).toBeDisabled()
+    await expect(byDir).toHaveAttribute('title', '모형을 먼저 맞춰 주세요')
+    await page.keyboard.press('Escape')
+
+    // 계획 요청 → 계획 확인 (8컷) → 그림 만들기 → 받기: every planned cut has its picture.
+    await planAndDraw(page, '걷기')
+    await expect(page.locator('.wt-cut')).toHaveCount(8)
+    await shot('02-drawn')
+    const asset = await openAsset(fixture.library, assetId)
+    const draft = (await new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기']).readDraft()).document
+    const cels = (draft.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
+    expect(draft.frames).toHaveLength(8)
+    expect(draft.frames.every(({ id }) => !!cels[id])).toBe(true)
+  })
+})

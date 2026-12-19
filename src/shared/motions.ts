@@ -301,6 +301,9 @@ export interface PickReadyStep {
   version: number | null
 }
 
+/** W99 k4: what the ways that need the 모형 (예전 방식, 방향별, 잡는 팔) say without a confirmed 모형. */
+export const MODEL_FIRST = '모형을 먼저 맞춰 주세요'
+
 export interface PickInfo {
   /** The character's 모형 (the one its 06 was jointed from), turned per drawn direction; null before a 모형 판. */
   fit: MannequinFit | null
@@ -319,6 +322,11 @@ export interface PickInfo {
   weapon?: boolean
   /** W55b: the AI 초안 this character asked for, oldest first. */
   drafts?: MotionDraftRecord[]
+  /**
+   * W99 k4: no confirmed 모형 but a confirmed 기준 그림: a new motion is planned by the AI from one of these names (its
+   * body's 기본 동작, or every 기본 동작 name without a body kind), the name a reference only. `body`: the body kind's name.
+   */
+  planOnly?: { names: { id: string; name: string; label: string; loop: boolean }[]; body: string | null }
 }
 
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */

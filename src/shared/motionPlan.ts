@@ -27,7 +27,9 @@ export interface AiMotionPlan {
   /** How the last cut runs into the first (a loop), as the AI wrote it. */
   loopText?: string
   /** The motion picked to start from: only shown to the AI as a reference (모형은 참고만). */
-  reference: { name: string; motionId?: string; version?: number }
+  reference: { name: string; motionId?: string; version?: number; body?: string }
+  /** The 기준 그림 drawn from: the confirmed 부위 (default) or, with no confirmed 부위, the 손질 판 (`draw`). */
+  basis?: 'rig' | 'draw'
   plannedBy?: { runId: string; at: string }
   /**
    * What the draft's pictures were drawn from: per cut id, `planCutKey` when it was drawn. A cut whose key differs now

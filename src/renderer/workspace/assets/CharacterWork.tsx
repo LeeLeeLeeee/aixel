@@ -7,7 +7,7 @@ import { DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, type Direct
 import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
 import { RUN_TOOL_LABELS, type RunTool, type RunView, type RunWorker } from '../../../shared/runs'
-import { TEMPLATE_BUILD } from '../../../shared/motions'
+import { MODEL_FIRST, TEMPLATE_BUILD } from '../../../shared/motions'
 import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import { useAssetRuns } from '../../common/TopBar'
@@ -613,6 +613,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     root, assetId, list: read?.list ?? null, motions: read?.list.motions ?? [], seed: place?.kind === 'new' ? place.name : '걷기', dir, cleanup,
     busy, buildingName: place?.kind === 'new' ? building?.name ?? goingNow?.name ?? null : null, setBusy, setNote: (text) => setNote(text),
     makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
+    planWhy: goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onBuilding: (name, resuming) => setBuilding({ name, dir, resuming }),
     onOpenDraft: (stageId) => {
@@ -648,9 +649,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const { tasks, list } = read
   const motions = baseMotions(list)
   const poseConfirmed = tasks.pose?.status === 'confirmed'
+  // W99 k4: without a confirmed 모형, a new motion is still planned by the AI from the confirmed 기준 그림.
+  const canPlan = poseConfirmed || !!list.pick?.planOnly
   const current = place.kind === 'motion' ? list.motions.find(({ stageId }) => stageId === place.stageId) ?? null : null
   const currentBase = current?.direction ? motionIn(list, current.direction.of, null) : current
-  const directions = list.pick?.directions ?? [{ dir: null, label: '기준 방향' }]
+  const directions = list.pick?.directions.length ? list.pick.directions : [{ dir: null, label: '기준 방향' }]
   const shownDir = current?.direction?.dir ?? (place.kind === 'new' ? dir : null)
   const dirLabel = directions.find((d) => d.dir === shownDir)?.label ?? '기준 방향'
   const going = list.pick?.jobs.find((j) => j.running) ?? null
@@ -751,7 +754,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       current: pathBase?.stageId === m.stageId && !sendOpen, open: () => openMotion(m.stageId) })),
     { id: 'new', label: motions.length ? '새 동작 만들기' : '첫 동작 만들기', status: motions.length ? '' : '지금',
       current: place.kind === 'new' && !pathBase && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'new', name: newNames[0] ?? '걷기' }) },
-      disabledWhy: poseConfirmed ? null : '자세 확정 먼저' }
+      disabledWhy: canPlan ? null : '자세 확정 먼저' }
   ]
   // W82 리뷰: with the send box open only 「보내기」 is the current tab, so a press on the place's own tab closes the box.
   const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => setSendOpen(true) }]
@@ -782,7 +785,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     ...motions.map((m) => ({ id: m.stageId, label: oldNames.has(m.name) && oldBase?.toBuild.includes(m.name) ? `${m.name} · 옛 기준` : m.name,
       on: pathBase?.stageId === m.stageId, run: () => openMotion(m.stageId) })),
     // W87: 옛 동작 고르기의 원본 목록(기본 동작 · 내 동작 · 다른 몸 틀 · 만들다 멈춘 동작)과 잡는 팔.
-    ...(source?.items ?? []).map((item) => poseConfirmed ? item : { ...item, disabledWhy: '자세 확정 먼저' }),
+    ...(source?.items ?? []).map((item) => canPlan ? item : { ...item, disabledWhy: '자세 확정 먼저' }),
     ...(source?.heldItems ?? []),
     ...(rebuild?.going ? [{ ...stopRebuild, id: 'rebuild-old', label: '새 기준으로 만들기 그만두기' }]
       : oldBase?.toBuild.length ? [{ id: 'rebuild-old', label: `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: busy ?? runChoice.why,
@@ -815,7 +818,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     : place.kind === 'pose' || place.kind === 'joints' ? (motions.length ? '자세' : '동작 없음') : '동작')
   const crumbMenus = [
     { id: 'motion', label: motionLabel, menuLabel: '동작', items: motionMenu, disabledWhy: motionMenu.length ? null : '동작 없음' },
-    ...(place.kind !== 'pose' && place.kind !== 'joints' ? [{ id: 'dir', label: dirLabel, menuLabel: '방향', items: dirMenu }] : [])
+    ...(place.kind !== 'pose' && place.kind !== 'joints' ? [{ id: 'dir', label: dirLabel, menuLabel: '방향', items: [...dirMenu,
+      // W99 k4: 방향별 동작은 모형의 방향으로 그린다: 모형이 없으면 고를 때 까닭을 말한다.
+      ...(list.pick?.planOnly ? [{ id: 'by-dir', label: '방향별 동작', run: () => undefined, disabledWhy: MODEL_FIRST }] : [])] }] : [])
   ]
 
   // ── 자리마다 다른 것 ──
@@ -891,7 +896,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     slots = {
       crumbMenus, tasks: tasksMenu,
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
-      state: job?.running ? reconnectingWords(retrying || null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !poseConfirmed ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
+      state: job?.running ? reconnectingWords(retrying || null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
       stateDetail: !job?.running && !boundary && !end && !left && poseConfirmed ? source?.stateDetail : undefined,
       note: resultWords ?? (boundary ? `${boundary.label} · ${boundary.text}` : end && left ? stopWords(left, directions, runs) : null),
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
@@ -1070,7 +1075,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       onDraft: noCuts ? onPoseDraft : onDraft,
       ...(noCuts ? { timeline: plan.timeline } : {}),
       // The refusal's whole reason is in the check list too; the second line cuts a long one.
-      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : [...checks, ...plan.checks],
+      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : plan.checks.length ? [...checks, ...plan.checks] : checks,
       checkActions: [recheck, ...(leave ? [leave] : [])],
       openChecks: checksSeq,
       body,

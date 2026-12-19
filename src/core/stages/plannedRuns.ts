@@ -7,6 +7,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices } from '../../shared/picturePixels'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { planKeys, planProblems } from '../../shared/motionPlan'
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -16,7 +17,7 @@ import type { JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng, type Rgba } from '../png'
-import { documentHash, type DraftFile, type StageStore } from '../stage'
+import { documentHash, StageStore, type DraftFile } from '../stage'
 import { agyDrawSteps } from './agyDraw'
 import {
   latestReference, motionReferenceImage, motionSourceKind, producerPath, readMotion, sameSource, settingsPath, type MotionSettings
@@ -84,6 +85,14 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
   return { send: frameIds, ...(previousScale && { previousScale }) }
 }
 
+/** The character's confirmed 모형 as a picture, or null without one. */
+async function modelPicture(asset: AssetHandle): Promise<Uint8Array | null> {
+  if (!asset.meta.mannequin) return null
+  const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
+  if (!model?.document.frames.length) return null
+  return encodePng(await renderFrame(model.document, { blobs: asset.blobs }, model.document.frames[0].id, PREVIEW_KINDS))
+}
+
 async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Uint8Array }> {
   const document = (await readPinned(prepared.asset, prepared.inputs[0])).document
   const image = await motionReferenceImage(prepared.asset, document)
@@ -101,9 +110,12 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   const base = await baseImage(prepared)
   if (prepared.task.kind === 'motionPlan') {
     await writeFile(join(folder, 'base.png'), base.png)
-    const prompt = await planPrompt(prepared.resourceRoot, settings, plan.reference.name, readPlanRules(prepared.resourceRoot))
+    // A confirmed 모형, when the character has one, goes along as a reference for the body's proportions.
+    const model = await modelPicture(prepared.asset)
+    if (model) await writeFile(join(folder, 'model.png'), model)
+    const prompt = await planPrompt(prepared.resourceRoot, settings, plan.reference.name, readPlanRules(prepared.resourceRoot), !!model)
     await writeFile(join(folder, 'prompt.txt'), prompt)
-    return { images: [join(folder, 'base.png')], imagesOnly: true, prompt }
+    return { images: [join(folder, 'base.png'), ...(model ? [join(folder, 'model.png')] : [])], imagesOnly: true, prompt }
   }
   const run = prepared.planned!
   await writeFile(join(folder, 'reference-01.png'), base.png)
