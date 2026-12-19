@@ -13,6 +13,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { modelOverlapCheck, rigLayer } from '../../src/core/stages/rigStages'
 import { versionRef } from '../../src/core/stages/state'
 import { EditorSession } from '../../src/main/editorService'
+import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -260,4 +261,14 @@ it('검 끝이 발 아래까지 내려가도 06 뼈대의 바닥 줄은 맞춘 �
   for (let y = 40; y < 64; y++) setPixel(picture, 38, y, '#c0602e')
   fit.ground.y = 60
   expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(59)
+})
+
+it('쿼터뷰에서는 모형 중심보다 아래에 보이는 가까운 발이 바닥 줄이다', () => {
+  const fit = { ...initialFit('humanoid', { azimuth: 315, elevation: 30 }, box()), rest: {} }
+  const picture = modelPicture(fit)
+  const bottom = opaqueBox(picture)!.bottom
+  expect(bottom).toBeGreaterThan(Math.ceil(fit.ground.y) - 1)
+  expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(bottom)
+  for (let y = 40; y < 64; y++) setPixel(picture, 38, y, '#c0602e')
+  expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(bottom)
 })

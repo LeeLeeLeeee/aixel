@@ -415,8 +415,8 @@ describe('결정 기록 저장 순서', () => {
     const runFile = join(stage.asset.dir, 'runs', runId, 'run.json')
     const aiDraft = openAiDraft(stage.asset, target.stageId, runId)
     const beforeRenames: { record: unknown; aiDraftExists: boolean }[] = []
-    const write = fsx.writeJsonAtomic
-    const stopped = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation((path, value, hooks) => {
+    const write = fsx.writeFileAtomic
+    const stopped = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation((path, value, hooks) => {
       if (path !== runFile) return write(path, value, hooks)
       return write(path, value, {
         async beforeRename(finalPath) {

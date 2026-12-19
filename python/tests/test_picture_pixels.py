@@ -93,11 +93,34 @@ class PicturePixels(unittest.TestCase):
             cut = self.run_sheet(image, cuts=[dict(cell=1, cutId="a", grounded=True, regions=[foot])])["cuts"][0]
             with self.subTest(short=short):
                 self.assertEqual(cut["clipped"], 0)
-                bottom = min(63, 62 + short)
-                self.assertEqual(cut["footY"], bottom - short)
-                self.assertEqual(cut["belowFloor"], bottom - 62)
+                self.assertEqual(cut["footY"], 62)
+                self.assertEqual(cut["belowFloor"], 0)
                 ys = np.nonzero(np.array(Image.open(cut["draft"]))[..., 3])[0]
-                self.assertEqual((ys.max(), len(ys)), (bottom, 48*5))
+                self.assertEqual((ys.max(), len(ys)), (62, 48*5))
+
+    def test_sole_stops_at_a_gap_a_narrow_blade_or_another_region(self):
+        foot = dict(id="shoe", part="foot", box=dict(x=24/64, y=54/64, width=5/64, height=6/64))
+        for kind in ("gap", "blade", "color"):
+            image = np.zeros((64, 64, 4), np.uint8)
+            image[14:61, 24:29] = image[62, 24:29] = [75, 100, 125, 255]
+            regions = [foot]
+            if kind == "blade":
+                image[61, 24:26] = [75, 100, 125, 255]
+            if kind == "color":
+                image[61, 24:29] = [75, 100, 125, 255]
+                regions.append(dict(id="coat", part="color", box=dict(x=24/64, y=61/64, width=5/64, height=1/64)))
+            cut = self.run_sheet(image, groundY=57, cuts=[dict(cell=1, cutId="a", grounded=True, regions=regions)])["cuts"][0]
+            with self.subTest(kind=kind):
+                self.assertEqual((cut["y"], cut["footY"], cut["belowFloor"]), (-3, 57, 2))
+
+    def test_reduced_supports_are_separate_and_ignore_a_long_attachment(self):
+        image = np.zeros((128, 128, 4), np.uint8)
+        image[26:122, 48:56] = image[26:124, 72:80] = [75, 100, 125, 255]
+        # Both marks end at row 58 after reduction. Only the left shoe ends within half its width.
+        feet = [dict(id=str(x), part="foot", box=dict(x=x/128, y=110/128, width=8/128, height=9/128))
+                for x in (48, 72)]
+        cut = self.run_sheet(image, cuts=[dict(cell=1, cutId="a", grounded=True, regions=feet)])["cuts"][0]
+        self.assertEqual((cut["y"], cut["footY"], cut["belowFloor"]), (2, 62, 1))
 
     def test_taller_than_canvas_cannot_be_placed(self):
         image = np.zeros((64, 64, 4), np.uint8)

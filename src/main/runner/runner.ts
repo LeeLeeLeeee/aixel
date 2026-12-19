@@ -1398,7 +1398,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, stopping: false, ahead: null, endedAt: now(), ...patch }
     note(l, line)
     await save(l)
-    if (!(l.record.method && l.busy)) publishClosed(l)
+    // A listener may decide immediately. finishProcess publishes after it releases the lock.
+    if (!l.busy) publishClosed(l)
   }
 
   const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue): Promise<void> => {
@@ -1624,7 +1625,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
     } finally {
       l.busy = false
-      if (l.record.method && ended(l.record.view.state)) publishClosed(l)
+      if (ended(l.record.view.state)) publishClosed(l)
     }
   }
 
