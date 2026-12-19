@@ -1,0 +1,347 @@
+import { expect, test } from '@playwright/test'
+import { dirname, join } from 'node:path'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { openAsset } from '../../src/core/asset'
+import { libraryPaths, listAssetIds } from '../../src/core/library'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { openStage as readStage, versionRef } from '../../src/core/stages/state'
+import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
+import { readTestMapFile } from '../../src/core/kinds/tileTestMap'
+import { TILESET_MOTION_STAGE } from '../../src/shared/tileKinds'
+import { testMapCell } from '../../src/shared/tileTestMap'
+import type { KindFinish } from '../../src/shared/kinds'
+import { openNewAsset } from './newAsset'
+import { tallCopy } from './w81AssetFixture'
+import { currentStage, openStage } from './w82Tabs'
+
+test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳', async ({}, testInfo) => {
+  test.setTimeout(240_000)
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '재질·타일셋 제작에 필요한 Pillow·NumPy가 설치된 시험용 Python이 없습니다.')
+  const { fixture, open } = await tallCopy('W97 등불 아이템과 돌바닥')
+  try {
+    const { root } = fixture.library
+    const colors = ['#393146', '#a28372', '#f0b162']
+    const light = blankImage(32, 32)
+    const stand = blankImage(32, 32)
+    const stone = blankImage(16, 16)
+    for (let y = 4; y < 31; y++) for (let x = 11; x < 21; x++) {
+      if (y < 20 || x > 13 && x < 18 || y > 27) setPixel(light, x, y, colors[y === 4 || y >= 19 || x < 13 || x > 18 ? 0 : 2])
+    }
+    for (let y = 5; y < 32; y++) for (let x = 11; x < 21; x++) {
+      setPixel(stand, x, y, colors[y === 5 || y === 31 || x === 11 || x === 20 ? 0 : 2])
+    }
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      setPixel(stone, x, y, colors[y % 8 === 0 || y === 15 || x === 0 || x === 15 || x === (y < 8 ? 8 : 4) ? 0 : 1])
+    }
+    const game = { schemaVersion: 1, gameId: 'w97-tori', name: '토리의 시험 게임', version: 1, view: 'side', camera: 'side',
+      referenceHeight: 32, tileSize: { width: 32, height: 32 }, palette: null, style: null, characters: [], items: [] }
+    await writeFile(join(libraryPaths.profiles(root), game.gameId + '.json'), JSON.stringify(game))
+    const locate = async (name: string) => {
+      for (const id of await listAssetIds(fixture.library)) {
+        const asset = await openAsset(fixture.library, id)
+        if (asset.meta.name === name) return asset
+      }
+      throw new Error('만든 에셋 없음 · ' + name)
+    }
+    const seedTouch = async (name: string, image: typeof light, finish?: KindFinish) => {
+      const asset = await locate(name)
+      const drawing = pixelDocument(image.width, image.height, colors, await asset.blobs.put(encodePng(image), 'png'))
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      await touch.createDraft(drawing, 'human')
+      const pin = versionRef(asset, await touch.commitVersion('human'))
+      if (finish) {
+        const store = new StageStore<PixelDocument>(asset, '05-' + finish.kind)
+        const document = { ...drawing, finish }
+        await store.createDraft(document, 'human', { inputs: [pin], startedFrom: pin })
+        const target = { root, assetId: asset.meta.assetId, stageId: '05-' + finish.kind }
+        const check = await prepareStageRun({
+          target, task: { kind: 'check', question: '마무리 검사' },
+          worker: { type: 'app', job: 'script', name: '스크립트' }, seenDraftHash: documentHash(document)
+        }, { pythonPath: process.env.AIXEL_TEST_PYTHON })
+        const out = join(dirname(fixture.userData), 'check-' + finish.kind)
+        await mkdir(out, { recursive: true })
+        await runPixelStage(check, out)
+        await store.commitVersion('human')
+      }
+      return asset
+    }
+
+    const water = blankImage(16, 16)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      setPixel(water, x, y, y > 3 && y < 12 && x > 3 && x < 12 ? '#68a8f8' : '#325780')
+    }
+    const { asset: waterAsset } = await createKindAsset({ root, name: '샘물', request: '흐르는 샘물', gameId: null,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'quarter', repeat: 'both', variants: 1 } } })
+    const waterDoc = pixelDocument(16, 16, ['#325780', '#68a8f8'], await waterAsset.blobs.put(encodePng(water), 'png'))
+    waterDoc.finish = { kind: 'material', route: 'drafts', swatch: null }
+    const waterStage = new StageStore<PixelDocument>(waterAsset, '05-material')
+    await waterStage.createDraft(waterDoc, 'human')
+    await waterStage.commitVersion('human')
+
+    await open(async (page, app) => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const shot = (name: string) => {
+        const file = `10-${name}.png`
+        const output = process.env.W97_WALK_SHOTS
+        return page.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
+      }
+      const form = page.locator('.new-screen')
+      const library = () => button('라이브러리').first().click()
+      const make = () => form.getByRole('button', { name: /^에셋 만들기|^재질부터 만들기/ }).click()
+      const nameRequest = async (name: string, description: string) => {
+        const nameField = form.locator('#new-name')
+        if (!(await nameField.isVisible())) await form.locator('.new-more > summary').click()
+        await nameField.fill(name)
+        await form.locator('#new-request').fill(description)
+      }
+      const reroute = async (name: string) => {
+        await library()
+        await button(name).click()
+        await expect(page.locator('.ws-tabs').or(page.locator('.stage-title')).first()).toBeVisible()
+        if (!(await currentStage(page).textContent({ timeout: 1000 }).catch(() => ''))?.startsWith('마무리')) {
+          const stage = page.locator('.strip-box[title="마무리"]')
+          if (await stage.isVisible()) await stage.click()
+          else await openStage(page, /^마무리/)
+        }
+      }
+      const dragRight = async (name: string) => {
+        const handle = button(name)
+        const box = (await handle.boundingBox())!
+        const picture = (await page.locator('.f3-picture').boundingBox())!
+        const x = box.x + box.width / 2
+        const y = box.y + box.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + picture.width * 2 / 32, y, { steps: 6 })
+        await page.mouse.up()
+      }
+      const confirm = async (edit?: { assetId: string; stageId: string }) => {
+        if (edit) {
+          const target = { root, ...edit }
+          await expect.poll(async () => (await readStage(target)).checks?.checks.find(check => check.id === 'finish-run')?.ok).toBe(true)
+          if ((await readStage(target)).confirmReason) {
+            await button('마무리 설정').click()
+            await page.getByLabel('검사 결과를 보고 확정하는 까닭').fill('등불의 기준점과 잡는 점을 확인함')
+            await button('마무리 설정').click()
+          }
+        }
+        const action = button(edit ? '2판으로 확정' : '1판으로 확정')
+        const checks = edit ? (await readStage({ root, ...edit })).checks?.checks.filter(check => !check.ok && check.level === 'block') : undefined
+        await expect(action, JSON.stringify(checks)).toBeEnabled({ timeout: 8_000 })
+        await action.click()
+      }
+      const material = '돌바닥'
+
+      await test.step('「아이템」 → 「손에 듦 (칼, 횃불)」 → 「들 캐릭터」, 작업 화면의 「잡는 점」', async () => {
+        await openNewAsset(page)
+        await button('아이템').click()
+        await button('32×32px').click()
+        await button('손에 듦 (칼, 횃불)').click()
+        await page.getByLabel('들 캐릭터').selectOption({ label: '톨' })
+        await nameRequest('토리의 등불', '손에 든 따뜻한 등불')
+        await expect(page.getByLabel('들 캐릭터').locator('option:checked')).toHaveText('톨')
+        await shot('01-item-form')
+        await make()
+        await expect(form).toHaveCount(0)
+        const asset = await seedTouch('토리의 등불', light, { kind: 'item', anchor: { x: 16, y: 30 }, grip: { x: 15, y: 20 } })
+        await reroute('토리의 등불')
+        await expect(page.getByRole('region', { name: '아이템 속성' })).toBeVisible()
+        await dragRight('잡는 점 끌기')
+        await expect(page.locator('.ws-info')).toContainText('잡는 점 17, 20')
+        await button('손에 쥔 참고').click()
+        await expect(page.getByLabel('쥐는 손')).toBeVisible()
+        await shot('01-item-grip')
+        await button('손에 쥔 참고').click()
+        await confirm({ assetId: asset.meta.assetId, stageId: '05-item' })
+        const finish = new StageStore<PixelDocument>(asset, '05-item')
+        await expect.poll(async () => (await finish.latestVersion())?.version).toBe(2)
+        expect((await finish.readVersion(2)).document.finish).toMatchObject({ grip: { x: 17, y: 20 } })
+      })
+
+      await test.step('「소품」 → 「시점」, 「기준점」, 「충돌 모양」, 「빛 위치」', async () => {
+        await library()
+        await openNewAsset(page)
+        await button('소품').click()
+        await page.getByLabel('한 칸 px').fill('32')
+        await page.getByLabel('위쪽 여유').fill('0')
+        const view = page.getByLabel('시점', { exact: true })
+        await view.selectOption('')
+        await expect(view.locator('option:checked')).toContainText('게임 시점 따르기')
+        await button('따뜻한 색').click()
+        await nameRequest('등불 받침대', '바닥에 놓는 등불 받침대')
+        await make()
+        await expect(form).toHaveCount(0)
+        const asset = await seedTouch('등불 받침대', stand, { kind: 'prop', anchor: { x: 16, y: 30 },
+          collision: { x: 10, y: 20, width: 12, height: 10 }, light: { at: { x: 16, y: 16 }, radius: 96, color: '#ffd78a' } })
+        await reroute('등불 받침대')
+        const props = page.getByRole('region', { name: '소품 속성' })
+        await expect(props).toContainText('충돌 모양')
+        await dragRight('기준점 끌기')
+        const finish = new StageStore<PixelDocument>(asset, '05-prop')
+        await expect.poll(async () => (await finish.readDraft()).document.finish).toMatchObject({ anchor: { x: 18, y: 30 } })
+        await button('충돌 편집').click()
+        await dragRight('충돌 모양 옮기기')
+        await expect.poll(async () => (await finish.readDraft()).document.finish).toMatchObject({ collision: { x: 12, y: 20 } })
+        await shot('02-prop-collision')
+        await button('빛 위치 편집').click()
+        await dragRight('빛 위치 끌기')
+        await expect(props).toContainText('18, 16')
+        await shot('02-prop-light')
+        await confirm({ assetId: asset.meta.assetId, stageId: '05-prop' })
+        await expect.poll(async () => (await finish.latestVersion())?.version).toBe(2)
+        expect((await finish.readVersion(2)).document.finish).toMatchObject({
+          anchor: { x: 18, y: 30 }, collision: { x: 12, y: 20 }, light: { at: { x: 18, y: 16 } }
+        })
+      })
+
+      await test.step('「재질」 → 「한 칸 크기」, 「변형 수」, 작업 화면의 「이음 되돌리기」', async () => {
+        await library()
+        await openNewAsset(page)
+        await button('재질').click()
+        await page.getByRole('group', { name: '한 칸 크기' }).getByRole('button', { name: '게임 기본 16px', exact: true }).click()
+        await expect(page.getByRole('group', { name: '변형 수' }).getByRole('button', { name: '1가지', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await page.getByRole('group', { name: '시점' }).getByRole('button', { name: /^옆모습/ }).click()
+        await nameRequest(material, '돌로 만든 반복 바닥')
+        await make()
+        await expect(form).toHaveCount(0)
+        const asset = await seedTouch(material, stone)
+        await reroute(material)
+        const next = page.locator('.ws-next')
+        await expect(next).toHaveText('실행')
+        await next.click()
+        await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 40_000 })
+        await next.click()
+        const repeat = page.getByLabel('재질 3×3 반복')
+        await expect(repeat).toBeVisible()
+        await expect(button('이음 되돌리기')).toHaveCount(0)
+        await shot('03-material-repeat')
+        await expect(next).toBeEnabled({ timeout: 30_000 })
+        await confirm()
+        const store = new StageStore<PixelDocument>(asset, '05-material')
+        await expect.poll(() => store.latestVersion(), { timeout: 30_000 }).toMatchObject({
+          version: 1, document: { width: 16, height: 16, finish: { kind: 'material' } }
+        })
+        expect((await store.readVersion(1)).document.frames).toHaveLength(1)
+      })
+
+      await test.step('「타일셋」 → 「에셋 만들기」 → 「견본 방」, 「시험 맵」', async () => {
+        await library()
+        await openNewAsset(page)
+        await button('타일셋').click()
+        await button('16px').click()
+        await page.getByLabel('시점', { exact: true }).selectOption('side')
+        await page.getByLabel('타일 구성').selectOption('16')
+        await page.getByLabel('아래쪽', { exact: true }).selectOption('empty')
+        await page.getByLabel('위 재질', { exact: true }).selectOption({ label: material + ' · 1판' })
+        await nameRequest('돌바닥 시험 맵', '돌바닥 경계 배치')
+        await make()
+        await expect(currentStage(page)).toHaveText('맵 칠하기')
+        const testMap = page.getByRole('img', { name: '시험 맵', exact: true })
+        await expect(testMap).toBeVisible()
+        await expect(page.getByRole('button', { name: '견본 방', exact: true })).toHaveCount(0)
+        const mapAsset = await locate('돌바닥 시험 맵')
+        expect(testMapCell(await readTestMapFile(mapAsset), 5, 4)).toBe(0)
+        const mapBox = (await testMap.boundingBox())!
+        await testMap.click({ position: { x: mapBox.width * 5.5 / 16, y: mapBox.height * 4.5 / 10 } })
+        await expect.poll(async () => testMapCell(await readTestMapFile(mapAsset), 5, 4)).toBe(1)
+        await shot('04-test-map')
+
+        await library()
+        await openNewAsset(page)
+        await button('타일셋').click()
+        await button('16px').click()
+        await page.getByLabel('시점', { exact: true }).selectOption('quarter')
+        await page.getByLabel('아래쪽', { exact: true }).selectOption('material')
+        await page.getByLabel('타일 구성').selectOption('47')
+        await page.getByLabel('위 재질', { exact: true }).selectOption({ label: material + ' · 1판' })
+        await page.getByLabel('아래 재질', { exact: true }).selectOption({ label: '샘물 · 1판' })
+        await nameRequest('돌바닥과 샘물', '돌바닥으로 둘러싼 샘물')
+        await make()
+        await expect(page.getByLabel('합성 견본 방')).toBeVisible()
+        await shot('04-composed-room')
+        await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
+        for (const step of ['픽셀', '정리', '손질', '마무리']) {
+          await expect(page.locator('.ws-state')).toHaveText('확정함')
+          await openStage(page, step)
+          await expect(currentStage(page)).toHaveText(step)
+          if (step === '픽셀' || step === '마무리') await button('실행').click()
+          if (step !== '손질') await button('받기').click({ timeout: 30_000 })
+          if (step === '마무리') {
+            await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
+            await shot('04-sample-room')
+          }
+          await confirm()
+        }
+        const tileAsset = await locate('돌바닥과 샘물')
+        const store = new StageStore<PixelDocument>(tileAsset, '05-tileset')
+        await expect.poll(() => store.latestVersion()).toMatchObject({ version: 1, document: { finish: { kind: 'tileset' } } })
+        const finish = (await store.readVersion(1)).document.finish
+        expect(finish?.kind === 'tileset' && finish.tiles).toHaveLength(47)
+      })
+
+      await test.step('「덮개 타일셋 만들기」, 타일의 움직임', async () => {
+        await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+        await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+        const settings = page.getByRole('dialog', { name: '작업 값·실행' })
+        const flowing = settings.getByRole('button', { name: '흐르는 물', exact: true })
+        await flowing.click()
+        await expect(flowing).toHaveAttribute('aria-pressed', 'true')
+        await settings.getByRole('button', { name: '닫기' }).click()
+        await button('다음 단계로').click()
+        await expect(currentStage(page)).toHaveText('움직임')
+        await button('실행').click()
+        await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 30_000 })
+        const moving = page.getByRole('img', { name: '움직이는 쿼터뷰 타일' })
+        await expect(moving).toBeVisible()
+        await button('받기').click()
+        await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+        await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+        await settings.getByRole('group', { name: '컷 수' }).getByRole('button', { name: '4컷' }).click()
+        const duration = settings.getByRole('textbox', { name: '한 바퀴 시간' })
+        await duration.fill('600')
+        await duration.press('Enter')
+        await settings.getByRole('button', { name: '닫기' }).click()
+        await expect(page.locator('.wt-ms')).toHaveText(['150ms', '150ms', '150ms', '150ms'])
+        await page.locator('.wt-cut').filter({ hasText: /^3컷/ }).click()
+        await expect.poll(() => moving.evaluate((element) => getComputedStyle(element).backgroundPositionY)).toBe('66.6667%')
+        const tileAsset = await locate('돌바닥과 샘물')
+        const motion = new StageStore<PixelDocument>(tileAsset, TILESET_MOTION_STAGE)
+        await expect.poll(async () => (await motion.readDraft()).document.finish).toMatchObject({
+          kind: 'tileset', motion: { cuts: 4, loopMs: 600 }
+        })
+        await shot('05-tile-movement')
+
+        await library()
+        await openNewAsset(page)
+        await button('타일셋').click()
+        await button('16px').click()
+        await page.getByLabel('시점', { exact: true }).selectOption('side')
+        await page.getByLabel('아래쪽', { exact: true }).selectOption('empty')
+        await page.getByLabel('위 재질 설명').fill('돌바닥에 얹는 반투명 장식')
+        await nameRequest('돌바닥 덮개', '빈 자리가 남는 돌바닥 장식')
+        await make()
+        await expect(form).toHaveCount(0)
+        const coverName = '돌바닥에 얹는 반투명 장식'
+        await seedTouch(coverName, stone)
+        await reroute(coverName)
+        const next = page.locator('.ws-next')
+        await next.click()
+        await expect(page.locator('.ws-state')).toHaveText('결과 확인', { timeout: 40_000 })
+        await next.click()
+        await confirm()
+        await button('덮개 타일셋 만들기').click()
+        await expect(currentStage(page)).toHaveText('맵 칠하기')
+        await expect(page.locator('.tm-drawing[data-underlay="checker"]')).toBeVisible()
+        await shot('05-cover-map')
+      })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
