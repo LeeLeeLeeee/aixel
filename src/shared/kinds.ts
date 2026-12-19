@@ -9,7 +9,7 @@ import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
 import type { LibraryDesignPick } from './stageSetup'
-import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
+import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
 import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
@@ -378,10 +378,10 @@ export type KindStageId = (typeof KIND_STAGE_IDS)[number]
  * Stages whose draft starts as a copy of the confirmed input when the stage opens, as 04 손질 does: the finishing
  * stages keep the 04 picture, and 04 프레임 starts from the 02 picture. 06 자세 starts from its AI run instead.
  */
-export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall']
+export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall', DOOR_FINISH_STAGE]
 
 /** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
-export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, TILESET_MOTION_STAGE]
+export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, DOOR_FINISH_STAGE, TILESET_MOTION_STAGE]
 
 const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
 

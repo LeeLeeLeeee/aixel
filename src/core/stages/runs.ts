@@ -14,7 +14,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { BOX_WALL_VARIANTS, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -337,6 +337,7 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
     throw new Error('이 단계에는 해당 앱 작업이 없습니다')
   }
   if (worker.type === 'cli' && ctx.id === '05-wall') throw new Error('벽 세트는 앱의 Python 작업으로 실행합니다.')
+  if (worker.type === 'cli' && ctx.id === DOOR_FINISH_STAGE) throw new Error('문틀 벌은 앱의 Python 작업으로 실행합니다.')
   if (worker.type === 'cli' && task.kind !== 'check' && pythonMakes) {
     throw new Error('이 단계는 앱의 Python 작업으로 실행합니다')
   }

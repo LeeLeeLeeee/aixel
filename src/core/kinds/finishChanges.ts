@@ -114,6 +114,7 @@ export function parseFinish(value: unknown, frameIds: Set<string>): KindFinish {
     }
     return { kind: 'wall', pieces: { high: png(pieces.high), ...(pieces.low !== undefined && { low: png(pieces.low) }), ...(pieces.shade !== undefined && { shade: png(pieces.shade) }) } }
   }
+  if (raw.kind === 'door') return { kind: 'door' }
   if (raw.kind !== 'poses') throw new Error(`finish: 모르는 종류 ${String(raw.kind)}`)
   const poses = asRecord(raw.poses, 'finish.poses')
   const cell = (pose: WeaponPose): PoseCell => {
