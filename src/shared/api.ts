@@ -32,6 +32,7 @@ export interface AssetRow {
   kind?: string
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
   oldMotions?: string[]
+  pendingMotions?: string[]
   /** W65. The tilesets and effect sets a material or effect goes out in; absent when none. They are not sent on their own. */
   includedIn?: string[]
   /** W65 리뷰 1. The versions those tilesets and sets hold: only these are left out of 「안 보낸 판 보내기」. */

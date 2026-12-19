@@ -1699,7 +1699,7 @@ export function Editor({
     if (askCuts) editMenu.push({
       id: 'cut-request', label: '고른 컷만 다시 요청',
       disabledWhy: (checked.length ? checked : [frameId]).includes(view.frames[0].id) ? view.firstCutWhy : null,
-      run: () => askCuts(checked.length ? view.frames.flatMap(({ id }) => checked.includes(id) ? [id] : []) : [frameId])
+      run: () => askCuts(checked.length ? view.frames.flatMap(({ id }) => checked.includes(id) ? [id] : []) : [frameId], checked.length === 0)
     })
     else if (onRedoCuts) editMenu.push({
       id: 'cut-request', label: '고른 컷만 다시 요청',

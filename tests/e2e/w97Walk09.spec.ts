@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
@@ -16,6 +17,9 @@ import { sendToGame } from '../../src/core/sendToGame'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { createMotion, readMotion } from '../../src/core/stages/motions'
 import { StageStore } from '../../src/core/stage'
+import { seedTouch } from '../fixtures/rigCharacter'
+import { openTaskSend } from './stageScreen'
+import { lnFixture } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
 
@@ -87,6 +91,19 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
           await expect(next).toHaveText(/검토 요청/)
           await next.click()
           await expect(next).toHaveText(motion + ' 확정', { timeout: 60_000 })
+          if (motion === '걷기') {
+            await showSend()
+            await expect(box.locator('.wa-side-head')).toContainText('기준 그림만 보냄')
+            await expect(box).toContainText('걷기 제외')
+            await shot('01-excluded')
+            await box.getByRole('button', { name: '닫기' }).click()
+            await button('라이브러리').click()
+            await expect(page.getByText('걷기 확정 전', { exact: true })).toBeVisible()
+            await shot('01-library-todo')
+            await button('톨').first().click()
+            await expectMotion(page, motion)
+            await expect(next).toHaveText(motion + ' 확정')
+          }
           await next.click()
           await expect(next).toHaveText('게임에 보내기')
         }
@@ -230,6 +247,34 @@ test('9. game-workbench에서 톨 선택해 받기', async ({}, testInfo) => {
     } finally {
       await app.close()
     }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, testInfo) => {
+  const fixture = await lnFixture('W99 몸 틀 없이 보내기')
+  try {
+    const { root } = fixture.library
+    const { asset } = await createCharacter(root, { gameId: null, name: '그림만 만든 캐릭터', request: '그림만 보냅니다.' })
+    const picture = blankImage(32, 32)
+    for (let y = 6; y < 30; y++) for (let x = 12; x < 20; x++) setPixel(picture, x, y, '#c0602e')
+    await seedTouch(asset, picture)
+    const touch = await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    await pixel.createDraft(touch.document, 'human')
+    await pixel.commitVersion('human')
+    await fixture.run(async (page) => {
+      await page.getByRole('button', { name: '그림만 만든 캐릭터', exact: true }).click()
+      await openTaskSend(page)
+      const back = page.getByRole('button', { name: /^손질로 돌아가기/ })
+      await expect(back).toBeEnabled()
+      const output = process.env.W97_WALK_SHOTS
+      await page.screenshot({ path: output ? join(output, '09-bodyless-send.png') : testInfo.outputPath('09-bodyless-send.png') })
+      await back.click()
+      await expect(currentStage(page)).toHaveText('손질')
+      await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeVisible()
+    }, 1280)
   } finally {
     await fixture.dispose()
   }

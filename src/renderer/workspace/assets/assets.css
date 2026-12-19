@@ -50,9 +50,6 @@
 .wa-candidate { overflow: hidden; }
 .wa-candidate img { position: absolute; image-rendering: pixelated; max-width: none; }
 /* W81 joint 첫 맞춤: the 모형 over the picture before the 관절 exist. */
-.wa-pose-first { display: flex; flex-direction: column; gap: 12px; }
-.wa-pose-first .ws-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.wa-pose-first .ws-next { margin-left: auto; min-height: 36px; }
 .wa-pose-first-picture { position: relative; width: 320px; height: 320px; }
 .wa-pose-first-picture img, .wa-pose-first-picture .wa-candidate { position: absolute; left: 0; top: 0; width: 320px; height: 320px; image-rendering: pixelated; object-fit: contain; }
 .wa-mannequin { flex: 0 0 auto; width: auto; max-width: 240px; }

@@ -257,7 +257,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
     <div className="app task-screen send-task">
       <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]} />
       <CharacterTaskAssetLine name={assetName} />
-      {view ? <AssetTaskStrip view={view} runs={runs} place="send" onTask={onTask} onSend={onSend} onMotions={onMotions} /> : null}
+      {view ? <AssetTaskStrip view={view} runs={runs} place="send" hasMotions={rows.some(({ kind, id }) => kind === 'motion' && !id.startsWith('tag:'))} onTask={onTask} onSend={onSend} onMotions={onMotions} /> : null}
       <div className="task-body">
         <main className="task-main">
           <div className="task-head"><h1>게임에 보내기</h1></div>

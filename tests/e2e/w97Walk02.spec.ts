@@ -12,7 +12,7 @@ import { readCandidates } from '../../src/core/stages/state'
 import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { DESIGN_PICTURES, pythonPath } from './w74Tasks'
-import { currentStage, openStage } from './w82Tabs'
+import { currentStage, expectStepStatus, openStage } from './w82Tabs'
 
 const shot = (page: Page, name: string) => {
   const file = '02-' + name + '.png'
@@ -216,6 +216,14 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         expect(received).toMatchObject({ sourceHash: improved!.hash, targetSize: { width: 72, height: 68, characterHeight: 48 } })
         expect(decodePng(await readCandidatePng(received.resultHash))).toMatchObject({ width: 72, height: 68 })
         await shot(page, '05-픽셀-손질로')
+        await openStage(page, '남길 특징')
+        await expect(currentStage(page)).toHaveText('남길 특징')
+        await expectStepStatus(page, '픽셀화', '끝')
+        await shot(page, '05-return-to-features')
+        await openStage(page, '손질')
+        await openStage(page, '이미지 개선')
+        await expect(currentStage(page)).toHaveText('이미지 개선')
+        await expectStepStatus(page, '픽셀화', '끝')
       })
 
       await test.step('「현재 그림으로 디자인 확정」', async () => {

@@ -49,6 +49,15 @@ const invalid = '덩어리 이름과 연결, 도형과 칠한 위치를 확인�
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
 const key = (d: Pick<BlockDirection, 'direction' | 'pictureUrl'>) => hashJson([d.direction, d.pictureUrl])
 const blocksDir = (asset: AssetHandle) => join(asset.dir, 'blocks', 'v1')
+const bookFile = (asset: AssetHandle, touch: InputRef) => join(blocksDir(asset), touch.version + '-' + touch.hash, 'book.json')
+
+export async function readBlockProgress(asset: AssetHandle, touch: InputRef | null): Promise<'accepted' | 'draft' | null> {
+  if (!touch) return null
+  const file = bookFile(asset, touch)
+  if (!await exists(file)) return null
+  const book = await readJson(file) as Book
+  return Object.values(book.sheets).some(({ previous }) => previous) ? 'accepted' : 'draft'
+}
 
 export async function hasSavedBlocks(asset: AssetHandle): Promise<boolean> {
   const dir = blocksDir(asset)
@@ -118,7 +127,7 @@ async function load(asset: AssetHandle) {
   if (!s.selectedTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
   const touch = s.selectedTouch
   const doc = (await readPinned(asset, touch)).document
-  const file = join(blocksDir(asset), touch.version + '-' + touch.hash, 'book.json')
+  const file = bookFile(asset, touch)
   const book: Book = await exists(file) ? await readJson(file) as Book : { items: initialItems(asset), sheets: {} }
   const dirs = await store(asset, DIRECTIONS_STAGE).latestVersion()
   const set = dirs?.document.directions

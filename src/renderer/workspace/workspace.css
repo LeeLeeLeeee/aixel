@@ -21,7 +21,7 @@
 .ws-no-timeline { grid-template-rows: 40px 48px minmax(0, 1fr) 0 40px; }
 .ws-top { grid-area: top; min-width: 0; }
 .ws-top > .top { height: 40px; padding: 0 16px; }
-.ws-top .runs-menu { top: 40px; }
+.ws-top .runs-menu { top: 112px; max-height: min(340px, calc(100vh - 112px)); overflow-y: auto; }
 .ws-bar {
   --ws-state-width: 170px;
   grid-area: bar;

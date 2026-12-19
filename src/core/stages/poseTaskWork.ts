@@ -236,7 +236,7 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   ])
   return {
     view, rows, lockedWhy, confirmWhy, confirmHash, draftHash: poseDraftHash(s), hasDraft: [model, joints, parts].some(Boolean) && !confirmed,
-    partsDocument
+    partsDocument, selectedTouch
   }
 }
 

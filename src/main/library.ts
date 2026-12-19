@@ -49,6 +49,7 @@ async function view(root: string): Promise<LibraryView> {
         palette: row.paletteText,
         ...(row.roomWarning && { roomWarning: row.roomWarning }),
         ...(row.oldMotions.length > 0 && { oldMotions: row.oldMotions }),
+        ...(row.pendingMotions.length > 0 && { pendingMotions: row.pendingMotions }),
         ...(row.includedIn.length > 0 && { includedIn: row.includedIn, includedVersions: row.includedVersions })
       }
     })

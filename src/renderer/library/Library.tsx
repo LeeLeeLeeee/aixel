@@ -153,7 +153,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
     if (!made.ok) return setRemake({ assetId, busy: false, error: made.error })
     setRemake(null)
     setJustMade((ids) => [made.assetId, ...ids])
-    askDesignStep(root, made.assetId, 'pixelize')
+    askDesignStep(root, made.assetId, 'features')
     onOpen({ assetId: made.assetId, stageId: '01-design', note: made.note })
     void window.aixel.currentLibrary().then(onResult)
   }
@@ -176,7 +176,7 @@ export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpen
     return library.assets
       .map((row) => {
         const stages = views.get(row.assetId) ?? []
-        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now)
+        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now, row.pendingMotions)
         const actions = row.problem || row.migrationState ? [] : (motionActions ?? []).filter(({ target }) => target.assetId === row.assetId)
         const firstAction = actions[0]
         const status: AssetStatus | null = firstAction ? {

@@ -13,7 +13,7 @@ import { exportStageOf, readTileRequest, stageGraph } from './stages/kinds'
 import { pinnedAssetInputs, readAssetInputs } from './stages/assetInputs'
 import type { AssetInputChoice } from '../shared/assetInputs'
 import { TILESET_FINISH_STAGE } from '../shared/tileKinds'
-import { oldBaseMotions } from './stages/motions'
+import { findMotions, oldBaseMotions } from './stages/motions'
 import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
 import { RIG_STAGE_LABELS } from '../shared/rig'
@@ -55,6 +55,7 @@ export interface AssetSummary {
   roomWarning?: string
   /** W60m: confirmed motions built on an older 기준 그림 (their names), empty when none. */
   oldMotions: string[]
+  pendingMotions: string[]
   /** W65: the tilesets and effect sets a material or effect goes out in (「타일셋 종탑 돌바닥에 들어감」); empty when none. */
   includedIn: string[]
   /** W65 리뷰 1: the versions of it those tilesets and sets hold; a newer version is not in them yet and is sent as usual. */
@@ -153,6 +154,9 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const migrationState = asset.meta.migration?.state ?? null
       const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
       const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
+      const motions = await findMotions(asset)
+      const pendingMotions = await Promise.all(motions.filter(({ settings, latest }) => !settings.dir && !latest)
+        .map(async ({ stage, settings }) => await stage.hasDraft() ? settings.request.name : null))
       return {
         assetId,
         name: asset.meta.name,
@@ -171,7 +175,8 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
         ...(profile.state === 'changed' && asset.meta.kind === 'character' && method.id === 'pixel' && { profileRemake: true as const }),
         paletteText: paletteWarning(palette),
         ...(roomWarning && { roomWarning }),
-        oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
+        oldMotions: (await oldBaseMotions(asset, motions)).map(({ label }) => label),
+        pendingMotions: pendingMotions.filter((name) => name !== null),
         includedIn: [],
         includedVersions: [],
         problem: null
@@ -195,6 +200,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       profileChanged: false,
       paletteText: null,
       oldMotions: [],
+      pendingMotions: [],
       includedIn: [],
       includedVersions: [],
       problem: error instanceof Error ? error.message : String(error)

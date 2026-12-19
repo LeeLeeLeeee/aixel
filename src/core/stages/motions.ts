@@ -200,9 +200,9 @@ export async function discardMotionDraft(target: StageTarget, checkRuns: (name: 
  * 손질) than the newest confirmed one. A motion the person chose to keep on its old 기준 (「옛 기준 그대로 쓰기」) is
  * not counted. `label` is the name people read (a direction motion: 「걷기 · 왼쪽 위」).
  */
-export async function oldBaseMotions(asset: AssetHandle): Promise<{ stageId: string; name: string; label: string; rebuilt: boolean }[]> {
+export async function oldBaseMotions(asset: AssetHandle, motions?: FoundMotion[]): Promise<{ stageId: string; name: string; label: string; rebuilt: boolean }[]> {
   const out: { stageId: string; name: string; label: string; rebuilt: boolean }[] = []
-  for (const { stage, settings, latest } of await findMotions(asset)) {
+  for (const { stage, settings, latest } of motions ?? await findMotions(asset)) {
     if (!latest) continue
     const newest = await latestReference(asset, settings.plan.kind, settings.dir)
     if (!newest) continue

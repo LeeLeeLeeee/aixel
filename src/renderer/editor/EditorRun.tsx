@@ -127,7 +127,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   const { root, assetId, stageId } = target
   const { width, height, frameId } = canvas
   const [open, setOpen] = useState(false)
-  const [pickedOnly, setPickedOnly] = useState(true)
+  const [scope, setScope] = useState<'cuts' | 'all' | 'painted'>('cuts')
   const [motion, setMotion] = useState<MotionView | null>(null)
   const [, refreshReason] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -144,7 +144,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
     if (!ask) return
     setAsked({ cuts: ask.cuts, skippedHand: ask.skippedHand })
     setOverwrite(false)
-    setPickedOnly(false)
+    setScope('cuts')
     setOpen(true)
     // Only a new press opens the box again, not a new view of the same one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,12 +159,14 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   }, [open, root, assetId, stageId, docHash])
   const canPick = layer?.visible && (layer.kind === 'pixel' || layer.kind === 'fx')
   const cells = useMemo(() => open && canPick ? cellsInSelection(selection, width, height) : [], [open, canPick, selection, width, height])
-  const selectedLayer = pickedOnly && cells.length ? layer : null
+  const selectedLayer = scope === 'painted' && cells.length ? layer : null
   const rig = motion?.plan.kind === 'rig'
   const drawn = motion?.picture === 'drawn'
   const number = (id: string): number => motion ? motion.frames.findIndex((frame) => frame.id === id) + 1 : 0
-  const pickedCuts = drawn && asked ? asked.cuts : checked.length ? checked : null
-  const chosen = motion?.frames.filter(({ id }) => !pickedCuts || pickedCuts.includes(id)) ?? []
+  const pickedCuts = drawn && asked ? asked.cuts : checked.length ? checked : [frameId]
+  const cutsLabel = drawn && asked ? '다시 그릴 컷' : checked.length ? '고른 컷' : '현재 컷'
+  const scopeNumbers = pickedCuts.map(number).filter(Boolean).join(', ')
+  const chosen = motion?.frames.filter(({ id }) => scope === 'all' || pickedCuts.includes(id)) ?? []
   // W71 4-4 3: a hand-edited cut goes only when 「손질한 컷도 다시 그리기」 is on.
   const hand = drawn ? chosen.filter(({ drawn: cut }) => cut?.handEdited && cut.state !== 'missing') : []
   const frames = overwrite ? chosen : chosen.filter((frame) => !hand.includes(frame))
@@ -225,7 +227,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   }
 
   return (
-    <RunForm open={open} setOpen={setOpen} onOpen={() => { setPickedOnly(true); setAsked(null); setOverwrite(false) }}>
+    <RunForm open={open} setOpen={setOpen} onOpen={() => { setScope('cuts'); setAsked(null); setOverwrite(false) }}>
       {drawn && !selectedLayer ? (
         <>
           <p className="hint">{asked ? DRAWN_CUTS_TEXT : 'AI가 자세 그림을 보고 컷을 다시 그립니다. 결과는 동작 화면에서 지금 그림과 견줘 보고 받습니다.'}</p>
@@ -249,19 +251,21 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
           <textarea id="ed-run-reason" className="input textarea" disabled={!fresh} value={reason} onChange={(e) => setReason(e.target.value)} />
         </>
       )}
-      {cells.length ? (
-        <label className="field-label ed-run-scope">
-          범위
-          <select className="input input-sm" value={pickedOnly ? 'painted' : 'cuts'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
-            <option value="painted">고른 곳만</option>
-            <option value="cuts">{drawn && asked ? `다시 그릴 컷 ${numbers.join(', ')}` : checked.length ? '고른 컷' : '모든 컷'}</option>
-          </select>
-        </label>
-      ) : null}
+      <label className="field-label ed-run-scope">
+        범위
+        <select aria-label="범위" className="input input-sm" value={selectedLayer ? 'painted' : scope === 'all' ? 'all' : 'cuts'} onChange={(e) => {
+          const value = e.currentTarget.value
+          if (value === 'cuts' || value === 'all' || value === 'painted') setScope(value)
+        }}>
+          <option value="cuts">{cutsLabel}{scopeNumbers && ` ${scopeNumbers}`}</option>
+          <option value="all">모든 컷</option>
+          {cells.length ? <option value="painted">고른 곳만</option> : null}
+        </select>
+      </label>
       <RunChoiceFields pick={pick} />
       {motion ? <p className="strong">범위: {selectedLayer
         ? `고른 곳 ${cells.length}픽셀 · 컷 ${cut} · ${selectedLayer.name} 레이어`
-        : `${drawn && asked ? '다시 그릴' : checked.length ? '고른' : '모든'} 컷 ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
+        : `${scope === 'all' ? '모든 컷' : cutsLabel} ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
       <div className="settings-foot">
         <span className="hint" role="status">{(motion ? error : null) ?? redoProblem ?? why ?? (busy ? '보내는 중…' : '')}</span>
         {back && (waiting || noCuts) ? <button type="button" className="btn btn-sm" onClick={back.go}>{back.label}</button> : null}

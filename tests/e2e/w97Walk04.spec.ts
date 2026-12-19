@@ -10,8 +10,8 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
 import { button, lnFixture } from './w74LnFixture'
-import { toTaskScreen } from './stageScreen'
-import { openStage } from './w82Tabs'
+import { openTaskMotion, toTaskScreen } from './stageScreen'
+import { expectStepStatus, openStage } from './w82Tabs'
 
 const python = process.env.AIXEL_TEST_PYTHON
 const shot = (page: Page, name: string) => {
@@ -169,6 +169,7 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         await expect(joint).toBeVisible({ timeout: 60_000 })
         if (recutting) await expect(page.locator('.ws-state')).toHaveText('부위 새로 자름 · 관절에서 확인')
         expect((await view(target.assetId)).accepted).toBe(true)
+        await expectStepStatus(page, '덩어리', '끝')
       })
 
       await test.step('「덩어리」에서 다른 방향 선택', async () => {
@@ -247,6 +248,13 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         const parts = await new StageStore<PixelDocument>(modelAsset, '06-parts').readDraft()
         expect(joints.document.layers.some((layer) => layer.kind === 'rig-part' && !!layer.skeleton?.bones.length)).toBe(true)
         expect(parts.document.layers.some((layer) => layer.kind === 'rig-part' && layer.shapes.length > 0)).toBe(true)
+        await confirm.click()
+        await expect(confirm).toHaveAttribute('title', '이미 확정한 판입니다.', { timeout: 60_000 })
+        await openTaskMotion(page)
+        await expectStepStatus(page, '덩어리', '건너뜀')
+        await page.locator('.ws-task').click()
+        await shot(page, '06-blocks-skipped')
+        await page.keyboard.press('Escape')
       })
     })
   } finally {
