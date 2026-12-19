@@ -18,6 +18,7 @@ import { exportStageOf } from '../../src/core/stages/kinds'
 import { motionStageId, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
@@ -400,6 +401,31 @@ for (const action of ['취소', '설정 변경'] as const) {
     })
   })
 }
+
+test('W98 리뷰 · 일 화면 읽기 실패 후에도 옛 기준 동작 확인을 거쳐 보낸다', async () => {
+  await withSendFixture('일 화면 읽기 실패', (fixture) => seedSendPlan(fixture, 'old'), async (app, data) => {
+    const page = await app.firstWindow()
+    await app.evaluate(({ ipcMain }, channel) => {
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, () => ({ ok: false, error: '시험 중 일 화면 읽기 실패' }))
+    }, CHARACTER_TASK_IPC.read)
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    const fallback = page.getByText(/일 화면을 읽지 못해 단계 화면으로 엽니다/)
+    await expect(fallback).toBeVisible()
+    await page.locator('.strip-box[title="손질"]').click()
+    await expect(fallback).toBeVisible()
+    await page.locator('.todo-next').getByRole('button', { name: /^게임에 보내기/ }).click()
+    await expect(page.getByRole('heading', { level: 1, name: '게임에 보내기', exact: true })).toBeVisible()
+    const warning = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
+    await expect(warning).toBeVisible()
+    await expect(page.getByRole('region', { name: '옛 기준 동작', exact: true })).toContainText('걷기')
+    await expect(page.getByRole('row', { name: /^걷기/ })).toContainText('손질 1판')
+    expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 1 })
+    await warning.getByRole('button', { name: '그대로 보내기' }).click()
+    await expect(page.getByText('2번째 묶음이 보관함에 있습니다', { exact: true })).toBeVisible()
+    expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, motions: { 걷기: { motionId: data.id } } })
+  })
+})
 
 test('S04 묶음 쓰기 중단 뒤 다시 보내면 세 판이 한 번만 새 묶음으로 표시된다', async () => {
   await withSendFixture('다시 보내기', (fixture) => seedSendPlan(fixture, 'old'), async (app, data) => {

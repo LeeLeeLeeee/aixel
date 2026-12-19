@@ -9,7 +9,7 @@ import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
 import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
-import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
+import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../stage/motionRedoReason'
 import { usePopClose } from '../stage/usePopClose'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
@@ -173,8 +173,10 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   const region = selectedLayer ? { layerId: selectedLayer.id, first: cells[0], last: cells[cells.length - 1] } : undefined
   const reasonKey = motionRedoDraftKey(root, assetId, stageId, reasonCuts, region)
   const fresh = motion?.stageId === stageId && motion.draftHash === docHash ? motion : null
+  const redoRules = open && fresh ? getMotionRedoRules() : null
   const reason = open && fresh
-    ? readMotionRedoDraft(reasonKey, fresh.frames) ?? motionRedoReason(fresh, reasonCuts, fitWarnings) : ''
+    ? readMotionRedoDraft(reasonKey, fresh.frames) ?? (redoRules && 'rules' in redoRules ? motionRedoReason(fresh, reasonCuts, redoRules.rules, fitWarnings) : '') : ''
+  const redoProblem = redoRules && 'error' in redoRules ? redoRules.error : null
   const setReason = (text: string): void => {
     if (!fresh) return
     saveMotionRedoDraft(reasonKey, text, fresh.frames, reasonCuts)
@@ -261,7 +263,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
         ? `고른 곳 ${cells.length}픽셀 · 컷 ${cut} · ${selectedLayer.name} 레이어`
         : `${drawn && asked ? '다시 그릴' : checked.length ? '고른' : '모든'} 컷 ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
       <div className="settings-foot">
-        <span className="hint" role="status">{(motion ? error : null) ?? why ?? (busy ? '보내는 중…' : '')}</span>
+        <span className="hint" role="status">{(motion ? error : null) ?? redoProblem ?? why ?? (busy ? '보내는 중…' : '')}</span>
         {back && (waiting || noCuts) ? <button type="button" className="btn btn-sm" onClick={back.go}>{back.label}</button> : null}
         <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
       </div>

@@ -571,7 +571,10 @@ export type TakeModelAnswer = { conflicts: ModelMotionConflict[]; changes: strin
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
+export type MotionRedoRuleFile = { text: string } | { error: string }
+
 export interface AixelMotionsApi {
+  redoRules: MotionRedoRuleFile
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void
   list(target: AssetTarget): Promise<MotionList>

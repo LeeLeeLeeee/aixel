@@ -162,6 +162,10 @@
   min-height: 240px;
   display: flex;
 }
+.door-room-tabs { padding: 0 0 8px; }
+.door-room { flex-direction: column; border-radius: 10px; background: #242836; }
+.door-room .tw-room-bar { flex-wrap: wrap; }
+.tw-room-states { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: 6px; }
 .pic {
   position: relative;
   flex: 1;

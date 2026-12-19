@@ -7,7 +7,7 @@ import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
 import { assetIncludedIn } from '../core/summary'
 import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
 import type { ExpectedExportVersions, ExportPreviewResult } from '../shared/exportPreview'
-import { getStageRunOptions } from './stages'
+import { getExportOptions } from './stages'
 
 type AssetTarget = { root: string; assetId: string }
 
@@ -22,7 +22,7 @@ export function registerExportIpc(): void {
   handleErrorIpc(EXPORT_IPC.send, '게임에 보내기', 'send-publish', async (_event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions): Promise<SendResult> => {
     try {
       const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {
-        ...await getStageRunOptions(), exportGameId: gameId, expectedVersions
+        ...await getExportOptions(), exportGameId: gameId, expectedVersions
       })
       return { ok: true, ...sent, message: sentText(sent) }
     } catch (error) {
@@ -44,7 +44,7 @@ export function registerExportIpc(): void {
     inspectEffects(await openLibrary(root), entries, gameId))
   handleErrorIpc(EXPORT_IPC.sendEffectSet, '게임에 보내기', 'send-publish', async (_event, root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome> => {
     try {
-      return await sendEffectSet(await openLibrary(root), setId, entries, gameId, await getStageRunOptions(), captureSendError)
+      return await sendEffectSet(await openLibrary(root), setId, entries, gameId, undefined, captureSendError)
     } catch (error) {
       captureError(error)
       return { state: 'failed', error: messageOf(error) }
@@ -52,7 +52,7 @@ export function registerExportIpc(): void {
   }, (root, setId, _entries, gameId) => ({ root, assetId: setId, gameId: gameId ?? undefined }))
   handleErrorIpc(EXPORT_IPC.sendEffect, '게임에 보내기', 'send-publish', async (_event, root: string, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendOutcome> => {
     try {
-      return await sendEffect(await openLibrary(root), entry, gameId, await getStageRunOptions(), captureSendError)
+      return await sendEffect(await openLibrary(root), entry, gameId, undefined, captureSendError)
     } catch (error) {
       captureError(error)
       return { state: 'failed', error: messageOf(error) }

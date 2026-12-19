@@ -1,6 +1,6 @@
 import type { KindPanelView } from '../../shared/kinds'
 import type { StageCheck } from '../../shared/stages'
-import { MATERIAL_EDGE_LABELS, type MaterialEdge } from '../../shared/tileKinds'
+import { DOOR_ROOM_LABEL, LEGACY_DOOR_ROOM_LABEL, MATERIAL_EDGE_LABELS, type MaterialEdge } from '../../shared/tileKinds'
 
 interface Props {
   view: KindPanelView
@@ -51,7 +51,10 @@ export function TileCard(props: Props) {
     <p className="hint">마무리의 확정 판으로 움직일 쪽과 무늬를 만듭니다. 아래 「움직임 실행」을 누르세요.</p>
   </section>
   const title = view.panel === 'material' ? '재질 변형' : view.panel === 'wall' ? '벽 조각과 견본 방' : null
-  const review = view.panel === 'wall' ? view.review : view.review.filter(({ label }) => label !== '이어 붙인 섬')
+  const review = view.review.filter(({ label }) => {
+    if (view.tileSettings?.kind === 'door') return label !== DOOR_ROOM_LABEL && label !== LEGACY_DOOR_ROOM_LABEL
+    return view.panel === 'wall' || label !== '이어 붙인 섬'
+  })
   return <section className="card kind-card tile-kind-card">
     {title && <h3>{title}</h3>}
     {view.panel === 'material' ? <MaterialCard {...props} /> : null}

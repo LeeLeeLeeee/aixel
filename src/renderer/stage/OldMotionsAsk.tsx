@@ -3,8 +3,7 @@ export function oldMotionsWords(names: readonly string[]): string {
 }
 
 /**
- * W60m: asked before sending a character whose motions are on an older 기준 그림 (단계 화면 and 동작 화면). Only the
- * words and the two buttons are shared (R1c); when it shows, what is busy and what the buttons do stay with each screen.
+ * W60m: asked before sending a character whose motions are on an older 기준 그림 on 「게임에 보내기」.
  */
 export function OldMotionsAsk({ names, className, sendDisabled, onSend, onFix, showPrompt = true }: {
   names: readonly string[]

@@ -76,17 +76,27 @@ export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
  * 01 shows this picture as its 시안 and 02 composes the wall from the confirmed 시안, so both read the same one.
  */
 export async function materialVariantStrip(lib: Library, ref: InputVersionRef): Promise<{ source: AssetHandle; bytes: Buffer; variants: number }> {
-  const { source, version } = await readAssetInputVersion(lib, ref)
-  const doc = version.document as PixelDocument
-  if (source.meta.kind !== 'material' || ref.stageId !== MATERIAL_FINISH_STAGE || doc.finish?.kind !== 'material') {
-    throw new Error('재질은 마무리를 확정한 재질 에셋에서 골라 주세요')
-  }
+  const { source, doc } = await readFinishedMaterial(lib, ref)
   const strip = blankImage(doc.width * doc.frames.length, doc.height)
   for (const [index, { id }] of doc.frames.entries()) {
     const frame = await renderFrame(doc, { blobs: source.blobs }, id, BODY_KINDS, true)
     paste(strip, frame, index * doc.width, 0)
   }
   return { source, bytes: encodePng(strip), variants: doc.frames.length }
+}
+
+async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {
+  const { source, version } = await readAssetInputVersion(lib, ref)
+  const doc = version.document as PixelDocument
+  if (source.meta.kind !== 'material' || ref.stageId !== MATERIAL_FINISH_STAGE || doc.finish?.kind !== 'material') {
+    throw new Error('재질은 마무리를 확정한 재질 에셋에서 골라 주세요')
+  }
+  return { source, doc }
+}
+
+export async function finishedMaterialTileSize(lib: Library, ref: InputVersionRef): Promise<number> {
+  const { doc } = await readFinishedMaterial(lib, ref)
+  return doc.width
 }
 
 export async function readPropPalette(lib: Library, ref: InputVersionRef): Promise<string[]> {

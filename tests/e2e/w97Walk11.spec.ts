@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AssetHandle } from '../../src/core/asset'
@@ -9,6 +9,8 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import type { AssetOutputChoice } from '../../src/shared/assetInputs'
+import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
 
@@ -81,6 +83,11 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
       await material(fixture.library, `돌벽 ${camera}`, [stone([170, 100, 80], 1), stone([150, 140, 90], 2)], camera)
       await material(fixture.library, `돌바닥 ${camera}`, [stone([120, 100, 80], 3)], camera)
     }
+    await createKindAsset({ root: fixture.library.root, name: '먼저 만든 출구', request: '먼저 만든 출구',
+      gameId: 'top-down', settings: { kind: 'prop', prop: {
+        tileSize: T, footprint: { cols: 1, rows: 1 }, heightAllowance: 0, shadow: false, light: null, view: 'top-down',
+        exitFrame: true, exitSide: 'up', exitState: 'closed', exitLayer: 'floor', exitSet: 'already_taken'
+      } } })
     await fixture.run(async page => {
       for (const camera of ['top-down', 'quarter'] as const) {
         const shot = (name: string) => {
@@ -146,6 +153,12 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText(`돌벽 ${camera}`)
           await page.getByLabel('문짝 재질', { exact: true }).selectOption({ label: `돌바닥 ${camera} · 1판` })
           await page.getByLabel('잠김도 만들기').check()
+          if (camera === 'top-down') {
+            await page.getByLabel('벌 이름').fill('already_taken')
+            await expect(page.locator('#door-set-name-note')).toContainText('문틀 소품이 이미 씁니다')
+            await expect(button(page, '에셋 만들기')).toBeDisabled()
+            await shot('03-door-name')
+          }
           await page.getByLabel('벌 이름').fill(`tori_${camera.replace('-', '_')}`)
           await button(page, '에셋 만들기').click()
           await expect(page.getByRole('heading', { name: '디자인', exact: true })).toBeVisible()
@@ -160,11 +173,39 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
             await expect(page.getByRole('heading', { name: stage, exact: true })).toBeVisible()
             if (stage === '픽셀' || stage === '마무리') await button(page, '실행').click()
             if (stage !== '손질') await button(page, '받기').click({ timeout: 30_000 })
-            await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+            if (stage !== '마무리') await page.getByRole('button', { name: /^1판으로 확정/ }).click()
           }
-          await expect(button(page, '게임에 보내기')).toBeEnabled()
-          await expect(button(page, '견본 방')).toHaveCount(0)
+        })
+
+        await test.step('「조각 시트」 → 「견본 방」에서 문 상태와 방 보기 → 마무리 확정', async () => {
           await shot('04-door-sheet')
+          await button(page, '견본 방').click()
+          const room = page.locator('canvas.tw-quarter-room')
+          const pixels = () => room.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+          await expect.poll(() => room.evaluate((canvas: HTMLCanvasElement) => canvas.width)).not.toBe(300)
+          await expect(button(page, '닫힘')).toHaveAttribute('aria-pressed', 'true')
+          const closed = await pixels()
+          await button(page, '열림').click()
+          await expect.poll(pixels).not.toBe(closed)
+          const opened = await pixels()
+          await button(page, '잠김').click()
+          await expect.poll(pixels).not.toBe(opened)
+          await expect.poll(pixels).not.toBe(closed)
+          await expect(button(page, '잠김')).toHaveAttribute('aria-pressed', 'true')
+          const locked = await pixels()
+          await button(page, '끌어서 돌리기 · 0°').click()
+          await expect(room).toHaveAttribute('aria-label', /90°/)
+          await expect.poll(pixels).not.toBe(locked)
+          if (camera === 'quarter') {
+            const high = await pixels()
+            await button(page, '앞벽 낮게').click()
+            await expect(button(page, '앞벽 낮게')).toHaveAttribute('aria-pressed', 'true')
+            await expect.poll(pixels).not.toBe(high)
+          } else await expect(button(page, '앞벽 낮게')).toHaveCount(0)
+          await shot('04-door-room')
+          await button(page, '조각 시트').click()
+          await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+          await expect(button(page, '게임에 보내기')).toBeEnabled()
         })
 
         await test.step('「게임에 보내기」', async () => {
@@ -208,8 +249,105 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await shot('06-door-library')
           await expect(row.getByRole('cell', { name: '문틀 벌', exact: true })).toBeVisible()
         })
+
+        await test.step('「소품」 → 「방 출구 문틀」에서 이름 확인과 「문틀 벌 만들기」', async () => {
+          await button(page, '새 에셋 만들기').click()
+          await page.getByLabel('게임 프로필').selectOption(camera)
+          await button(page, '소품').click()
+          const suggestDoor = button(page, '문틀 벌 만들기')
+          await expect(suggestDoor).toBeHidden()
+          await page.getByLabel('방 출구 문틀').check()
+          await expect(suggestDoor).toBeVisible()
+          await page.getByLabel('요청 글', { exact: true }).fill('돌벽의 방 출구 문틀')
+          await page.getByLabel('문틀 방향').selectOption('up')
+          await page.getByLabel('문틀 상태').selectOption('closed')
+          const setName = page.getByLabel('문틀 벌 이름')
+          const make = page.getByRole('button', { name: /^에셋 만들기 · / })
+          await setName.fill('unused_frame_set')
+          await expect(make).toBeEnabled()
+          await setName.fill(`tori_${camera.replace('-', '_')}`)
+          const nameNote = page.locator('#prop-set-name-note')
+          await expect(nameNote).toContainText('문틀 벌이 이미 씁니다')
+          await expect(make).toBeDisabled()
+          await nameNote.evaluate((note) => note.scrollIntoView({ block: 'center' }))
+          await shot('06-exit-name')
+          await suggestDoor.click()
+          await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText(`돌벽 ${camera}`)
+          await button(page, '라이브러리').click()
+        })
       }
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+async function useAssetOutputs(app: ElectronApplication, outputs: AssetOutputChoice[]) {
+  await app.evaluate(({ ipcMain }, { channel, outputs }) => {
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, () => ({ ok: true, outputs }))
+  }, { channel: STAGE_SETUP_IPC.listAssetOutputs, outputs })
+}
+
+test('W98 리뷰 · 문틀 벌 권유에서 크기가 다른 벽을 비우고 벽을 직접 고른다', async () => {
+  const fixture = await lnFixture('문틀 벌의 벽 선택')
+  try {
+    await topGame(fixture.library)
+    await fixture.run(async (page, app) => {
+      await useAssetOutputs(app, [32, 16, 16].map((tileSize, index) => {
+        const assetId = `wall-${index}`
+        return { assetId, name: `벽 ${index + 1}`, kind: 'wall', output: null,
+          version: { assetId, stageId: '05-wall', version: 1, hash: `wall-hash-${index}` }, boxWall: { tileSize, view: 'top-down' } }
+      }))
+      await button(page, '새 에셋 만들기').click()
+      await page.getByLabel('게임 프로필').selectOption('top-down')
+      await button(page, '문틀 벌').click()
+      const walls = page.getByLabel('벽 세트', { exact: true })
+      await walls.selectOption({ label: '벽 1 · 1판 · 32px' })
+      await button(page, '소품').click()
+      await page.getByLabel('방 출구 문틀').check()
+      await button(page, '문틀 벌 만들기').click()
+      await expect(walls).toHaveValue('')
+      await walls.selectOption({ label: '벽 3 · 1판 · 16px' })
+      await expect(walls.locator('option:checked')).toHaveText('벽 3 · 1판 · 16px')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W98 리뷰 · 긴 벌 이름 충돌에도 양쪽 안내 높이가 고정되고 전체 이름을 볼 수 있다', async () => {
+  const fixture = await lnFixture('문틀 벌의 이름 안내')
+  const owner = '눈 덮인 산길을 지나 만나는 오래된 돌문 '.repeat(12).trim()
+  const exitSet = 'long_exit_set_name_already_used'
+  try {
+    await topGame(fixture.library)
+    await fixture.run(async (page, app) => {
+      await useAssetOutputs(app, [{ assetId: 'long-door', name: owner, kind: 'door', version: null, output: null, exitSet }])
+      await button(page, '새 에셋 만들기').click()
+      await page.getByLabel('게임 프로필').selectOption('top-down')
+      for (const kind of ['소품', '문틀 벌']) {
+        await test.step(kind, async () => {
+          await button(page, kind).click()
+          const prop = kind === '소품'
+          if (prop) await page.getByLabel('방 출구 문틀').check()
+          const input = page.getByLabel(prop ? '문틀 벌 이름' : '벌 이름', { exact: true })
+          const note = page.locator(prop ? '#prop-set-name-note' : '#door-set-name-note')
+          await expect(note).toBeEmpty()
+          const height = () => note.evaluate((el) => el.getBoundingClientRect().height)
+          const initialHeight = await height()
+          await input.fill(exitSet)
+          await expect(note).toContainText(owner)
+          expect(await height()).toBe(initialHeight)
+          await expect(note).toHaveCSS('text-overflow', 'ellipsis')
+          expect(await note.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+          expect(await note.getAttribute('title')).toContain(owner)
+          await input.clear()
+          await expect(note).toBeEmpty()
+          expect(await height()).toBe(initialHeight)
+        })
+      }
+    }, 760)
   } finally {
     await fixture.dispose()
   }

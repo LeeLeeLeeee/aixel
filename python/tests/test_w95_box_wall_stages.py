@@ -35,7 +35,7 @@ class Tools(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def stage(self, name, picture, *, floor=None, material=None, size=T, **spec):
+    def stage(self, name, picture, *, floor=None, material=None, reference=None, size=T, **spec):
         """Runs stage.py on `picture`; returns (exit code, checks.json or None, result picture or None)."""
         folder = self.root / name
         folder.mkdir()
@@ -44,11 +44,14 @@ class Tools(unittest.TestCase):
             Image.fromarray(floor).save(folder / "floor.png")
         if material is not None:
             Image.fromarray(material).save(folder / "box-material.png")
+        if reference is not None:
+            Image.fromarray(reference).save(folder / "box-reference.png")
         (folder / "input.json").write_text(json.dumps({
             "width": 12 * size, "height": 4 * size, "characterHeight": 4 * size, "maxColors": 32, "widen": False, "check": False,
             "palette": None, "outline": "darkest", "fromDesign": False, "fromScene": False, "cells": None, "reason": None,
             "inputs": [], "fit": "box-wall", "skip": [], "requiredColors": [], "boxFloor": floor is not None,
             "boxLines": spec.get("stageId") == "03-clean", "boxMaterial": material is not None,
+            "boxReference": reference is not None,
             "kindSpec": {"kind": "wall", "wall": {"view": "top-down", "shape": "box", "tileSize": size}}, **spec,
         }))
         run = subprocess.run([sys.executable, "-B", str(PYTHON / "stage.py"), str(folder)], capture_output=True, text=True)
@@ -56,13 +59,17 @@ class Tools(unittest.TestCase):
         result = np.asarray(Image.open(folder / "result.png").convert("RGBA")) if (folder / "result.png").exists() else None
         return run, report, result
 
-    def finish(self, name, picture, colors, floor=None, args=None, wall=None):
+    def finish(self, name, picture, colors, floor=None, args=None, wall=None, *, material=None, reference=None):
         """Runs kinds.py mode `wall`; returns (result.json, checks by id, the out folder)."""
         folder = self.root / name
         folder.mkdir()
         Image.fromarray(picture).save(folder / "picture.png")
         if floor is not None:
             Image.fromarray(floor).save(folder / "floor.png")
+        if material is not None:
+            Image.fromarray(material).save(folder / "box-material.png")
+        if reference is not None:
+            Image.fromarray(reference).save(folder / "box-reference.png")
         (folder / "in.json").write_text(json.dumps({
             "mode": "wall", "sourceHash": "x", "args": args or {},
             "spec": {"kind": "wall", "char": "walls", "wall": wall or {"view": "top-down", "shape": "box", "tileSize": T},
@@ -78,7 +85,8 @@ class Tools(unittest.TestCase):
         """The atlas after 02 and 03, with the palette 02 suggested."""
         material = opaque(blue_stone())
         _, report, composed = self.stage("pixel", material, stageId="02-pixel", fromDesign=True)
-        _, _, clean = self.stage("clean", composed, stageId="03-clean", palette=report["palette"], material=material)
+        _, _, clean = self.stage("clean", composed, stageId="03-clean", palette=report["palette"], material=material,
+                                  boxMaterialScale=report["boxMaterialScale"])
         return material, report, composed, clean
 
 
@@ -86,10 +94,12 @@ class PixelStageTest(Tools):
     def test_the_only_8px_rim_row_uses_the_material_family(self):
         size = 8
         stripe = ["#92772a", "#f05252", "#c06862", "#92772a", "#92772a", "#466233", "#50832a", "#92772a"]
-        material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (size, 1, 1))
+        material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (size, 4, 1))
         palette = ["#231b09", "#473715", "#654f1b", "#806326", "#d3776f", "#dbb23f"]
-        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, size=size, palette=palette)
-        _, report, clean = self.stage("clean", raw, stageId="03-clean", size=size, palette=palette, material=material)
+        _, pixel_report, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, size=size, palette=palette,
+                                           boxMaterialTileSize=size)
+        _, report, clean = self.stage("clean", raw, stageId="03-clean", size=size, palette=palette, material=material,
+                                      boxMaterialScale=pixel_report["boxMaterialScale"])
         self.assertEqual(np.unique(clean[0, :size], axis=0).tolist(), [hex_rgba("#806326")])
         checks = {row["id"]: row for row in report["checks"]}
         for name in ("boxRim", "boxSeams"):
@@ -99,11 +109,37 @@ class PixelStageTest(Tools):
         stripe = ["#625656", "#7e6d6d", "#443f3f", "#625656"]
         material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (T, 1, 1))
         palette = ["#080707", "#1a1717", "#272222", "#342e2e", "#473e3e", "#534949", "#807070", "#808080"]
-        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, palette=palette)
+        _, pixel_report, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, palette=palette)
         lip, foot = box_wall.line_rows(T)
         self.assertEqual(raw[foot.start, T // 2].tolist(), hex_rgba("#1a1717"))
-        _, _, clean = self.stage("clean", raw, stageId="03-clean", palette=palette, material=material)
+        _, _, clean = self.stage("clean", raw, stageId="03-clean", palette=palette, material=material,
+                                  boxMaterialScale=pixel_report["boxMaterialScale"])
         self.assertEqual(clean[lip.start, T // 2].tolist(), hex_rgba("#807070"))
+
+    def test_03_uses_the_recorded_scale_or_the_old_band_rule(self):
+        import quarter_box_synthesis as quarter
+
+        size, count = 32, 4
+        y, x = np.indices((64, 64))
+        rgb = np.where(((y >= 16) & (y < 48))[..., None], [64, 64, 208], [225, 136, 136])
+        material = opaque((rgb + (np.minimum(x, 63 - x) % 8 * 2)[..., None]).astype(np.uint8))
+        palette = ["#070718", "#101034", "#191953", "#26267c", "#3333a6", "#4040d0", "#4c4cf9", "#6060ff",
+                   "#180f0f", "#342020", "#533333", "#7c4c4c", "#a66666", "#d08080", "#f99999", "#ffc0c0",
+                   "#eeeeee"]
+        lip, _ = box_wall.line_rows(size)
+        for view, raw, lip_pixel in [
+            ("top-down", box_wall.atlas(box_wall.compose(material, size, scale=.5)), (lip.start, size // 2)),
+            ("quarter", quarter.compose(material, size, count, scale=.5),
+             tuple(np.argwhere(quarter.masks(size, count)[0] == quarter.LIP)[0])),
+        ]:
+            spec = dict(stageId="03-clean", size=size, palette=palette, material=material,
+                        height=raw.shape[0], kindSpec=dict(kind="wall",
+                            wall=dict(view=view, shape="box", tileSize=size, variants=count)))
+            for label, recorded, expected in [("old", {}, "#6060ff"), ("saved", {"boxMaterialScale": .5}, "#d08080")]:
+                with self.subTest(view=view, label=label):
+                    run, _, clean = self.stage(f"{view}-{label}", raw, **spec, **recorded)
+                    self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                    self.assertEqual(clean[lip_pixel].tolist(), hex_rgba(expected))
 
     def test_03_draws_a_legacy_diagonal_in_one_color(self):
         material = opaque(dark_earth())

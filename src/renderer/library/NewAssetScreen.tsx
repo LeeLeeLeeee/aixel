@@ -34,7 +34,7 @@ import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, NewStyleField, type DesignSelection, type StartingPicture } from './InputFields'
 import { BodyPlanThumb } from './BodyPlanThumb'
-import { buildTile, doorWallFits, EMPTY_TILE, TileFields, tileKind } from './TileFields'
+import { buildTile, doorWallChoices, doorWallFits, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
@@ -712,6 +712,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const exitSetTaken = exitSet && (made?.settings.kind === 'door' || made?.settings.kind === 'prop')
     ? exitSetClash(outputExitSets(outputs), exitSet, made.settings.kind) : null
   const other = made && exitSetTaken && !made.why ? { ...made, why: '벌 이름 겹침 · 다른 이름으로' } : made
+  const prop = made?.settings.kind === 'prop' ? made.settings.prop : null
+  const matchingWalls = prop
+    ? doorWallChoices(outputs, chosen).filter(({ boxWall }) => boxWall?.view === prop.view && boxWall.tileSize === prop.tileSize) : []
+  const recommendDoor = matchingWalls.length ? () => {
+    pickKind('door')
+    setTileForm((form) => ({ ...form, doorWall: matchingWalls.length === 1 ? matchingWalls[0] : null }))
+  } : undefined
   const roomWarning = other ? roomCompatibilityWarning(chosen, other.settings) : null
   const typedHeight = typed && typed !== 'missing' ? typed.characterHeight : null
   const typedBoard = typed && typed !== 'missing' && typed.width !== undefined && typed.height !== undefined ? { width: typed.width, height: typed.height } : null
@@ -1391,9 +1398,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <div className="pill-row">
                 <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
               </div>
-            </> : tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} profiles={profiles} outputs={outputs} /> : <>
+            </> : tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
               {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
-              <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} />
+              <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor} />
             </>}
           </Section> : null}
           {error ? <details id="new-asset-error" className="hint hint-warn" open>

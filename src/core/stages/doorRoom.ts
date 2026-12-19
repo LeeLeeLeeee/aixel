@@ -25,5 +25,5 @@ export async function doorWall(asset: AssetHandle, from: { inputs: InputRef[] },
     throw new Error(`벽 세트 「${source.meta.name}」의 한 칸이 ${wall.settings.wall.tileSize}px이라 문틀 벌(${settings.door.tileSize}px)과 맞지 않습니다.`)
   }
   const floor = await wallFloor(source, wall.settings)
-  return { source, png: await source.blobs.get(output.picture), floor: floor?.png }
+  return { source, png: await source.blobs.get(output.picture), floor: floor?.png, actor: wall.settings.wall.actor }
 }

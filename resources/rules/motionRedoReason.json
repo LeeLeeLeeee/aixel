@@ -1,0 +1,20 @@
+{
+  "pictureLinesPerCut": 3,
+  "betweenCutRules": ["continuity", "swap", "jitter", "shimmer"],
+  "excludedReviewKinds": ["rhythm", "transition"],
+  "emptyCutSummaryPrefix": "아직 안 그린 컷 ",
+  "geometry": "잘[림리렸]|캔버스 밖|시트에서 .*가장자리|크기|너비|폭|키가 계획보다|몸집|바닥",
+  "instructions": [
+    { "pattern": "그림이 비어 있|^그림 없음$", "text": "그림 없음, 자세 그림에 맞춰 그리게" },
+    { "pattern": "^(\\d+칸)이 캔버스 밖으로 잘립니다$", "text": "$1 잘림, 캔버스 안에 들어오게" },
+    { "pattern": "잘[림리렸]|캔버스 밖", "text": "$0, 그림이 캔버스 안에 들어오게" },
+    { "pattern": "시트에서 .*가장자리", "text": "$0, 원본 시트 칸 가장자리에 투명 여백을 두게" },
+    { "pattern": "바닥|^디딘 .*계획보다", "text": "$0, 디딘 곳을 자세 그림의 바닥선에 맞게" },
+    { "pattern": "(?:너비|폭|크기).*다른 컷", "text": "$0, 몸의 크기를 다른 컷과 맞게" },
+    { "pattern": "너비|폭|크기|키가 계획보다|몸집", "text": "$0, 몸의 크기를 자세 그림에 맞게" },
+    { "pattern": "같은 자세인데 그림이", "text": "$0, 같은 자세의 컷과 그림을 맞추게" },
+    { "pattern": "그림이 .*그림과 같", "text": "$0, 이 컷의 자세에 맞춰 따로 그리게" },
+    { "pattern": "^자세 그림 레이어가 켜져", "text": "$0, 자세 그림을 결과에서 숨기게" }
+  ],
+  "fallback": "$0, 지적한 부분을 자세와 기준 그림에 맞게 수정하게"
+}

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary } from '../../src/core/library'
+import { appWithRules, prepareTaskFixture } from './taskFixture'
 
 // M32: 처음 쓰는 사람의 Python에 Pillow나 NumPy가 없으면 라이브러리 위 줄에 안내와 설정으로 가는 단추가 나온다.
 test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다', async () => {
@@ -63,5 +64,24 @@ test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다'
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('Python 자동 탐색 설정의 오류를 설정에서 확인한다', async ({}, testInfo) => {
+  const fixture = await prepareTaskFixture('Python 자동 탐색 설정 오류')
+  try {
+    const cwd = await appWithRules(join(fixture.userData, '..', 'app'), (rules) => writeFile(join(rules, 'pythonDiscovery.json'), '{}'))
+    const app = await electron.launch({ ...fixture.launch, cwd })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: 'Python 도구 필요 · 설정 열기' }).click()
+      const settings = page.getByRole('dialog', { name: '설정' })
+      await expect(settings.getByRole('status')).toContainText('Python 자동 탐색 설정 파일의 형식이 올바르지 않습니다.')
+      await settings.screenshot({ path: testInfo.outputPath('invalid-python-rules.png') })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
   }
 })

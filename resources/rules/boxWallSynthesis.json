@@ -1,4 +1,5 @@
 {
+  "texture": { "swatchTiles": 4 },
   "tone": { "floor": 0.375 },
   "lineColor": { "hueDegrees": 15, "saturation": 0.14, "neutralSaturation": 0.12 },
   "quarter": {

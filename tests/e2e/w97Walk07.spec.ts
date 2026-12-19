@@ -17,7 +17,7 @@ import { readMotion } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
-import { writeTestSettings } from './taskFixture'
+import { appWithRules, writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
 
@@ -546,9 +546,9 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await expect(next).toHaveText('다시 요청 · 1컷')
         await capture('04-one-cut-request')
         await next.click()
-        await expect(next).toHaveText('받기', { timeout: 90_000 })
         const candidateImage = page.locator('.wa-candidate img')
-        await expect(candidateImage).toBeVisible()
+        await expect(candidateImage).toBeVisible({ timeout: 90_000 })
+        await expect(next).toHaveText('받기')
         const candidateSrc = (await candidateImage.getAttribute('src'))!
         expect(candidateSrc).toMatch(/^data:image\/png;base64,/)
         const candidate = decodePng(Buffer.from(candidateSrc.split(',')[1], 'base64'))
@@ -699,6 +699,30 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await capture('05-weapon-angle')
       })
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('7-4. 다시 요청 분류 규칙이 없으면 이유를 보이고 고칠 곳을 직접 받는다', async ({}, testInfo) => {
+  test.setTimeout(120_000)
+  const { fixture, open } = await tallCopy('W97 다시 요청 분류 규칙')
+  try {
+    const cwd = await appWithRules(join(fixture.userData, '..', 'app'), (rules) => rm(join(rules, 'motionRedoReason.json')))
+    await open(async (page) => {
+      await makeWalk(page)
+      await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
+      await button(page, '편집').click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청', exact: true }).click()
+      const problem = page.getByText('다시 요청 분류 규칙 파일이 없습니다.', { exact: true })
+      await expect(problem).toBeVisible()
+      const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })
+      await expect(reason).toHaveValue('')
+      await reason.fill('머리 위 튀어나온 픽셀 정리')
+      await expect(problem).toBeVisible()
+      await expect(button(page, '다시 요청 · 1컷')).toBeEnabled()
+      await shot(page, testInfo, '04-missing-redo-rules')
+    }, cwd)
   } finally {
     await fixture.dispose()
   }

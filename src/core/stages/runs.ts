@@ -14,7 +14,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -30,7 +30,7 @@ import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { doorWall } from './doorRoom'
-import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
+import { finishedMaterialTileSize, readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
@@ -1110,8 +1110,24 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const box = tile?.fit === 'box-wall'
   const boxLines = box && ctx.id === CLEAN && baseDocument.paletteLater === true
   const wallTone = box && fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.wallTone : undefined
-  const boxMaterial = boxLines ? await cleanupReference(prepared) : undefined
-  if (boxMaterial) await writeFile(join(runDir, 'box-material.png'), await designPng(ctx, boxMaterial))
+  const boxTexture = box && !fromDesign ? baseDocument.boxWallTexture : undefined
+  const legacyDesign = boxLines && !boxTexture ? await cleanupReference(prepared) : undefined
+  const boxMaterial = boxTexture ? await ctx.asset.blobs.get(boxTexture.material)
+    : legacyDesign ? await designPng(ctx, legacyDesign) : undefined
+  if (boxMaterial) await writeFile(join(runDir, 'box-material.png'), boxMaterial)
+  if (boxTexture?.reference) {
+    await writeFile(join(runDir, 'box-reference.png'), await ctx.asset.blobs.get(boxTexture.reference))
+  }
+  let boxMaterialTileSize: number | undefined
+  if (box && fromDesign) {
+    const { candidateId } = await readPinned(ctx.asset, prepared.inputs[0])
+    const candidate = candidateId && (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
+    // A new design can keep the material pin as context. Only the exact seeded strip has the 05 tile size.
+    if (candidate && candidate.tool === 'asset' && candidate.blob === sha256(source)) {
+      const materialPin = candidate.inputs?.find((input) => isAssetInputRef(input) && input.slot === BOX_WALL_MATERIAL_SLOT)
+      if (materialPin) boxMaterialTileSize = await finishedMaterialTileSize(ctx.asset.lib, materialPin)
+    }
+  }
   // The optional floor guides the foot colour. Finish reports any error reading that floor.
   const floor = boxLines && tile.settings.kind === 'wall'
     ? await (await import('./wallRoom')).wallFloor(ctx.asset, tile.settings).catch(() => null) : null
@@ -1124,7 +1140,10 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
-    ...(box && { wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial }),
+    ...(box && {
+      wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial, boxMaterialTileSize,
+      boxMaterialScale: boxTexture?.scale, boxReference: !!boxTexture?.reference
+    }),
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     skip,
     cleanupReview: cleanupReview || undefined,
@@ -1178,7 +1197,18 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     }
   }
   await assertStageInputs(prepared)
-  const document = pixelDocument(image.width, image.height, report.palette, await ctx.asset.blobs.put(bytes, 'png'))
+  const resultBlob = await ctx.asset.blobs.put(bytes, 'png')
+  const document = pixelDocument(image.width, image.height, report.palette, resultBlob)
+  if (box && fromDesign) {
+    const scale = report.boxMaterialScale
+    if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0) {
+      throw pixelFailure('벽 합성에 사용한 재질 배율을 읽을 수 없습니다.')
+    }
+    document.boxWallTexture = { scale, material: await ctx.asset.blobs.put(source, 'png') }
+  } else if (boxTexture) {
+    const quarter = tile?.settings.kind === 'wall' && tile.settings.wall.view === 'quarter'
+    document.boxWallTexture = boxLines && quarter ? { ...boxTexture, reference: resultBlob } : boxTexture
+  }
   if (inputSpec.tileContactsPrepared) document.tileContactsPrepared = true
   if (composed) document.paletteLater = true
   // A box wall pins no mortar: every cell of its atlas may be touched up (w95-box-wall.md 5-5).
@@ -1266,11 +1296,11 @@ async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, 
 }
 
 async function readPixelReport(dir: string): Promise<{
-  palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown
+  palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown; boxMaterialScale?: unknown
 }> {
   const report = await readJson(join(dir, 'checks.json')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
-  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown }
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown; boxMaterialScale?: unknown }
   if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
     !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')

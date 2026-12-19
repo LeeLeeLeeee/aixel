@@ -45,7 +45,7 @@ export interface TileRunOutput {
   pictures: Map<string, Buffer>
 }
 
-const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|floor|wall|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
+const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|floor|wall|box-material|box-reference|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
 const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|shade|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
 
 /** M41 1-4: property order is part of the key. */
@@ -186,7 +186,7 @@ export type TileRunInput =
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
   /** W96 door set: the wall set's pinned atlas, and the wall set's floor for the sample rooms. */
-  | { mode: 'door'; settings: Settings<'door'>; document: PixelDocument; wall: Uint8Array; floor?: Uint8Array; roomOnly?: boolean; guidesOnly?: boolean }
+  | { mode: 'door'; settings: Settings<'door'>; document: PixelDocument; wall: Uint8Array; floor?: Uint8Array; actor?: Uint8Array | null; roomOnly?: boolean; guidesOnly?: boolean }
   | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean; guidesOnly?: boolean
       /** W95 box wall: the chosen floor's picture for the sample rooms and the floor checks. */
       floor?: Uint8Array | null }
@@ -262,6 +262,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
     case 'door': {
       pictures['picture.png'] = await cut(document.frames[0].id)
       pictures['wall.png'] = input.wall
+      if (input.actor) pictures['actor.png'] = input.actor
       if (input.floor) pictures['floor.png'] = input.floor
       if (input.roomOnly) args.roomOnly = true
       if (input.guidesOnly) args.guidesOnly = true
@@ -271,6 +272,12 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       pictures['picture.png'] = await cut(document.frames[0].id)
       if (input.actor) pictures['actor.png'] = input.actor
       if (input.floor) pictures['floor.png'] = input.floor
+      const texture = document.boxWallTexture
+      if (input.settings.wall.view === 'quarter' && texture && !input.roomOnly && !input.guidesOnly) {
+        args.boxMaterialScale = texture.scale
+        pictures['box-material.png'] = await asset.blobs.get(texture.material)
+        if (texture.reference) pictures['box-reference.png'] = await asset.blobs.get(texture.reference)
+      }
       if (input.roomOnly) args.roomOnly = true
       if (input.guidesOnly) args.guidesOnly = true
       break

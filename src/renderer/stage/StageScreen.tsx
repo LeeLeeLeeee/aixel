@@ -1,3 +1,4 @@
+import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
@@ -54,7 +55,7 @@ import { DIRECTION_WORDS, sceneCheckWords } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
 import type { PaintDesignRunTask } from '../../shared/paint'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { CONFIRM_REASON_LIMIT, isBoxWall, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
+import { CONFIRM_REASON_LIMIT, DOOR_FINISH_STAGE, DOOR_ROOM_LABEL, LEGACY_DOOR_ROOM_LABEL, isBoxWall, takenPastCheck, type MaterialEdge } from '../../shared/tileKinds'
 import { TileWorkspace } from '../workspace/TileWorkspace'
 import { REBUILD_WEIGHTS_KEPT, REBUILD_WEIGHTS_LOST } from '../workspace/tiles/TilesetVariants'
 import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
@@ -73,7 +74,6 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, KIND_CARDS, KIND_JUDGED_STAGE
 import { propFinishChanges } from '../../shared/propFinish'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
-import { OldMotionsAsk } from './OldMotionsAsk'
 import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } from './RigChainCard'
 import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
@@ -128,7 +128,10 @@ export interface StageScreenProps {
   onWorkspace?: (stageId: string, note?: string) => void
   /** B7: 게임에 보내기 of a character with tasks; `onSend` opens it, the asset's name in the top line comes back. */
   sending?: boolean
-  onSend?: () => void
+  onSend?: (confirmOld?: boolean) => void
+  onSendBack?: () => void
+  onFixOld?: (stageId: string) => void
+  confirmOld?: boolean
   /** B7: a stage screen opened from a task screen goes back to it (2차 화면 리뷰 1). */
   taskBack?: { stageId: string; onClick: () => void }
   /** W84 덮개: opens another asset (the cover made from this material's confirmed 마무리). */
@@ -199,16 +202,17 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       </div>
     )
   }
-  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
-  const taskId = taskScreenFor(tasks.read.view, props.stageId)
-  if (!taskId) return <StagesScreen {...stageProps} />
   const { root, assetId, assetName, onLibrary, onMotions, stageId } = props
   const onSend = props.onSend ?? (() => undefined)
   if (props.sending) {
-    return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.view}
-      onLibrary={onLibrary} onMotions={onMotions} onBack={() => props.onStage(stageId)} onTask={(id) => props.onStage(id)}
+    return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.state === 'read' ? tasks.read.view : null}
+      onLibrary={onLibrary} onMotions={onMotions} onBack={props.onSendBack ?? (() => props.onStage(stageId))}
+      onFixOld={props.onFixOld} confirmOld={props.confirmOld} onTask={(id) => props.onStage(id)}
       onSend={onSend} onSaved={tasks.reload} />
   }
+  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
+  const taskId = taskScreenFor(tasks.read.view, stageId)
+  if (!taskId) return <StagesScreen {...stageProps} />
   return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
     refreshing={tasks.refreshing} onSend={onSend} />
 }
@@ -364,6 +368,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const boxWall = stages.some(({ kindPanel }) => kindPanel?.tileSettings?.kind === 'wall' && isBoxWall(kindPanel.tileSettings.wall))
   const boxPixel = boxWall && stage.def.id === '02-pixel'
   const [wallToneChoice, setWallToneChoice] = useState<WallTone>()
+  const [showDoorRoom, setShowDoorRoom] = useState(false)
+  const tileSettings = stage.kindPanel?.tileSettings
+  const door = tileSettings?.kind === 'door' && stage.def.id === DOOR_FINISH_STAGE ? tileSettings.door : null
+  const doorRoom = door && stage.kindPanel?.review.find(({ label }) => label === DOOR_ROOM_LABEL || label === LEGACY_DOOR_ROOM_LABEL)
+  const roomShown = !!doorRoom && showDoorRoom
   const lastWallTask = boxPixel ? runs.filter(({ target, task }) => target.assetId === assetId && target.stageId === stage.def.id
     && (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))).sort((a, b) => b.number - a.number)[0]?.task : undefined
   const wallTone = wallToneChoice ?? (lastWallTask?.kind === 'stage' || lastWallTask?.kind === 'redo' ? lastWallTask.wallTone : undefined) ?? 'auto'
@@ -377,8 +386,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const motion = motionButtonFor(stages, labels)
   const motionState = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following, latest?.version)
   const hasMotion = motionState.has
-  // W60m: 「게임에 보내기」 with motions on an older 기준 그림 asks first (그대로 보내기 / 동작 먼저 고치기).
-  const [askOld, setAskOld] = useState(false)
   const [importingSet, setImportingSet] = useState(false)
   const rigChain = useRigChainBehind(root, assetId, characterExtras && RIG_CHAIN_SCREENS.has(stage.def.id),
     `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
@@ -1525,10 +1532,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           : old ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 화면 열기</button> : null
         const motionLine = motionFirst ? <p className="hint">확정한 동작이 아직 없습니다. 지금 보내면 서 있는 그림만 게임에 갑니다. 동작을 확정한 뒤 보내도 됩니다.</p>
           : old ? <p className="hint">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} {stage.def.label} 앞 판으로 만든 동작입니다. 동작 화면에서 새 기준으로 만들 수 있습니다.</p> : null
-        const askLine = askOld && old && !sent ? (
-          <OldMotionsAsk names={oldMotions} className="todo-next-buttons" sendDisabled={p.busy}
-            onSend={() => { setAskOld(false); void sendToGame() }} onFix={() => { setAskOld(false); p.onMotions() }} />
-        ) : null
         const why = sent ? null : stage.sendWhy ? stage.sendWhy
           : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
           : game ? null : '내보내기 상태를 읽는 중입니다…'
@@ -1547,7 +1550,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <div className="todo-next-buttons">
                 {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 {sent ? <button type="button" className="btn" disabled>보냄</button>
-                  : <button type="button" className={motionFirst || old ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy || askLine !== null} onClick={() => old ? setAskOld(true) : void sendToGame()}>
+                  : <button type="button" className={motionFirst || old ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy} onClick={() => old ? p.onSend?.(true) : void sendToGame()}>
                     {/* W65: after a send, a newer confirmed motion 판 is why this button is on again. */}
                     {game?.exported?.newer?.length ? '게임에 보내기 · 새 동작 판 포함' : '게임에 보내기'}
                   </button>}
@@ -1558,7 +1561,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               return line ? <p className="hint last-sent" title={line}>{line}</p> : null
             })()}
             {motionLine}
-            {askLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}
             {sent && graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={sent > 1} /> : null}
@@ -2098,8 +2100,18 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             <span className="hint">{shownTitle}</span>
           </div>
           <div ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}><AiNote text={stage.heldWhy ?? shownMessage} /></div>
-          <div className="pic-area">{picture}</div>
-          <div className="pic-bar">
+          {doorRoom && <div className="tw-room-bar door-room-tabs">
+            <button className="ws-btn" aria-pressed={!roomShown} onClick={() => setShowDoorRoom(false)}>조각 시트</button>
+            <button className="ws-btn" aria-pressed={roomShown} onClick={() => setShowDoorRoom(true)}>견본 방</button>
+          </div>}
+          <div className={roomShown ? 'pic-area door-room' : 'pic-area'}>
+            {roomShown && door && doorRoom
+              ? doorRoom.label === DOOR_ROOM_LABEL
+                ? <SampleRoom sheet={doorRoom.image} states={door.states} quarter={door.view === 'quarter'} />
+                : <div className="tw-preview"><img src={doorRoom.image} alt={doorRoom.label} /></div>
+              : picture}
+          </div>
+          <div className="pic-bar" inert={roomShown} style={roomShown ? { opacity: 0 } : undefined}>
             {painting ? (
               <>
                 <div className="seg">

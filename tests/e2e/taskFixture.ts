@@ -1,6 +1,6 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import { constants, existsSync } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
@@ -79,6 +79,17 @@ export async function prepareTaskFixture(name: string, source?: string) {
     await dispose()
     throw error
   }
+}
+
+/** Give a test its own installed rule files and keep its Python scripts and dependencies available. */
+export async function appWithRules(dir: string, change: (rules: string) => Promise<void>): Promise<string> {
+  await mkdir(dir)
+  await Promise.all([
+    ...['package.json', 'out', 'resources'].map((entry) => cp(resolve(entry), join(dir, entry), { recursive: true })),
+    ...['node_modules', 'python'].map((entry) => symlink(resolve(entry), join(dir, entry), 'dir'))
+  ])
+  await change(join(dir, 'resources', 'rules'))
+  return dir
 }
 
 export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string; tool?: string; model?: string; effort?: string }

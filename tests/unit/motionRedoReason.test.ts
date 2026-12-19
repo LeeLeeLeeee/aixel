@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { MotionView } from '../../src/shared/motions'
-import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../src/renderer/stage/motionRedoReason'
+import { clearMotionRedoDraft, motionRedoDraftKey, motionRedoReason, parseMotionRedoRules, readMotionRedoDraft, saveMotionRedoDraft } from '../../src/renderer/stage/motionRedoReason'
+
+const parsed = parseMotionRedoRules({ text: readFileSync('resources/rules/motionRedoReason.json', 'utf8') })
+if ('error' in parsed) throw new Error(parsed.error)
+const { rules } = parsed
 
 function findings(): Parameters<typeof motionRedoReason>[0] {
   const drawn = { state: 'drawn' as const, handEdited: false, poseChanged: false, pose: '' }
@@ -29,17 +34,35 @@ function findings(): Parameters<typeof motionRedoReason>[0] {
 }
 
 describe('motionRedoReason', () => {
+  it('잘못된 JSON이나 정규식의 이유를 보여 준다', () => {
+    const raw = readFileSync('resources/rules/motionRedoReason.json', 'utf8')
+    for (const pattern of ['[', '(a+)+$']) {
+      const text = raw.replace('"pattern": "그림이 비어 있|^그림 없음$"', `"pattern": "${pattern}"`)
+      expect(parseMotionRedoRules({ text })).toEqual({ error: '다시 요청 분류 규칙 파일의 형식이 올바르지 않습니다.' })
+    }
+    expect(parseMotionRedoRules({ text: '{' })).toHaveProperty('error')
+  })
+
+  it('긴 지적은 분류에서 제외하고 앞부분을 남긴다', () => {
+    const view = findings()
+    view.rigFailures = [{ frameId: 'c4', text: '바닥' + '가'.repeat(2048), check: 'drawn', notice: true }]
+    const lines = motionRedoReason(view, ['c4'], rules).split('\n')
+    expect(lines[0]).toContain('몸 너비가 다른 컷보다 작음')
+    expect(lines[2]).toMatch(/바닥가+…, 지적한 부분을 자세와 기준 그림에 맞게 수정하게$/)
+    expect(lines[2].length).toBeLessThan(600)
+  })
+
   it('고른 컷의 막힘과 그림 지적만 번호순으로 한 줄씩 채운다', () => {
     const view = findings()
     const rejected = ['3번 컷 · 19칸이 캔버스 밖으로 잘립니다', '2번 컷 · 17칸이 캔버스 밖으로 잘립니다']
-    expect(motionRedoReason(view, ['c4', 'c3'], rejected).split('\n')).toEqual([
+    expect(motionRedoReason(view, ['c4', 'c3'], rules, rejected).split('\n')).toEqual([
       '컷 3: 그림이 컷 2의 그림과 같습니다, 이 컷의 자세에 맞춰 따로 그리게',
       '컷 3: 가장 낮은 칸이 59행 (바닥 62행), 디딘 곳을 자세 그림의 바닥선에 맞게',
       '컷 3: 19칸 잘림, 캔버스 안에 들어오게',
       '컷 4: 몸통 · 몸 너비가 다른 컷보다 작음(11픽셀), 몸의 크기를 다른 컷과 맞게',
       '컷 4: 외곽선 · 팔 뒤에 선이 겹침, 지적한 부분을 자세와 기준 그림에 맞게 수정하게'
     ])
-    const all = motionRedoReason(view, view.frames.map(({ id }) => id), rejected)
+    const all = motionRedoReason(view, view.frames.map(({ id }) => id), rules, rejected)
     expect(all.split('\n').slice(0, 2)).toEqual([
       '컷 1: 그림 없음, 자세 그림에 맞춰 그리게',
       '컷 2: 17칸 잘림, 캔버스 안에 들어오게'
@@ -53,7 +76,7 @@ describe('motionRedoReason', () => {
       ...[1, 2, 3, 4].map((n) => ({ text: `3번: 외곽선 ${n}칸`, rule: 'clean', notice: true })),
       { frameId: 'c3', text: '3번: 19칸이 캔버스 밖으로 잘립니다', check: 'drawn', rule: 'fit', notice: true }
     ]
-    const reason = motionRedoReason(view, ['c3'])
+    const reason = motionRedoReason(view, ['c3'], rules)
     expect(reason.split('\n')).toHaveLength(8)
     expect(reason).toContain('바닥선이 4칸 어긋남')
     expect(reason).toContain('19칸 잘림')
@@ -64,7 +87,7 @@ describe('motionRedoReason', () => {
   it('종류 정보가 없는 그림 검토 글을 추측해서 채우지 않는다', () => {
     const view = findings()
     delete view.review?.issues
-    expect(motionRedoReason(view, ['c4'])).toBe('')
+    expect(motionRedoReason(view, ['c4'], rules)).toBe('')
   })
 })
 

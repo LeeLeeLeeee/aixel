@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { writeTestSettings } from './taskFixture'
+import { appWithRules, writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,15 +8,19 @@ import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createEffectValues } from '../../src/core/methods/effectValues'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
+import { EFFECT_FINISH_STAGE } from '../../src/shared/kinds'
 import { newEffectLayer, TEMPLATES } from '../../src/shared/effects/params'
 import type { EffectFile } from '../../src/shared/effects/types'
 
-test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () => {
+for (const brokenPythonRules of [false, true]) test(`검사 기준 게임을 바꾸고 반복 몸통을 보낸다${brokenPythonRules ? ' · Python 규칙 오류' : ''}`, async () => {
   registerBuiltinMethods()
-  const fixture = process.env.AIXEL_M33D_FIXTURE_DIR
+  const fixture = brokenPythonRules ? undefined : process.env.AIXEL_M33D_FIXTURE_DIR
   const temp = await mkdtemp(join(fixture ?? tmpdir(), 'aixel-effect-'))
   const name = '광맥 불씨'
   const setName = '광맥 불덩이'
@@ -39,11 +43,33 @@ test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () =>
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'different.json'), { ...profile, gameId: 'different', palette: ['#000000', '#ffffff'] })
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeTestSettings(userData)
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    if (!brokenPythonRules) await writeTestSettings(userData)
+    const cwd = brokenPythonRules ? await appWithRules(join(temp, 'app'), (rules) => writeFile(join(rules, 'pythonDiscovery.json'), '{}')) : undefined
+    const app = await electron.launch({ cwd, args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      if (brokenPythonRules) {
+        const { asset: pixel } = await createKindAsset({
+          root: lib.root, name: '불꽃 한 컷', request: '불꽃', gameId: null,
+          settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 1, durationMs: 80, loop: false } }
+        })
+        const stage = new StageStore<PixelDocument>(pixel, EFFECT_FINISH_STAGE)
+        const image = blankImage(16, 16)
+        setPixel(image, 8, 8, '#3a7bd5')
+        await stage.createDraft({
+          schemaVersion: PIXEL_SCHEMA_VERSION, width: 16, height: 16, palette: ['#3a7bd5'],
+          frames: [{ id: 'spark', durationMs: 80 }], tags: [],
+          finish: { kind: 'effect', loop: false, anchor: { x: 8, y: 8 } },
+          layers: [{ kind: 'pixel', id: 'spark', name: '불꽃', visible: true, cels: {
+            spark: { image: await pixel.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+          } }]
+        }, 'human')
+        await stage.commitVersion('human')
+        const entry = { assetId: pixel.meta.assetId, version: 1 }
+        expect(await page.evaluate(({ root, entry }) => window.aixelExport.sendEffect(root, entry, null), { root: lib.root, entry }))
+          .toEqual({ state: 'sent', exportVersion: 1 })
+      }
       await page.getByRole('button', { name, exact: true }).click()
       const send = page.getByRole('button', { name: '게임에 보내기', exact: true }).first()
       await send.click()

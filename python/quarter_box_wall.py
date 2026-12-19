@@ -38,8 +38,7 @@ class RoomPieces(NamedTuple):
 
 def room_pieces(rows, turns=0, low_front=False, count=box_wall.RULES["variants"]["max"]):
     """Rotate before flooding the exterior. Walls and exits (D or d) both close the room."""
-    for _ in range(turns % 4):
-        rows = ["".join(row) for row in zip(*reversed(rows))]
+    rows = box_wall.turn_room(rows, turns)
     empty = {(x, y) for y, row in enumerate(rows) for x, char in enumerate(row) if char in ". "}
     inside = empty.copy()
     stack = [(x, y) for x, y in empty if x in (0, len(rows[0]) - 1) or y in (0, len(rows) - 1)]

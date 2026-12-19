@@ -95,11 +95,12 @@ export function configureStageRuns(service: StageRuns): void {
 
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
 const defaultSettings: StageSettings = {
+  // The stored value 'python3' has represented automatic discovery since before the rule file.
   pythonPath: 'python3', agyDraw: true, defaultTool: 'codex',
   runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null }, agy: { model: null } }
 }
 let pythonProbe: { path: string; result: ReturnType<typeof checkPython> } | undefined
-let startupPythonPath: Promise<string | null> | undefined
+let startupPython: Promise<{ path?: string; problem?: string }> | undefined
 
 function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
   const read = (tool: 'claude' | 'codex') => {
@@ -137,13 +138,16 @@ async function readSettings(): Promise<StageSettings> {
   }
 }
 
-async function activePythonPath(path: string): Promise<string> {
-  return path === defaultSettings.pythonPath ? (await startupPythonPath) ?? path : path
+async function activePythonPath(path: string, requireDiscovery = false): Promise<string> {
+  if (path !== defaultSettings.pythonPath) return path
+  const discovery = await discoverPython()
+  if (requireDiscovery && discovery?.problem) throw new Error(discovery.problem)
+  return discovery?.path ?? path
 }
 
-export async function getSettings(): Promise<StageSettings> {
+export async function getSettings(requireDiscovery = true): Promise<StageSettings> {
   const settings = await readSettings()
-  return { ...settings, pythonPath: await activePythonPath(settings.pythonPath) }
+  return { ...settings, pythonPath: await activePythonPath(settings.pythonPath, requireDiscovery) }
 }
 
 function probePython(path: string): ReturnType<typeof checkPython> {
@@ -151,8 +155,24 @@ function probePython(path: string): ReturnType<typeof checkPython> {
   return pythonProbe.result
 }
 
+function discoverPython(): NonNullable<typeof startupPython> {
+  return startupPython ??= findPython(undefined, app.getAppPath()).then((found) => {
+    pythonProbe ??= { path: found.path, result: Promise.resolve(found.status) }
+    if (!found.status.ok) console.warn(found.status.error)
+    return { path: found.path }
+  }).catch((error: unknown) => {
+    console.warn('Python 설정을 읽을 수 없습니다', error)
+    return { problem: messageOf(error) }
+  })
+}
+
 export async function getStageRunOptions(request?: RunStartRequest): Promise<PrepareStageOptions> {
   return { ...await getSettings(), resourceRoot: app.getAppPath(), inputVersion: request?.inputVersion }
+}
+
+export async function getExportOptions(): Promise<{ resourceRoot: string; pythonPath?: string }> {
+  const { pythonPath } = await readSettings()
+  return { resourceRoot: app.getAppPath(), pythonPath: pythonPath === defaultSettings.pythonPath ? undefined : pythonPath }
 }
 
 function withRun(root: string, stage: StageView): StageView {
@@ -1077,7 +1097,7 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  handleErrorIpc(STAGE_SETUP_IPC.settings, '설정 불러오기', 'read-failed', async () => settingsView(await getSettings()))
+  handleErrorIpc(STAGE_SETUP_IPC.settings, '설정 불러오기', 'read-failed', async () => settingsView(await getSettings(false)))
   handleErrorIpc(STAGE_SETUP_IPC.saveSettings, '설정 저장', 'ipc-rejected', async (_event, settings: StageSettings) => {
     const configuredPath = (await readSettings()).pythonPath
     const path = settings.pythonPath.trim() || defaultSettings.pythonPath
@@ -1091,12 +1111,14 @@ export function registerStageIpc(): void {
     if (why) throw new Error(why)
     await writeJsonAtomic(settingsPath(), saved)
     const pythonPath = await activePythonPath(saved.pythonPath)
-    void probePython(pythonPath)
+    if (saved.pythonPath !== defaultSettings.pythonPath || !(await discoverPython()).problem) void probePython(pythonPath)
     return settingsView({ ...saved, pythonPath })
   })
   handleErrorIpc(STAGE_SETUP_IPC.python, 'Python 검사', 'python-runtime', async () => {
     const { pythonPath: configuredPath } = await readSettings()
-    const pythonPath = await activePythonPath(configuredPath)
+    const discovery = configuredPath === defaultSettings.pythonPath ? await discoverPython() : undefined
+    if (discovery?.problem) return { ok: false as const, code: 'python-runtime' as const, error: discovery.problem }
+    const pythonPath = discovery?.path ?? configuredPath
     // A failed check is tried again, so Pillow and NumPy installed into the same Python are seen without a restart.
     const cached = pythonProbe?.path === pythonPath ? await pythonProbe.result : null
     const status = cached?.ok ? cached : await probePython(pythonPath)
@@ -1104,18 +1126,14 @@ export function registerStageIpc(): void {
     captureError(status.error, { code: status.code })
     return { ...status, ...(status.missing && { installCommand: pythonInstallCommand(pythonPath, status.missing) }) }
   })
-  startupPythonPath = readSettings().then(async ({ pythonPath }) => {
-    if (pythonPath !== defaultSettings.pythonPath) {
-      const status = await probePython(pythonPath)
-      if (!status.ok) console.warn(status.error)
-      return null
+  void readSettings().then(async ({ pythonPath }) => {
+    if (pythonPath === defaultSettings.pythonPath) {
+      await discoverPython()
+      return
     }
-    const found = await findPython(pythonPath)
-    pythonProbe ??= { path: found.path, result: Promise.resolve(found.status) }
-    if (!found.status.ok) console.warn(found.status.error)
-    return found.path
+    const status = await probePython(pythonPath)
+    if (!status.ok) console.warn(status.error)
   }).catch((error: unknown) => {
     console.warn('Python 설정을 읽을 수 없습니다', error)
-    return null
   })
 }

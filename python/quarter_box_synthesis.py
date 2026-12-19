@@ -93,9 +93,11 @@ def projection(role, size, low):
     gain = np.choose(band, [0, LIGHT["west"], LIGHT["east"], LIGHT["rim"], LIGHT["lip"], LIGHT["foot"]])
     gain *= np.where((band == WEST) | (band == EAST),
                      1 - LIGHT["falloff"] * (1 - (z + 1) / np.maximum(height, 1)) ** 2, 1)
-    # All variants meet on the same material column. Match equal levels and faces across both banks.
+    # Identify equal levels and faces across both banks for the seam check.
     ends = ((along == 0) | (along == n - 1)) & (band != 0)
     join = np.where(ends, (band * (high + 1) + height) * (high + 1) + np.where(cap, 0, z), 0)
+    # Keep footprint coordinates for joins. Read vertical faces one material column per screen column.
+    along = np.where(band == EAST, x, np.where(band == WEST, size - 1 - x, along))
     return Projection(band, along, depth, gain, join)
 
 
@@ -116,23 +118,24 @@ def masks(size, count):
     return bands, joins
 
 
-def texture(material, size, count):
-    # One shared end column plus the interior columns of each requested variant.
-    period = 1 + (size // 2 - 2) * count
-    return box.material_strip(material, period, 1)
+def material_checks(material, size, scale):
+    return box.material_checks(material, size, depth=geometry(size)["highHeight"], scale=scale)
 
 
-def compose(material, size, count, tone=None):
-    strip = texture(material, size, count)
+def compose(material, size, count, tone=None, material_tile_size=None, *, scale=None):
+    strip = box.material_period(material, size, geometry(size)["highHeight"], material_tile_size, scale=scale)
     if tone != "preserve":
         strip = box.toned(strip)
     line = box.line_colour(strip)
     line = box.scaled(line, (strip @ box.LUMA).mean() / max(1, line @ box.LUMA))
     atlas = np.zeros((len(RULES["banks"]) * count * size * 2, len(box.ROLES) * size, 4), np.uint8)
+    width = strip.shape[1]
+    starts = box.material_starts(width, count)
     for at, tile, variant in layers(size, count):
-        along = np.where(tile.join > 0, 0, variant * (size // 2 - 2) + tile.along)
-        depth = np.where((tile.join > 0) & (tile.band == RIM), 0, tile.depth)
-        rgb = strip[depth % len(strip), along % len(strip)]
+        rim_join = (tile.join > 0) & (tile.band == RIM)
+        along = np.where(rim_join, 0, starts[variant] + tile.along)
+        depth = np.where(rim_join, 0, tile.depth)
+        rgb = strip[depth % len(strip), along % width]
         rgb[(tile.band == LIP) | (tile.band == FOOT)] = line
         atlas[at][..., :3] = box.half_up(box.scaled(rgb, tile.gain))
         atlas[at][..., 3] = (tile.band > 0) * 255
@@ -160,7 +163,7 @@ def ordered(lights, dark, bright):
             and np.all(lights[:, 0] * LIMITS["order"] <= lights[:, 1] + box.TIE))
 
 
-def palette_pieces(source, mapped, size, count, colors, floor, material):
+def palette_pieces(source, mapped, size, count, colors, floor, material, material_scale):
     from pixel import rgbs, to_palette
 
     bands, _ = masks(size, count)
@@ -168,7 +171,12 @@ def palette_pieces(source, mapped, size, count, colors, floor, material):
     palette = rgbs(colors)
     light = palette @ box.LUMA
     raw_lip, raw_foot = source[lip, :3].mean(axis=0), source[foot, :3].mean(axis=0)
-    reference = raw_lip if material is None else box.line_colour(texture(material, size, count))
+    reference = raw_lip
+    if material is not None:
+        strip = (box.legacy_material_strip(material, 1 + (size // 2 - 2) * count, 1)
+                 if material_scale is None
+                 else box.material_period(material, size, geometry(size)["highHeight"], scale=material_scale))
+        reference = box.line_colour(strip)
     _, line = box.line_palette(palette, reference)
     lights = face_lights(mapped, bands, size, count)
     if not ordered(lights, light.min(), light.max()):
@@ -212,9 +220,11 @@ def height_marks(image, bands, size, count):
     return marks
 
 
-def seam_marks(image, joins):
-    """Find broken end columns, including the last/first variant and the high ends of the lowered bank."""
+def seam_marks(image, joins, side_joins=None, reference=None):
+    """Shared lines use equal colours. Each projected side keeps its own sampled end colours."""
     marks = joins > 0
+    if side_joins is not None:
+        marks &= ~side_joins
     keys, inverse = np.unique(joins[marks], return_inverse=True)
     values = image[marks, :3]
     low = np.full((len(keys), 3), 255, np.uint8)
@@ -222,6 +232,8 @@ def seam_marks(image, joins):
     np.minimum.at(low, inverse.reshape(-1), values)
     np.maximum.at(high, inverse.reshape(-1), values)
     marks[marks] = (low != high).any(axis=1)[inverse.reshape(-1)]
+    if side_joins is not None and reference is not None:
+        marks[side_joins] = np.any(image[side_joins, :3] != reference[side_joins, :3], axis=1)
     return marks
 
 
@@ -239,14 +251,14 @@ def shade_pieces(size):
     return {role: project_floor(piece, size) for role, piece in box.shade_pieces(size // 2).items()}
 
 
-def rooms(picture, size, count, floor, actor):
+def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
     """Review sheet: one column per clockwise turn, two rows (high, low) per plan."""
     from PIL import Image
     from quarter_box_wall import positions, room_pieces
 
     n = size // 2
     high = geometry(size)["highHeight"]
-    plans = LIGHT["rooms"]
+    plans = plans or LIGHT["rooms"]
     extent = max(len(rows) + len(rows[0]) for rows in plans)
     width, height = extent * n + size, high + (extent * n + 1) // 2 + size
     sheet = Image.new("RGBA", (4 * width, len(plans) * 2 * height))
@@ -282,22 +294,35 @@ def rooms(picture, size, count, floor, actor):
                 top = high + (height - high - (w + h) * n // 2) // 2
                 frame = Image.new("RGBA", (width, height))
                 cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
+                frames = {}
                 for x, y in cells:
                     px, py = positions(size, h, x, y)["shade"]
-                    floor_image, doors = floors[py - (x + y) * n / 2]
-                    tile = floor_image if room.rows[y][x] == "." else doors[int(y in (0, h - 1))]
+                    floor_image, thresholds = floors[py - (x + y) * n / 2]
+                    is_door = room.rows[y][x] != "."
+                    tile = thresholds[int(y in (0, h - 1))] if is_door and frame_at is None else floor_image
                     frame.alpha_composite(tile, (left + px, top + py))
                     if (x, y) in room.shades:
                         frame.alpha_composite(shadows[room.shades[x, y]], (left + px, top + py))
-                for x, y in sorted([*room.pieces, centre], key=sum):
+                    if not is_door or frame_at is None:
+                        continue
+                    door_frame = frame_at(room.rows, x, y, low)
+                    if door_frame is not None:
+                        frames[x, y] = door_frame
+                standing = [*room.pieces, *frames]
+                if actor is not None:
+                    standing.append(centre)
+                for x, y in sorted(standing, key=sum):
                     pos = positions(size, h, x, y)
                     if (x, y) == centre:
                         px, py = pos["shade"]
                         frame.alpha_composite(actor, (left + px + n - actor.width // 2,
                                                       top + py + (n + 1) // 2 - actor.height))
-                        continue
-                    px, py = pos["wall"]
-                    frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
+                    elif (x, y) in frames:
+                        px, py = pos["frame"]
+                        frame.alpha_composite(frames[x, y], (left + px, top + py))
+                    else:
+                        px, py = pos["wall"]
+                        frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
                 sheet.paste(frame, (turns * width, (2 * plan + low) * height))
             centre = (h - 1 - centre[1], centre[0])
     return sheet, shades, unfit
