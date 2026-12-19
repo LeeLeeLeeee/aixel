@@ -131,9 +131,9 @@ describe('리뷰 9: 모형 다리 까닭', () => {
 
   it('자세 화면의 단추 이름으로 바꿔 말한다', () => {
     const reason = { checks: ['mannequin-legs-off'], text: `${core} 몸통이나 팔다리 하나가 통째로 비었습니다.` }
-    expect(poseReasonText(reason)).toBe('모형 다리가 그림과 맞지 않습니다. 「AI로 다시」나 「모형 다시 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요. 몸통이나 팔다리 하나가 통째로 비었습니다.')
+    expect(poseReasonText(reason)).toBe('모형 다리가 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 다시 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요. 몸통이나 팔다리 하나가 통째로 비었습니다.')
     const html = screen(state({ confirmReason: { checks: ['mannequin-legs-off'], text: core } }))
-    expect(html).toContain('「AI로 다시」나 「모형 다시 맞추기」로 고치거나')
-    expect(html).not.toContain('「AI로 모형 맞추기」나')
+    expect(html).toContain('「AI로 모형 맞추기」나 「모형 다시 맞추기」로 고치거나')
+    expect(html).not.toContain('「모형 맞추기」로')
   })
 })

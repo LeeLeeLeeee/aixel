@@ -713,10 +713,9 @@ async function savedState(asset: AssetHandle, stageIds: readonly string[]) {
 /** The task's 확정 fails once: the failure is said, nothing is saved and the draft stays; the retry saves one version. */
 async function confirmAfterFailure(page: Page, app: ElectronApplication, asset: AssetHandle, task: string, stageIds: readonly string[]) {
   const confirm = task === '디자인 고르기'
-    ? page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true })
+    ? button(page, '현재 그림으로 디자인 확정')
     : button(page, task === '자세 확인' ? '자세 확인 확정' : '픽셀 손질 확정')
   const openConfirm = async () => {
-    if (task === '디자인 고르기') await button(page, '보기').click()
     if (task === '자세 확인') {
       const reason = page.getByPlaceholder('까닭', { exact: true })
       await expect(reason.or(confirm.and(page.locator(':enabled'))).first()).toBeVisible({ timeout: 120_000 })

@@ -35,6 +35,8 @@ export type StageOrigin = {
   materialRedoReason?: string
   /** Opened by a skill effect set's [편집]. */
   fromSet?: string
+  /** Keep the batch results open behind the work screen. */
+  fromBatch?: boolean
   /** Show the stage even where a character task screen would normally open. */
   classic?: boolean
   /** B7: the originating task's stage, kept across stage moves. */

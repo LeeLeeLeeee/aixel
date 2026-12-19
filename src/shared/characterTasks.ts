@@ -183,7 +183,8 @@ export interface RestoreTaskRequest {
 
 export type TaskResponse<T> = { ok: true; view: T; message?: string } | { ok: false; error: string }
 export type CharacterTasksResult = TaskResponse<CharacterTasksView>
-export type ConfirmTaskResult = CharacterTasksResult & { handedOff?: boolean }
+export type PixelConfirmNext = 'blocks' | 'pose'
+export type ConfirmTaskResult = CharacterTasksResult & { handedOff?: boolean; pixelNext?: PixelConfirmNext }
 
 export const CHARACTER_TASK_IPC = {
   read: 'character-tasks:read',

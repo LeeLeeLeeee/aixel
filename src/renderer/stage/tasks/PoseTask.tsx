@@ -145,11 +145,10 @@ export function poseBlockText(s: PoseStages, recheckStageId: string | null): { t
 }
 
 /**
- * 2차 화면 리뷰 9: the 모형 다리 reason from the core names the 모형 stage screen's buttons; 자세 확인 has 「AI로 다시」 and
- * 「모형 다시 맞추기」 for the same jobs.
+ * 2차 화면 리뷰 9: 자세 확인 calls the manual fit 「모형 다시 맞추기」.
  */
 export function poseReasonText(reason: { text: string }): string {
-  return reason.text.replace('「AI로 모형 맞추기」나 「모형 맞추기」로', '「AI로 다시」나 「모형 다시 맞추기」로')
+  return reason.text.replace('「모형 맞추기」로', '「모형 다시 맞추기」로')
 }
 
 /** 리뷰 4: a comparison replaces the layered picture, so the views over it are off while it is on. */
@@ -919,7 +918,7 @@ export function PoseTask(p: {
           <h2>모형 <span className="hint">· 크기, 바닥, 체형, 방향</span></h2>
           <div className="task-action-buttons">
             <button type="button" className="btn" disabled={busy || why !== null} title={why ?? undefined} onClick={() => void direct()}>모형 다시 맞추기</button>
-            <button type="button" className="btn" disabled={busy || why !== null || aiOpen} title={why ?? undefined} onClick={() => setAiOpen(true)}>AI로 다시</button>
+            <button type="button" className="btn" disabled={busy || why !== null || aiOpen} title={why ?? undefined} onClick={() => setAiOpen(true)}>AI로 모형 맞추기</button>
           </div>
           {/* poseflow 리뷰 2: the locked buttons say why in the card, in the line's own place. */}
           {why ? <p className="hint hint-warn">{why}</p> : null}

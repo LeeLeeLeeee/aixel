@@ -86,8 +86,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await button(page, '결과 더').click()
       await button(page, '결과 버리기').click()
       await expect(next(page)).toHaveText('픽셀화 요청')
-      await button(page, '보기').click()
-      await page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정' }).click()
+      await button(page, '현재 그림으로 디자인 확정').click()
       await expect.poll(() => new StageStore(prop, '01-design').latestVersion()).toMatchObject({ version: 1 })
       expect(Object.values((await redrawView(page, lib.root, prop.meta.assetId)).candidates).every(({ pixelization }) => pixelization.received === null)).toBe(true)
 

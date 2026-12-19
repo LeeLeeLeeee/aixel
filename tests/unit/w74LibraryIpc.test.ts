@@ -3,6 +3,8 @@ import { watch, type FSWatcher } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeAll, expect, it, vi } from 'vitest'
+import { ASSET_KINDS, createAsset } from '../../src/core/asset'
+import { registerBuiltinMethods } from '../../src/core/methods'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { importPictureSet } from '../../src/core/methods/pictureSet/import'
@@ -13,11 +15,12 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import * as stageState from '../../src/core/stages/state'
 import { EditorSession } from '../../src/main/editorService'
+import { currentLibrary } from '../../src/main/library'
 import { registerPaletteIpc } from '../../src/main/palettes'
 import { notifyStageChanged, registerStageIpc } from '../../src/main/stages'
 import type { PictureSetFile } from '../../src/shared/assetInputs'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult } from '../../src/shared/characterTasks'
-import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_CARDS } from '../../src/shared/kinds'
 import { PALETTE_IPC } from '../../src/shared/palettes'
 import { STAGE_IPC, type StageResult, type StageView } from '../../src/shared/stages'
 import { tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -39,6 +42,22 @@ beforeAll(async () => {
   getPath.mockReturnValue(await tempDir())
   registerStageIpc()
   registerPaletteIpc()
+})
+
+it('라이브러리 목록은 모든 에셋 종류에 만들기 화면과 같은 이름을 붙인다', async () => {
+  registerBuiltinMethods()
+  const lib = await tempLibrary()
+  await Promise.all(ASSET_KINDS.map(kind => createAsset(lib, { kind, name: kind, method: 'pixel' })))
+  vi.stubEnv('AIXEL_LIBRARY', lib.root)
+  try {
+    const result = await currentLibrary()
+    if (!result.ok) throw new Error(result.error ?? '라이브러리를 열 수 없습니다.')
+    expect(result.library.assets.map(({ kind, kindLabel }) => [kind, kindLabel]).sort()).toEqual(
+      ASSET_KINDS.map(kind => [kind, KIND_CARDS.find(card => card.id === kind)?.label]).sort()
+    )
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })
 
 function invoke(channel: string, ...args: unknown[]) {
