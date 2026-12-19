@@ -13,7 +13,7 @@ import { aiDraftStageId, createAiDraft, openAiDraft, removeAiDraft } from '../co
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { pixelDocument } from '../core/stages/pictures'
 import { aiKeys, issueRunKey, startAiServer } from './aiServer'
-import { codexCleanupJudge, runPixelization } from './runner/runner'
+import { runPictureReview, runPixelization } from './runner/runner'
 
 interface PixelizationStyleRules {
   heading: string
@@ -107,10 +107,21 @@ export async function editPixels(
   }
 }
 
+// agy reads local files only and needs a fresh .agents configuration per call.
+async function withReferences<T>(folder: string, images: string[], run: (dir: string, copies: string[]) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(folder, 'refs-'))
+  try {
+    const copies = images.map((_, i) => join(dir, `reference-${i + 1}.png`))
+    await Promise.all(images.map((path, i) => copyFile(path, copies[i])))
+    return await run(dir, copies)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 export function runPicturePixels(
   asset: AssetHandle, stageId: string, choice: RunChoice, input: PicturePixelsInput,
-  services: PicturePixelsServices, signal: AbortSignal, startAi?: () => Promise<void>,
-  codex: Pick<RunChoice, 'model' | 'account'> | undefined = choice.tool === 'codex' ? choice : undefined
+  services: PicturePixelsServices, signal: AbortSignal, startAi?: () => Promise<void>
 ) {
   const { folder, resourceRoot } = services
   const { width, height, characterHeight, features = [], style, kind } = input
@@ -120,10 +131,9 @@ export function runPicturePixels(
       const { rows, columns } = input
       const cuts = input.cuts.map(({ cutId, cell, poseText, supportFoot }) => ({ cutId, cell, poseText, supportFoot }))
       const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features })
-      const judge = codexCleanupJudge({
-        model: codex?.model ?? null, account: codex?.account ?? null, effort: null
-      }, folder, { signal })
-      const text = await judge({ prompt, images: [input.source.path, picture] })
+      const images = [input.source.path, picture]
+      const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal)({ prompt, images: files })
+      const text = await (choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images))
       const regions = new Map<string, PictureRegion[]>()
       let data: unknown
       try { data = answerJson(text) } catch { return regions }
@@ -140,15 +150,8 @@ export function runPicturePixels(
       if (kind !== 'motion' || tool.tool !== 'agy') {
         return editPixels(asset, stageId, tool, folder, signal, draft, palette, images, request, startAi)
       }
-      // agy reads local files only and writes a fresh .agents configuration per edit.
-      const dir = await mkdtemp(join(folder, 'edit-'))
-      try {
-        const copies = images.map((_, i) => join(dir, `reference-${i + 1}.png`))
-        await Promise.all(images.map((path, i) => copyFile(path, copies[i])))
-        return await editPixels(asset, stageId, tool, dir, signal, draft, palette, copies, request, startAi)
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
+      return withReferences(folder, images, (dir, copies) =>
+        editPixels(asset, stageId, tool, dir, signal, draft, palette, copies, request, startAi))
     }
   })
 }

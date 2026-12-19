@@ -44,9 +44,40 @@ def extract(source, tones, limit, rules):
     return colors
 
 
-def choose_colors(spec, source):
+def sample_colors(source, sample, quantiles):
+    y, x = box_slice(sample, source.shape)
+    patch = source[y, x].copy()
+    for erased in sample.get("erase", []):
+        ey, ex = box_slice(erased, source.shape)
+        patch[max(0, ey.start-y.start):max(0, ey.stop-y.start),
+              max(0, ex.start-x.start):max(0, ex.stop-x.start), 3] = 0
+    return samples(patch, quantiles)
+
+
+def contacts(cuts, cells):
+    """An edge between visible pixels in the two regions is enough in any cut."""
+    pairs = set()
+    for cut, cell in zip(cuts, cells):
+        regions = cut.get("regions", [])
+        opaque = cell[..., 3] >= pixel.ALPHA
+        for i, a in enumerate(regions):
+            y, x = box_slice(a["box"], cell.shape)
+            for b in regions[:i]:
+                by, bx = box_slice(b["box"], cell.shape)
+                for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                    top, bottom = max(y.start, by.start-dy), min(y.stop, by.stop-dy)
+                    left, right = max(x.start, bx.start-dx), min(x.stop, bx.stop-dx)
+                    if top >= bottom or left >= right:
+                        continue
+                    if (opaque[top:bottom, left:right] & opaque[top+dy:bottom+dy, left+dx:right+dx]).any():
+                        pairs.add(frozenset((a["id"], b["id"])))
+                        break
+    return pairs
+
+
+def choose_colors(spec, source, touching=()):
     rules = spec["rules"]
-    tones = {f["id"]: samples(source[box_slice(f["sample"], source.shape)], rules["tones"])
+    tones = {f["id"]: sample_colors(source, f["sample"], rules["tones"])
              for f in spec.get("features", []) if f.get("sample")}
     tones = {key: value for key, value in tones.items() if value}
     palette = spec["palette"]
@@ -72,7 +103,10 @@ def choose_colors(spec, source):
     # A region contributes its mean error irrespective of its area. Resolve
     # collisions jointly, preserving the order of dark and light samples.
     def conflicts(i, a, j, b):
-        if entries[i][0] == entries[j][0] and lab[a, 0] < lab[b, 0]:
+        first, second = entries[i][0], entries[j][0]
+        if first != second and frozenset((first, second)) not in touching:
+            return False
+        if first == second and lab[a, 0] < lab[b, 0]:
             return True
         return a == b and np.linalg.norm(originals[i] - originals[j]) >= rules["colorDifference"]
 
@@ -130,24 +164,37 @@ def recover(cell, pitch, threshold):
         if trial["contrast"] >= threshold:
             logical, _ = pixel.block_mode(cell, pitch, ox, pitch, oy)
             grid["method"] = "grid"
-            return logical, grid, pixel.block_index(w, pitch, ox), pixel.block_index(h, pitch, oy)
-    return cell, grid, np.arange(w), np.arange(h)
+            # Project each mode back onto its actual support, including partial edge blocks.
+            cols, rows = pixel.block_index(w, pitch, ox), pixel.block_index(h, pitch, oy)
+            return logical[rows[:, None], cols], grid
+    return cell, grid
 
 
-def apply_regions(image, mapped, cell, cols, rows, cut, palette, rules):
+def inside_outline(outline, area, shape):
+    """Even-odd fill at source pixel centers; no trace grants no edit permission."""
+    ys, xs = area
+    y = (np.arange(ys.start, ys.stop)[:, None] + .5) / shape[0]
+    x = (np.arange(xs.start, xs.stop) + .5) / shape[1]
+    inside = np.zeros((y.size, x.size), bool)
+    for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+        if ay != by:
+            inside ^= ((ay > y) != (by > y)) & (x < ax + (bx-ax)*(y-ay)/(by-ay))
+    return inside
+
+
+def apply_regions(image, mapped, cut, palette, rules):
     colors, tones, assigned, _ = palette
     rgb = pixel.rgbs(colors)
     owner = np.zeros(image.shape[:2], np.int8)
     for region in cut.get("regions", []):
         box, key, part = region["box"], region["id"], region["part"]
-        ys, xs = box_slice(box, cell.shape)
-        x, y = cols[xs], rows[ys]
-        if not x.size or not y.size:
-            continue
-        area = np.s_[y[0]:y[-1]+1, x[0]:x[-1]+1]
+        area = box_slice(box, image.shape)
         label = {"face": 1, "hand": 1, "foot": 2, "color": -1}[part]
         if label == 1 and box["width"] * box["height"] > rules["maxPartShare"]:
             label = -1
+        if label == 1:
+            inside = inside_outline(region.get("outline", []), area, image.shape)
+            label = np.where(inside, 1, -1)
         owner[area] = np.where(owner[area] == 0, label, -1)
         if key not in assigned or not assigned[key]:
             continue
@@ -178,26 +225,29 @@ def scale_for(spec, source, bodies, cell_step):
 
 def render(spec, cell, cut, step, pitch, palette, folder, result):
     rules = spec["rules"]
-    image, grid, cols, rows = recover(cell, pitch, rules["gridContrast"])
+    image, grid = recover(cell, pitch, rules["gridContrast"])
     if grid["method"] == "grid" and not stage.source_body(image):
-        image, grid, cols, rows = recover(cell, 1, rules["gridContrast"])
+        image, grid = recover(cell, 1, rules["gridContrast"])
     colors = palette[0]
     mapped = stage.map_palette(image, colors)
-    owner = apply_regions(image, mapped, cell, cols, rows, cut, palette, rules)
+    owner = apply_regions(image, mapped, cut, palette, rules)
     width, height = spec["width"], spec["height"]
     character = spec["kind"] == "character"
     if character:
         x, y, w, h = stage.source_body(mapped)
-        left, top, sw, sh = stage.source_body(mapped, cols, rows)
+        source = dict(x=x, y=y, width=w, height=h)
         th = spec["characterHeight"]
         tw = max(1, round(w * th / h))
         if tw > width - 2:
             raise ValueError("본체가 들어가지 않습니다. 캔버스를 넓히거나 키를 낮춰 주세요.")
         mapped, owner = mapped[y:y+h, x:x+w], owner[y:y+h, x:x+w]
     else:
-        factor = (pitch if grid["method"] == "grid" else 1) / step
-        tw, th = [max(1, round(n * factor)) for n in mapped.shape[1::-1]]
-    reduced = np.array(Image.fromarray(mapped).resize((tw, th), Image.Resampling.BOX))
+        tw, th = [max(1, round(n / step)) for n in mapped.shape[1::-1]]
+    # Preserve one-block details when each destination cell represents one grid block.
+    native = grid["method"] == "grid" and all(abs(n / (target * pitch) - 1) <= rules["gridTolerance"]
+                                               for n, target in zip(mapped.shape[:2], (th, tw)))
+    sampling = Image.Resampling.NEAREST if native else Image.Resampling.BOX
+    reduced = np.array(Image.fromarray(mapped).resize((tw, th), sampling))
     if character:
         for row in (reduced[0], reduced[-1]):
             a = row[:, 3]
@@ -221,7 +271,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())
         y = height-th-1
-        result["fit"] = dict(source=dict(x=left, y=top, width=sw, height=sh),
+        result["fit"] = dict(source=source,
                              result=dict(x=x+int(sx.min()), y=y, width=int(sx.max()-sx.min()+1), height=th))
     elif cut["grounded"] and floor is not None:
         feet = np.nonzero(mask(2) & visible)[0]
@@ -251,19 +301,17 @@ def process(spec, source, picture, folder):
         cell = picture[round(y*h/rows):round((y+1)*h/rows), round(x*w/columns):round((x+1)*w/columns)]
         cells.append(cell)
         bodies.append(stage.source_body(cell))
-        if not bodies[-1]:
-            continue
-        _, grid = pixel.detect_grid(cell, spec["characterHeight"])
-        if grid["gridContrast"] >= spec["rules"]["gridContrast"]:
-            periods.extend(grid["blockSize"])
-    pitch = float(np.median(periods)) if periods else 1
+        grid = pixel.detect_grid(cell, spec["characterHeight"])[1] if bodies[-1] else None
+        periods.append(grid["blockSize"] if grid and grid["gridContrast"] >= spec["rules"]["gridContrast"] else [])
+    strong = [s for sizes in periods for s in sizes]
+    pitch = float(np.median(strong)) if strong else 1
     cell_step = w / columns / max(spec["width"], spec["height"])
     if spec["kind"] == "character" and not bodies[0]:
         raise ValueError("불투명한 본체가 없습니다.")
     step = scale_for(spec, source, bodies, cell_step)
-    palette = choose_colors(spec, source)
+    palette = choose_colors(spec, source, contacts(spec["cuts"], cells))
     results = []
-    for cut, cell, body in zip(spec["cuts"], cells, bodies):
+    for cut, cell, body, sizes in zip(spec["cuts"], cells, bodies, periods):
         result = dict(cutId=cut["cutId"], cell=cut["cell"], drawn=False, touches=False, sizeOff=False,
                       clipped=0, changed=0, reverted=0, warnings=[], allowed=[])
         results.append(result)
@@ -273,7 +321,8 @@ def process(spec, source, picture, folder):
         x, y, bw, bh = body
         result["touches"] = x == 0 or y == 0 or x+bw == cell.shape[1] or y+bh == cell.shape[0]
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
-        render(spec, cell, cut, step, pitch, palette, folder, result)
+        aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
+        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result)
     return dict(palette=palette[0], featureColors=palette[2], cuts=results, step=step, cellStep=cell_step)
 
 

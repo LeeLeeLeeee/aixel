@@ -285,6 +285,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       if (original?.state !== 'ready') throw new Error(JSON.stringify(original))
       expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
+      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'claude' })
       const claudeCall = (await ai.styleCalls()).at(-1)!
       expect(claudeCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
       const adjusted = claudeCall.prompt
@@ -365,6 +366,11 @@ exec "$AIXEL_TEST_PYTHON" "$@"
           source: { height: expect.any(Number) }, result: { height: 48 } }
       })
 
+      const changed = await choose({ kind: 'features', candidateId: candidate.id, removed: [],
+        features: [{ id: 'eye', name: '눈', note: '', box: { x: .3, y: .4, width: .1, height: .1 } }] })
+      expect.soft(changed.pixelization.received).toBeNull()
+      expect.soft(changed.use).toBe('preview')
+      expect.soft(changed.pixelization.previous?.runId).toBe(px.runId)
       const legacy = await createCharacter(root, { name: '옛 기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const legacyTarget = { ...target, assetId: legacy.asset.meta.assetId }
       await ai.setPlan({ style: { design: { png: raw }, redraw: { png: raw } } })
@@ -416,6 +422,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       await ai.setPlan({ expectedModel: 'gemini-4-neon-high', style: { pixelize: {} } })
       unwrap(await runPixelization({ ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design',
         tool: 'agy', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
+      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'agy' })
       const agyCall = (await ai.styleCalls()).at(-1)!
       expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high', timeout: '600s' })
       expect(agyCall.effort).toBeUndefined()

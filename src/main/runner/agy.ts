@@ -21,16 +21,18 @@ const AGY_DESIGN_PROMPT = 'aixel 앱이 비대화형으로 띄운 디자인 실�
 export function agyArgs(spec: LaunchSpec, unseenRule: string): string[] {
   const { model } = spec.choice
   const files = spec.images?.map((file) => basename(file)).join(', ')
-  const prompt = spec.pixelization
-    ? `aixel 앱의 비대화형 픽셀화 실행입니다. view_file로 시안 ${files}을 먼저 열고 aixel MCP로 초안을 고칩니다. ${unseenRule} 셸, 그림 생성, 파일 쓰기는 쓰지 않습니다.\n\n${spec.prompt}`
-    : `${AGY_DESIGN_PROMPT}\n\n${spec.prompt}`
+  const prompt = spec.imagesOnly
+    ? `view_file로 ${files}을 열고 JSON만 답하세요. 셸, 그림 생성, 파일 쓰기는 쓰지 않습니다.\n\n${spec.prompt}`
+    : spec.pixelization
+      ? `aixel 앱의 비대화형 픽셀화 실행입니다. view_file로 시안 ${files}을 먼저 열고 aixel MCP로 초안을 고칩니다. ${unseenRule} 셸, 그림 생성, 파일 쓰기는 쓰지 않습니다.\n\n${spec.prompt}`
+      : `${AGY_DESIGN_PROMPT}\n\n${spec.prompt}`
   return [
     '-p', prompt,
     '--output-format', 'stream-json',
     '--mode', 'accept-edits',
     '--disable-slash-commands',
-    '--print-timeout', spec.pixelization ? `${spec.pixelization.timeoutSeconds}s` : PRINT_TIMEOUT,
-    ...(spec.pixelization ? ['--settings', join(spec.cwd, '.agents', 'pixelization-settings.json')] : []),
+    '--print-timeout', spec.imagesOnly ? '60s' : spec.pixelization ? `${spec.pixelization.timeoutSeconds}s` : PRINT_TIMEOUT,
+    ...(spec.imagesOnly || spec.pixelization ? ['--settings', join(spec.cwd, '.agents', 'pixelization-settings.json')] : []),
     '--model', model ?? AGY_DESIGN_MODEL
   ]
 }
@@ -40,7 +42,7 @@ export async function prepareAgyPixelization(spec: LaunchSpec, mcpName: string):
   const configDir = join(await realpath(spec.cwd), '.agents')
   await mkdir(configDir, { mode: 0o700 })
   await writeFile(join(configDir, 'mcp_config.json'), JSON.stringify({
-    mcpServers: {
+    mcpServers: spec.imagesOnly ? {} : {
       [mcpName]: {
         serverUrl: spec.mcpUrl, headers: { Authorization: `Bearer ${spec.token}` },
         enabledTools: PIXELIZATION_TOOLS,
@@ -51,7 +53,7 @@ export async function prepareAgyPixelization(spec: LaunchSpec, mcpName: string):
   await writeFile(join(configDir, 'pixelization-settings.json'), JSON.stringify({
     toolPermission: 'request-review', allowNonWorkspaceAccess: false,
     permissions: {
-      allow: PIXELIZATION_TOOLS.map((name) => `mcp(${mcpName}/${name})`),
+      allow: spec.imagesOnly ? [] : PIXELIZATION_TOOLS.map((name) => `mcp(${mcpName}/${name})`),
       deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', `read_file(${configDir})`, 'read_url(*)', 'execute_url(*)', 'download_url(*)']
     }
   }), { mode: 0o600 })

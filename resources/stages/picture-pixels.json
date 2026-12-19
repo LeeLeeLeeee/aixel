@@ -1,5 +1,6 @@
 {
   "gridContrast": 0.06,
+  "gridTolerance": 0.04,
   "featureShare": 0.5,
   "tones": [0.30, 0.88, 0.98],
   "highlights": [0.96, 0.995],

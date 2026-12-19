@@ -29,15 +29,27 @@ if (args[0] === 'mcp' && args[1] === 'list') {
   process.stdout.write(JSON.stringify(reviewServers.map((name) => ({ name, enabled: true }))))
   process.exit(0)
 }
-if (codex && (prompt.includes('픽셀화용 영역을 찾습니다') || prompt.includes('큰 픽셀 그림'))) {
+if (prompt?.includes('픽셀화용 영역을 찾습니다') || (codex && prompt?.includes('큰 픽셀 그림'))) {
   if (prompt.includes('큰 픽셀 그림')) {
     await mkdir('out', { recursive: true })
     await copyFile(args[args.indexOf('-i') + 1], join('out', 'candidate-1.png'))
     if (process.env.AIXEL_FAKE_STYLE_CALLS) await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, '{"kind":"picture"}\n')
   } else {
-    const regions = [{ id: 'face', part: 'face', box: { x: .35, y: .25, width: .3, height: .35 } }]
-    const { cuts } = JSON.parse(prompt.trim().split('\n').at(-1))
+    const regions = [{ id: 'face', part: 'face', box: { x: .35, y: .25, width: .3, height: .35 }, outline: [[.36,.26],[.63,.26],[.63,.57],[.38,.57]] }]
+    const { cuts } = JSON.parse(prompt.split('\n').find((line) => line.startsWith('{"rows":')))
     const text = JSON.stringify(cuts.map(({ cutId }) => ({ cutId, regions })))
+    if (!codex) {
+      if (agy) {
+        deepStrictEqual(JSON.parse(await readFile(join('.agents', 'mcp_config.json'), 'utf8')).mcpServers, {})
+        strictEqual(prompt.includes('image-generator'), false)
+        for (const file of ['reference-1.png', 'reference-2.png']) strictEqual(existsSync(file) && prompt.includes(file), true)
+      }
+      const call = { kind: 'locate', tool: agy ? 'agy' : 'claude' }
+      if (process.env.AIXEL_FAKE_STYLE_CALLS) await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify(call) + '\n')
+      process.stdout.write(JSON.stringify(agy ? { event: 'result', result: { status: 'SUCCESS', response: text } }
+        : { type: 'result', subtype: 'success', result: text }) + '\n')
+      process.exit(0)
+    }
     process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } }) + '\n')
   }
   process.stdout.write(JSON.stringify({ type: 'turn.completed' }) + '\n')

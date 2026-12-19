@@ -96,13 +96,14 @@ export function mapBox(box: Box, from: Box, to: Box): Box {
 }
 
 /** A picture with the feature boxes drawn over it; `draw` turns the pointer into a box maker. */
-export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pending, pixel = false }: {
+export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pending, pixel = false, sampleId }: {
   src: string | null
   alt: string
   features: { feature: DesignFeature; color: string; box: Box }[]
   shown: boolean
   draw: boolean
   onDrawn?: (box: Box) => void
+  sampleId?: string
   pending?: Box | null
   pixel?: boolean
 }): React.JSX.Element {
@@ -137,10 +138,10 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
           const box = p ? boxOf(start, p) : null
           setStart(null)
           setNow(null)
-          if (box && box.width > 0.01 && box.height > 0.01) onDrawn?.(box)
+          if (box && box.width > 0 && box.height > 0) onDrawn?.(box)
         } : undefined}>
         <img ref={img} src={src} alt={alt} draggable={false} className={pixel ? 'redraw-pixel' : undefined} />
-        {shown ? features.map(({ feature, color, box }) => (
+        {shown && !sampleId ? features.map(({ feature, color, box }) => (
           <span key={feature.id} className="redraw-box" style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%`, borderColor: color }}>
             <span className="redraw-box-name" style={{ background: color }}>{feature.name}</span>
           </span>
@@ -148,9 +149,15 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
         {shown && !pixel ? features.map(({ feature: { id, name, sample }, color }) => sample && (
           <span key={id} className="redraw-box" aria-label={`${name} 색 표본`} style={{
             left: `${sample.x * 100}%`, top: `${sample.y * 100}%`, width: `${sample.width * 100}%`,
-            height: `${sample.height * 100}%`, borderColor: color, borderStyle: 'dashed'
+            height: `${sample.height * 100}%`, border: 0, outline: `2px dashed ${color}`
           }} />
         )) : null}
+        {shown && !pixel ? features.flatMap(({ feature: { id, name, sample } }) => sample?.erase?.map((box, i) => (
+          <span key={`${id}-erase-${i}`} className="redraw-box" aria-label={`${name} 표본에서 지운 부분`} style={{
+            left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`,
+            height: `${box.height * 100}%`, border: 0, background: '#000a', outline: '1px solid white'
+          }} />
+        ))) : null}
         {drawn ? <span className="redraw-box redraw-box-new" style={{ left: `${drawn.x * 100}%`, top: `${drawn.y * 100}%`, width: `${drawn.width * 100}%`, height: `${drawn.height * 100}%` }} /> : null}
       </div>
     </div>
@@ -158,7 +165,7 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
 }
 
 export type FeatureEdit =
-  | { kind: 'sample'; id: string; box: Box | null }
+  | { kind: 'sample'; id: string; box: Box | null; erase?: boolean }
   | { kind: 'move'; id: string; box: Box | null }
   | { kind: 'add'; name: string; box: Box | null }
 
@@ -311,7 +318,9 @@ export function boxToPixels(box: Box, size: { width: number; height: number }): 
 
 /** A 남길 특징 as the AI requests take it: whole pixels of the 시안 (one the person added has an empty note). */
 export function featureForAi({ id, name, note, box, sample }: DesignFeature, size: { width: number; height: number }): DesignFeature {
-  return { id, name, note, box: boxToPixels(box, size), ...(sample && { sample: boxToPixels(sample, size) }) }
+  return { id, name, note, box: boxToPixels(box, size), ...(sample && { sample: {
+    ...boxToPixels(sample, size), ...(sample.erase && { erase: sample.erase.map((area) => boxToPixels(area, size)) })
+  } }) }
 }
 
 /** Sends one 이미지 개선 and records its answer; a late answer for another run is dropped by the main process. */

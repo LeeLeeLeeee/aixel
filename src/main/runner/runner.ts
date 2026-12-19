@@ -229,6 +229,10 @@ interface PictureRunOptions {
   grace?: number
 }
 
+export function runPictureReview(choice: RunChoice, cwd: string, signal: AbortSignal): CleanupJudge {
+  return pictureRun(choice, cwd, { signal }, false)
+}
+
 export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: PictureRunOptions = {}): CleanupJudge {
   return pictureRun({ ...choice, tool: 'codex' }, cwd, options, false)
 }
@@ -327,7 +331,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
         const codexFailure = failure ?? (pending?.issue !== 'reconnectTimeout' ? pending : undefined)
         if (signal.aborted) reject(signal.reason)
         else if (codexFailure) reject(new Error(CODEX_FAILURES[codexFailure.issue], { cause: codexFailure.message }))
-        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : 'Codex 판단 시간이 초과됐습니다.'))
+        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : `${label} 판단 시간이 초과됐습니다.`))
         else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
           reject(new Error(problem ?? end?.message ?? pending?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).`))
         } else if (unseen) reject(new Error(unseen))

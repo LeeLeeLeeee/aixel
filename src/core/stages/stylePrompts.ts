@@ -115,14 +115,16 @@ export function parseStyleFeatures(raw: unknown, { width, height }: { width: num
   }
   return asArray(raw, '남길 특징').map((value, index) => {
     const row = asRecord(value, '특징')
+    const sample = row.sample == null ? null : asRecord(row.sample, '표본')
+    const erase = sample?.erase == null ? undefined : asArray(sample.erase, '지운 부분').map(rect)
     const feature = {
       id: asString(row.id ?? `feature-${index + 1}`, '특징 ID').trim(),
       name: asString(row.name, '특징 이름').trim(),
       // 사람이 더한 특징은 설명이 비어 있습니다: 이름과 위치만으로 요청에 들어갑니다.
       note: row.note === '' ? '' : asString(row.note, '특징 설명').trim(),
-      box: rect(row.box), ...(row.sample != null && { sample: rect(row.sample) })
+      box: rect(row.box), ...(sample && { sample: { ...rect(sample), ...(erase && { erase }) } })
     }
-    const outside = [feature.box, feature.sample].some((b) => b && (b.x + b.width > width || b.y + b.height > height))
+    const outside = [feature.box, feature.sample, ...erase ?? []].some((b) => b && (b.x + b.width > width || b.y + b.height > height))
     if (!feature.id || ids.has(feature.id) || !feature.name || outside) {
       throw new Error('시안에서 남길 특징의 이름이나 위치를 확인해 주세요.')
     }

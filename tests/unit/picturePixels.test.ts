@@ -30,7 +30,7 @@ it('rejects invalid boxes and unrecognized parts', () => {
 it('keeps the original color sample distinct from the whole feature', () => {
   const size = { width: 80, height: 60 }
   const feature = { name: '소매', note: '', box: { x: 5, y: 10, width: 30, height: 15 } }
-  const sample = { x: 15, y: 12, width: 2, height: 2 }
+  const sample = { x: 15, y: 12, width: 2, height: 2, erase: [{ x: 15, y: 12, width: 1, height: 1 }] }
   expect(parseStyleFeatures([{ ...feature, sample }], size)[0]).toMatchObject({ ...feature, sample })
   expect(() => parseStyleFeatures([{ ...feature, sample: { ...sample, x: 79 } }], size)).toThrow('위치')
 })
@@ -51,7 +51,7 @@ it('passes neighboring drafts in loop order and skips unlocated cuts', async () 
       cuts: [3, 1, 2].map((cell) => ({ cell, cutId: String(cell), grounded: false, poseText: '' }))
     }
     const services = { folder, resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON!, picture: async () => path }
-    const region: PictureRegion = { part: 'hand', id: 'a', box: { x: .4, y: .3, width: .2, height: .2 } }
+    const region: PictureRegion = { part: 'hand', id: 'a', outline: [[.4, .3], [.6, .3], [.6, .5], [.4, .5]], box: { x: .35, y: .2, width: .3, height: .4 } }
     const controller = new AbortController()
     const result = await processPicture(input, services, controller.signal, {
       locate: async () => new Map([['3', [region]]]),
@@ -59,13 +59,34 @@ it('passes neighboring drafts in loop order and skips unlocated cuts', async () 
         expect(cut.cutId).toBe('3')
         expect(images).toEqual([path, join(folder, 'draft-2.png'), join(folder, 'draft-1.png')])
         expect(allowed).toContain(22 * 64 + 32)
-        return image
+        const changed = { ...image, data: image.data.slice() }
+        // One hand pixel and two other opaque pixels inside the same box (sleeve, grip).
+        for (const y of [16, 22, 35]) changed.data.set([236, 203, 170, 255], 4 * (y * 64 + 32))
+        return changed
       }
     })
+    expect(result.cuts[0]).toMatchObject({ changed: 1, reverted: 2 })
     expect(result.cuts.map((c) => c.cell)).toEqual([3, 1, 2])
     expect(result.cuts[0].result).toBe(join(folder, 'result-3.png'))
     expect(result.cuts[1].result).toBe(result.cuts[1].draft)
     expect(result.cuts[1].warnings.join()).toContain('얼굴·손')
+    const partial = await processPicture(input, services, controller.signal, {
+      locate: async () => new Map(input.cuts.map(({ cutId }) => [cutId, [region]])),
+      edit: async (cut, image) => {
+        if (cut.cell === 1) throw new Error('시간 초과')
+        return image
+      }
+    })
+    expect(partial.cuts.map((cut) => cut.drawn)).toEqual([true, false, true])
+    expect(partial.cuts[1].result).toBeUndefined()
+    expect(partial.cuts[1].draft).toBeDefined()
+    expect(partial.cuts[1].warnings.join()).toContain('시간 초과')
+    expect(partial.cuts[2].result).toBe(join(folder, 'result-2.png'))
+    const editing = new AbortController()
+    await expect(processPicture(input, services, editing.signal, {
+      locate: async () => new Map([['3', [region]]]),
+      edit: async () => { editing.abort(new Error('cancel')); throw new Error('timeout') }
+    })).rejects.toThrow('cancel')
     await expect(processPicture(input, services, controller.signal, {
       locate: async () => { controller.abort(new Error('stop')); return new Map() },
       edit: async () => { throw new Error('unexpected edit') }

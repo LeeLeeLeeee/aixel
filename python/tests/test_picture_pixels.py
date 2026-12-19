@@ -89,6 +89,7 @@ class PicturePixels(unittest.TestCase):
         a[12:55, 16:32] = a[20:57, 36:40] = [75, 100, 125, 255]
         regions = [region("hand", .25, "hand"), region("sleeve", .375),
                    dict(id="support", part="foot", box=dict(x=.25, y=.75, width=.25, height=.125))]
+        regions[0]["outline"] = [[.25,.25],[.5,.25],[.5,.75],[.25,.75]]
         args = dict(cuts=[dict(cell=1, cutId="left", grounded=True, regions=regions)])
         cut = self.run_sheet(a, groundY=57, **args)["cuts"][0]
         self.assertEqual(cut["y"], 3)
@@ -117,3 +118,69 @@ class PicturePixels(unittest.TestCase):
             self.assertEqual(np.array(Image.open(cut["draft"]))[..., 3].nonzero()[0].max(), 62)
         with self.assertRaises(ValueError):
             self.run_sheet(a, kind="character", width=12)
+
+    @staticmethod
+    def checker(pitch, shift):
+        y, x = np.indices((64, 64))
+        col = (x-shift)//pitch
+        a = np.zeros((64, 64, 4), np.uint8)
+        mask = (col >= 1) & (col <= 5) & (y >= pitch) & (y < 6*pitch)
+        a[mask, 3] = 255
+        a[mask, 0] = ((col+y//pitch) % 2)[mask]*230
+        return a
+
+    def test_phase_preserves_partial_block_width_and_shift(self):
+        cells = [self.checker(8, shift) for shift in [1, 7]]
+        for method in ["area", "dominant"]:
+            cuts = self.run_sheet(np.hstack(cells), columns=2, width=8, height=8, characterHeight=5,
+                                  draftMethod=method, cuts=[dict(cell=i, cutId=str(i), grounded=False)
+                                                           for i in (1, 2)])["cuts"]
+            for cut, cell in zip(cuts, cells):
+                self.assertEqual(cut["grid"]["method"], "grid")
+                draft = np.array(Image.open(cut["draft"]))
+                expected = np.array(Image.fromarray(cell).resize((8, 8), Image.Resampling.BOX))
+                np.testing.assert_array_equal(draft[..., 3] > 0, expected[..., 3] >= pixel.ALPHA)
+
+    def test_outlier_pitch_uses_area(self):
+        cells = [self.checker(p, 0) for p in [8, 9, 9]]
+        cells[0][24:] = 0
+        cells[0][:, 24:] = 0
+        cuts = self.run_sheet(np.hstack(cells), columns=3, characterHeight=5,
+                              cuts=[dict(cell=i, cutId=str(i), grounded=False) for i in (1, 2, 3)])["cuts"]
+        self.assertEqual([c["grid"]["method"] for c in cuts], ["area", "grid", "grid"])
+        np.testing.assert_array_equal(np.array(Image.open(cuts[0]["draft"])), cells[0])
+
+    def test_touching_boxes_separated_by_transparency_can_share_color(self):
+        a = np.zeros((64, 64, 4), np.uint8)
+        a[16:48, 16:30] = [240, 180, 140, 255]
+        a[16:48, 34:48] = [240, 200, 90, 255]
+        regions = [region("a", .25), region("b", .5)]
+        result = self.run_sheet(a, features=[dict(id=r["id"], sample=r["box"]) for r in regions],
+                                cuts=[dict(cell=1, cutId="a", grounded=False, regions=regions)],
+                                palette=dict(colors=["#f0be70", "#de9976"]))
+        self.assertEqual(result["featureColors"], {"a": [0], "b": [0]})
+        self.assertFalse(result["cuts"][0]["warnings"])
+
+    def test_hand_contour_excludes_unreported_sleeve_and_grip(self):
+        a = np.zeros((64, 64, 4), np.uint8)
+        a[16:48, 16:32] = [230, 160, 100, 255]
+        a[16:24, 16:32] = [30, 60, 90, 255]
+        a[30:48, 26:32] = [100, 75, 55, 255]
+        hand = region("h", .25, "hand")
+        cuts = [dict(cell=1, cutId="a", grounded=False, regions=[hand])]
+        self.assertFalse(self.run_sheet(a, cuts=cuts)["cuts"][0]["allowed"])
+        hand["outline"] = [[x/64, y/64] for x, y in [(16,24),(32,24),(32,30),(26,30),(26,48),(16,48)]]
+        allowed = self.run_sheet(a, cuts=cuts)["cuts"][0]["allowed"]
+        self.assertIn(29*64+28, allowed)
+        self.assertNotIn(20*64+28, allowed)
+        self.assertNotIn(32*64+28, allowed)
+
+    def test_small_eye_sample_excludes_erased_skin(self):
+        image = np.zeros((512, 512, 4), np.uint8)
+        image[20:24, 20:24] = [230, 160, 100, 255]
+        image[20:24, 20] = [10, 20, 30, 255]
+        sample = dict(x=20/512, y=20/512, width=4/512, height=4/512,
+                      erase=[dict(x=21/512, y=20/512, width=3/512, height=4/512)])
+        spec = dict(rules=RULES, features=[dict(id="eye", sample=sample)],
+                    palette=dict(colors=["#0a141e", "#e6a064"]))
+        self.assertEqual(pp.choose_colors(spec, image)[1]["eye"], ["#0a141e"])

@@ -66,15 +66,18 @@ export async function pixelizeStyle(
         save(await draw(asset.lib.root, prompt, [], cwd, options, signal, original), '큰 그림'))
       const large = join(cwd, 'picture.png')
       await writeFile(large, await asset.blobs.get(picture))
+      const normalize = ({ x, y, width, height }: typeof features[number]['box']) => ({
+        x: x / design.width, y: y / design.height, width: width / design.width, height: height / design.height
+      })
       const output = await runPicturePixels(asset, stageId, choice, {
         ...size, kind: 'character', source: { path: original, hash: design.hash }, groundY: size.height - 2,
         style: style?.pixelization, draftMethod: draftMethod ?? 'area', rows: 1, columns: 1, loop: false,
         palette: defaults.palette ? { colors: defaults.palette, revision: String(ref?.version ?? '') } : { maxColors: defaults.maxColors },
         features: features.map(({ id, name, note, sample }) => ({ id, name, note, sample: sample && {
-          x: sample.x / design.width, y: sample.y / design.height, width: sample.width / design.width, height: sample.height / design.height
+          ...normalize(sample), erase: sample.erase?.map(normalize)
         } })),
         cuts: [{ cutId: 'f1', cell: 1, grounded: true, poseText: '' }]
-      }, { folder: cwd, resourceRoot, pythonPath: options.pythonPath ?? 'python3', picture: async () => large }, signal, startAi, options.runDefaults?.codex)
+      }, { folder: cwd, resourceRoot, pythonPath: options.pythonPath ?? 'python3', picture: async () => large }, signal, startAi)
       const [cut] = output.cuts
       if (!cut?.draft || !cut.result) throw new Error('픽셀화할 본체를 찾을 수 없습니다.')
       return {

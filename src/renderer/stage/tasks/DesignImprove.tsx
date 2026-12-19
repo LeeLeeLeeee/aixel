@@ -93,7 +93,9 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       const r = await window.aixelStyles.suggestFeatures({ root, assetId, stageId, candidateId })
       if (!r.ok) return setSuggest({ candidateId, busy: false, error: r.error, empty: false })
       const size = candidates.find(({ id }) => id === candidateId) ?? { width: 1, height: 1 }
-      const shared = r.value.map((f) => ({ ...f, box: boxToShare(f.box, size), ...(f.sample && { sample: boxToShare(f.sample, size) }) }))
+      const shared = r.value.map((f) => ({ ...f, box: boxToShare(f.box, size), ...(f.sample && { sample: {
+        ...boxToShare(f.sample, size), ...(f.sample.erase && { erase: f.sample.erase.map((area) => boxToShare(area, size)) })
+      } }) }))
       const saved = await redraw.act({ kind: 'features', candidateId, features: shared, removed: [] })
       setSuggest({ candidateId, busy: false, error: saved, empty: saved === null && r.value.length === 0 })
     } catch (e) {
@@ -315,8 +317,18 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pxShown = pxLast?.state === 'ready' ? pxLast : pxReceived
   const isHanded = pxReceived !== null && handedVersion !== null && redraw.view?.confirmed[String(handedVersion)]?.runId === pxReceived.runId
   const sampleEdit = edit?.kind === 'sample' ? edit : null
-  const saveSample = (sample?: DesignFeature['box']): void => {
+  const currentSample = record?.features?.find((feature) => feature.id === sampleEdit?.id)?.sample
+  const saveSample = (box?: DesignFeature['box']): void => {
     if (!picked || !sampleEdit || !record?.features) return
+    let sample: DesignFeature['sample'] = box
+    if (sampleEdit.erase && box && currentSample) {
+      const x = Math.max(box.x, currentSample.x)
+      const y = Math.max(box.y, currentSample.y)
+      const width = Math.min(box.x + box.width, currentSample.x + currentSample.width) - x
+      const height = Math.min(box.y + box.height, currentSample.y + currentSample.height) - y
+      if (width <= 0 || height <= 0) return
+      sample = { ...currentSample, erase: [...currentSample.erase ?? [], { x, y, width, height }] }
+    }
     const features = record.features.map((f) => f.id === sampleEdit.id ? { ...f, sample } : f)
     void act({ kind: 'features', candidateId: picked, features, removed: record.removed })
     setEdit(null)
@@ -336,14 +348,17 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
                   {record?.features?.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
                 {sampleEdit ? <>
-                  <span className="hint">끌어서 지정</span>
+                  {currentSample ? <button type="button" className="btn" aria-pressed={!!sampleEdit.erase}
+                    onClick={() => setEdit({ ...sampleEdit, erase: !sampleEdit.erase })}>일부 지우기</button>
+                    : <span className="hint">끌어서 지정</span>}
                   <button type="button" className="btn" onClick={() => saveSample()}>표본 지우기</button>
                   <button type="button" className="btn" onClick={() => setEdit(null)}>취소</button>
                 </> : null}
               </> : null}
               {!sampleEdit && <span className="chip chip-wait">{styleWord(candidateStyle)}</span>}
             </div>
-            <FeaturePicture src={pickedCandidate.preview} alt={`시안 ${pickedCandidate.number}과 남길 특징`} features={onSource} shown={showFeatures || edit !== null}
+            <FeaturePicture src={pickedCandidate.preview} alt={`시안 ${pickedCandidate.number}과 남길 특징`} features={sampleEdit ? onSource.filter(({ feature }) => feature.id === sampleEdit.id) : onSource}
+              sampleId={sampleEdit?.id} shown={showFeatures || edit !== null}
               draw={edit !== null} pending={edit?.box ?? null}
               onDrawn={(box) => sampleEdit ? saveSample(box) : edit && setEdit({ ...edit, box })} />
           </div>
@@ -425,7 +440,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     </div>
   ) : null
 
-  const editing = sampleEdit ? '색 표본을 시안에 그려 주세요' : edit ? (edit.kind === 'move' ? `${record?.features?.find(({ id }) => id === edit.id)?.name ?? '특징'} 옮기는 중` : '특징 더하는 중') : null
+  const editing = sampleEdit?.erase ? '표본에서 지울 부분을 끌어 주세요' : sampleEdit ? '색 표본을 시안에 그려 주세요' : edit ? (edit.kind === 'move' ? `${record?.features?.find(({ id }) => id === edit.id)?.name ?? '특징'} 옮기는 중` : '특징 더하는 중') : null
   // Of an ended 이미지 개선 and 픽셀화, the newer one speaks first (건너뛰기 comes after the 이미지 개선 it skips).
   const pxEnded = pxState.kind === 'failed' ? '픽셀화하지 못함'
     : pxState.kind === 'canceled' ? (pxReceived ? '픽셀화 그만둠 · 받은 결과 그대로' : '픽셀화 그만둠') : null

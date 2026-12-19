@@ -11,7 +11,9 @@ import { validatePixelization } from './pixelization'
 export function parsePictureRegions(value: unknown): PictureRegion[] {
   if (!Array.isArray(value)) return []
   return value.filter((r): r is PictureRegion => !!r && typeof r.id === 'string' && !!r.id &&
-    ['face', 'hand', 'color', 'foot'].includes(r.part) && isBox(r.box))
+    ['face', 'hand', 'color', 'foot'].includes(r.part) && isBox(r.box) &&
+    (r.outline === undefined || (Array.isArray(r.outline) && r.outline.length >= 3 && r.outline.every((p: unknown) =>
+      Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)))))
 }
 
 export function mergePictureEdit(draft: Rgba, edit: Rgba, allowed: number[], palette: string[]) {
@@ -101,15 +103,23 @@ export async function processPicture(
     }
     const images = [...new Set([source.path, path, cut.before ?? neighbor(-1), cut.after ?? neighbor(1)]
       .filter((p): p is string => !!p && p !== result.draft))]
-    const edit = await actions.edit(cut, draft, output.palette, images, allowed)
-    signal.throwIfAborted()
-    const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
-    validate(image)
-    result.changed = changed
-    result.reverted = reverted
-    if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)
-    result.result = join(folder, `result-${cut.cell}.png`)
-    await writeFile(result.result, encodePng(image))
+    try {
+      const edit = await actions.edit(cut, draft, output.palette, images, allowed)
+      signal.throwIfAborted()
+      const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
+      validate(image)
+      result.changed = changed
+      result.reverted = reverted
+      if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)
+      result.result = join(folder, `result-${cut.cell}.png`)
+      await writeFile(result.result, encodePng(image))
+    } catch (error) {
+      signal.throwIfAborted()
+      if (kind !== 'motion') throw error
+      result.drawn = false
+      delete result.result
+      result.warnings.push(`손질 실패 · ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
   return { ...output, inputHash, picture, cuts: results }
 }

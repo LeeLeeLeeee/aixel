@@ -376,7 +376,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             toggle={showDraft} onClick={() => setShowDraft(!showDraft)} /> : null}
         </>}
         canvas={<div className="dw-canvas">
-          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? <aside className="dw-features">{flow.features}</aside> : null}
+          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
           {canvas}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}

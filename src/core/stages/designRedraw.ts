@@ -132,8 +132,11 @@ export function cleanFeatures(features: unknown): DesignFeature[] {
         typeof f.note !== 'string' || !isBox(f.box)) return []
     seen.add(f.id)
     const box = f.box as DesignFeature['box']
+    const sample = f.sample as DesignFeature['sample']
+    const erase = Array.isArray(sample?.erase) ? sample.erase.filter(isBox) : []
     return [{ id: f.id, name: f.name.trim().slice(0, 40), note: f.note.slice(0, 80), box: { x: box.x, y: box.y, width: box.width, height: box.height },
-      ...(isBox(f.sample) ? { sample: f.sample as DesignFeature['box'] } : {}),
+      ...(sample && isBox(sample) && { sample: { x: sample.x, y: sample.y, width: sample.width, height: sample.height,
+        ...(erase.length && { erase }) } }),
       ...(f.added === true ? { added: true as const } : {}) }]
   })
 }
@@ -411,8 +414,15 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
       case 'features':
         if (runningHere || pixelRunningHere) throw new Error('이미지 개선이나 픽셀화 중에는 남길 특징을 고칠 수 없습니다.')
         const next = cleanFeatures(action.features)
-        if (record.pixelization?.last?.state === 'ready' && !record.pixelization.last.targetSize.kind &&
-            hashJson(next) !== hashJson(record.features ?? [])) record.pixelization.last = null
+        const pixels = record.pixelization
+        if (pixels && hashJson(next) !== hashJson(record.features ?? [])) {
+          if (pixels.last?.state === 'ready' && !pixels.last.targetSize.kind) pixels.last = null
+          if (pixels.received && !pixels.received.targetSize.kind) {
+            pixels.previous = pixels.received
+            pixels.received = null
+            record.use = 'preview'
+          }
+        }
         record.features = next
         record.removed = cleanFeatures(action.removed)
         break
