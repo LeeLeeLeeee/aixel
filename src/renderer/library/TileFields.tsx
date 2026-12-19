@@ -71,6 +71,11 @@ export function PickCards<T extends string | number>({ label, cards, value, onPi
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
 const wallView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
+
+/** W96: a 문틀 벌's wall set must be seen the way its game is (a top-down set for a top-down game, a quarter one for quarter). */
+export function doorWallFits(wall: AssetOutputChoice | null | undefined, profile: StageDefaults | null): boolean {
+  return !wall?.boxWall || wall.boxWall.view === wallView(profile)
+}
 const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
 const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
@@ -109,6 +114,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     const wall = form.doorWall ?? null
     const leaf = form.doorLeaf ?? null
     if (!wall?.version || !leaf?.version) inputWhy = '벽 세트와 문짝 재질 선택 필요'
+    else if (!doorWallFits(wall, profile)) inputWhy = '게임과 시점이 다른 벽 세트 · 다시 고르기'
     else inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version }, { slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
     return { view: wallView(profile) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
       states: form.locked ? ['closed' as const, 'open' as const, 'locked' as const] : ['closed' as const, 'open' as const], exitSet: (form.exitSet ?? '').trim() }
