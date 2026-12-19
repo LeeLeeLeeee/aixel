@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EffectPreview, StageCompare } from '../../shared/effectStage'
 import {
   COLOR_PRESET_LABELS, COLOR_PRESETS, SET_PHASE_LABELS, SET_TEMPLATE_LABELS, setSentText,
@@ -35,14 +35,17 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const [view, setView] = useState<EffectSetView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [selectedPhase, setSelectedPhase] = useState<SetPhase>('cast')
   const [comparing, setComparing] = useState<SetPhase | null>(null)
   const [sending, setSending] = useState(false)
+  const details = useRef<HTMLDivElement>(null)
 
-  const act = async (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>): Promise<void> => {
+  const act = async (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>, changedPhase?: SetPhase): Promise<void> => {
     setBusy(true)
     const r = await work
     setBusy(false)
     if (!r.ok) return setError(r.error)
+    if (changedPhase) setComparing((phase) => phase === changedPhase ? null : phase)
     setError(null)
     setView(r.value)
   }
@@ -61,7 +64,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const { file, phases } = view
   const filled = phases.filter((p) => p.ref).length
   const sendWhy = filled === 0 ? '한 칸 이상 넣으면 보낼 수 있음' : null
-  const newer = phases.filter((p) => p.newer !== null)
+  const selected = phases.find((p) => p.phase === selectedPhase)
   const origin = file.variantOf ? ` · 원본: ${file.variantOf.name}` : file.template ? ` · 템플릿 「${SET_TEMPLATE_LABELS[file.template]}」에서 시작` : ''
   const entries = phases.flatMap((p) => p.ref ? [{ assetId: p.ref.assetId, version: p.ref.version }] : [])
   // W65: what went to the game is read from the set's sent record, so the flow, the orange button and the dialog agree.
@@ -86,29 +89,29 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
         <span>보내기 <span className={view.sent ? 'chip chip-work' : 'chip chip-wait'} data-testid="set-sent">{view.sent ? setSentText(view.sent) : '아직'}</span></span>
       </nav>
       <main className="effect-set-main">
-        <section className="effect-set-left">
-          <div className="effect-set-phases">
-            {phases.map((p) => (
-              <PhaseCard key={p.phase} root={root} setId={setId} phase={p} busy={busy} canSend={!sendWhy} comparing={comparing === p.phase}
-                setName={file.name} onAct={act} onEdit={props.onEdit} onCompare={(on) => setComparing(on ? p.phase : null)} />
-            ))}
-          </div>
-          <section className="card" aria-label="알림">
-            <h2>알림</h2>
-            {newer.map((p) => (
-              <p key={p.phase} className="effect-set-note">
-                <span className="chip chip-changed">고를 수 있음</span> {SET_PHASE_LABELS[p.phase]}: {p.name}에 새 {p.newer}판이 있습니다
-                <span className="hint"> · 사용 중 · {p.ref?.version}판 · 판을 올린 뒤 되돌리기 가능</span>
-              </p>
-            ))}
-            {phases.filter((p) => p.problem).map((p) => (
-              <p key={p.phase} className="effect-set-note"><span className="chip chip-blocked">고칠 것</span> {SET_PHASE_LABELS[p.phase]} · {p.problem} · 바꾸기</p>
-            ))}
-            <p className="hint" role="status">{error ?? ''}</p>
-          </section>
+        <SetPreviewPanel root={root} setId={setId} view={view} comparing={comparing} onView={setView} onError={setError} />
+        <div className="effect-set-phases" role="group" aria-label="묶음 단계">
+          {phases.map((p) => (
+            <button key={p.phase} type="button" className="btn effect-phase-tab" aria-label={SET_PHASE_LABELS[p.phase]}
+              aria-description={[p.name, p.problem ? '고칠 것' : p.newer !== null ? `새 ${p.newer}판` : null].filter(Boolean).join(' · ') || undefined}
+              aria-pressed={selectedPhase === p.phase} onClick={() => {
+                details.current?.scrollTo(0, 0)
+                if (selectedPhase === p.phase) return
+                setSelectedPhase(p.phase)
+                setComparing(null)
+              }}>
+              <strong>{selectedPhase === p.phase ? '✓ ' : ''}{SET_PHASE_LABELS[p.phase]}</strong>
+              <span className="hint" title={p.name ?? undefined}>{p.name}</span>
+              {p.problem ? <span className="hint hint-warn">고칠 것</span> : p.newer !== null ? <span className="hint">새 {p.newer}판</span> : null}
+            </button>
+          ))}
+        </div>
+        <div className="effect-set-details" ref={details}>
+          {selected ? <PhaseCommands key={selected.phase} root={root} setId={setId} phase={selected} busy={busy} comparing={comparing === selected.phase}
+            setName={file.name} onAct={act} onEdit={props.onEdit} onCompare={(on) => setComparing(on ? selected.phase : null)} /> : null}
+          <div className="hint hint-warn" role="status">{error}</div>
           <SetVariant root={root} view={view} onMade={props.onOpenSet} />
-        </section>
-        <SetPreviewPanel root={root} setId={setId} view={view} comparing={comparing} onStopCompare={() => setComparing(null)} onView={setView} onError={setError} />
+        </div>
       </main>
       {sending ? (
         <EffectSendDialog root={root} setId={file.setId} title={file.name} entries={entries} defaultGameId={view.gameId} setSent={view.sent}
@@ -119,15 +122,14 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   )
 }
 
-function PhaseCard({ root, setId, setName, phase: p, busy, canSend, comparing, onAct, onEdit, onCompare }: {
+function PhaseCommands({ root, setId, setName, phase: p, busy, comparing, onAct, onEdit, onCompare }: {
   root: string
   setId: string
   setName: string
   phase: SetPhaseView
   busy: boolean
-  canSend: boolean
   comparing: boolean
-  onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>) => Promise<void>
+  onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>, changedPhase?: SetPhase) => Promise<void>
   onEdit: (assetId: string) => void
   onCompare: (on: boolean) => void
 }): React.JSX.Element {
@@ -136,7 +138,6 @@ function PhaseCard({ root, setId, setName, phase: p, busy, canSend, comparing, o
   const [choices, setChoices] = useState<EffectChoice[] | null>(null)
   const [shapes, setShapes] = useState<StartShape[] | null>(null)
   const [pick, setPick] = useState('')
-  const effect = useMemo(() => p.effect ? phaseStageEffect(p.effect) : null, [p.effect])
 
   const open = (kind: 'swap' | 'new'): void => {
     setPicking(kind)
@@ -146,7 +147,7 @@ function PhaseCard({ root, setId, setName, phase: p, busy, canSend, comparing, o
   }
   const put = async (): Promise<void> => {
     if (!pick) return
-    if (picking === 'swap') await onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, pick))
+    if (picking === 'swap') await onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, pick), p.phase)
     else {
       const r = await window.aixelEffectSets.newPhaseEffect(root, setId, p.phase, pick)
       await onAct(Promise.resolve(r.ok ? { ok: true as const, value: r.value.view } : r))
@@ -155,30 +156,22 @@ function PhaseCard({ root, setId, setName, phase: p, busy, canSend, comparing, o
   }
 
   return (
-    <section className="card effect-phase" aria-label={label}>
-      <h2>{label}</h2>
-      <EffectThumb effect={effect} label={p.name ?? `${label} 비어 있음`} empty="비어 있음" />
-      <div className="effect-phase-name">
-        <strong>{p.name ?? '이펙트 없음'}</strong>
-        <span className="hint">{p.ref ? `${methodWord(p)} · ${p.ref.version}판${p.newer ? '을 씀' : ''}` : canSend ? '없어도 보낼 수 있음' : '비어 있음'}</span>
-      </div>
-      <div className="effect-phase-state">
-        {p.newer !== null ? (
-          <>
-            <span className="chip chip-changed">새 {p.newer}판 있음</span>
-            <button type="button" className="btn" aria-pressed={comparing} onClick={() => onCompare(!comparing)}>
-              {comparing ? '비교 끝내기' : `${p.ref?.version}판과 ${p.newer}판 비교`}
-            </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => { onCompare(false); void onAct(window.aixelEffectSets.upgrade(root, setId, p.phase)) }}>{p.newer}판으로 올리기</button>
-          </>
-        ) : null}
-        {p.problem ? <span className="hint hint-warn">{p.problem}</span> : null}
-      </div>
+    <section className="effect-phase" aria-label={label}>
       <div className="effect-phase-actions">
+        {p.ref ? <span className="hint">{methodWord(p)} · {p.ref.version}판{p.newer ? '을 씀' : ''}</span> : null}
         {p.ref ? <button type="button" className="btn" onClick={() => onEdit(p.ref!.assetId)}>편집</button> : null}
         <button type="button" className="btn" aria-pressed={picking === 'swap'} onClick={() => picking === 'swap' ? setPicking(null) : open('swap')}>{p.ref ? '바꾸기' : '고르기'}</button>
         {p.ref ? null : <button type="button" className="btn" aria-pressed={picking === 'new'} onClick={() => picking === 'new' ? setPicking(null) : open('new')}>새로</button>}
-        {p.ref ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, null))}>비우기</button> : null}
+        {p.ref ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, null), p.phase)}>비우기</button> : null}
+        {p.newer !== null ? (
+          <>
+            <button type="button" className="btn" aria-pressed={comparing} onClick={() => onCompare(!comparing)}>
+              {comparing ? '비교 끝내기' : `${p.ref?.version}판과 ${p.newer}판 비교`}
+            </button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.upgrade(root, setId, p.phase), p.phase)}>{p.newer}판으로 올리기</button>
+          </>
+        ) : null}
+        {p.problem ? <span className="hint hint-warn">{p.problem}</span> : null}
       </div>
       {picking ? (
         <div className="effect-phase-pick">
@@ -192,7 +185,7 @@ function PhaseCard({ root, setId, setName, phase: p, busy, canSend, comparing, o
           <span className="hint">{picking === 'swap' ? (choices && !choices.length ? '저장한 이펙트 없음' : '가장 새 판 사용') : '값 이펙트 · 새 1판'}</span>
         </div>
       ) : null}
-      {p.phase === 'travel' ? <TravelPath root={root} setId={setId} setName={setName} phase={p} busy={busy} onAct={onAct} /> : null}
+      {p.phase === 'travel' && p.ref ? <TravelPath root={root} setId={setId} setName={setName} phase={p} busy={busy} onAct={onAct} /> : null}
     </section>
   )
 }
@@ -244,12 +237,11 @@ function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
   )
 }
 
-function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, onError }: {
+function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
   root: string
   setId: string
   view: EffectSetView
   comparing: SetPhase | null
-  onStopCompare: () => void
   onView: (view: EffectSetView) => void
   onError: (error: string | null) => void
 }): React.JSX.Element {
@@ -275,7 +267,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
   const travel = travelOf(preview, pathPoints)
 
   // 판 비교: the phase's pinned version on the stage, against its newest version.
-  const target = comparing ? phases.find((p) => p.phase === comparing) ?? null : null
+  const target = phases.find((p) => p.phase === comparing && p.ref && p.newer !== null)
   const [newerEffect, setNewerEffect] = useState<StageCompare['effect']>(null)
   const [picked, setPicked] = useState<string | null>(null)
   useEffect(() => {
@@ -305,30 +297,30 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
   return (
     <section className="card effect-set-preview" aria-label="이어 보기">
       <h2>{target ? `${SET_PHASE_LABELS[target.phase]} · ${target.ref?.version}판과 ${target.newer}판 비교` : '이어 보기'}</h2>
-      {target ? <p className="hint">{SET_PHASE_LABELS[target.phase]} · 사용 중 {target.ref?.version}판 ↔ 새 {target.newer}판 <button type="button" className="btn btn-sm" onClick={onStopCompare}>이어 보기로 돌아가기</button></p> : null}
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}
-          targetDistance={Math.max(16, travel.distance)} preview={stagePreview} narrow
+          targetDistance={Math.max(16, travel.distance)} preview={stagePreview} compact
           onPreview={(stage) => save({ ...preview, stage: { ...stage, attach: preview.stage.attach } })} />
-      ) : <p className="hint effect-set-empty">이어 볼 이펙트 없음 · 단계에 이펙트 넣기</p>}
-      <div className="effect-set-strip" aria-label="단계 시간">
-        {strip.map((part) => (
-          <span key={part.phase} style={{ flex: Math.max(1, part.ms) }}>{SET_PHASE_LABELS[part.phase]} {part.ms}ms</span>
-        ))}
+      ) : <p className="hint effect-set-empty">이어 볼 이펙트 없음</p>}
+      <div className="effect-set-timing">
+        <div className="effect-set-strip" aria-label="단계 시간">
+          {strip.map((part) => (
+            <span key={part.phase} style={{ flex: Math.max(1, part.ms) }}>{SET_PHASE_LABELS[part.phase]} {part.ms}ms</span>
+          ))}
+        </div>
+        <div className="effect-set-fields">
+          <label className="hint">비행 거리
+            <input className="input input-sm" type="number" min={0} max={1024} value={travel.distance} aria-label="비행 거리" disabled={!!pathPoints}
+              onChange={(e) => save({ ...preview, distance: Math.max(0, Math.min(1024, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
+            칸</label>
+          <label className="hint">비행 시간
+            <input className="input input-sm" type="number" min={0} max={10000} step={50} value={travel.travelMs} aria-label="비행 시간" disabled={!!pathPoints}
+              onChange={(e) => save({ ...preview, travelMs: Math.max(0, Math.min(10000, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
+            ms</label>
+        </div>
       </div>
-      <div className="effect-set-fields">
-        <label className="hint">비행 거리
-          <input className="input input-sm" type="number" min={0} max={1024} value={travel.distance} aria-label="비행 거리" disabled={!!pathPoints}
-            onChange={(e) => save({ ...preview, distance: Math.max(0, Math.min(1024, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
-          칸</label>
-        <label className="hint">비행 시간
-          <input className="input input-sm" type="number" min={0} max={10000} step={50} value={travel.travelMs} aria-label="비행 시간" disabled={!!pathPoints}
-            onChange={(e) => save({ ...preview, travelMs: Math.max(0, Math.min(10000, Math.round(e.currentTarget.valueAsNumber || 0))) })} />
-          ms</label>
-        {pathPoints ? <span className="hint">거리·시간 · 날아감 길 기준</span> : null}
-      </div>
-      <p className="hint">미리 보기 설정 · 게임의 속도와 판정은 스킬 값 기준 · 투사체는 직선 이동 · 빈 단계는 이어 보기에서 빠짐</p>
+      <p className="hint">{pathPoints ? '거리·시간 · 날아감 길 기준 · ' : ''}미리 보기 설정 · 게임의 속도와 판정은 스킬 값 기준 · 투사체는 직선 이동 · 빈 단계는 이어 보기에서 빠짐</p>
     </section>
   )
 }

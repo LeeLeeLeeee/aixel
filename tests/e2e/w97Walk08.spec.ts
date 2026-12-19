@@ -267,10 +267,11 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         await expect(settings).toHaveAttribute('aria-expanded', 'true')
       })
 
-      await test.step('「스킬 그림 묶음」 → 「판으로 저장」, 「게임에 보내기」', async () => {
+      await test.step('「스킬 그림 묶음」 → 「사라짐」 → 「판으로 저장」 → 「게임에 보내기」', async () => {
         await backToLibrary(page)
         await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
         await button(page, '등불 불꽃 묶음').click()
+        await button(page, '사라짐').click()
         const end = page.getByRole('region', { name: '사라짐' })
         await end.getByRole('button', { name: '새로', exact: true }).click()
         await end.getByLabel('사라짐 시작 모양').selectOption({ label: '바닥 먼지' })
