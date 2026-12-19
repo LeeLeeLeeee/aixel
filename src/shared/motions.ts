@@ -591,7 +591,7 @@ export const MOTIONS_IPC = {
   pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
   switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick',
-  planMotion: 'motions:plan-motion', requestPlan: 'motions:request-plan', editPlan: 'motions:edit-plan'
+  planMotion: 'motions:plan-motion', requestPlan: 'motions:request-plan', editPlan: 'motions:edit-plan', planDirection: 'motions:plan-direction'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -618,6 +618,7 @@ export interface AixelMotionsApi {
   /** W99 k4: asks the plan again for a motion still waiting on one (the last request failed or was stopped). */
   requestPlan(target: StageTarget, worker: RunWorker): Promise<{ error: string | null }>
   /** W99 k4: the cut row's plan edits (times, words, footing, add, delete, order); a draft follows in the same step. */
+  planDirection(target: StageTarget, dir: Direction): Promise<string>
   editPlan(target: StageTarget, cuts: AiPlanCut[]): Promise<MotionView>
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void

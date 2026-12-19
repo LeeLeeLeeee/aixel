@@ -1,3 +1,4 @@
+import type { DraftOrigin } from './stage'
 import { canonicalJson } from './hash'
 import { asArray, asRecord, asString, type JsonValue } from './json'
 
@@ -33,6 +34,8 @@ export interface EditBundle {
   beforeHash: string
   afterHash: string
   changes: EditChange[]
+  /** A drawing accepted on a new source moves the input pin with the picture. */
+  origin?: { before: DraftOrigin; after: DraftOrigin }
   /**
    * W70b 리뷰 1: cuts were built (지음) by this edit though a person asked for it (이 자세로 다시 짓기, 남은 컷 모두
    * 다시 짓기, 새 판 받기). The cuts it changed are then as built, as with an edit by an app or a run.
@@ -77,6 +80,7 @@ export function parseEditBundle(value: unknown): EditBundle {
     reason: asString(raw.reason, '편집 묶음 reason'),
     beforeHash: asString(raw.beforeHash, '편집 묶음 beforeHash'),
     afterHash: asString(raw.afterHash, '편집 묶음 afterHash'),
+    ...(raw.origin === undefined ? {} : { origin: raw.origin as EditBundle['origin'] }),
     ...(raw.builds === true ? { builds: true as const } : {}),
     changes: asArray(raw.changes, '편집 묶음 changes').map((c, i) => {
       const change = asRecord(c, `changes[${i}]`)

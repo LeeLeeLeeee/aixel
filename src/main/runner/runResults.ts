@@ -560,8 +560,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const hash = (await stage.hasDraft()) ? documentHash((await stage.readDraft()).document) : ''
     if (hash !== request.draftHash) return refuse('결과를 본 뒤 작업본이 바뀌었습니다. 결과를 다시 보고 받아들여 주세요', view)
-    await bridge.acceptFreshDocument(prepared, ai, view.runId, guard)
-    return decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
+    const skippedCuts = await bridge.acceptFreshDocument(prepared, ai, view.runId, guard)
+    const answer = await decide(l, 'accepted', `실행 ${view.number}의 새 작업본을 받아들였습니다`)
+    return answer.ok && skippedCuts ? { ...answer, skippedCuts } : answer
   }
 
   async function mergeAi(l: L, { asset, prepared, view, request, guard }: StageAcceptance<P>, aiStore: StageStore<PixelDocument>, aiDraft: DraftFile<PixelDocument>): Promise<RunActResult> {

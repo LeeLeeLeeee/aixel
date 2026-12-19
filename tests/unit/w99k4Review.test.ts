@@ -11,13 +11,14 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
-import { findMotions, listMotions, motionProducer, motionSourceKind, openMotion, readMotion, rebaseMotion } from '../../src/core/stages/motions'
+import { findMotions, listMotions, motionProducer, motionSourceKind, openMotion, readMotion, rebaseMotion, keepMotionSource } from '../../src/core/stages/motions'
 import { createCharacter, PARTS } from '../../src/core/stages/character'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { pickInfo } from '../../src/core/stages/motionPick'
-import { createPlannedMotion, cutPictureNotes, groundRow, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import { createPlannedMotion, createPlannedDirection, cutPictureNotes, groundRow, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
-import { readPinned } from '../../src/core/stages/state'
+import { selectExportPreview } from '../../src/core/exportBundle'
+import { readPinned, versionRef } from '../../src/core/stages/state'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import type { AiPlanCut } from '../../src/shared/motionPlan'
 import type { PicturePixelsInput } from '../../src/shared/picturePixels'
@@ -58,7 +59,7 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     registerBuiltinMethods()
     temp = await mkdtemp(join(tmpdir(), 'aixel-w99k4r-'))
     lib = await createLibrary(join(temp, 'lib'), 'W99 k4 리뷰')
-    assetId = (await quarterBiped(lib, pythonPath!, { ne: false })).assetId
+    assetId = (await quarterBiped(lib, pythonPath!, { ne: true })).assetId
     lib = await openLibrary(lib.root)
   }, 600_000)
   afterAll(async () => { if (temp) await rm(temp, { recursive: true, force: true }) })
@@ -121,19 +122,28 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
   it('1·2. 새 기준으로 다시 만들 때 손질한 컷은 묻기 전에 덮지 않고, 기다리는 동안 고친 컷의 그림도 남는다', async () => {
     const { stageId, stage, asset, ids } = await drawn('걷기 손질', 3)
     const painted = await paint(stage, ids[0])
-    await new StageStore<PixelDocument>(asset, PARTS).commitVersion('human')
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    const basis = (await parts.readDraft()).document
+    await parts.saveEdit({ author: 'human', reason: '새 색과 넓이', baseHash: documentHash(basis), changes: [
+      { type: 'value', path: ['palette'], before: basis.palette, after: [...basis.palette, '#abcdef'] },
+      { type: 'value', path: ['width'], before: basis.width, after: basis.width + 1 }
+    ] })
+    await parts.commitVersion('human')
     await rebaseMotion({ ...target(), stageId })
     // 「손질한 컷도」를 켜야 손질한 컷까지 보낸다.
     const all = await prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'stage', overwriteHand: true }, worker: codex, seenDraftHash: documentHash((await draftOf(stage))!) }, options)
     expect(all.planned).toMatchObject({ send: ids, rebase: true })
+    const oldOrigin = (await stage.readDraft()).origin
     const redraw = await run(stageId, stage, { kind: 'stage' }, '', [1, 2])
     expect(redraw.prepared.planned).toMatchObject({ send: [ids[1], ids[2]], rebase: true })
     // 받기 전에 3번 컷의 자세 글을 고친다: 3번은 받지 않고, 원래 그림은 남는다.
     const before = pixelLayers((await draftOf(stage))!)[0].cels[ids[2]]
     const plan = (await readMotion(stage)).aiPlan!.cuts.map((cut, i) => i === 2 ? { ...cut, poseText: '왼발 높이' } : cut)
     await savePlannedCuts({ ...target(), stageId }, plan, readPlanRules(options.resourceRoot))
-    await redraw.accept()
+    expect(await redraw.accept()).toEqual({ changed: [3], empty: [] })
     const after = (await draftOf(stage))!
+    expect(after.palette).toContain('#abcdef')
+    expect(after.width).toBe(basis.width + 1)
     const cels = pixelLayers(after)[0].cels
     expect(cels[ids[0]]).toEqual(painted)
     expect(cels[ids[2]]).toEqual(before)
@@ -144,6 +154,21 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     expect(view.aiPlan?.handCuts).toEqual([ids[0]])
     expect(view.aiPlan?.stale).toEqual([ids[2]])
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [ids[0]] } })).rejects.toThrow('손질한 컷 1번')
+    const kept = await readMotion(stage)
+    await stage.undoEdit()
+    expect((await stage.readDraft()).origin).toEqual(oldOrigin)
+    expect((await stage.readDraft()).document.width).toBe(basis.width)
+    expect((await stage.readDraft()).document.palette).not.toContain('#abcdef')
+    await stage.redo()
+    expect((await stage.readDraft()).origin?.inputs[0]).toEqual(kept.source)
+    await (await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', frameIds: [ids[0]], overwriteHand: true, reason: '' } }, '', [1])).accept()
+    expect((await openMotion({ ...target(), stageId })).aiPlan?.handCuts).toEqual([])
+    await stage.undoEdit()
+    expect(await readMotion(stage)).toEqual(kept)
+    expect((await openMotion({ ...target(), stageId })).aiPlan?.handCuts).toEqual([ids[0]])
+    // The other directions in this fixture still use the original canvas.
+    await parts.undoEdit()
+    await parts.commitVersion('human')
   }, 180_000)
 
   it('3. 결과를 기다리는 동안 다른 보이는 레이어에 칠한 컷은 받지 않는다', async () => {
@@ -153,7 +178,8 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     const first = pixelLayers(draft.document)[0]
     const extra = { ...structuredClone(first), id: 'layer-extra', name: '덧칠', cels: {} }
     await stage.saveEdit({ author: 'human', reason: '레이어 추가', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers'], before: draft.document.layers as never, after: [...draft.document.layers, extra] as never }] })
-    const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [ids[0]], overwriteHand: true } }, '', [1])
+    expect((await openMotion({ ...target(), stageId })).aiPlan?.handCuts).toEqual([])
+    const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [ids[0]] } }, '', [1])
     const index = (await stage.readDraft()).document.layers.findIndex((layer) => layer.id === 'layer-extra')
     const late = await paint(stage, ids[0], index)
     await expect(redo.accept()).rejects.toThrow('받을 컷이 없습니다')
@@ -227,6 +253,8 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     for (let y = 8; y <= foot; y++) setPixel(picture, 30, y, '#c0602e')
     for (let y = foot; y < 64; y++) setPixel(picture, 40, y, '#888888')
     expect(groundRow(parts, picture, null)).toEqual({ row: foot, guessed: false })
+    rig.skeleton!.groundY = 63
+    expect(groundRow(parts, picture, { ground: { x: 32, y: foot + 1 } })).toEqual({ row: foot, guessed: false })
     const plain = { ...parts, layers: parts.layers.filter((layer) => layer.kind !== 'rig-part') }
     expect(groundRow(plain, picture, { ground: { x: 32, y: foot + 1 } })).toEqual({ row: foot, guessed: false })
     expect(groundRow(plain, picture, null)).toEqual({ row: 63, guessed: true })
@@ -274,10 +302,17 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
       expect(groundRow((await readPinned(asset, (await readMotion(stage)).source)).document, picture, null)?.guessed).toBe(true)
       expect((await openMotion({ ...target(), stageId })).aiPlan?.groundGuess).toBe(true)
 
+      await stage.commitVersion('human')
+      const touch = (await new StageStore<PixelDocument>(asset, '04-touch').latestVersion())!
+      const joints = new StageStore<PixelDocument>(asset, '05-joints')
+      await joints.createDraft(touch.document, 'human', { inputs: [versionRef(asset, touch)], startedFrom: null })
+      await joints.commitVersion('human')
       // 06 confirmed for the first time.
       const parts = new StageStore<PixelDocument>(asset, PARTS)
-      if (!(await parts.hasDraft())) await parts.createDraft(pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [], startedFrom: null })
+      if (!(await parts.hasDraft())) await parts.createDraft(pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [versionRef(asset, (await joints.latestVersion())!)], startedFrom: null })
       await parts.commitVersion('human')
+      const preview = await selectExportPreview(asset, (await parts.latestVersion())!)
+      expect(preview.motions.find((m) => m.stage.stageId === stageId)).toMatchObject({ olderSource: true, latestSource: { stageId: PARTS } })
       const view = await openMotion({ ...target(), stageId })
       expect(view.upstreamChanged).toBe(true)
       expect(view.needsSourceChoice).toBe(true)
@@ -312,4 +347,72 @@ describe.skipIf(!pythonPath)('W99 k4 리뷰 반례', () => {
     expect((await pickInfo(await openAsset(lib, asset.meta.assetId)))?.planOnly).toBeUndefined()
   }, 300_000)
 
+
+  it('편집기 시간 변경 직후 이전 컷 줄에서 글을 저장해도 새 시간이 남는다', async () => {
+    const { stageId, stage } = await drawn('시간 경합', 2)
+    const doc = (await stage.readDraft()).document
+    const plan = (await readMotion(stage)).aiPlan!.cuts
+    await stage.saveEdit({ author: 'human', reason: '시간', baseHash: documentHash(doc), changes: [{ type: 'value', path: ['frames', 0, 'durationMs'], before: 120, after: 220 }] })
+    plan[0].poseText = '왼발부터'
+    await savePlannedCuts({ ...target(), stageId }, plan, readPlanRules(options.resourceRoot), 'draft')
+    expect((await stage.readDraft()).document.frames[0].durationMs).toBe(220)
+    expect((await readMotion(stage)).aiPlan!.cuts[0].durationMs).toBe(220)
+  }, 180_000)
+
+  it('같은 그림을 다시 받아도 그리기와 기준 선택은 각각 한 걸음씩 되돌린다', async () => {
+    const { asset, stageId, stage, ids } = await drawn('기준 선택', 2)
+    const here = { ...target(), stageId }
+    const plan = (await readMotion(stage)).aiPlan!.cuts
+    plan[0].poseText = '높이'
+    await savePlannedCuts(here, plan, readPlanRules(options.resourceRoot))
+    const edited = await readMotion(stage)
+    await (await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', frameIds: ids, reason: '' } }, '', [1, 2])).accept()
+    const accepted = await readMotion(stage)
+    expect(accepted).not.toEqual(edited)
+    await stage.undoEdit()
+    expect(await readMotion(stage)).toEqual(edited)
+    await stage.redo()
+    expect(await readMotion(stage)).toEqual(accepted)
+    await new StageStore<PixelDocument>(asset, PARTS).commitVersion('human')
+    await keepMotionSource(here)
+    const kept = await readMotion(stage)
+    await rebaseMotion(here)
+    await stage.undoEdit()
+    expect(await readMotion(stage)).toEqual(kept)
+    await stage.undoEdit()
+    expect(await readMotion(stage)).toEqual(accepted)
+    await stage.redo()
+    expect(await readMotion(stage)).toEqual(kept)
+  }, 180_000)
+
+  it('결과 대기 중 디더링 표시만 바뀐 컷과 새 그림이 없는 컷을 구분한다', async () => {
+    const { stageId, stage, ids } = await drawn('디더링 보존', 3)
+    const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', frameIds: ids, reason: '' } }, '', [1, 2])
+    const doc = (await stage.readDraft()).document
+    const layer = pixelLayers(doc)[0]
+    const cel = layer.cels[ids[0]]
+    const marked = { ...cel, dither: [{ x: 1, y: 1 }] }
+    await stage.saveEdit({ author: 'human', reason: '디더링', baseHash: documentHash(doc), changes: [{ type: 'value', path: ['layers', doc.layers.indexOf(layer), 'cels', ids[0]], before: cel as never, after: marked as never }] })
+    expect(await redo.accept()).toEqual({ changed: [1], empty: [3] })
+    expect(pixelLayers((await stage.readDraft()).document)[0].cels[ids[0]]).toEqual(marked)
+  }, 180_000)
+
+  it('계획 동작을 확정한 다음 다른 방향의 부위로 같은 계획을 그린다', async () => {
+    const { stageId, stage } = await drawn('옆걸음', 2)
+    await stage.commitVersion('human')
+    const original = await readMotion(stage)
+    const other = await createPlannedDirection({ ...target(), stageId }, 'ne')
+    const asset = await openAsset(lib, assetId)
+    const dir = new StageStore<PixelDocument>(asset, other)
+    const settings = await readMotion(dir)
+    expect(settings).toMatchObject({ dir: 'ne', of: '옆걸음', source: { stageId: '08-parts-ne' }, aiPlan: { state: 'ready', cuts: original.aiPlan!.cuts } })
+    expect(settings.aiPlan!.drawn).toBeUndefined()
+    await (await run(other, dir, { kind: 'stage' }, '', [1, 2])).accept()
+    await dir.commitVersion('human')
+    expect(await readMotion(stage)).toEqual(original)
+    const preview = await selectExportPreview(asset, (await new StageStore(asset, PARTS).latestVersion())!)
+    const exported = preview.motions.find((m) => m.stage.stageId === other)
+    expect(exported).toBeDefined()
+    expect(exported?.exclusion).toBeUndefined()
+  }, 180_000)
 })

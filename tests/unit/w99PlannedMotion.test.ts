@@ -239,7 +239,10 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     await redraw.accept()
     const draft = await stage.readDraft()
     expect(draft.origin?.inputs[0]).toEqual(fresh)
-    expect(draft.history.done).toEqual([])
+    expect(draft.history.done).toHaveLength(2)
+    await stage.undoEdit()
+    expect((await stage.readDraft()).origin?.inputs[0]).toEqual(old)
+    await stage.redo()
     expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ stale: [], handCuts: [] })
   }, 120_000)
 

@@ -2,6 +2,7 @@
 // pictures, Python stage scripts, and taking a result in. The runner only knows this shape; the stages module
 // is wired in one place (service.ts). `defaultBridge` works without it for stages that already have a draft
 // (04 손질, and 이유만/칠한 곳 redo on any stage with a draft).
+import type { SkippedCuts } from '../../shared/motionPlan'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RunResult, RunStartRequest, RunTarget, RunTask, RunWorker } from '../../shared/runs'
@@ -108,7 +109,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    * Takes a fresh document into the stage draft: the result of a run whose AI draft started from a given
    * document (처음부터 다시). The stage keeps the old draft (its history, a reference layer); no cell merge.
    */
-  acceptFreshDocument?(prepared: P, document: PixelDocument, runId: string, guard?: () => void): Promise<void>
+  acceptFreshDocument?(prepared: P, document: PixelDocument, runId: string, guard?: () => void): Promise<void | SkippedCuts>
   /** Wraps taking a CLI result in: input version check, the runner's own accept, and the stage's records. */
   withStageAcceptance<T>(prepared: P, runId: string, accept: () => Promise<T>, guard?: () => void): Promise<T>
   /** A run of this stage changed state (the stage screen reloads). */

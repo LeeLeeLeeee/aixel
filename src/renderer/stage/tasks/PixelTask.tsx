@@ -429,6 +429,6 @@ function pixelTabs(tasks: WorkspaceTask[], root: string, assetId: string) {
   const design = of('design')
   return characterTaskGroups({
     ...designTabs(design, root, assetId, design?.status || '끝'),
-    touch: of('pixel'), pose: of('pose'), send: of('send')
+    touch: of('pixel'), pose: of('pose'), motion: of('motion'), send: of('send')
   })
 }

@@ -89,7 +89,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
  * The 05 skeleton of the model's rest pose, as seen from the fit's camera on the 04 canvas: a bone per model part
  * (pivot = its joint cell), IK chains from the template's limb chains, tips at the parts with no child, `side` from
  * which of a limb pair is nearer the camera (`centre` when neither is), and slots back to front by camera depth.
- * Ground and height come from the picture. A custom side view can also get its leg joints from the picture.
+ * Ground comes from the fitted floor point, height from the picture. A custom side view can also get its leg joints from the picture.
  */
 export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped' | 'custom', picture: Rgba): RigSkeleton {
   const box = opaqueBox(picture)
@@ -137,7 +137,9 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
     const da = depth(a.bone), db = depth(b.bone)
     return Math.abs(da - db) < SAME_DEPTH ? order.get(a.bone)! - order.get(b.bone)! : da - db
   })
-  const skeleton: RigSkeleton = { body, groundY: box.bottom, height: box.bottom - box.top + 1, bones, ik, tips, rest: null, slots }
+  const floor = Math.ceil(fit.ground.y) - 1
+  const groundY = floor >= 0 && floor < picture.height ? floor : box.bottom
+  const skeleton: RigSkeleton = { body, groundY, height: box.bottom - box.top + 1, bones, ik, tips, rest: null, slots }
   bindDrawnSideLegs(fit, model, picture, skeleton)
   skeleton.rest = {
     pivots: Object.fromEntries(bones.map(({ id, pivot }) => [id, pivot])),

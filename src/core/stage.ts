@@ -299,6 +299,7 @@ export class StageStore<D = unknown> {
      * the draft (put back if that fails) and go back and forth with undo and redo.
      */
     linked?: { name: string; after: JsonValue }[]
+    origin?: DraftOrigin
   } & ({ changes: EditChange[] } | { prepare(draft: DraftFile<D>): Promise<EditChange[]> })): Promise<SavedEdit<D> | null> {
     return this.withLock(async () => {
       if (input.guard) await input.guard()
@@ -335,6 +336,7 @@ export class StageStore<D = unknown> {
         beforeHash,
         afterHash,
         ...(input.builds ? { builds: true as const } : {}),
+        ...(input.origin && draft.origin && { origin: { before: draft.origin, after: input.origin } }),
         changes: recorded
       }
       if (input.guard) await input.guard()
@@ -345,6 +347,7 @@ export class StageStore<D = unknown> {
       }
       await this.writeDraft({
         ...draft, document: doc,
+        ...(bundle.origin && { origin: bundle.origin.after }),
         history: { done: [...draft.history.done, bundle.id], undone: [], ...this.trace(draft, bundle.id, 'forward') }
       }, input.guard)
       try {
@@ -385,6 +388,7 @@ export class StageStore<D = unknown> {
       await this.writeDraft({
         ...draft,
         document: doc,
+        ...(bundle.origin && { origin: bundle.origin.before }),
         history: { done: draft.history.done.slice(0, -1), undone: [...draft.history.undone, id], ...this.trace(draft, id, 'backward') }
       })
       await this.writeLinked(id, 'before')
@@ -407,6 +411,7 @@ export class StageStore<D = unknown> {
       await this.writeDraft({
         ...draft,
         document: doc,
+        ...(bundle.origin && { origin: bundle.origin.after }),
         history: { done: [...draft.history.done, id], undone: draft.history.undone.slice(0, -1), ...this.trace(draft, id, 'forward') }
       })
       await this.writeLinked(id, 'after')
@@ -600,7 +605,7 @@ export class StageStore<D = unknown> {
   }
 
   /** Every write goes through here, so a held asset (M7a migration) refuses edits, runs and confirms in one place. */
-  private withLock<T>(fn: () => Promise<T>): Promise<T> {
+  withLock<T>(fn: () => Promise<T>): Promise<T> {
     return withStageLock(join(this.dir, '.lock'), async () => {
       await refuseHeld(this.asset.dir, 'edit')
       return fn()

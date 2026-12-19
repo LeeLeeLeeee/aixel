@@ -162,7 +162,8 @@ export function stagesBridge(
         return acceptMethodScript(prepared, result, runId, guard)
       }
       if (result.methodScript) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
-      return 'motion' in prepared ? acceptMotion(await nowPython(prepared), result.document, runId, guard) : stages.acceptPixelStage(prepared, result, runId, guard)
+      if (!('motion' in prepared)) return stages.acceptPixelStage(prepared, result, runId, guard)
+      await acceptMotion(await nowPython(prepared), result.document, runId, guard)
     },
     async acceptFreshDocument(prepared, document, runId, guard) {
       if ('methodScript' in prepared) throw new Error('스크립트의 결과를 받아들여 주세요.')

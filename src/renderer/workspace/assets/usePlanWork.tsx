@@ -73,11 +73,20 @@ export interface PlanWork {
    * waits, holds an older plan than the screen's.
    */
   saves: () => number | null
+  saveError: string | null
   waitForSaves: () => Promise<void>
 }
 
 const problemAt = (problems: PlanProblem[], cutId: string, field: PlanProblem['field']): string | null =>
   problems.find((p) => p.cutId === cutId && p.field === field)?.text ?? null
+
+interface PlanSaves {
+  chain: Promise<void>
+  seq: number
+  frames: boolean
+  pending: AiPlanCut[] | null
+  error: string | null
+}
 
 export function usePlanWork(args: PlanWorkArgs): PlanWork {
   // The motion is not read again while a run goes on: its plan stays shown (read only) from the last reading.
@@ -88,11 +97,17 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const planning = a.run?.task.kind === 'motionPlan'
   const rules = useMemo(planLimits, [])
   const limits = 'limits' in rules ? rules.limits : null
-  const [cuts, setCuts] = useState<AiPlanCut[]>(plan?.cuts ?? [])
   const [selected, setSelected] = useState<string | null>(null)
-  const planKey = JSON.stringify(plan?.cuts ?? null)
-  // The plan as last read (another window, a time changed in the editor) replaces the local copy.
-  useEffect(() => { setCuts(plan?.cuts ?? []) }, [planKey, a.view?.stageId])
+  // A save belongs to its motion even after the person switches away and back.
+  const queues = useRef(new Map<string, PlanSaves>())
+  const key = JSON.stringify([a.target?.root, a.target?.assetId, a.target?.stageId])
+  const active = useRef(key)
+  active.current = key
+  if (!queues.current.has(key)) queues.current.set(key, { chain: Promise.resolve(), seq: 0, frames: false, pending: null, error: null })
+  const queue = queues.current.get(key)!
+  const [, refresh] = useState(0)
+  const cuts = queue.pending ?? plan?.cuts ?? []
+  const planKey = JSON.stringify(cuts)
   const problems = limits && plan?.state === 'ready' ? planProblems(cuts, limits) : []
   const drawn = !!a.view?.draftHash
   const sel = cuts.find(({ cutId }) => cutId === selected) ?? cuts[0] ?? null
@@ -102,63 +117,71 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   // 리뷰 5: saves go one at a time, the newest list only (each holds every cut); a slower earlier save never lands
   // after a later one, and the motion read back is taken only once nothing is waiting. Drawing and asking again wait
   // for the saves first.
-  const saving = useRef<{ chain: Promise<void>; seq: number; frames: boolean; waiting: number }>({ chain: Promise.resolve(), seq: 0, frames: false, waiting: 0 })
-  const waitForSaves = () => saving.current.chain
-  const saves = (): number | null => saving.current.waiting ? null : saving.current.seq
-  const save = (next: AiPlanCut[], framesChange: boolean): Promise<void> => {
+  const waitForSaves = async (): Promise<void> => {
+    let chain: Promise<void>
+    do {
+      chain = queue.chain
+      await chain
+    } while (chain !== queue.chain)
+    if (queue.error) throw new Error(queue.error)
+  }
+  const saves = (): number | null => queue.pending && !queue.error ? null : queue.seq
+  const save = (next: AiPlanCut[], framesChange: boolean): void => {
     const target = a.target
-    if (!target) return saving.current.chain
-    setCuts(next)
-    const queue = saving.current
-    const seq = ++queue.seq
+    if (!target) return
+    queue.pending = next
+    queue.error = null
     queue.frames ||= framesChange
-    queue.waiting++
+    refresh((n) => n + 1)
+    const seq = ++queue.seq
     queue.chain = queue.chain.then(async () => {
       if (seq !== queue.seq) return
       try {
         const view = await window.aixelMotions.editPlan(target, next)
         if (seq !== queue.seq) return
-        a.onView(view)
-        a.clearNote()
-        if (queue.frames && view.draftHash) a.onFrames()
+        queue.pending = null
+        if (active.current === key) {
+          a.onView(view)
+          a.clearNote()
+          if (queue.frames && view.draftHash) a.onFrames()
+        }
         queue.frames = false
       } catch (e) {
         if (seq !== queue.seq) return
-        queue.frames = false
-        a.setNote(`계획 저장 안 됨 · ${messageOf(e)}`)
-        setCuts(plan?.cuts ?? [])
+        queue.error = `계획 저장 안 됨 · ${messageOf(e)} · 컷을 고쳐 다시 저장해 주세요`
+        if (active.current === key) refresh((n) => n + 1)
       }
-    }).finally(() => { queue.waiting-- })
-    return queue.chain
+    })
   }
   const change = (cutId: string, patch: Partial<AiPlanCut>, framesChange = false): void => {
-    const next = cuts.map((cut) => {
+    const next = (queue.pending ?? cuts).map((cut) => {
       if (cut.cutId !== cutId) return cut
       const merged = { ...cut, ...patch }
       if (!merged.grounded) delete merged.supportFoot
       return merged
     })
-    void save(next, framesChange)
+    save(next, framesChange)
   }
   // 리뷰 13: an empty plan (saved before this rule) takes a first cut again; the last cut is not deleted.
   const add = (): void => {
     if (!limits) return
     const cut: AiPlanCut = { cutId: newPlanCutId(cuts.map(({ cutId }) => cutId)), durationMs: sel?.durationMs ?? limits.minMs, poseText: '', grounded: sel?.grounded ?? true }
     setSelected(cut.cutId)
-    void save([...cuts.slice(0, selIndex + 1), cut, ...cuts.slice(selIndex + 1)], true)
+    const latest = queue.pending ?? cuts
+    save([...latest.slice(0, selIndex + 1), cut, ...latest.slice(selIndex + 1)], true)
   }
   const remove = (): void => {
     if (!sel || cuts.length <= 1) return
     setSelected(cuts[selIndex + 1]?.cutId ?? cuts[selIndex - 1]?.cutId ?? null)
-    void save(cuts.filter(({ cutId }) => cutId !== sel.cutId), true)
+    save((queue.pending ?? cuts).filter(({ cutId }) => cutId !== sel.cutId), true)
   }
   const move = (by: -1 | 1): void => {
     const to = selIndex + by
     if (!sel || to < 0 || to >= cuts.length) return
-    const next = [...cuts]
-    next.splice(selIndex, 1)
-    next.splice(to, 0, sel)
-    void save(next, true)
+    const next = [...(queue.pending ?? cuts)]
+    const [moved] = next.splice(selIndex, 1)
+    next.splice(to, 0, moved)
+    save(next, true)
   }
 
   // ── cells: 자세 글 (saved when it is left), 디딤 and 지지발, what stops drawing in that cut ──
@@ -191,7 +214,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, waitForSaves }
+  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, waitForSaves, saveError: queue.error }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -283,7 +306,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, waitForSaves }
+  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, waitForSaves, saveError: queue.error }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */

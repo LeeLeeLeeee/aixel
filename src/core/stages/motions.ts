@@ -148,7 +148,7 @@ export async function basisReference(asset: AssetHandle) {
  * character's 기준 판 (`basisReference`), so one planned on 04 is told when 06 is first confirmed; others their kind's.
  */
 export function motionReference(asset: AssetHandle, settings: Pick<MotionSettings, 'plan' | 'aiPlan' | 'dir'>) {
-  return settings.aiPlan ? basisReference(asset) : latestReference(asset, motionSourceKind(settings), settings.dir)
+  return settings.aiPlan && !settings.dir ? basisReference(asset) : latestReference(asset, motionSourceKind(settings), settings.dir)
 }
 
 /** W71 2-4: who drew a drawn motion's cuts. Codex and Claude both draw with Codex image generation; agy is left unnamed so either reviews. */
@@ -320,7 +320,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
   const handCuts = aiPlan && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
-  const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document))?.guessed
+  const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
   drawnBlocks.push(...plannedChecks.filter(({ level }) => level === 'block').map(({ cutId, text }) => `${cutNumber(cutId)}번 컷 · ${text}`))
   const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
@@ -388,7 +388,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
     sourceIsSelected: sameSource(used, settings.source), selectedIsLatest: !newest || sameSource(settings.source, newest),
-    latestSourceLabel: settings.aiPlan ? motionSourceLabel(newest?.stageId === TOUCH ? 'draw' : 'rig') : motionSourceLabel(motionSourceKind(settings), settings.dir),
+    latestSourceLabel: settings.aiPlan ? motionSourceLabel(newest?.stageId === TOUCH ? 'draw' : 'rig', settings.dir) : motionSourceLabel(motionSourceKind(settings), settings.dir),
     sendVersion: (await new StageStore(asset, await exportStageOf(asset)).latestVersion())?.version ?? null,
     reference,
     planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
@@ -532,6 +532,22 @@ export async function saveMotionPlan(target: StageTarget, plan: MotionPlan): Pro
   return openMotion(target)
 }
 
+async function saveSourceChoice(stage: StageStore<PixelDocument>, settings: MotionSettings, reason: string): Promise<void> {
+  if (settings.aiPlan) {
+    const { basis: _basis, ...plan } = settings.aiPlan
+    settings = { ...settings, aiPlan: settings.source.stageId === TOUCH ? { ...plan, basis: 'draw' } : plan }
+  }
+  if (!settings.aiPlan || !await stage.hasDraft()) {
+    await writeJsonAtomic(settingsPath(stage), settings as unknown as JsonValue)
+    return
+  }
+  const draft = await stage.readDraft()
+  await stage.saveEdit({
+    author: 'human', reason, baseHash: documentHash(draft.document), changes: [],
+    linked: [{ name: 'motion.json', after: settings as unknown as JsonValue }]
+  })
+}
+
 export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
@@ -539,12 +555,7 @@ export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
     const latest = await motionReference(asset, settings)
     if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요`)
     const { keptThrough: _kept, ...rest } = settings
-    // An AI-planned motion moves to the 기준 판 it now follows (04 → 06 once 06 is confirmed).
-    const aiPlan = rest.aiPlan && (() => {
-      const { basis: _basis, ...plan } = rest.aiPlan
-      return latest.stageId === PARTS ? plan : { ...plan, basis: 'draw' as const }
-    })()
-    await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest), ...(aiPlan && { aiPlan }) })
+    await saveSourceChoice(stage, { ...rest, source: versionRef(asset, latest) }, '새 기준 고르기')
   })
   return openMotion(target)
 }
@@ -564,7 +575,7 @@ export async function keepMotionSource(target: StageTarget): Promise<MotionView>
     if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요`)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     const source = draft?.origin?.inputs[0] ?? settings.source
-    await writeJsonAtomic(settingsPath(stage), { ...settings, source, keptThrough: versionRef(asset, latest) })
+    await saveSourceChoice(stage, { ...settings, source, keptThrough: versionRef(asset, latest) }, '옛 기준 그대로 쓰기')
   })
   return openMotion(target)
 }

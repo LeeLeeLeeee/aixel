@@ -261,6 +261,7 @@ const motionsApi: AixelMotionsApi = {
   planRules: readRuleFile(resolve(__dirname, '../..'), 'motionPlan.json', '동작 계획 규칙'),
   planMotion: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.planMotion, target, request, worker),
   requestPlan: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.requestPlan, target, worker),
+  planDirection: (target, dir) => ipcRenderer.invoke(MOTIONS_IPC.planDirection, target, dir),
   editPlan: (target, cuts) => ipcRenderer.invoke(MOTIONS_IPC.editPlan, target, cuts),
   actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
   onActionsChanged: (listener) => {

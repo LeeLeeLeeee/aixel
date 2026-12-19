@@ -84,6 +84,26 @@ class PicturePixels(unittest.TestCase):
         self.assertEqual(assigned["a"], [1, 2, 0])
         self.assertFalse(warnings)
 
+    def test_grounded_shoe_continues_past_support_box(self):
+        # Same 5-pixel sole, with the foot box ending 0, 1 or 2 rows above it.
+        image = np.zeros((64, 64, 4), np.uint8)
+        image[14:62, 24:29] = [75, 100, 125, 255]
+        for short in (2, 1, 0):
+            foot = dict(id="shoe", part="foot", box=dict(x=24/64, y=54/64, width=5/64, height=(8-short)/64))
+            cut = self.run_sheet(image, cuts=[dict(cell=1, cutId="a", grounded=True, regions=[foot])])["cuts"][0]
+            with self.subTest(short=short):
+                self.assertEqual(cut["clipped"], 0)
+                self.assertEqual(cut["footY"], 62)
+                self.assertEqual(cut["belowFloor"], 0)
+                ys = np.nonzero(np.array(Image.open(cut["draft"]))[..., 3])[0]
+                self.assertEqual((ys.max(), len(ys)), (62, 48*5))
+
+    def test_taller_than_canvas_cannot_be_placed(self):
+        image = np.zeros((64, 64, 4), np.uint8)
+        image[2:62, 24:29] = [75, 100, 125, 255]
+        cut = self.run_sheet(image, previousScale=dict(step=.75, cellStep=1))["cuts"][0]
+        self.assertGreater(cut["clipped"], 0)
+
     def test_support_foot_above_weapon_and_mask_exclusions(self):
         a = np.zeros((64, 64, 4), np.uint8)
         a[12:55, 16:32] = a[20:57, 36:40] = [75, 100, 125, 255]
@@ -97,7 +117,9 @@ class PicturePixels(unittest.TestCase):
         self.assertIn(30*64+20, cut["allowed"])
         self.assertNotIn(30*64+25, cut["allowed"])
         clipped = self.run_sheet(a, **args)["cuts"][0]
-        self.assertEqual(clipped["clipped"], 4)
+        self.assertEqual(clipped["clipped"], 0)
+        self.assertEqual(clipped["footY"], 61)
+        self.assertEqual(clipped["belowFloor"], 1)
         prior = self.run_sheet(a, previousScale=dict(step=3, cellStep=2), **args)
         self.assertEqual(prior["step"], 1.5)
 
