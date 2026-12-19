@@ -216,6 +216,7 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await expect(still.getByText('선택')).toBeHidden()
       await button(page, '벽 세트').click()
       await expect(button(page, '흐르는 물')).toBeHidden()
+      await button(page, '기존 조각').click()
       await page.getByLabel('높이 (칸)').selectOption('4')
       await page.getByLabel('조각 수').selectOption('10')
       await expect(page.getByLabel('높이 (칸)')).toHaveValue('4')

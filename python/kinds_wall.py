@@ -636,6 +636,10 @@ def box_guides(size, count, quarter=False):
         down[:, ::size] = False
         lines[name] = ([[x1, y, x2, y] for y, x1, x2 in mask_spans(across)]
                        + [[x, y1, x, y2] for x, y1, y2 in mask_spans(down.T)])
+    if quarter:
+        h, w = labels.shape
+        lines["pieces"] = ([[x, 0, x, h] for x in range(size, w, size)]
+                           + [[0, y, w, y] for y in range(2 * size, h, 2 * size)])
     return lines
 
 

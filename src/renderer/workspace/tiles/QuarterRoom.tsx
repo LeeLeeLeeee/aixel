@@ -1,0 +1,46 @@
+import { useEffect, useRef, useState } from 'react'
+
+const rooms = ['사각 방', 'ㄱ자 방', '십자 방']
+
+/** Each column is a fresh projection after rotating the plan. The two rows per room share the same camera. */
+export function QuarterRoom({ sheet }: { sheet: string }) {
+  const [plan, setPlan] = useState(0)
+  const [low, setLow] = useState(false)
+  const [turn, setTurn] = useState(0)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const start = useRef(0)
+  useEffect(() => {
+    const image = new Image()
+    image.onload = () => {
+      const target = canvas.current
+      if (!target) return
+      const w = image.naturalWidth / 4
+      const h = image.naturalHeight / (2 * rooms.length)
+      target.width = w
+      target.height = h
+      target.getContext('2d')?.drawImage(image, w * turn, h * (2 * plan + Number(low)), w, h, 0, 0, w, h)
+    }
+    image.src = sheet
+    return () => { image.onload = null }
+  }, [sheet, plan, low, turn])
+  return <>
+    <div className="tw-room-bar">
+      {rooms.map((name, i) => <button key={name} className="ws-btn" aria-pressed={plan === i} onClick={() => setPlan(i)}>{name}</button>)}
+      <button className="ws-btn" aria-pressed={low} onClick={() => setLow(!low)}>앞벽 낮게</button>
+      <button className="ws-btn" onClick={() => setTurn((turn + 1) % 4)} title="시계 방향으로 90° 돌리기">끌어서 돌리기 · {turn * 90}°</button>
+    </div>
+    <div className="tw-preview">
+      <canvas ref={canvas} className="tw-quarter-room" role="img" aria-label={`견본 방 · ${rooms[plan]} · ${turn * 90}°`}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          start.current = e.clientX
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerUp={(e) => {
+          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+          const dx = e.clientX - start.current
+          if (Math.abs(dx) >= 16) setTurn((turn + Math.sign(dx) + 4) % 4)
+        }} />
+    </div>
+  </>
+}

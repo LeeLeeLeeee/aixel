@@ -1674,12 +1674,12 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
   } else if (settings?.kind === 'wall' && isBoxWall(settings.wall)) {
     const { material, tileSize } = settings.wall
     const side = BOX_WALL_VARIANTS * tileSize
-    rules.push(`위에서 봄 · 상자 안 벽의 재질 견본 · 가로 반복 · 벽 한 칸 ${tileSize}px · 견본 논리 격자 ${side}×${side}칸`)
+    rules.push(`${settings.wall.view === 'quarter' ? '쿼터뷰' : '위에서 봄'} · 상자 안 벽의 재질 견본 · 가로 반복 · 벽 한 칸 ${tileSize}px · 견본 논리 격자 ${side}×${side}칸`)
     if (material.source === 'words') rules.push(`벽 재질 · ${material.description}`)
   } else if (settings?.kind === 'wall' && isFrontWall(settings.wall)) {
     rules.push(`위에서 봄 · 벽 높이 ${settings.wall.frontHeight}칸`)
     await addReference('벽 조각 틀', 'wall-ref.png', topWallReferencePng(settings.wall))
-  } else if (settings?.kind === 'wall' && settings.wall.view === 'quarter') {
+  } else if (settings?.kind === 'wall' && settings.wall.view === 'quarter' && settings.wall.shape !== 'box') {
     const { layout } = settings.wall
     rules.push(`쿼터뷰 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
     const { frame, room } = wallReferencePngs(settings.wall)

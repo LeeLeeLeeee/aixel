@@ -268,9 +268,15 @@ async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument
     if (!pieces.shade) throw new Error('마무리의 그늘 그림이 없습니다. 마무리를 다시 실행해 주세요.')
     const size = settings.wall.tileSize
     const image = decodePng(high)
-    const variants = image.height / size
     const shade = await asset.blobs.get(pieces.shade)
     const shadeImage = decodePng(shade)
+    if (settings.wall.view === 'quarter') {
+      const count = settings.wall.variants ?? BOX_WALL_VARIANTS
+      const value = quarterBoxWallJson(settings.wall, count)
+      if (!validQuarterBoxWallOutput(value, size, count, image, shadeImage)) throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
+      return bundle(doc, 'wall', [{ path: names.high, bytes: high }, { path: names.shade, bytes: shade }, json(names.json, value)])
+    }
+    const variants = image.height / size
     if (image.width !== BOX_WALL_ROLES.length * size || !Number.isInteger(variants) || variants < 1 || variants > BOX_WALL_VARIANTS ||
         shadeImage.width !== BOX_SHADE_ROLES.length * size || shadeImage.height !== size) {
       throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')

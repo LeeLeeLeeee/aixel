@@ -51,7 +51,7 @@ const guides = new Map<string, BoxWallGuides>()
 
 /** W95 5-5: where the rim ends and the foot begins in each piece of a box wall's atlas (by rule: one answer per cell size and variant count). */
 export async function boxWallGuides(asset: AssetHandle, settings: Extract<TileKindSettings, { kind: 'wall' }>, document: PixelDocument, options: TileRunOptions) {
-  const key = `${settings.wall.tileSize}:${document.height}`
+  const key = `${settings.wall.view}:${settings.wall.tileSize}:${document.height}`
   const known = guides.get(key)
   if (known) return known
   const { result } = await runTileMode(asset, { mode: 'wall', settings, document, actor: null, guidesOnly: true }, tmpdir(), options)

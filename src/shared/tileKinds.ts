@@ -112,11 +112,12 @@ export type WallSettings = {
   /** Character shown in the sample room, or null for a silhouette. */
   actor: string | null
 } & (
-  | { view: 'quarter'; height: number; layout: WallLayout }
+  | { view: 'quarter'; shape?: never; height: number; layout: WallLayout }
   | { view: 'top-down'; shape?: 'front'; frontHeight: 1 | 2; capHeight?: number }
   | {
-      view: 'top-down'
+      view: 'top-down' | 'quarter'
       shape: 'box'
+      variants?: number
       /** A material of this library (input slot `material`: every variant of its confirmed version) or 1–200 characters. */
       material: TilesetMaterialChoice
       /**
@@ -128,7 +129,7 @@ export type WallSettings = {
 )
 export type FrontWallSettings = Extract<WallSettings, { frontHeight: 1 | 2 }>
 export type BoxWallSettings = Extract<WallSettings, { shape: 'box' }>
-export const isBoxWall = (wall: WallSettings): wall is BoxWallSettings => wall.view === 'top-down' && wall.shape === 'box'
+export const isBoxWall = (wall: WallSettings): wall is BoxWallSettings => (wall.view === 'top-down' || wall.view === 'quarter') && wall.shape === 'box'
 export const isFrontWall = (wall: WallSettings): wall is FrontWallSettings => wall.view === 'top-down' && wall.shape !== 'box'
 
 /** W95 box wall: piece names in atlas column order, variants (atlas rows) and shade pieces, from the rule file shared with the game. */
@@ -137,7 +138,7 @@ export const BOX_WALL_ROLES: readonly string[] = boxWallRules.roles
 export const BOX_SEAMS_CHECK = 'boxSeams'
 export const BOX_WALL_VARIANTS = boxWallRules.variants.max
 /** 손질 guide lines of a box wall on its atlas, each [x1, y1, x2, y2] between cell corners: where the rim ends and the foot begins. */
-export interface BoxWallGuides { rim: number[][]; foot: number[][] }
+export interface BoxWallGuides { rim: number[][]; foot: number[][]; pieces?: number[][] }
 export const BOX_SHADE_ROLES: readonly string[] = boxWallRules.shade.roles
 /** The input slot a box wall takes its material asset through (assetInputs.ts). */
 export const BOX_WALL_MATERIAL_SLOT = 'material'
@@ -168,7 +169,7 @@ export function topWallFace(wall: FrontWallSettings, role: string, y: number): 0
 }
 
 export function wallPieceHeight(wall: WallSettings): number {
-  if (isBoxWall(wall)) return wall.tileSize
+  if (isBoxWall(wall)) return wall.view === 'quarter' ? wall.tileSize * (QUARTER_BOX_WALL.highHeight + 0.5) : wall.tileSize
   return wall.view === 'top-down' ? wall.frontHeight * wall.tileSize : wall.height * wall.tileSize + wall.tileSize / 2
 }
 
@@ -565,6 +566,8 @@ export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<Til
 export function wallSettingsProblem(wall: WallSettings): string | null {
   if (!whole(wall.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (isBoxWall(wall)) {
+    if (wall.view === 'quarter' && wall.tileSize % 2) return EVEN_TEXT
+    if (wall.view === 'quarter' && wall.variants !== undefined && !whole(wall.variants, 1, BOX_WALL_VARIANTS)) return `변형 수는 1부터 ${BOX_WALL_VARIANTS}장까지로 골라 주세요.`
     if (wall.material?.source !== 'asset' && wall.material?.source !== 'words') return '재질을 고르거나 말로 설명해 주세요.'
     if (wall.material.source === 'asset' && !wall.material.assetId) return '재질을 고르거나 말로 설명해 주세요.'
     if (wall.floor !== null && typeof wall.floor !== 'string') return '바닥을 다시 골라 주세요.'
@@ -648,11 +651,12 @@ export function wallSlots(wall: WallSettings): { width: number; height: number; 
   const pieceHeight = wallPieceHeight(wall)
   // W95: a box wall is the atlas itself, a column per piece and a row per variant, with no gaps.
   if (isBoxWall(wall)) {
+    const rows = wall.view === 'quarter' ? (wall.variants ?? BOX_WALL_VARIANTS) * QUARTER_BOX_WALL.banks.length : BOX_WALL_VARIANTS
     return {
       width: BOX_WALL_ROLES.length * size,
-      height: BOX_WALL_VARIANTS * size,
-      boxes: Array.from({ length: BOX_WALL_ROLES.length * BOX_WALL_VARIANTS }, (_, i): [number, number] =>
-        [i % BOX_WALL_ROLES.length * size, Math.floor(i / BOX_WALL_ROLES.length) * size])
+      height: rows * pieceHeight,
+      boxes: Array.from({ length: BOX_WALL_ROLES.length * rows }, (_, i): [number, number] =>
+        [i % BOX_WALL_ROLES.length * size, Math.floor(i / BOX_WALL_ROLES.length) * pieceHeight])
     }
   }
   if (wall.view === 'top-down') {

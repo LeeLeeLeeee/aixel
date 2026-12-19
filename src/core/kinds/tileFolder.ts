@@ -77,7 +77,7 @@ export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; ban
 
 /** A box wall's spec carries its shape and cell size only: the material and the floor arrive as pictures. */
 type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<FrontWallSettings, 'actor'>
-  | Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize'>
+  | Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize' | 'variants'>
 
 /** `input.json.kindSpec` for 02–04 of a tile kind: game-workbench `spec.json` fields as the ported 02 reads them. */
 export type TileStageSpec =
