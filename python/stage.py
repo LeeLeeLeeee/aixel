@@ -542,7 +542,8 @@ def box_wall_pixelize(source, spec, skips):
 
     wall = spec["kindSpec"]["wall"]
     size = wall["tileSize"]
-    rows = box_wall.material_checks(source, size)
+    material_tile_size = spec.get("boxMaterialTileSize")
+    rows = box_wall.material_checks(source, size, material_tile_size)
     failed = [row["detail"] for row in rows if not row["ok"]]
     if failed:
         raise StageFailure(
@@ -552,9 +553,11 @@ def box_wall_pixelize(source, spec, skips):
         )
     if wall["view"] == "quarter":
         import quarter_box_synthesis as q
-        image = q.compose(source, size, wall.get("variants", box_wall.RULES["variants"]["max"]), spec.get("wallTone"))
+        image = q.compose(source, size, wall.get("variants", box_wall.RULES["variants"]["max"]),
+                          spec.get("wallTone"), material_tile_size)
     else:
-        image = np.ascontiguousarray(box_wall.atlas(box_wall.compose(source, size, settings={"tone": spec.get("wallTone")})))
+        pieces = box_wall.compose(source, size, settings={"tone": spec.get("wallTone")}, material_tile_size=material_tile_size)
+        image = np.ascontiguousarray(box_wall.atlas(pieces))
     colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
     return image, colors, skips.keep([box_check(row) for row in rows])
 
@@ -1118,7 +1121,7 @@ def main(run_dir):
             size = wall["tileSize"] if composed else None
             floor = pixel.load_rgba(run_dir / "floor.png") if composed and spec.get("boxFloor") else None
             material = pixel.load_rgba(run_dir / "box-material.png") if composed and spec.get("boxMaterial") else None
-            image = box_to_palette(source, colors, size, floor, material, count)
+            image = box_to_palette(source, colors, size, floor, material, count, spec.get("boxMaterialTileSize"))
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:

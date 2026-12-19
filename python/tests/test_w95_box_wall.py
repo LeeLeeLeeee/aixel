@@ -343,15 +343,21 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual([box_wall.variant_at(x, 0, 4) for x in range(6)], [0, 1, 2, 3, 0, 1])
         self.assertEqual([box_wall.variant_at(5, y, 4) for y in range(3)], [1, 2, 3])
 
-    def test_a_finished_material_tile_repeats_at_its_own_pixels(self):
+    def test_a_finished_material_tile_uses_its_own_scale_and_repeats(self):
         tile = blue_stone()[:32, :32]
-        strip = box_wall.material_strip(tile, 32, 4)
-        self.assertTrue((strip == np.tile(tile, (1, 4, 1))).all())
+        strip = box_wall.material_strip(tile, 32, 4, material_tile_size=32)
+        for start, window in zip(range(0, 32, 8), np.split(strip, 4, axis=1)):
+            np.testing.assert_array_equal(window, np.roll(tile, -start, axis=1))
         wide = box_wall.material_strip(blue_stone(256), 32, 4)
         self.assertEqual(wide.shape, (32, 128, 3))
-        self.assertEqual(box_wall.material_period(tile, 32, 4).shape, (32, 32, 3))
-        self.assertEqual(box_wall.material_period(tile[:24, :24], 32, 4).shape, (32, 24, 3))
-        self.assertEqual(box_wall.material_strip(tile[:24, :24], 32, 4).shape, (32, 128, 3))
+        np.testing.assert_array_equal(box_wall.material_period(tile, 32, 32, 32), tile)
+        half = tile[::2, ::2]
+        np.testing.assert_array_equal(box_wall.material_period(half.repeat(2, axis=0).repeat(2, axis=1), 16, 16, 32), half)
+        small = tile[:24, :24]
+        period = box_wall.material_period(small, 32, 32, 24)
+        np.testing.assert_array_equal(period, small[np.arange(32) % 24])
+        doubled = small.repeat(2, axis=0).repeat(2, axis=1)
+        np.testing.assert_array_equal(box_wall.material_period(small, 48, 48, 24), doubled)
 
     def test_corner_faces_follow_the_rims_and_feet(self):
         face, depth, along, mate = box_wall.face_map("outer-top-left", 32)

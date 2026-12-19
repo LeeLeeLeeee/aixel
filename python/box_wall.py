@@ -154,32 +154,36 @@ def face_map(role, size):
             np.where(depth[a] == depth[b], FACES.index(b), face))
 
 
-def material_period(source, size, variants, band=.5):
-    """One repeat of the material at the wall's scale, `size` deep, in its own colours.
-
-    A source narrower than the strip (a finished material tile) keeps its own pixels and its own width. A wider one (a
-    drawn swatch) is scaled so its full width is the strip, and a band of matching height is cut at `band` (0 top, 1
-    bottom): the pattern keeps its proportions and its left and right ends still meet.
-    """
+def material_period(source, size, depth, material_tile_size=None, band=.5):
+    """One repeat at the wall's scale, with a band of the requested depth."""
     rgb = np.asarray(source)[..., :3]
-    length = size * variants
-    rows = size if rgb.shape[1] < length else max(1, whole(size * rgb.shape[1] / length))
-    if rgb.shape[0] < rows:
-        rgb = np.tile(rgb, (-(-rows // rgb.shape[0]), 1, 1))
-    top = whole((rgb.shape[0] - rows) * band)
-    cut = np.ascontiguousarray(rgb[top:top + rows])
-    if cut.shape[0] == size and cut.shape[1] <= length:
-        return cut.astype(float)
-    return np.asarray(Image.fromarray(cut).resize((length, size), Image.Resampling.BOX), float)
+    height, width = rgb.shape[:2]
+    source_tile = material_tile_size or width / SYNTHESIS["texture"]["swatchTiles"]
+    scale = size / source_tile
+    if scale < 1:
+        dimensions = (max(1, whole(width * scale)), max(1, whole(height * scale)))
+        rgb = np.asarray(Image.fromarray(rgb).resize(dimensions, Image.Resampling.BOX))
+    else:
+        multiple = whole(scale)
+        if multiple > 1:
+            rgb = rgb.repeat(multiple, axis=0).repeat(multiple, axis=1)
+    if rgb.shape[0] < depth:
+        return rgb[np.arange(depth) % rgb.shape[0]].astype(float)
+    top = whole((rgb.shape[0] - depth) * band)
+    return rgb[top:top + depth].astype(float)
 
 
-def material_strip(source, size, variants, band=.5):
-    """The material as one strip `size` deep and `variants × size` long: its repeat, laid end to end and cut at the
-    strip's length. When the length is not a whole number of repeats the cut falls inside one; that end is one of the
-    piece ends `face_samples` joins, so it shows no more than any other."""
-    period = material_period(source, size, variants, band)
-    length = size * variants
-    return np.tile(period, (1, -(-length // period.shape[1]), 1))[:, :length]
+def material_starts(width, variants):
+    """Spread the variant windows across one period, keeping every window at the material's scale."""
+    return np.arange(variants) * width // variants
+
+
+def material_strip(source, size, variants, band=.5, material_tile_size=None):
+    """One strip of `size` × `size` windows, each wrapping into the next period as needed."""
+    period = material_period(source, size, size, material_tile_size, band)
+    width = period.shape[1]
+    columns = material_starts(width, variants)[:, None] + np.arange(size)
+    return period[:, columns.ravel() % width]
 
 
 def end_breaks(period, difference, reach):
@@ -198,13 +202,13 @@ def end_breaks(period, difference, reach):
     return int(breaks[0]), int(breaks[1:].max(initial=0))
 
 
-def material_checks(source, size, variants=None, settings=None):
+def material_checks(source, size, material_tile_size=None):
     """Checks on the material as soon as it arrives: it is opaque, its two ends meet, and the pattern survives the
     reduction. The ends are those of the material's own repeat, not of the strip cut from it."""
     limits = SYNTHESIS["checks"]
     picture = np.asarray(source)
     clear = int((picture[..., 3] < 255).sum()) if picture.shape[2] > 3 else 0
-    period = material_period(picture, size, variants or RULES["variants"]["max"], (settings or {}).get("band", .5))
+    period = material_period(picture, size, size, material_tile_size)
     wrap, inside = end_breaks(period, limits["seam"]["difference"], join_width(size))
     light = period @ LUMA
     spread = float(light.std() / light.mean()) if light.mean() else 0.
@@ -341,7 +345,7 @@ def face_gain(size, face, settings=None):
     return 1 - (settings or {}).get("light", 1) * (1 - gain)
 
 
-def compose(material, size, variants=None, settings=None):
+def compose(material, size, variants=None, settings=None, material_tile_size=None):
     """The wall pieces: a list with one {role: RGBA piece} per variant, every pixel opaque.
 
     The lip, the foot and a corner's diagonal are plain lines in one colour of the material (`line_colour`): a line a
@@ -350,7 +354,7 @@ def compose(material, size, variants=None, settings=None):
     brighter than the brighter.
     """
     variants = variants or RULES["variants"]["max"]
-    strip = material_strip(material, size, variants, (settings or {}).get("band", .5))
+    strip = material_strip(material, size, variants, (settings or {}).get("band", .5), material_tile_size)
     if (settings or {}).get("tone") != "preserve":
         strip = toned(strip)
     mean = float((strip @ LUMA).mean())
@@ -487,7 +491,7 @@ def palette_foot(light, lights, line, raw_foot, floor, size):
     return line(raw_foot, dark, light.argmin())
 
 
-def palette_pieces(source, mapped, size, colors, floor, material=None):
+def palette_pieces(source, mapped, size, colors, floor, material=None, material_tile_size=None):
     """Keep ordinary quantization where it holds, and draw the rules' lines in the palette."""
     from pixel import rgbs, to_palette
 
@@ -500,7 +504,7 @@ def palette_pieces(source, mapped, size, colors, floor, material=None):
     edge = lip if lip.start < lip.stop else slice(0, lip.stop)
     raw_lip = pieces[0]["top"][edge, :, :3].mean(axis=(0, 1))
     if material is not None:
-        reference = line_colour(material_strip(material, size, RULES["variants"]["max"]))
+        reference = line_colour(material_strip(material, size, RULES["variants"]["max"], material_tile_size=material_tile_size))
     else:
         # Older inputs without the original material still have the drawn line colours.
         reference = raw_foot if raw_foot.max() - raw_foot.min() > 1 else raw_lip

@@ -717,7 +717,7 @@ def box_alpha(image, settings, fits):
     return image[..., 3] != (bands > 0) * 255
 
 
-def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None):
+def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_count=None, material_tile_size=None):
     """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
     rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
     samples = np.full((len(rgb), 1, 4), 255, np.uint8)
@@ -729,10 +729,10 @@ def box_to_palette(image, colors, size=None, floor=None, material=None, quarter_
         mapped[image[..., 3] == 0] = 0
         if size is None:
             return mapped
-        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material)
+        return q.palette_pieces(image, mapped, size, quarter_count, colors, floor, material, material_tile_size)
     if size is not None:
         import box_wall
-        return box_wall.palette_pieces(image, mapped, size, colors, floor, material)
+        return box_wall.palette_pieces(image, mapped, size, colors, floor, material, material_tile_size)
     return mapped
 
 

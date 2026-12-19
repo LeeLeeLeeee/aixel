@@ -79,14 +79,30 @@ class QuarterStagesTest(Tools):
             _, _, unfit = q.rooms(q.compose(dark_earth(), 16, 1), 16, 1, None, Image.new("RGBA", (1, 1)))
         self.assertEqual(unfit, expected)
 
-    def test_all_material_variants_reach_faces_even_with_one_wall_variant(self):
-        material = np.hstack([np.full((32, 32, 3), rgb, np.uint8) for rgb in np.eye(3) * 255])
-        for size in (8, 14, 32):
-            for count in range(1, 5):
-                image = q.compose(material, size, count)
-                bands, _ = q.masks(size, count)
-                faces = image[(bands == q.WEST) | (bands == q.EAST), :3]
-                self.assertEqual(set(faces.argmax(axis=1)), {0, 1, 2})
+    def test_confirmed_material_keeps_its_pixel_width_on_the_projected_face(self):
+        size = 32
+        y, x = np.indices((size, 4 * size))
+        red = np.minimum(x, 4 * size - 1 - x) + 32
+        material = opaque(np.stack([red, y * 4 + 32, np.full_like(x, 112)], axis=-1).astype(np.uint8))
+        for count in (1, 4):
+            wall = dict(view="quarter", shape="box", tileSize=size, variants=count)
+            run, _, image = self.stage(
+                f"pixel-{count}", material, stageId="02-pixel", size=size, height=4 * count * size,
+                kindSpec=dict(kind="wall", wall=wall), fromDesign=True,
+                boxMaterialTileSize=size, wallTone="preserve",
+            )
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            for at, tile, variant in q.layers(size, count):
+                x = np.indices(tile.band.shape)[1]
+                for face, columns in ((q.EAST, x), (q.WEST, size - 1 - x)):
+                    mask = (tile.band == face) & (tile.join == 0)
+                    if not mask.any():
+                        continue
+                    start = variant * (4 * size) // count
+                    expected = material[tile.depth[mask] % size, start + columns[mask], :3]
+                    np.testing.assert_array_equal(
+                        image[at][mask, :3], box_wall.half_up(box_wall.scaled(expected, tile.gain[mask])),
+                    )
 
     def test_auto_and_preserve(self):
         source = dark_earth()

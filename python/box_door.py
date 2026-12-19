@@ -129,8 +129,15 @@ def raised(colour, brightness):
 
 def leaf_sample(leaf, size):
     """The door leaf's material at the wall's scale: one `size` square, toned like a wall material, in its colours."""
-    strip = wall.toned(wall.material_strip(leaf, size, 1))
-    return strip[:, :size].astype(float)
+    rgb = np.asarray(leaf)[..., :3]
+    rows = max(size, rgb.shape[1])
+    if rgb.shape[0] < rows:
+        rgb = np.tile(rgb, (-(-rows // rgb.shape[0]), 1, 1))
+    top = wall.whole((rgb.shape[0] - rows) / 2)
+    rgb = rgb[top:top + rows]
+    if rgb.shape[1] > size:
+        rgb = np.asarray(Image.fromarray(rgb).resize((size, size), Image.Resampling.BOX))
+    return wall.toned(rgb[:, np.arange(size) % rgb.shape[1]].astype(float))
 
 
 def leaf_gain(depth_rows):

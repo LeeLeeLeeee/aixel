@@ -86,10 +86,12 @@ class PixelStageTest(Tools):
     def test_the_only_8px_rim_row_uses_the_material_family(self):
         size = 8
         stripe = ["#92772a", "#f05252", "#c06862", "#92772a", "#92772a", "#466233", "#50832a", "#92772a"]
-        material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (size, 1, 1))
+        material = np.tile(np.array([hex_rgba(color) for color in stripe], np.uint8), (size, 4, 1))
         palette = ["#231b09", "#473715", "#654f1b", "#806326", "#d3776f", "#dbb23f"]
-        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, size=size, palette=palette)
-        _, report, clean = self.stage("clean", raw, stageId="03-clean", size=size, palette=palette, material=material)
+        _, _, raw = self.stage("pixel", material, stageId="02-pixel", fromDesign=True, size=size, palette=palette,
+                               boxMaterialTileSize=size)
+        _, report, clean = self.stage("clean", raw, stageId="03-clean", size=size, palette=palette, material=material,
+                                      boxMaterialTileSize=size)
         self.assertEqual(np.unique(clean[0, :size], axis=0).tolist(), [hex_rgba("#806326")])
         checks = {row["id"]: row for row in report["checks"]}
         for name in ("boxRim", "boxSeams"):

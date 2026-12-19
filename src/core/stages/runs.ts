@@ -14,7 +14,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -30,7 +30,7 @@ import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { doorWall } from './doorRoom'
-import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
+import { finishedMaterialTileSize, readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
@@ -1112,6 +1112,10 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const wallTone = box && fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.wallTone : undefined
   const boxMaterial = boxLines ? await cleanupReference(prepared) : undefined
   if (boxMaterial) await writeFile(join(runDir, 'box-material.png'), await designPng(ctx, boxMaterial))
+  const boxDesign = box && fromDesign ? prepared.inputs[0] : boxMaterial
+  const materialPin = boxDesign && (await readPinned(ctx.asset, boxDesign)).inputs
+    .find((input) => isAssetInputRef(input) && input.slot === BOX_WALL_MATERIAL_SLOT)
+  const boxMaterialTileSize = materialPin ? await finishedMaterialTileSize(ctx.asset.lib, materialPin) : undefined
   // The optional floor guides the foot colour. Finish reports any error reading that floor.
   const floor = boxLines && tile.settings.kind === 'wall'
     ? await (await import('./wallRoom')).wallFloor(ctx.asset, tile.settings).catch(() => null) : null
@@ -1124,7 +1128,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
-    ...(box && { wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial }),
+    ...(box && { wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial, boxMaterialTileSize }),
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     skip,
     cleanupReview: cleanupReview || undefined,
