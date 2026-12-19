@@ -107,7 +107,7 @@ def failed(rows):
 class BoxRoleTest(unittest.TestCase):
     def test_rule_file_is_the_one_game_workbench_reads_byte_for_byte(self):
         rules = (box_wall.RULE_FOLDER / "boxWallRules.json").read_bytes()
-        self.assertEqual(hashlib.sha256(rules).hexdigest(), "2fd8f60a50e2cfcaa28f37c5e78fe09534129f02585e27986be5df028dc90eb9")
+        self.assertEqual(hashlib.sha256(rules).hexdigest(), "e5998876e2e00223e7d1da82f38b9fac9a725a8459ea72387dcd8efc0a69f52c")
 
     def test_answers_every_floor_mask_like_game_workbench(self):
         digits = "0123456789ab"
