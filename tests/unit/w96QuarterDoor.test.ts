@@ -3,11 +3,11 @@
  * the front sides low, 05 checks them on the wall set's turnable rooms, and one send publishes a prop bundle per frame
  * with `exitWallHeight` (docs/contracts/w96-box-door.md 「쿼터뷰」).
  */
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { AssetHandle } from '../../src/core/asset'
-import { doorCellId, doorCellIds, quarterDoorPlacement } from '../../src/core/kinds/doorExport'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
+import { doorCellId, doorCellIds, publishDoorSet, quarterDoorPlacement } from '../../src/core/kinds/doorExport'
 import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
@@ -173,5 +173,23 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
         expect(picture.data.some((value, i) => i % 4 === 3 && value === 0)).toBe(true)
       }
     }
+
+    // Review 4: a send whose sent mark cannot be written puts every cell back (none of the new ones stays out, the low
+    // locked cells too), and the asset's export version with them.
+    const asset = await openAsset(d.lib, d.asset.meta.assetId)
+    const stage = new StageStore<PixelDocument>(asset, '05-door')
+    const version = (await stage.readVersion(1))!
+    const mark = join(stage.dir, 'exported', 'v1.json')
+    await rm(mark, { force: true })
+    await mkdir(join(mark, 'blocked'), { recursive: true })
+    await expect(publishDoorSet(d.lib, asset, stage, version, d.settings as Extract<TileKindSettings, { kind: 'door' }>)).rejects.toThrow()
+    const names = await readdir(join(d.lib.root, 'exports'))
+    expect(names.filter((name) => name.startsWith('.'))).toEqual([])
+    expect(names.length).toBe(18)
+    for (const id of doorCellIds(d.asset.meta.assetId, 'quarter')) {
+      expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8')).exportVersion, id).toBe(1)
+    }
+    expect(asset.meta.lastExportVersion).toBe(1)
+    expect((await openAsset(d.lib, d.asset.meta.assetId)).meta.lastExportVersion).toBe(1)
   }, 300_000)
 })

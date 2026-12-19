@@ -79,8 +79,9 @@ export function quarterDoorPlacement(size: number) {
  * Publishes the cells of `version` (the door set's confirmed 05) under one export version and removes the bundles of
  * cells this version no longer has (잠김 left out on a later send), as one change: every cell is written to a temp
  * folder first; then the old bundles (the cells written and the cells dropped) are moved aside and the new ones moved in,
- * and only when every move went does it mark the version sent and drop the old bundles. On a failure the moves are undone,
- * the library keeps the bundles it had, and the version is not marked, so the send can be tried again.
+ * and only when every move went and the asset's export version and the version's sent mark are written does it drop the
+ * old bundles. On a failure at any of these steps the moves are undone, the export version goes back, the library keeps
+ * the bundles it had, and the version is not marked, so the send can be tried again.
  */
 export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: StageStore, version: VersionFile<PixelDocument>,
   settings: Extract<TileKindSettings, { kind: 'door' }>) {
@@ -102,6 +103,7 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const run = randomBytes(4).toString('hex')
   const cells: { id: string; tmp: string; exportJson: Record<string, unknown> }[] = []
   const moved: { id: string; aside: string | null; placed: boolean }[] = []
+  const lastExportVersion = asset.meta.lastExportVersion
   try {
     for (const [row, { side, height }] of doorFrames(settings.door).entries()) {
       for (const [column, state] of states.entries()) {
@@ -143,15 +145,19 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
         entry.placed = true
       }
     }
+    asset.meta.lastExportVersion = exportVersion
+    await saveAssetMeta(asset)
+    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
   } catch (error) {
     // When even the undo fails, an earlier mark of this version would say it is sent: it goes, so the send can be tried again.
     await undoDoorMoves(lib, moved).catch(() => rm(join(stage.dir, 'exported', `v${version.version}.json`), { force: true }))
     await Promise.all(cells.map(({ tmp }) => rm(tmp, { recursive: true, force: true })))
+    if (asset.meta.lastExportVersion !== lastExportVersion) {
+      asset.meta.lastExportVersion = lastExportVersion
+      await saveAssetMeta(asset).catch(() => undefined)
+    }
     throw error
   }
-  asset.meta.lastExportVersion = exportVersion
-  await saveAssetMeta(asset)
-  await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
   await Promise.all(moved.map(({ aside }) => aside ? rm(aside, { recursive: true, force: true }) : null))
   return { dir: libraryPaths.export(lib.root, cells[0].id), exportJson: cells[0].exportJson, cells: cells.length }
 }
