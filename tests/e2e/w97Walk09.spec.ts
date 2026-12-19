@@ -18,9 +18,9 @@ import { exportStageOf } from '../../src/core/stages/kinds'
 import { createMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { seedTouch } from '../fixtures/rigCharacter'
-import { openTaskSend, toStageScreen } from './stageScreen'
+import { openTaskSend, planAndDraw, toStageScreen } from './stageScreen'
 import { lnFixture, tab } from './w74LnFixture'
-import { tallCopy } from './w81AssetFixture'
+import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
 
 const gameId = 'w97-tori-test'
@@ -31,7 +31,7 @@ const profile = { schemaVersion: 1, gameId, name: gameName, version: 1, view: 's
 
 test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => {
   test.setTimeout(240_000)
-  const { fixture, assetId, open } = await tallCopy('W97 게임에 보내기')
+  const { fixture, assetId, open, setPlan } = await tallCopy('W97 게임에 보내기')
   try {
     await writeFile(join(libraryPaths.profiles(fixture.library.root), gameId + '.json'), JSON.stringify(profile))
     const { asset: lamp } = await createKindAsset({ root: fixture.library.root, name: '등불', request: '손에 드는 등불', gameId,
@@ -86,9 +86,10 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
             await page.getByRole('menuitemcheckbox', { name: '새 동작 · 공격', exact: true }).click()
             await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(motion)
           }
-          await next.click()
+          // W99 k4: 계획 요청 → 계획 그대로 그림 만들기 → 받기.
+          await setPlan(motion === '걷기' ? WALK_PLAN_6 : SWING_PLAN)
+          await planAndDraw(page, motion)
           await expectMotion(page, motion, 90_000)
-          await expect(next).toHaveText(/검토 요청/)
           await next.click()
           await expect(next).toHaveText(motion + ' 확정', { timeout: 60_000 })
           if (motion === '걷기') {

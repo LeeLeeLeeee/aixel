@@ -305,11 +305,14 @@ export class StageStore<D = unknown> {
       const reason = reasonFor(input.author, input.reason)
       const linked = input.linked ?? []
       if (linked.some(({ name }) => !/^[\w.-]+\.json$/.test(name) || name === 'draft.json')) throw new Error('편집과 함께 바꿀 수 없는 파일입니다')
-      if ('changes' in input && input.changes.length === 0) throw new Error('바꿀 내용이 없습니다')
+      if ('changes' in input && input.changes.length === 0 && !linked.length) throw new Error('바꿀 내용이 없습니다')
       const draft = await this.readDraft()
       const beforeHash = documentHash(draft.document)
       if (beforeHash !== input.baseHash) throw new Error(STALE_DRAFT)
       const changes = 'prepare' in input ? await input.prepare(draft) : input.changes
+      // W99 k4: a step with no document change and linked files changes only those (a plan's words), and is undone and
+      // redone in turn with the document's steps.
+      const linkedOnly = changes.length === 0 && linked.length > 0
       let doc = draft.document
       const recorded: EditChange[] = []
       for (const change of changes) {
@@ -320,7 +323,7 @@ export class StageStore<D = unknown> {
       }
       doc = this.method.parseDocument(doc)
       const afterHash = documentHash(doc)
-      if (afterHash === beforeHash) {
+      if (afterHash === beforeHash && !linkedOnly) {
         if (input.guard) await input.guard()
         return null
       }

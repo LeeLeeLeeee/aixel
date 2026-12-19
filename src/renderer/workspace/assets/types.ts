@@ -50,6 +50,11 @@ export interface CharacterSlots {
   onLost?: (error: string) => void
   /** The draft's hash each time it changes (a motion's review and confirm are read for it). */
   onDraft?: (docHash: string) => void
+  /**
+   * W99 k4 리뷰 6: the draft's newest edit step each time it changes, also when the picture does not (an AI-planned
+   * motion's words are a step of their own, undone and redone in turn).
+   */
+  onHistory?: (top: string) => void
   /** W81 F2b: the motion's own checks (계획 검사, 그림 검사 지적, 알림) in place of the editor's; a check goes to its cut and cell. */
   checks?: WorkspaceCheck[] | null
   checkActions?: WorkspaceCommand[]

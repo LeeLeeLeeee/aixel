@@ -1,0 +1,334 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { openAsset } from '../../src/core/asset'
+import { exists } from '../../src/core/fsx'
+import { createLibrary, openLibrary, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
+import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } from '../../src/core/stages/motions'
+import { pickInfo } from '../../src/core/stages/motionPick'
+import { createCharacter } from '../../src/core/stages/character'
+import { PARTS } from '../../src/core/stages/character'
+import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import { readPinned } from '../../src/core/stages/state'
+import { processPicture } from '../../src/core/stages/picturePixels'
+import type { AiPlanCut } from '../../src/shared/motionPlan'
+import type { PicturePixelsInput } from '../../src/shared/picturePixels'
+import type { RunTask, RunWorker } from '../../src/shared/runs'
+import { quarterBiped } from '../fixtures/quarterBiped'
+import { seedTouch } from '../fixtures/rigCharacter'
+import { writeExportBundle } from '../../src/core/exportBundle'
+import { bundleStage } from '../../src/core/stages/kinds'
+import { confirmMotion, listMotions, recordMotionReview } from '../../src/core/stages/motions'
+
+// W99 k4 ②안 (pxdesign 「동작 ②안과 작업 화면」, 검증 목록 k4): the AI plans first, a person edits the plan, one sheet
+// is drawn from it and goes through the shared pixel step. The AI and its sheet are faked; the pixel step is the
+// stand-in with px-core's call shape.
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
+const codex: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
+const noop = (): void => {}
+
+const walkAnswer = JSON.stringify({
+  cuts: [
+    { durationMs: 100, poseText: '왼발 뒤꿈치 디딤', grounded: true, supportFoot: 'left' },
+    { durationMs: 100, poseText: '왼발로 체중 받음', grounded: true, supportFoot: 'left' },
+    { durationMs: 100, poseText: '왼발 지나감', grounded: true, supportFoot: 'left' },
+    { durationMs: 100, poseText: '오른발 앞으로', grounded: true, supportFoot: 'left' },
+    { durationMs: 100, poseText: '오른발 뒤꿈치 디딤', grounded: true, supportFoot: 'right' },
+    { durationMs: 100, poseText: '오른발로 체중 받음', grounded: true, supportFoot: 'right' },
+    { durationMs: 100, poseText: '오른발 지나감', grounded: true, supportFoot: 'right' },
+    { durationMs: 100, poseText: '왼발 앞으로', grounded: true, supportFoot: 'right' }
+  ],
+  loopText: '왼발 뒤꿈치 디딤으로 이어짐'
+})
+
+describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
+  let temp: string
+  let lib: Library
+  let assetId: string
+  let runs = 0
+  const asked: PicturePixelsInput[] = []
+  const located: string[][] = []
+  // px-core's own processing (grid, size and place, palette, checks) on the saved sheet; only the AI's answers are faked:
+  // every drawn cut gets a hand region, and the hand touch-up hands the draft back as it was.
+  const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => {
+    asked.push(input)
+    return processPicture(input, services, signal, {
+      locate: async () => {
+        located.push(input.cuts.map(({ cutId }) => cutId))
+        return new Map(input.cuts.map(({ cutId }) => [cutId, [{ id: 'hand', part: 'hand' as const, box: { x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, outline: [[0.42, 0.42], [0.58, 0.42], [0.58, 0.58], [0.42, 0.58]] as [number, number][] }]]))
+      },
+      edit: async (_cut, draft) => draft
+    })
+  }
+
+  beforeAll(async () => {
+    registerBuiltinMethods()
+    temp = await mkdtemp(join(tmpdir(), 'aixel-w99k4-'))
+    lib = await createLibrary(join(temp, 'lib'), 'W99 k4')
+    const made = await quarterBiped(lib, pythonPath!, { ne: false })
+    assetId = made.assetId
+    lib = await openLibrary(lib.root)
+  }, 600_000)
+  afterAll(async () => { if (temp) await rm(temp, { recursive: true, force: true }) })
+
+  const target = () => ({ root: lib.root, assetId })
+  const stageOf = async (name: string) => {
+    const asset = await openAsset(lib, assetId)
+    const { stage } = (await findMotions(asset)).find(({ settings }) => settings.request.name === name)!
+    return { asset, stageId: stage.stageId, stage }
+  }
+  const draftOf = async (stage: StageStore<PixelDocument>) => await stage.hasDraft() ? (await stage.readDraft()).document : null
+
+  /** One run up to its CLI request and result. `sheet` fakes the AI's sheet: which cells it painted. */
+  async function run(stageId: string, stage: StageStore<PixelDocument>, task: RunTask, message: string | null = null, sheet?: { columns: number; rows: number; painted: number[]; cell: number; color: string; size: { width: number; height: number } }) {
+    const runId = `k4-${++runs}`
+    const draft = await draftOf(stage)
+    const prepared = await prepareMotionRun({ target: { ...target(), stageId }, task, worker: codex, seenDraftHash: draft ? documentHash(draft) : null }, options)
+    const folder = join(temp, runId)
+    await mkdir(folder, { recursive: true })
+    const cli = await prepareMotionCli(prepared, folder)
+    if (sheet) {
+      const { columns, rows, cell, size } = sheet
+      const image = blankImage(columns * cell, rows * cell)
+      const k = cell / size.width
+      for (const n of sheet.painted) {
+        const x0 = ((n - 1) % columns) * cell
+        const y0 = Math.floor((n - 1) / columns) * cell
+        // A standing figure: the fixture's box (x 26–37, y 8–59) drawn big.
+        for (let y = Math.round(8 * k); y < Math.round(60 * k); y++) for (let x = Math.round(26 * k); x < Math.round(38 * k); x++) setPixel(image, x0 + x, y0 + y, sheet.color)
+      }
+      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(image))
+    }
+    const result = await completeMotionCli(prepared, folder, message, noop, undefined, runId, pixels)
+    return { runId, prepared, folder, cli, result, accept: () => acceptMotion(prepared, result!, runId) }
+  }
+
+  it('계획 요청은 그림을 요청하지 않고, 받은 계획은 고친 대로 남고 한 시트로 그린다', async () => {
+    const stageId = await createPlannedMotion(target(), { name: '걷기', description: '', loop: true, reference: { name: '걷기(기본 동작)' } })
+    const { stage, asset } = await stageOf('걷기')
+    expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ state: 'planning', cuts: [] })
+    // 06을 확정한 부위 캐릭터는 그대로 06에서 계획하고 보낸다.
+    expect(await bundleStage(asset)).toBe('06-parts')
+    expect((await readMotion(stage)).source.stageId).toBe('06-parts')
+
+    // 「계획 요청」: words only (base picture attached), nothing drawn.
+    const plan = await run(stageId, stage, { kind: 'motionPlan' }, walkAnswer)
+    expect(plan.cli).toMatchObject({ imagesOnly: true })
+    expect(plan.cli?.write).toBeUndefined()
+    // The confirmed 모형 goes along as a proportions reference only.
+    expect(plan.cli?.images?.map((file) => file.split('/').at(-1))).toEqual(['base.png', 'model.png'])
+    expect(plan.cli?.prompt).toContain('모형 그림(model.png)')
+    expect(plan.result).toBeNull()
+    expect(asked).toHaveLength(0)
+    let view = await openMotion({ ...target(), stageId })
+    expect(view.aiPlan?.state).toBe('ready')
+    expect(view.aiPlan?.cuts).toHaveLength(8)
+    expect(view.hasDraft).toBe(false)
+    const ids = view.aiPlan!.cuts.map(({ cutId }) => cutId)
+    // The plan's rows are the motion's plan (frame count, words, times).
+    expect((await readMotion(stage)).request.frameCount).toBe(8)
+
+    // 8 → 6 cuts in the cut row, one bad time: kept as written (opened again), but nothing is drawn from it.
+    const six: AiPlanCut[] = view.aiPlan!.cuts.filter((_, i) => i !== 2 && i !== 6).map((cut, i) => i === 2 ? { ...cut, durationMs: 5 } : cut)
+    const limits = readPlanRules(options.resourceRoot)
+    await savePlannedCuts({ ...target(), stageId }, six, limits)
+    view = await openMotion({ ...target(), stageId })
+    expect(view.aiPlan?.cuts.map(({ cutId }) => cutId)).toEqual(six.map(({ cutId }) => cutId))
+    await expect(run(stageId, stage, { kind: 'stage' })).rejects.toThrow('3번 컷 · 시간은 20–2000ms 정수')
+    const fixed = six.map((cut, i) => i === 2 ? { ...cut, durationMs: 140 } : cut)
+    await savePlannedCuts({ ...target(), stageId }, fixed, limits)
+
+    // 「그림 만들기」: one sheet of the six cuts; cell 4 left empty by the AI stays empty under its own id.
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const color = source.palette.find((c) => c.toLowerCase().startsWith('#c0602e')) ?? source.palette[1]
+    const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 3, rows: 2, painted: [1, 2, 3, 5, 6], cell: 256, color, size: source })
+    // The real processing asked where each cut's hand is (faked answer) before its touch-up.
+    expect(located.at(-1)).toHaveLength(6)
+    expect(draw.cli).toMatchObject({ write: true })
+    expect(draw.cli?.prompt).toContain('3열 × 2행 시트, 칸 6개.')
+    expect(draw.cli?.prompt).not.toContain('자세 그림')
+    expect(asked).toHaveLength(1)
+    expect(asked[0].cuts.map(({ cutId, cell }) => [cutId, cell])).toEqual(fixed.map(({ cutId }, i) => [cutId, i + 1]))
+    await draw.accept()
+    const drawn = (await draftOf(stage))!
+    expect(drawn.frames.map(({ id, durationMs }) => [id, durationMs])).toEqual(fixed.map(({ cutId, durationMs }) => [cutId, durationMs]))
+    const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
+    expect(fixed.map(({ cutId }) => !!cels[cutId])).toEqual([true, true, true, false, true, true])
+    view = await openMotion({ ...target(), stageId })
+    expect(view.drawnBlocks).toContain('4번 컷 · 누락 · 그려지지 않음')
+    expect(view.canConfirm).toBe(false)
+    expect(ids).toContain(fixed[0].cutId)
+
+    // Times only: the draft's times follow, nothing waits on a drawing.
+    const timed = fixed.map((cut) => ({ ...cut, durationMs: cut.durationMs + 20 }))
+    await savePlannedCuts({ ...target(), stageId }, timed, limits)
+    view = await openMotion({ ...target(), stageId })
+    expect(view.aiPlan?.stale).toEqual([fixed[3].cutId])
+    expect((await draftOf(stage))!.frames.map(({ durationMs }) => durationMs)).toEqual(timed.map(({ durationMs }) => durationMs))
+
+    // Words of cut 2 changed: it waits on 「다시 그리기」 and stops confirming.
+    const worded = timed.map((cut, i) => i === 1 ? { ...cut, poseText: '왼발로 체중 받으며 무릎 굽힘' } : cut)
+    await savePlannedCuts({ ...target(), stageId }, worded, limits)
+    view = await openMotion({ ...target(), stageId })
+    expect(view.aiPlan?.stale).toEqual([worded[1].cutId, worded[3].cutId])
+    expect(view.drawnBlocks).toContain('2번 컷 · 계획이 바뀜 · 다시 그리기 필요')
+
+    // 「다시 그리기」 of cuts 2 and 4: the neighbours go along read only, the earlier scale is kept. While it runs cut 4's
+    // words change again and every time changes: only cut 2 is taken, with the newest times.
+    const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [worded[1].cutId, worded[3].cutId] } }, '',
+      { columns: 2, rows: 1, painted: [1, 2], cell: 256, color, size: source })
+    expect(redo.cli?.images?.map((file) => file.split('/').at(-1))).toEqual(['reference-01.png', 'target-2.png', 'neighbor-1.png', 'neighbor-3.png', 'neighbor-5.png'])
+    expect(asked[1].previousScale).toEqual({ step: asked[0].previousScale?.step ?? expect.any(Number), cellStep: expect.any(Number) })
+    const latest = worded.map((cut, i) => ({ ...cut, durationMs: 200 + i, ...(i === 3 && { poseText: '오른발 높이 들기' }) }))
+    await savePlannedCuts({ ...target(), stageId }, latest, limits)
+    await redo.accept()
+    const after = (await draftOf(stage))!
+    const afterCels = (after.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
+    expect(after.frames.map(({ durationMs }) => durationMs)).toEqual(latest.map(({ durationMs }) => durationMs))
+    expect(afterCels[latest[1].cutId]).toBeDefined()
+    expect(afterCels[latest[3].cutId]).toBeUndefined()
+    view = await openMotion({ ...target(), stageId })
+    expect(view.aiPlan?.stale).toEqual([latest[3].cutId])
+    // The other cuts' pictures did not change.
+    for (const i of [0, 2, 4, 5]) expect(afterCels[latest[i].cutId]).toEqual(cels[latest[i].cutId])
+    expect(await exists(join(stage.dir, 'plan-checks.json'))).toBe(true)
+  }, 120_000)
+
+  it('직접 칠한 컷은 「손질한 컷도」 없이 다시 그리지 않는다', async () => {
+    const stageId = await createPlannedMotion(target(), { name: '손 흔들기', description: '', loop: false, reference: { name: '없음' } })
+    const { stage, asset } = await stageOf('손 흔들기')
+    await run(stageId, stage, { kind: 'motionPlan' }, JSON.stringify({ cuts: [{ durationMs: 120, poseText: '손 듦', grounded: true }, { durationMs: 120, poseText: '손 내림', grounded: true }] }))
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 2, rows: 1, painted: [1, 2], cell: 128, color: source.palette[1], size: source })
+    await draw.accept()
+    const draft = await stage.readDraft()
+    const first = draft.document.frames[0].id
+    const index = draft.document.layers.findIndex((layer) => layer.kind === 'pixel' && layer.visible)
+    const cel = (draft.document.layers[index] as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels[first]
+    const painted = { ...cel, x: cel.x + 1 }
+    await stage.saveEdit({ author: 'human', reason: '손질', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', index, 'cels', first], before: cel as never, after: painted as never }] })
+    await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first] } })).rejects.toThrow('손질한 컷 1번')
+    await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first], overwriteHand: true } }, '',
+      { columns: 1, rows: 1, painted: [1], cell: 128, color: source.palette[1], size: source })).resolves.toBeTruthy()
+  }, 120_000)
+
+  it('새 기준을 고르면 모든 컷을 새 기준 그림으로 시트 한 장에 다시 그린다', async () => {
+    const stageId = await createPlannedMotion(target(), { name: '숨쉬기', description: '', loop: true, reference: { name: '없음' } })
+    const { stage, asset } = await stageOf('숨쉬기')
+    await run(stageId, stage, { kind: 'motionPlan' }, JSON.stringify({ cuts: [{ durationMs: 200, poseText: '숨 들이쉼', grounded: true }, { durationMs: 200, poseText: '숨 내쉼', grounded: true }] }))
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const sheet = { columns: 2, rows: 1, painted: [1, 2], cell: 128, color: source.palette[1], size: source }
+    await (await run(stageId, stage, { kind: 'stage' }, '', sheet)).accept()
+    const old = (await readMotion(stage)).source
+    // 이미 그린 동작은 같은 기준으로 다시 「그림 만들기」를 보내지 않는다.
+    await expect(run(stageId, stage, { kind: 'stage' })).rejects.toThrow('이미 그린 동작입니다')
+    await new StageStore<PixelDocument>(asset, PARTS).commitVersion('human')
+    await rebaseMotion({ ...target(), stageId })
+    const fresh = (await readMotion(stage)).source
+    expect(fresh).not.toEqual(old)
+    const redraw = await run(stageId, stage, { kind: 'stage' }, '', sheet)
+    expect(redraw.prepared.planned).toMatchObject({ send: (await readMotion(stage)).aiPlan!.cuts.map(({ cutId }) => cutId), rebase: true })
+    await redraw.accept()
+    const draft = await stage.readDraft()
+    expect(draft.origin?.inputs[0]).toEqual(fresh)
+    expect(draft.history.done).toEqual([])
+    expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ stale: [], handCuts: [] })
+  }, 120_000)
+
+  it('모형이 없는 캐릭터도 확정한 손질 그림으로 계획을 받고 한 시트로 그린다', async () => {
+    // A character with only a confirmed 손질 판: no 몸 구조, no 모형, no 부위.
+    const { asset: bare } = await createCharacter(lib.root, { name: '모형 없는 사람', request: '서 있는 사람', gameId: null })
+    const picture = blankImage(64, 64)
+    for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(picture, x, y, '#c0602e')
+    await seedTouch(bare, picture)
+    const own = assetId
+    assetId = bare.meta.assetId
+    try {
+      // 동작 고르기 opens with the AI plan only: every 기본 동작 name as a reference, no body kind; the 모형 ways say why.
+      const info = await pickInfo(await openAsset(lib, assetId))
+      expect(info?.planOnly?.body).toBeNull()
+      expect(info?.planOnly?.names.map(({ name }) => name)).toContain('걷기')
+      expect(info?.why).toBe('모형을 먼저 맞춰 주세요')
+      expect(info?.directions).toEqual([])
+
+      const stageId = await createPlannedMotion(target(), { name: '걷기', description: '', loop: true, reference: { name: '걷기' } })
+      const { stage, asset } = await stageOf('걷기')
+      expect(motionSourceKind(await readMotion(stage))).toBe('draw')
+      const plan = await run(stageId, stage, { kind: 'motionPlan' }, walkAnswer)
+      expect(plan.cli?.images?.map((file) => file.split('/').at(-1))).toEqual(['base.png'])
+      expect(plan.cli?.prompt).not.toContain('모형 그림')
+      expect(plan.cli?.prompt).not.toContain('몸 종류')
+      const cuts = (await openMotion({ ...target(), stageId })).aiPlan!.cuts
+      expect(cuts).toHaveLength(8)
+
+      const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+      const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 3, rows: 3, painted: [1, 2, 3, 4, 5, 6, 7, 8], cell: 256, color: '#c0602e', size: source })
+      expect(draw.cli?.prompt).toContain('3열 × 3행 시트, 칸 8개.')
+      await draw.accept()
+      const drawn = (await draftOf(stage))!
+      expect(drawn.frames.map(({ id }) => id)).toEqual(cuts.map(({ cutId }) => cutId))
+      const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
+      expect(cuts.every(({ cutId }) => !!cels[cutId])).toBe(true)
+    } finally {
+      assetId = own
+    }
+  }, 120_000)
+
+  it('처음부터 부위 리그를 고른 캐릭터가 04만 확정했으면 계획·그리기·다시 열기·보내기가 모두 04 판을 쓴다', async () => {
+    // 부위 리그와 모형을 고르고 만들었지만 06은 아직 확정하지 않은 캐릭터: 04 손질만 확정.
+    const { asset: rigged } = await createCharacter(lib.root, { name: '04만 확정', request: '서 있는 사람', gameId: null, partRig: 'biped', mannequin: true })
+    const picture = blankImage(64, 64)
+    for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(picture, x, y, '#c0602e')
+    await seedTouch(rigged, picture)
+    const own = assetId
+    assetId = rigged.meta.assetId
+    try {
+      const touch = (await new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch').latestVersion())!
+      expect(await bundleStage(await openAsset(lib, assetId))).toBe('04-touch')
+      expect((await listMotions(target(), options)).sourceVersion).toBe(touch.version)
+
+      const stageId = await createPlannedMotion(target(), { name: '뛰기', description: '', loop: true, reference: { name: '뛰기' } })
+      const { stage, asset } = await stageOf('뛰기')
+      expect((await readMotion(stage)).source).toMatchObject({ stageId: '04-touch', version: touch.version })
+      await run(stageId, stage, { kind: 'motionPlan' }, JSON.stringify({ cuts: [
+        { durationMs: 100, poseText: '왼발 디딤', grounded: true, supportFoot: 'left' },
+        { durationMs: 100, poseText: '두 발 뜸', grounded: false },
+        { durationMs: 100, poseText: '오른발 디딤', grounded: true, supportFoot: 'right' }
+      ] }))
+      const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+      const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 2, rows: 2, painted: [1, 2, 3], cell: 256, color: '#c0602e', size: source })
+      await draw.accept()
+      const view = await openMotion({ ...target(), stageId })
+      expect(view.upstreamChanged).toBe(false)
+      // 그림 검토는 모의: 적어 둔 검토로 확정한다.
+      await recordMotionReview(stage, view.draftHash!, (await readMotion(stage)).source, 'codex', '그림 검토', [])
+      expect((await openMotion({ ...target(), stageId })).drawnBlocks ?? []).toEqual([])
+      await confirmMotion({ ...target(), stageId }, view.draftHash!)
+
+      // 보내기: 04 판에서 나가고, 새 계획 동작은 그린 판의 바닥선만 싣는다(손·부위 좌표는 확인된 것이 없어 싣지 않음).
+      const written = await writeExportBundle(await openLibrary(lib.root), assetId, options)
+      const motion = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8')).motions['뛰기']
+      expect(motion).toMatchObject({ frameCount: 3, frameWidth: 64, frameHeight: 64, directionGroundY: 59 })
+      expect(motion.hand).toBeUndefined()
+      expect(motion.partRig).toBeUndefined()
+    } finally {
+      assetId = own
+    }
+  }, 120_000)
+
+  it('계획 답이 형식에 맞지 않으면 계획을 쓰지 않는다', async () => {
+    const stageId = await createPlannedMotion(target(), { name: '점프', description: '', loop: false, reference: { name: '없음' } })
+    const { stage } = await stageOf('점프')
+    await expect(run(stageId, stage, { kind: 'motionPlan' }, '{"cuts":[{"durationMs":5,"poseText":"웅크림","grounded":true}]}')).rejects.toThrow('1번 컷 · 시간은')
+    expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ state: 'planning', cuts: [] })
+    await expect(createPlannedMotion(target(), { name: '점프', description: '', loop: false, reference: { name: '없음' } })).rejects.toThrow('같은 이름')
+  }, 60_000)
+})

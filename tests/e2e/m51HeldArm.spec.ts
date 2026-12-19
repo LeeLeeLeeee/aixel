@@ -27,7 +27,7 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
       await openMotion()
       for (const width of [900, 1440]) {
         await page.setViewportSize({ width, height: 900 })
-        await expect(build).toHaveText('걷기 만들기')
+        await expect(build).toHaveText('계획 요청')
         await expect(preview).toBeVisible()
         const before = [await build.boundingBox(), await preview.boundingBox()]
         await openMenu()

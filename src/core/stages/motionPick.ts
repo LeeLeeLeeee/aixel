@@ -9,11 +9,11 @@ import { dirname, join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction, type RigStageId } from '../../shared/rig'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
 import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
-import { bodyPlanFor } from '../../shared/bodyPlan'
+import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { cutPose, motionLength, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
-import { followsValues, templateById } from '../../shared/motionTemplates'
-import type { PickInfo, PickJob, PickReplan, PickReplanCut, PickRequest, PickStep, PickTry } from '../../shared/motions'
+import { followsValues, MOTION_TEMPLATES, templateById, templatesFor } from '../../shared/motionTemplates'
+import { MODEL_FIRST, type PickInfo, type PickJob, type PickReplan, type PickReplanCut, type PickRequest, type PickStep, type PickTry } from '../../shared/motions'
 import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -30,7 +30,7 @@ import { JOINTS, PARTS, stageAsset } from './character'
 import { isDrawn, missingCuts, readDrawn } from './drawnCuts'
 import { addModelDirections, createModelMotion, modelMotionNameProblem, motionSourceLine, planFromModel, savedLoopPictures, templateMade } from './modelMotion'
 import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
-import { currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
+import { basisReference, currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { heldArmOf, saveHeldArm } from './heldArm'
@@ -144,11 +144,27 @@ function pendingDirections(asset: AssetHandle, job: PickJob): Direction[] {
 }
 
 /** The 「동작 고르기」 part of the motion list, or undefined for a character without a 모형. */
+/**
+ * W99 k4: without a confirmed 모형, a new motion is still planned by the AI from the confirmed 기준 그림 (부위, or 손질
+ * without a confirmed 부위). The body kind, when there is one, names the 기본 동작 offered as references.
+ */
+async function planOnly(asset: AssetHandle): Promise<Pick<PickInfo, 'planOnly'>> {
+  if (!await basisReference(asset)) return {}
+  const ref = assetBodyPlan(asset.meta)
+  const own = ref ? templatesFor(ref) : []
+  const names = own.length ? own.map(({ id, name, label, loop }) => ({ id, name, label, loop }))
+    : MOTION_TEMPLATES.filter((t, i) => MOTION_TEMPLATES.findIndex(({ name }) => name === t.name) === i).map(({ id, name, loop }) => ({ id, name, label: name, loop }))
+  return { planOnly: { names, body: ref ? bodyPlan(ref.template, ref.templateVersion)?.label ?? null : null } }
+}
+
 export async function pickInfo(asset: AssetHandle, python?: PythonOptions): Promise<PickInfo | undefined> {
-  if (!asset.meta.partRig || !asset.meta.mannequin) return undefined
+  if (!asset.meta.partRig || !asset.meta.mannequin) {
+    const plan = await planOnly(asset)
+    return plan.planOnly ? { fit: null, canvas: null, directions: [], ready: [], options: [], why: MODEL_FIRST, jobs: [], ...plan } : undefined
+  }
   const ready = await readySteps(asset)
   const model = await screenModel(asset)
-  if (!model) return { fit: null, canvas: null, directions: [], ready, options: [], why: '모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 미리 봅니다', jobs: [] }
+  if (!model) return { fit: null, canvas: null, directions: [], ready, options: [], why: '모형 단계를 먼저 확정해 주세요. 동작은 캐릭터의 모형으로 미리 봅니다', jobs: [], ...await planOnly(asset) }
   const { fit } = model
   const defaults = pickDefaults(fit)
   // M10f: the drawn directions turn the model from the direction 07 drew first (its base).
@@ -181,7 +197,10 @@ export async function pickInfo(asset: AssetHandle, python?: PythonOptions): Prom
   const libraryOptions = options.filter(({ id, doc }) => drafted.has(id) || !defaultDocuments.has(hashJson({ ...doc, name: '' })))
   return { ...model, directions, ready, ...(defaults.length ? { defaults } : {}), options: libraryOptions.map((o) => drafted.has(o.id) ? { ...o, aiDraft: true as const } : o),
     why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs,
-    ...(held ? { held } : {}), ...(weapon ? { weapon } : {}), ...(drafts.length ? { drafts } : {}) }
+    ...(held ? { held } : {}), ...(weapon ? { weapon } : {}), ...(drafts.length ? { drafts } : {}),
+    // W99 k4 리뷰 12: before the 자세 is first confirmed, the AI plan opens on the 기준 판 alone. A confirmed 자세 being
+    // edited holds 새 동작 until it is worked out again (W81 리뷰 1), as before.
+    ...(ready[2].version === null ? await planOnly(asset) : {}) }
 }
 
 /**

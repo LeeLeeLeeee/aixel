@@ -646,6 +646,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 자세, 프레임에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
     if (task.kind === 'poseNote' && (worker.type !== 'cli' || !isMotionStage(request.target.stageId))) return '자세 검토는 동작에서 모델로 돌립니다'
+    if (task.kind === 'motionPlan' && (worker.type !== 'cli' || !isMotionStage(request.target.stageId))) return '동작 계획은 동작에서 모델로 요청합니다'
     if (worker.type === 'app') {
       if (!opts.bridge.runPixelStage) return '단계 스크립트를 돌릴 단계 정보가 없습니다'
       return null
@@ -1541,9 +1542,13 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (l.cancelRequested) throw new Error('취소한 실행의 결과는 받지 않습니다')
       }
       const notes: string[] = []
+      // Work after the CLI answered (the shared pixel step) stops with the run and says its phase as it goes.
+      const abort = new AbortController()
+      l.process.abort = abort
       const document = l.prepared && await opts.bridge.completeStageCli?.(
-        l.prepared, l.workDir, answer, guard, first, view.runId, (note) => notes.push(note)
-      )
+        l.prepared, l.workDir, answer, guard, first, view.runId, (note) => notes.push(note),
+        { signal: abort.signal, progress: (line) => { note(l, line); emit(l) } }
+      ).finally(() => { if (l.process.abort === abort) l.process.abort = null })
       if (l.cancelRequested) return await finishCanceled(l)
       if (document) {
         if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')

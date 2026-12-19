@@ -123,7 +123,7 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onFo
     )
   }
   if (view?.stageId === target.stageId && view.draftHash && view.frames.length && !view.review && !view.confirmedSame && !view.needsSourceChoice &&
-    view.sourceVersion === view.selectedSourceVersion && !view.drawnBlocks?.length) return {
+    view.sourceIsSelected && !view.drawnBlocks?.length) return {
     primary: false,
     node: <NextAction chip={{ text: '그림 검토 필요', tone: 'mine' }} title={name}>
       <button type="button" className="btn" onClick={() => onFocusMotion(target.stageId, 'review')}>그림 검토 열기</button>

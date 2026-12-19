@@ -485,6 +485,12 @@ export function Editor({
   useEffect(() => {
     if (draftHash) onDraft?.(draftHash)
   }, [draftHash, onDraft])
+  // With 다시 하기 too: a step undone the moment after it came from outside is still seen.
+  const historyTop = view ? `${view.history.length}:${view.history[0]?.id ?? ''}:${view.canRedo}` : null
+  const onHistory = character?.onHistory
+  useEffect(() => {
+    if (historyTop) onHistory?.(historyTop)
+  }, [historyTop, onHistory])
   useLayoutEffect(() => {
     const area = stageRef.current
     if (!area || !width || !height || !autoFit) return

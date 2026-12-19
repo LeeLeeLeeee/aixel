@@ -14,7 +14,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { RUN_IPC, type RunView } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { colorsOf, confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
-import { toStageScreen } from './stageScreen'
+import { makeFromModel, toStageScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, expectMotion, expectNewMotion, openStage } from './w82Tabs'
@@ -241,9 +241,9 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         await openStage(page, /^새 동작 만들기/)
         await expectNewMotion(page)
         await button(page, '✓자동 정리').click()
-        const build = button(page, '걷기 만들기')
-        await expect(build).toBeEnabled()
-        await build.click()
+        // W99 k4: 기본 버튼은 「계획 요청」. 방향을 이어 만드는 걷기는 아직 예전 방식(동작 메뉴)으로 만든다.
+        await expect(page.locator('.ws-next')).toHaveText('계획 요청')
+        await makeFromModel(page)
         await expectMotion(page, '걷기', 120_000)
       })
 

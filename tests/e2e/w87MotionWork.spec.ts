@@ -17,6 +17,7 @@ import { defaultMotions } from '../../src/shared/mannequinMotion'
 import { MOTIONS_IPC } from '../../src/shared/motions'
 import { pauseIpc } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
+import { makeFromModel } from './stageScreen'
 import { expectMotion, expectNewMotion } from './w82Tabs'
 
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -60,7 +61,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       await expect(cuts).toHaveCount(6)
       await expect(name).toHaveValue('걷기')
       await expect(state).toHaveText(/^기본 동작 · 6컷 · /)
-      await expect(next).toHaveText('걷기 만들기')
+      await expect(next).toHaveText('계획 요청')
       // 새 동작 자리는 그림을 고치지 않는다(도구 없음); 그림 위는 고른 컷의 모형 안내와 손잡이.
       await expect(page.locator('.ws-tools').getByRole('button', { name: '연필', exact: true })).toHaveCount(0)
       await expect(page.locator('.ms-guide-canvas')).toBeVisible()
@@ -181,9 +182,9 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
 
       // 이름을 바꿔 만들기: 「걷기 둘」로 만들어지고 그 동작이 열린다.
       await name.fill('걷기 둘')
-      await expect(next).toHaveText('걷기 둘 만들기')
+      await expect(next).toHaveText('계획 요청')
       await expect(crumb(page)).toHaveText(/동작 없음 · 걷기 둘/)
-      await next.click()
+      await makeFromModel(page)
       await expect(name).toHaveCount(0, { timeout: 300_000 })
       await expectMotion(page, '걷기 둘', 60_000)
       await expect(cuts).toHaveCount(6)
@@ -216,7 +217,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       await expectNewMotion(page)
       await expect(name).toHaveValue('천천히 대기')
-      await expect(next).toHaveText('천천히 대기 만들기')
+      await expect(next).toHaveText('계획 요청')
       await expect(pace).toHaveAttribute('title', kept!)
       await expect(page.getByRole('button', { name: '자동 정리', exact: true })).toHaveAttribute('aria-pressed', 'false')
     })
@@ -307,7 +308,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       const leave = () => page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await asset.click()
       await expectNewMotion(page)
-      await next.click()
+      await makeFromModel(page)
       await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expectMotion(page, '걷기', 60_000)
       const handle = await openAsset(fixture.library, assetId)
@@ -430,7 +431,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       // 늦게 온 응답은 그 동작의 것: 걷기의 답을 기다리는 사이 대기로 옮기면 대기 화면은 그대로다.
       await pickMenu(page, '새 동작 · 대기')
       await expectNewMotion(page)
-      await next.click()
+      await makeFromModel(page)
       await expectMotion(page, '대기', 300_000)
       const idleId = `motion-${(await openAsset(fixture.library, assetId)).meta.motions['대기']}`
       await leave()
@@ -590,7 +591,8 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await page.getByRole('checkbox', { name: '컷 2 고르기', exact: true }).check()
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
-      await expectMotion(page, made)
+      // 1280px에서 요청 줄이 열리면 단계 탭은 줄의 폭 규칙대로 메뉴로 접힐 수 있어, 동작 이름으로 확인한다.
+      await expect(crumb(page)).toContainText(made)
       await expect(page.locator('.ws-bar-tools')).toContainText('컷 2')
       await expect(next).toHaveText('다시 요청 · 1컷')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()

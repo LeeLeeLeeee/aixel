@@ -1,0 +1,8 @@
+{
+  "maxCuts": 16,
+  "minMs": 20,
+  "maxMs": 2000,
+  "maxPoseText": 400,
+  "heightTolerance": 2,
+  "footTolerance": 1
+}
