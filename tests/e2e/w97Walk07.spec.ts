@@ -6,7 +6,6 @@ import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { armHands, weaponBoneOf } from '../../src/core/methods/pixel/weaponBone'
 import { rigLayer } from '../../src/core/stages/rigStages'
@@ -82,6 +81,7 @@ test('7-1. 직접 칠한 픽셀을 손질 판으로 확정', async ({}, testInfo
   try {
     const asset = await openAsset(fixture.library, assetId)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const previous = await touch.latestVersion()
     const python = join(fixture.userData, 'cleanup-python')
     const hold = join(fixture.userData, 'hold-cleanup')
     const started = join(fixture.userData, 'cleanup-started')
@@ -113,17 +113,20 @@ exec "$(cat "$dir/python-path")" "$@"
         await rm(hold, { force: true })
       }
       await expect(workspace.locator('.ws-tools').getByRole('button', { name: '직접 칠하기' })).toBeEnabled()
-      await shot(page, testInfo, '01-touch-confirm-blocked')
       const confirm = page.locator('.ws-next').and(button(page, '픽셀 손질 확정'))
-      test.fail(true, 'walk-findings-walk-b.md 7-1 · 손질 화면으로 돌아가면 「픽셀 손질 확정」이 표시되지 않음')
       await expect(confirm).toBeEnabled()
+      await shot(page, testInfo, '01-touch-confirm-ready')
+      const painted = await pixelsOf(asset, (await touch.readDraft()).document)
+      await confirm.click()
+      await expect.poll(async () => (await touch.latestVersion())?.version).toBe((previous?.version ?? 0) + 1)
+      expect(await pixelsOf(asset, (await touch.latestVersion())!.document)).toEqual(painted)
     })
   } finally {
     await fixture.dispose()
   }
 })
 
-test('7-3. 마지막 휘두르기 컷 복제', async ({}, testInfo) => {
+test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({}, testInfo) => {
   test.setTimeout(120_000)
   const { fixture, assetId, open } = await tallCopy('W97 휘두르기 컷 복제')
   try {
@@ -139,11 +142,20 @@ test('7-3. 마지막 휘두르기 컷 복제', async ({}, testInfo) => {
       await cuts.last().click()
       await button(page, '편집').click()
       const duplicate = page.getByRole('menuitem', { name: '컷 복제', exact: true })
-      await expect(duplicate).toBeEnabled()
-      await duplicate.click()
-      await shot(page, testInfo, '03-swing-fixed-cuts')
-      test.fail(true, 'walk-findings-walk-b.md 7-3 · 「컷 복제」를 눌러도 기존 4컷이 유지됨')
-      await expect.poll(async () => (await store.readDraft()).document.frames.length).toBe(5)
+      await expect(duplicate).toBeDisabled()
+      const why = '컷 수와 순서는 「새 동작 만들기」에서 정합니다'
+      const note = page.getByRole('menu', { name: '편집' }).getByText(why, { exact: true })
+      await expect(note).toBeInViewport()
+      for (const name of ['빈 컷 추가', '컷을 앞으로 옮기기', '컷을 뒤로 옮기기', '컷 삭제']) {
+        await expect(page.getByRole('menuitem', { name, exact: true })).toBeDisabled()
+      }
+      await duplicate.scrollIntoViewIfNeeded()
+      await expect(note).toBeInViewport()
+      await shot(page, testInfo, '03-swing-controls-disabled')
+      await button(page, '편집').click()
+      await expect(button(page, '컷 더하기')).toBeDisabled()
+      await expect(cuts).toHaveCount(4)
+      expect((await store.readDraft()).document.frames).toHaveLength(4)
     })
   } finally {
     await fixture.dispose()
@@ -163,12 +175,15 @@ test('7-5. 관절 편집기에서 무기 관절 만들기', async ({}, testInfo)
       await expect(page.locator('.wt-cut')).toHaveCount(1)
       await page.locator('.ws-timeline .wt-row-name').getByText('오른 손목', { exact: true }).last().click()
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
-      await shot(page, testInfo, '05-joints')
       expect(await weaponHand(joints)).toBeUndefined()
       const weapon = button(page, '무기 관절 만들기')
-      if (await weapon.isVisible()) await weapon.click()
-      test.fail(true, 'walk-findings-walk-b.md 7-5 · 관절 편집기에 「무기 관절 만들기」가 표시되지 않음')
+      await expect(weapon).toBeEnabled()
+      await shot(page, testInfo, '05-weapon-action')
+      await weapon.click()
       await expect.poll(() => weaponHand(joints), { timeout: 2_000 }).toBe('right')
+      await expect(weapon).toHaveCount(0)
+      await expect(page.locator('.ws-timeline .wt-row-name').getByText('무기 끝', { exact: true })).toBeVisible()
+      await shot(page, testInfo, '05-weapon-made')
     })
   } finally {
     await fixture.dispose()
@@ -245,18 +260,11 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
 
         const newDocument = (await touch.readDraft()).document
         const painted = await pixelsOf(source, newDocument)
-        const confirm = button('픽셀 손질 확정').first()
-        if (await confirm.isEnabled({ timeout: 500 }).catch(() => false)) {
-          await confirm.click()
-        } else {
-          // 7-1: continue from the same hand-edited draft when its confirmation button is missing.
-          const openTori = await reopen()
-          await touch.commitVersion('human')
-          await openTori()
-        }
+        await action('픽셀 손질 확정').click()
         const touchVersion = (previous?.version ?? 0) + 1
         await expect.poll(async () => (await touch.latestVersion())?.version).toBe(touchVersion)
         expect(await pixelsOf(source, (await touch.latestVersion())!.document)).toEqual(painted)
+        await expect(action('자세 확인으로')).toBeEnabled()
         await openStage(page, /^자세/)
         for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(label)).toBeEnabled()
         await capture('01-pose-choices')
@@ -343,7 +351,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         expect((await store.readDraft()).origin?.inputs).toContainEqual(newBasis)
       })
 
-      await test.step('동작 편집기의 「컷 복제」, 컷 시간, 「레이어 더하기」', async () => {
+      await test.step('동작 편집기의 컷 수 안내, 컷 시간, 「레이어 더하기」', async () => {
         await menu(/^등불 휘두르기/)
         await expectMotion(page, '등불 휘두르기')
         await button('옛 기준 그대로 쓰기').click()
@@ -356,31 +364,10 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const store = await stage('motion-' + (await openAsset(fixture.library, assetId)).meta.motions['등불 휘두르기'])
         const asset = store.asset
         const before = await store.readDraft()
-        const original = before.document.frames[3]
-        await (await edit('컷 복제')).click()
-        await expect.poll(async () => (await store.readDraft()).document.frames.length, { timeout: 2_000 }).toBe(5).catch(() => undefined)
-        let duplicated = await store.readDraft()
-        if (duplicated.document.frames.length === 4) {
-          // 7-3: check the copy's content using the same editor operation on the saved draft.
-          const openTori = await reopen()
-          const copy = duplicateFrame(before.document, original.id)
-          await store.applyEdit({ author: 'human', reason: '컷 복제', baseHash: documentHash(duplicated.document), changes: copy.changes })
-          duplicated = await store.readDraft()
-          await openTori()
-          await menu(/^등불 휘두르기/)
-        }
-        await expect(cuts).toHaveCount(5)
-        const copy = duplicated.document.frames[4]
-        expect(copy.id).not.toBe(original.id)
-        expect(copy.durationMs).toBe(200)
-        expect(await pixelsOf(asset, duplicated.document, copy.id)).toEqual(await pixelsOf(asset, before.document, original.id))
-        expect(duplicated.document.frames.slice(0, 4)).toEqual(before.document.frames)
-        await capture('03-swing-duplicated')
-        // The following request works on the four original cuts.
-        const openTori = await reopen()
-        await store.replaceDraft(before.document, 'human', before.origin ?? { inputs: [], startedFrom: null }, duplicated)
-        await openTori()
-        await menu(/^등불 휘두르기/)
+        await expect(await edit('컷 복제')).toBeDisabled()
+        await expect(page.getByText('컷 수와 순서는 「새 동작 만들기」에서 정합니다', { exact: true })).toBeInViewport()
+        await expect(cuts).toHaveCount(4)
+        await button('편집').click()
         await (await edit('레이어 더하기')).click()
         await expect(page.locator('.wt-row-name').filter({ hasText: '새 레이어' }).first()).toBeVisible()
         await cuts.nth(2).click()
@@ -513,15 +500,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await page.locator('.ws-timeline .wt-row-name').getByText('오른 손목', { exact: true }).last().click()
         expect(await weaponHand(joints)).toBeUndefined()
         const weapon = button('무기 관절 만들기')
-        if (await weapon.isVisible()) {
-          await weapon.click()
-        } else {
-          // 7-5: the workspace omits the button for this same 05 edit.
-          const openTori = await reopen()
-          await editWeapon(joints, true)
-          await openTori()
-          await openStage(page, /^관절/)
-        }
+        await weapon.click()
         await expect.poll(() => weaponHand(joints)).toBe('right')
         const weaponRow = page.locator('.wt-row-name').filter({ hasText: /무기/ }).first()
         await expect(weaponRow).toBeVisible()
@@ -534,13 +513,13 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
           const rig = version && rigLayer(version.document)
           return rig?.skeleton && weaponBoneOf(rig.skeleton)
         }
-        if (!/^자세 확정(?! 전)/.test(await state.textContent() ?? '')) {
+        const skeleton = rigLayer((await joints.readDraft()).document)!.skeleton!
+        const rightHand = armHands(skeleton).find(({ arm }) => arm === 'right')!.hand
+        // The fixture can already have a confirmed pose with this same weapon joint.
+        if ((await confirmedWeapon())?.parent !== rightHand) {
           await confirmPose('오른손 무기 관절과 부위를 확인했습니다.')
         }
-        const skeleton = rigLayer((await joints.readDraft()).document)!.skeleton!
-        await expect.poll(confirmedWeapon).toMatchObject({
-          id: 'weapon', parent: armHands(skeleton).find(({ arm }) => arm === 'right')!.hand
-        })
+        await expect.poll(confirmedWeapon).toMatchObject({ id: 'weapon', parent: rightHand })
         await menu('새 동작 · 공격')
         const name = '등불 휘두르기 각도'
         await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)

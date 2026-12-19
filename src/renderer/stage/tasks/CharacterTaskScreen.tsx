@@ -306,6 +306,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   }
   if (taskId === 'pixel' && !viewingOld && !recordPicture) {
     const shown = canceledAction(kind, { chip: words.chip, text: failed ?? message }, canceled)
+    const openFromPixel = (other: CharacterTaskView): void => {
+      // An existing pose handles a new touch version in the workspace, even if the model is stale.
+      const inWorkspace = view.graph.kind === 'character' && other.id === 'pose' && other.versions.length > 0
+      p.onStage(inWorkspace ? other.representativeStageId : taskEntryStage(other, view.stages))
+    }
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         <PixelTask workspace={{
@@ -313,13 +318,13 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           tasks: [
             ...view.tasks.map((other) => ({
               id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
-              current: other.id === taskId, open: () => p.onStage(taskEntryStage(other, view.stages))
+              current: other.id === taskId, open: () => openFromPixel(other)
             })),
             { id: 'send', label: '게임에 보내기', status: '', open: p.onSend }
           ],
           cancel: cancelButton ? { id: 'cancel', label: '그만두기', disabledWhy: run?.stopping ? '멈추는 중' : null, run: () => void cancel() } : null,
           next: kind !== 'done' ? null : nextTask ? { id: nextTask.id, label: `${TASK_NAMES[nextTask.id]}${wordRo(TASK_NAMES[nextTask.id])}`,
-            run: () => p.onStage(taskEntryStage(nextTask, view.stages)) }
+            run: () => openFromPixel(nextTask) }
             : nextStage ? { id: nextStage.def.id, label: nextStage.def.label, run: () => p.onClassic?.(nextStage.def.id) }
               : finished ? { id: 'send', label: '게임에 보내기', run: p.onSend, disabledWhy: finished.send.lockedWhy } : null
         }} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
