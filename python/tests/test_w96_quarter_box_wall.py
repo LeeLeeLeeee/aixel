@@ -34,16 +34,23 @@ class QuarterBoxWallTest(unittest.TestCase):
         self.assertEqual(quarter.atlas("bottom", 3, 2, 3), (1, 2))
         self.assertEqual(quarter.atlas("bottom", 3, 2, 3, True), (1, 5))
 
+    def test_positions(self):
+        for case in FIXTURE["positions"]:
+            self.assertEqual(quarter.positions(case["tileSize"], case["rows"], case["u"], case["v"]), case["expected"])
+
     def test_rotated_rooms(self):
-        self.assertEqual([case["name"] for case in FIXTURE["cases"]], ["rect", "L", "cross"])
+        self.assertEqual([case["name"] for case in FIXTURE["cases"]],
+                         ["rect", "L", "cross", "branch", "diagonal", "passage", "thick", "open"])
         for case in FIXTURE["cases"]:
             self.assertEqual(len(case["picks"]), 8)
             for pick in case["picks"]:
                 with self.subTest(room=case["name"], r=pick["r"], low=pick["lowFrontWalls"]):
-                    rows, pieces, shades = quarter.room_pieces(case["rows"], pick["r"], pick["lowFrontWalls"])
-                    table = [["DD" if c == "D" else "--" for c in row] for row in rows]
-                    for (x, y), (column, row) in pieces.items():
+                    result = quarter.room_pieces(case["rows"], pick["r"], pick["lowFrontWalls"])
+                    self.assertEqual(list(map(list, result.unfit)), pick["unfit"])
+                    self.assertEqual(list(map(list, result.unclosed)), pick["unclosed"])
+                    table = [["DD" if c == "D" else "--" for c in row] for row in result.rows]
+                    for (x, y), (column, row) in result.pieces.items():
                         table[y][x] = f"{column:x}{row}"
-                    for (x, y), shade in shades.items():
+                    for (x, y), shade in result.shades.items():
                         table[y][x] = f"s{shade}"
                     self.assertEqual(["".join(line) for line in table], pick["table"])
