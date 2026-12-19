@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { RUN_TOOLS, type RunTool, type RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
 import { DEFAULT_PIXELIZATION_TOOL, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
@@ -120,7 +120,9 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   }, [pixelizing])
 
   // What this 시안 is at: the view shown under the flow line, 건너뛰기, 픽셀화 원본과 목표 (per 시안, reset on another pick).
-  const [shownView, setShownView] = useState<FlowView | null>(null)
+  const [shown, setShown] = useState<{ candidate: typeof picked; view: FlowView } | null>(null)
+  const shownView = shown?.candidate === picked ? shown.view : null
+  const setShownView = useCallback((view: FlowView) => setShown({ candidate: picked, view }), [picked])
   const [skipped, setSkipped] = useState(false)
   const [sourceChoice, setSourceChoice] = useState<{ key: string | null; value: 'improved' | 'design' | null } | null>(null)
   const { settings, error: settingsError } = useStageSettings()
@@ -153,7 +155,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       ? { width: storedSize[0], height: storedSize[1], characterHeight: storedSize[2] } : null : temporaryTarget
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
-    setShownView(null)
     setSkipped(false)
     setSourceChoice(null)
     setTemporaryTarget(null)
@@ -294,13 +295,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       onDecide={decidePixelize} />
   ) : null
 
-  // A new 개선한 시안 or 픽셀화 결과 opens its own view.
-  useEffect(() => {
-    if (improvedReady) setShownView('이미지 개선')
-  }, [improvedReady?.runId])
-  useEffect(() => {
-    if (pxLast?.state === 'ready' || pxLast?.state === 'failed') setShownView('픽셀화')
-  }, [pxLast?.runId])
   const autoView: FlowView = pxRunning || pxLast || pxReceived || skipped ? '픽셀화' : running || last || improved ? '이미지 개선' : '남길 특징'
   const view: FlowView = edit ? '남길 특징' : shownView ?? autoView
 
@@ -426,7 +420,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       view, setView: setShownView, featurePicture, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
       candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
-        received: improved !== null, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
+        received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
         target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool, draftMethod,

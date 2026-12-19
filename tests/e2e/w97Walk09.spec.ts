@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
@@ -14,8 +15,11 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { versionRef } from '../../src/core/stages/state'
 import { sendToGame } from '../../src/core/sendToGame'
 import { exportStageOf } from '../../src/core/stages/kinds'
-import { createMotion, readMotion } from '../../src/core/stages/motions'
-import { StageStore } from '../../src/core/stage'
+import { createMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { seedTouch } from '../fixtures/rigCharacter'
+import { openTaskSend, toStageScreen } from './stageScreen'
+import { lnFixture, tab } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
 
@@ -87,6 +91,19 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
           await expect(next).toHaveText(/검토 요청/)
           await next.click()
           await expect(next).toHaveText(motion + ' 확정', { timeout: 60_000 })
+          if (motion === '걷기') {
+            await showSend()
+            await expect(box.locator('.wa-side-head')).toContainText('기준 그림만 보냄')
+            await expect(box).toContainText('걷기 제외')
+            await shot('01-excluded')
+            await box.getByRole('button', { name: '닫기' }).click()
+            await button('라이브러리').click()
+            await expect(page.getByText('걷기 확정 전', { exact: true })).toBeVisible()
+            await shot('01-library-todo')
+            await button('톨').first().click()
+            await expectMotion(page, motion)
+            await expect(next).toHaveText(motion + ' 확정')
+          }
           await next.click()
           await expect(next).toHaveText('게임에 보내기')
         }
@@ -102,6 +119,25 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await button('라이브러리').click()
         asset = await openAsset(fixture.library, assetId)
         await new StageStore<PixelDocument>(asset, '06-parts').commitVersion('human')
+        await page.reload()
+        await tab(page, '내보내기').click()
+        const batch = page.locator('.export-card')
+        await batch.getByRole('button', { name: /^안 보낸 판 \d+개 보내기$/ }).click()
+        const fix = batch.getByRole('button', { name: '동작 먼저 고치기', exact: true })
+        await expect.soft(batch).toContainText('걷기', { timeout: 2_000 })
+        await expect.soft(batch).toContainText('등불 휘두르기', { timeout: 2_000 })
+        await expect.soft(batch.getByRole('button', { name: '그대로 보내기', exact: true })).toBeEnabled({ timeout: 2_000 })
+        await expect.soft(fix).toBeEnabled({ timeout: 2_000 })
+        await shot('02-batch-old-motions')
+        if (await fix.isVisible()) {
+          await fix.click()
+          await expect(next).toHaveText('새 기준 고르기')
+          expect(existsSync(join(fixture.bundleDir(assetId), 'export.json'))).toBe(false)
+          await button('라이브러리').click()
+        } else {
+          await batch.getByRole('button', { name: '취소', exact: true }).click()
+        }
+        await tab(page, /^에셋/).click()
         await button('톨').first().click()
         await showSend()
         await send()
@@ -152,6 +188,61 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         const effectBundle = JSON.parse(await readFile(join(fixture.bundleDir(spark.meta.assetId), 'export.json'), 'utf8'))
         expect(effectBundle.kind).toBe('effect')
         await shot('03-effect-sent')
+        await effectSend.getByRole('button', { name: '닫기', exact: true }).click()
+      })
+
+      await test.step('일괄 확인에서 그대로 보내면 옛 기준 동작도 보관함에 남음', async () => {
+        await button('라이브러리').first().click()
+        asset = await openAsset(fixture.library, assetId)
+        await new StageStore<PixelDocument>(asset, '06-parts').commitVersion('human')
+        await page.reload()
+        await tab(page, '내보내기').click()
+        const batch = page.locator('.export-card')
+        await batch.getByRole('button', { name: /^안 보낸 판 \d+개 보내기$/ }).click()
+        await batch.getByRole('button', { name: '그대로 보내기', exact: true }).click()
+        await expect(batch).toContainText('이전 기준으로 확정한 동작 포함')
+        const bundle = JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8'))
+        expect(bundle.motions['걷기'].cutIds).toHaveLength(6)
+        expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(4)
+      })
+
+      await test.step('확정한 걷기를 고친 뒤 목록에서 확인하고, 할 일에서 3번 컷 다시 요청 열기', async () => {
+        asset = await openAsset(fixture.library, assetId)
+        const walk = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
+        const before = (await walk.readDraft()).document
+        const duration = before.frames[2].durationMs
+        await walk.saveEdit({ author: 'human', baseHash: documentHash(before),
+          changes: [{ type: 'value', path: ['frames', 2, 'durationMs'], before: duration, after: duration + 20 }] })
+        const draft = (await walk.readDraft()).document
+        await recordMotionReview(walk, documentHash(draft), (await readMotion(walk)).source,
+          'codex', '1번째 보기 · 확인\n- 3번 컷 · 시험 컷 지적 (작은 문제)', [])
+        await page.reload()
+        await tab(page, /^에셋/).click()
+        const row = page.getByRole('row').filter({ has: button('톨') })
+        await expect.soft(row.getByRole('cell', { name: /걷기 확정 전/ })).toBeVisible({ timeout: 5_000 })
+        await shot('04-library-pending-walk')
+        await button('톨').first().click()
+        await openStage(page, /^손질$/)
+        await toStageScreen(page)
+        const todos = page.getByRole('region', { name: '할 일', exact: true })
+        const finding = todos.locator('.todo-group').filter({ hasText: '시험 컷 지적' })
+        await expect(finding).toBeAttached()
+        const other = finding.locator('xpath=ancestor::details[contains(@class, "todo-other") and not(@open)]/summary')
+        if (await other.count()) await other.click()
+        const fold = finding.locator(':scope > details > summary')
+        if (await fold.count()) await fold.click()
+        await finding.getByRole('button', { name: '편집기에서 컷을 확인한 뒤 다시 검토', exact: true }).click()
+        await expect(page.locator('.wt-cut').nth(2)).toHaveAttribute('aria-pressed', 'true')
+        await button('편집').click()
+        const retry = page.getByRole('menuitem', { name: '고른 컷만 다시 요청', exact: true })
+        await expect.soft(retry).toBeEnabled({ timeout: 2_000 })
+        if (await retry.isEnabled()) {
+          await retry.click()
+          await expect(page.getByRole('combobox', { name: '범위', exact: true }).locator('option:checked')).toHaveText(/컷 3$/)
+          await shot('05-todo-cut-redo')
+        } else {
+          await page.keyboard.press('Escape')
+        }
       })
     })
   } finally {
@@ -229,6 +320,59 @@ test('9. game-workbench에서 톨 선택해 받기', async ({}, testInfo) => {
       await page.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
     } finally {
       await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, testInfo) => {
+  const fixture = await lnFixture('W99 몸 틀 없이 보내기')
+  try {
+    const { root } = fixture.library
+    const { asset } = await createCharacter(root, { gameId: null, name: '그림만 만든 캐릭터', request: '그림만 보냅니다.' })
+    const picture = blankImage(32, 32)
+    for (let y = 6; y < 30; y++) for (let x = 12; x < 20; x++) setPixel(picture, x, y, '#c0602e')
+    await seedTouch(asset, picture)
+    const touch = await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    await pixel.createDraft(touch.document, 'human')
+    await pixel.commitVersion('human')
+    const output = process.env.W97_WALK_SHOTS
+    await fixture.run(async (page) => {
+      await page.getByRole('button', { name: '그림만 만든 캐릭터', exact: true }).click()
+      await openTaskSend(page)
+      const back = page.getByRole('button', { name: /^손질로 돌아가기/ })
+      await expect(back).toBeEnabled()
+      await page.screenshot({ path: output ? join(output, '09-bodyless-send.png') : testInfo.outputPath('09-bodyless-send.png') })
+      await back.click()
+      await expect(currentStage(page)).toHaveText('손질')
+      await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeVisible()
+    }, 1280)
+    for (const exit of ['단계 메뉴', '돌아가기 버튼']) {
+      await test.step('첫 맞춤에서 ' + exit + '으로 픽셀 손질 열기', async () => {
+        const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env,
+          AIXEL_OPEN: JSON.stringify({ library: root, assetId: asset.meta.assetId, screen: 'motions' }) } })
+        try {
+          const page = await app.firstWindow()
+          await page.setViewportSize({ width: 1280, height: 900 })
+          const task = page.locator('.ws-task')
+          await expect(page.locator('.wa-pose-first-picture')).toBeVisible()
+          await expect(task).toBeEnabled()
+          await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeEnabled()
+          if (exit === '단계 메뉴') {
+            await task.click()
+            const filename = '09-first-fit-menu.png'
+            await page.screenshot({ path: output ? join(output, filename) : testInfo.outputPath(filename) })
+            await page.getByRole('menu', { name: '단계' }).getByRole('menuitem', { name: /^손질(?:\s|$)/ }).click()
+          } else {
+            await page.getByRole('button', { name: '손질로 돌아가기', exact: true }).click()
+          }
+          await expect(currentStage(page)).toHaveText('손질')
+        } finally {
+          await app.close()
+        }
+      })
     }
   } finally {
     await fixture.dispose()

@@ -350,11 +350,11 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       : partial && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
   return <WorkspaceFrame root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
+    viewMenu={onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : undefined}
     tasks={[{ tasks: [
       { id: 'first', label: '첫 컷', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
       { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
-      { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) },
-      ...(onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', status: '', open: () => onClassic(stageId) }] : [])
+      { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) }
     ] }]}
     state={status} next={next} toolWidth={730}
     bar={<>

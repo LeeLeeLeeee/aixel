@@ -17,7 +17,7 @@ export function unsentVersions(library: LibraryView, views: Map<string, StageVie
   return library.assets.flatMap((row) => {
     if (row.migrationState) return []
     const latest = views.get(row.assetId)?.find((s) => s.def.id === exportStages.get(row.assetId))?.versions.at(-1)
-    return latest && !latest.exported && !row.includedVersions?.includes(latest.version) ? [{ assetId: row.assetId, name: row.name, version: latest.version, roomWarning: row.roomWarning }] : []
+    return latest && !latest.exported && !row.includedVersions?.includes(latest.version) ? [{ assetId: row.assetId, name: row.name, kind: row.kind, version: latest.version, roomWarning: row.roomWarning }] : []
   })
 }
 

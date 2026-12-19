@@ -37,6 +37,8 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
   const loading = !preview && !error
   const baseDirection = base?.direction ? `${DIRECTION_WORDS[base.direction]} 1장` : '기준 방향 1장'
   const directionHint = preview?.sideView ? '옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전' : baseDirection
+  const motionCount = baseMotions.filter(({ exclusion }) => !exclusion).length
+  const summary = motionCount ? `동작 ${motionCount}` : base ? '기준 그림만 보냄' : loading ? '읽는 중' : '보낼 판 없음'
   const already = preview?.blockers.length === 1 ? sentBlocker.exec(preview.blockers[0]) : null
   const blocked = !preview || preview.baseVersion === null || preview.blockers.length > 0
   const old = !!preview?.olderSourceMotions.length
@@ -60,18 +62,18 @@ export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
   }
   return (
     <div className="wa-side" aria-label="게임에 보내기 확인">
-      <div className="wa-side-head"><h2>게임에 보내기</h2><span className="wa-bar-text">{baseMotions.length ? `동작 ${baseMotions.length}` : '자세만'}</span></div>
+      <div className="wa-side-head"><h2>게임에 보내기</h2><span className="wa-bar-text">{summary}</span></div>
       <dl>
         <dt>받는 곳</dt><dd><span className="wa-chip wa-chip-off">aixel 보관함 → {gameName}</span></dd>
         <dt>보낼 판</dt><dd><span className="wa-chip">{base ? `${base.label} ${base.version ?? '-'}판` : loading ? '읽는 중' : '보낼 판 없음'}</span></dd>
         <dt>동작</dt><dd>{baseMotions.length ? baseMotions.map((row) => (
           <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
-            {row.exclusion ? '' : '✓'}{row.name} {row.version === null ? '확정 판 없음' : `${row.version}판 · ${row.frameCount}컷`}{row.olderSource ? ' · 옛 기준' : ''}
+            {row.exclusion ? `${row.name} 제외` : `✓${row.name} ${row.version}판 · ${row.frameCount}컷${row.olderSource ? ' · 옛 기준' : ''}`}
           </span>
         )) : <span className="wa-chip wa-chip-off">동작 없음 · 자세만</span>}</dd>
         <dt>방향</dt><dd>{directions.length ? directions.map((row) => (
           <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
-            {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}
+            {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}{row.exclusion ? ' 제외' : ''}
           </span>
         )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>
