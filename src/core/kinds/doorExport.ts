@@ -9,7 +9,6 @@ import type { PropJson } from '../../shared/kinds'
 import { DOOR_SIDE_LABELS, DOOR_SIDES, DOOR_STATE_LABELS, DOOR_STATES, type DoorSide, type DoorState, type TileKindSettings } from '../../shared/tileKinds'
 import { saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { publish } from '../exportBundle'
 import { sha256 } from '../hash'
 import { libraryPaths, type Library } from '../library'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -51,9 +50,10 @@ const json = (value: object) => Buffer.from(`${JSON.stringify(value, null, 2)}\n
 /**
  * Publishes the cells of `version` (the door set's confirmed 05) under one export version, then removes the bundles of
  * cells this version no longer has (잠김 left out on a later send). Marks the version sent like any other send.
+ * `publish` is exportBundle's (passed in so this module does not import it back).
  */
 export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: StageStore, version: VersionFile<PixelDocument>,
-  settings: Extract<TileKindSettings, { kind: 'door' }>) {
+  settings: Extract<TileKindSettings, { kind: 'door' }>, publish: (tmpDir: string, finalDir: string) => Promise<void>) {
   const doc = version.document
   const { tileSize: size, states, exitSet } = settings.door
   if (doc.finish?.kind !== 'door') throw new Error('문틀 벌의 마무리를 먼저 실행해 주세요.')
