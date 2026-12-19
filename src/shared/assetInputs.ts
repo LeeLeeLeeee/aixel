@@ -127,7 +127,8 @@ export interface AssetOutputChoice {
   gameId?: string | null
   view?: 'side' | 'top-down' | 'quarter'
   /** W96: a 「상자 안」 wall set's cell, so 문틀 벌 lists only those. */
-  boxWall?: { tileSize: number }
+  /** A 「상자 안」 wall set: its cell and view (a door set takes a wall set of its game's view). */
+  boxWall?: { tileSize: number; view: 'top-down' | 'quarter' }
   /** W96: the set name of a door set or a door frame prop, so a new one does not take it. */
   exitSet?: string
 }

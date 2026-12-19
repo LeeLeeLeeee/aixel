@@ -385,7 +385,9 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     playing, setPlaying, repeat: loop, setRepeat: setLoop })
   const motionFrame = Math.max(0, timelineFrameIndex(spans, playback.sceneMs))
   const showMotion = motion && (motion.island || motion.river)
-  const showRoom = p.kind === 'wall' && layout === 'room' && room && !resultPicture
+  // W96: a quarter door set's 05 shows its wall set's turnable rooms (closed beside open), as the wall set's does.
+  const quarterDoor = settings?.kind === 'door' && settings.door.view === 'quarter'
+  const showRoom = (p.kind === 'wall' || quarterDoor) && layout === 'room' && room && !resultPicture
   // The canvas shows a picture (else a failure is said in its place).
   const hasPicture = !!(showMotion || showRoom || resultPicture || result?.afterPreview || draftPicture || parts.length || background || check)
   const tools = [
@@ -605,7 +607,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         {pieces.map((_, i) => <option key={i} value={i}>조각 {i + 1}</option>)}
       </select> : null}
       {changedWords ? <button className="ws-btn" onClick={() => setShowSettings(true)}>새 판 고르기</button> : null}
-      {boxWall && settings.wall.view === 'top-down' && stageId === WALL_FINISH_STAGE && stage.state === 'confirmed' && p.onMakeDoorSet
+      {boxWall && stageId === WALL_FINISH_STAGE && stage.state === 'confirmed' && p.onMakeDoorSet
         ? <button type="button" className="ws-btn" onClick={p.onMakeDoorSet}>이 벽에 맞는 문틀 벌 만들기</button> : null}
       {cut && brokenSeams ? <button className="ws-btn" disabled={!canEdit} onClick={() => void edit({ kind: 'restore-seams', cut: cut.id })}>이음 되돌리기</button> : null}
       {cut && p.candidate?.onFillHoles && !boxWall ? <button className="ws-btn" disabled={!canEdit} onClick={() => {
@@ -658,7 +660,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         </div>
         : showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
           label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
-        : showRoom && boxWall && settings.wall.view === 'quarter' ? <QuarterRoom sheet={room} />
+        : showRoom && (quarterDoor || boxWall && settings.wall.view === 'quarter') ? <QuarterRoom sheet={room} />
         : showRoom ? <div className="tw-preview"><img src={room} alt={boxWall ? '견본 방 · 十자 방과 네 방향 문 방' : settings?.kind === 'wall' && settings.wall.view === 'top-down' ? '견본 방 · 사각 방과 꺾인 방' : '인물을 세운 견본 방'} /></div>
         // W84: a tileset's result is its pieces on one sheet, over the checker (a 빈 곳 덮개's first piece is clear).
         : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"

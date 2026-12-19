@@ -161,8 +161,19 @@ export const DOOR_STATE_LABELS: Readonly<Record<DoorState, string>> = { closed: 
 export const DOOR_WALL_SLOT = 'wall'
 export const DOOR_LEAF_SLOT = 'material'
 
+/**
+ * W96 쿼터뷰: the frames of a quarter door set, one row each, a T × 2T cell like a wall piece. Every screen side at the
+ * wall's full height, then the sides a room's 「앞벽 낮게」 lowers (screen S and E) at the low height.
+ */
+export type DoorWallHeight = 'high' | 'low'
+export const QUARTER_DOOR_FRAMES: readonly { side: DoorSide; height: DoorWallHeight }[] = [
+  ...DOOR_SIDES.map((side) => ({ side, height: 'high' as const })),
+  { side: 'down', height: 'low' }, { side: 'side-right', height: 'low' }
+]
+
 export interface DoorSettings {
-  view: 'top-down'
+  /** The wall set's view: a top-down set has one row per side, a quarter set `QUARTER_DOOR_FRAMES`. */
+  view: 'top-down' | 'quarter'
   /** The wall set's cell. */
   tileSize: number
   /** A 「상자 안」 wall set of this library (input slot `wall`: its confirmed 05 version). */
@@ -178,8 +189,17 @@ export interface DoorSettings {
   exitSet: string
 }
 
+/** The rows of a door set's atlas: one per side, or one per frame (side and height) of a quarter set. */
+export const doorFrames = (door: Pick<DoorSettings, 'view'>): readonly { side: DoorSide; height?: DoorWallHeight }[] =>
+  door.view === 'quarter' ? QUARTER_DOOR_FRAMES : DOOR_SIDES.map((side) => ({ side }))
+
+/** One frame's cell: T × T, or T × 2T for a quarter set (the wall piece's). */
+export const doorCell = (door: Pick<DoorSettings, 'view' | 'tileSize'>) =>
+  ({ width: door.tileSize, height: door.view === 'quarter' ? 2 * door.tileSize : door.tileSize })
+
 export function doorCanvas(door: DoorSettings): { width: number; height: number } {
-  return { width: door.states.length * door.tileSize, height: DOOR_SIDES.length * door.tileSize }
+  const cell = doorCell(door)
+  return { width: door.states.length * cell.width, height: doorFrames(door).length * cell.height }
 }
 
 export const TOP_WALL_ROLES = topWallRules.pieces.slice(0, topWallRules.required)
@@ -630,8 +650,9 @@ export function wallSettingsProblem(wall: WallSettings): string | null {
 }
 
 export function doorSettingsProblem(door: DoorSettings): string | null {
-  if (door.view !== 'top-down') return '문틀 벌은 위에서 봄 게임에서 만들 수 있습니다.'
+  if (door.view !== 'top-down' && door.view !== 'quarter') return '문틀 벌은 위에서 봄이나 쿼터뷰 게임에서 만들 수 있습니다.'
   if (!whole(door.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (door.view === 'quarter' && door.tileSize % 2) return '쿼터뷰 문틀 벌의 한 칸은 짝수여야 합니다.'
   if (typeof door.wall !== 'string' || !door.wall) return '상자 안 벽 세트를 골라 주세요.'
   if (typeof door.leaf !== 'string' || !door.leaf) return '문짝 재질 에셋을 골라 주세요.'
   const states = DOOR_STATES.filter((state) => door.states.includes(state))

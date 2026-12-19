@@ -4,7 +4,7 @@
  * holes a fill closed.
  */
 import type { StageCheck, StageView } from '../../../shared/stages'
-import { doorCanvas, isBoxWall, tilesetCanvas, tilesetTileSize, wallPieceHeight, wallSlots, type TileKindSettings } from '../../../shared/tileKinds'
+import { doorCanvas, doorCell, isBoxWall, tilesetCanvas, tilesetTileSize, wallPieceHeight, wallSlots, type TileKindSettings } from '../../../shared/tileKinds'
 import type { TileWorkspacePlacement } from '../../../shared/tileWorkspace'
 
 /** A part of a picture, in its own pixels. */
@@ -20,7 +20,8 @@ export function targetOf(settings: TileKindSettings): { width: number; height: n
   }
   if (settings.kind === 'door') {
     const { width, height } = doorCanvas(settings.door)
-    return { width, height, columns: width / settings.door.tileSize, rows: height / settings.door.tileSize }
+    const cell = doorCell(settings.door)
+    return { width, height, columns: width / cell.width, rows: height / cell.height }
   }
   const { width, height } = wallSlots(settings.wall)
   return { width, height, columns: Math.round(width / settings.wall.tileSize), rows: Math.round(height / (isBoxWall(settings.wall) ? wallPieceHeight(settings.wall) : settings.wall.tileSize)) }
