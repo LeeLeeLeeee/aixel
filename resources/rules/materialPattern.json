@@ -3,6 +3,7 @@
   "minMotifTileFraction": 0.25,
   "maxSmallMotifShare": 0.125,
   "warning": "무늬가 촘촘함",
+  "wallWarning": "재질 주의 · 무늬 촘촘함",
   "request": "벽과 바닥 재질은 큰 색 덩어리로 단순한 반복 무늬를 그립니다. 주된 무늬 덩어리는 가로와 세로 모두 논리 픽셀 {pixels}px 이상으로 잡고, 한 픽셀씩 색을 섞는 잔무늬는 피합니다.",
   "densityCheck": {
     "id": "materialEdgeDensity",

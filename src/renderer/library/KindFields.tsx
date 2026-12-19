@@ -219,7 +219,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
       </div>
     )
   }
-  const { why } = kindSettings('effect', form, profile)
+  // W99 g3 (B18): a wrong 컷 value is said once, on the bar under the form beside 만들기.
   return (
     <div className="kind-fields">
       <div className="field-label">컷</div>
@@ -236,7 +236,6 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <button type="button" className="pill" aria-pressed={form.loop} onClick={() => set({ loop: true })}>반복</button>
         <button type="button" className="pill" aria-pressed={!form.loop} onClick={() => set({ loop: false })}>한 번</button>
       </div>
-      <p className="hint">{why ?? ''}</p>
     </div>
   )
 }

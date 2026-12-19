@@ -66,7 +66,7 @@ test('W82 T1: 시험 맵 · 칠하기, 채우기, 지우개, 되돌리기, 크�
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '모래길', exact: true }).click()
-    await expectStepStatus(page, '맵 칠하기', '남음')
+    await expectStepStatus(page, '맵 칠하기', '건너뜀') // W99 g3 B17: the map is optional
     await openStage(page, '맵 칠하기')
     await expect(currentStage(page)).toHaveText('맵 칠하기')
     await expect(page.getByRole('button', { name: '시험 맵 크기 · 16 × 10칸' })).toBeVisible()
@@ -228,7 +228,7 @@ test('W82 T2: 누른 자리 → 조각과 쓰인 곳 수, 이 자리만 바꿔 �
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.getByRole('button', { name: '모래길', exact: true }).click()
-    await expectStepStatus(page, '맵 칠하기', '남음')
+    await expectStepStatus(page, '맵 칠하기', '건너뜀') // W99 g3 B17: the map is optional
     await openStage(page, '맵 칠하기')
     const small = { cols: 16, rows: 10 }
     // Out past the right edge and back: only the cell at the edge is painted, nothing on the next row.

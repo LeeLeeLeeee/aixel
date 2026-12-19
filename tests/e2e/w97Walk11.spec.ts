@@ -135,7 +135,8 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await redo.click()
           await expect(currentStage(page)).toHaveText('마무리')
           await expect(page.getByLabel('손질할 내용')).toHaveValue(materialPattern.redo.reason)
-          await expect(button(page, '선택한 0칸 다시 요청')).toBeDisabled()
+          // W99 g3 B04: a material redraws all its variants together: no 0칸 lock, the whole cut is asked until cells are picked.
+          await expect(button(page, '전체 다시 요청')).toBeEnabled()
           await page.locator('.tw-drawing.tw-mode-region').click({ position: { x: 40, y: 40 } })
           await expect(button(page, '선택한 1칸 다시 요청')).toBeEnabled()
           await shot('00-material-redo')
