@@ -17,7 +17,7 @@ import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
@@ -357,6 +357,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const kind = graph.kind
   const tileWorkspaceOn = kind === 'material' || kind === 'tileset' || kind === 'wall'
+  const boxWall = stages.some(({ kindPanel }) => kindPanel?.tileSettings?.kind === 'wall' && isBoxWall(kindPanel.tileSettings.wall))
+  const boxPixel = boxWall && stage.def.id === '02-pixel'
+  const [wallToneChoice, setWallToneChoice] = useState<WallTone>()
+  const lastWallTask = boxPixel ? runs.filter(({ target, task }) => target.assetId === assetId && target.stageId === stage.def.id
+    && (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))).sort((a, b) => b.number - a.number)[0]?.task : undefined
+  const wallTone = wallToneChoice ?? (lastWallTask?.kind === 'stage' || lastWallTask?.kind === 'redo' ? lastWallTask.wallTone : undefined) ?? 'auto'
   const situation = stageSituation(stage, graph, stages, runs, labels)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
@@ -710,7 +716,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const refresh = (colors: string[]) => window.aixelStages.previewTilePalette(target, designVersion, size, colors)
         const preview = await refresh([])
         if (!preview.ok) return p.setMessage(preview.error)
-        if ('skipped' in preview) return start(task, designVersion)
+        if ('skipped' in preview) return start(boxPixel ? { ...task, wallTone } : task, designVersion)
         if (preview.changes.length || preview.projection) {
           setPaletteReview({ preview, refresh, start: (choice) => start({ ...task, tilePalette: choice }, designVersion) })
           return
@@ -1780,7 +1786,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const blocks = [...(result?.tileProtection ?? []), ...(result?.tileChecks ?? [])]
       .filter(({ ok, level, id }) => !ok && level === 'block' && id !== 'motion-pattern' && !takenPastCheck(stage.def.id, id))
     let command: WorkspaceCommand | null = null
-    const boxWall = stages.some(({ kindPanel }) => kindPanel?.tileSettings?.kind === 'wall' && isBoxWall(kindPanel.tileSettings.wall))
     const repairTile = async (action: RunTileRepairRequest['action']): Promise<void> => {
       if (!result || p.busy) return
       await once(async () => {
@@ -1867,6 +1872,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       worker={<RunChoiceFields pick={pickedWorker} />}
       onSaveTileset={finishEditing?.onSave}
       settings={(close) => <>
+        {boxPixel ? <label className="field">재질 밝기
+          <select className="input" value={wallTone} onChange={(event) => setWallToneChoice(event.target.value === 'preserve' ? 'preserve' : 'auto')}>
+            <option value="auto">자동</option>
+            <option value="preserve">그대로</option>
+          </select>
+        </label> : null}
         {p.graph.tileMotion && (stage.def.id === TILESET_FINISH_STAGE || stage.def.id === TILESET_MOTION_STAGE) ? <TileMotionSetting
           root={root} assetId={assetId} state={p.graph.tileMotion} setMessage={p.setMessage}
           onChanged={(on, message) => {
