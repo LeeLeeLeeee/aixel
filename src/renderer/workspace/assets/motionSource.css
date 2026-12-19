@@ -30,3 +30,6 @@
 .ws-bar-tools:has(> .wa-bar-group) { flex-wrap: wrap; row-gap: 4px; padding: 4px 0; }
 .ws:has(.wa-bar-group) { grid-template-rows: 40px minmax(48px, auto) minmax(0, 1fr) 180px 40px; }
 .ws.ws-no-timeline:has(.wa-bar-group) { grid-template-rows: 40px minmax(48px, auto) minmax(0, 1fr) 0 40px; }
+
+/* W99 k4: the plan's cells (자세 글, 디딤) fill their cut's column in the cut row. */
+.ms-plan-pose, .ms-plan-ground { width: 100%; min-width: 0; box-sizing: border-box; }

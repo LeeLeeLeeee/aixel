@@ -41,6 +41,7 @@ import { EDITOR_IPC } from '../../src/shared/api'
 import { pauseIpc } from './taskFixture'
 import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
+import { makeFromModel } from './stageScreen'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
@@ -798,7 +799,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // 1. No motion: the first motion is the one next action.
       await expectNewMotion(page)
-      await expect(next).toHaveText('걷기 만들기')
+      await expect(next).toHaveText('계획 요청')
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('동작 없음')
       await expect(page.locator('.ws-next')).toHaveCount(1)
       // W82: 만들 동작과 방향은 경로 메뉴에서 고르고, 고른 이름이 경로에 보인다.
@@ -1029,12 +1030,12 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
         await openTab(page, name)
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await expect(next).toHaveText('걷기 만들기')
+      await expect(next).toHaveText('계획 요청')
 
       // 보정: 「자동 정리」 off for this walk; the press keeps it.
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await expect(page.getByRole('button', { name: '자동 정리', exact: true })).toHaveAttribute('aria-pressed', 'false')
-      await next.click()
+      await makeFromModel(page)
       // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
       await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
@@ -1262,8 +1263,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // A walk built on the 관절 and 부위 confirmed now.
-      await expect(next).toHaveText('걷기 만들기')
-      await next.click()
+      await expect(next).toHaveText('계획 요청')
+      await makeFromModel(page)
       // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
       await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
@@ -1875,8 +1876,8 @@ for (const laterFails of [false, true]) test(laterFails
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await task(page, /^새 동작 만들기/)
       await page.getByRole('button', { name: '✓자동 정리' }).click()
-      await expect(next).toHaveText('걷기 만들기')
-      await next.click()
+      await expect(next).toHaveText('계획 요청')
+      await makeFromModel(page)
       await expectMotion(page, '걷기', 120_000)
       before = (await walkJob(page))!
       const base = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), before.stages[0].stageId)

@@ -629,7 +629,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   // W99 k4 ②안: an AI-planned motion's plan in the cut row, its state and 「그림 만들기」.
   const plan = usePlanWork({
     target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, last: stageRuns[0] ?? null,
-    busy, setBusy, setNote: (text) => setNote(text), workerWhy: runChoice.why,
+    busy, setBusy, setNote: (text) => setNote(text), clearNote: () => setNoteAt(null), workerWhy: runChoice.why,
     worker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onView: takeView, onFrames: () => setOpened((n) => n + 1)
   })

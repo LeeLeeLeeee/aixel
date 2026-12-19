@@ -19,7 +19,23 @@ if [ -f "$dir/reference-02-pose.png" ]; then
   cp "$dir/reference-02-pose.png" "$dir/out/candidate-1.png" || exit 1
   echo '{"type":"turn.completed"}'
   exit 0
+fi
+# W99 k4: a planned motion's sheet (the 기준 그림 in each planned cell), and its plan (the walk in plan-answer.json).
+if [ -f "$dir/prompt.txt" ] && grep -q '동작 시트 그리기' "$dir/prompt.txt"; then
+  node "${resolve('tests/fixtures/fake-sheet.mjs')}" "$dir" || exit 1
+  echo '{"type":"turn.completed"}'
+  exit 0
+fi
+if [ -f "$dir/base.png" ] && [ -f "$(dirname "$0")/plan-answer.json" ]; then
+  FAKE_PLAN="$(cat "$(dirname "$0")/plan-answer.json")" exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
 fi`
+
+/** W99 k4: the stand-in AI's plan of a walk (8 cuts, 100ms each). */
+export const WALK_PLAN = {
+  cuts: ['왼발 뒤꿈치 디딤', '왼발로 체중 받음', '왼발 지나감', '오른발 앞으로', '오른발 뒤꿈치 디딤', '오른발로 체중 받음', '오른발 지나감', '왼발 앞으로']
+    .map((poseText, i) => ({ durationMs: 100, poseText, grounded: true, supportFoot: i < 4 ? 'left' : 'right' })),
+  loopText: '왼발 뒤꿈치 디딤으로 이어짐'
+}
 
 export async function tallCopy(name: string) {
   registerBuiltinMethods()
@@ -45,6 +61,8 @@ export async function tallCopy(name: string) {
   // One answer for the pose review (ok, note) and the picture review (requested, natural, summary, issues).
   const answer = { ok: true, note: '걷기로 읽힙니다.', requested: true, natural: true, summary: '걷기로 읽힙니다.', issues: [] }
   const pose = JSON.stringify({ message: JSON.stringify(answer), edits: [] })
+  // W99 k4: the plan a 「계획 요청」 gets (a walk of 8 cuts; the cut row edits it).
+  await writeFile(join(bin, 'plan-answer.json'), JSON.stringify({ edits: [], message: JSON.stringify(WALK_PLAN) }))
   // Every AI the app may call is a stand-in, with its own empty account folder.
   for (const tool of ['codex', 'claude', 'agy']) {
     await writeFile(join(bin, tool), `#!/bin/sh\n${drawPoseSheet}\nFAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)

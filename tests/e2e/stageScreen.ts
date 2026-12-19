@@ -59,6 +59,15 @@ export async function openTaskMotion(page: Page, motionName?: string): Promise<v
   await expectMotion(page, motionName)
 }
 
+/**
+ * W99 k4: a 기본 동작 is planned by the AI first (「계획 요청」); the former build from the 모형's own poses stays in the
+ * 「동작 ▾」 menu. Tests that only need a built motion take it there.
+ */
+export async function makeFromModel(page: Page): Promise<void> {
+  await page.locator('.ws-crumb-menu').first().click()
+  await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '모형 자세 그대로 만들기(예전 방식)', exact: true }).click()
+}
+
 export async function buildMotionSource(page: Page, clip: string): Promise<void> {
   await page.locator('.ws-crumb-menu').first().click()
   const source = new RegExp(`^(새 동작|내 동작) · ${clip}( · |$)`)
@@ -67,8 +76,9 @@ export async function buildMotionSource(page: Page, clip: string): Promise<void>
   const cleanup = page.getByRole('button', { name: /^✓?자동 정리$/ })
   if (await cleanup.getAttribute('aria-pressed') === 'true') await cleanup.click()
   const next = page.locator('.ws-next')
-  await expect(next).toHaveText(`${clip} 만들기`)
-  await next.click()
+  await expect(next).toHaveText(new RegExp(`^(계획 요청|${clip} 만들기)$`))
+  if (await next.innerText() === '계획 요청') await makeFromModel(page)
+  else await next.click()
   await expectMotion(page, clip, 180_000, { timeline: false })
 }
 

@@ -292,7 +292,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(flight).toBeDisabled()
       await expect(flight).toHaveAttribute('title', /날개 사슬/)
       await sources.getByRole('menuitemcheckbox', { name: /^(새 동작|내 동작) · 굴러가기(?: · |$)/ }).first().click()
-      await expect(page.locator('.ws-next')).toHaveText('굴러가기 만들기')
+      await expect(page.locator('.ws-next')).toHaveText(/^(계획 요청|굴러가기 만들기)$/)
       await expect(page.locator('.ws-next')).toBeEnabled()
       await shot(page, 'vehicle-motion-sources')
       await button('라이브러리').click()

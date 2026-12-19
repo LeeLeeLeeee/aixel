@@ -42,6 +42,8 @@ export interface PlanWorkArgs {
   busy: string | null
   setBusy: (busy: string | null) => void
   setNote: (text: string) => void
+  /** A plan saved: the last note (a refused time, an old failure) leaves the state place to the plan's state. */
+  clearNote: () => void
   /** The AI picked to draw (and plan), or why none can be. */
   worker: () => RunWorker
   workerWhy: string | null
@@ -95,6 +97,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     try {
       const view = await window.aixelMotions.editPlan(a.target, next)
       a.onView(view)
+      a.clearNote()
       if (framesChange && view.draftHash) a.onFrames()
     } catch (e) {
       a.setNote(`계획 저장 안 됨 · ${messageOf(e)}`)
@@ -149,19 +152,14 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
       <option value="air">뜸</option>
     </select>
   )
-  const timeCell = (cut: AiPlanCut, i: number): React.ReactNode => (
-    <TimeInput key={`${cut.cutId}:${cut.durationMs}`} value={cut.durationMs} label={`${i + 1}번 컷 시간`} disabled={!!editWhy}
-      onFocus={() => setSelected(cut.cutId)} onSave={(durationMs) => { if (durationMs !== cut.durationMs) change(cut.cutId, { durationMs }, true) }} />
-  )
   const checkCell = (cut: AiPlanCut): React.ReactNode => {
     const words = [problemAt(problems, cut.cutId, 'durationMs'), problemAt(problems, cut.cutId, 'poseText'),
       ...(a.view?.planChecks ?? []).filter(({ cutId }) => cutId === cut.cutId).map(({ level, text }) => level === 'block' ? text : `확인 · ${text}`)].filter(Boolean)
     return words.length ? <span className="ms-word-warn" title={words.join(' / ')}>{words.join(' · ')}</span> : <span className="ms-word">없음</span>
   }
-  const rowsFor = (withTime: boolean): TimelineRow[] => [
+  const rows: TimelineRow[] = [
     { id: 'plan-pose', name: '자세 글', cells: Object.fromEntries(cuts.map((cut, i) => [cut.cutId, poseCell(cut, i)])) },
     { id: 'plan-ground', name: '디딤', cells: Object.fromEntries(cuts.map((cut, i) => [cut.cutId, groundCell(cut, i)])) },
-    ...(withTime ? [{ id: 'plan-time', name: '시간', cells: Object.fromEntries(cuts.map((cut, i) => [cut.cutId, timeCell(cut, i)])) }] : []),
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
@@ -169,11 +167,17 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
-    blocked: problems.some(({ cutId }) => cutId === cut.cutId)
+    blocked: problems.some(({ cutId }) => cutId === cut.cutId),
+    // The time is typed or dragged in the cut's own head, as in the editor's cut row.
+    ...(limits && !editWhy && { durationEdit: { minMs: limits.minMs, maxMs: limits.maxMs } })
   }))
   const timeline = drawn || !plan?.cuts.length ? null : (
-    <WorkspaceTimeline axis={{ kind: 'columns', columns }} rows={rowsFor(true)} selection={{ rowId: 'plan-pose', cutId: sel?.cutId ?? null }}
-      onCommand={(command) => { if (command.type === 'selectCut' || command.type === 'selectCell') setSelected(command.cutId) }} />
+    <WorkspaceTimeline axis={{ kind: 'columns', columns }} rows={rows} selection={{ rowId: 'plan-pose', cutId: sel?.cutId ?? null }}
+      draftHash={planKey} onNote={(text) => a.setNote(text)}
+      onCommand={(command) => {
+        if (command.type === 'selectCut' || command.type === 'selectCell') setSelected(command.cutId)
+        if (command.type === 'setCutDuration' && command.expectedHash === planKey) change(command.cutId, { durationMs: command.durationMs })
+      }} />
   )
   const overlay = drawn || !a.view ? undefined : (at: CanvasAt): React.ReactNode => (
     <div className="ms-guide" style={{ width: at.width * at.zoom, height: at.height * at.zoom }} aria-label="기준 그림과 고른 컷">
@@ -243,7 +247,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, timeline, overlay, rows: drawn ? rowsFor(false) : [], bar, next, state, checks, redraw }
+  return { planned: true, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */
@@ -251,13 +255,5 @@ function PoseText({ value, label, disabled, max, onSave, onFocus }: { value: str
   const [text, setText] = useState(value)
   return <input className="ws-input ms-plan-pose" aria-label={label} title={text} value={text} disabled={disabled} maxLength={max ? max * 2 : undefined}
     onFocus={onFocus} onChange={(e) => setText(e.target.value)} onBlur={() => onSave(text.trim())}
-    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-}
-
-/** A cut's time in ms: saved when it is left; a value that is not a whole number is kept so its cell says why. */
-function TimeInput({ value, label, disabled, onSave, onFocus }: { value: number; label: string; disabled: boolean; onSave: (ms: number) => void; onFocus: () => void }): React.JSX.Element {
-  const [text, setText] = useState(String(value))
-  return <input className="ws-input ms-plan-time" aria-label={label} inputMode="numeric" value={text} disabled={disabled}
-    onFocus={onFocus} onChange={(e) => setText(e.target.value)} onBlur={() => { const n = Number(text); onSave(Number.isFinite(n) && text.trim() ? n : value) }}
     onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
 }
