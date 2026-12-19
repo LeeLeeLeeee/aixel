@@ -108,20 +108,21 @@ def masks(size, count):
     return bands, joins
 
 
-def texture(material, size):
-    period = size // 2 * box.RULES["variants"]["max"]
+def texture(material, size, count):
+    # One shared end column plus the interior columns of each requested variant.
+    period = 1 + (size // 2 - 2) * count
     return box.material_strip(material, period, 1)
 
 
 def compose(material, size, count, tone=None):
-    strip = texture(material, size)
+    strip = texture(material, size, count)
     if tone != "preserve":
         strip = box.toned(strip)
     line = box.line_colour(strip)
     line = box.scaled(line, (strip @ box.LUMA).mean() / max(1, line @ box.LUMA))
     atlas = np.zeros((len(RULES["banks"]) * count * size * 2, len(box.ROLES) * size, 4), np.uint8)
     for at, tile, variant in layers(size, count):
-        along = np.where(tile.join > 0, 0, variant * (size // 2) + tile.along)
+        along = np.where(tile.join > 0, 0, variant * (size // 2 - 2) + tile.along)
         depth = np.where((tile.join > 0) & (tile.band == RIM), 0, tile.depth)
         rgb = strip[depth % len(strip), along % len(strip)]
         rgb[(tile.band == LIP) | (tile.band == FOOT)] = line
@@ -159,7 +160,7 @@ def palette_pieces(source, mapped, size, count, colors, floor, material):
     palette = rgbs(colors)
     light = palette @ box.LUMA
     raw_lip, raw_foot = source[lip, :3].mean(axis=0), source[foot, :3].mean(axis=0)
-    reference = raw_lip if material is None else box.line_colour(texture(material, size))
+    reference = raw_lip if material is None else box.line_colour(texture(material, size, count))
     _, line = box.line_palette(palette, reference)
     lights = face_lights(mapped, bands, size, count)
     if not ordered(lights, light.min(), light.max()):

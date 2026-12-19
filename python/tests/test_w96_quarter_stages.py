@@ -69,6 +69,15 @@ class QuarterStagesTest(Tools):
             _, _, unfit = q.rooms(q.compose(dark_earth(), 16, 1), 16, 1, None, Image.new("RGBA", (1, 1)))
         self.assertEqual(unfit, expected)
 
+    def test_all_material_variants_reach_faces_even_with_one_wall_variant(self):
+        material = np.hstack([np.full((32, 32, 3), rgb, np.uint8) for rgb in np.eye(3) * 255])
+        for size in (8, 14, 32):
+            for count in range(1, 5):
+                image = q.compose(material, size, count)
+                bands, _ = q.masks(size, count)
+                faces = image[(bands == q.WEST) | (bands == q.EAST), :3]
+                self.assertEqual(set(faces.argmax(axis=1)), {0, 1, 2})
+
     def test_auto_and_preserve(self):
         source = dark_earth()
         self.assertGreater(q.compose(source, 16, 2)[..., :3].mean(),
