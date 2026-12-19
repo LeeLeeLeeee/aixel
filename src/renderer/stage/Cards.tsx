@@ -163,7 +163,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
         </>
       ) : null}
       {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
-      {notices.length > 0 ? <p className="hint">알림 {openNotices.length}개</p> : null}
+      {notices.length > 0 ? <p className="hint">알림 {noticeFindings}개</p> : null}
       {openNotices.length > 0 ? <ul className="check-list">{noticeRows}</ul> : null}
       {passedNotices.length > 0 ? <p className="hint">알림 통과 · {passingText(passedNotices)}</p> : null}
       {offLine}

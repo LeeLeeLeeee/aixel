@@ -5,7 +5,7 @@ import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { Band } from '../stage/TileMotionCard'
-import { MaterialPatternNotice, useWallMaterialDense, WallMaterialNotice } from '../stage/MaterialPatternNotice'
+import { MaterialPatternNotice, useWallMaterialPattern, WallMaterialNotice } from '../stage/MaterialPatternNotice'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
@@ -462,7 +462,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   // W99 g3 (B04): the box wall's material, as its stages used it, checked at the wall's size on every wall stage.
   const asked = cut ? regionRequest(p.kind, region, cut) : null
   const wallMaterialInput = boxWall ? p.stages.flatMap(({ assetInputs }) => assetInputs ?? []).find(({ source }) => source?.kind === 'material') : undefined
-  const wallMaterialDense = useWallMaterialDense(root, wallMaterialInput ? wallMaterialInput.used ?? wallMaterialInput.latest : null,
+  const wallMaterialPattern = useWallMaterialPattern(root, wallMaterialInput ? wallMaterialInput.used ?? wallMaterialInput.latest : null,
     settings?.kind === 'wall' && isBoxWall(settings.wall) ? settings.wall : null)
   // W95 5-5: 손질 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them.
   const brokenSeams = boxWall && stageId === '04-touch' && !p.candidate && !p.waiting && !!stage.checks?.checks.some(({ id, ok }) => id === BOX_SEAMS_CHECK && !ok)
@@ -667,7 +667,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     canvas={<div className="tw-layout">
       <ErrorCanvasArrival root={root} assetId={assetId} stageId={stageId} />
       <div className="tw-main-picture">
-        {boxWall ? <WallMaterialNotice dense={!!wallMaterialDense} /> : null}
+        {boxWall ? <WallMaterialNotice pattern={wallMaterialPattern} /> : null}
         {stageId === MATERIAL_FINISH_STAGE ? <MaterialPatternNotice
           checks={p.waiting ? result?.tileChecks : stage.checks?.checks} disabled={!canRegion || !!paintWhy}
           onRedo={(why) => {
