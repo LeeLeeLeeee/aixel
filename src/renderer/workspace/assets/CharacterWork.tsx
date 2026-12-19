@@ -26,6 +26,7 @@ import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy, type LeftResult } from './motionRunEnd'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
+import { useBlockSaveRevision } from './blocks/useBlocks'
 import type { CanvasAt, CharacterSlots } from './types'
 
 const PARTS = '06-parts'
@@ -39,7 +40,7 @@ export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'jo
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string }
 
 /** What the screen was asked to open (App); a null motion stage opens the first motion with cuts. */
-export type CharacterWant = { kind: 'blocks' } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus; showResult?: boolean }
+export type CharacterWant = { kind: 'blocks' } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -227,10 +228,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   /** 「자동 정리」 (보정) of the cuts the app builds again: on unless the person turns it off. */
   const [cleanup, setCleanup] = useState(making?.cleanup ?? true)
   /** 「고른 컷만 다시 요청」 being asked on the second line. */
-  const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean; all?: boolean; current?: boolean } | null>(null)
+  const [ask, setAsk] = useState<{ frameIds: string[]; reason?: string; overwrite: boolean; all?: boolean; current?: boolean; followSelection?: boolean } | null>(null)
   const [, refreshAskReason] = useState(0)
   const askKey = (frameIds: string[]): string => motionRedoDraftKey(root, assetId, motionStage, frameIds)
   const [checksSeq, setChecksSeq] = useState(0)
+  const followRedoSelection = useCallback((frameIds: string[], current: boolean) => {
+    setAsk((previous) => previous?.followSelection && (previous.current !== current
+      || previous.frameIds.length !== frameIds.length || previous.frameIds.some((id, index) => frameIds[index] !== id))
+      ? { ...previous, frameIds, current } : previous)
+  }, [])
   /** 「몸 틀」 over a motion cut. */
   const [body, setBody] = useState(false)
   const [candidateOpacity, setCandidateOpacity] = useState(70)
@@ -251,7 +257,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   useEffect(() => {
     if (askedCuts.current || want.kind !== 'motion' || !want.frameIds?.length || motionStage !== want.stageId) return
     askedCuts.current = true
-    setAsk({ frameIds: want.frameIds, overwrite: false })
+    setAsk({ frameIds: want.frameIds, current: want.currentCut, overwrite: false, followSelection: true })
   }, [motionStage])
   /** W87: 손질 겹침 고르기 (HandCarry): which conflict is shown, and the ones set to 「새 기준」. */
   const [handAt, setHandAt] = useState(0)
@@ -434,7 +440,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       return null
     }
   }, [root, assetId])
-  useEffect(() => { void load() }, [load, redoRunIds, poseCheckRunIds])
+  const blockSaveRevision = useBlockSaveRevision(root, assetId)
+  useEffect(() => { void load() }, [load, redoRunIds, poseCheckRunIds, blockSaveRevision])
 
   const posePrepared = !!read?.tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
   // A 05 made before 06 failed opens too.
@@ -1058,7 +1065,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       body,
       timelineRows,
       onRowVisible: (rowId, visible) => { if (rowId === 'body') setBody(visible) },
-      onRedoCuts: (frameIds, current) => { setSendOpen(false); setAsk({ frameIds, current, overwrite: false }) },
+      onRedoCuts: (frameIds, current) => { setSendOpen(false); setAsk({ frameIds, current, overwrite: false, followSelection: true }) },
+      onRedoSelection: ask?.followSelection ? followRedoSelection : undefined,
+      measureTools: !!ask,
       redoFitWarnings,
       overlay: result?.afterPreview ? (at) => {
         // No cuts yet: the first built cut over the 부위 picture.
@@ -1219,7 +1228,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         </div>} />
     )
   }
-  const startFrame = todoFrame ?? (place.kind === 'motion' ? place.frameId : undefined)
+  const redoEntry = want.kind === 'motion' && want.stageId === stageId ? want : null
+  const startFrame = todoFrame ?? (redoEntry?.currentCut ? redoEntry.frameIds?.[0] : undefined) ?? (place.kind === 'motion' ? place.frameId : undefined)
+  const checkedCuts = redoEntry?.currentCut ? undefined : redoEntry?.frameIds
   return (
     <Editor
       key={`${stageId}/${opened}`}
@@ -1227,7 +1238,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       onBack={onLibrary}
       onStage={null}
       workspace
-      start={startFrame ? { frameId: startFrame } : undefined}
+      start={startFrame || checkedCuts ? { frameId: startFrame, checkedCuts } : undefined}
       character={{ ...slots, onRecutGuides: onRecut, onLost }}
       onOpenStage={onOld}
       motionCutEditor={motionCutEditor}

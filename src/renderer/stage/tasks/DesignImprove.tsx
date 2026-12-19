@@ -417,7 +417,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       view, setView: setShownView, featurePicture, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
       candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
-        received: improved !== null, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
+        received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
         target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool,

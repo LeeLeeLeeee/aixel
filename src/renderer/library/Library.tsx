@@ -28,6 +28,7 @@ import { StyleEditor } from './StyleEditor'
 import type { LibraryStyle, StyleTarget } from '../../shared/styles'
 import { palettePictureStageIds } from '../../shared/palettes'
 import { SCENE_METHOD } from '../../shared/scene'
+import type { ExportPreviewResult } from '../../shared/exportPreview'
 
 export type { SketchCharacterFields } from './NewAssetScreen'
 
@@ -624,14 +625,22 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
   onSent: () => Promise<void>; onSets: () => void
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
-  const [confirming, setConfirming] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<{ key: string; plans: Map<string, ExportPreviewResult> } | null>(null)
+  const [checking, setChecking] = useState(false)
+  const runNav = useContext(RunNavContext)
   const [said, setSaid] = useState<{ text: string; failed: boolean; done: number } | null>(null)
   const ready = read && !busy
   // W65 리뷰 4: an asset sent on its own stays in the sent list, even once a tileset or set holds it.
   const sent = ready ? library.assets.filter((row) => row.exportVersion != null) : []
   const unsent = ready ? unsentVersions(library, views, exportStages) : []
   const sendKey = JSON.stringify(unsent.map(({ assetId, version }) => [assetId, version]))
-  const confirm = ready && unsent.length > 0 && confirming === sendKey
+  const confirm = ready && unsent.length > 0 && confirming?.key === sendKey ? confirming : null
+  const olderMotions = confirm ? unsent.flatMap((item) => {
+    const plan = confirm.plans.get(item.assetId)
+    if (!plan?.ok || plan.preview.baseVersion !== item.version) return []
+    const motions = plan.preview.rows.filter(({ kind, olderSource, exclusion }) => kind === 'motion' && olderSource && !exclusion)
+    return motions.length ? [{ ...item, motions }] : []
+  }) : []
   // W65: sets go out from their own screen; the card lists them so an unsent set does not vanish with its members.
   const [sets, setSets] = useState<EffectSetSummary[]>([])
   const focus = useFocusCount()
@@ -643,6 +652,21 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
   const sentSets = sets.filter((set) => set.sent)
   const unsentSets = sets.filter((set) => !set.sent || set.sent.current === false)
 
+  const inspect = async (): Promise<void> => {
+    setChecking(true)
+    setSaid(null)
+    try {
+      const plans = await Promise.all(unsent.filter(({ kind }) => kind === 'character').map(async ({ assetId }) => {
+        const plan = await window.aixelExport.inspectCharacterSend({ root: library.root, assetId })
+          .catch((error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }))
+        return [assetId, plan] as const
+      }))
+      setConfirming({ key: sendKey, plans: new Map(plans) })
+    } finally {
+      setChecking(false)
+    }
+  }
+
   const sendAll = async (): Promise<void> => {
     if (!confirm) return
     setBusy(true)
@@ -652,7 +676,16 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
     const older: string[] = []
     try {
       for (const item of unsent) {
-        const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version)
+        const plan = confirm.plans.get(item.assetId)
+        if (plan && !plan.ok) {
+          failed.push(`${item.name}: ${plan.error}`)
+          continue
+        }
+        if (plan?.ok && plan.preview.baseVersion !== item.version) {
+          failed.push(`${item.name}: 보낼 판이 바뀜 · 다시 확인`)
+          continue
+        }
+        const r = await window.aixelExport.sendToGame({ root: library.root, assetId: item.assetId }, item.version, undefined, plan?.preview.expectedVersions)
         if (!r.ok) failed.push(`${item.name}: ${r.error}`)
         else if (r.olderSourceMotions?.length) older.push(`${item.name} (${r.olderSourceMotions.join(', ')})`)
       }
@@ -704,10 +737,20 @@ function ExportCard({ library, views, exportStages, read, onSent, onSets }: {
         ? <p key={assetId} className="hint hint-warn">「{name}」 {roomWarning}</p> : null)}
       {confirm ? <>
         <p className="hint" role="status">확정 판 {unsent.length}개를 게임에 보냅니다. {unsent.map(({ name }) => name).join(', ')}</p>
-        <button type="button" className="btn-primary" onClick={() => void sendAll()}>{unsent.length}개 보내기 확인</button>
+        {olderMotions.length ? <div role="group" aria-label="옛 기준 동작과 함께 보내기">
+          <p className="hint hint-warn">옛 기준 동작과 함께 보냅니다.</p>
+          <ul>{olderMotions.map(({ assetId, name, motions }) => <li key={assetId}>
+            {name} · {motions.map(({ label }) => label).join(', ')}{' '}
+            {runNav && <button type="button" className="btn" onClick={() => {
+              setConfirming(null)
+              runNav.open({ target: { root: library.root, assetId, stageId: motions[0].stageId } })
+            }}>동작 먼저 고치기</button>}
+          </li>)}</ul>
+        </div> : null}
+        <button type="button" className="btn-primary" onClick={() => void sendAll()}>{olderMotions.length ? '그대로 보내기' : `${unsent.length}개 보내기 확인`}</button>
         <button type="button" className="btn" onClick={() => setConfirming(null)}>취소</button>
-      </> : <button type="button" className="btn" disabled={!ready || unsent.length === 0} onClick={() => setConfirming(sendKey)}>
-        {busy ? '보내는 중…' : !read ? '안 보낸 판 읽는 중…' : unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
+      </> : <button type="button" className="btn" disabled={!ready || checking || unsent.length === 0} onClick={() => void inspect()}>
+        {busy ? '보내는 중…' : !read || checking ? '안 보낸 판 읽는 중…' : unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>}
       <p className={said?.failed ? 'hint hint-warn' : 'hint'}>
         {ready ? said?.text ?? (unsent.length ? '확정한 기준 그림·방향 그림·동작을 에셋별로 보냄 · 타일셋에 재질, 스킬 그림 묶음에 이펙트 포함'

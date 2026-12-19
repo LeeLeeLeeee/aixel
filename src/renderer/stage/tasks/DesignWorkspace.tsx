@@ -350,7 +350,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     '시안 고르기': picked || stage.versions.length ? '끝' : '남음',
     '남길 특징': flow.record?.features ? '끝' : '남음',
     '이미지 개선': improve.state.kind === 'running' ? '실행 중' : improve.state.kind === 'ready' ? '결과 받기 전'
-      : improve.received ? '끝' : pixel.shown || pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '건너뜀' : '남음',
+      : improve.skipped ? '건너뜀' : improve.received ? '끝' : pixel.shown || pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '건너뜀' : '남음',
     '픽셀화': pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '실행 중' : pixel.state.kind === 'ready' ? '결과 받기 전'
       : pixel.received ? '끝 · 결과 받음' : '남음'
   }

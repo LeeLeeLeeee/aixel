@@ -87,6 +87,13 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
       const tools = page.getByRole('navigation', { name: '도구' })
       const block = (name: string) => page.getByRole('group', { name: '덩어리 목록' }).getByRole('button').filter({ hasText: new RegExp('^' + name) })
       const state = page.locator('.ws-state')
+      const expectBlocksDraft = async (picture: string) => {
+        await page.locator('.ws-task').click()
+        const row = page.getByRole('menu', { name: '단계' }).getByRole('menuitem', { name: /^덩어리(?:\s|$)/ })
+        await expect.soft(row).toContainText('작업본')
+        await shot(page, picture)
+        await page.keyboard.press('Escape')
+      }
       const view = (assetId: string) => page.evaluate(async (t) => {
         const result = await window.aixelBlocks.open(t)
         if (!result.ok) throw new Error(result.error)
@@ -170,6 +177,17 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         if (recutting) await expect(page.locator('.ws-state')).toHaveText('부위 새로 자름 · 관절에서 확인')
         expect((await view(target.assetId)).accepted).toBe(true)
         await expectStepStatus(page, '덩어리', '끝')
+        await openStage(page, /^덩어리$/)
+        const saved = await view(target.assetId)
+        const d = saved.directions.find((direction) => direction.direction === saved.base)!
+        const cell = d.ink.find((i) => d.check.owners[i] != null)!
+        expect(cell).toBeDefined()
+        await tools.getByRole('button', { name: '덩어리 지우기 · 덩어리 없음으로' }).click()
+        await drag(d.width, cell % d.width, Math.floor(cell / d.width), cell % d.width, Math.floor(cell / d.width))
+        await expect.poll(async () => (await view(target.assetId)).directions.find((row) => row.direction === d.direction)?.check.owners[cell]).toBeNull()
+        expect.soft((await view(target.assetId)).accepted).toBe(false)
+        await openStage(page, /^관절·부위$/)
+        await expectBlocksDraft('07-blocks-edited')
       })
 
       await test.step('「덩어리」에서 다른 방향 선택', async () => {
@@ -255,6 +273,11 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         await page.locator('.ws-task').click()
         await shot(page, '06-blocks-skipped')
         await page.keyboard.press('Escape')
+        await openStage(page, /^덩어리$/)
+        const d = await paint(modelAsset.meta.assetId)
+        await expect.poll(async () => (await view(modelAsset.meta.assetId)).directions.find((row) => row.direction === d.direction)?.touched).toBe(true)
+        await openStage(page, /^관절·부위$/)
+        await expectBlocksDraft('08-blocks-saved')
       })
     })
   } finally {

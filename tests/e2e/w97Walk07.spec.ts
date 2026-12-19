@@ -542,6 +542,11 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await (await edit('고른 컷만 다시 요청')).click()
         const workScope = page.getByRole('combobox', { name: '범위' })
         await expect(workScope.locator('option:checked')).toHaveText('현재 컷 3')
+        const cut4 = page.getByRole('checkbox', { name: '컷 4 고르기', exact: true })
+        await cut4.check()
+        await expect.soft(workScope.locator('option:checked')).toHaveText('고른 컷 4', { timeout: 2_000 })
+        await cut4.uncheck()
+        await expect(workScope.locator('option:checked')).toHaveText('현재 컷 3')
         await workScope.selectOption('all')
         await expect(workScope.locator('option:checked')).toHaveText('모든 컷')
         await button('그만두기').click()
@@ -561,7 +566,14 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await expect(state).toContainText('고른 컷 3')
         await page.getByRole('textbox', { name: '고칠 곳과 이유' }).fill('머리 위 튀어나온 픽셀 정리')
         await expect(next).toHaveText('다시 요청 · 1컷')
+        const size = page.viewportSize()!
+        await page.setViewportSize({ width: 1280, height: size.height })
+        await workScope.focus()
+        for (const control of [page.getByRole('combobox', { name: '다시 그릴 AI' }), button('그만두기')]) {
+          await expect.soft(control).toBeInViewport({ ratio: 1, timeout: 2_000 })
+        }
         await capture('04-one-cut-request')
+        await page.setViewportSize(size)
         await next.click()
         const candidateImage = page.locator('.wa-candidate img')
         await expect(candidateImage).toBeVisible({ timeout: 90_000 })

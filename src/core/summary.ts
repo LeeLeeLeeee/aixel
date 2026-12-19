@@ -155,8 +155,13 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
       const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
       const motions = await findMotions(asset)
-      const pendingMotions = await Promise.all(motions.filter(({ settings, latest }) => !settings.dir && !latest)
-        .map(async ({ stage, settings }) => await stage.hasDraft() ? settings.request.name : null))
+      const pendingMotions = await Promise.all(motions.filter(({ settings }) => !settings.dir)
+        .map(async ({ stage, settings, latest }) => {
+          if (!await stage.hasDraft()) return null
+          if (!latest) return settings.request.name
+          const { document } = await stage.readDraft()
+          return documentHash(document) === documentHash(latest.document) ? null : settings.request.name
+        }))
       return {
         assetId,
         name: asset.meta.name,

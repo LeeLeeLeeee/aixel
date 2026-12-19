@@ -63,6 +63,7 @@ import type { CharacterSlots } from '../workspace/assets/types'
 import { BodyLines, FenceOverlay, usePartFence, PartRows, partsPicture, withoutParts } from '../workspace/assets/PartRows'
 import '../workspace/assets/assets.css'
 import type { StageCheck, StageView } from '../../shared/stages'
+import { isMotionStage } from '../../shared/motions'
 import { EditorComparison, EditorOpacity, FloatingPreview, PreviewModes } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
 import './editor.css'
@@ -171,7 +172,7 @@ export function Editor({
   onLayerPainted?: (message: string) => void
   layerExitGuard?: { current: LayerExitGuard | null }
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
-  onRedoCuts?: (frameIds: string[]) => void
+  onRedoCuts?: (frameIds: string[], current: boolean) => void
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
@@ -265,7 +266,13 @@ export function Editor({
   /** The key that stopped the play; its held-down repeats do nothing until it comes up or another key is pressed. */
   const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
-  const [checked, setChecked] = useState<string[]>([])
+  const [checked, setChecked] = useState<string[]>(() => start?.checkedCuts ?? [])
+  const redoFrames = useMemo(() => view?.frames.filter(({ id }) => checked.includes(id)).map(({ id }) => id) ?? [], [view?.frames, checked])
+  const currentCut = view?.frameId
+  const onRedoSelection = character?.onRedoSelection
+  useLayoutEffect(() => {
+    if (currentCut) onRedoSelection?.(redoFrames.length ? redoFrames : [currentCut], redoFrames.length === 0)
+  }, [currentCut, redoFrames, onRedoSelection])
   // A drawn motion's 자세 그림 and 모형 are display-only.
   const [poseCompare, setPoseCompare] = useState<CompareMode | null>(null)
   const [poseOpacity, setPoseOpacity] = useState(50)
@@ -1696,16 +1703,14 @@ export function Editor({
     }
     // W81 F2b: on a character's motion the request is asked on the second line; no picked cut means the shown one.
     const askCuts = character?.onRedoCuts
-    if (askCuts) editMenu.push({
+    const redoCuts = askCuts ?? onRedoCuts
+    const current = redoFrames.length === 0
+    const frameIds = current ? [frameId] : redoFrames
+    if (redoCuts) editMenu.push({
       id: 'cut-request', label: '고른 컷만 다시 요청',
-      disabledWhy: (checked.length ? checked : [frameId]).includes(view.frames[0].id) ? view.firstCutWhy : null,
-      run: () => askCuts(checked.length ? view.frames.flatMap(({ id }) => checked.includes(id) ? [id] : []) : [frameId], checked.length === 0)
-    })
-    else if (onRedoCuts) editMenu.push({
-      id: 'cut-request', label: '고른 컷만 다시 요청',
-      disabledWhy: checked.length === 0 ? '컷 머리에서 고르기 먼저'
-        : checked.includes(view.frames[0].id) ? view.firstCutWhy : null,
-      run: () => onRedoCuts(checked)
+      disabledWhy: current && !askCuts && !isMotionStage(target.stageId ?? '') ? '컷 머리에서 고르기 먼저'
+        : frameIds.includes(view.frames[0].id) ? view.firstCutWhy : null,
+      run: () => redoCuts(frameIds, current)
     })
     const held = tagsAt(view)
     for (const tag of held) {
@@ -1761,6 +1766,7 @@ export function Editor({
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
       toolWidth={partStage ? 640 : undefined}
+      measureTools={character?.measureTools}
       bar={<>
         {!previewComparison ? <>
         {fence.kind ? <>

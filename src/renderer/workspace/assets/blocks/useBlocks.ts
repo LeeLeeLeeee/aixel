@@ -15,6 +15,7 @@ interface Store {
   reading: Promise<Result> | null
   readError: string | null
   sending: Promise<boolean> | null
+  saveRevision: number
   acting: boolean
   saveError: string | null
   notice: string | null
@@ -48,7 +49,7 @@ function storeOf(root: string, assetId: string): Store {
     // The save itself still works when browser storage is unavailable.
   }
   const s: Store = {
-    root, assetId, view: null, reading: null, readError: null, sending: null, acting: false,
+    root, assetId, view: null, reading: null, readError: null, sending: null, saveRevision: 0, acting: false,
     saveError: line.length ? '저장하지 못한 편집이 남아 있습니다' : null, notice: null, line, history: new Map(), localError: false
   }
   stores.set(k, s)
@@ -199,6 +200,7 @@ async function drain(s: Store): Promise<boolean> {
     // Keep our stroke pending while a tab reads. A candidate can share the saved book's hash.
     while (s.reading) await s.reading
     if (!s.view.runId && !s.view.candidate && s.view.hash === hash) setView(s, result.value, true)
+    s.saveRevision++
     s.line.shift()
     persist(s)
     refreshed = false
@@ -379,6 +381,10 @@ export async function actBlocks(root: string, assetId: string, call: (hash: stri
 
 const going = (run: RunView): boolean => run.state === 'queued' || run.state === 'running'
 const snapshot = () => revision
+
+export function useBlockSaveRevision(root: string, assetId: string): number {
+  return useSyncExternalStore(subscribe, () => stores.get(key(root, assetId))?.saveRevision ?? 0)
+}
 
 export function useBlocks(root: string, assetId: string, runs: RunView[]) {
   const s = storeOf(root, assetId)

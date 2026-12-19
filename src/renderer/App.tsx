@@ -389,8 +389,8 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       onOpenStage={screen.method === 'paint' ? (id) => setScreen({ kind: 'stage', assetId, stageId: id, note: null }) : undefined}
       onBack={toLibrary} onStage={returnToOrigin ?? (() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: fromClassic, fromTask }))} />
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
-    const motion = (frameIds?: string[]): void => setScreen({
-      kind: 'motion', assetId, stageId: motionStageId, frameIds,
+    const motion = (frameIds?: string[], currentCut?: boolean): void => setScreen({
+      kind: 'motion', assetId, stageId: motionStageId, frameIds, currentCut,
       redo: frameIds ? (back?.kind === 'motion' ? back.redo ?? 0 : 0) + 1 : undefined
     })
     // M37f: a layer picture opened from 레이어 편집 goes back there (its scratch stage has no stage screen).
@@ -539,7 +539,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
 function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
-  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, todoFocus: screen.todoFocus, showResult: screen.showResult }
+  if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, currentCut: screen.currentCut, todoFocus: screen.todoFocus, showResult: screen.showResult }
   if (screen.kind !== 'stage' || screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   if (screen.classic || screen.fromSet || screen.send) return null
   if (screen.afterTouch === 'blocks') return { kind: 'blocks' }
