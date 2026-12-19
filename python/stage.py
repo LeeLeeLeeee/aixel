@@ -1040,7 +1040,8 @@ def main(run_dir):
                         and source.shape[:2] == (spec["height"], spec["width"]) and np.all(source[..., 3] == 255))
             size = spec["kindSpec"]["wall"]["tileSize"] if composed else None
             floor = pixel.load_rgba(run_dir / "floor.png") if composed and spec.get("boxFloor") else None
-            image = box_to_palette(source, colors, size, floor)
+            material = pixel.load_rgba(run_dir / "box-material.png") if composed and spec.get("boxMaterial") else None
+            image = box_to_palette(source, colors, size, floor, material)
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:

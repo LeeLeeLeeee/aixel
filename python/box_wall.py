@@ -290,6 +290,11 @@ def line_rows(size, settings=None):
     return slice(rim - lip_rows(size, rim), rim), slice(size - foot, size)
 
 
+def diagonal_cells(face, depth, mate, slope):
+    """The diagonal between the rim and the foot, excluding the ends that join other pieces."""
+    return (face != mate) & (depth >= slope.start) & (depth < slope.stop)
+
+
 def line_colour(strip):
     """The colour the plain lines are drawn in: the one colour of the material nearest its mean."""
     colours = strip.reshape(-1, 3)
@@ -356,20 +361,22 @@ def compose(material, size, variants=None, settings=None):
     lip, foot = line_rows(size, settings)
     rows = np.arange(size)
     lines = ((rows >= lip.start) & (rows < lip.stop)) | (rows >= foot.start)
-    between = (rows >= lip.stop) & (rows < foot.start)
+    slope = slice(lip.stop, foot.start)
     opaque = np.full((size, size, 1), 255.)
     pieces = []
     for sample in samples:
         tiles = {}
         for role in ROLES:
             face, depth, along, mate = face_map(role, size)
-            diagonal = (mate != face) & between[depth]
+            diagonal = diagonal_cells(face, depth, mate, slope)
             pair = np.stack((shares[face, depth], shares[mate, depth]))
-            if role.startswith("outer"):
-                crossing = pair.min(axis=0) * SYNTHESIS["corner"]["outer"]
-            else:
-                crossing = pair.max(axis=0) * SYNTHESIS["corner"]["inner"]
-            share = np.where(diagonal, crossing, pair.mean(axis=0))
+            share = pair.mean(axis=0)
+            if diagonal.any():
+                crossing = pair[:, diagonal]
+                if role.startswith("outer"):
+                    share[diagonal] = crossing.min(axis=0).mean() * SYNTHESIS["corner"]["outer"]
+                else:
+                    share[diagonal] = crossing.max(axis=0).mean() * SYNTHESIS["corner"]["inner"]
             drawn = lines[depth] | diagonal
             rgb = scaled(np.where(drawn[..., None], line, sample[depth, along]), share * np.where(drawn, plain, 1))
             tiles[role] = np.concatenate((half_up(rgb), opaque), axis=2).astype(np.uint8)
@@ -443,7 +450,7 @@ def fit_slope(sample, colors, low, high, anchor):
     return None if best is None else best[1:]
 
 
-def palette_pieces(source, mapped, size, colors, floor):
+def palette_pieces(source, mapped, size, colors, floor, material=None):
     """Keep ordinary quantization where it holds, and draw the rules' lines in the palette."""
     from pixel import rgbs, to_palette
 
@@ -454,10 +461,14 @@ def palette_pieces(source, mapped, size, colors, floor):
     limits = SYNTHESIS["checks"]
     family = SYNTHESIS["lineColor"]
     lip, foot = line_rows(size)
-    # The foot retains the material hue when scaled() has added white to the highlight.
     raw_foot = pieces[0]["top"][foot.start, size // 2, :3]
-    raw_lip = pieces[0]["top"][lip.start, size // 2, :3]
-    reference = raw_foot if raw_foot.max() - raw_foot.min() > 1 else raw_lip
+    edge = lip if lip.start < lip.stop else slice(0, lip.stop)
+    raw_lip = pieces[0]["top"][edge, :, :3].mean(axis=(0, 1))
+    if material is not None:
+        reference = line_colour(material_strip(material, size, RULES["variants"]["max"]))
+    else:
+        # Older inputs without the original material still have the drawn line colours.
+        reference = raw_foot if raw_foot.max() - raw_foot.min() > 1 else raw_lip
     ref_hue, ref_sat, _ = hsv(reference)
     difference = abs(hue_delta(ref_hue, hue))
     neutral = saturation < family["neutralSaturation"]
@@ -522,23 +533,23 @@ def palette_pieces(source, mapped, size, colors, floor):
     foot_colour = line(raw_foot, dark, light.argmin())
     # The whole atlas shares one lip. If the textured part would pull the combined rim below the required ratio,
     # raise that part only as much as needed, so it doesn't take an overly bright lip to make a dark rim read.
-    width = lip.stop - lip.start
     rim_min = float(lights.max() * limits["rim"])
     lip_colour = line(raw_lip, light + TIE >= rim_min, light.argmax())
-    flat = straight_lights(drawn, size, slice(0, lip.start))
-    flat_min = (lights * limits["rim"] * lip.stop - float(lip_colour @ LUMA) * width) / lip.start
-    if np.any(flat + TIE < flat_min):
-        bright = [color for color, value in zip(colors, light) if value + TIE >= flat_min.max()]
-        for original, tiles in zip(pieces, drawn):
-            for role, (_, depth, _, _) in maps.items():
-                area = depth < lip.start
-                tiles[role][area, :3] = to_palette(original[role][area, None], bright or [colors[light.argmax()]])[:, 0, :3]
+    if edge.start:
+        flat = straight_lights(drawn, size, slice(0, edge.start))
+        flat_min = (lights * limits["rim"] * edge.stop - float(lip_colour @ LUMA) * (edge.stop - edge.start)) / edge.start
+        if np.any(flat + TIE < flat_min):
+            bright = [color for color, value in zip(colors, light) if value + TIE >= flat_min.max()]
+            for original, tiles in zip(pieces, drawn):
+                for role, (_, depth, _, _) in maps.items():
+                    area = depth < edge.start
+                    tiles[role][area, :3] = to_palette(original[role][area, None], bright or [colors[light.argmax()]])[:, 0, :3]
     for original, tiles, row in zip(pieces, drawn, lights):
         for role, (face, depth, _, mate) in maps.items():
             rgb = tiles[role][..., :3]
-            rgb[(depth >= lip.start) & (depth < lip.stop)] = lip_colour
+            rgb[(depth >= edge.start) & (depth < edge.stop)] = lip_colour
             rgb[depth >= foot.start] = foot_colour
-            diagonal = (face != mate) & (depth >= slope.start) & (depth < slope.stop)
+            diagonal = diagonal_cells(face, depth, mate, slope)
             if not diagonal.any():
                 continue
             _, a, b = role.split("-")
@@ -546,7 +557,7 @@ def palette_pieces(source, mapped, size, colors, floor):
             outer = role.startswith("outer")
             eligible = light < pair.min() if outer else light > pair.max()
             fallback = light.argmin() if outer else light.argmax()
-            rgb[diagonal] = [line(pixel, eligible, fallback) for pixel in original[role][diagonal, :3]]
+            rgb[diagonal] = line(original[role][diagonal, :3].mean(axis=0), eligible, fallback)
     return mapped
 
 

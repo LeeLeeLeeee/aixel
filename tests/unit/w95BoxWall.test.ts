@@ -89,9 +89,9 @@ async function boxWall(floorTile: Rgba = stone([150, 120, 80], 4)) {
   const { asset } = await createKindAsset({ root: lib.root, name: '세 빛 돌 벽', request: '세 빛 돌 벽', gameId: null, settings,
     assetInputs: [{ slot: BOX_WALL_MATERIAL_SLOT, assetId: wallMaterial.asset.meta.assetId, version: wallMaterial.ref }] })
   const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-  const run = async (stageId: string) => {
+  const run = async (stageId: string, dir?: string) => {
     const prepared = await prepareStageRun({ target: target(stageId), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
-    const result = await runPixelStage(prepared, await tempDir())
+    const result = await runPixelStage(prepared, dir ?? await tempDir())
     if (result.methodScript) throw new Error('픽셀 결과가 아닙니다')
     await acceptPixelStage(prepared, result, stageId)
     return result
@@ -246,7 +246,8 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
     await a.confirm('01-design')
 
     // 02: the atlas in the material's own colours, every variant in it, no palette check.
-    const pixel = await a.run('02-pixel')
+    const pixelDir = await tempDir()
+    const pixel = await a.run('02-pixel', pixelDir)
     expect([pixel.document.width, pixel.document.height]).toEqual([12 * T, 4 * T])
     expect(pixel.document.paletteLater).toBe(true)
     expect(row(pixel.checks, 'palette')).toBeUndefined()
@@ -260,7 +261,9 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
     await a.confirm('02-pixel')
 
     // 03: the palette step; the document no longer waits for it.
-    const clean = await a.run('03-clean')
+    const cleanDir = await tempDir()
+    const clean = await a.run('03-clean', cleanDir)
+    expect(await readFile(join(cleanDir, 'box-material.png'))).toEqual(await readFile(join(pixelDir, 'input.png')))
     expect(clean.document.paletteLater).toBeUndefined()
     expect(row(clean.checks, 'palette')).toMatchObject({ ok: true, level: 'block' })
     const cleaned = await a.picture('03-clean')
@@ -275,7 +278,7 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
     const pieces = finish.document.finish?.kind === 'wall' ? finish.document.finish.pieces : null
     expect(pieces?.shade).toBeTruthy()
     expect(pieces).not.toHaveProperty('low')
-    for (const id of ['palette', 'boxLight', 'boxFaces', 'boxRim', BOX_SEAMS_CHECK, 'boxFloor', 'boxFoot']) expect(row(finish.checks, id), id).toMatchObject({ ok: true, level: 'block' })
+    for (const id of ['palette', 'boxLight', 'boxFaces', 'boxRim', 'boxDiagonal', BOX_SEAMS_CHECK, 'boxFloor', 'boxFoot']) expect(row(finish.checks, id), id).toMatchObject({ ok: true, level: 'block' })
     expect(finish.kind?.review.map(({ label }) => label)).toEqual(['견본 방 · 十자 방과 네 방향 문 방'])
     await a.confirm('05-wall')
 

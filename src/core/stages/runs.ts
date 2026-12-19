@@ -1108,6 +1108,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const box = tile?.fit === 'box-wall'
   const boxLines = box && ctx.id === CLEAN && baseDocument.paletteLater === true
   const wallTone = box && fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.wallTone : undefined
+  const boxMaterial = boxLines ? await cleanupReference(prepared) : undefined
+  if (boxMaterial) await writeFile(join(runDir, 'box-material.png'), await designPng(ctx, boxMaterial))
   // The optional floor guides the foot colour. Finish reports any error reading that floor.
   const floor = boxLines && tile.settings.kind === 'wall'
     ? await (await import('./wallRoom')).wallFloor(ctx.asset, tile.settings).catch(() => null) : null
@@ -1120,7 +1122,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
-    ...(box && { wallTone, boxLines, boxFloor: !!floor }),
+    ...(box && { wallTone, boxLines, boxFloor: !!floor, boxMaterial: !!boxMaterial }),
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     skip,
     cleanupReview: cleanupReview || undefined,
