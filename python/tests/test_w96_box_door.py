@@ -1,0 +1,120 @@
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import box_door
+import box_wall
+from pixel import to_palette
+from test_w95_box_wall import blue_stone
+
+SIZES = (8, 12, 16, 24, 32, 48, 64)
+
+
+def planks(side=96):
+    """Brown vertical planks with dark gaps: a door leaf material."""
+    picture = np.zeros((side, side, 3), np.uint8)
+    for column in range(side):
+        picture[:, column] = (120 + 6 * (column // 12 % 3), 72, 40)
+        if column % 12 == 0:
+            picture[:, column] = (60, 34, 20)
+    return picture
+
+
+def setup(size, material=None):
+    pieces = box_wall.compose(material if material is not None else blue_stone(), size)
+    return pieces, box_door.compose(pieces, box_door.leaf_sample(planks(), size))
+
+
+class BoxDoorTest(unittest.TestCase):
+    def test_every_size_passes_its_checks(self):
+        for size in SIZES:
+            pieces, doors = setup(size)
+            rows = box_door.checks(doors, pieces)
+            self.assertEqual([row["id"] for row in rows if not row["ok"]], [], (size, rows))
+
+    def test_frames_are_opaque_cells_of_the_wall_size(self):
+        for size in SIZES:
+            _, doors = setup(size)
+            for side in box_door.SIDES:
+                for state in box_door.STATES:
+                    frame = doors[side][state]
+                    self.assertEqual(frame.shape, (size, size, 4))
+                    self.assertTrue((frame[..., 3] == 255).all())
+
+    def test_four_sides_are_one_shape_turned(self):
+        """The passage and the threshold's line sit at the same depth and place along the wall on every side."""
+        pieces, doors = setup(32)
+        masks = []
+        for side in box_door.SIDES:
+            face = box_door.FACE_OF[side]
+            colours = box_door.wall_colours(pieces, face)
+            picture = box_door.to_depth(doors[side]["open"], face)[..., :3]
+            masks.append(((picture == colours["foot"]).all(axis=-1), (picture == colours["lip"]).all(axis=-1)))
+        for passage, line in masks[1:]:
+            self.assertTrue((passage == masks[0][0]).all())
+            self.assertTrue((line == masks[0][1]).all())
+
+    def test_ends_match_every_wall_variant(self):
+        pieces, doors = setup(32)
+        for side in box_door.SIDES:
+            face = box_door.FACE_OF[side]
+            mine = box_door.to_depth(doors[side]["closed"], face)
+            for tiles in pieces:
+                theirs = box_door.to_depth(tiles[face], face)
+                self.assertTrue((mine[:, 0] == theirs[:, -1]).all())
+                self.assertTrue((mine[:, -1] == theirs[:, 0]).all())
+
+    def test_states_differ_only_in_the_passage(self):
+        _, doors = setup(24)
+        self.assertEqual(box_door.state_changes(doors), [])
+        for side in box_door.SIDES:
+            self.assertFalse((doors[side]["closed"] == doors[side]["open"]).all())
+            self.assertFalse((doors[side]["closed"] == doors[side]["locked"]).all())
+
+    def test_leaf_light_follows_the_wall(self):
+        pieces, doors = setup(32)
+        light = box_door.leaf_light(doors)
+        self.assertGreater(light["down"], light["side-right"])
+        self.assertGreater(light["side-right"], light["side"])
+        self.assertGreater(light["side"], light["up"])
+
+    def test_checks_after_the_palette(self):
+        pieces, doors = setup(16)
+        atlas = box_door.atlas(doors)
+        palette = sorted({"#%02x%02x%02x" % tuple(c) for c in box_wall.atlas(pieces)[..., :3].reshape(-1, 3)})[:40]
+        palette += ["#5a3018", "#8a5030", "#b07040", "#3c200f"]
+        walls = to_palette(box_wall.atlas(pieces), palette)
+        mapped = box_door.from_atlas(to_palette(atlas, palette), 16)
+        rows = box_door.checks(mapped, box_wall.from_atlas(walls, 16))
+        self.assertTrue(next(row for row in rows if row["id"] == "doorSeams")["ok"], rows)
+
+    def test_a_broken_end_is_named(self):
+        pieces, doors = setup(32)
+        doors["up"]["closed"] = doors["up"]["closed"].copy()
+        doors["up"]["closed"][:, 0, :3] = (255, 0, 255)
+        row = next(row for row in box_door.checks(doors, pieces) if row["id"] == "doorSeams")
+        self.assertFalse(row["ok"])
+        self.assertIn("up closed", row["detail"])
+
+    def test_atlas_round_trip_and_states_subset(self):
+        _, doors = setup(16)
+        states = ("closed", "open")
+        picture = box_door.atlas(doors, states)
+        self.assertEqual(picture.shape, (4 * 16, 2 * 16, 4))
+        back = box_door.from_atlas(picture, 16, states)
+        self.assertTrue((back["side-right"]["open"] == doors["side-right"]["open"]).all())
+
+    def test_sample_room_puts_a_frame_on_each_door(self):
+        pieces, doors = setup(16)
+        self.assertEqual(sorted(box_door.room_doors(box_wall.DOOR_ROOM).values()), sorted(box_door.SIDES))
+        room = box_door.render_room(pieces, box_wall.shade_pieces(16), doors, "closed")
+        self.assertTrue((room[0:16, 3 * 16:4 * 16] == doors["up"]["closed"]).all())
+
+
+if __name__ == "__main__":
+    unittest.main()

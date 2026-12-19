@@ -1,0 +1,9 @@
+{
+  "sides": { "up": "top", "down": "bottom", "side": "left", "side-right": "right" },
+  "states": ["closed", "open", "locked"],
+  "jamb": { "width": 0.125 },
+  "threshold": { "depth": 0.40625, "gap": 0.0625 },
+  "leaf": { "outline": 0.03125 },
+  "lock": { "plate": 0.1875, "hole": 0.0625 },
+  "checks": { "order": 1.1, "states": 0 }
+}
