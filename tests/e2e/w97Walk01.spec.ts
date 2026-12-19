@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
@@ -8,12 +7,16 @@ import { PICTURE_SET_STAGE } from '../../src/core/methods/pictureSet'
 import { StageStore } from '../../src/core/stage'
 import { createPalette } from '../../src/core/palette'
 import { appendDesignCandidates, createCharacter } from '../../src/core/stages'
+import { readCandidates } from '../../src/core/stages/state'
 import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
 import { waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, chooseFile, lnFixture } from './w74LnFixture'
 
-const shot = (page: Page, name: string) =>
-  page.screenshot({ path: join(homedir(), 'agent-lab/_lead/w97/walk-shots', '01-' + name + '.png'), scale: 'css', animations: 'disabled' })
+const shot = (page: Page, name: string) => {
+  const file = '01-' + name + '.png'
+  const dir = process.env.W97_WALK_SHOTS
+  return page.screenshot({ path: dir ? join(dir, file) : test.info().outputPath(file), scale: 'css', animations: 'disabled' })
+}
 
 test('W97 01 토리의 새 에셋 시작', async () => {
   test.setTimeout(150_000)
@@ -37,7 +40,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
     const { asset } = await createCharacter(lib.root, {
       name: '등불지기 밑그림', request: '등불을 든 경비병', gameId: 'quarter', partRig: 'biped', mannequin: true, directionSet: 'quarter'
     })
-    await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes, tool: 'codex' }])
+    const [original] = await appendDesignCandidates({ root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes, tool: 'codex' }])
 
     await fixture.ai.setPlan({ sketch: [{
       png: resolve('tests/fixtures/body-sketch/run1.png'), json: resolve('tests/fixtures/body-sketch/run1.json')
@@ -105,14 +108,27 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         await request.fill('둥근 모자와 남색 옷을 입고 작은 등불을 든 토리.')
         await page.getByLabel('게임 프로필').selectOption('quarter')
         await expect(make).toHaveText('에셋 만들기 · Codex')
+        await control('네발짐승 (네발)').click()
+        const model = page.getByLabel(/모형 단계 넣기/)
+        await model.uncheck()
+        await page.getByText(/^더 정하기/).click()
+        await expect(directions).toHaveValue('')
         const source = page.locator('#new-design-source')
         await source.selectOption({ label: '등불지기 밑그림 · 시안 1' })
         await expect(page.getByAltText('시작 그림 · 등불지기 밑그림 · 시안 1')).toBeVisible()
+        await expect(control('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
+        await expect(model).toBeChecked()
+        await expect(directions).toHaveValue('quarter')
         await expect(make).toHaveText('에셋 만들기')
         const calls = await fixture.calls()
+        const existing = new Set(await listAssetIds(lib))
         await make.click()
         await waitForTaskScreen(page, '디자인 고르기')
         await expect(page.getByRole('img', { name: '시안 1', exact: true }).first()).toBeVisible()
+        const [createdId] = (await listAssetIds(lib)).filter((id) => !existing.has(id))
+        const created = await openAsset(lib, createdId)
+        expect(created.meta).toMatchObject({ name: '등불지기 토리', partRig: 'biped', mannequin: true, directionSet: 'quarter' })
+        expect((await readCandidates(created))[0].blob).toBe(original.blob)
         expect(await fixture.calls()).toEqual(calls)
         await shot(page, '04-시안에서-만들기')
       })

@@ -1,20 +1,24 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import { importScene } from '../../src/core/methods/scene/import'
+import { decodePng } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
+import { readDesignRedraw } from '../../src/core/stages/designRedraw'
 import { readCandidates } from '../../src/core/stages/state'
 import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
 import { DESIGN_PICTURES, pythonPath } from './w74Tasks'
 import { currentStage, openStage } from './w82Tabs'
 
-const shot = (page: Page, name: string) =>
-  page.screenshot({ path: join(homedir(), 'agent-lab/_lead/w97/walk-shots', '02-' + name + '.png'), scale: 'css', animations: 'disabled' })
+const shot = (page: Page, name: string) => {
+  const file = '02-' + name + '.png'
+  const dir = process.env.W97_WALK_SHOTS
+  return page.screenshot({ path: dir ? join(dir, file) : test.info().outputPath(file), scale: 'css', animations: 'disabled' })
+}
 
 async function profile(lib: Library, version: number, referenceHeight: number) {
   await writeFile(join(libraryPaths.profiles(lib.root), 'quarter.json'), JSON.stringify({
@@ -53,6 +57,9 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
     const model = await importScene(lib, {
       name: '토리의 3D 참고', file: resolve('tests/fixtures/m9-3d/Kenney-character-a.glb'), baseDirection: 'e'
     })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const [originalCandidate] = await readCandidates(asset)
+    const readCandidatePng = (hash: string) => asset.blobs.get({ hash, ext: 'png' })
     await fixture.ai.setPlan({ designFiles: [redraw, alternate] })
 
     await fixture.run(async (page) => {
@@ -83,15 +90,46 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await control('지우개').click()
         const canvas = page.getByLabel('시안 1 지우개')
         await expect(canvas).toBeVisible()
+        const originalBytes = await readCandidatePng(originalCandidate.blob)
+        const image = decodePng(originalBytes)
+        const { width, height } = image
+        const x = Math.floor(width / 2)
+        const y = Math.floor(height / 2)
+        const offset = (y * width + x) * 4
+        expect(image.data[offset + 3]).toBeGreaterThan(0)
+        await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement, p) =>
+          el.getContext('2d')!.getImageData(p.x, p.y, 1, 1).data[3], { x, y })).toBe(image.data[offset + 3])
+        await canvas.evaluate((el: HTMLCanvasElement) => {
+          el.addEventListener('pointerdown', (event) => {
+            const rect = el.getBoundingClientRect()
+            el.dataset.pressX = String((event.clientX - rect.left) * el.width / rect.width)
+            el.dataset.pressY = String((event.clientY - rect.top) * el.height / rect.height)
+          }, { once: true })
+        })
         const bounds = (await canvas.boundingBox())!
-        const y = bounds.y + bounds.height * 0.45
-        await page.mouse.move(bounds.x + bounds.width * 0.1, y)
-        await page.mouse.down()
-        await page.mouse.move(bounds.x + bounds.width * 0.9, y, { steps: 12 })
-        await page.mouse.up()
-        await control('새 시안으로 저장').click()
+        await page.mouse.click(bounds.x + (x + .5) * bounds.width / width, bounds.y + (y + .5) * bounds.height / height)
+        const [pressX, pressY] = await canvas.evaluate((el: HTMLCanvasElement) =>
+          [Number(el.dataset.pressX), Number(el.dataset.pressY)])
+        const save = control('새 시안으로 저장')
+        await expect(save).toBeEnabled()
+        await save.click()
         await expect(candidate(4)).toBeVisible()
-        expect((await readCandidates(asset))[3]).toMatchObject({ tool: 'human', note: '시안 1에서 지움' })
+        const [source, , , erased] = await readCandidates(asset)
+        expect(erased).toMatchObject({ tool: 'human', note: '시안 1에서 지움' })
+        expect(source.blob).toBe(originalCandidate.blob)
+        expect(await readCandidatePng(source.blob)).toEqual(originalBytes)
+        const saved = decodePng(await readCandidatePng(erased.blob))
+        expect(saved).toMatchObject({ width, height })
+        expect(saved.data[offset + 3]).toBe(0)
+        const radius = Math.max(2, Math.round(Math.max(width, height) / 48))
+        const expected = image.data.slice()
+        for (let yy = 0; yy < height; yy++) {
+          for (let xx = 0; xx < width; xx++) {
+            const cell = (yy * width + xx) * 4
+            if ((xx + .5 - pressX) ** 2 + (yy + .5 - pressY) ** 2 <= radius ** 2) expected.fill(0, cell, cell + 4)
+          }
+        }
+        expect(Buffer.from(saved.data).equals(Buffer.from(expected))).toBe(true)
         await shot(page, '02-지운-시안')
       })
 
@@ -102,7 +140,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expect(control('받기')).toBeEnabled({ timeout: 45_000 })
         await control('받기').click()
         await control('1판으로 확정').click()
-        await expect(page.getByText('1판 확정', { exact: true })).toBeVisible()
+        await expect(page.locator('.ws-state')).toHaveText('1판 확정')
         await backToLibrary(page)
         await control('등불지기 토리').click()
         await openStage(page, /^시안/)
@@ -148,13 +186,26 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         const source = page.getByLabel('픽셀화 원본')
         await source.selectOption('design')
         await source.selectOption('improved')
-        await expect(page.getByRole('button', { name: /\d+\s*[×x]\s*\d+/ }).first()).toBeVisible()
+        const size = page.getByRole('button', { name: /\d+\s*[×x]\s*\d+/ }).first()
+        await size.click()
+        const dialog = page.getByRole('dialog', { name: '크기', exact: true })
+        await dialog.getByLabel('캔버스 가로 (px)', { exact: true }).fill('72')
+        await dialog.getByLabel('캔버스 세로 (px)', { exact: true }).fill('68')
+        await dialog.getByLabel('캐릭터 키 (px)', { exact: true }).fill('48')
+        await dialog.getByRole('button', { name: '크기 적용' }).click()
+        await expect(size).toContainText('72×68')
+        const improved = (await readDesignRedraw(target)).candidates[originalCandidate.id].improved
+        expect(improved?.hash).toBeTruthy()
+        expect(improved?.hash).not.toBe(originalCandidate.blob)
         await control('픽셀화 요청').click()
         const take = control('받기 · 픽셀 손질로')
         await expect(take).toBeEnabled({ timeout: 90_000 })
         await expect(page.getByAltText('픽셀화 결과', { exact: true })).toBeVisible()
         await take.click()
         await expect(currentStage(page)).toHaveText('손질')
+        const received = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.received!
+        expect(received).toMatchObject({ sourceHash: improved!.hash, targetSize: { width: 72, height: 68, characterHeight: 48 } })
+        expect(decodePng(await readCandidatePng(received.resultHash))).toMatchObject({ width: 72, height: 68 })
         await shot(page, '05-픽셀-손질로')
       })
 

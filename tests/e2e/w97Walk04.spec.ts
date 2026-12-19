@@ -1,24 +1,24 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
+import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped } from '../fixtures/quarterBiped'
-import { colorsOf, seedTouch } from '../fixtures/rigCharacter'
-import { button } from './w74LnFixture'
-import { tallCopy } from './w81AssetFixture'
+import { confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
+import { button, lnFixture } from './w74LnFixture'
 import { toTaskScreen } from './stageScreen'
 import { openStage } from './w82Tabs'
 
 const python = process.env.AIXEL_TEST_PYTHON
-const shot = (page: Page, name: string) =>
-  page.screenshot({ path: join(homedir(), 'agent-lab/_lead/w97/walk-shots', '04-' + name + '.png'), scale: 'css', animations: 'disabled' })
+const shot = (page: Page, name: string) => {
+  const file = '04-' + name + '.png'
+  const dir = process.env.W97_WALK_SHOTS
+  return page.screenshot({ path: dir ? join(dir, file) : test.info().outputPath(file), scale: 'css', animations: 'disabled' })
+}
 
 async function fakeBlockReplies(root: string, pythonPath: string) {
   const dir = dirname(root)
@@ -60,11 +60,14 @@ fi
 test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => {
   test.skip(!python, '덩어리·모형 계산에 Python 필요')
   test.setTimeout(210_000)
-  const copy = await tallCopy('W97 04 덩어리와 모형')
+  const fixture = await lnFixture('W97 04 덩어리와 모형')
   try {
-    const lib = copy.fixture.library
+    const lib = fixture.library
     const { root } = lib
-    const target = { root, assetId: copy.assetId }
+    const { asset: blockAsset } = await createCharacter(root, {
+      name: '토리 · 덩어리', request: '덩어리부터 나누는 토리', gameId: null, partRig: 'biped', mannequin: true
+    })
+    const target = { root, assetId: blockAsset.meta.assetId }
     const setAnswer = await fakeBlockReplies(root, python!)
     const quarter = await quarterBiped(lib, python!)
     const { asset: modelAsset } = await createCharacter(root, {
@@ -74,10 +77,12 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
     for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(box, x, y, '#c0602e')
     const fit = initialFit('humanoid', { azimuth: 270, elevation: 0 }, box)
     const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
-    await seedTouch(modelAsset, picture, colorsOf(picture))
+    await seedTouch(blockAsset, guideImage(quarter.fit, quarter.fit.rest, box.width, box.height, { joints: false }))
+    await confirmTestFit(blockAsset, quarter.fit)
+    await seedTouch(modelAsset, picture)
 
-    await copy.open(async (page) => {
-      await page.setViewportSize({ width: 1440, height: 900 })
+    await fixture.run(async (page) => {
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       const control = (name: string | RegExp) => button(page, name)
       const tools = page.getByRole('navigation', { name: '도구' })
       const block = (name: string) => page.getByRole('group', { name: '덩어리 목록' }).getByRole('button').filter({ hasText: new RegExp('^' + name) })
@@ -120,10 +125,11 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
       }
 
       await test.step('「덩어리」 → 「덩어리 확인」 → 「빈 곳 보기」', async () => {
-        await control('톨').first().click()
+        await control('토리 · 덩어리').first().click()
+        await expect(page.locator('.ws-tabs')).toBeVisible()
         await openStage(page, '덩어리')
         const d = await paint(target.assetId)
-        const cell = d.ink.find((i) => i % d.width > 26 && Math.floor(i / d.width) > 28)!
+        const cell = d.ink[Math.floor(d.ink.length / 2)]
         await tools.getByRole('button', { name: '덩어리 지우기 · 덩어리 없음으로' }).click()
         await drag(d.width, cell % d.width, Math.floor(cell / d.width), cell % d.width, Math.floor(cell / d.width))
         await control('덩어리 확인').click()
@@ -214,19 +220,33 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
       await test.step('「모형 직접 맞추기」 → 「모형 맞추기」 → 「자세 확인으로 돌아가기」', async () => {
         await control('모형 직접 맞추기').click()
         await expect(page.getByText('모형 맞추기', { exact: true }).first()).toBeVisible()
+        const model = new StageStore<PixelDocument>(modelAsset, MANNEQUIN_STAGE)
+        const groundX = async () => mannequinLayer((await model.readDraft()).document)?.layer.mannequin.ground.x
+        const ground = control('바닥 기준점')
+        await expect(ground).toBeVisible()
+        const initialX = (await groundX())!
+        await ground.press('Shift+ArrowRight')
+        await expect.poll(groundX).toBe(initialX + 5)
         await control('손질 그림에 맞추기').click()
-        const model = new StageStore<PixelDocument>(await openAsset(lib, modelAsset.meta.assetId), MANNEQUIN_STAGE)
-        await expect.poll(() => model.hasDraft()).toBe(true)
+        await expect.poll(groundX).toBe(initialX)
         const back = control('자세 확인으로 돌아가기')
         await expect(back).toBeEnabled()
         await shot(page, '05-모형-편집')
         await back.click()
         await expect(control('처음 모형 그대로 쓰기')).toBeVisible()
         await control('처음 모형 그대로 쓰기').click()
-        await expect(control(/^자세 (확인 )?확정$/)).toBeVisible({ timeout: 60_000 })
+        const confirm = control('자세 확인 확정')
+        const reason = page.getByPlaceholder('까닭', { exact: true })
+        await expect(reason.or(confirm.and(page.locator(':enabled'))).first()).toBeVisible({ timeout: 60_000 })
+        if (await reason.isVisible()) await reason.fill('시험 그림에서 모형과 계산된 부위를 확인합니다.')
+        await expect(confirm).toBeEnabled()
+        const joints = await new StageStore<PixelDocument>(modelAsset, '05-joints').readDraft()
+        const parts = await new StageStore<PixelDocument>(modelAsset, '06-parts').readDraft()
+        expect(joints.document.layers.some((layer) => layer.kind === 'rig-part' && !!layer.skeleton?.bones.length)).toBe(true)
+        expect(parts.document.layers.some((layer) => layer.kind === 'rig-part' && layer.shapes.length > 0)).toBe(true)
       })
     })
   } finally {
-    await copy.fixture.dispose()
+    await fixture.dispose()
   }
 })

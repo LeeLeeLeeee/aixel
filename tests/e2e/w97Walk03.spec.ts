@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
@@ -8,8 +7,11 @@ import { StageStore } from '../../src/core/stage'
 import { lnFixture } from './w74LnFixture'
 import { BLUE, button, cellOf, pixelReady, pythonPath, spirit, touchWorkspace } from './w74Tasks'
 
-const shot = (page: Page, name: string) =>
-  page.screenshot({ path: join(homedir(), 'agent-lab/_lead/w97/walk-shots', '03-' + name + '.png'), scale: 'css', animations: 'disabled' })
+const shot = (page: Page, name: string) => {
+  const file = '03-' + name + '.png'
+  const dir = process.env.W97_WALK_SHOTS
+  return page.screenshot({ path: dir ? join(dir, file) : test.info().outputPath(file), scale: 'css', animations: 'disabled' })
+}
 
 test('W97 03 픽셀을 직접 고치고 손질 확정', async () => {
   test.skip(!pythonPath, '픽셀 정리 스크립트에 Python 필요')
