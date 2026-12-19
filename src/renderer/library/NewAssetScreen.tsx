@@ -16,6 +16,7 @@ import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import { boardForHeight, type CharacterSize, type LibraryDesign, type RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
+import { exitSetClash, type ExitSetRow } from '../../shared/exitSets'
 import { boxWallWords, isBoxWall, joinedTilesetWords, tilesetJoinsMaterials, tilesetJoinsShape, type TileKindSettings } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunAccountFields, RunToolField, saveTool, useRunChoice } from '../common/RunChoice'
@@ -249,6 +250,10 @@ function sizeFrom(size: SizeForm, own: boolean): CharacterSize | null | 'missing
  * W66g: what the list asks the screen to show when it opens it: the 스킬 그림 묶음 tab's 「새 묶음 만들기」, or 「남은 줄 고치기」
  * (리뷰 2) with the kind, effect way and 그림 방식 the lines were made as and their table. `n` counts up per ask.
  */
+/** W96: the set names the library's door sets and door frame props have (from `listAssetOutputs`). */
+const outputExitSets = (outputs: readonly AssetOutputChoice[]): ExitSetRow[] => outputs.flatMap(({ assetId, name, kind, exitSet }) =>
+  exitSet && (kind === 'door' || kind === 'prop') ? [{ assetId, name, kind, exitSet }] : [])
+
 export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean; doorWall?: string }
 
 /** W66g 리뷰 1: what stays off while assets are being made, and why. */
@@ -698,8 +703,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sameName = !effectSet && madeName && names.includes(madeName)
     ? '같은 이름 있음' : null
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
-  const other = tile ?? (kind === 'character' ? null
+  const made = tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
+  // W96: a 문틀 벌's set name is its own; a door frame prop may not take one a 문틀 벌 has.
+  const exitSet = made?.settings.kind === 'door' ? made.settings.door.exitSet : made?.settings.kind === 'prop' ? made.settings.prop.exitSet : undefined
+  const exitSetTaken = exitSet && (made?.settings.kind === 'door' || made?.settings.kind === 'prop')
+    ? exitSetClash(outputExitSets(outputs), exitSet, made.settings.kind) : null
+  const other = made && exitSetTaken && !made.why ? { ...made, why: '벌 이름 겹침 · 다른 이름으로' } : made
   const roomWarning = other ? roomCompatibilityWarning(chosen, other.settings) : null
   const typedHeight = typed && typed !== 'missing' ? typed.characterHeight : null
   const typedBoard = typed && typed !== 'missing' && typed.width !== undefined && typed.height !== undefined ? { width: typed.width, height: typed.height } : null

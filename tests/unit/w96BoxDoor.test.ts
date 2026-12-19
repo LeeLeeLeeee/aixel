@@ -4,15 +4,26 @@
  */
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+/** 리뷰 2, 6: a move the test makes fail (a full disk, a folder it may not move), the rest goes through. */
+const blocked = vi.hoisted(() => ({ move: null as null | ((from: string, to: string) => boolean) }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  const rename = async (from: string, to: string) => {
+    if (blocked.move?.(String(from), String(to))) throw Object.assign(new Error('옮길 수 없습니다'), { code: 'EACCES' })
+    return real.rename(from, to)
+  }
+  return { ...real, rename, default: { ...real, rename } }
+})
 import type { AssetHandle } from '../../src/core/asset'
-import { DOOR_BUNDLE_NAMESPACE, doorCellId, doorCellIds } from '../../src/core/kinds/doorExport'
+import { DOOR_BUNDLE_NAMESPACE, doorCellId, doorCellIds, doorCollision } from '../../src/core/kinds/doorExport'
 import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
 import { lastExport, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
-import { acceptPixelStage, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
+import { acceptPixelStage, chooseUpstream, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -127,6 +138,16 @@ describe('W96 문틀 벌 설정과 칸 ID', () => {
     expect(doorCellId('abcdef00-0000-4000-8000-000000000001', 'up', 'closed')).toBe(id)
     expect(new Set(doorCellIds('abcdef00-0000-4000-8000-000000000001')).size).toBe(12)
   })
+
+  it('리뷰 1: 충돌 줄은 8–64px 모든 칸에서 정수라 gw가 받는다', () => {
+    for (let size = 8; size <= 64; size++) {
+      const box = doorCollision(size)
+      expect(Object.values(box).every(Number.isInteger), `${size}px`).toBe(true)
+      expect(box.height).toBeGreaterThanOrEqual(1)
+      expect(box.y + box.height).toBe(size)
+    }
+    expect(doorCollision(12)).toEqual({ x: 0, y: 10, width: 12, height: 2 })
+  })
 })
 
 describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
@@ -185,5 +206,97 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     const exports = new Set(await readdir(join(d.lib.root, 'exports')))
     expect(exports.has(doorCellId(d.asset.meta.assetId, 'up', 'locked'))).toBe(false)
     expect(doorCellIds(d.asset.meta.assetId).filter((id) => exports.has(id))).toHaveLength(8)
+  }, 240_000)
+
+  it('리뷰 2: 보내다 중간에 막히면 전에 보낸 칸이 그대로 남고 보냄 표식이 없어 다시 보낼 수 있다', async () => {
+    const d = await doorSet(['closed', 'open', 'locked'])
+    const ids = doorCellIds(d.asset.meta.assetId)
+    for (const id of ids) {
+      await mkdir(join(d.lib.root, 'exports', id), { recursive: true })
+      await writeFile(join(d.lib.root, 'exports', id, 'export.json'), JSON.stringify({ exportVersion: 3 }))
+    }
+    await d.through('05-door')
+    const middle = doorCellId(d.asset.meta.assetId, 'side', 'open')
+    blocked.move = (from, to) => from.includes('.tmp-') && to.endsWith(middle)
+    try {
+      await expect(sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).rejects.toThrow('옮길 수 없습니다')
+    } finally {
+      blocked.move = null
+    }
+    for (const id of ids) expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8'))).toEqual({ exportVersion: 3 })
+    expect((await readdir(join(d.lib.root, 'exports'))).filter((name) => name.startsWith('.'))).toEqual([])
+    expect(await readdir(join(d.asset.dir, 'stages', '05-door', 'exported')).catch(() => [])).toEqual([])
+    expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 4 })
+    for (const id of ids) expect(JSON.parse(await readFile(join(d.lib.root, 'exports', id, 'export.json'), 'utf8'))).toMatchObject({ exportVersion: 4 })
+  }, 240_000)
+
+  it('리뷰 6: 빠진 칸의 옛 묶음을 치우지 못하면 보내기가 실패하고 새 칸도 남지 않는다', async () => {
+    const d = await doorSet(['closed', 'open'])
+    const locked = join(d.lib.root, 'exports', doorCellId(d.asset.meta.assetId, 'up', 'locked'))
+    await mkdir(locked, { recursive: true })
+    await writeFile(join(locked, 'export.json'), JSON.stringify({ exportVersion: 3 }))
+    await d.through('05-door')
+    blocked.move = (from) => from === locked
+    try {
+      await expect(sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).rejects.toThrow('옮길 수 없습니다')
+    } finally {
+      blocked.move = null
+    }
+    const left = new Set(await readdir(join(d.lib.root, 'exports')))
+    expect(left.has(doorCellId(d.asset.meta.assetId, 'up', 'locked'))).toBe(true)
+    expect(doorCellIds(d.asset.meta.assetId).filter((id) => left.has(id))).toHaveLength(1)
+    expect(await readdir(join(d.asset.dir, 'stages', '05-door', 'exported')).catch(() => [])).toEqual([])
+  }, 240_000)
+
+  it('리뷰 3: 벽 세트 새 판으로 다시 시작하면 01이 새 벽을 고정하고 02가 새 벽으로 그린다', async () => {
+    const d = await doorSet(['closed', 'open'])
+    await d.through('05-door')
+    const before = (await new StageStore<PixelDocument>(d.asset, '02-pixel').latestVersion())!.documentHash
+    // The wall set's new 05: the same pieces at half their light.
+    const wallStage = new StageStore<PixelDocument>(d.wall, '05-wall')
+    const old = (await wallStage.latestVersion())!.document
+    const layer = old.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 없습니다')
+    const cel = layer.cels[old.frames[0].id]
+    const picture = decodePng(await d.wall.blobs.get(cel.image))
+    for (let i = 0; i < picture.data.length; i++) if (i % 4 !== 3) picture.data[i] = Math.round(picture.data[i] / 2)
+    const darker = structuredClone(old)
+    const darkLayer = darker.layers[0]
+    if (darkLayer.kind !== 'pixel') throw new Error('픽셀 레이어가 없습니다')
+    darkLayer.cels[old.frames[0].id] = { ...cel, image: await d.wall.blobs.put(encodePng(picture), 'png') }
+    darker.palette = [...new Set(Array.from({ length: picture.width * picture.height }, (_, i) => pixelAt(picture, i % picture.width, Math.floor(i / picture.width))!))]
+    const current = await wallStage.hasDraft() ? await wallStage.readDraft() : null
+    await wallStage.replaceDraft(darker, 'human', current?.origin ?? { inputs: [], startedFrom: null }, current)
+    await wallStage.commitVersion('human')
+
+    const design = await openStage(d.target('01-design'))
+    const change = design.upstream?.find((row) => row.latest.assetId === d.wall.meta.assetId)
+    expect(change, JSON.stringify(design.upstream)).toBeTruthy()
+    await chooseUpstream(d.target('01-design'), change!.key!, 'restart')
+    await d.confirm('01-design')
+    const pinned = (await new StageStore<PixelDocument>(d.asset, '01-design').latestVersion())!.inputs
+    expect(pinned).toContainEqual(expect.objectContaining({ slot: DOOR_WALL_SLOT, version: 2 }))
+    await d.run('02-pixel')
+    await d.confirm('02-pixel')
+    expect((await new StageStore<PixelDocument>(d.asset, '02-pixel').latestVersion())!.documentHash).not.toBe(before)
+  }, 240_000)
+
+  it('리뷰 4: 다른 문틀 벌이나 문틀 소품이 쓰는 벌 이름은 막는다', async () => {
+    const d = await doorSet(['closed', 'open'])
+    const door = (name: string) => createKindAsset({ root: d.lib.root, name, request: name, gameId: null, settings: d.settings,
+      assetInputs: [{ slot: DOOR_WALL_SLOT, assetId: d.wall.meta.assetId, version: d.wallRef },
+        { slot: DOOR_LEAF_SLOT, assetId: d.leaf.asset.meta.assetId, version: d.leaf.ref }] })
+    await expect(door('돌문 둘')).rejects.toThrow('「stone_gate」은 「돌문」 문틀 벌이 이미 씁니다')
+    const prop = (exitSet: string) => createKindAsset({ root: d.lib.root, name: `문틀 ${exitSet}`, request: '돌 문틀', gameId: null,
+      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'top-down',
+        shadow: false, light: null, exitFrame: true, exitSide: 'up', exitState: 'closed', exitSet } } })
+    await expect(prop('stone_gate')).rejects.toThrow('문틀 벌이 이미 씁니다')
+    // Door frame props still share one name among themselves; a door set may not take it.
+    await prop('wood_gate')
+    await prop('wood_gate')
+    await expect(createKindAsset({ root: d.lib.root, name: '나무문', request: '나무문', gameId: null,
+      settings: { kind: 'door', door: { ...d.settings.door, exitSet: 'wood_gate' } } as TileKindSettings,
+      assetInputs: [{ slot: DOOR_WALL_SLOT, assetId: d.wall.meta.assetId, version: d.wallRef },
+        { slot: DOOR_LEAF_SLOT, assetId: d.leaf.asset.meta.assetId, version: d.leaf.ref }] })).rejects.toThrow('문틀 소품이 이미 씁니다')
   }, 240_000)
 })

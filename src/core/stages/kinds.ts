@@ -4,6 +4,7 @@
  * Explained in docs/contracts/m6a-kinds.md 1–2절.
  */
 
+import { exitSetClash, libraryExitSets } from '../kinds/exitSets'
 import { join } from 'node:path'
 import { drawingProfile } from '../profile'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
@@ -156,6 +157,12 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   if (settings.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.floor) {
     const floor = /^[\w-]+$/.test(settings.wall.floor) ? await openAsset(lib, settings.wall.floor).catch(() => null) : null
     if (floor?.meta.kind !== 'material' && floor?.meta.kind !== 'tileset') throw new Error('견본 방의 바닥은 이 라이브러리의 재질이나 타일셋으로 골라 주세요')
+  }
+  // W96: a 문틀 벌's set name is its own (a door frame prop may not take one either).
+  const exitSet = settings.kind === 'door' ? settings.door.exitSet : settings.kind === 'prop' ? settings.prop.exitSet : undefined
+  if (exitSet) {
+    const clash = exitSetClash(await libraryExitSets(lib), exitSet, settings.kind === 'door' ? 'door' : 'prop')
+    if (clash) throw new Error(clash)
   }
   const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)

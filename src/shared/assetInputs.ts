@@ -128,6 +128,8 @@ export interface AssetOutputChoice {
   view?: 'side' | 'top-down' | 'quarter'
   /** W96: a 「상자 안」 wall set's cell, so 문틀 벌 lists only those. */
   boxWall?: { tileSize: number }
+  /** W96: the set name of a door set or a door frame prop, so a new one does not take it. */
+  exitSet?: string
 }
 
 /**

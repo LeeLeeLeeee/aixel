@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOX_WALL_MATERIAL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
@@ -1385,9 +1385,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
           previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedComposed(ctx, inputs)
       }
-      if (choice === 'restart' && latest.slot === BOX_WALL_MATERIAL_SLOT) {
-        // W95 5-4: the new material version is seeded again; the old 시안 stays in the row.
-        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest : input)
+      if (choice === 'restart' && (latest.slot === BOX_WALL_MATERIAL_SLOT || latest.slot === DOOR_WALL_SLOT)) {
+        // W95 5-4: the new material version is seeded again; the old 시안 stays in the row. W96: a 문틀 벌's new wall set
+        // version too: the leaf is seeded again with the new wall pinned beside it, so 02 composes on the new wall.
+        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
+          previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedWallMaterial(ctx, inputs)
       }
       await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])

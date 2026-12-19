@@ -127,6 +127,15 @@ class BoxDoorTest(unittest.TestCase):
         rows = {row["id"]: row for row in box_door.checks(doors, pieces, floor)}
         self.assertFalse(rows["doorLines"]["ok"], rows["doorLines"])
 
+    def test_a_locked_cell_drawn_as_closed_is_named(self):
+        """리뷰 7: 잠김 painted over with the 닫힘 picture on every side keeps its frame, yet it is no longer locked."""
+        pieces, doors = setup(32)
+        for side in box_door.SIDES:
+            doors[side]["locked"] = doors[side]["closed"].copy()
+        row = next(r for r in box_door.checks(doors, pieces) if r["id"] == "doorStates")
+        self.assertFalse(row["ok"], row)
+        self.assertIn("up closed=locked", row["detail"])
+
     def test_checks_after_the_palette(self):
         pieces, doors = setup(16)
         atlas = box_door.atlas(doors)

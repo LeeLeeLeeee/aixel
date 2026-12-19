@@ -346,7 +346,7 @@ export async function inspectLayeredProp(lib: Library, assetId: string, version:
 /** Compare saved production settings to the game's current rules. */
 export async function assetRoomWarning(asset: AssetHandle, gameId = asset.meta.profile?.gameId): Promise<string | null> {
   const { kind, method } = asset.meta
-  if (!gameId || (kind !== 'prop' && kind !== 'material' && kind !== 'tileset' && kind !== 'wall')) return null
+  if (!gameId || (kind !== 'prop' && kind !== 'material' && kind !== 'tileset' && kind !== 'wall' && kind !== 'door')) return null
   try {
     const profile = await readProfile(asset.lib, gameId)
     const settings = kind !== 'prop' ? (await readTileRequest(asset))?.settings

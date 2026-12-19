@@ -465,7 +465,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     // W96: a door set goes out as one prop bundle per cell (kinds/doorExport.ts), not as its own bundle.
     const settings = (await readTileRequest(asset))?.settings
     if (settings?.kind !== 'door') throw new Error('문틀 벌 설정을 읽을 수 없습니다.')
-    const { dir, exportJson } = await publishDoorSet(lib, asset, stage, version as VersionFile<PixelDocument>, settings, publish)
+    const { dir, exportJson } = await publishDoorSet(lib, asset, stage, version as VersionFile<PixelDocument>, settings)
     return { dir, exportJson: exportJson as unknown as ExportJson, olderSourceMotions: [] }
   }
   const ctx = { blobs: asset.blobs, stage: { asset, id: stage.stageId }, exportGameId: options?.exportGameId }

@@ -286,6 +286,24 @@ def state_changes(doors):
     return changed
 
 
+def same_states(doors):
+    """Sides where two states draw the passage alike: fewer than `checks.passage` of its pixels differ (a 잠김 painted
+    over with the 닫힘 picture, an 열림 left closed)."""
+    alike = []
+    for side, frames in doors.items():
+        pictures = {state: to_depth(picture, FACE_OF[side]) for state, picture in frames.items()}
+        size = next(iter(pictures.values())).shape[0]
+        p = parts(size)
+        passage = (slice(0, size - p["threshold"]), slice(p["jamb"], size - p["jamb"]))
+        names = list(pictures)
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                differ = (pictures[a][passage] != pictures[b][passage]).any(axis=-1)
+                if float(differ.mean()) < RULES["checks"]["passage"]:
+                    alike.append(f"{side} {a}={b}")
+    return alike
+
+
 def checks(doors, pieces, floor=None):
     """05's rows on the finished frames: they meet the wall, the closed leaves keep the wall's order of light and stand
     apart from their wall face and the floor, an open door's lit lines stand above its passage and the floor, and the
@@ -319,5 +337,7 @@ def checks(doors, pieces, floor=None):
         rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 통로·바닥 "
                      + ", ".join(f"{side} {gaps[side]:.0f}" for side in lines) + f" (최소 {need})"})
     changed = state_changes(doors)
-    rows.append({"id": "doorStates", "ok": not changed, "detail": "문짝 밖이 다른 상태 · " + wall.named(changed)})
+    alike = same_states(doors)
+    rows.append({"id": "doorStates", "ok": not changed and not alike,
+                 "detail": "문짝 밖이 다른 상태 · " + wall.named(changed) + " · 통로가 같은 상태 · " + wall.named(alike)})
     return rows

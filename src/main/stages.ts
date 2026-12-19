@@ -1,4 +1,5 @@
 import { CodedError } from '../core/errorCauses'
+import { libraryExitSets } from '../core/kinds/exitSets'
 import { isBoxWall } from '../shared/tileKinds'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
@@ -944,6 +945,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_SETUP_IPC.listAssetOutputs, async (_event, root: string) => {
     try {
       const lib = await openLibrary(root)
+      const exitSets = new Map((await libraryExitSets(lib)).map((row) => [row.assetId, row.exitSet]))
       const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
         const asset = await openAsset(lib, assetId).catch(() => null)
         if (!asset) return null
@@ -958,6 +960,7 @@ export function registerStageIpc(): void {
           ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
           ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize } }),
           ...(propPalette?.length ? { propPalette } : {}),
+          ...(exitSets.has(assetId) && { exitSet: exitSets.get(assetId) }),
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
       return { ok: true, outputs: outputs.filter((row) => row !== null) }
