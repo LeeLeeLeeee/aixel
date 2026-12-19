@@ -12,6 +12,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
+import { materialDensity } from '../kinds/materialDensity'
 import { openLibrary, type Library } from '../library'
 import type { InputVersionRef, TilesetMaterialUpdate } from '../../shared/stages'
 import { getMethod } from '../method'
@@ -83,6 +84,12 @@ export async function materialVariantStrip(lib: Library, ref: InputVersionRef): 
     paste(strip, frame, index * doc.width, 0)
   }
   return { source, bytes: encodePng(strip), variants: doc.frames.length }
+}
+
+/** The picker reads the confirmed variants just as the wall composer does, including versions without a check report. */
+export async function finishedMaterialDensity(source: AssetHandle, doc: PixelDocument): Promise<number> {
+  const frames = await Promise.all(doc.frames.map(({ id }) => renderFrame(doc, { blobs: source.blobs }, id, BODY_KINDS, true)))
+  return materialDensity(frames).ratio
 }
 
 async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {

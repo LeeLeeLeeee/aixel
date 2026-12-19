@@ -65,6 +65,7 @@ import type { WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { MaterialPatternNotice } from './MaterialPatternNotice'
 import { coverPlanOf, makeCover } from '../library/coverFirst'
 import { TileCard } from './TileCard'
 import { PaintScriptCard } from './PaintScriptCard'
@@ -451,6 +452,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const checksPanel = useRef<HTMLDivElement>(null)
   const cleanupRedoCard = useRef<HTMLElement>(null)
+  const materialRedoCard = useRef<HTMLElement>(null)
   const statusLine = useRef<HTMLDivElement>(null)
   // W66 리뷰 6: 「다시 검사」 pressed on another stage's 할 일 row runs here once the check can run.
   const recheckWanted = useRef(false)
@@ -1716,7 +1718,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     const card = firstRun ? (
       <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
     ) : (
-      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
+        cardRef={p.classic && stage.def.id === MATERIAL_FINISH_STAGE ? materialRedoCard : undefined} />
     )
     // M54: a tileset joined from two materials offers 경계 다듬기 above the redo card; the AI picked there runs it.
     const band = bandTask ? <section className="card">
@@ -2216,6 +2219,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               why={stage.heldWhy ?? rigBusyWhy ?? (p.busy ? '처리하는 중입니다…' : null)} onOpen={p.onStage} />
           ) : null}
           <div ref={checksPanel} tabIndex={-1}>
+            {stage.def.id === MATERIAL_FINISH_STAGE ? <MaterialPatternNotice
+              checks={waiting ? result?.tileChecks : stage.checks?.checks}
+              disabled={p.busy || going || waiting || !stage.draft || !!stage.heldWhy}
+              onRedo={(reason) => {
+                setForm((current) => ({ ...current, kind: 'painted', reason }))
+                materialRedoCard.current?.focus()
+              }} /> : null}
             <ChecksCard stage={stage} folded={traits.character} selected={checks.selected}
               inTodo={todos.groups.some(({ rows }) => rows.some((row) => row.stageId === stage.def.id && row.focus.kind === 'check'))} onSelect={(id) => {
               setFocusedCleanup(null)

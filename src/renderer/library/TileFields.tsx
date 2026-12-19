@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import materialPattern from '../../../resources/rules/materialPattern.json'
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared/stages'
 import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, TOP_WALL_SHAPE_LABELS, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
@@ -323,7 +324,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange, e
       </div>
       {form.shape === 'box' ? <>
       <label>재질
-        <select className="input" aria-label="재질" value={form.wallAsset ? `${form.wallAsset.assetId}/${form.wallAsset.version?.version}` : ''} onChange={(e) => {
+        <select className="input" aria-label="재질" aria-describedby="wall-material-density" value={form.wallAsset ? `${form.wallAsset.assetId}/${form.wallAsset.version?.version}` : ''} onChange={(e) => {
           onChange({ ...form, wallAsset: confirmedMaterials.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value) ?? null })
         }}>
           <option value="">말로 설명</option>
@@ -336,6 +337,9 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange, e
         {form.wallAsset ? <span className="hint">변형 모두 사용</span>
           : <input className="input" aria-label="재질 설명" placeholder="예: 푸른 돌벽" value={form.wallWords} maxLength={200}
             onChange={(e) => onChange({ ...form, wallWords: e.target.value })} />}
+        <span id="wall-material-density" className="hint hint-warn" role="status">
+          {(form.wallAsset?.materialEdgeDensity ?? 0) > materialPattern.maxEdgeDensity ? <> · <span>{materialPattern.densityCheck.warning}</span></> : null}
+        </span>
       </div>
       {wallView(profile) === 'quarter' && <label>변형 수<select className="input" value={form.wallVariants}
         onChange={(e) => onChange({ ...form, wallVariants: Number(e.target.value) })}>

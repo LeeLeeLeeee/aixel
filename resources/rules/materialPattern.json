@@ -1,0 +1,15 @@
+{
+  "maxEdgeDensity": 0.5,
+  "minMotifTileFraction": 0.25,
+  "request": "벽과 바닥 재질은 큰 색 덩어리로 단순한 반복 무늬를 그립니다. 주된 무늬 덩어리는 가로와 세로 모두 논리 픽셀 {pixels}px 이상으로 잡고, 한 픽셀씩 색을 섞는 잔무늬는 피합니다.",
+  "densityCheck": {
+    "id": "materialEdgeDensity",
+    "label": "무늬 밀도",
+    "warning": "무늬가 촘촘함",
+    "details": "변형 {variant}의 가장자리 밀도 {density}% · 기준 {limit}%"
+  },
+  "redo": {
+    "label": "굵은 무늬로 다시 요청",
+    "reason": "잘게 섞인 색을 큰 색 덩어리로 묶어 단순하고 굵은 반복 무늬로 고쳐 주세요. 이음새와 줄눈은 보존해 주세요."
+  }
+}

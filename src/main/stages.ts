@@ -1,6 +1,6 @@
+import { MATERIAL_FINISH_STAGE, isBoxWall } from '../shared/tileKinds'
 import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
-import { isBoxWall } from '../shared/tileKinds'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
@@ -33,7 +33,7 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { assetOutput, readAssetInputs, readAssetOutput } from '../core/stages/assetInputs'
+import { assetOutput, finishedMaterialDensity, readAssetInputs, readAssetOutput } from '../core/stages/assetInputs'
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
@@ -990,8 +990,11 @@ export function registerStageIpc(): void {
         const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
         const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
         const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' || asset.meta.kind === 'wall' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
+        const materialEdgeDensity = asset.meta.kind === 'material' && stageId === MATERIAL_FINISH_STAGE && version && output?.shape === 'picture'
+          ? await finishedMaterialDensity(asset, version.document as PixelDocument).catch(() => undefined) : undefined
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,
           ...(settings?.kind === 'material' && { view: settings.material.view }),
+          ...(materialEdgeDensity !== undefined && { materialEdgeDensity }),
           // W95: a box wall's floor is a top-down material or tileset.
           ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
           ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize, view: settings.wall.view } }),

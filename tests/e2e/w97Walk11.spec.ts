@@ -78,9 +78,14 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
   test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 세트·문틀 벌 제작에 필요한 Pillow·NumPy가 설치된 시험용 Python이 없습니다.')
   const fixture = await lnFixture('W97 토리의 방')
   try {
+    const coarse = blankImage(T, T)
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+      setPixel(coarse, x, y, x >= T / 4 && x < 3 * T / 4 ? '#aa6450' : '#784438')
+    }
     for (const camera of ['top-down', 'quarter'] as const) {
       await topGame(fixture.library, camera)
-      await material(fixture.library, `돌벽 ${camera}`, [stone([170, 100, 80], 1), stone([150, 140, 90], 2)], camera)
+      await material(fixture.library, `굵은 돌벽 ${camera}`, [coarse], camera)
+      await material(fixture.library, `돌벽 ${camera}`, [coarse, stone([150, 140, 90], 2)], camera)
       await material(fixture.library, `돌바닥 ${camera}`, [stone([120, 100, 80], 3)], camera)
     }
     await createKindAsset({ root: fixture.library.root, name: '먼저 만든 출구', request: '먼저 만든 출구',
@@ -104,9 +109,18 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           const shape = page.getByRole('group', { name: '벽 모양' })
           await expect(shape.getByRole('button', { name: '상자 안', exact: true })).toHaveAttribute('aria-pressed', 'true')
           if (camera === 'quarter') await page.getByLabel('변형 수').selectOption('2')
-          await page.getByLabel('재질', { exact: true }).selectOption({ label: `돌벽 ${camera} · 1판` })
-          await page.getByLabel('견본 방의 바닥').selectOption({ label: `돌바닥 ${camera}` })
+          const material = page.getByLabel('재질', { exact: true })
+          const floor = page.getByLabel('견본 방의 바닥')
+          const warning = page.getByText('무늬가 촘촘함', { exact: true })
+          await material.evaluate((field) => field.scrollIntoView({ block: 'center' }))
+          await material.selectOption({ label: `굵은 돌벽 ${camera} · 1판` })
+          await expect(warning).toHaveCount(0)
+          const floorBox = await floor.boundingBox()
+          await material.selectOption({ label: `돌벽 ${camera} · 1판` })
+          await floor.selectOption({ label: `돌바닥 ${camera}` })
           await shot('01-wall-form')
+          await expect(warning).toBeVisible({ timeout: 2500 })
+          expect(await floor.boundingBox()).toEqual(floorBox)
           await button(page, '에셋 만들기').click()
           await expect(currentStage(page)).toHaveText('디자인')
           await expect(button(page, '시안 1로 확정')).toBeEnabled()
