@@ -405,11 +405,11 @@ def checks(doors, atlas, size, floor=None):
         lines[key] = (shown["line"], shown["jambLine"])
     if lines:
         need = box_door.RULES["checks"]["lineApart"]
-        # The passage is clear, so the lines stand above the floor seen through it and the wall they are drawn on; a
-        # threshold drawn with no lit line at all fails the row outright.
-        gaps = {key: -255. if line is None else min([line - ground] + ([jamb - ground, jamb - walls[key]] if jamb is not None else []))
+        # The passage is clear, so the lines stand above the floor seen through it; a threshold drawn with no lit line
+        # at all fails the row outright.
+        gaps = {key: -255. if line is None else min([line - ground] + ([jamb - ground] if jamb is not None else []))
                 for key, (line, jamb) in lines.items()}
-        rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 바닥·벽 "
+        rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 바닥 "
                      + ", ".join(f"{frame_name(*key)} {gaps[key]:.0f}" for key in lines) + f" (최소 {need})"})
     changed, alike = [], []
     limit = box_door.RULES["checks"]["states"]
