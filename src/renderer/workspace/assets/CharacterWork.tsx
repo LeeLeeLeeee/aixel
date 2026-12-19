@@ -461,7 +461,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W82 I5 (2차 리뷰 6): 덩어리 is the first work of the body; a character with no 관절 yet opens there (not on the
     // 첫 맞춤 page, which has no tabs), and the automatic calculation waits while it is open.
     const touched = read.tasks.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0)
-    if (!legacyRig && !jointsPrepared && touched && (want.kind === 'pose' || want.kind === 'joints')) return setPlace({ kind: 'blocks' })
+    if (!legacyRig && !jointsPrepared && touched && (want.kind === 'joints' || (want.kind === 'pose' && !posePrepared))) return setPlace({ kind: 'blocks' })
     if (want.kind === 'joints') return setPlace({ kind: legacyRig && !jointsPrepared ? 'pose' : 'joints' })
     if (want.kind === 'motion') {
       // A cut request is for this very stage, also when its motion is unfinished.

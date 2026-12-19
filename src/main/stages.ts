@@ -15,11 +15,12 @@ import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
+import { hasSavedBlocks } from '../core/stages/blocks'
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { addDesignRender, addErasedCandidate, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
-import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
+import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelConfirmNext, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -472,10 +473,18 @@ export function registerStageIpc(): void {
   handleErrorIpc(CHARACTER_TASK_IPC.confirmTask, '확정', 'ipc-rejected', async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<ConfirmTaskResult> => {
     let message: string | undefined
     let handedOff: boolean | undefined
+    let pixelNext: PixelConfirmNext | undefined
     const result = await taskResult(target, async () => {
       if (target.taskId === 'pixel') {
         message = (await confirmPixelTask(target, request, () => pixelIdle(target))).message ?? undefined
-        return readCharacterTasks(target)
+        const view = await readCharacterTasks(target)
+        if (!view.tasks.some(({ id }) => id === 'pose')) return view
+        const prepared = view.stages.filter(({ draft, versions }) => draft || versions.length)
+        const [, joints, parts] = poseStages
+        if (prepared.some(({ def }) => def.id === joints || def.id === parts)) pixelNext = 'pose'
+        else if (view.graph.stages.some(({ id }) => id === MANNEQUIN_STAGE) &&
+          !prepared.some(({ def }) => def.id === MANNEQUIN_STAGE) && !await hasSavedBlocks(await stageAsset(target))) pixelNext = 'blocks'
+        return view
       }
       if (target.taskId === 'pose') {
         message = (await confirmPoseTask(target, request, () => poseIdle(target))).message ?? undefined
@@ -491,7 +500,8 @@ export function registerStageIpc(): void {
       handedOff = confirmed.handedOff
       return readCharacterTasks(target)
     })
-    return result.ok ? { ...result, ...(message ? { message } : {}), ...(handedOff === undefined ? {} : { handedOff }) } : result
+    return result.ok ? { ...result, ...(message ? { message } : {}), ...(handedOff === undefined ? {} : { handedOff }),
+      ...(pixelNext ? { pixelNext } : {}) } : result
   })
   handleErrorIpc(STAGE_IPC.requestLayerPictures, '그림 요청', 'ipc-rejected', async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {

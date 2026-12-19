@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import type { RunView } from '../../../shared/runs'
 import type { DesignCandidate, PixelizationFit, StageView } from '../../../shared/stages'
@@ -92,6 +92,18 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const [eraser, setEraser] = useState<EraserState>({ changed: false, canUndo: false })
   const [erasingSave, setErasingSave] = useState(false)
   const eraserRef = useRef<EraserHandle>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+  const [confirmWidth, setConfirmWidth] = useState(0)
+  useLayoutEffect(() => {
+    const button = confirmRef.current
+    const tools = button?.parentElement
+    if (!button || !tools) return
+    const fit = () => setConfirmWidth(button.getBoundingClientRect().width + parseFloat(getComputedStyle(tools).columnGap))
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [])
   const onEraserState = useCallback((state: EraserState) => setEraser(state), [])
   const resultMenu = useId()
   const step: Step = !picked || (showDesign && !flow.edit) ? '시안 고르기' : model.view
@@ -340,7 +352,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     current: prior === item.version, open: () => setPrior(item.version)
   }))
   return (
-    <div className={step === '시안 고르기' && makingRequest && prior === null ? 'dw dw-asking' : 'dw'} data-workspace-design="">
+    <div className={step === '시안 고르기' ? `dw dw-design${makingRequest && prior === null ? ' dw-asking' : ''}` : 'dw'} data-workspace-design="">
       <WorkspaceFrame root={p.root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
         tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
@@ -352,9 +364,9 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         </section> : showSettings ? <section className="dw-side"><button className="ws-btn" type="button" onClick={() => setShowSettings(false)}>닫기</button>
           {p.settings}{flow.useSeg}</section> : undefined}
         bar={<>
-          <button type="button" className="ws-btn" disabled={!!confirmWhy} title={confirmWhy ?? undefined} onClick={p.confirm.run}>{p.confirm.label}</button>
+          <button ref={confirmRef} type="button" className="ws-btn dw-confirm" disabled={!!confirmWhy} title={confirmWhy ?? undefined} onClick={p.confirm.run}>{p.confirm.label}</button>
           {bar}
-        </>} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 : undefined}
+        </>} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 + confirmWidth : undefined}
         state={state.replace('이미지 개선 그만둠 · 받은 시안 그대로', '이미지 개선 그만둠 · 시안 유지')} stateDetail={state} next={next}
         tools={<>
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />

@@ -3,6 +3,7 @@ import { forgetBackForm } from './library/libraryModel'
 import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
 import { TILESET_MOTION_STAGE } from '../shared/tileKinds'
 import type { CharacterTodo } from '../shared/characterTodos'
+import type { PixelConfirmNext } from '../shared/characterTasks'
 import type { LibraryResult, LibraryView } from '../shared/api'
 import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
@@ -65,7 +66,7 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; blocks?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
+  | (StageOrigin & { old?: boolean; fromLibrary?: boolean; afterTouch?: PixelConfirmNext; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
   | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
@@ -220,7 +221,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
-  setScreen: (screen: Screen) => void
+  setScreen: React.Dispatch<React.SetStateAction<Screen>>
   onWorkPlace: (current: RunNav['current']) => void
   pathDirty: { current: boolean }
   layerExitGuard: { current: LayerExitGuard | null }
@@ -273,7 +274,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   }
   const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, fromTask?: string, fromBatch?: boolean): void => {
     const start = todoEditorStart(focus)
-    const stage: StageOrigin & { fromBatch?: boolean } = {
+    const stage: StageOrigin = {
       kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic, fromTask: classic ? fromTask : undefined, fromBatch
     }
     if (start) {
@@ -412,7 +413,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         start={screen.start}
         // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.
         onOpenStage={(next) => setScreen({ kind: 'stage', assetId, stageId: next, note: null,
-          ...(back?.kind === 'stage' ? { fromSet: back.fromSet, fromBatch: 'fromBatch' in back && back.fromBatch === true } : {}) })}
+          ...(back?.kind === 'stage' ? { fromSet: back.fromSet, fromBatch: back.fromBatch } : {}) })}
       />
     )
   }
@@ -434,16 +435,20 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       root={library.root} assetId={assetId} assetName={nameOf(assetId)} stageId={stageId} versionId={errorVersionId}
       onLibrary={toLibrary} onWork={() => open({ assetId, stageId })} />
   }
+  // Keep the originating screen's cut, part and comparison state while the editor is open.
+  const origin = screen.kind === 'editor' ? screen.back : screen
+  const fromBatch = origin?.kind === 'stage' && origin.fromBatch === true
+  const batchLibrary = fromBatch ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null
   const want = library ? characterWant(screen, library.assets) : null
   if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
     const runVisit = screen.kind === 'motion' ? screen.runVisit ?? 0 : 0
-    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+    return <>{batchLibrary}<CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
-      onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
+      onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, fromBatch })}
       onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onRecut={() => {
         let pending = true
@@ -457,18 +462,15 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           }
         }
         setPoseGuideReturn(cut)
-        setScreen({ kind: 'stage', assetId, stageId: '06-parts', note: null, old: true })
-      }} />
+        setScreen({ kind: 'stage', assetId, stageId: '06-parts', note: null, old: true, fromBatch })
+      }} /></>
   }
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
-  // Keep the originating screen's cut, part and comparison state while the editor is open.
-  const origin = screen.kind === 'editor' ? screen.back : screen
   if (library && origin?.kind === 'stage') {
     const screen = origin
     const { assetId } = screen
     const returnStage = screen.classic ? screen.fromTask : undefined
-    const fromBatch = 'fromBatch' in screen && screen.fromBatch === true
-    return <>{fromBatch ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null}
+    return <>{batchLibrary}
     <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
@@ -481,7 +483,9 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
         onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch })}
-        onBlocks={fromBatch || screen.fromSet ? undefined : () => setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, blocks: true })}
+        onPixelConfirmed={screen.fromSet ? undefined : (afterTouch) => setScreen((current) => current === screen
+          ? { kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, afterTouch, fromBatch }
+          : current)}
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch })}
@@ -524,10 +528,11 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, todoFocus: screen.todoFocus, showResult: screen.showResult }
   if (screen.kind !== 'stage' || screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
-  if (screen.classic || screen.fromBatch || screen.fromSet) return null
-  if (screen.send) return null
+  if (screen.classic || screen.fromSet || screen.send) return null
+  if (screen.afterTouch === 'blocks') return { kind: 'blocks' }
+  if (screen.afterTouch === 'pose') return { kind: 'pose', resume: false }
+  if (screen.fromBatch) return null
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
-  if (screen.blocks) return { kind: 'blocks' }
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : null
 }

@@ -2,6 +2,7 @@
 .dw .ws-bar-tools > span, .dw .ws-bar-tools > label { white-space: nowrap; }
 .dw .ws-bar-tools .run-pick { margin: 0; }
 .dw .ws-bar-tools .input, .dw .ws-bar-tools select { height: 36px; }
+.dw .dw-confirm { flex: none; }
 .dw .dw-request { flex: 1 1 180px; min-width: 120px; max-width: 380px; }
 /* W90 토리 ④: 「시안 다시 요청」 puts 실행할 AI·계정·모델 with their names above them on the bar; the bar grows to hold
    name and field (18 + 4 + 36), only while the request is open, so the picture keeps its room otherwise. */
@@ -9,6 +10,9 @@
 .dw-asking .ws.ws-no-timeline { grid-template-rows: 40px 72px minmax(0, 1fr) 0 40px; }
 .dw-asking .ws-bar-tools { align-self: stretch; }
 .dw .ws-bar-tools .run-choice { flex: 0 1 auto; grid-template-columns: minmax(118px, 150px); grid-auto-flow: column; grid-auto-columns: minmax(96px, 150px); }
+@media (max-width: 1368px) {
+  .dw-design .ws-bar { --ws-state-width: 84px; }
+}
 .dw-canvas { height: 100%; padding: 18px 24px; box-sizing: border-box; }
 .dw-empty { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; }
 .dw-pictures, .dw-candidates { display: flex; align-items: center; justify-content: safe center; gap: 16px; height: 100%; overflow: auto; }

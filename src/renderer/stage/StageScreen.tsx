@@ -9,6 +9,7 @@ import { FinishSetting } from './FinishSetting'
 import { DesignMannequinReference } from './tasks/DesignMannequinReference'
 import { SendTask } from './tasks/SendTask'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
+import type { PixelConfirmNext } from '../../shared/characterTasks'
 import type { EditorStart } from '../editor/editorEntry'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
@@ -118,7 +119,7 @@ export interface StageScreenProps {
   /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
   onEditor: (stageId: string, method: string | undefined, note?: string, start?: EditorStart, fromTask?: boolean) => void
   onMotions: () => void
-  onBlocks?: () => void
+  onPixelConfirmed?: (next: PixelConfirmNext) => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
   /** W74: open the stage screen even where a character task screen would show (「단계 화면으로 열기」, 1차 sending). */

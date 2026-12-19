@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import { createPalette } from '../../src/core/palette'
 import { createCharacter, readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
@@ -14,8 +15,9 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STYLE_IPC, type StyleEdit } from '../../src/shared/styles'
 import { openNewAsset } from './newAsset'
-import { toStageScreen, waitForTaskScreen } from './stageScreen'
+import { toStageScreen, toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, lnFixture, tab } from './w74LnFixture'
+import { currentStage } from './w82Tabs'
 
 const drawings = [1, 2, 3].map((i) => resolve(`tests/fixtures/m2-design/cand${i}.png`))
 const styleButton = (page: Page) => page.locator('#new-style')
@@ -320,6 +322,67 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
       } finally {
         await writeFile(hold, '')
       }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('한꺼번에 만든 캐릭터의 손질을 확정하면 덩어리로 이동하고 같은 결과로 돌아감', async () => {
+  const fixture = await lnFixture('한꺼번에 만든 캐릭터 손질')
+  try {
+    await fixture.settings({ pythonPath: process.env.AIXEL_TEST_PYTHON })
+    await fixture.ai.setPlan({ designFiles: drawings })
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await button(page, '여러 개 한꺼번에').click()
+      await button(page, '사람형 (두발)').click()
+      await expect(page.getByRole('checkbox', { name: /모형 단계 넣기/ })).toBeChecked()
+      const names = ['첫 손질 병정', '기다리는 병정']
+      for (const [index, name] of names.entries()) {
+        await page.getByLabel(`${index + 1}번째 이름`).fill(name)
+        await page.getByLabel(`${index + 1}번째 요청 글`).fill('녹슨 투구를 쓴 경비병')
+      }
+      await button(page, /^2개 만들기/).click()
+      const result = outcome(page, names[0])
+      await expect(result).toContainText('시안 나옴', { timeout: 30_000 })
+      await result.getByRole('button', { name: '디자인 고르기 열기' }).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      await button(page, '시안 1').click()
+      await button(page, '현재 그림으로 디자인 확정').click({ timeout: 60_000 })
+      await toTaskScreen(page, '픽셀 손질')
+      await button(page, '픽셀 손질 확정').click({ timeout: 60_000 })
+      const asset = await assetNamed(fixture.library, names[0])
+      const touch = new StageStore(asset, '04-touch')
+      await expect.poll(() => touch.listVersions()).toEqual([1])
+      await expect(currentStage(page)).toHaveText('덩어리')
+      await page.evaluate(async (target) => {
+        const opened = await window.aixelBlocks.open(target)
+        if (!opened.ok) throw new Error(opened.error)
+        const { direction, ink, sheet } = opened.value.directions[0]
+        sheet.paint.brush[ink[0]] = sheet.items[0].id
+        const saved = await window.aixelBlocks.save(target, { hash: opened.value.hash, direction, sheet })
+        if (!saved.ok) throw new Error(saved.error)
+      }, { root: fixture.library.root, assetId: asset.meta.assetId })
+      await backToLibrary(page)
+      await expect(result).toContainText('시안 나옴')
+      await expect(outcome(page, names[1])).toBeVisible()
+      await result.getByRole('button', { name: '디자인 고르기 열기' }).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      await toTaskScreen(page, '픽셀 손질')
+      await button(page, '직접 칠하기').click()
+      await button(page, '연필').first().click()
+      const canvas = page.locator('.ed-hit').first()
+      await expect(canvas).toBeVisible()
+      const before = documentHash((await touch.readDraft()).document)
+      const box = (await canvas.boundingBox())!
+      await canvas.click({ position: { x: box.width * 0.15, y: box.height * 0.15 } })
+      await expect.poll(async () => documentHash((await touch.readDraft()).document)).not.toBe(before)
+      await button(page, '픽셀 손질로 돌아가기').click()
+      await button(page, '픽셀 손질 확정').click({ timeout: 60_000 })
+      await expect.poll(() => touch.listVersions()).toEqual([1, 2])
+      await expect(page.getByText('픽셀 손질을 확정했습니다.', { exact: true })).toBeVisible()
+      await expect(currentStage(page)).toHaveText('손질')
     })
   } finally {
     await fixture.dispose()
