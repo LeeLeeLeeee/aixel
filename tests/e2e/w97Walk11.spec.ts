@@ -174,17 +174,33 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           const published = async () => (await newExports()).filter(id => !before.includes(id))
           const pieceCount = camera === 'quarter' ? 18 : 12
           await expect.poll(async () => (await published()).length, { timeout: 20_000 }).toBe(pieceCount)
-          const states: string[] = []
+          const pieces: string[] = []
+          const sides = ['up', 'down', 'side', 'side-right']
+          const orientations = camera === 'quarter'
+            ? [...sides.map(side => `${side}/high`), 'down/low', 'side-right/low']
+            : sides.map(side => `${side}/floor`)
+          const states = ['closed', 'open', 'locked']
+          const pictures = new Map<string, Buffer>()
           for (const id of await published()) {
             const dir = fixture.bundleDir(id)
             const prop = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
             expect(prop).toMatchObject({ exitFrame: true, tileSize: T, exitSet: `tori_${camera.replace('-', '_')}` })
-            states.push(prop.exitState)
+            if (camera === 'quarter') expect(prop.exitLayer).toBeUndefined()
+            else expect(prop.exitWallHeight).toBeUndefined()
+            const key = `${prop.exitState}/${prop.exitSide}/${prop.exitWallHeight ?? prop.exitLayer}`
+            pieces.push(key)
             const image = decodePng(await readFile(join(dir, 'prop.png')))
             expect([image.width, image.height]).toEqual([T, camera === 'quarter' ? T * 2 : T])
+            const alpha = image.data.filter((_, index) => index % 4 === 3)
+            expect(alpha.some(value => value > 0), key).toBe(true)
+            pictures.set(key, Buffer.from(image.data))
           }
-          expect(new Set(states)).toEqual(new Set(['closed', 'open', 'locked']))
-          for (const state of ['closed', 'open', 'locked']) expect(states.filter(value => value === state)).toHaveLength(pieceCount / 3)
+          expect(pieces.sort()).toEqual(states.flatMap(state => orientations.map(orientation => `${state}/${orientation}`)).sort())
+          for (const orientation of orientations) {
+            const closed = pictures.get(`closed/${orientation}`)!
+            expect(closed.equals(pictures.get(`open/${orientation}`)!)).toBe(false)
+            expect(closed.equals(pictures.get(`locked/${orientation}`)!)).toBe(false)
+          }
           await shot('05-door-sent')
           await button(page, '라이브러리').click()
         })

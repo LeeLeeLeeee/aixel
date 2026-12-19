@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { join } from 'node:path'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
@@ -10,7 +11,12 @@ import { expectMotion, expectNewMotion } from './w82Tabs'
 test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
   test.setTimeout(240_000)
   const { fixture, assetId, open } = await tallCopy('W97 걷기와 휘두르기')
+  const bin = join(dirname(fixture.library.root), 'bin')
+  const mock = join(bin, 'codex')
+  const hold = join(bin, 'hold-motion')
   try {
+    const script = await readFile(mock, 'utf8')
+    await writeFile(mock, script.replace('#!/bin/sh\n', '#!/bin/sh\nwhile [ -f "$(dirname "$0")/hold-motion" ]; do sleep 0.05; done\n'))
     await open(async (page, app) => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
@@ -88,9 +94,14 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
       })
 
       await test.step('「동작 만들기」 → 「그만두기」, 「받기」 또는 「이어서 만들기」', async () => {
-        await button('등불 휘두르기 만들기').click()
-        await expect(next).toHaveText('그만두기')
-        await shot('04-swing-running')
+        await writeFile(hold, '')
+        try {
+          await button('등불 휘두르기 만들기').click()
+          await expect(next).toHaveText('그만두기')
+          await shot('04-swing-running')
+        } finally {
+          await rm(hold, { force: true })
+        }
         await expectMotion(page, '등불 휘두르기', 90_000)
         await expect(cuts).toHaveCount(4)
         await expect(next).toHaveText(/검토 요청/)

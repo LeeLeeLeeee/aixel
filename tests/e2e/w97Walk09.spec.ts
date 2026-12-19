@@ -12,34 +12,23 @@ import type { EffectFile } from '../../src/shared/effects/types'
 import { libraryPaths } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { versionRef } from '../../src/core/stages/state'
+import { sendToGame } from '../../src/core/sendToGame'
+import { exportStageOf } from '../../src/core/stages/kinds'
+import { createMotion, readMotion } from '../../src/core/stages/motions'
 import { StageStore } from '../../src/core/stage'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, expectMotion, openStage } from './w82Tabs'
 
-test('9. 확인하고 게임에 보내기', async ({}, testInfo) => {
+const gameId = 'w97-tori-test'
+const gameName = '토리 시험 게임'
+
+const profile = { schemaVersion: 1, gameId, name: gameName, version: 1, view: 'side', camera: 'side',
+  tileSize: { width: 32, height: 32 }, palette: null, style: null, referenceHeight: 64, characters: [], items: [] }
+
+test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => {
   test.setTimeout(240_000)
-  const workbenchRoot = process.env.W97_WORKBENCH ?? join(process.cwd(), '..', '..', '..', 'game-workbench')
-  const workbenchApp = join(workbenchRoot, 'app')
-  const project = join(workbenchRoot, 'examples', 'sprite-lab', 'project.godot')
-  test.skip(!existsSync(project), `game-workbench 시험 프로젝트 견본이 없습니다: ${project}. W97_WORKBENCH로 저장소 경로를 지정할 수 있습니다.`)
-  test.skip(!existsSync(join(workbenchApp, 'out', 'main', 'index.js')), `가져오기에 필요한 game-workbench 앱 빌드가 없습니다: ${workbenchApp}`)
   const { fixture, assetId, open } = await tallCopy('W97 게임에 보내기')
-  const temp = dirname(fixture.userData)
   try {
-    const gameId = 'w97-tori-test'
-    const gameName = '토리 시험 게임'
-    const game = join(temp, 'game')
-    const workbench = join(temp, 'workbench')
-    await mkdir(join(game, '.workbench'), { recursive: true })
-    await cp(project, join(game, 'project.godot'))
-    await writeFile(join(game, '.workbench', 'settings.json'), JSON.stringify({ characterDir: 'assets/characters', palette: null, aixelLibrary: fixture.library.root }))
-    await mkdir(workbench)
-    await writeFile(join(workbench, 'config.json'), JSON.stringify({
-      games: [{ id: gameId, name: gameName, path: game, godotPath: null, aixelLibrary: fixture.library.root, aixelProfileAuto: false }],
-      godotPath: null, last: { gameId, tab: 'assets', item: null }
-    }))
-    const profile = { schemaVersion: 1, gameId, name: gameName, version: 1, view: 'side', camera: 'side',
-      tileSize: { width: 32, height: 32 }, palette: null, style: null, referenceHeight: 64, characters: [], items: [] }
     await writeFile(join(libraryPaths.profiles(fixture.library.root), gameId + '.json'), JSON.stringify(profile))
     const { asset: lamp } = await createKindAsset({ root: fixture.library.root, name: '등불', request: '손에 드는 등불', gameId,
       settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
@@ -129,29 +118,6 @@ test('9. 확인하고 게임에 보내기', async ({}, testInfo) => {
         const bundle = JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8'))
         expect(bundle.motions['걷기'].cutIds).toHaveLength(6)
         expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(4)
-        const receivingApp = await electron.launch({
-          args: ['.', '--user-data-dir=' + workbench], cwd: workbenchApp,
-          env: { ...process.env, WB_USER_DATA: workbench, QUIET_WINDOW: '1' }
-        })
-        try {
-          const receiving = await receivingApp.firstWindow()
-          await receiving.setViewportSize({ width: 1440, height: 900 })
-          await receiving.getByRole('main', { name: '에셋 목록' }).getByRole('button', { name: /^aixel에서 가져오기/ }).click()
-          const row = receiving.locator('.ai-list').getByText('톨', { exact: true })
-          await expect(row).toBeVisible({ timeout: 15_000 })
-          await receiving.getByRole('button', { name: '가져오기', exact: true }).first().click()
-          const registered = 'aixel_' + BigInt('0x' + assetId.replaceAll('-', '')).toString(32).padStart(26, '0')
-          await expect.poll(async () => {
-            const data = await readFile(join(game, 'assets', 'characters', registered, 'asset.json'), 'utf8').catch(() => null)
-            if (!data) return null
-            const { motions } = JSON.parse(data)
-            return [motions['걷기']?.frameCount, motions['등불 휘두르기']?.frameCount]
-          }).toEqual([6, 4])
-          await shot('03-received', receiving)
-        } finally {
-          await receivingApp.close()
-        }
-
         await button('라이브러리').first().click()
         await button('등불').click()
         const legacy = page.locator('.strip-box[title="마무리"]')
@@ -177,6 +143,82 @@ test('9. 확인하고 게임에 보내기', async ({}, testInfo) => {
         await shot('03-effect-sent')
       })
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('9. game-workbench에서 톨 선택해 받기', async ({}, testInfo) => {
+  test.setTimeout(120_000)
+  const workbenchRoot = process.env.W97_WORKBENCH ?? join(process.cwd(), '..', '..', '..', 'game-workbench')
+  const workbenchApp = join(workbenchRoot, 'app')
+  const project = join(workbenchRoot, 'examples', 'sprite-lab', 'project.godot')
+  test.skip(!existsSync(project), `game-workbench 시험 프로젝트 견본이 없습니다: ${project}. W97_WORKBENCH로 저장소 경로를 지정할 수 있습니다.`)
+  test.skip(!existsSync(join(workbenchApp, 'out', 'main', 'index.js')), `가져오기에 필요한 game-workbench 앱 빌드가 없습니다: ${workbenchApp}`)
+  const { fixture, assetId } = await tallCopy('W97 게임에서 받기')
+  const temp = dirname(fixture.userData)
+  try {
+    const game = join(temp, 'game')
+    const workbench = join(temp, 'workbench')
+    await mkdir(join(game, '.workbench'), { recursive: true })
+    await cp(project, join(game, 'project.godot'))
+    await writeFile(join(game, '.workbench', 'settings.json'), JSON.stringify({ characterDir: 'assets/characters', palette: null, aixelLibrary: fixture.library.root }))
+    await mkdir(workbench)
+    await writeFile(join(workbench, 'config.json'), JSON.stringify({
+      games: [{ id: gameId, name: gameName, path: game, godotPath: null, aixelLibrary: fixture.library.root, aixelProfileAuto: false }],
+      godotPath: null, last: { gameId, tab: 'assets', item: null }
+    }))
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), gameId + '.json'), JSON.stringify(profile))
+    const original = await openAsset(fixture.library, assetId)
+    await writeFile(join(original.dir, 'meta.json'), JSON.stringify({ ...original.meta, profile: { gameId, version: 1 } }))
+    const asset = await openAsset(fixture.library, assetId)
+    const pose = (await new StageStore<PixelDocument>(asset, '04-touch').latestVersion())!.document
+    const frame = pose.frames[0]
+    for (const [name, count] of [['걷기', 6], ['등불 휘두르기', 4]] as const) {
+      const { stageId } = await createMotion({ root: fixture.library.root, assetId }, {
+        name, description: name, frameCount: count, loop: name === '걷기'
+      })
+      const motion = new StageStore<PixelDocument>(asset, stageId)
+      const source = (await readMotion(motion)).source
+      const frames = Array.from({ length: count }, (_, i) => ({ ...frame, id: `f${i + 1}` }))
+      await motion.createDraft({
+        ...pose, frames,
+        layers: pose.layers.map(layer => 'cels' in layer
+          ? { ...layer, cels: Object.fromEntries(frames.map(cut => [cut.id, layer.cels[frame.id]])) }
+          : layer)
+      }, 'human', { inputs: [source], startedFrom: source })
+      await motion.commitVersion('human')
+    }
+    const exportStage = new StageStore(asset, await exportStageOf(asset))
+    await sendToGame(fixture.library, assetId, (await exportStage.latestVersion())!.version, { exportGameId: gameId })
+
+    const app = await electron.launch({
+      args: ['.', '--user-data-dir=' + workbench], cwd: workbenchApp,
+      env: { ...process.env, WB_USER_DATA: workbench, QUIET_WINDOW: '1' }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('main', { name: '에셋 목록' }).getByRole('button', { name: /^aixel에서 가져오기/ }).click()
+      const list = page.locator('.ai-list')
+      const row = list.getByRole('button', { name: /^톨(?:\s|$)/ })
+      await expect(list).toContainText('톨', { timeout: 10_000 })
+      await row.click({ timeout: 15_000 })
+      await expect(row).toHaveAttribute('aria-current', 'true')
+      await page.getByRole('button', { name: '가져오기', exact: true }).first().click()
+      const registered = 'aixel_' + BigInt('0x' + assetId.replaceAll('-', '')).toString(32).padStart(26, '0')
+      await expect.poll(async () => {
+        const data = await readFile(join(game, 'assets', 'characters', registered, 'asset.json'), 'utf8').catch(() => null)
+        if (!data) return null
+        const { motions } = JSON.parse(data)
+        return [motions['걷기']?.frameCount, motions['등불 휘두르기']?.frameCount]
+      }).toEqual([6, 4])
+      const file = '09-03-received.png'
+      const output = process.env.W97_WALK_SHOTS
+      await page.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
+    } finally {
+      await app.close()
+    }
   } finally {
     await fixture.dispose()
   }

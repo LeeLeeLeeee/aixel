@@ -6,7 +6,7 @@ import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { openAsset } from '../../src/core/asset'
 import { createEffectSet, readEffectSetVersion } from '../../src/core/effectSets'
 import { readPreview } from '../../src/core/effectPreview'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { importPicture } from '../../src/core/importPicture'
@@ -30,7 +30,7 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
     const sparkFile = join(fixture.dir, 'spark.png')
     await writeFile(sparkFile, encodePng(spark))
     const heroImage = blankImage(32, 32)
-    for (let y = 6; y < 29; y++) for (let x = 11; x < 21; x++) setPixel(heroImage, x, y, y < 12 ? '#df9971' : '#304568')
+    for (let y = 6; y < 29; y++) for (let x = 5; x < 22; x++) setPixel(heroImage, x, y, y < 12 ? '#df9971' : '#304568')
     const heroFile = join(fixture.dir, 'tori.png')
     await writeFile(heroFile, encodePng(heroImage))
     const { assetId } = await importPicture(fixture.library, heroFile, { name: '토리', palette: ['#df9971', '#304568'] })
@@ -111,8 +111,49 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '캐릭터 참고' }) })
         await row.locator('.wt-row-name').click()
         await page.getByLabel('공격자').selectOption({ label: '토리 · 등불 휘두르기' })
+        const reference = page.getByRole('img', { name: '캐릭터 참고' })
+        const scene = page.locator('.fx-stage .ed-art')
+        const pixels = async (style?: string) => decodePng(await scene.screenshot({ scale: 'css', style }))
+        const colors = (image: Awaited<ReturnType<typeof pixels>>, match: (r: number, g: number, b: number) => boolean) => {
+          const positions: number[] = []
+          for (let i = 0; i < image.data.length; i += 4) {
+            const [r, g, b] = image.data.subarray(i, i + 3)
+            if (match(r, g, b)) positions.push(i / 4)
+          }
+          return positions
+        }
+        const blue = (r: number, g: number, b: number) => b - g > 20 && g - r > 8
+        const flame = (r: number, g: number, b: number) => r - b > 95 && g - b > 24
+        const readScene = async () => {
+          await reference.evaluate((img: HTMLImageElement) => img.decode())
+          const combined = await pixels()
+          const character = await pixels('.fx-stage .ed-art > .ed-layer { visibility: hidden }')
+          const effect = await pixels('.fx-stage .fx-character { visibility: hidden }')
+          const characterPixels = colors(character, blue)
+          const foreground = new Set(colors(effect, flame))
+          const overlap = characterPixels.filter(index => foreground.has(index))
+          expect(colors(combined, blue).length).toBeGreaterThan(0)
+          expect(overlap.length).toBeGreaterThan(0)
+          for (const index of overlap) {
+            const offset = index * 4
+            if (combined.data.subarray(offset, offset + 4).some((value, channel) => value !== effect.data[offset + channel])) {
+              throw new Error(`불꽃이 토리 앞에 그려지지 않은 픽셀 · ${index % combined.width}, ${Math.floor(index / combined.width)}`)
+            }
+          }
+          return { blueX: characterPixels.map(index => index % character.width), width: character.width }
+        }
+        await expect(reference).toBeVisible()
+        const firstSource = await reference.getAttribute('src')
+        await shot('02-character-first')
+        const first = await readScene()
         await page.getByLabel('시작 컷').selectOption('2')
+        await expect(reference).not.toHaveAttribute('src', firstSource!)
+        const second = await readScene()
+        expect(second.blueX).not.toEqual(first.blueX)
         await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '왼쪽', exact: true }).click()
+        const left = await readScene()
+        expect(left.blueX).not.toEqual(second.blueX)
+        expect(Math.abs(Math.min(...left.blueX) + Math.max(...second.blueX) + 1 - left.width)).toBeLessThanOrEqual(1)
         await expect(row.locator('.wt-row-note')).toHaveAttribute('title', '토리 · 시작 컷 2 · 왼쪽')
         await expect(page.getByRole('img', { name: '캐릭터 참고' })).toBeVisible()
         const effect = await locateEffect('등불 불꽃')
