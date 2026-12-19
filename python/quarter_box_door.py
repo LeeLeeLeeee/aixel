@@ -1,0 +1,490 @@
+"""Draw the door frames of a W96 quarter 「상자 안」 wall set by rule (docs/contracts/w96-box-door.md, 「쿼터뷰」).
+
+A quarter door frame stands in the cell of a straight wall piece and is drawn the way the wall is: a height field on the
+cell's floor (`quarter_box_synthesis.plane`), projected with the same occlusion and light. Two jambs keep the wall's
+own height at both ends of the cell; between them lies a flat threshold, and a closed or locked door adds a leaf set
+back into the wall's band. Wherever the frame shows the same point of the same surface as its wall piece, it takes the
+wall's own pixel, so both ends meet every variant of the wall. New surfaces (the jambs' inner sides, the leaf, the
+threshold) take the wall's colours by surface and height, the leaf its material lit apart from wall and floor.
+
+The atlas has one row per frame (`FRAMES`: the four screen sides high, then the front sides low) and one column per
+state. A cell is T × 2T like a wall piece, with the wall's anchor. Pure functions, no files.
+"""
+from functools import lru_cache
+
+import numpy as np
+from PIL import Image
+
+import box_door
+import box_wall as box
+import quarter_box_synthesis as q
+from quarter_box_wall import RULES as WALL, geometry, positions, room_pieces
+
+RULES = box_door.RULES["quarter"]
+SIDES = box_door.SIDES
+STATES = box_door.STATES
+ROLE_OF = {side: role for role, side in WALL["exitSide"].items()}
+BANKS = tuple(WALL["banks"])
+# Rows of the atlas: every side at the full height, then the sides a room's 「앞벽 낮게」 lowers.
+FRAMES = tuple((side, BANKS[0]) for side in SIDES) + tuple((side, BANKS[1]) for side in SIDES if ROLE_OF[side] in WALL["front"])
+LABELS = box_door.LABELS
+# The floor beside a sample room's door cell tells the wall it stands in: floor to the south is a top wall.
+ROLE_OF_FLOOR = {(0, 1): "top", (0, -1): "bottom", (1, 0): "left", (-1, 0): "right"}
+
+
+def frame_name(side, bank):
+    return f"{side} {'낮게' if bank == BANKS[1] else '높게'}"
+
+
+def canvas(size, states):
+    """(width, height) of the atlas: one T × 2T cell per state and frame."""
+    return len(states) * size, len(FRAMES) * 2 * size
+
+
+def parts(size):
+    """The frame's measures in half-tile floor units (along the wall, across its band) and in pixels (heights)."""
+    n = size // 2
+    band = n * WALL["thickness"]
+    dim = geometry(size)
+    jamb = min((n - 1) // 2, max(1, box.whole(n * RULES["jamb"])))
+    leaf_depth = max(.5, band * RULES["leaf"]["depth"])
+    return {
+        "n": n, "band": band, "jamb": jamb, "recess": (band - leaf_depth) / 2,
+        "high": dim["highHeight"], "low": dim["lowHeight"],
+        "leaf": max(1, min(dim["highHeight"], box.whole(dim["highHeight"] * RULES["leaf"]["height"]))),
+        "line": max(.5, band * RULES["line"]), "jambLine": max(.5, band * RULES["jambLine"]),
+        "plate": max(2, box.whole(size * box_door.RULES["lock"]["plate"])),
+        "hole": max(1, box.whole(size * box_door.RULES["lock"]["hole"])),
+    }
+
+
+def axes(role, n, u, v):
+    """(along, across) of floor points for the straight wall `role`: along the wall from its first end, and across its
+    band from the room's edge (0) toward the middle of the cell."""
+    return {"top": (u, n - v), "bottom": (u, v), "left": (v, n - u), "right": (v, u)}[role]
+
+
+def wall_height(size, bank):
+    return parts(size)["low" if bank == BANKS[1] else "high"]
+
+
+def heights(side, size, bank, state, u, v):
+    """The frame's height field: jambs at the wall's height, the leaf (closed, locked) set back in the band, else 0."""
+    p = parts(size)
+    role = ROLE_OF[side]
+    n = p["n"]
+    along, across = axes(role, n, u, v)
+    inside = (0 <= u) & (u < n) & (0 <= v) & (v < n) & (across > 0) & (across <= p["band"])
+    high = wall_height(size, bank)
+    jamb = (along < p["jamb"]) | (along >= n - p["jamb"])
+    field = np.where(jamb, high, 0)
+    if state != "open":
+        leaf = high if bank == BANKS[1] else p["leaf"]
+        slab = ~jamb & (across > p["recess"]) & (across <= p["band"] - p["recess"])
+        field = np.where(slab, leaf, field)
+    return np.where(inside, field, 0).astype(int)
+
+
+class Surface:
+    """One projected picture: per pixel its band (`q.WEST` … `q.FOOT`, 0 = nothing), the floor point (u, v) and level
+    z it shows, its texture coordinates and light."""
+
+    def __init__(self, field, size, across, low):
+        dim = geometry(size)
+        high, n = dim["highHeight"], size // 2
+        u, v = q.plane(size)
+        levels = field(u, v)
+        if low and n % 2 and dim["lowHeight"] == 1:
+            # The same half-row sampling `q.projection` uses for one-pixel walls at alternate origins.
+            shifted = field(u + .5, v + .5)
+            extra = (levels == 0) & (shifted == 1)
+            u, v = u.copy(), v.copy()
+            u[extra] += .5
+            v[extra] += .5
+            levels[extra] = 1
+        z = np.full((high + n, size), -1)
+        for level in range(high):
+            z[high - level:high - level + n][levels > level] = level
+        y, x = np.indices(z.shape)
+        row = np.clip(y - high + z, 0, n - 1)
+        u, v, height = u[row, x], v[row, x], levels[row, x]
+        du, dv = field(u + 1, v), field(u, v + 1)
+        a, b = np.floor(u).astype(int), np.floor(v).astype(int)
+        cap = z + 1 == height
+        lip = ((du < height) & ((a < n - 1) | (not across))) | ((dv < height) & ((b < n - 1) | across))
+        east = (dv <= z) & ((du > z) | across)
+        light = q.LIGHT
+        self.cap = cap & (z >= 0)
+        self.along = np.where(np.where(cap, across, east), a, b)
+        self.depth = np.where(cap, b if across else a, high - 1 - z)
+        foot = z < np.maximum(1, box.half_up(height * light["footWidth"]))
+        band = np.where(cap, np.where(lip, q.LIP, q.RIM), np.where(foot, q.FOOT, np.where(east, q.EAST, q.WEST)))
+        band[z < 0] = 0
+        self.band, self.z, self.u, self.v = band, z, u, v
+        gain = np.choose(band, [0, light["west"], light["east"], light["rim"], light["lip"], light["foot"]])
+        self.gain = gain * np.where((band == q.WEST) | (band == q.EAST),
+                                    1 - light["falloff"] * (1 - (z + 1) / np.maximum(height, 1)) ** 2, 1)
+        ends = ((self.along == 0) | (self.along == n - 1)) & (band != 0)
+        self.join = ends
+
+    def same_point(self, other):
+        return (self.band > 0) & (other.band > 0) & (self.z == other.z) & (self.u == other.u) & (self.v == other.v)
+
+
+@lru_cache(maxsize=96)
+def wall_surface(role, size, bank):
+    low = bank == BANKS[1]
+    return Surface(lambda u, v: q.elevation(role, size, low, u, v), size, "top" in role or "bottom" in role, low)
+
+
+@lru_cache(maxsize=96)
+def door_surface(side, bank, size, state):
+    return Surface(lambda u, v: heights(side, size, bank, state, u, v), size, ROLE_OF[side] in ("top", "bottom"),
+                   bank == BANKS[1])
+
+
+@lru_cache(maxsize=96)
+def regions(side, bank, size, state):
+    """Boolean pictures of a frame's parts, from its geometry alone: `leaf`, `jamb`, `jambLine` (the jambs' inner
+    sides by the room), `threshold`, `line` (the threshold's lit edge by the room), `passage` (the rest of it), `lock`
+    (plate) and `hole`, and `opaque`."""
+    p = parts(size)
+    n = p["n"]
+    role = ROLE_OF[side]
+    door = door_surface(side, bank, size, state)
+    wall = wall_surface(role, size, bank)
+    along, across = axes(role, n, door.u, door.v)
+    drawn = door.band > 0
+    jamb = drawn & ((along < p["jamb"]) | (along >= n - p["jamb"]))
+    leaf = drawn & ~jamb
+    side_face = jamb & ~door.cap & ~(wall.same_point(door) & (wall.band == door.band))
+    # The lit line runs down the jambs' inner side at its edge nearest the room, as far as that side shows.
+    nearest = across[side_face].min() if side_face.any() else 0
+    jamb_line = side_face & (across <= nearest + p["jambLine"])
+    # The flat threshold under the opening, where no surface stands in front of it.
+    high = p["high"]
+    fu, fv = q.plane(size)
+    f_along, f_across = axes(role, n, fu, fv)
+    floor = (0 <= fu) & (fu < n) & (0 <= fv) & (fv < n) & (f_across > 0) & (f_across <= p["band"])
+    floor &= (f_along >= p["jamb"]) & (f_along < n - p["jamb"])
+    threshold = np.zeros(drawn.shape, bool)
+    threshold[high:high + n] = floor
+    threshold &= ~drawn
+    # The lit line is the threshold's edge nearest the room, as far as the threshold shows.
+    edge = np.full(drawn.shape, np.inf)
+    edge[high:high + n] = f_across
+    nearest = edge[threshold].min() if threshold.any() else 0
+    line = threshold & (edge <= nearest + p["line"])
+    lock = np.zeros(drawn.shape, bool)
+    hole = np.zeros(drawn.shape, bool)
+    if state == "locked":
+        face = leaf & ~door.cap
+        ys, _ = np.nonzero(face)
+        place = face if len(ys) and ys.max() - ys.min() + 1 >= p["plate"] + 2 else leaf & door.cap
+        ys, xs = np.nonzero(place)
+        if len(ys):
+            cy, cx = (ys.min() + ys.max() + 1) // 2, (xs.min() + xs.max() + 1) // 2
+            top, left = cy - p["plate"] // 2, cx - p["plate"] // 2
+            lock[top:top + p["plate"], left:left + p["plate"]] = True
+            inner = (p["plate"] - p["hole"]) // 2
+            hole[top + inner:top + inner + p["hole"], left + inner:left + inner + p["hole"]] = True
+            lock &= place
+            hole &= place
+    return {"leaf": leaf, "jamb": jamb, "jambLine": jamb_line, "threshold": threshold, "line": line,
+            "passage": threshold & ~line, "lock": lock & ~hole, "hole": hole, "opaque": drawn | threshold}
+
+
+def alpha(size, states):
+    """The opaque pixels every frame of the atlas must have: its own outline, nothing outside."""
+    width, height = canvas(size, states)
+    mask = np.zeros((height, width), bool)
+    for row, (side, bank) in enumerate(FRAMES):
+        for column, state in enumerate(states):
+            mask[row * 2 * size:(row + 1) * 2 * size, column * size:(column + 1) * size] = regions(side, bank, size, state)["opaque"]
+    return mask
+
+
+def wall_count(atlas, size):
+    """How many variants the wall set's atlas has (both banks, 12 columns of T × 2T)."""
+    return atlas.shape[0] // (2 * size * len(BANKS))
+
+
+def wall_piece(atlas, size, role, bank, variant=0):
+    count = wall_count(atlas, size)
+    column, row = box.ROLES.index(role), BANKS.index(bank) * count + variant
+    return np.asarray(atlas)[row * 2 * size:(row + 1) * 2 * size, column * size:(column + 1) * size]
+
+
+class WallColours:
+    """The finished wall set's colours by surface: the commonest colour of each band at each level over every piece
+    and variant of a bank, and of each band over both banks."""
+
+    def __init__(self, atlas, size):
+        self.atlas, self.size = np.asarray(atlas), size
+        count = wall_count(self.atlas, size)
+        found = {}
+        for bank in BANKS:
+            for role in box.ROLES:
+                surface = wall_surface(role, size, bank)
+                for variant in range(count):
+                    tile = wall_piece(self.atlas, size, role, bank, variant)
+                    for band in (q.WEST, q.EAST, q.RIM, q.LIP, q.FOOT):
+                        mask = (surface.band == band) & (tile[..., 3] == 255)
+                        for level in np.unique(surface.z[mask]):
+                            found.setdefault((bank, band, int(level)), []).append(tile[mask & (surface.z == level), :3])
+                        found.setdefault((None, band, None), []).append(tile[mask, :3])
+        self.common = {key: box_door.most_common(np.concatenate(values)) for key, values in found.items()
+                       if sum(len(v) for v in values)}
+
+    def of(self, bank, band, level):
+        for key in ((bank, band, level), (None, band, None), (None, q.FOOT, None)):
+            if key in self.common:
+                return self.common[key]
+        return np.zeros(3, np.uint8)
+
+    def mean(self, role, bank):
+        """Mean brightness of the straight piece `role` of `bank` over every variant: what its frame's leaf stands apart from."""
+        count = wall_count(self.atlas, self.size)
+        tiles = [wall_piece(self.atlas, self.size, role, bank, variant) for variant in range(count)]
+        return float(np.mean([(tile[tile[..., 3] == 255, :3] @ box.LUMA).mean() for tile in tiles]))
+
+
+def lighting(atlas, size, floor=None):
+    """From the wall set and its floor alone: `leaf` is the one gain over the wall pieces' brightness that sets each
+    closed leaf `leaf.apart` from its wall piece and from the floor (`box_door.leaf_gain_apart`), so the leaves keep
+    their walls' order; `line` is per frame the lit lines' brightness, `lines.over` above the brightest of the floor,
+    the wall's rim and its piece."""
+    colours = WallColours(atlas, size)
+    ground = box_door.floor_light(floor, size)
+    walls = {frame: max(colours.mean(ROLE_OF[frame[0]], frame[1]), 1) for frame in FRAMES}
+    gain = box_door.leaf_gain_apart(list(walls.values()), ground, box_door.RULES["leaf"]["apart"])
+    rim = box_door.luma(colours.of(None, q.RIM, None))
+    line = {frame: max(ground, rim, walls[frame]) + box_door.RULES["lines"]["over"] for frame in FRAMES}
+    return {"leaf": gain, "line": line, "walls": walls, "floor": ground, "colours": colours}
+
+
+def frame(atlas, size, leaf, side, bank, state, light):
+    """One door frame, RGBA T × 2T. `atlas` is the wall set's finished walls.png, `leaf` the door leaf's material
+    sample (`box_door.leaf_sample`) or None, `light` the set's `lighting`."""
+    role = ROLE_OF[side]
+    colours = light["colours"]
+    door = door_surface(side, bank, size, state)
+    wall = wall_surface(role, size, bank)
+    tile = wall_piece(atlas, size, role, bank)
+    part = regions(side, bank, size, state)
+    out = np.zeros((*door.band.shape, 4), np.uint8)
+    # Every pixel showing the wall's own point of the same surface (and the wall's end columns, always) is the wall's.
+    same = wall.same_point(door) & ((wall.band == door.band) | wall.join)
+    for band in (q.WEST, q.EAST, q.RIM, q.LIP, q.FOOT):
+        for level in np.unique(door.z[(door.band == band) & ~same]):
+            out[(door.band == band) & ~same & (door.z == level), :3] = colours.of(bank, band, int(level))
+    out[same, :3] = tile[same, :3]
+    bright = box_door.raised(colours.of(None, q.LIP, None), light["line"][side, bank])
+    foot = colours.of(None, q.FOOT, None)
+    out[part["jambLine"], :3] = bright
+    out[part["passage"], :3] = foot
+    out[part["line"], :3] = bright
+    if state != "open" and leaf is not None:
+        mask = part["leaf"]
+        texel = leaf[door.depth[mask] % len(leaf), (door.along[mask] * 2 + door.cap[mask]) % leaf.shape[1], :3]
+        lit = box.scaled(texel.astype(float), door.gain[mask])
+        target = light["leaf"] * light["walls"][side, bank]
+        lit = box.scaled(lit, np.full(len(lit), target / max(float((lit @ box.LUMA).mean()), 1)))
+        out[mask, :3] = box.half_up(lit)
+    out[part["lock"], :3] = bright
+    out[part["hole"], :3] = foot
+    out[..., 3] = part["opaque"] * 255
+    out[~part["opaque"], :3] = 0
+    return out
+
+
+def compose(atlas, leaf, size, states=STATES, floor=None):
+    """{(side, bank): {state: frame}} for every frame and the given states."""
+    light = lighting(atlas, size, floor)
+    return {key: {state: frame(atlas, size, leaf, *key, state, light) for state in states} for key in FRAMES}
+
+
+def to_atlas(doors, states=STATES):
+    return np.concatenate([np.concatenate([doors[key][state] for state in states], axis=1) for key in FRAMES])
+
+
+def from_atlas(picture, size, states=STATES):
+    picture = np.asarray(picture)
+    return {key: {state: picture[row * 2 * size:(row + 1) * 2 * size, column * size:(column + 1) * size]
+                  for column, state in enumerate(states)} for row, key in enumerate(FRAMES)}
+
+
+def seam_issues(doors, atlas, size):
+    """Frames whose end columns do not meet every variant of their wall piece."""
+    difference = box.SYNTHESIS["checks"]["seam"]["difference"]
+    count, run = box.seam_limits(size)
+    issues = []
+    for (side, bank), frames in doors.items():
+        role = ROLE_OF[side]
+        wall = wall_surface(role, size, bank)
+        for state, picture in frames.items():
+            ends = wall.join & door_surface(side, bank, size, state).same_point(wall)
+            for variant in range(wall_count(atlas, size)):
+                tile = wall_piece(atlas, size, role, bank, variant)
+                jumps = np.abs(tile[..., :3].astype(int) - picture[..., :3]).sum(axis=-1) > difference
+                jumps &= ends
+                if int(jumps.sum()) >= count or int(jumps.sum(axis=0).max()) >= run:
+                    issues.append(f"{frame_name(side, bank)} {state} · 벽 {variant + 1}")
+                    break
+    return issues
+
+
+def mean_light(picture, mask):
+    return float((picture[mask, :3].astype(float) @ box.LUMA).mean()) if mask.any() else 0.
+
+
+def checks(doors, atlas, size, floor=None):
+    """05's rows on the finished frames, as `box_door.checks` reads a top-down set: the ends meet the wall, the closed
+    leaves keep the walls' order of light and stand apart from wall and floor, an open door's lit lines stand above
+    its passage and the floor, and the states differ only in the opening."""
+    seams = seam_issues(doors, atlas, size)
+    rows = [{"id": "doorSeams", "ok": not seams, "detail": "벽과 이어지지 않는 문틀 · " + box.named(seams)}]
+    colours = WallColours(atlas, size)
+    ground = box_door.floor_light(floor, size)
+    walls = {key: colours.mean(ROLE_OF[key[0]], key[1]) for key in doors}
+    leaves = {key: mean_light(frames["closed"], regions(*key, size, "closed")["leaf"]) for key, frames in doors.items() if "closed" in frames}
+    if len(leaves) == len(FRAMES):
+        share = {key: leaves[key] / max(walls[key], 1) for key in leaves}
+        spread = max(share.values()) / max(min(share.values()), 1e-6)
+        tie = 1 + box_door.RULES["checks"]["spread"]
+        # The leaves keep the order of their walls wherever two walls differ by more than the spread allowed.
+        flipped = [f"{frame_name(*a)}·{frame_name(*b)}" for a in leaves for b in leaves
+                   if walls[a] > walls[b] * tie and leaves[a] <= leaves[b]]
+        rows.append({"id": "doorLight", "ok": not flipped and spread <= tie, "detail": "닫힌 문짝 밝기(벽) " + ", ".join(
+            f"{frame_name(*key)} {leaves[key]:.1f}({walls[key]:.1f})" for key in leaves)
+            + f" · 벽 대비 차이 {(spread - 1) * 100:.0f}% (최대 {box_door.RULES['checks']['spread'] * 100:.0f}%)"
+            + (" · 순서가 바뀐 문 " + box.named(flipped) if flipped else "")})
+    if leaves:
+        need = box_door.RULES["checks"]["leafApart"]
+        gaps = {key: min(abs(value - walls[key]), abs(value - ground)) for key, value in leaves.items()}
+        rows.append({"id": "doorLeaf", "ok": min(gaps.values()) >= need, "detail": f"닫힌 문짝과 벽·바닥(바닥 {ground:.0f}) 밝기 차 "
+                     + ", ".join(f"{frame_name(*key)} {gaps[key]:.0f}" for key in leaves) + f" (최소 {need})"})
+    lines = {}
+    for key, frames in doors.items():
+        if "open" not in frames:
+            continue
+        part = regions(*key, size, "open")
+        picture = frames["open"]
+        # A part too small to show at this size (a low jamb has no inner side) is left out of the comparison.
+        shown = {name: mean_light(picture, part[name]) if part[name].any() else None for name in ("line", "jambLine", "passage")}
+        lines[key] = (shown["line"], shown["jambLine"], shown["passage"])
+    if lines:
+        need = box_door.RULES["checks"]["lineApart"]
+        # A threshold drawn with no lit line at all fails the row outright.
+        gaps = {key: -255. if line is None else min([line - ground] + [bright - passage for bright in (line, jamb)
+                                                                         if bright is not None and passage is not None])
+                for key, (line, jamb, passage) in lines.items()}
+        rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 통로·바닥 "
+                     + ", ".join(f"{frame_name(*key)} {gaps[key]:.0f}" for key in lines) + f" (최소 {need})"})
+    changed, alike = [], []
+    limit = box_door.RULES["checks"]["states"]
+    for key, frames in doors.items():
+        names = list(frames)
+        parts_of = {state: regions(*key, size, state) for state in names}
+        surfaces = [door_surface(*key, size, state) for state in names]
+        opening = np.zeros(surfaces[0].band.shape, bool)
+        for state, surface in zip(names, surfaces):
+            opening |= parts_of[state]["leaf"] | parts_of[state]["threshold"] | parts_of[state]["jambLine"]
+            # Points the opening uncovers or hides, and jamb faces lit by what stands beside them, change with the state.
+            opening |= (~surface.same_point(surfaces[0]) | (surface.band != surfaces[0].band)) & ((surface.band > 0) | (surfaces[0].band > 0))
+        first = frames[names[0]]
+        for state in names[1:]:
+            other = frames[state]
+            if int(((other != first).any(axis=-1) & ~opening).sum()) > limit:
+                changed.append(f"{frame_name(*key)} {state}")
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                # Two states must differ across the leaf one of them stands (else across the opening).
+                leaf = parts_of[a]["leaf"] | parts_of[b]["leaf"]
+                inside = leaf if leaf.any() else opening & (parts_of[a]["opaque"] | parts_of[b]["opaque"])
+                differ = (frames[a] != frames[b]).any(axis=-1) & inside
+                if float(differ.sum()) < box_door.RULES["checks"]["passage"] * max(int(inside.sum()), 1):
+                    alike.append(f"{frame_name(*key)} {a}={b}")
+    rows.append({"id": "doorStates", "ok": not changed and not alike,
+                 "detail": "문 밖이 다른 상태 · " + box.named(changed) + " · 통로가 같은 상태 · " + box.named(alike)})
+    return rows
+
+
+def door_side(rows, x, y):
+    """(exitSide, role) of a door cell from the floor beside it, or None when no floor touches it."""
+    for (dx, dy), role in ROLE_OF_FLOOR.items():
+        if 0 <= y + dy < len(rows) and 0 <= x + dx < len(rows[y + dy]) and rows[y + dy][x + dx] == ".":
+            return WALL["exitSide"][role], role
+    return None
+
+
+def rooms(atlas, doors, size, state, floor=None, actor=None, plans=None):
+    """The wall set's sample rooms with every door frame in `state`: one column per clockwise turn, the rooms high and
+    with the front walls low in turn. The frames are those a room picks: the screen side, low only on a lowered front."""
+    atlas = np.asarray(atlas)
+    count = wall_count(atlas, size)
+    plans = plans or q.LIGHT["rooms"]
+    n, high = size // 2, geometry(size)["highHeight"]
+    extent = max(len(rows) + len(rows[0]) for rows in plans)
+    width, height = extent * n + size, high + (extent * n + 1) // 2 + size
+    sheet = Image.new("RGBA", (4 * width, len(plans) * 2 * height))
+    walls = Image.fromarray(atlas)
+    tiles = {(i, j): walls.crop((i * size, j * 2 * size, (i + 1) * size, (j + 1) * 2 * size))
+             for i in range(len(box.ROLES)) for j in range(count * 2)}
+    pictures = {key: Image.fromarray(np.ascontiguousarray(frames[state])) for key, frames in doors.items()}
+    shadows = [Image.fromarray(piece) for piece in (q.shade_pieces(size)[role] for role in box.SHADE_ROLES)]
+    square = box.floor_tile(floor, size)
+    grounds = {offset: Image.fromarray(q.project_floor(square, size, offset)) for offset in ((0, .5) if n % 2 else (0,))}
+    for plan, rows in enumerate(plans):
+        cells = [(x, y) for y, row in enumerate(rows) for x, ch in enumerate(row) if ch == "."]
+        centre = min(cells, key=lambda p: (2 * p[0] - len(rows[0]) + 1) ** 2 + (2 * p[1] - len(rows) + 1) ** 2)
+        for turns in range(4):
+            for low in (False, True):
+                room = room_pieces(rows, turns, low, count)
+                w, h = len(room.rows[0]), len(room.rows)
+                left = (width - (w + h) * n) // 2
+                top = high + (height - high - (w + h) * n // 2) // 2
+                picture = Image.new("RGBA", (width, height))
+                floor_cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
+                for x, y in floor_cells:
+                    px, py = positions(size, h, x, y)["shade"]
+                    picture.alpha_composite(grounds[py - (x + y) * n / 2], (left + px, top + py))
+                    if (x, y) in room.shades:
+                        picture.alpha_composite(shadows[room.shades[x, y]], (left + px, top + py))
+                standing = {at: ("wall", at) for at in room.pieces}
+                for x, y in floor_cells:
+                    if room.rows[y][x] in "Dd" and door_side(room.rows, x, y):
+                        standing[x, y] = ("door", door_side(room.rows, x, y))
+                standing[centre] = ("actor", None)
+                for (x, y), (what, data) in sorted(standing.items(), key=lambda item: sum(item[0])):
+                    pos = positions(size, h, x, y)
+                    if what == "actor":
+                        if actor is not None:
+                            px, py = pos["shade"]
+                            picture.alpha_composite(actor, (left + px + n - actor.width // 2, top + py + (n + 1) // 2 - actor.height))
+                        continue
+                    px, py = pos["wall"] if what == "wall" else pos["frame"]
+                    if what == "wall":
+                        picture.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
+                        continue
+                    side, role = data
+                    bank = BANKS[1] if low and role in WALL["front"] else BANKS[0]
+                    picture.alpha_composite(pictures[side, bank], (left + px, top + py))
+                sheet.paste(picture, (turns * width, (2 * plan + low) * height))
+            centre = (h - 1 - centre[1], centre[0])
+    return sheet
+
+
+def review(atlas, doors, size, floor=None, actor=None):
+    """05's sample rooms: the `rooms` sheet's layout (one column per turn, rooms high and low in turn), each room shown
+    closed and open side by side, so the wall set's turnable room view shows both."""
+    states = [state for state in ("closed", "open") if all(state in frames for frames in doors.values())]
+    sheets = [rooms(atlas, doors, size, state, floor, actor) for state in states]
+    plans = len(q.LIGHT["rooms"])
+    width, height = sheets[0].width // 4, sheets[0].height // (2 * plans)
+    out = Image.new("RGBA", (4 * width * len(sheets), sheets[0].height))
+    for column in range(4):
+        for k, sheet in enumerate(sheets):
+            cell = sheet.crop((column * width, 0, (column + 1) * width, sheet.height))
+            out.paste(cell, ((column * len(sheets) + k) * width, 0))
+    return out
