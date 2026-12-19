@@ -162,16 +162,18 @@ test('R01a · 자세 확인에서 AI 실패 뒤 처음 모형으로 확정하고
       // The one picture with its views comes first; the comparison with the 손질 그림 waits to be turned on.
       await expect(page.locator('.pose-stack')).toBeVisible()
       await expect(press('밀어 보기 · 끔')).toBeVisible()
-      await expect(press('밝은')).toHaveCSS('height', '36px')
+      await expect(press('밝음')).toHaveCSS('height', '36px')
       await expect(press('밀어 보기 · 끔')).toHaveCSS('height', '36px')
       await shot(page, '2-review')
       // 2차 화면 리뷰 3: the part chips are buttons, 36px high at least.
       const chip = page.getByRole('group', { name: '부위 고르기' }).getByRole('button').first()
       expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(36)
       // 리뷰 5: the picked background is the pose picture's too.
-      await press('밝은').click()
-      await expect(page.locator('.pose-picture')).toHaveClass(/pose-bg-light/)
-      await press('어두운').click()
+      await expect(press('체크')).toHaveAttribute('aria-pressed', 'true')
+      await press('밝음').click()
+      await expect(page.locator('.pose-picture')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+      await press('어두움').click()
+      await expect(page.locator('.pose-picture')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
       // 리뷰 4: while comparing, the views over the picture say 끔 and cannot be pressed.
       await press('밀어 보기 · 끔').click()
       await expect(press('모형 · 끔')).toBeDisabled()
@@ -457,8 +459,9 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
         return Array.from(data.filter((_, i) => i % 4 === 0))
       }
-      for (const paper of ['흰색', '검은색', '체크 무늬']) {
-        await viewOption(`배경 ${paper}`)
+      for (const paper of ['밝음', '어두움', '체크']) {
+        await named('보기').click()
+        await page.getByRole('menuitemradio', { name: paper, exact: true }).click()
         const darkArt = await acrossSpine(13)
         const lightArt = await acrossSpine(18)
         expect(darkArt[0]).toBe(0)
@@ -466,7 +469,7 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         expect.soft(Math.max(...darkArt), `${paper} 배경 · 검은 그림 위 연결선`).toBeGreaterThan(150)
         // A 1.5px stroke can straddle two screenshot rows and leave each partly white.
         expect.soft(Math.min(...lightArt), `${paper} 배경 · 흰 그림 위 연결선`).toBeLessThan(128)
-        if (paper === '흰색') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
+        if (paper === '밝음') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
       }
       await expect(floor).toHaveCSS('background-color', /rgba?\(255, 255, 255/)
       await viewOption('격자')

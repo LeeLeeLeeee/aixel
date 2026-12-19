@@ -125,7 +125,7 @@ export function KindWorkspace({ target, finish, view, size, src, edit, onSize, p
     x: light.at.x - light.radius, y: light.at.y - light.radius, width: 2 * light.radius, height: 2 * light.radius
   }) : undefined
 
-  return <StageWorkspace {...frame} right={shown.kind === 'prop' ? 'wide' : 'list'}
+  return <StageWorkspace {...frame} showCanvasBackground right={shown.kind === 'prop' ? 'wide' : 'list'}
     undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: edit.undoWhy, run: edit.onUndo } : undefined}
     info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${unsavedAnchor ? ' (저장 전)' : ''}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : held ? ' · 잡는 점 없음' : ''}`}
     tools={<ToolGroup tools={toolList.map((key) => ({

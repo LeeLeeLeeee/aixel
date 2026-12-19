@@ -25,7 +25,7 @@ export interface AssetRow {
    * The game profile the asset was made with, in words; `changed` when the library's copy is not that version.
    * `remake` (W90 토리 ②): a pixel character 「지금 기준으로 새로 만들기」 can make again on the profile as it is now.
    */
-  profile?: { text: string; changed: boolean; remake?: true } | null
+  profile?: { text: string; changed: boolean; issue?: 'missing' | 'unreadable'; remake?: true } | null
   /** M26. A warning when the library palette the asset was made with has moved on or is gone; null otherwise. */
   palette?: string | null
   roomWarning?: string

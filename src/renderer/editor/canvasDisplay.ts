@@ -1,11 +1,34 @@
+import { useSyncExternalStore } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 
-export const CANVAS_BACKGROUNDS = { checker: '체크 무늬', white: '흰색', black: '검은색' } as const
+export const CANVAS_BACKGROUNDS = { white: '밝음', black: '어두움', checker: '체크' } as const
 export type CanvasBackground = keyof typeof CANVAS_BACKGROUNDS
 export const CANVAS_BACKGROUND_KEY = 'aixel:editor:canvas-background'
 
 export function canvasBackground(saved: string | null): CanvasBackground {
   return saved === 'white' || saved === 'black' ? saved : 'checker'
+}
+
+function readBackground(): CanvasBackground {
+  return canvasBackground(localStorage.getItem(CANVAS_BACKGROUND_KEY))
+}
+
+function subscribeBackground(onChange: () => void): () => void {
+  window.addEventListener(CANVAS_BACKGROUND_KEY, onChange)
+  window.addEventListener('storage', onChange)
+  return () => {
+    window.removeEventListener(CANVAS_BACKGROUND_KEY, onChange)
+    window.removeEventListener('storage', onChange)
+  }
+}
+
+export function useCanvasBackground(): CanvasBackground {
+  return useSyncExternalStore(subscribeBackground, readBackground)
+}
+
+export function setCanvasBackground(value: CanvasBackground): void {
+  localStorage.setItem(CANVAS_BACKGROUND_KEY, value)
+  window.dispatchEvent(new Event(CANVAS_BACKGROUND_KEY))
 }
 
 export function gridColors(background: CanvasBackground): [string, string] {

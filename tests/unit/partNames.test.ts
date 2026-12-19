@@ -8,7 +8,7 @@ describe('부위 이름', () => {
     expect(jointLabel('pivot', 'leg_l_lo')).toBe('왼 무릎')
     expect(jointLabel('pivot', 'arm_r_lo')).toBe('오른 팔꿈치')
     expect(jointLabel('pivot', 'fl_l_lo')).toBe('왼 앞 무릎')
-    expect(jointLabel('pivot', 'hl_far_meta')).toBe('먼 뒷 발목')
+    expect(jointLabel('pivot', 'hl_far_meta')).toBe('먼 뒷다리 발목 뿌리')
     expect(jointLabel('end', 'arm_l', '왼 아래팔')).toBe('왼 손목')
     expect(jointLabel('end', 'leg_r', '오른 정강이')).toBe('오른 발목')
     expect(jointLabel('end', 'fl_l', '왼 앞다리 아래')).toBe('왼 앞 발목')
@@ -16,6 +16,13 @@ describe('부위 이름', () => {
     expect(jointLabel('tip', 'head')).toBe('머리 끝')
     expect(jointLabel('pivot', 'tail_2')).toBe('꼬리 2 뿌리')
     expect(jointLabel('pivot', 'gizmo')).toBe('gizmo 뿌리')
+  })
+
+  it('손과 발의 뿌리와 사슬 끝을 다른 이름으로 표시한다', () => {
+    expect(jointLabel('pivot', 'hand_l')).toBe('왼 손 뿌리')
+    expect(jointLabel('pivot', 'foot_r')).toBe('오른 발 뿌리')
+    expect(jointLabel('pivot', 'fl_l_foot')).not.toBe(jointLabel('end', 'fl_l', '왼 앞다리 아래'))
+    expect(jointLabel('pivot', 'hl_r_meta')).not.toBe(jointLabel('end', 'hl_r', '오른 뒷다리 정강이'))
   })
 
   it('검사 글의 부위 ID만 이름으로 바꾸고 파일 이름과 모르는 낱말은 그대로', () => {

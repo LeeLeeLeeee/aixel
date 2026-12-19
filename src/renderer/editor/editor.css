@@ -397,8 +397,8 @@
 .ed-history-cols,
 .ed-history-row {
   display: grid;
-  grid-template-columns: 28px 140px minmax(0, 1fr) 56px 72px;
-  column-gap: 10px;
+  grid-template-columns: 24px minmax(64px, 1fr) minmax(96px, 1.3fr) 48px 64px;
+  column-gap: 8px;
   align-items: center;
 }
 .ed-history-cols {
@@ -1124,6 +1124,18 @@
   padding: 16px;
   font-size: 12px;
 }
+.ws-side-pop:has(> .ed-fx > .ed-fx-controls) {
+  display: flex;
+  flex-direction: column;
+}
+.ed-fx-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ed-fx-controls > * { flex-shrink: 0; }
 .ed-fx-head h2 {
   margin: 0;
   font-size: 16px;
@@ -1140,7 +1152,8 @@
   flex-direction: column;
   gap: 8px;
   margin: 0;
-  padding: 0 0 0 24px;
+  min-width: 0;
+  padding: 0 0 0 12px;
   border: 0;
 }
 .ed-fx .ed-finish-toggle {
@@ -1152,17 +1165,19 @@
 .ed-fx-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 6px;
 }
 .ed-fx-label {
   flex: none;
-  width: 72px;
+  width: 52px;
   color: #a3a3a3;
 }
+.ed-fx-seg { min-width: 0; flex-wrap: wrap; }
 .ed-fx-seg button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  white-space: nowrap;
   background: transparent;
   color: #a3a3a3;
 }
@@ -1244,6 +1259,7 @@
   color: #d4d4d4;
 }
 .ed-fx-actions {
+  flex: none;
   display: grid;
   grid-template-columns: 1fr 1.4fr;
   gap: 8px;
@@ -1511,11 +1527,6 @@
 .ed-guide-shapes button {
   flex: none;
   white-space: nowrap;
-}
-
-/* W77: a pressed choice says so in words; the words keep their room when not pressed, so nothing moves. */
-[aria-pressed='false'] > .ed-picked {
-  visibility: hidden;
 }
 
 .ed-ws-opacity {

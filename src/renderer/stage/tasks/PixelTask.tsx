@@ -377,6 +377,7 @@ export function PixelTask(p: {
     <div className="dw" data-workspace-touch="">
       <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
         task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
+        showCanvasBackground
         viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
         bar={<>
           <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}

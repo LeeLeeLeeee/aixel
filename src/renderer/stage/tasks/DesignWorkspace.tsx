@@ -384,6 +384,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       <WorkspaceFrame root={p.root} localWork={flow.pixelizing ? '픽셀화 중' : undefined} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
         tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
+        showCanvasBackground={step !== '픽셀화'}
         viewMenu={[action('단계 화면', p.onClassic)]}
         side={renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
@@ -394,7 +395,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         bar={<>
           {!pixelControls && confirm}
           {bar}
-        </>} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 + confirmWidth : undefined}
+        </>} measureTools={step !== '시안 고르기'} toolWidth={step === '시안 고르기' ? 670 + confirmWidth : undefined}
         state={state.replace('이미지 개선 그만둠 · 받은 시안 그대로', '이미지 개선 그만둠 · 시안 유지')} stateDetail={state} next={next}
         tools={<>
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />

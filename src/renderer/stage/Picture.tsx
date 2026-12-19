@@ -4,9 +4,10 @@ import type { CleanCellSpan } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { fitScale, loadImage, pixels, useImageSize } from '../common/images'
 import { OpacityControl } from '../common/OpacityControl'
+import type { CanvasBackground } from '../editor/canvasDisplay'
 import { useDesignPlacement, type Box } from './designPlacement'
 
-export type Backdrop = 'dark' | 'light'
+export type Backdrop = 'dark' | 'light' | CanvasBackground
 
 /**
  * W75real-26: the cells a 부위 run changed, as bare squares (none past `max`, the slider shows them). A name tag would

@@ -48,6 +48,7 @@ export interface AssetSummary {
   profileText: string | null
   /** The game rules have changed, or the profile cannot be read. */
   profileChanged: boolean
+  profileIssue?: 'missing' | 'unreadable'
   /** W90 토리 ②: a pixel character whose profile rules changed, which 「지금 기준으로 새로 만들기」 can remake. */
   profileRemake?: true
   /** M26 (design 5절): the palette warning, or null when the asset's library palette is unchanged or it has none. */
@@ -177,6 +178,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
         previewPng: preview,
         profileText: profileText(profile),
         profileChanged: profile.state !== 'none' && profile.state !== 'same',
+        ...((profile.state === 'missing' || profile.state === 'unreadable') && { profileIssue: profile.state }),
         ...(profile.state === 'changed' && asset.meta.kind === 'character' && method.id === 'pixel' && { profileRemake: true as const }),
         paletteText: paletteWarning(palette),
         ...(roomWarning && { roomWarning }),

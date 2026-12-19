@@ -3,8 +3,9 @@ import { cleanCellSpans } from '../../../shared/runs'
 import { wordJosa } from '../../../shared/korean'
 import { OpacityControl } from '../../common/OpacityControl'
 import { useDiffCells } from '../../common/images'
+import { CANVAS_BACKGROUNDS, setCanvasBackground, useCanvasBackground, type CanvasBackground } from '../../editor/canvasDisplay'
 import { usePopClose } from '../usePopClose'
-import { PicturePair, Single, type Backdrop, type CompareMode, type Mark } from '../Picture'
+import { PicturePair, Single, type CompareMode, type Mark } from '../Picture'
 import type { RunView } from '../../../shared/runs'
 import type { TodoFocus } from '../../../shared/characterTodos'
 import type { CellPoint, StageGraph, StageTarget, StageView } from '../../../shared/stages'
@@ -25,19 +26,18 @@ export interface TaskCompare {
   toggleDiff: () => void
   opacity: number
   setOpacity: (value: number) => void
-  backdrop: Backdrop
-  setBackdrop: (backdrop: Backdrop) => void
+  backdrop: CanvasBackground
 }
 
 export function useTaskCompare(start: CompareMode | null = 'wipe'): TaskCompare {
   const [mode, setMode] = useState<CompareMode | null>(start)
   const [diff, setDiff] = useState(true)
   const [opacity, setOpacity] = useState(60)
-  const [backdrop, setBackdrop] = useState<Backdrop>('dark')
+  const backdrop = useCanvasBackground()
   return {
     mode, pick: (next) => setMode((now) => nextCompareMode(now, next)),
     diff: diff && mode !== null, toggleDiff: () => setDiff((on) => !on),
-    opacity, setOpacity, backdrop, setBackdrop
+    opacity, setOpacity, backdrop
   }
 }
 
@@ -69,15 +69,27 @@ export function taskCompareLine(mode: CompareMode | null, before: string, after:
   return `${label}비교: ${before} ↔ ${after}${diffCount === null ? '' : ` · 다른 픽셀 ${diffCount.toLocaleString()}개`}`
 }
 
+export function CompareBackground({ value }: { value: CanvasBackground }): React.JSX.Element {
+  return (
+    <div className="seg" role="group" aria-label="배경">
+      {(Object.keys(CANVAS_BACKGROUNDS) as CanvasBackground[]).map((background) => (
+        <button key={background} type="button" aria-pressed={value === background}
+          onClick={() => setCanvasBackground(background)}>{CANVAS_BACKGROUNDS[background]}</button>
+      ))}
+    </div>
+  )
+}
+
 /** The toolbar keeps each control in place when the comparison is off or a picture is missing. */
-export function TaskCompareBar({ compare, missing, pixel = true, line, diffLabel }: {
+export function TaskCompareBar({ compare, missing, pixel = true, showBackground = true, line, diffLabel }: {
   compare: TaskCompare
   missing: string | null
   pixel?: boolean
+  showBackground?: boolean
   line?: string | null
   diffLabel?: string
 }): React.JSX.Element {
-  const { pick, toggleDiff, opacity, setOpacity, backdrop, setBackdrop } = compare
+  const { pick, toggleDiff, opacity, setOpacity, backdrop } = compare
   const available = missing === null
   const mode = available ? compare.mode : null
   const sideBySide = mode === 'split' || mode === '1x' ? mode : null
@@ -89,11 +101,10 @@ export function TaskCompareBar({ compare, missing, pixel = true, line, diffLabel
   return (
     <>
       <div className="task-compare" role="group" aria-label="비교">
-        <span className="hint task-compare-now">배경 · <span className="strong">{backdrop === 'light' ? '밝은' : '어두운'}</span></span>
-        <div className="seg" role="group" aria-label="배경">
-          <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>어두운</button>
-          <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>밝은</button>
-        </div>
+        {showBackground ? <>
+          <span className="hint task-compare-now">배경 · <span className="strong">{CANVAS_BACKGROUNDS[backdrop]}</span></span>
+          <CompareBackground value={backdrop} />
+        </> : null}
         <span className="hint">비교</span>
         <div className="seg" role="group" aria-label="비교 방식">
           <button type="button" aria-pressed={mode === 'wipe'} disabled={!available} onClick={() => pick('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>
