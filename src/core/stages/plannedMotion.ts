@@ -55,6 +55,13 @@ export function readPlanRules(resourceRoot: string): PlanRules {
   return Object.fromEntries(RULE_KEYS.map((key) => [key, record[key]])) as unknown as PlanRules
 }
 
+/** The plan with the draft's own cut times (the editor may change a frame's time; the plan reads it from there). */
+export function planWithDraftTimes(plan: AiMotionPlan, document: PixelDocument | null): AiMotionPlan {
+  if (!document) return plan
+  const own = new Map(document.frames.map(({ id, durationMs }) => [id, durationMs]))
+  return { ...plan, cuts: plan.cuts.map((cut) => ({ ...cut, durationMs: own.get(cut.cutId) ?? cut.durationMs })) }
+}
+
 export const isPlanned = (settings: Pick<MotionSettings, 'aiPlan'>): boolean => !!settings.aiPlan
 export const planRows = (cuts: readonly AiPlanCut[]): MotionPose[] => cuts.map(({ poseText, durationMs }) => ({ pose: poseText, durationMs, x: 0, y: 0 }))
 export const planChecksPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'plan-checks.json')
@@ -145,11 +152,15 @@ function cleanCuts(raw: unknown, before: readonly AiPlanCut[], limits: AiPlanLim
   })
 }
 
-/** The draft's frames, tags and cels following the plan: kept cuts keep their pictures, new ones start empty. */
-export function draftForPlan(document: PixelDocument, cuts: readonly AiPlanCut[], name: string, loop: boolean): PixelDocument {
+/**
+ * The draft's frames, tags and cels following the plan: kept cuts keep their pictures, new ones start empty. `times`:
+ * `plan` puts the plan's times on the frames (the cut row's edit), `draft` keeps the frames' own (a result taken).
+ */
+export function draftForPlan(document: PixelDocument, cuts: readonly AiPlanCut[], name: string, loop: boolean, times: 'plan' | 'draft' = 'plan'): PixelDocument {
   const next = structuredClone(document)
   const ids = new Set(cuts.map(({ cutId }) => cutId))
-  next.frames = cuts.map(({ cutId, durationMs }) => ({ id: cutId, durationMs }))
+  const own = new Map(document.frames.map(({ id, durationMs }) => [id, durationMs]))
+  next.frames = cuts.map(({ cutId, durationMs }) => ({ id: cutId, durationMs: times === 'draft' ? own.get(cutId) ?? durationMs : durationMs }))
   for (const layer of next.layers) {
     if (layer.kind === 'pixel') layer.cels = Object.fromEntries(Object.entries(layer.cels).filter(([id]) => ids.has(id)))
   }

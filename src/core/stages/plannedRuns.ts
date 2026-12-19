@@ -237,7 +237,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     if (!take.length) throw new Error('보낸 뒤 계획이나 그림이 바뀌어 받을 컷이 없습니다. 바뀐 컷을 다시 그려 주세요.')
     const record = await exists(runRecordPath(stage, runId)) ? await readJson(runRecordPath(stage, runId)) as RunRecord : null
     const start = current?.document ?? document
-    const next = draftForPlan(start, settings.aiPlan.cuts, settings.request.name, settings.request.loop)
+    const next = draftForPlan(start, settings.aiPlan.cuts, settings.request.name, settings.request.loop, current ? 'draft' : 'plan')
     const layer = next.layers.find((item) => item.kind === 'pixel' && item.visible)
     if (!layer || layer.kind !== 'pixel') throw new Error('그림을 넣을 보이는 픽셀 레이어가 없습니다.')
     for (const id of run.send) {

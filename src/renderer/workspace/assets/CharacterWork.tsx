@@ -23,6 +23,7 @@ import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy, type LeftResult } from './motionRunEnd'
+import { usePlanWork } from './usePlanWork'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
 import type { CanvasAt, CharacterSlots } from './types'
@@ -620,10 +621,18 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       setPlace(refused ? { kind: 'motion', stageId: refused.stageId } : { kind: 'new', name, resume: true })
     },
     onPick: (name) => { setSendOpen(false); setPlace({ kind: 'new', name }) },
+    onPlanned: (stageId) => { setSendOpen(false); setDir(null); setPlace({ kind: 'motion', stageId }) },
     here: place?.kind === 'new' && !place.resume && !sendOpen, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
   const [shorter, setShorter] = useState<{ key: string; keep: string[] } | null>(null)
+  // W99 k4 ②안: an AI-planned motion's plan in the cut row, its state and 「그림 만들기」.
+  const plan = usePlanWork({
+    target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, last: stageRuns[0] ?? null,
+    busy, setBusy, setNote: (text) => setNote(text), workerWhy: runChoice.why,
+    worker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
+    onView: takeView, onFrames: () => setOpened((n) => n + 1)
+  })
 
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
@@ -770,7 +779,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       : oldBase?.toBuild.length ? [{ id: 'rebuild-old', label: `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: busy ?? runChoice.why,
         run: () => void rebuildOld() }] : []),
     ...(oldBase?.rebuild?.stop ? [{ id: 'rebuild-stop', label: `새 기준으로 만들기 멈춤 · ${oldBase.rebuild.stop.split('\n')[0]}`, disabledWhy: oldBase.rebuild.stop, run: () => undefined }] : []),
-    ...(place.kind === 'new' && !continuing ? [source?.openEditor].filter((x): x is WorkspaceCommand => !!x) : [])
+    ...(place.kind === 'new' && !continuing ? [source?.openEditor, source?.buildModel].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
   if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
   const dirMenu: WorkspaceCommand[] = directions.map((d) => {
@@ -962,7 +971,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         ?? (redoRules && 'rules' in redoRules ? motionRedoReason(fresh, sentCuts, redoRules.rules, redoFitWarnings) : '') : ''
     const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
-        : fresh.plan.kind !== 'rig' && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
+        : fresh.plan.kind !== 'rig' && !fresh.aiPlan && !askReason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
     const result = waitingRun && !candidate.reading ? candidate.result : null
     const takeWhy = !result ? (candidate.error ?? '후보 읽는 중') : candidate.picks === null ? `겹친 픽셀 ${candidate.picksMissing}개 고르기 먼저` : busy
     // The cuts a result holds: the asked ones, or every cut when the motion was built again.
@@ -1037,7 +1046,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         ? [{ id: 'cleanup', name: '자동 정리', cells: Object.fromEntries(shownMotion.frames.map(({ id, cleanedCells }) => [id, <span className="wa-bar-text">{cleanedCells ?? 0}칸</span>])) }] : []
       // W82: 구간이 하나뿐이면 컷마다 같은 이름이라 구간 행을 뺀다(구간이 여럿인 동작만).
       const several = new Set(frames.map(({ tags }) => tags[0] ?? null)).size > 1
-      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...cleaned, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
+      return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...cleaned, ...plan.rows, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
     }
     slots = {
       crumbMenus, tasks: tasksMenu, task: `동작 · ${name}`,
@@ -1045,9 +1054,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       afterCommit: sendNext,
       side: sendBox,
       onDraft: noCuts ? onPoseDraft : onDraft,
-      ...(noCuts ? { timeline: null } : {}),
+      ...(noCuts ? { timeline: plan.timeline } : {}),
       // The refusal's whole reason is in the check list too; the second line cuts a long one.
-      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : checks,
+      checks: rejection ? [{ id: 'refused', level: 'block', label: `자세 검토 거절 · ${rejection.note}`, where: '' }, ...checks] : [...checks, ...plan.checks],
       checkActions: [recheck, ...(leave ? [leave] : [])],
       openChecks: checksSeq,
       body,
@@ -1061,7 +1070,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         // Only over a cut the request asked for (a one-cut picture is that cut alone).
         if (index < 0 || (!noCuts && !resultCuts.includes(at.frameId))) return null
         return <CandidatePicture key={result.afterPreview} src={result.afterPreview!} at={at} index={index} opacity={candidateOpacity} />
-      } : undefined,
+      } : noCuts ? plan.overlay : undefined,
       // W87: 고르기 전(새 기준, 손질 겹침)에는 그리기 도구를 끈다.
       ...(conflict || mustChoose || rejection || noCuts ? { tools: [] } : {}),
       bar: ask ? <>
@@ -1108,6 +1117,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         <span className="wa-bar-text">{baseLabel} · 새 기준 {upstream!.latestSourceVersion}판</span>
         {keepButton}
       </> : <>
+        {plan.bar}
         {cleanupButton}
         {chooseBase ? <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? `${baseLabel} · 새 기준 ${upstream.latestSourceVersion}판`} onClick={rebase}>새 기준 고르기</button> : null}
         {leave && fresh?.reviewNo ? <input className="ws-input" aria-label="확정 까닭" placeholder="지적 남기는 까닭" maxLength={200}
@@ -1123,9 +1133,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
         : motionRun.task.kind === 'redo' ? '컷 그리는 중' : 'AI 실행 중')
-      slots.next = motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
-        : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words }
-      slots.state = words
+      slots.next = plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
+        : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words })
+      slots.state = reconnectingWords(motionRun) ?? plan.state ?? words
     } else if (waitingRun) {
       slots.next = { id: 'take', label: '받기', run: () => void take(), disabledWhy: takeWhy }
       const fitWarnings = result?.drawnFitWarnings ?? []
@@ -1152,6 +1162,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.state = RUN_END_WORDS.checkStopped
       slots.note = `${RUN_TOOL_LABELS[rejection.tool]} 자세 검토 거절 · ${rejection.note}`
       slots.noteKey = `refused:${rejection.runId}`
+    } else if (plan.next && !fresh?.draftHash) {
+      // W99 k4: 계획 전 → 계획 확인 (컷 줄에서 고침) → 「그림 만들기」, said in the same place.
+      slots.next = plan.next
+      slots.state = plan.state
     } else if (ended && again) {
       live = true
       slots.next = again
@@ -1164,6 +1178,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.state = upstream ? '새 기준 컷 만들기 전' : '컷 만들기 필요'
     } else if (noCuts) {
       slots.next = { id: 'build', label: '동작 만들기', run: () => undefined, disabledWhy: '동작 읽는 중' }
+    } else if (plan.redraw.length && shownView) {
+      slots.next = { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+        run: () => setAsk({ frameIds: plan.redraw, overwrite: false }) }
+      slots.state = plan.state
     } else if (retryCuts.length && shownView) {
       slots.next = { id: 'retry', label: `이어서 만들기 · ${retryCuts.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
         run: () => void motionAct('이어서 만드는 중', () => startStage(shownView, retryCuts)) }

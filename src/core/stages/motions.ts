@@ -8,7 +8,7 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
-import { planChecks } from './plannedMotion'
+import { planChecks, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
@@ -294,7 +294,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   } : undefined
   const drawnBlocks = draft && drawnRecord && drawnViews ? drawnBlockWords(draft.document, drawnRecord, drawnViews) : []
   // W99 k4: an AI-planned motion's cuts are checked on their pictures; what stops confirming joins the drawn blocks.
-  const aiPlan = settings.aiPlan
+  const aiPlan = settings.aiPlan && planWithDraftTimes(settings.aiPlan, draft?.document ?? null)
   const stale = aiPlan && draft ? planStaleCuts(aiPlan, settings.request.loop) : []
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
@@ -706,7 +706,7 @@ export async function confirmMotion(target: StageTarget, seenHash: string, leave
     // W99 k4: the plan the confirmed cuts were drawn from, by 판 (cut ids, words, footing and times as confirmed).
     const settings = await readMotion(stage)
     const confirmed = await stage.latestVersion()
-    if (settings.aiPlan && confirmed) await writeJsonAtomic(join(stage.dir, 'plans', `${confirmed.version}.json`), settings.aiPlan as unknown as JsonValue)
+    if (settings.aiPlan && confirmed) await writeJsonAtomic(join(stage.dir, 'plans', `${confirmed.version}.json`), planWithDraftTimes(settings.aiPlan, confirmed.document) as unknown as JsonValue)
   })
   return openMotion(target)
 }
