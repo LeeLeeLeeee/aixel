@@ -83,6 +83,14 @@ class BoxDoorTest(unittest.TestCase):
         self.assertGreater(light["side-right"], light["side"])
         self.assertGreater(light["side"], light["up"])
 
+    def test_one_leaf_lit_apart_is_named(self):
+        pieces, doors = setup(32)
+        self.assertTrue(next(r for r in box_door.checks(doors, pieces) if r["id"] == "doorLight")["ok"])
+        brighter = doors["side"]["closed"].astype(float)
+        brighter[..., :3] *= 1.3
+        doors["side"]["closed"] = np.clip(brighter, 0, 255).astype(np.uint8)
+        self.assertFalse(next(r for r in box_door.checks(doors, pieces) if r["id"] == "doorLight")["ok"])
+
     def test_checks_after_the_palette(self):
         pieces, doors = setup(16)
         atlas = box_door.atlas(doors)

@@ -5,5 +5,5 @@
   "threshold": { "depth": 0.40625, "gap": 0.0625 },
   "leaf": { "outline": 0.03125 },
   "lock": { "plate": 0.1875, "hole": 0.0625 },
-  "checks": { "order": 1.1, "states": 0 }
+  "checks": { "spread": 0.15, "states": 0 }
 }

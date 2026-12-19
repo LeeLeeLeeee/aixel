@@ -59,7 +59,7 @@ def most_common(pixels):
 def wall_colours(pieces, face):
     """What the frame takes from the finished wall `face`: its end column (every variant ends alike, so it meets any
     of them), its rim, lit edge and foot colours (each the commonest colour of those rows of the first variant) and
-    the mean brightness of its face, which the door leaf takes so it is lit like the wall it stands in."""
+    the brightness of its face over every variant, which the door leaf takes so it is lit like the wall it stands in."""
     picture = to_depth(pieces[0][face], face)
     size = picture.shape[0]
     rim, foot = wall.bands(size)
@@ -69,8 +69,14 @@ def wall_colours(pieces, face):
         "rim": most_common(picture[:max(1, rim - lip), :, :3]),
         "lip": most_common(picture[rim - lip:rim, :, :3]) if lip else most_common(picture[:rim, :, :3]),
         "foot": most_common(picture[size - foot:, :, :3]),
-        "face": float((picture[rim:size - foot, :, :3].reshape(-1, 3) @ LUMA).mean()),
+        "face": wall_light(pieces)[face],
     }
+
+
+def wall_light(pieces):
+    """{face: brightness} of each straight wall face over every variant, measured as the wall set's own light check does."""
+    faces = wall.face_colours(pieces)[0]
+    return {face: float(faces[face][face] @ LUMA) for face in wall.STRAIGHT}
 
 
 def leaf_sample(leaf, size):
@@ -216,9 +222,15 @@ def checks(doors, pieces):
     light = leaf_light(doors)
     rows = [{"id": "doorSeams", "ok": not seams, "detail": "벽과 이어지지 않는 문틀 · " + wall.named(seams)}]
     if len(light) == len(SIDES):
-        ok = all(light[a] >= light[b] * RULES["checks"]["order"] and light[a] > 0 for a, b in zip(order, order[1:]))
-        rows.append({"id": "doorLight", "ok": ok, "detail": "닫힌 문짝 밝기 " + " > ".join(
-            f"{side} {light[side]:.1f}" for side in order) + f" (이웃한 방향의 {RULES['checks']['order']}배 이상)"})
+        # The leaves keep their walls' order of light, and each is lit by the same share of its wall face's light, so
+        # the four read as one light. Not a fixed ratio between sides: a leaf cannot stand apart more than its wall.
+        faces = wall_light(pieces)
+        share = {side: light[side] / max(faces[FACE_OF[side]], 1) for side in SIDES}
+        spread = max(share.values()) / max(min(share.values()), 1e-6)
+        ok = all(light[a] > light[b] for a, b in zip(order, order[1:])) and spread <= 1 + RULES["checks"]["spread"]
+        rows.append({"id": "doorLight", "ok": ok, "detail": "닫힌 문짝 밝기(벽 면) " + " > ".join(
+            f"{side} {light[side]:.1f}({faces[FACE_OF[side]]:.1f})" for side in order)
+            + f" · 벽 면 대비 차이 {(spread - 1) * 100:.0f}% (최대 {RULES['checks']['spread'] * 100:.0f}%)"})
     changed = state_changes(doors)
     rows.append({"id": "doorStates", "ok": not changed, "detail": "문짝 밖이 다른 상태 · " + wall.named(changed)})
     return rows
