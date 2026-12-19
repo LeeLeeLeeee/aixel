@@ -40,7 +40,7 @@ import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
-import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
+import { lastPaletteKey, paletteOptions, pickedPalette, profilePaletteProblem, propPaletteKey, type PaletteOption } from './paletteField'
 import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
 import { sameEdit } from './styleLibraryModel'
 import { PixelSizeFields, PixelSizePreview } from '../common/PixelSize'
@@ -611,17 +611,18 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const chosenCamera: SceneView = chosen?.camera ?? (chosen?.view === 'top' ? 'top-down' : 'side')
   const paletteList = paletteRead?.focus === focus ? paletteRead.reply : null
   const palettes = paletteList?.ok ? paletteList.value : []
-  const linkedId = chosen?.paletteRef?.paletteId
   const inheritedPalette = design?.propPicture ? propPaletteKey(design.choice.version) : null
   const pickedValue = (paletteChoice?.gameId === gameId ? paletteChoice.value : null) ?? inheritedPalette
   const pickedId = pickedValue?.startsWith('lib:') ? pickedValue.slice('lib:'.length) : null
   // W66 리뷰 1: a palette removed in the 팔레트 tab after it was picked here is let go (「고르지 않음」), and the form says so.
   const pickedGone = paletteList?.ok && pickedId && !palettes.some((p) => p.paletteId === pickedId) && !paletteList.unreadable?.includes(pickedId) ? pickedId : null
+  // W99 B01·B02: a game palette this library lacks, or has only at an older version, stops the form with its name and version.
+  const gamePaletteProblem = paletteList?.ok ? profilePaletteProblem(chosen, palettes, paletteList.unreadable ?? []) : null
   let paletteWhy: string | null = null
   if (!paletteList) paletteWhy = '팔레트 읽는 중'
   else if (!paletteList.ok) paletteWhy = '팔레트 목록 읽기 실패'
-  else if (linkedId && !palettes.some((p) => p.paletteId === linkedId)) {
-    paletteWhy = '게임 팔레트 읽기 실패'
+  else if (gamePaletteProblem) {
+    paletteWhy = gamePaletteProblem
   } else if (pickedId && paletteList.unreadable?.includes(pickedId)) {
     paletteWhy = '고른 팔레트 읽기 실패'
   }
