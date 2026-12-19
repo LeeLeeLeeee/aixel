@@ -10,7 +10,7 @@ import { DOOR_BUNDLE_NAMESPACE, doorCellId, doorCellIds } from '../../src/core/k
 import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
-import { sendToGame } from '../../src/core/sendToGame'
+import { lastExport, sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -155,6 +155,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
     const exports = await readdir(join(d.lib.root, 'exports'))
     expect(exports).not.toContain(d.asset.meta.assetId)
+    expect(await lastExport(d.lib, d.asset.meta.assetId)).toMatchObject({ exportVersion: 1 })
     for (const [side, label] of [['up', '위'], ['down', '아래'], ['side', '왼쪽'], ['side-right', '오른쪽']] as const) {
       for (const [state, word] of [['closed', '닫힘'], ['open', '열림'], ['locked', '잠김']] as const) {
         const dir = join(d.lib.root, 'exports', doorCellId(d.asset.meta.assetId, side, state))

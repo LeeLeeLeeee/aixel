@@ -680,9 +680,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // first 시안 in the app (no AI run), as two joined materials do.
   const boxWall = tile?.settings.kind === 'wall' && isBoxWall(tile.settings.wall) ? tile.settings.wall : null
   const wallWords = boxWall ? boxWallWords(boxWall.material.source === 'words' ? boxWall.material.description.trim() : tileForm.wallAsset?.name ?? '') : null
-  const appStart = !!joined || (!!boxWall && !!tileForm.wallAsset)
-  const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || ''
-  const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || ''
+  // W96: a door set is drawn by the app from its wall set and leaf material; its name and request come from the wall set.
+  const doorWords = tile?.settings.kind === 'door' && tileForm.doorWall ? { request: `${tileForm.doorWall.name} 문틀`, name: `${tileForm.doorWall.name} 문틀` } : null
+  const appStart = !!joined || (!!boxWall && !!tileForm.wallAsset) || tile?.settings.kind === 'door'
+  const madeRequest = request.trim() || joinedWords?.request || wallWords?.request || doorWords?.request || ''
+  const madeName = name.trim() || defaultName || joinedWords?.name || wallWords?.name || doorWords?.name || ''
   // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
   const sameName = !effectSet && madeName && names.includes(madeName)
     ? '같은 이름 있음' : null
@@ -1011,7 +1013,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
   // W83 W2: a tileset by a 경계 모양 says where it opens (W83 qmap: 맵 칠하기 in every view).
-  const startWords = boxWall ? '재질로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
+  const startWords = boxWall ? '재질로 시작' : tile?.settings.kind === 'door' ? '벽 세트로 시작' : !shapeStart || !tileset ? '두 재질 합치기' : hasTestMap(tileset) ? '맵 칠하기로 시작' : '경계 모양으로 시작'
   const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : appStart ? `${startWords} · 하나씩` : cover ? '재질부터 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
