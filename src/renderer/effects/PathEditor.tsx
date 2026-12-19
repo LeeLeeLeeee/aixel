@@ -442,6 +442,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const pathNotice = replacesStamp ? '현재 컷의 경로 점 1개를 바꿈'
     : work.points.length ? `새로 그리기·비우기 · 기존 점 ${work.points.length}개 바꿈` : ''
   const name = work.name.trim() || '새 경로'
+  const targetLabel = target ? targetWords(target) : ''
 
   return (
     <div className="app">
@@ -450,7 +451,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
         <div className="path-bar">
           <button type="button" className="btn btn-sm" disabled={!history.past.length || busy} onClick={undo}>되돌리기</button>
           <button type="button" className="btn btn-sm" disabled={!history.future.length || busy} onClick={redo}>다시 하기</button>
-          <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetWords(target)}에서 열림` : ''}`}</span>
+          <span className="hint path-saved" data-testid="path-saved">{`경로 · ${savedText}${target ? ` · ${targetLabel}에서 열림` : ''}`}</span>
           <button type="button" className="btn btn-sm" disabled={busy || !drafted.ok || (!!base && !dirty)} onClick={() => void save()}>판으로 저장</button>
           <button type="button" className="btn btn-sm" disabled={busy || !base || dirty || !drafted.ok} onClick={() => {
             setMessage('')
@@ -458,7 +459,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
           }}>이 경로 사용</button>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={onClose}>돌아가기</button>
           {target ? <button type="button" className="btn btn-sm btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>
-            {newEffectTarget ? '저장하고 붙이기' : `저장하고 ${targetWords(target)}${uro(targetWords(target))} 붙이기`}
+            {newEffectTarget ? '저장하고 붙이기' : `저장하고 ${targetLabel}${uro(targetLabel)} 붙이기`}
           </button> : null}
         </div>
         <p className="hint path-message" role="status" data-testid="path-message">{busy ? '저장 중' : message || (drafted.ok ? '' : drafted.why)}</p>
@@ -587,7 +588,14 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             if (!busy) setUsingPath(false)
           }}>
             <h2 id="path-use-title">이 경로 사용</h2>
-            <button type="button" className="btn" disabled={busy || !drafted.ok} onClick={() => attach({ kind: 'valueLayer', assetId: null, name: '새 값 이펙트' })}>이 경로로 값 이펙트 만들기</button>
+            {target ? (
+              <button type="button" className="btn btn-primary" disabled={busy || !drafted.ok} onClick={() => attach(target)}>
+                {newEffectTarget ? `${target.name}에 붙이기` : `${targetLabel}${uro(targetLabel)} 붙이기`}
+              </button>
+            ) : null}
+            {!newEffectTarget ? (
+              <button type="button" className="btn" disabled={busy || !drafted.ok} onClick={() => attach({ kind: 'valueLayer', assetId: null, name: '새 값 이펙트' })}>이 경로로 값 이펙트 만들기</button>
+            ) : null}
             <label className="path-field"><span className="hint">붙일 컷 그림 이펙트</span>
               <select className="input input-sm" aria-label="붙일 컷 그림 이펙트" value={frameAsset} onChange={(e) => setFrameAsset(e.target.value)}>
                 <option value="">{frameEffects.length ? '고르기' : '컷 그림 없음'}</option>

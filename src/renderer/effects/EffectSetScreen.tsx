@@ -40,11 +40,12 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const [sending, setSending] = useState(false)
   const details = useRef<HTMLDivElement>(null)
 
-  const act = async (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>): Promise<void> => {
+  const act = async (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>, changedPhase?: SetPhase): Promise<void> => {
     setBusy(true)
     const r = await work
     setBusy(false)
     if (!r.ok) return setError(r.error)
+    if (changedPhase) setComparing((phase) => phase === changedPhase ? null : phase)
     setError(null)
     setView(r.value)
   }
@@ -128,7 +129,7 @@ function PhaseCommands({ root, setId, setName, phase: p, busy, comparing, onAct,
   phase: SetPhaseView
   busy: boolean
   comparing: boolean
-  onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>) => Promise<void>
+  onAct: (work: Promise<{ ok: true; value: EffectSetView } | { ok: false; error: string }>, changedPhase?: SetPhase) => Promise<void>
   onEdit: (assetId: string) => void
   onCompare: (on: boolean) => void
 }): React.JSX.Element {
@@ -146,7 +147,7 @@ function PhaseCommands({ root, setId, setName, phase: p, busy, comparing, onAct,
   }
   const put = async (): Promise<void> => {
     if (!pick) return
-    if (picking === 'swap') await onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, pick))
+    if (picking === 'swap') await onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, pick), p.phase)
     else {
       const r = await window.aixelEffectSets.newPhaseEffect(root, setId, p.phase, pick)
       await onAct(Promise.resolve(r.ok ? { ok: true as const, value: r.value.view } : r))
@@ -161,13 +162,13 @@ function PhaseCommands({ root, setId, setName, phase: p, busy, comparing, onAct,
         {p.ref ? <button type="button" className="btn" onClick={() => onEdit(p.ref!.assetId)}>편집</button> : null}
         <button type="button" className="btn" aria-pressed={picking === 'swap'} onClick={() => picking === 'swap' ? setPicking(null) : open('swap')}>{p.ref ? '바꾸기' : '고르기'}</button>
         {p.ref ? null : <button type="button" className="btn" aria-pressed={picking === 'new'} onClick={() => picking === 'new' ? setPicking(null) : open('new')}>새로</button>}
-        {p.ref ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, null))}>비우기</button> : null}
+        {p.ref ? <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.setPhase(root, setId, p.phase, null), p.phase)}>비우기</button> : null}
         {p.newer !== null ? (
           <>
             <button type="button" className="btn" aria-pressed={comparing} onClick={() => onCompare(!comparing)}>
               {comparing ? '비교 끝내기' : `${p.ref?.version}판과 ${p.newer}판 비교`}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => { onCompare(false); void onAct(window.aixelEffectSets.upgrade(root, setId, p.phase)) }}>{p.newer}판으로 올리기</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void onAct(window.aixelEffectSets.upgrade(root, setId, p.phase), p.phase)}>{p.newer}판으로 올리기</button>
           </>
         ) : null}
         {p.problem ? <span className="hint hint-warn">{p.problem}</span> : null}
@@ -266,7 +267,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onView, onError }: {
   const travel = travelOf(preview, pathPoints)
 
   // 판 비교: the phase's pinned version on the stage, against its newest version.
-  const target = comparing ? phases.find((p) => p.phase === comparing) ?? null : null
+  const target = phases.find((p) => p.phase === comparing && p.ref && p.newer !== null)
   const [newerEffect, setNewerEffect] = useState<StageCompare['effect']>(null)
   const [picked, setPicked] = useState<string | null>(null)
   useEffect(() => {

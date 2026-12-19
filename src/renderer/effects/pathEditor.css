@@ -28,6 +28,7 @@
 .path-message { min-height: 1lh; margin: 0; }
 .path-use-dialog { width: min(400px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; border: 1px solid #555; }
 .path-use-dialog[open] { display: grid; gap: 8px; }
+.path-use-dialog .btn-primary { height: auto; overflow-wrap: anywhere; }
 .path-use-dialog::backdrop { background: rgb(0 0 0 / 0.65); }
 .path-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; min-height: 34px; }
 .path-bar .path-saved { margin-right: auto; order: -1; }

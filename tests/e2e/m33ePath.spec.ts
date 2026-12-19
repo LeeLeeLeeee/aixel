@@ -6,13 +6,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { createLibrary } from '../../src/core/library'
+import { readValueDraft } from '../../src/core/effectAssets'
+import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { createPalette } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { createMotion } from '../../src/core/stages/motions'
+import { latestValueRequest } from '../../src/core/valueRequestStore'
+import { openNewAsset } from './newAsset'
+import { button, lnFixture } from './w74LnFixture'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -54,6 +59,76 @@ async function effectValuesAssets(root: string): Promise<string[]> {
   }
   return ids
 }
+
+test('M33e 저장 팝업에서 원래 값 이펙트에 붙이면 게임·팔레트·요청과 경로 층이 유지된다', async () => {
+  const fixture = await lnFixture('경로를 원래 값 이펙트에 붙이기')
+  try {
+    const { root } = fixture.library
+    const profile = { gameId: 'test-path', version: 2 }
+    const palette = await createPalette(fixture.library, '푸른 불꽃 팔레트', ['#001133', '#66ccff'])
+    await writeFile(join(libraryPaths.profiles(root), 'test-path.json'), JSON.stringify({
+      schemaVersion: 1, ...profile, view: 'side', referenceHeight: 32, tileSize: { width: 16, height: 16 },
+      palette: null, style: null, characters: [], items: []
+    }))
+    await fixture.ai.setPlan({ values: [{ description: '푸른 고리', layers: [{ id: 'layer-1', style: 'ring',
+      params: { color: '#66ccff', lifeMs: 240, startRadius: 2, endRadius: 20, thickness: 1, squash: 80 },
+      trigger: 'inherit', delayMs: 0, follow: 'world', order: 0, offsetX: 0, offsetY: 0, scale: 1 }] }] })
+    await fixture.run(async (page) => {
+      const name = '윤곽 불꽃'
+      const request = '푸른 불꽃이 튀는 자리를 둘러싼 선'
+      await openNewAsset(page)
+      await button(page, '이펙트').click()
+      await button(page, '값으로 만들기').click()
+      await page.getByLabel('게임 프로필', { exact: true }).selectOption(profile.gameId)
+      await page.getByLabel('팔레트', { exact: true }).selectOption(`lib:${palette.paletteId}`)
+      await page.getByLabel('이름', { exact: true }).fill(name)
+      await page.getByLabel('말로 요청 (선택)').fill(request)
+      await button(page, '선으로 모양 그리기').click()
+      const canvas = page.getByTestId('path-canvas')
+      await button(page, '점 잇기').click()
+      const room = (await canvas.boundingBox())!
+      for (const [x, y] of [[0.45, 0.50], [0.55, 0.45], [0.55, 0.55]]) {
+        await canvas.click({ position: { x: room.width * x, y: room.height * y } })
+      }
+      await page.getByLabel('경로 이름').fill('푸른 테두리')
+      await button(page, '판으로 저장').click()
+      const usePath = page.getByRole('dialog', { name: '이 경로 사용' })
+      const shots = process.env.M33E_SHOTS
+      await expect(usePath).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'path-use-new-target.png') })
+      const attach = usePath.getByRole('button', { name: `${name}에 붙이기`, exact: true })
+      await expect(attach).toBeEnabled({ timeout: 2_000 })
+      await attach.click()
+      await expect(usePath).toHaveCount(0)
+      const ids = await effectValuesAssets(root)
+      expect(ids).toHaveLength(1)
+      const asset = await openAsset(fixture.library, ids[0])
+      expect(asset.meta).toMatchObject({ name, profile })
+      expect(JSON.parse(await readFile(join(asset.dir, 'kind-request.json'), 'utf8'))).toMatchObject({
+        request, palette: { paletteId: palette.paletteId, version: palette.version, colors: palette.colors }
+      })
+      await expect.poll(() => latestValueRequest(root, asset.meta.assetId)).toMatchObject({ request, base: { layers: [{ style: 'stroke' }] } })
+      await expect.poll(async () => (await fixture.calls()).some((call) => call.codex && call.args.some((arg) => arg.includes(request)))).toBe(true)
+      const { layers } = await readValueDraft(asset)
+      expect(layers).toMatchObject([{ style: 'stroke', path: { revision: 1 } }])
+
+      await button(page, '값 메뉴').click()
+      await page.getByRole('group', { name: '값 메뉴' }).getByRole('button', { name: '경로 그리기', exact: true }).click()
+      await page.getByLabel('경로 이름').fill('고친 푸른 테두리')
+      await button(page, '판으로 저장').click()
+      await expect(usePath).toBeVisible()
+      await expect(usePath.getByRole('button', { name: '이 경로로 값 이펙트 만들기', exact: true })).toBeVisible()
+      if (shots) await page.screenshot({ path: join(shots, 'path-use-existing-target.png') })
+      await usePath.getByRole('button', { name: `${name}의 경로 선으로 붙이기`, exact: true }).click()
+      await expect(usePath).toHaveCount(0)
+      await expect.poll(async () => (await readValueDraft(asset)).layers)
+        .toMatchObject([{ id: layers[0].id, style: 'stroke', path: { revision: 2 } }])
+      expect(await effectValuesAssets(root)).toEqual(ids)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
 
 test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그림으로 쓰기', async () => {
   test.setTimeout(120_000)
