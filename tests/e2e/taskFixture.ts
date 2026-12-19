@@ -92,7 +92,7 @@ export async function appWithRules(dir: string, change: (rules: string) => Promi
   return dir
 }
 
-export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string; tool?: string; model?: string; effort?: string }
+export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string; tool?: string; model?: string; effort?: string; timeout?: string }
 
 /** Each invocation reads the latest plan so a test can change the response between requests. */
 export async function prepareFakeAi(dir: string) {

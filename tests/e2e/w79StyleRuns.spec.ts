@@ -256,18 +256,21 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
       expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBe('#c0602e')
       const pxCall = (await ai.styleCalls()).at(-1)!
-      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'medium' })
+      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
       expect(pxCall.prompt).toContain('외곽선: 한 색 (#14121a)')
       expect(pxCall.prompt).toContain('디더링은 그림자 경계에만')
       expect(pxCall.prompt).toContain('경계 중간색은 안 씁니다.')
       expect(pxCall.prompt).toContain('둥근 붉은 빛')
+      expect(pxCall.prompt).not.toMatch(/20, 30|10×10|이웃 조각|벽 조각/)
       expect(pxCall.prompt).toContain('팔레트 #14121a, #c0602e')
-      expect(pxCall.prompt).toContain('시작 전에 읽고 지킬 규칙')
-      expect(pxCall.prompt).toContain('JAGGIES')
-      expect(pxCall.prompt).toContain('DOUBLE PIXEL')
-      expect(pxCall.prompt).toContain('HUGGING')
+      expect(pxCall.prompt.match(/^\d\. (?:실루엣|큰 면|손|얼굴|마무리)\./gm)).toEqual([
+        '1. 실루엣.', '2. 큰 면.', '3. 손.', '4. 얼굴.', '5. 마무리.'
+      ])
+      expect(pxCall.prompt).toContain('흐리거나 잘못된 곳만 고치고')
+      expect(pxCall.prompt).not.toMatch(/가림점 바로 앞|같은 역할을 하는 안쪽 선 두 줄|역할을 찾을 수 없는 점|해당 수정만 되돌리세요/)
       expect(pxCall.prompt).toContain('끝 행−첫 행+1=48')
       expect(pxCall.prompt).not.toMatch(/https?:|\.\.\/|{{/)
+      expect(pxCall.prompt).toBe((await readFile('tests/fixtures/w99-pixelization/character.txt', 'utf8')).trimEnd())
       const received = await choose({ kind: 'decide-pixelization', candidateId: candidate.id, runId: px.runId, take: true })
       expect(received.pixelization.received?.resultHash).toBe(pixelized.resultHash)
       expect(received.use).toBe('redraw')
@@ -283,11 +286,10 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
       const claudeCall = (await ai.styleCalls()).at(-1)!
-      expect(claudeCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'medium' })
+      expect(claudeCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
       const adjusted = claudeCall.prompt
       expect(adjusted).toContain('외곽선: 한 색 (#14121a)')
-      expect(adjusted).toContain('시작 전에 읽고 지킬 규칙')
-      expect(adjusted).toContain('DOUBLE PIXEL')
+      expect(adjusted).toContain('흐리거나 잘못된 곳만 고치고')
       expect(adjusted).toContain('이번 작업의 목표는 72×70 캔버스에 키 46칸')
       expect(adjusted).toContain('끝 행−첫 행+1=46')
       expect(adjusted).not.toMatch(/64×64|키 48칸|\+1=48|{{/)
@@ -412,19 +414,17 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       unwrap(await runPixelization({ ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design',
         tool: 'agy', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
       const agyCall = (await ai.styleCalls()).at(-1)!
-      expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high' })
+      expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high', timeout: '600s' })
       expect(agyCall.effort).toBeUndefined()
       const noOutlinePrompt = agyCall.prompt
-      expect(noOutlinePrompt).toContain('시작 전에 읽고 지킬 규칙')
-      expect(noOutlinePrompt).toContain('캔버스 64×64칸, 키 48칸')
+      expect(noOutlinePrompt).toContain('이번 작업의 목표는 64×64 캔버스에 키 48칸')
       const noOutlineView = await page.evaluate((args) => window.aixelDesignRedraw.read(args), legacyTarget)
       if (!noOutlineView.ok) throw new Error(noOutlineView.error)
       const agyResult = noOutlineView.view.candidates[noOutline.id].pixelization.last
       if (agyResult?.state !== 'ready') throw new Error(JSON.stringify(agyResult))
       checkPixels(agyResult.result, 64, 64, 48)
       expect(noOutlinePrompt).toContain('외곽선: 없음. 외곽선을 새로 두르지 말고 초안에 생긴 테두리 선도 바깥 면의 색으로 바꿉니다.')
-      expect(noOutlinePrompt).toContain('외곽선이 없어도 JAGGIES와 DOUBLE PIXEL을 실루엣 가장자리에 적용한다.')
-      expect(noOutlinePrompt).toContain('「한 색」이나 「그대로」일 때 안쪽 선은 겹침을 구분할 곳에만 남겨라.')
+      expect(noOutlinePrompt).toContain('안쪽 선은 겹치는 곳에만 남기세요.')
       await page.reload()
       await button(page, '옛 기사').click()
       await expect(page.locator('.ws-note')).toContainText(notice)

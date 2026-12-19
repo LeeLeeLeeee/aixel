@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RUN_TOOLS, type RunTool, type RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
-import { DEFAULT_PIXELIZATION_TOOL, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
+import { DEFAULT_PIXELIZATION_TOOL, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
 import { useStageSettings } from '../../common/StageSettings'
 import {
   boxToShare, ErrorDetail, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, mapBox, runRedraw, SideBySideToggle,
@@ -142,6 +142,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     localStorage.setItem(pxToolKey, tool)
     setPxTool(tool)
   }
+  const [draftMethod, setDraftMethod] = useState<PixelizationDraftMethod>('area')
   const sizeKey = picked ? `aixel.designWorkspace.size:${root}:${assetId}:${picked}` : null
   const [temporaryTarget, setTemporaryTarget] = useState<PixelizationSize | null>(null)
   const [rememberedTarget, setRememberedTarget] = useState<{ key: string; value: PixelizationSize } | null>(null)
@@ -221,7 +222,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     setPxAsked({ candidateId: picked, runId, startedAt })
     try {
       const r = await window.aixelStyles.pixelize({ root, assetId, stageId, candidateId: picked, runId, source, tool: pxTool,
-        features: featurePixels(), ...(editTarget && targetPick ? { targetSize: targetPick } : {}) })
+        features: featurePixels(), ...(editTarget ? { draftMethod, ...(targetPick && { targetSize: targetPick }) } : {}) })
       if (!r.ok) setPxError(r.error)
     } catch (e) {
       setPxError(errorText(e))
@@ -260,8 +261,8 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     setSourcePick(value)
     if (value === 'improved') setSkipped(false)
   }
-  const selectTarget = editTarget ? (t: PixelizeTarget): void => {
-    const value = { width: t.width, height: t.height, characterHeight: t.characterHeight ?? 0 }
+  const selectTarget = editTarget ? (value: PixelizationSize, method: PixelizationDraftMethod): void => {
+    setDraftMethod(method)
     if (!sizeKey) return setTemporaryTarget(value)
     sessionStorage.setItem(sizeKey, `${value.width}×${value.height}×${value.characterHeight}`)
     setRememberedTarget({ key: sizeKey, value })
@@ -285,7 +286,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pixelizeCard = pickedCandidate ? (
     <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={dialogTarget} words={targetText(pxTarget, source)}
       game={pixelSizeGame} picture={sourcePicture} paletteName={paletteName}
-      setTarget={selectTarget} tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
+      setTarget={selectTarget} draftMethod={draftMethod} tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
       setSource={selectSource} improved={improved !== null}
       why={pxWhy} takeWhy={takeWhy} heightWhy={heightWhy} busy={!!busy} takeLabel={takeLabel} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
       onDecide={decidePixelize} />
@@ -426,7 +427,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
         received: improved !== null, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
-        target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool,
+        target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool, draftMethod,
         why: pxWhy, takeWhy, staleWhy: resultStaleWhy(pxShown), heightWhy, takeLabel, start: startPixelize, stop: stopPixelize, decide: decidePixelize }
     }
   }

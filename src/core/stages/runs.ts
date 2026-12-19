@@ -45,7 +45,7 @@ import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import type { PixelizationSize } from '../../shared/styles'
+import type { PixelizationDraftMethod, PixelizationSize } from '../../shared/styles'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
@@ -183,7 +183,9 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
   const { tile, kindRequest } = run
-  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}` : isDirectionParts(ctx.id) ? PARTS : ctx.id
+  const guideName = ctx.id === DESIGN && (kindRequest || tile) ? `01-${(kindRequest ?? tile)!.settings.kind}`
+    : ctx.id === PIXEL && tile ? tile.settings.kind === 'wall' ? '02-pixel-wall' : '02-pixel-tiles'
+      : isDirectionParts(ctx.id) ? PARTS : ctx.id
   // W95: a box wall asks for its material only (a repeating swatch); its pieces are composed by the app.
   const wall = guideName === '01-wall' && tile?.settings.kind === 'wall' ? tile.settings.wall : null
   const guide = wall && isFrontWall(wall) ? topWallDesignGuide(wall)
@@ -941,7 +943,7 @@ export async function candidateConversion(ctx: StageContext, candidateId: string
   return { candidate, png, spec, settings }
 }
 
-type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { directHeight?: boolean; fit?: PictureFit; keepSpecks?: boolean }
+type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { directHeight?: boolean; fit?: PictureFit; keepSpecks?: boolean; draftMethod?: PixelizationDraftMethod }
 
 export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec['defaults'], size: PixelizationSize): StyleConversionSettings {
   const { palette, maxColors } = defaults

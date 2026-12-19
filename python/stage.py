@@ -244,6 +244,27 @@ def resize_index(n, m):
     return np.minimum(m - 1, (np.arange(n) * m) // n)
 
 
+def apply_dominant_colors(source, draft, palette):
+    """Vote with opaque source pixels inside each draft cell, preserving the draft mask."""
+    height, width = source.shape[:2]
+    rows, cols = draft.shape[:2]
+    xs = np.linspace(0, width, cols + 1).round().astype(int)
+    ys = np.linspace(0, height, rows + 1).round().astype(int)
+
+    # Bound the temporary distance matrix in to_palette for large source images.
+    flat = source.reshape(-1, 1, 4)
+    mapped = np.empty_like(flat)
+    for start in range(0, len(flat), 16384):
+        chunk = slice(start, start + 16384)
+        mapped[chunk] = pixel.to_palette(flat[chunk], palette)
+    mapped = mapped.reshape(source.shape)
+    for row, col in zip(*np.nonzero(draft[..., 3])):
+        block = mapped[ys[row]:ys[row + 1], xs[col]:xs[col + 1]]
+        colors, counts = np.unique(block[block[..., 3] > 0, :3], axis=0, return_counts=True)
+        if counts.size:
+            draft[row, col, :3] = colors[counts.argmax()]
+
+
 def direct_pixelize(image, spec):
     """Resize the source body once, leaving a one-cell ring on the requested canvas."""
     bounds = source_body(image)
@@ -269,6 +290,8 @@ def direct_pixelize(image, spec):
             alpha[strongest] = pixel.ALPHA
     colors = spec["palette"] or suggested_palette(reduced, spec["maxColors"])
     mapped = pixel.to_palette(reduced, colors)
+    if spec.get("draftMethod") == "dominant":
+        apply_dominant_colors(np.asarray(source), mapped, colors)
     visible = mapped[..., 3] > 0
     _, columns = np.nonzero(visible)
     left, right = int(columns.min()), int(columns.max()) + 1
