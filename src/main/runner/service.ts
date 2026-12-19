@@ -6,6 +6,8 @@ import type { AnyRunView, RunTarget } from '../../shared/runs'
 import { completeKindStageCli, prepareKindStageCli } from '../../core/kinds/draw'
 import * as stages from '../../core/stages'
 import type { PixelStageResult, PreparedStageRun, PrepareStageOptions } from '../../core/stages'
+import { planPictureKey } from '../../shared/motionPlan'
+import { sameSource } from '../../core/stages/motions'
 import { isMotionStage } from '../../shared/motions'
 import {
   acceptMotion, completeMotionCli, motionPreview, prepareMotionCli, prepareMotionRun,
@@ -83,6 +85,14 @@ export function stagesBridge(
       const { task } = prepared
       if (task.kind !== 'redo' || task.redo.kind !== 'painted' || task.redo.omitReference) return []
       return writeRegionReferences(prepared.asset, prepared.ctx.id, prepared.draft, task.redo.cells, runDir)
+    },
+    canReuseSheet(before, after) {
+      if (!('motion' in before && 'motion' in after && before.planned && after.planned)) return false
+      const a = before.settings
+      const b = after.settings
+      if (!a.aiPlan || !b.aiPlan || !sameSource(a.source, b.source)) return false
+      return JSON.stringify(before.planned.send) === JSON.stringify(after.planned.send) &&
+        planPictureKey(a.aiPlan.cuts, a.request.loop) === planPictureKey(b.aiPlan.cuts, b.request.loop)
     },
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null

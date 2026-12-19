@@ -73,6 +73,7 @@ export interface PlanWork {
    * waits, holds an older plan than the screen's.
    */
   saves: () => number | null
+  waitForSaves: () => Promise<void>
 }
 
 const problemAt = (problems: PlanProblem[], cutId: string, field: PlanProblem['field']): string | null =>
@@ -102,6 +103,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   // after a later one, and the motion read back is taken only once nothing is waiting. Drawing and asking again wait
   // for the saves first.
   const saving = useRef<{ chain: Promise<void>; seq: number; frames: boolean; waiting: number }>({ chain: Promise.resolve(), seq: 0, frames: false, waiting: 0 })
+  const waitForSaves = () => saving.current.chain
   const saves = (): number | null => saving.current.waiting ? null : saving.current.seq
   const save = (next: AiPlanCut[], framesChange: boolean): Promise<void> => {
     const target = a.target
@@ -189,7 +191,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     { id: 'plan-check', name: '확인', cells: Object.fromEntries(cuts.map((cut) => [cut.cutId, checkCell(cut)])) }
   ]
 
-  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves }
+  if (!plan && !planning) return { planned: false, firstDrawing: false, timeline: null, overlay: undefined, rows: [], bar: null, next: null, state: null, checks: [], redraw: [], saves, waitForSaves }
 
   const columns: TimelineColumn[] = cuts.map((cut, i) => ({
     id: cut.cutId, label: `${i + 1}`, durationMs: cut.durationMs, note: cut.poseText.trim() || '자세 글 없음',
@@ -234,7 +236,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target || !a.view) return
     a.setBusy('그림 요청 보내는 중')
     try {
-      await saving.current.chain
+      await waitForSaves()
       const answer = await window.aixelRuns.startRun({ target: a.target, task: { kind: 'stage' }, worker: a.worker(), seenDraftHash: a.view.draftHash })
       if (!answer.ok) throw new Error(answer.error)
     } catch (e) {
@@ -247,7 +249,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     if (!a.target) return
     a.setBusy('계획 요청 보내는 중')
     try {
-      await saving.current.chain
+      await waitForSaves()
       const answer = await window.aixelMotions.requestPlan(a.target, a.worker())
       if (answer.error) throw new Error(answer.error)
     } catch (e) {
@@ -280,7 +282,7 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   } else if (plan && redraw.length) {
     state = `확인 필요 · 다시 그릴 컷 ${redraw.length}`
   }
-  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves }
+  return { planned: true, firstDrawing: !drawn, timeline, overlay, rows: drawn ? rows : [], bar, next, state, checks, redraw, saves, waitForSaves }
 }
 
 /** A cut's 자세 글: typed freely, saved when it is left (Enter leaves it). */

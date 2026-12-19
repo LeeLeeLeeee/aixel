@@ -36,6 +36,15 @@ function fillRules(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+function pixelizationRules(config: string) {
+  const rules: { timeoutSeconds: number; characterExtras: boolean; style: PixelizationStyleRules } = JSON.parse(config)
+  const { timeoutSeconds } = rules
+  if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 2_147_483) {
+    throw new Error('픽셀화 시간 제한을 초 단위로 설정해 주세요.')
+  }
+  return rules
+}
+
 export async function pixelizationPrompt(
   resourceRoot: string, target: PixelizationTargetSize, palette: string[],
   style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false
@@ -45,11 +54,8 @@ export async function pixelizationPrompt(
     read('pixelize.json'), read(motion ? 'pixelize-motion.md' : target.kind ? 'pixelize-rules.md' : 'pixelize-character.md'),
     read('pixelize-edits.md'), features.length ? read('pixelize-features.md') : ''
   ])
-  const rules: { timeoutSeconds: number; characterExtras: boolean; style: PixelizationStyleRules } = JSON.parse(config)
+  const rules = pixelizationRules(config)
   const { timeoutSeconds } = rules
-  if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 2_147_483) {
-    throw new Error('픽셀화 시간 제한을 초 단위로 설정해 주세요.')
-  }
   const [kindRules, silhouette] = await Promise.all([
     target.kind ? read(`pixelize-${target.kind}.md`) : '',
     target.kind === 'item' || target.kind === 'prop' ? read('pixelize-silhouette.md') : ''
@@ -131,8 +137,9 @@ export function runPicturePixels(
       const { rows, columns } = input
       const cuts = input.cuts.map(({ cutId, cell, poseText, supportFoot }) => ({ cutId, cell, poseText, supportFoot }))
       const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features })
+      const { timeoutSeconds } = pixelizationRules(await read('pixelize.json'))
       const images = [input.source.path, picture]
-      const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal)({ prompt, images: files })
+      const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal, timeoutSeconds)({ prompt, images: files })
       const text = await (choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images))
       const regions = new Map<string, PictureRegion[]>()
       let data: unknown

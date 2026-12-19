@@ -178,7 +178,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const making = want.kind === 'new' ? want.making : null
   const [dir, setDir] = useState<Direction | null>(making?.dir ?? null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [note, setNoteAt] = useState<{ text: string; at: string } | null>(null)
+  const [note, setNoteAt] = useState<{ text: string; at: string; runId?: string } | null>(null)
   /** Bumped after a confirm or a build so the editor opens the stage again. */
   const [opened, setOpened] = useState(0)
   /** The motion a 「○○ 만들기」 started: opened when its build is done. */
@@ -396,7 +396,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       if (!plan.firstDrawing) setNote(left.length ? `후보를 받음 · 보낸 뒤 바뀐 컷 ${left.join(', ')} 받지 않음` : '후보를 받음')
       void load()
     } catch (e) {
-      setNote(messageOf(e))
+      setNoteAt({ text: messageOf(e), at: placeNow, runId: waitingRun.runId })
     } finally {
       setBusy(null)
     }
@@ -406,7 +406,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
    * 「고른 대로 정하기」 (chooseHand), and after a 자세 검토 refusal 「그래도 만들기」 (buildPastReview) or the plan sent to
    * the review again 「고친 계획 검토 요청」.
    */
-  const motionAct = async (words: string, act: () => Promise<MotionView | void>, done?: string): Promise<void> => {
+  const motionAct = async (words: string, act: () => Promise<MotionView | void>, done?: string, runId?: string): Promise<void> => {
     if (!motionTarget || busy) return
     setBusy(words)
     try {
@@ -415,7 +415,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       if (done) setNote(done)
       void load()
     } catch (e) {
-      setNote(messageOf(e))
+      setNoteAt({ text: messageOf(e), at: placeNow, runId })
     } finally {
       setBusy(null)
     }
@@ -1054,17 +1054,19 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W89 a1: the last drawing on what is shown failed or was stopped: said by its word, 「다시 요청」 asks it again.
     const ended = motionRun || waitingRun || !shownView ? null : motionRunEnd(stageRuns, shownView.draftHash, needsFrames)
     const endedTask = ended?.run.task
+    const savedSheet = ended?.run.failure?.savedSheet
     const onCut = (id: string): boolean => !!shownView?.frames.some((f) => f.id === id)
     // 리뷰 4–6: a failed AI run is sent again as it was (its cuts, 고른 칸 and layer, 「손질한 컷도」); a stopped one asks
     // the same of its kind: the build, the cuts it drew, or the cut request with its words and 「손질한 컷도」.
     // Once the motion is to be built again (a new 기준), only its build is asked again; cut requests on the old draft are moot.
     const moot = needsFrames && !(endedTask?.kind === 'stage' && !endedTask.drawCuts)
     const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot ? null
-      : ended.end === 'failed' && ended.run.worker.type === 'cli' ? { id: 'again', label: '다시 요청', disabledWhy: rescueWhy,
+      : ended.end === 'failed' && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? '저장한 시트로 다시 처리' : '다시 요청', disabledWhy: rescueWhy,
         run: () => void motionAct('다시 요청 보내는 중', async () => {
+          if (savedSheet) await plan.waitForSaves()
           const answer = await window.aixelRuns.retryRun(ended.run.runId)
           if (!answer.ok) throw new Error(answer.error)
-        }) }
+        }, undefined, ended.run.runId) }
       : endedTask.kind === 'redo' ? endedTask.redo.kind === 'cuts' ? { id: 'again', label: '다시 요청', disabledWhy: rescueWhy,
           run: () => setAsk({ frameIds: endedTask.redo.kind === 'cuts' ? endedTask.redo.frameIds.filter(onCut) : [], reason: endedTask.redo.reason ?? '',
             overwrite: endedTask.redo.kind === 'cuts' && !!endedTask.redo.overwriteHand }) }
@@ -1174,6 +1176,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         {keepButton}
       </> : <>
         {plan.bar}
+        {savedSheet && plan.next && <button type="button" className="ws-btn" disabled={!!plan.next.disabledWhy}
+          title={plan.next.disabledWhy ?? undefined} onClick={plan.next.run}>그림 새로 만들기</button>}
         {cleanupButton}
         {chooseBase ? <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? `${baseLabel} · 새 기준 ${upstream.latestSourceVersion}판`} onClick={rebase}>새 기준 고르기</button> : null}
         {leave && fresh?.reviewNo ? <input className="ws-input" aria-label="확정 까닭" placeholder="지적 남기는 까닭" maxLength={200}
@@ -1197,6 +1201,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       const fitWarnings = result?.drawnFitWarnings ?? []
       slots.state = RUN_END_WORDS[fitWarnings.length ? 'checkStopped' : 'waiting']
       slots.note = fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
+      const receiveError = candidate.error || (note?.runId === waitingRun.runId ? note.text : null)
+      if (receiveError) {
+        slots.state = '받기 실패'
+        slots.note = receiveError
+        if (candidate.error) slots.next = { id: 'reload', label: '후보 다시 읽기', run: candidate.reload, disabledWhy: busy }
+      }
       slots.noteKey = waitingRun.runId
     } else if (otherResult) {
       // A run's end is said over the last note, as a candidate waiting is.
@@ -1218,6 +1228,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.state = RUN_END_WORDS.checkStopped
       slots.note = `${RUN_TOOL_LABELS[rejection.tool]} 자세 검토 거절 · ${rejection.note}`
       slots.noteKey = `refused:${rejection.runId}`
+    } else if (plan.planned && ended?.end === 'failed' && again) {
+      live = true
+      slots.next = savedSheet ? again : plan.next ?? again
+      slots.state = savedSheet ? '받기 실패' : '그림 만들기 실패'
+      slots.note = note?.runId === ended.run.runId ? note.text : ended.run.failure?.detail || runEndWhy(ended.run)
+      slots.noteKey = ended.run.runId
     } else if (plan.next && !fresh?.draftHash) {
       // W99 k4: 계획 전 → 계획 확인 (컷 줄에서 고침) → 「그림 만들기」, said in the same place.
       slots.next = plan.next

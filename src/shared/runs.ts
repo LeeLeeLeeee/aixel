@@ -189,6 +189,8 @@ export interface RunProgress {
 export type RunCodexIssue = 'modelCapacity' | 'rateLimited' | 'reconnectTimeout'
 
 export interface RunFailure {
+  /** Retry the pixel step on the saved planned motion sheet. */
+  savedSheet?: true
   codexIssue?: RunCodexIssue
   code?: ErrorCode
   imageModeration?: true
