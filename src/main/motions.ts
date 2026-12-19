@@ -3,6 +3,8 @@ import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
+import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
+import type { AiPlanCut } from '../shared/motionPlan'
 import { readLibraryVersion } from '../core/mannequinLibrary'
 import { findRigLayer } from '../core/methods/pixel/rigChanges'
 import { readPinned } from '../core/stages/state'
@@ -10,7 +12,7 @@ import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { knownPartLabel } from '../shared/partNames'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
-import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest } from '../shared/motions'
+import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest, type PlanMotionRequest } from '../shared/motions'
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
@@ -87,6 +89,20 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
   ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
     stopPickMotion(target, name))
+  // W99 k4 ②안: the motion is made at once and waits on its plan; a run that cannot start is said, the motion stays.
+  ipcMain.handle(MOTIONS_IPC.planMotion, async (_event, target: Omit<StageTarget, 'stageId'>, request: PlanMotionRequest, worker: RunWorker) => withMotionActions((async () => {
+    const stageId = await createPlannedMotion(target, { name: request.name, description: request.description ?? '', loop: request.loop, reference: request.reference })
+    const started = await runService().start({ target: { ...target, stageId }, task: { kind: 'motionPlan' }, worker, seenDraftHash: null })
+    return { stageId, error: started.ok ? null : started.error }
+  })()))
+  ipcMain.handle(MOTIONS_IPC.requestPlan, async (_event, target: StageTarget, worker: RunWorker) => {
+    const started = await runService().start({ target, task: { kind: 'motionPlan' }, worker, seenDraftHash: null })
+    return { error: started.ok ? null : started.error }
+  })
+  ipcMain.handle(MOTIONS_IPC.editPlan, async (_event, target: StageTarget, cuts: AiPlanCut[]) => {
+    await savePlannedCuts(target, cuts, readPlanRules((await python()).resourceRoot))
+    return openMotion(target)
+  })
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
     tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, defaultId?: string) => keyEditDraft(target, doc, defaultId))

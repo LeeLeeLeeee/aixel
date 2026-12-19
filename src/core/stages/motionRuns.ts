@@ -25,7 +25,7 @@ import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste } from '../png'
 import { documentHash, type DraftFile, type StageStore } from '../stage'
 import {
-  latestReference, motionContext, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
+  latestReference, motionContext, motionSourceKind, motionGeneration, motionProducer, motionReferenceImage, motionSourceLabel, producerPath, readMotion,
   poseNotePath, poseOverridesPath, poseReviewPath, readPoseOverrides, recordMotionReview, recordRigMotionChecks, retryPath, sameSource, validatePlan,
   type MotionSettings, type MotionTool, type PoseRejection
 } from './motions'
@@ -45,6 +45,8 @@ import {
   readDrawnResult, writeDrawnFiles, type DrawnRun
 } from './drawnCuts'
 import { checkMotionCuts } from './motionCheck'
+import { isPlanned, readPlanRules } from './plannedMotion'
+import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
 interface MotionRunSnapshot {
   motion: true
@@ -62,6 +64,8 @@ interface MotionRunSnapshot {
   aiDraft: { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: MotionSettings['source'][] } | null
   /** W71: a drawn motion's 「컷 그리기」 (or its 「고른 컷만 다시 요청」): the cuts sent and what they were when sent. */
   drawn?: DrawnRun
+  /** W99 k4: an AI-planned motion's 「그림 만들기」 or 「다시 그리기」: the cuts sent (the plan is frozen in `settings`). */
+  planned?: PlannedRun
   prompt: string
   resourceRoot: string
   pythonPath: string
@@ -120,7 +124,7 @@ async function plannedDocument(
     plan.rows.every(({ pose }, i) => pose === generation.poses?.[i])
   // A model motion's cuts keep the motion's cut ids, so a new 판 of the motion is matched by id (design 5-4).
   document.frames = plan.rows.map(({ durationMs }, i) => ({
-    id: settings.model?.cutIds[i] ?? ((sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId())),
+    id: settings.aiPlan?.cuts[i]?.cutId ?? settings.model?.cutIds[i] ?? ((sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId())),
     durationMs
   }))
   if (plan.kind === 'rig') {
@@ -142,11 +146,11 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    const latest = await latestReference(asset, settings.plan.kind, settings.dir)
+    const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
     const tool = workerTool(worker)
     if (worker.type === 'cli' && worker.choice.tool === 'agy' && !options.agyDraw) throw new Error('설정에서 「그림 요청에 agy 쓰기」를 켠 뒤 다시 실행해 주세요')
     const resourceRoot = options.resourceRoot ?? process.cwd()
-    if (!latest) throw new Error(`${motionSourceLabel(settings.plan.kind, settings.dir)}에서 기준 그림을 먼저 확정해 주세요.`)
+    if (!latest) throw new Error(`${motionSourceLabel(motionSourceKind(settings), settings.dir)}에서 기준 그림을 먼저 확정해 주세요.`)
     const latestAtStart = versionRef(asset, latest)
     const used = draft?.origin?.inputs[0] ?? settings.source
     // A model motion also pins the character's 모형 판 it was projected with (design 5-4: inputs[1]).
@@ -167,8 +171,15 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
       aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
     }
+    if (task.kind === 'motionPlan') {
+      if (!settings.aiPlan || settings.aiPlan.state !== 'planning') throw new Error('계획을 기다리는 동작이 아닙니다. 컷 줄에서 계획을 고쳐 주세요.')
+      if (!tool) throw new Error('계획할 모델을 골라 주세요.')
+      return snapshot
+    }
     if (task.kind === 'check') {
       if (worker.type === 'app') {
+        // W99 k4: an AI-planned motion is checked on its pictures (missing, colors, footing), not by the rig's checks.
+        if (draft && isPlanned(settings)) return snapshot
         if (!draft || generationKind !== 'rig') throw new Error('검사할 리그 동작 작업본이 없습니다.')
         return snapshot
       }
@@ -188,6 +199,12 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       if (!draft || !tool) throw new Error('꺾여서 다시 그릴 부위는 지은 작업본에서 모델을 골라 그립니다.')
       drawableGroups(settings, draft.document, short)
       return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs } }
+    }
+    if (isPlanned(settings)) {
+      if (!tool && !(worker.type === 'cli' && worker.choice.tool === 'agy')) throw new Error('시트를 그릴 모델을 골라 주세요.')
+      const planned = await preparePlannedDraw(snapshot)
+      const document = draft?.document ?? await plannedDocument(asset, settings, validatePlan(settings, settings.plan), null, null)
+      return { ...snapshot, generationKind: 'draw', aiDraft: { from: 'document', document, inputs }, planned }
     }
     if (task.kind === 'stage' && task.drawCuts && !isDrawn(settings)) throw new Error('새로 그리는 동작에서만 컷을 그립니다.')
     const drawJob = isDrawn(settings) ? drawnJob(task) : null
@@ -379,6 +396,13 @@ async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Pr
 }
 
 export async function runHoldMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  if (prepared.task.kind === 'check' && isPlanned(prepared.settings)) {
+    const { document } = prepared.draft!
+    options.progress?.('계획한 컷을 검사하는 중', 0, document.frames.length)
+    await recordPlannedNotes(prepared.asset, prepared.stage, readPlanRules(prepared.resourceRoot))
+    options.progress?.('계획한 컷을 검사했습니다', document.frames.length, document.frames.length)
+    return { document, checks: [], proposals: [] }
+  }
   if (prepared.task.kind === 'check') {
     const { document } = prepared.draft!
     options.progress?.('동작 컷을 검사하는 중', 0, document.frames.length)
@@ -459,6 +483,7 @@ async function prepareDrawnCli(prepared: PreparedMotionRun, run: DrawnRun, folde
 
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
   if (prepared.aiDraft?.from === 'draft') return null
+  if (prepared.task.kind === 'motionPlan' || prepared.planned) return preparePlannedCli(prepared, folder)
   if (prepared.drawn) {
     const { prompt, references } = await prepareDrawnCli(prepared, prepared.drawn, folder)
     const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
@@ -557,10 +582,12 @@ function poseAnswer(message: string | null): { ok: boolean; note: string } {
 }
 
 export async function completeMotionCli(
-  prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string
+  prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string,
+  pixels?: RunPicturePixels
 ) {
   // The drawing run painted its shapes through the tools: the AI draft is the result.
   if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
+  if (prepared.task.kind === 'motionPlan' || prepared.planned) return completePlannedCli(prepared, folder, message, guard, runId, pixels)
   if (prepared.drawn) {
     await python(prepared, folder, 'draw-fit')
     guard()
@@ -682,7 +709,7 @@ function compareReviews(first: Review, second: Review): string {
 
 async function assertMotionInputs(prepared: PreparedMotionRun): Promise<void> {
   const { asset, stage, settings } = prepared
-  const latest = await latestReference(asset, settings.plan.kind, settings.dir)
+  const latest = await latestReference(asset, motionSourceKind(settings), settings.dir)
   if (!latest || !sameSource(prepared.latestAtStart ?? prepared.inputs[0], versionRef(asset, latest)) ||
       hashJson(await readMotion(stage)) !== hashJson(settings)) {
     throw new Error('실행 중에 기준 그림이나 동작 계획이 바뀌었습니다.')
@@ -713,6 +740,10 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
 export async function acceptMotion(
   prepared: PreparedMotionRun, document: PixelDocument, runId: string, guard?: () => void
 ): Promise<void> {
+  if (prepared.planned) {
+    await acceptPlannedRun(prepared, document, runId, guard)
+    return
+  }
   let drew = false
   await graphLock(prepared.asset, async () => {
     guard?.()

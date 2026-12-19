@@ -258,6 +258,10 @@ import type { StageTarget } from '../shared/stages'
 
 const motionsApi: AixelMotionsApi = {
   redoRules: readRuleFile(resolve(__dirname, '../..'), 'motionRedoReason.json', '다시 요청 분류 규칙'),
+  planRules: readRuleFile(resolve(__dirname, '../..'), 'motionPlan.json', '동작 계획 규칙'),
+  planMotion: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.planMotion, target, request, worker),
+  requestPlan: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.requestPlan, target, worker),
+  editPlan: (target, cuts) => ipcRenderer.invoke(MOTIONS_IPC.editPlan, target, cuts),
   actions: (root) => ipcRenderer.invoke(MOTIONS_IPC.actions, root),
   onActionsChanged: (listener) => {
     ipcRenderer.on(MOTIONS_IPC.actionsChanged, listener)

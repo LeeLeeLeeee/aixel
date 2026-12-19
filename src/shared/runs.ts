@@ -120,6 +120,8 @@ export type RunTask =
   | ({ kind: 'motionDraft' } & MotionDraftAsk)
   /** W56a: the 자세 검토 of a 기본 동작 motion after its cuts were built without it: it only notes, never stops or changes the draft. */
   | { kind: 'poseNote' }
+  /** W99 k4 ②안 「계획 요청」: the AI plans an AI-planned motion's cuts (words, times, footing); nothing is drawn. */
+  | { kind: 'motionPlan' }
   | MethodRunTask
 
 export interface MethodRunTask {

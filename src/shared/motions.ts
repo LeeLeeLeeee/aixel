@@ -5,6 +5,7 @@ import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
 import type { HeldArm, HeldArmChoice } from './heldArm'
+import type { AiMotionPlan, AiPlanCut } from './motionPlan'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 /** W89 a1: a press stopped on a drawn cut's size or crop check (its run waits on 받기 or 버리기); found in `PickJob.stop.text`. */
@@ -484,6 +485,13 @@ export interface MotionView extends MotionSummary {
   draftHash: string | null
   /** W71: missing on a motion that is not a rig motion; `parts` on a rig motion made before W71. */
   picture?: MotionPicture
+  /**
+   * W99 k4 ②안: the AI's plan of this motion as edited in the cut row. `stale`: cuts whose picture no longer matches
+   * the plan (they wait on 「다시 그리기」). Absent: the motion was made another way.
+   */
+  aiPlan?: Pick<AiMotionPlan, 'state' | 'loopText' | 'reference'> & { cuts: AiPlanCut[]; stale: string[]; plannedAt?: string }
+  /** W99 k4: an AI-planned motion's cut checks: `block` (누락, 잘림, 크기, 등록 밖 색, 바뀐 계획) stops confirming. */
+  planChecks?: { cutId: string; level: 'block' | 'note'; text: string }[]
   /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */
   drawnBlocks?: string[]
   /** The current drawn draft's start and the cuts each drawing result actually contained. */
@@ -563,7 +571,8 @@ export const MOTIONS_IPC = {
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
-  switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick'
+  switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick',
+  planMotion: 'motions:plan-motion', requestPlan: 'motions:request-plan', editPlan: 'motions:edit-plan'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -573,8 +582,24 @@ type AssetTarget = Omit<StageTarget, 'stageId'>
 
 export type MotionRedoRuleFile = { text: string } | { error: string }
 
+/** W99 k4 「계획 요청」: the new motion's name, the motion picked to start from (shown to the AI as a reference only). */
+export interface PlanMotionRequest {
+  name: string
+  description?: string
+  loop: boolean
+  reference: { name: string; motionId?: string; version?: number }
+}
+
 export interface AixelMotionsApi {
   redoRules: MotionRedoRuleFile
+  /** W99 k4: `resources/rules/motionPlan.json` (cut count, time and word limits of a plan). */
+  planRules: MotionRedoRuleFile
+  /** W99 k4 「계획 요청」: makes the motion with an empty plan and asks the AI for its plan; the motion's stage id. */
+  planMotion(target: AssetTarget, request: PlanMotionRequest, worker: RunWorker): Promise<{ stageId: string; error: string | null }>
+  /** W99 k4: asks the plan again for a motion still waiting on one (the last request failed or was stopped). */
+  requestPlan(target: StageTarget, worker: RunWorker): Promise<{ error: string | null }>
+  /** W99 k4: the cut row's plan edits (times, words, footing, add, delete, order); a draft follows in the same step. */
+  editPlan(target: StageTarget, cuts: AiPlanCut[]): Promise<MotionView>
   actions(root: string): Promise<MotionAction[]>
   onActionsChanged(listener: () => void): () => void
   list(target: AssetTarget): Promise<MotionList>
