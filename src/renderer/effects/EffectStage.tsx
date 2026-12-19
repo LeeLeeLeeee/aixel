@@ -6,6 +6,7 @@ import {
 } from '../../shared/effectStage'
 import { cutAt, effectTimeAt, sceneLength, sceneTimeAt, sceneTiming, sizeText, stepScene, type SceneTiming } from './previewScene'
 import { ValueNumber } from './ValueFields'
+import { gridColors, useCanvasBackground, type CanvasBackground } from '../editor/canvasDisplay'
 import { ro } from '../../shared/korean'
 import './effectStage.css'
 
@@ -102,10 +103,13 @@ function drawCharacter(ctx: CanvasRenderingContext2D, motion: StageMotion | null
   ctx.fill()
 }
 
-function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: HTMLImageElement | undefined, quarter: boolean): void {
+function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: HTMLImageElement | undefined, quarter: boolean, useCanvasBackdrop: boolean): void {
   const s = preview.scale
-  ctx.fillStyle = FLOOR_COLORS[preview.floor.kind][0]
-  ctx.fillRect(0, 0, STAGE_W, STAGE_H)
+  ctx.clearRect(0, 0, STAGE_W, STAGE_H)
+  if (!useCanvasBackdrop) {
+    ctx.fillStyle = FLOOR_COLORS[preview.floor.kind][0]
+    ctx.fillRect(0, 0, STAGE_W, STAGE_H)
+  }
   if (preview.floor.kind === 'tileset' && tile) {
     // 타일 그림 한 장을 통째로 되풀이합니다. 쿼터뷰 마름모는 반 칸 아래, 반 칸 옆으로 엇갈려 맞물립니다.
     const w = tile.naturalWidth * s
@@ -126,9 +130,20 @@ function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: 
   }
 }
 
-function drawGrid(ctx: CanvasRenderingContext2D, preview: EffectPreview, tileSize: number): void {
+function drawGrid(ctx: CanvasRenderingContext2D, preview: EffectPreview, tileSize: number, background: CanvasBackground | null, hasGround: boolean): void {
   const step = tileSize * preview.scale
-  ctx.strokeStyle = preview.floor.kind === 'light' ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)'
+  const groundColor = preview.floor.kind === 'light' ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)'
+  const skyColor = background ? gridColors(background)[0] : groundColor
+  ctx.strokeStyle = skyColor
+  if (hasGround && skyColor !== groundColor) {
+    const boundary = GROUND / STAGE_H
+    const grid = ctx.createLinearGradient(0, 0, 0, STAGE_H)
+    grid.addColorStop(0, skyColor)
+    grid.addColorStop(boundary, skyColor)
+    grid.addColorStop(boundary, groundColor)
+    grid.addColorStop(1, groundColor)
+    ctx.strokeStyle = grid
+  }
   ctx.lineWidth = 1
   ctx.beginPath()
   for (let x = (STAGE_W / 2) % step; x < STAGE_W; x += step) { ctx.moveTo(Math.round(x) + 0.5, 0); ctx.lineTo(Math.round(x) + 0.5, STAGE_H) }
@@ -169,11 +184,13 @@ const timesWord = (v: number): string => `${v}×`
 interface WorkspaceStage {
   time: number
   effectTime?: number
+  settings: { open: boolean; toggle(): void }
   comparison?: { mode: StageCompareMode; position: number; opacity: number; onPosition(position: number): void }
   overlay?: (place: { x: number; y: number; scale: number; facing: 'left' | 'right' }) => React.ReactNode
 }
 
 export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage }): React.JSX.Element {
+  const background = useCanvasBackground()
   const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption, workspace } = props
   const distance = props.targetDistance ?? DISTANCE
   const set = useCallback((change: Partial<EffectPreview>) => onPreview({ ...preview, ...change }), [preview, onPreview])
@@ -279,8 +296,9 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
     const s = preview.scale
     ctx.imageSmoothingEnabled = false
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    drawFloor(ctx, preview, tileset ? images.get(tileset.tile) : undefined, tileset?.quarter ?? false)
-    if (preview.grid) drawGrid(ctx, preview, tileSize)
+    const tile = tileset ? images.get(tileset.tile) : undefined
+    drawFloor(ctx, preview, tile, tileset?.quarter ?? false, !!props.workspace)
+    if (preview.grid) drawGrid(ctx, preview, tileSize, props.workspace ? background : null, !!tile || preview.backdrop === 'character')
     const mirror = (): void => { if (preview.facing === 'left') ctx.setTransform(-1, 0, 0, 1, STAGE_W, 0) }
     mirror()
     const effectAt = (e: StageEffect, time: number | null, clip: [number, number] | null, opacity: number, pass: StagePass): void => {
@@ -483,9 +501,9 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
   if (props.workspace) return <section className="effect-stage d4-stage" aria-label="미리 보기 무대">
     {canvasBox}
     <div className="d4-stage-options">
-      <button type="button" className="ws-btn" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>장면 설정</button>
+      <button type="button" className="ws-btn" aria-expanded={props.workspace.settings.open} onClick={props.workspace.settings.toggle}>장면 설정</button>
       {compare && !comparison ? <div className="fxs-compare-row" aria-label="판 비교">{comparePick}</div> : null}
-      {settingsOpen ? <div className="card d4-stage-settings">
+      {props.workspace.settings.open ? <div className="card d4-stage-settings">
         <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
         <ValueNumber label="캐릭터 투명도" unit="%" value={100 - Math.round(preview.characterOpacity * 100)}
           min={0} max={100} step={1} onValue={(value) => set({ characterOpacity: (100 - Math.round(value)) / 100 })} />

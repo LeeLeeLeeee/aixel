@@ -309,7 +309,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const floor = preview?.floor ?? DEFAULT_PREVIEW.floor
   const floorTiles = floor.kind === 'tileset' ? tilesets.find(({ assetId: id }) => id === floor.assetId) : undefined
   const finishVersion = finishStage.versions.at(-1)
-  const finishStep = stageId === EFFECT_FINISH_STAGE || run.complete || finishActive || finishWaiting || finishFailed
+  const finishStep = stageId === EFFECT_FINISH_STAGE
   const undo = { id: 'undo', label: '되돌리기', disabledWhy: readOnly || !view?.canUndo ? '되돌릴 편집이 없습니다.' : null,
     run: () => void edit(() => window.aixelEditor.editorUndo(target)) }
   const redoEdit = { id: 'redo', label: '다시 하기', disabledWhy: readOnly || !view?.canRedo ? '다시 할 편집이 없습니다.' : null,
@@ -317,7 +317,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   const cutStatus = current ? [`컷 ${selectedIndex + 1}`, current.key && '키컷', current.locked ? '잠김' : '풀림', !current.visibleDrawing && cutDrawing(current)].filter(Boolean).join(' · ') : ''
   const cutEnd = cutWaiting ? !partial && (candidateBlocked ? 'checkStopped' : reviewIds ? 'waiting' : null)
     : !partial && cutFailed ? 'failed' : !partial && cutCanceled ? 'canceled' : null
-  const status = cutEnd ? RUN_END_WORDS[cutEnd] : play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : run.staleFinish ? '이전 마무리 결과' : run.complete ? '마무리 완료' : finishFailed ? '마무리 실패' : finishActive || finishWaiting ? '마무리 중'
+  const status = cutEnd ? RUN_END_WORDS[cutEnd] : play.playing ? `재생 중 · 컷 ${shownIndex + 1}` : finishStep && run.staleFinish ? '이전 마무리 결과' : finishStep && run.complete ? '마무리 완료' : finishStep && finishFailed ? '마무리 실패' : finishStep && (finishActive || finishWaiting) ? '마무리 중'
     : cutWaiting ? partial ? `${cutRunLabel} 후보 확인` : '후보 읽는 중' : cutActive ? `${cutRunLabel} 그리는 중` : cutFailed ? `${cutRunLabel} 요청 실패`
       : loading ? '작업본 읽는 중' : prior ? `${prior.version}판과 비교 · 읽기만` : cutStatus || '그림 손질'
   const failures = finishFailed ? run.finishError ?? run.finishRun?.failure?.reason : cutFailed ? run.cutRun?.failure?.reason : null
@@ -344,15 +344,15 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
     : staleFinish ? { id: 'discardFinish', label: '마무리 결과 버리기',
     disabledWhy: run.busy ? '작업 중입니다.' : null, run: () => void run.discard(staleFinish) }
     : run.complete && finishVersion ? { id: 'send', label: '게임에 보내기', run: openSend }
-      : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: run.startFinish }
+      : { id: 'finish', label: finishFailed ? '마무리 다시' : finishWaiting ? '마무리 받기' : '마무리', disabledWhy: finishBlocked, run: () => { onStage(EFFECT_FINISH_STAGE); run.startFinish() } }
   const summaryCells = Object.fromEntries(cuts.map((cut, index) => [cut.id,
     <span>{[cut.locked && '잠김', removed(index) ? '삭제 예정' : blankCandidates.has(cut.id) ? '빈 후보'
       : partial && reviewIds?.[cut.id] ? '후보 있음' : cutDrawing(cut)].filter(Boolean).join(' · ')}</span>]))
   const crumbs = [{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]
-  return <WorkspaceFrame root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
+  return <WorkspaceFrame showCanvasBackground root={root} crumbs={crumbs} editMenu={[undo, redoEdit]} task={finishStep ? '마무리' : '프레임'}
     viewMenu={onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : undefined}
     tasks={[{ tasks: [
-      { id: 'first', label: '첫 컷', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
+      { id: 'first', label: '픽셀 (첫 컷)', status: opened ? '끝' : '남음', open: () => onStage('02-pixel') },
       { id: 'frames', label: '프레임', status: finishStep ? '끝' : '지금', current: !finishStep, open: () => onStage(EFFECT_FRAMES_STAGE) },
       { id: 'finish', label: '마무리', status: run.complete ? '끝' : '남음', current: finishStep, open: () => onStage(EFFECT_FINISH_STAGE) }
     ] }]}

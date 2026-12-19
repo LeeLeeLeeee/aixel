@@ -2,6 +2,7 @@ import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'rea
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
 import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup } from './contract'
+import { CANVAS_BACKGROUNDS, setCanvasBackground, useCanvasBackground, type CanvasBackground } from '../editor/canvasDisplay'
 import { useBlocksIssue } from './assets/blocks/useBlocks'
 import './workspace.css'
 
@@ -24,6 +25,7 @@ export function WorkspaceFrame(p: {
   editMenu?: WorkspaceCommand[]
   editMenuNote?: string | null
   viewMenu?: WorkspaceCommand[]
+  showCanvasBackground?: boolean
   /** The 묶음 단추's name when the current group has no title. */
   task?: string
   /** 단계 탭: the group holding the current task. 단계 7개 이상이면 묶음 단추가 모든 단계를 연다(결정 4). */
@@ -93,15 +95,16 @@ export function WorkspaceFrame(p: {
       window.removeEventListener('keydown', key)
     }
   }, [open])
+  const background = useCanvasBackground()
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
   const warns = p.checks?.filter((c) => c.level === 'warn').length ?? 0
-  const menu = (which: 'edit' | 'view', label: string, items?: WorkspaceCommand[]): React.ReactNode => items?.length ? (
+  const menu = (which: 'edit' | 'view', label: string, items: WorkspaceCommand[] = [], canvas?: CanvasBackground): React.ReactNode => items.length || canvas ? (
     <div className="ws-menu-wrap" data-ws-menu>
       <button type="button" className="ws-menu-btn" aria-haspopup="menu" aria-expanded={open === which} onClick={() => toggle(which)}>{label}</button>
-      {open === which ? <CommandMenu label={label} items={items} note={which === 'edit' ? p.editMenuNote : null} done={() => setOpen(null)} /> : null}
+      {open === which ? <CommandMenu label={label} items={items} background={canvas} note={which === 'edit' ? p.editMenuNote : null} done={() => setOpen(null)} /> : null}
     </div>
   ) : null
   return (
@@ -119,7 +122,7 @@ export function WorkspaceFrame(p: {
           </span>
         ))}>
           {menu('edit', '편집', p.editMenu)}
-          {menu('view', '보기', p.viewMenu)}
+          {menu('view', '보기', p.viewMenu, p.showCanvasBackground ? background : undefined)}
         </TopBar>
       </div>
       <div className={p.measureTools ? 'ws-bar ws-bar-measured' : 'ws-bar'} role="toolbar" aria-label="단계와 도구 값">
@@ -136,7 +139,7 @@ export function WorkspaceFrame(p: {
       <ToolsFolded.Provider value={timeline !== null}>
         <nav className="ws-tools" aria-label="도구">{p.tools}</nav>
       </ToolsFolded.Provider>
-      <section className="ws-canvas" aria-label="그림">
+      <section className="ws-canvas" aria-label="그림" data-canvas-background={p.showCanvasBackground ? background : undefined}>
         {p.canvas}
         {open === 'checks' && p.checks ? (
           <div className="ws-pop" role="dialog" aria-label="검사 목록" data-ws-menu>
@@ -210,7 +213,7 @@ function WsCommand({ command, icon }: { command: WorkspaceCommand; icon: 'undo' 
     disabledWhy={command.disabledWhy} onClick={command.run} />
 }
 
-function CommandMenu({ label, items, note, done }: { label: string; items: WorkspaceCommand[]; note?: string | null; done: () => void }): React.JSX.Element {
+export function CommandMenu({ label, items = [], background, note, done }: { label: string; items?: WorkspaceCommand[]; background?: CanvasBackground; note?: string | null; done: () => void }): React.JSX.Element {
   return (
     <div className="ws-menu" role="menu" aria-label={label}>
       {items.map((item) => (
@@ -222,6 +225,16 @@ function CommandMenu({ label, items, note, done }: { label: string; items: Works
           <span className="ws-key">{item.key ?? ''}</span>
         </button>
       ))}
+      {background ? <div role="group" aria-labelledby="ws-background-label">
+        <div id="ws-background-label" className="ws-menu-title">배경</div>
+        {(Object.keys(CANVAS_BACKGROUNDS) as CanvasBackground[]).map((value) => (
+          <button key={value} type="button" role="menuitemradio" aria-checked={background === value} className="ws-menu-item"
+            onClick={() => { setCanvasBackground(value); done() }}>
+            <span className="ws-menu-check" aria-hidden="true">{background === value ? '✓' : ''}</span>
+            <span>{CANVAS_BACKGROUNDS[value]}</span>
+          </button>
+        ))}
+      </div> : null}
       {note ? <div className="ws-menu-note">{note}</div> : null}
     </div>
   )
@@ -278,7 +291,7 @@ function StageTabs({ groups, fallback, toolWidth, measureTools, open, toggle, do
         const preferred = items.find((item) => item.dataset.tab === currentId) ?? items[0]
         for (const item of preferred ? [preferred, ...items.filter((item) => item !== preferred)] : []) {
           const needed = item.getBoundingClientRect().width + (kept.length ? tabGap : 0)
-          if (needed > left && (measureTools || item !== preferred)) continue
+          if (needed > left && item !== preferred) continue
           kept.push(item.dataset.tab ?? '')
           left -= needed
         }

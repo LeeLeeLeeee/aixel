@@ -198,7 +198,7 @@ test('프로필이 바뀐 캐릭터를 지금 기준으로 새로 만들고, 확
     await profile(lib, 5, 40)
     await fixture.run(async (page) => {
       const row = page.locator('.asset-row').filter({ hasText: '토리' })
-      await expect(row).toContainText('4판에서 5판으로 바뀜')
+      await expect(row.getByText('옛 기준', { exact: true })).toHaveAttribute('title', /4판에서 5판으로 바뀜/)
       await row.getByRole('button', { name: '지금 기준으로 새로 만들기' }).click()
       await expect(page.getByText(/시안 2에서 5판 기준 새 에셋을 만들었습니다/)).toBeVisible({ timeout: 20_000 })
       const tori = await assetsNamed(lib, '토리')

@@ -694,8 +694,8 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
           const x = Math.floor(width * 4.5 / 16)
           const y = Math.floor(height * 5.5 / 16)
           const colorAt = (column: number) => Array.from(data.subarray((y * width + column) * 4, (y * width + column) * 4 + 3))
-          // The checkerboard repeats every 16 CSS pixels. Sample the same square clear of the painted cell.
-          return { cell: colorAt(x), checker: colorAt(x - 16) }
+          // The shared checkerboard repeats every 32 CSS pixels. Sample the same square away from the painted cell.
+          return { cell: colorAt(x), checker: colorAt(x - 32) }
         }
         await divider.fill('0')
         const working = await sample()

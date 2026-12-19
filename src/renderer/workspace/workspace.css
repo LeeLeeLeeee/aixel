@@ -41,6 +41,7 @@
   gap: 6px;
   overflow: hidden;
 }
+.ws-bar-tools > .ws-btn { flex: none; white-space: nowrap; }
 .ws-bar-measured .ws-bar-tools { min-width: min-content; }
 .ws-bar-measured .ws-state { flex: 0 1 var(--ws-state-width); min-width: 0; }
 .ws-bar-tools-measuring { flex: none; width: max-content; }
@@ -208,6 +209,14 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+[data-canvas-background='white'] { --ws-canvas-background: #fff; }
+[data-canvas-background='black'] { --ws-canvas-background: #000; }
+[data-canvas-background='checker'] {
+  --ws-canvas-background: repeating-conic-gradient(#161616 0 25%, #0e0e0e 0 50%) 0 0 / 32px 32px;
+}
+:is(.ws-canvas, .send-picture)[data-canvas-background] :is(.pic, .fxs-canvas, .wa-pose-first-picture, .f3-picture) {
+  background: var(--ws-canvas-background);
 }
 .ws-palette {
   grid-area: palette;

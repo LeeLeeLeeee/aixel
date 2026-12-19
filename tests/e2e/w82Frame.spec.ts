@@ -168,6 +168,15 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
         await expect(outline.locator('.ed-fx-count')).toHaveText(/바뀔 픽셀 [1-9][\d,]*개/)
         await expect.poll(picture).not.toBe(pixels)
         expect(await saved()).toBe(original)
+        await shot(page, 'w82frame-outline')
+        await expect.soft(outline.locator('.ed-picked')).toHaveCount(0, { timeout: 1_000 })
+        for (const name of ['취소', '그리기']) {
+          const fullyInView = await outline.getByRole('button', { name, exact: true }).evaluate((el) => {
+            const bounds = el.getBoundingClientRect()
+            return el.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.bottom - 2))
+          })
+          expect.soft(fullyInView, `${name} 버튼 하단`).toBe(true)
+        }
         await outline.getByRole('button', { name: '취소' }).click()
         await expect(outline).toBeHidden()
         await expect(pick).toHaveAttribute('aria-pressed', 'true')
@@ -203,6 +212,15 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
         await tools.getByRole('button', { name: '색 바꾸기', exact: true }).click()
         await page.mouse.click(...at(16, 22))
         await expect.poll(saved).not.toBe(original)
+        await button('편집 기록').click()
+        const note = page.locator('.ed-why-note')
+        await expect(note).toBeVisible()
+        await shot(page, 'w82frame-history')
+        expect.soft(await note.evaluate((el) => {
+          const pixels = el.parentElement?.nextElementSibling
+          return pixels instanceof HTMLElement && el.getBoundingClientRect().right <= pixels.getBoundingClientRect().left
+        }), '되돌리기 대상 글과 픽셀 수 사이').toBe(true)
+        await button('편집 기록').click()
         await button('되돌리기').click()
         await expect.poll(saved).toBe(original)
       })
@@ -230,13 +248,15 @@ test('W82 I1: 공통 틀 · 단계 탭 · 아이콘 도구 · 시간표 · 1280�
       expect((await box('.ws-row')).height).toBe(46)
       expect((await box('.ws-rows-name')).width).toBe(264)
       const head = page.locator('.ws-rows-head')
-      for (const name of ['재생', '이전 컷', '다음 컷', '반복', '앞 컷 겹치기', '뒤 컷 겹치기', '레이어 더하기']) await expect(head.getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)
-      await expect(head.getByRole('button', { name: '컷 더하기', exact: true })).toBeVisible()
+      for (const name of ['재생', '이전 컷', '다음 컷', '반복']) await expect(head.getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)
+      const timeline = page.locator('.ws-timeline')
+      for (const name of ['앞 컷 겹치기', '뒤 컷 겹치기', '레이어 더하기']) await expect(timeline.getByRole('button', { name, exact: true }).locator('svg')).toHaveCount(1)
+      await expect(timeline.getByRole('button', { name: '컷 더하기', exact: true })).toBeVisible()
       await expect(page.locator('.ws-row').first().getByRole('button', { name: /· 보임$/ }).locator('svg')).toHaveCount(1)
       // 앞 컷 겹치기: 첫 컷에서는 막힘(앞 컷 없음). 막힌 단추도 Tab으로 가면 이유가 바로 보이고, 눌러도 켜지지 않는다.
-      const onion = head.getByRole('button', { name: '앞 컷 겹치기', exact: true })
+      const onion = timeline.getByRole('button', { name: '앞 컷 겹치기', exact: true })
       await expect(onion).toHaveAttribute('aria-disabled', 'true')
-      await head.getByRole('button', { name: '뒤 컷 겹치기', exact: true }).focus()
+      await timeline.getByRole('button', { name: '뒤 컷 겹치기', exact: true }).focus()
       await page.keyboard.press('Shift+Tab')
       await expect(onion).toBeFocused()
       await expect(page.getByRole('tooltip')).toContainText('첫 컷 · 앞 컷 없음')

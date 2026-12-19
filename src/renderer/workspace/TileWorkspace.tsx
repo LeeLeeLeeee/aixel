@@ -516,6 +516,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       ? [{ title: '맵과 경계', tasks: [...mapTab, ...edgeTab] }, { title: '16조각', tasks: stageTabs }]
       : [{ tasks: [...mapTab, ...edgeTab, ...stageTabs] }]
   const firstStage = p.stages[0]
+  const priorTodo = p.stages.slice(0, p.stages.findIndex(({ def }) => def.id === stageId)).find(({ state }) => state !== 'confirmed')
   if (edgeShown) {
     return <EdgeShapeScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
@@ -711,7 +712,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           </div>
         </div>
         : reading ? <div className="tw-empty" role="status">작업본을 읽는 중</div>
-        : <div className="tw-empty">{emptyText}<button className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button></div>}
+        : <div className="tw-empty">{emptyText}
+          {priorTodo ? <button type="button" className="ws-btn" onClick={stageTab(priorTodo).open}>{priorTodo.def.label}로 가기</button>
+            : <button type="button" className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button>}
+        </div>}
       </div>
       {corrections && designPicture?.tileJoinBefore ? <div className="tw-preview tw-compare"><span>경계 보정 전</span><img src={designPicture.tileJoinBefore} alt="경계 보정 전" /></div> : null}
       {compare && result?.beforePreview && !wallCompare ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}
@@ -776,7 +780,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
     note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || wallFootBlock?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
     info={reading ? '' : failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
-      : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
+      : !hasPicture ? '' : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">
       <button className="ws-btn tw-close" onClick={() => setShowSettings(false)}>닫기</button>
       {p.settings(() => setShowSettings(false))}

@@ -65,7 +65,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     // ── 에셋 줄 경고 ──
     const warning = `팔레트 ${dungeon.paletteId}이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준`
     const row = page.locator('tr.asset-row', { hasText: '기사' })
-    await expect(row.locator('.hint-warn')).toHaveText(warning)
+    await expect(row.getByText('팔레트 확인', { exact: true })).toHaveAttribute('title', warning)
     await shot(page, 'p3-asset-row-warning')
     await page.getByRole('button', { name: '시작 그림', exact: true }).click()
     await expect(page.getByRole('button', { name: /^1판 처음 판/ })).toBeVisible()

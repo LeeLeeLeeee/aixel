@@ -115,6 +115,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
       }
       const dragRight = async (name: string) => {
         const handle = button(name)
+        await handle.click({ trial: true })
         const box = (await handle.boundingBox())!
         const picture = (await page.locator('.f3-picture').boundingBox())!
         const x = box.x + box.width / 2
@@ -155,6 +156,11 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         const asset = await seedTouch('토리의 등불', light, { kind: 'item', anchor: { x: 16, y: 30 }, grip: { x: 15, y: 20 } })
         await reroute('토리의 등불')
         await expect(page.getByRole('region', { name: '아이템 속성' })).toBeVisible()
+        await shot('01-item-background')
+        await button('보기').click()
+        await page.getByRole('menuitemradio', { name: '밝음' }).click()
+        await expect(page.locator('.f3-picture')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+        await shot('01-item-background')
         await dragRight('잡는 점 끌기')
         await expect(page.locator('.ws-info')).toContainText('잡는 점 17, 20')
         await button('손에 쥔 참고').click()
@@ -185,6 +191,9 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await reroute('등불 받침대')
         const props = page.getByRole('region', { name: '소품 속성' })
         await expect(props).toContainText('충돌 모양')
+        await expect(page.locator('.f3-picture')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+        await button('보기').click()
+        await page.getByRole('menuitemradio', { name: '체크' }).click()
         await dragRight('기준점 끌기')
         const finish = new StageStore<PixelDocument>(asset, '05-prop')
         await expect.poll(async () => (await finish.readDraft()).document.finish).toMatchObject({ anchor: { x: 18, y: 30 } })
@@ -284,6 +293,17 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await expect(page.getByLabel('합성 견본 방')).toBeVisible()
         await shot('04-composed-room')
         await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
+        await openStage(page, '마무리')
+        await expect(page.locator('.tw-empty')).toContainText('아직 그림이 없습니다')
+        await shot('04-tileset-empty')
+        await expect.soft(page.locator('.ws-status')).not.toContainText('1×1 · 5배', { timeout: 1_000 })
+        const toPixel = button('픽셀로 가기')
+        await expect.soft(toPixel).toBeVisible({ timeout: 1_000 })
+        if (await toPixel.isVisible()) {
+          await toPixel.click()
+          await expect(currentStage(page)).toHaveText('픽셀')
+        }
+        await openStage(page, '디자인')
         for (const step of ['픽셀', '정리', '손질', '마무리']) {
           await expect(page.locator('.ws-state')).toHaveText('확정함')
           await openStage(page, step)

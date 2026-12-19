@@ -70,7 +70,7 @@ export function EffectFloor({ floor, tileset, zoom, groundY, children }: {
   const height = (shown?.height ?? 0) * zoom
   // 쿼터뷰 마름모는 반 칸 아래, 반 칸 옆으로 엇갈려 맞물린다(옛 무대와 같음).
   const starts = tileset?.quarter ? [[0, -height / 2], [width / 2, 0]] : [[0, 0]]
-  return <div className="fx-stage" ref={area} data-floor={floor.kind} style={{ background: back }}>
+  return <div className="fx-stage" ref={area} data-floor={floor.kind} style={{ background: `var(--ws-canvas-background, ${back})` }}>
     <div className="fx-ground" aria-hidden="true" style={{ top: at.top + groundY * zoom, background: shown ? back : ground,
       ...(shown && { backgroundImage: starts.map(() => `url(${shown.src})`).join(), backgroundSize: `${width}px ${height}px`,
         backgroundPosition: starts.map(([x, y]) => `${at.left + x}px ${y}px`).join() }) }} />

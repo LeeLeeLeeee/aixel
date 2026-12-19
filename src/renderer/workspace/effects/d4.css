@@ -60,7 +60,7 @@
 }
 .d4-pixel-canvas, .d4-touch-pair :is(canvas, img) {
   image-rendering: pixelated;
-  background: repeating-conic-gradient(#22262b 0 25%, #30363d 0 50%) 0 0 / 16px 16px;
+  background: var(--ws-canvas-background, repeating-conic-gradient(#22262b 0 25%, #30363d 0 50%) 0 0 / 16px 16px);
 }
 .d4-swatches { padding: 8px; display: grid; gap: 8px; justify-items: stretch; font-size: 12px; }
 .d4-swatches input[type='color'] { width: 100%; }

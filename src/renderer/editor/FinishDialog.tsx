@@ -34,7 +34,6 @@ export function Seg<T extends string | number>({ label, value, options, onPick, 
         {options.map((o) => (
           <button key={String(o.value)} type="button" aria-label={o.name} aria-pressed={o.value === value} disabled={disabled} onClick={() => onPick(o.value)}>
             {o.text}
-            <span className="ed-picked" aria-hidden="true"> · 선택</span>
           </button>
         ))}
       </div>
@@ -143,37 +142,39 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
   return (
     <section className="ed-fx" role="dialog" aria-labelledby="ed-finish-title">
       <EffectHead id="ed-finish-title" title="외곽선 그리기" target={target} rect={rect !== undefined} onWhole={onWhole} />
-      <label className="ed-finish-toggle"><input type="checkbox" checked={outline} onChange={(e) => setOutline(e.target.checked)} />외곽선</label>
-      <fieldset disabled={!outline}>
-        <Seg label="색" value={auto ? 'auto' : 'paint'} onPick={(v) => setAuto(v === 'auto')} disabled={!outline} options={[
-          { value: 'auto', text: '안쪽보다 어둡게' },
-          { value: 'paint', name: '칠할 색', text: <><span aria-hidden="true" className="ed-chip" style={{ background: paint ?? 'transparent' }} /> 칠할 색</> }
-        ]} />
-        {!auto ? (
-          <div className="ed-fx-palette">
-            <div className="ed-fx-swatches" role="group" aria-label="칠할 색 고르기">
-              {palette.map((hex) => (
-                <button key={hex} type="button" aria-label={hex} aria-pressed={hex === paint} className="ed-fx-swatch" style={{ background: hex }} onClick={() => onPaint(hex)} />
-              ))}
+      <div className="ed-fx-controls">
+        <label className="ed-finish-toggle"><input type="checkbox" checked={outline} onChange={(e) => setOutline(e.target.checked)} />외곽선</label>
+        <fieldset disabled={!outline}>
+          <Seg label="색" value={auto ? 'auto' : 'paint'} onPick={(v) => setAuto(v === 'auto')} disabled={!outline} options={[
+            { value: 'auto', text: '안쪽보다 어둡게' },
+            { value: 'paint', name: '칠할 색', text: <><span aria-hidden="true" className="ed-chip" style={{ background: paint ?? 'transparent' }} /> 칠할 색</> }
+          ]} />
+          {!auto ? (
+            <div className="ed-fx-palette">
+              <div className="ed-fx-swatches" role="group" aria-label="칠할 색 고르기">
+                {palette.map((hex) => (
+                  <button key={hex} type="button" aria-label={hex} aria-pressed={hex === paint} className="ed-fx-swatch" style={{ background: hex }} onClick={() => onPaint(hex)} />
+                ))}
+              </div>
+              <p className="dim-text">{paint ?? '색 없음'}</p>
             </div>
-            <p className="dim-text">{paint ?? '색 없음'}</p>
-          </div>
-        ) : null}
-        <Seg label="모서리" value={neighbors} onPick={setNeighbors} disabled={!outline} options={[{ value: 4, text: '4방향' }, { value: 8, text: '8방향' }]} />
-        {otherParts ? (
-          <Seg label="범위" value={includeBoundaries ? 'all' : 'outside'} onPick={(v) => setIncludeBoundaries(v === 'all')} disabled={!outline}
-            options={[{ value: 'outside', text: '바깥만' }, { value: 'all', text: '부위 경계도' }]} />
-        ) : null}
-      </fieldset>
-      <label className="ed-finish-toggle"><input type="checkbox" checked={shade} onChange={(e) => setShade(e.target.checked)} />그늘색</label>
-      <fieldset disabled={!shade}>
-        <Seg label="빛 방향" value={light} onPick={setLight} disabled={!shade} options={[{ value: 'top-left', text: '왼쪽 위' }, { value: 'top-right', text: '오른쪽 위' }]} />
-      </fieldset>
-      <label className="ed-finish-toggle"><input type="checkbox" checked={antialias} onChange={(e) => setAntialias(e.target.checked)} />안티에일리어싱</label>
-      <fieldset disabled={!antialias}>
-        <StepChips label="최소 길이" value={minRun} onPick={setMinRun} disabled={!antialias}
-          steps={[2, 3, 4].map((n) => ({ value: n, text: `${n}픽셀 이상` }))} now={`${minRun}픽셀 이상 이어진 꺾임만`} />
-      </fieldset>
+          ) : null}
+          <Seg label="모서리" value={neighbors} onPick={setNeighbors} disabled={!outline} options={[{ value: 4, text: '4방향' }, { value: 8, text: '8방향' }]} />
+          {otherParts ? (
+            <Seg label="범위" value={includeBoundaries ? 'all' : 'outside'} onPick={(v) => setIncludeBoundaries(v === 'all')} disabled={!outline}
+              options={[{ value: 'outside', text: '바깥만' }, { value: 'all', text: '부위 경계도' }]} />
+          ) : null}
+        </fieldset>
+        <label className="ed-finish-toggle"><input type="checkbox" checked={shade} onChange={(e) => setShade(e.target.checked)} />그늘색</label>
+        <fieldset disabled={!shade}>
+          <Seg label="빛 방향" value={light} onPick={setLight} disabled={!shade} options={[{ value: 'top-left', text: '왼쪽 위' }, { value: 'top-right', text: '오른쪽 위' }]} />
+        </fieldset>
+        <label className="ed-finish-toggle"><input type="checkbox" checked={antialias} onChange={(e) => setAntialias(e.target.checked)} />안티에일리어싱</label>
+        <fieldset disabled={!antialias}>
+          <StepChips label="최소 길이" value={minRun} onPick={setMinRun} disabled={!antialias}
+            steps={[2, 3, 4].map((n) => ({ value: n, text: `${n}픽셀 이상` }))} now={`${minRun}픽셀 이상 이어진 꺾임만`} />
+        </fieldset>
+      </div>
       <EffectFoot mode={mode} onMode={setMode} count={count} text={text} warning={warning} action="그리기" onApply={() => onApply(edits)} onClose={onClose} />
     </section>
   )

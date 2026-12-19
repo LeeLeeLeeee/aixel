@@ -560,11 +560,15 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
                 <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(target)}>
                   {row.name}
                 </button>
-                <div className={row.profile?.changed ? 'hint-warn' : 'dim'}>{row.profile?.text ?? (row.problem ? '에셋 읽기 실패' : '프로필 없음')}{justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}</div>
+                <div className="dim">
+                  {row.profile?.changed ? <span className="chip chip-changed" title={row.profile.text}>옛 기준</span>
+                    : row.profile?.text ?? (row.problem ? '에셋 읽기 실패' : '프로필 없음')}
+                  {row.palette ? <> <span className="chip chip-changed" title={row.palette}>팔레트 확인</span></> : null}
+                  {justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}
+                </div>
                 {row.profile?.remake ? <button type="button" className="btn btn-sm lib-remake" disabled={!!remake?.busy}
                   onClick={() => onRemake(row.assetId)}>{remake?.assetId === row.assetId && remake.busy ? '만드는 중' : '지금 기준으로 새로 만들기'}</button> : null}
                 {remake?.assetId === row.assetId && remake.error ? <div className="hint-warn" role="status">{remake.error}</div> : null}
-                {row.palette ? <div className="hint-warn">{row.palette}</div> : null}
               </td>
               <td>{row.kindLabel}</td>
               <td>{row.methodLabel}</td>
@@ -587,7 +591,8 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
                 {row.problem ? <div className="dim">{row.problem}</div> : null}
               </td>
               <td>
-                <div>{row.exportText}</div>
+                <div title={row.exportText}>{row.exportText === '아직 안 보냄' ? '안 보냄'
+                  : row.exportVersion != null && row.exportText === sendCount(row.exportVersion) ? `보냄 ${row.exportVersion}판` : row.exportText}</div>
                 {!row.migrationState && row.exportDate ? <div className="dim">{sentWhen(row.exportDate)}</div> : null}
               </td>
             </tr>

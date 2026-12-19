@@ -70,10 +70,11 @@ export function taskCompareLine(mode: CompareMode | null, before: string, after:
 }
 
 /** The toolbar keeps each control in place when the comparison is off or a picture is missing. */
-export function TaskCompareBar({ compare, missing, pixel = true, line, diffLabel }: {
+export function TaskCompareBar({ compare, missing, pixel = true, showBackground = true, line, diffLabel }: {
   compare: TaskCompare
   missing: string | null
   pixel?: boolean
+  showBackground?: boolean
   line?: string | null
   diffLabel?: string
 }): React.JSX.Element {
@@ -89,11 +90,13 @@ export function TaskCompareBar({ compare, missing, pixel = true, line, diffLabel
   return (
     <>
       <div className="task-compare" role="group" aria-label="비교">
-        <span className="hint task-compare-now">배경 · <span className="strong">{backdrop === 'light' ? '밝은' : '어두운'}</span></span>
-        <div className="seg" role="group" aria-label="배경">
-          <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>어두운</button>
-          <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>밝은</button>
-        </div>
+        {showBackground ? <>
+          <span className="hint task-compare-now">배경 · <span className="strong">{backdrop === 'light' ? '밝은' : '어두운'}</span></span>
+          <div className="seg" role="group" aria-label="배경">
+            <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>어두운</button>
+            <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>밝은</button>
+          </div>
+        </> : null}
         <span className="hint">비교</span>
         <div className="seg" role="group" aria-label="비교 방식">
           <button type="button" aria-pressed={mode === 'wipe'} disabled={!available} onClick={() => pick('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>

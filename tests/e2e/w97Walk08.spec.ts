@@ -14,7 +14,7 @@ import { createMotion } from '../../src/core/stages/motions'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LAYERS_STAGE } from '../../src/shared/kinds'
 import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
 import { backToLibrary, button, lnFixture } from './w74LnFixture'
-import { currentStage } from './w82Tabs'
+import { currentStage, openStage } from './w82Tabs'
 
 test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, testInfo) => {
   test.setTimeout(180_000)
@@ -99,19 +99,21 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         await shot('01-first-cut-preview')
         await next.click()
         await expect(page.getByRole('heading', { name: '픽셀', exact: true }).or(cuts.first())).toBeVisible()
+        const effect = await locateEffect('등불 불꽃')
         if (await page.getByRole('heading', { name: '픽셀', exact: true }).isVisible()) {
           await button(page, '받기').click()
           await button(page, '1판으로 확정').click()
+          await expect.poll(async () => (await new StageStore<PixelDocument>(effect, '02-pixel').latestVersion())?.version).toBe(1)
           await page.locator('.strip-box[title="프레임"]').click()
         }
         await expect(currentStage(page)).toHaveText('프레임')
         await expect(cuts.first()).toBeVisible()
         await classicInView('s1-f07-frames')
-        const effect = await locateEffect('등불 불꽃')
         const { document } = await new StageStore<PixelDocument>(effect, EFFECT_FRAMES_STAGE).readDraft()
         expect(document.frames).toHaveLength(3)
         const first = await renderFrame(document, { blobs: effect.blobs }, document.frames[0].id, BODY_KINDS)
         expect(first.data.some((value, index) => index % 4 === 3 && value > 0)).toBe(true)
+        await expect.soft(page.locator('.ws-tab').filter({ hasText: '픽셀 (첫 컷)' })).toBeVisible({ timeout: 1_000 })
         await shot('01-first-cut')
       })
 
@@ -169,6 +171,13 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
           attacker: { assetId, motion: stageId }, startCut: 2, facing: 'left'
         })
         await shot('02-character-reference')
+        await button(page, '보기').click()
+        await page.getByRole('menuitemradio', { name: '밝음' }).click()
+        await expect(page.locator('.fx-stage')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+        await expect(page.locator('.fx-stage')).toHaveAttribute('data-floor', 'dark')
+        await shot('02-effect-background')
+        await button(page, '보기').click()
+        await page.getByRole('menuitemradio', { name: '체크' }).click()
       })
 
       await test.step('「프레임」 → 「그리기 요청」 → 「마무리」', async () => {
@@ -206,6 +215,12 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         expect(bakedCut.data.some((value, index) => index % 4 === 3 && value > 0)).toBe(true)
         expect(Buffer.from(bakedCut.data).equals(Buffer.from(beforeCut.data))).toBe(false)
         await shot('03-effect-finish')
+        await expect.soft(currentStage(page)).toHaveText('마무리', { timeout: 1_000 })
+        await openStage(page, /^프레임$/)
+        await expect.soft(page.locator('.ws-tab[aria-current="step"] .ws-tab-name')).toHaveText('프레임', { timeout: 1_000 })
+        await expect.soft(page.locator('.ws-status')).not.toContainText('마무리 완료', { timeout: 1_000 })
+        await shot('03-effect-back-to-frames')
+        await openStage(page, /^마무리$/)
       })
 
       await test.step('「값으로 만들기」 또는 「레이어로 만들기」 → 「+ 레이어」', async () => {
@@ -216,6 +231,14 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         const addLayer = button(page, '+ 레이어')
         await expect(addLayer).toBeEnabled()
         await classicInView('s1-f07-layers')
+        await button(page, '장면 설정').click()
+        const settings = button(page, '장면 설정')
+        await expect(settings).toHaveAttribute('aria-expanded', 'true')
+        await addLayer.click()
+        await shot('04-layer-scene-and-add')
+        await expect.soft(settings).toHaveAttribute('aria-expanded', 'false', { timeout: 1_000 })
+        await addLayer.click()
+        if (await settings.getAttribute('aria-expanded') === 'true') await settings.click()
         const effect = await locateEffect('불꽃과 잔상')
         const layers = new StageStore<PixelDocument>(effect, PROP_LAYERS_STAGE)
         const before = (await layers.readDraft()).document.layered?.layers.length ?? 0
@@ -225,6 +248,23 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         await expect(page.locator('.wt-row-name').getByText('흐르는 그림').first()).toBeVisible()
         await expect.poll(async () => (await layers.readDraft()).document.layered?.layers).toHaveLength(before + 1)
         await shot('04-layer-add')
+      })
+
+      await test.step('값 이펙트에서 「장면 설정」과 「값 후보」 전환', async () => {
+        await backToLibrary(page)
+        await newEffect('값으로 만들기', '첫 베기')
+        await button(page, '빈 편집기').click()
+        const settings = button(page, '장면 설정')
+        const candidates = button(page, '값 후보')
+        await settings.click()
+        await candidates.click()
+        await shot('04-value-scene-and-candidates')
+        await expect.soft(settings).toHaveAttribute('aria-expanded', 'false', { timeout: 1_000 })
+        await expect(candidates).toHaveAttribute('aria-expanded', 'true')
+        if (await settings.getAttribute('aria-expanded') === 'true') await settings.click()
+        await settings.click()
+        await expect.soft(candidates).toHaveAttribute('aria-expanded', 'false', { timeout: 1_000 })
+        await expect(settings).toHaveAttribute('aria-expanded', 'true')
       })
 
       await test.step('「스킬 그림 묶음」 → 「판으로 저장」, 「게임에 보내기」', async () => {
