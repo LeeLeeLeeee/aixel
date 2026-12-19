@@ -167,9 +167,12 @@ describe.skipIf(!pythonPath)('재질 05 실행과 내보내기', () => {
     const check = await runTileMode(asset, { mode: 'material-check', settings: material, document: draft, finish }, work, options)
     expect(check.result.material).toEqual(start.result.material)
     const density = materialPattern.densityCheck.id
-    expect(check.checks.map(({ id }) => id)).toEqual(['fits', 'palette', 'alpha', 'variants', 'edges', 'seams', density])
-    expect(check.checks.at(-1)).toMatchObject({ id: density, level: 'notice' })
-    expect(start.checks.find(({ id }) => id === density)).toEqual(check.checks.at(-1))
+    const motif = materialPattern.motifCheck.id
+    expect(check.checks.map(({ id }) => id)).toEqual(['fits', 'palette', 'alpha', 'variants', 'edges', 'seams', density, motif])
+    expect(check.checks.find(({ id }) => id === density)).toMatchObject({ id: density, level: 'notice' })
+    for (const id of [density, motif]) {
+      expect(start.checks.find((item) => item.id === id)).toEqual(check.checks.find((item) => item.id === id))
+    }
 
     const version = { document: draft } as VersionFile<PixelDocument>
     const out = await exportTileFiles(asset, version, material, finish, { ...options, workRoot: work })
