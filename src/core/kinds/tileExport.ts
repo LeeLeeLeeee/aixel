@@ -4,12 +4,13 @@
  * tileset-check on the confirmed version: the same picture gives the same numbers.
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import boxWallRules from '../../../resources/rules/boxWallRules.json'
 import wallRules from '../../../resources/rules/wallRules.json'
 import {
-  BOX_SHADE_ROLES, BOX_WALL_ROLES, BOX_WALL_VARIANTS, TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, TOP_WALL_ORIGINALS, TOP_WALL_ROLES, isBoxWall, topWallOriginal, wallPieceHeight, tilesetQuarterSides, tilesetTileSize,
+  BOX_SHADE_ROLES, BOX_WALL_ROLES, BOX_WALL_VARIANTS, QUARTER_BOX_WALL, TILE_KIND_BUNDLE_FILES, TILE_MOTION_FILES, WALL_FINISH_STAGE, TOP_WALL_ORIGINALS, TOP_WALL_ROLES, isBoxWall, topWallOriginal, wallPieceHeight, tilesetQuarterSides, tilesetTileSize,
   type MaterialJson, type TileMotion, type TilesetMotionJson, type TileKind, type TileKindAssetJson, type TileKindFinish, type TileKindSettings,
-  type BoxWallJson, type BoxWallSettings, type FrontWallSettings, type TilesetExportFields, type TilesetJson, type TilesetSettings, type QuarterWallJson, type TopWallJson, type WallSettings
+  type BoxWallJson, type QuarterBoxWallJson, type BoxWallSettings, type FrontWallSettings, type TilesetExportFields, type TilesetJson, type TilesetSettings, type QuarterWallJson, type TopWallJson, type WallSettings
 } from '../../shared/tileKinds'
 import { QUARTER_SIDE_DEFAULTS, type QuarterSides } from '../../shared/quarterSides'
 import { openAsset, type AssetHandle } from '../asset'
@@ -87,6 +88,32 @@ export function boxWallJson(wall: Pick<BoxWallSettings, 'tileSize'>, variants: n
     variants: { count: variants, pick: boxWallRules.variants.pick }, pieces: pieces(BOX_WALL_ROLES),
     shade: { file: names.shade, pieces: pieces(BOX_SHADE_ROLES) }
   }
+}
+
+function validQuarterBoxLayout(tileSize: number, variants: number) {
+  return Number.isInteger(tileSize) && tileSize >= 8 && tileSize <= 64 && tileSize % 2 === 0 &&
+    Number.isInteger(variants) && variants >= 1 && variants <= BOX_WALL_VARIANTS
+}
+
+export function quarterBoxWallJson({ tileSize }: { tileSize: number }, variants: number): QuarterBoxWallJson {
+  if (!validQuarterBoxLayout(tileSize, variants)) throw new Error('쿼터뷰 상자 벽의 칸 크기와 변형 수를 확인하세요.')
+  const highHeight = tileSize * QUARTER_BOX_WALL.highHeight
+  return {
+    ...boxWallJson({ tileSize }, variants),
+    ...QUARTER_BOX_WALL.format as Pick<QuarterBoxWallJson, 'version' | 'view' | 'shape'>,
+    tileWidth: tileSize, tileHeight: tileSize / 2, highHeight, lowHeight: Math.round(tileSize * QUARTER_BOX_WALL.lowHeight),
+    anchor: [tileSize / 2, highHeight + Math.round(tileSize / 4)]
+  }
+}
+
+/** Compare the output with the canonical metadata for the requested tile size and variant count. */
+export function validQuarterBoxWallOutput(value: unknown, tileSize: number, variants: number,
+  walls: { width: number; height: number }, shade: { width: number; height: number }): boolean {
+  if (!validQuarterBoxLayout(tileSize, variants)) return false
+  const expected = quarterBoxWallJson({ tileSize }, variants)
+  return isDeepStrictEqual(value, expected) && walls.width === tileSize * expected.columns &&
+    walls.height === (expected.highHeight + expected.tileHeight) * QUARTER_BOX_WALL.banks.length * variants &&
+    shade.width === tileSize * expected.shade.pieces.length && shade.height === expected.tileHeight
 }
 
 async function exportMaterial(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'material' }>, value: TileKindFinish | null, options: RunOptions): Promise<TileExport> {

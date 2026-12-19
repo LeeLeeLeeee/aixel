@@ -443,7 +443,18 @@ export interface BoxWallJson {
   shade: { file: 'shade.png'; pieces: { index: number; role: string; atlas: [number, 0] }[] }
 }
 
-export type WallJson = QuarterWallJson | TopWallJson | BoxWallJson
+/** W96. Both banks share the same anchor, including the short front pieces. */
+export interface QuarterBoxWallJson extends Omit<BoxWallJson, 'view'> {
+  view: 'quarter'
+  tileWidth: number
+  tileHeight: number
+  highHeight: number
+  lowHeight: number
+  anchor: [number, number]
+}
+
+export const QUARTER_BOX_WALL = boxWallRules.quarter
+export type WallJson = QuarterWallJson | TopWallJson | BoxWallJson | QuarterBoxWallJson
 
 /**
  * Fields `export.json` gains for a tileset (bundle version stays 2). The game installs materials under its own folder
