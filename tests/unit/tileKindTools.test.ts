@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import materialPattern from '../../resources/rules/materialPattern.json'
 import wallRules from '../../resources/rules/wallRules.json'
 import { sha256 } from '../../src/core/hash'
 import { exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
@@ -165,7 +166,10 @@ describe.skipIf(!pythonPath)('재질 05 실행과 내보내기', () => {
     expect(request.args.swatch).toBeNull()
     const check = await runTileMode(asset, { mode: 'material-check', settings: material, document: draft, finish }, work, options)
     expect(check.result.material).toEqual(start.result.material)
-    expect(check.checks.map(({ id }) => id)).toEqual(['fits', 'palette', 'alpha', 'variants', 'edges', 'seams'])
+    const density = materialPattern.densityCheck.id
+    expect(check.checks.map(({ id }) => id)).toEqual(['fits', 'palette', 'alpha', 'variants', 'edges', 'seams', density])
+    expect(check.checks.at(-1)).toMatchObject({ id: density, level: 'notice' })
+    expect(start.checks.find(({ id }) => id === density)).toEqual(check.checks.at(-1))
 
     const version = { document: draft } as VersionFile<PixelDocument>
     const out = await exportTileFiles(asset, version, material, finish, { ...options, workRoot: work })

@@ -1,6 +1,6 @@
+import { isBoxWall } from '../shared/tileKinds'
 import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
-import { isBoxWall } from '../shared/tileKinds'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
@@ -34,7 +34,7 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { assetOutput, readAssetInputs, readAssetOutput } from '../core/stages/assetInputs'
+import { assetOutput, readAssetInputs, readAssetOutput, wallMaterialPattern } from '../core/stages/assetInputs'
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
@@ -985,6 +985,14 @@ export function registerStageIpc(): void {
       return { ok: true, assetId: asset.meta.assetId, defaults }
     } catch (error) {
       captureError(error)
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.wallMaterialPattern, async (_event, ...[root, ref, wall]: Parameters<AixelStageSetupApi['wallMaterialPattern']>) => {
+    try {
+      const dense = await wallMaterialPattern(root, ref, wall, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
+      return { ok: true, dense }
+    } catch (error) {
       return { ok: false, error: messageOf(error) }
     }
   })

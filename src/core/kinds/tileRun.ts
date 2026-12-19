@@ -22,6 +22,8 @@ import type { TileEdgeSpec, TilePyMode, TilePyRequest, TilePyResult, TilePySpec,
 import type { TileEdgeRun } from '../../shared/tileEdgeAsk'
 import { acceptedEdge } from './tileEdgeAsk'
 import { pythonToolsError } from '../pythonTools'
+import { decodePng } from '../png'
+import { materialPatternChecks } from './materialDensity'
 
 const execute = promisify(execFile)
 
@@ -292,6 +294,11 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
 export async function runTileMode(asset: AssetHandle, input: TileRunInput, workRoot: string, options: TileRunOptions): Promise<TileRunOutput> {
   const { request, pictures } = await prepareTileRun(asset, input)
   const output = await runTilePython(workRoot, { ...request, skip: options.skip }, pictures, options)
+  if (input.mode === 'material-start' && output.result.tiles?.length) {
+    output.checks.push(...materialPatternChecks(output.result.tiles.map(({ file }) => decodePng(output.pictures.get(file)!)), input.settings.material.tileSize))
+  } else if (input.mode === 'material-check' && input.document.frames.length) {
+    output.checks.push(...materialPatternChecks(input.document.frames.map((_, i) => decodePng(pictures[`tiles/${i + 1}.png`])), input.settings.material.tileSize))
+  }
   if (output.result.motion) {
     for (const [file] of motionBlobFiles(output.result.motion)) await asset.blobs.put(output.pictures.get(file)!, 'png')
   }

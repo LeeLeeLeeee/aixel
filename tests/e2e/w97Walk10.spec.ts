@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { dirname, join } from 'node:path'
 import { mkdir, writeFile } from 'node:fs/promises'
+import materialPattern from '../../resources/rules/materialPattern.json'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -14,6 +15,7 @@ import { readTestMapFile } from '../../src/core/kinds/tileTestMap'
 import { TILESET_MOTION_STAGE } from '../../src/shared/tileKinds'
 import { testMapCell } from '../../src/shared/tileTestMap'
 import type { KindFinish } from '../../src/shared/kinds'
+import { spacedDots } from '../materialPatternFixture'
 import { openNewAsset } from './newAsset'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -70,6 +72,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
       return asset
     }
 
+    const dense = spacedDots(16, colors[0], colors[1])
     const water = blankImage(16, 16)
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       setPixel(water, x, y, y > 3 && y < 12 && x > 3 && x < 12 ? '#68a8f8' : '#325780')
@@ -210,7 +213,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await nameRequest(material, '돌로 만든 반복 바닥')
         await make()
         await expect(form).toHaveCount(0)
-        const asset = await seedTouch(material, stone)
+        const asset = await seedTouch(material, dense)
         await reroute(material)
         const next = page.locator('.ws-next')
         await expect(next).toHaveText('실행')
@@ -221,9 +224,24 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await expect(repeat).toBeVisible()
         await expect(button('이음 되돌리기')).toHaveCount(0)
         await shot('03-material-repeat')
+        await expect(page.getByText('무늬가 촘촘함', { exact: true })).toBeVisible({ timeout: 2500 })
         await expect(next).toBeEnabled({ timeout: 30_000 })
-        await confirm()
+        await button('굵은 무늬로 다시 요청').click()
+        await expect(page.getByLabel('손질할 내용')).toHaveValue(materialPattern.redo.reason)
+        await expect(button('선택한 0칸 다시 요청')).toBeDisabled()
+        await expect(page.locator('.ws-state')).toHaveText('작업본')
+        await shot('03b-material-redo')
         const store = new StageStore<PixelDocument>(asset, '05-material')
+        const { document } = await store.readDraft()
+        const cells = [{ x: 8, y: 8 }]
+        const prepared = await prepareStageRun({ target: { root, assetId: asset.meta.assetId, stageId: store.stageId },
+          worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+          task: { kind: 'redo', redo: { kind: 'painted', cells, reason: materialPattern.redo.reason } },
+          seenDraftHash: documentHash(document) })
+        expect(prepared.scope).toMatchObject({ painted: cells, durations: false })
+        expect(prepared.prompt).toContain(materialPattern.redo.reason)
+        expect(prepared.prompt).toContain('논리 픽셀 4px 이상')
+        await confirm()
         await expect.poll(() => store.latestVersion(), { timeout: 30_000 }).toMatchObject({
           version: 1, document: { width: 16, height: 16, finish: { kind: 'material' } }
         })

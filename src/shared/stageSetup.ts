@@ -4,6 +4,7 @@ import type { DirectionSetName } from './rig'
 import type { StartBody } from './bodyPlan'
 import type { RunChoice, RunTool } from './runs'
 import type { InputVersionRef, StageDefaults } from './stages'
+import type { BoxWallSettings } from './tileKinds'
 import type { KindAssetRequest } from './kinds'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
@@ -105,6 +106,7 @@ export interface AixelStageSetupApi {
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */
   createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }>
   designPreview(root: string, ref: InputVersionRef, cut: PictureSetPick['design']): Promise<string | null>
+  wallMaterialPattern(root: string, ref: InputVersionRef, wall: Pick<BoxWallSettings, 'view' | 'tileSize' | 'variants'>): Promise<{ ok: true; dense: boolean } | { ok: false; error: string }>
   listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>
   /** W90 토리 ③: the library's 시안 by asset, and one 시안's picture (null when it changed or is gone). */
   listLibraryDesigns(root: string): Promise<{ ok: true; designs: LibraryDesign[] } | { ok: false; error: string }>
@@ -129,6 +131,7 @@ export const STAGE_SETUP_IPC = {
   watchProfiles: 'stage-setup:watch-profiles',
   profilesChanged: 'stage-setup:profiles-changed',
   listAssetOutputs: 'stage-setup:list-asset-outputs',
+  wallMaterialPattern: 'stage-setup:wall-material-pattern',
   designPreview: 'stage-setup:design-preview',
   listLibraryDesigns: 'stage-setup:list-library-designs',
   libraryDesignPreview: 'stage-setup:library-design-preview',

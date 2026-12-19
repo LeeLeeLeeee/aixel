@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { EMPTY_TILE, TileFields } from '../../src/renderer/library/TileFields'
 
-const render = (options: Partial<typeof EMPTY_TILE>): string => renderToStaticMarkup(createElement(TileFields, {
+const render = (options: Partial<typeof EMPTY_TILE>): string => renderToStaticMarkup(createElement(TileFields, { root: '/test', onRedoMaterial: () => {},
   kind: 'material', form: { ...EMPTY_TILE, ...options }, profile: null, profiles: [], outputs: [], onChange: () => {}
 })).replaceAll('<!-- -->', '')
 

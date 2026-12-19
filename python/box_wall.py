@@ -185,9 +185,9 @@ def material_starts(width, variants):
     return np.arange(variants) * width // variants
 
 
-def material_strip(source, size, variants, band=.5, material_tile_size=None, *, scale=None):
-    """One strip of `size` × `size` windows, each wrapping into the next period as needed."""
-    period = material_period(source, size, size, material_tile_size, band, scale=scale)
+def material_strip(source, size, variants, band=.5, material_tile_size=None, *, scale=None, depth=None):
+    """One strip of `size`-wide windows, each wrapping into the next period as needed."""
+    period = material_period(source, size, size if depth is None else depth, material_tile_size, band, scale=scale)
     width = period.shape[1]
     columns = material_starts(width, variants)[:, None] + np.arange(size)
     return period[:, columns.ravel() % width]

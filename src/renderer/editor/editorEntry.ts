@@ -31,6 +31,8 @@ export type StageOrigin = {
   note: string | null
   cuts?: string[]
   todoFocus?: TodoFocus
+  /** The wall form that opened this material’s redo stays mounted while this stage is open. */
+  materialRedoReason?: string
   /** Opened by a skill effect set's [편집]. */
   fromSet?: string
   /** Keep the batch results open behind the work screen. */

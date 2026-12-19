@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import materialPattern from '../../../resources/rules/materialPattern.json'
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared/stages'
 import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, TOP_WALL_SHAPE_LABELS, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
@@ -159,8 +160,9 @@ function otherGameNote(row: AssetOutputChoice, profile: StageDefaults | null, vi
   return `${otherGame ? '다른 게임' : '다른 시점'} 재질 · ${materialGame(row, profiles)}${added ? ` · 게임 팔레트 밖 ${added}색 더함` : ''}`
 }
 
-export function TileFields({ kind, form, profile, profiles, outputs, onChange, exitSetTaken }: {
-  kind: TileKind; form: TileForm; profile: StageDefaults | null; profiles: readonly StageDefaults[]; outputs: AssetOutputChoice[]; onChange: (next: TileForm) => void
+export function TileFields({ root, kind, form, profile, profiles, outputs, onChange, onRedoMaterial, exitSetTaken }: {
+  root: string; kind: TileKind; form: TileForm; profile: StageDefaults | null; profiles: readonly StageDefaults[]; outputs: AssetOutputChoice[]; onChange: (next: TileForm) => void
+  onRedoMaterial: (assetId: string, reason: string) => void
   exitSetTaken?: string | null
 }) {
   const size = form.size ? Number(form.size) : defaultSize(profile)
@@ -169,6 +171,28 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange, e
   const unavailable = materials.filter((row) => !usable.includes(row))
   // W95: a box wall takes a material of any tile size (its repeat is laid along the wall as it is).
   const confirmedMaterials = materials.filter(({ output, version }) => version && output?.shape === 'picture')
+  const wallMaterial = kind === 'wall' && form.shape === 'box' ? form.wallAsset?.version : null
+  const camera = wallView(profile)
+  const wallVariants = camera === 'quarter' ? form.wallVariants : undefined
+  const patternKey = wallMaterial && buildTile('wall', form, profile, null).why === null
+    ? JSON.stringify([root, wallMaterial, camera, size, wallVariants]) : null
+  const [pattern, setPattern] = useState<{ key: string; dense: boolean; error?: string } | null>(null)
+  useEffect(() => {
+    if (!patternKey || !wallMaterial || camera === 'side') return
+    let active = true
+    void window.aixelStageSetup.wallMaterialPattern(root, wallMaterial, { view: camera, tileSize: size, variants: wallVariants }).then((result) => {
+      if (!active) return
+      setPattern(result.ok ? { key: patternKey, dense: result.dense } : { key: patternKey, dense: false, error: result.error })
+    }, (error: unknown) => {
+      if (active) setPattern({ key: patternKey, dense: false, error: String(error) })
+    })
+    return () => { active = false }
+  }, [root, patternKey, wallMaterial, camera, size, wallVariants])
+  const checkedPattern = pattern?.key === patternKey ? pattern : null
+  const selectedWallMaterial = form.wallAsset
+  const wallMaterials = selectedWallMaterial && !confirmedMaterials.some(({ assetId, version }) =>
+    assetId === selectedWallMaterial.assetId && version?.version === selectedWallMaterial.version?.version)
+    ? [...confirmedMaterials, selectedWallMaterial] : confirmedMaterials
   const gameView = profileView(profile)
   const view = form.view || gameView
   const lowerMode = lowerModeOf(form, view)
@@ -323,19 +347,24 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange, e
       </div>
       {form.shape === 'box' ? <>
       <label>재질
-        <select className="input" aria-label="재질" value={form.wallAsset ? `${form.wallAsset.assetId}/${form.wallAsset.version?.version}` : ''} onChange={(e) => {
-          onChange({ ...form, wallAsset: confirmedMaterials.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value) ?? null })
+        <select className="input" aria-label="재질" aria-describedby="wall-material-density" value={form.wallAsset ? `${form.wallAsset.assetId}/${form.wallAsset.version?.version}` : ''} onChange={(e) => {
+          onChange({ ...form, wallAsset: wallMaterials.find(({ assetId, version }) => `${assetId}/${version?.version}` === e.target.value) ?? null })
         }}>
           <option value="">말로 설명</option>
-          {groupedByGame(confirmedMaterials, profile, profiles).map(([game, rows]) => <optgroup key={game} label={game}>
+          {groupedByGame(wallMaterials, profile, profiles).map(([game, rows]) => <optgroup key={game} label={game}>
             {rows.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · {version?.version}판</option>)}
           </optgroup>)}
         </select>
       </label>
-      <div style={{ minHeight: 36 }}>
+      <div style={{ minHeight: 36, display: 'flex', alignItems: 'center', gap: 8 }}>
         {form.wallAsset ? <span className="hint">변형 모두 사용</span>
           : <input className="input" aria-label="재질 설명" placeholder="예: 푸른 돌벽" value={form.wallWords} maxLength={200}
             onChange={(e) => onChange({ ...form, wallWords: e.target.value })} />}
+        <span id="wall-material-density" className="hint hint-warn" role="status" title={checkedPattern?.error}>
+          {checkedPattern?.dense ? materialPattern.warning : checkedPattern?.error ? '무늬 검사 실패' : null}
+        </span>
+        {checkedPattern?.dense && wallMaterial ? <button type="button" className="btn btn-sm"
+          onClick={() => onRedoMaterial(wallMaterial.assetId, materialPattern.redo.reason)}>{materialPattern.redo.label}</button> : null}
       </div>
       {wallView(profile) === 'quarter' && <label>변형 수<select className="input" value={form.wallVariants}
         onChange={(e) => onChange({ ...form, wallVariants: Number(e.target.value) })}>

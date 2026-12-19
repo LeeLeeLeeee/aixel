@@ -266,7 +266,7 @@ export const hasBackForm = (): boolean => sessionStorage.getItem(BACK_FORM_KEY) 
  * (종류 → 그림 방식 → 공통 설정 → 만들 것 → 종류별 설정) with 「그만두기」 and the make button in a bar that stays put.
  * The library keeps it mounted while the list shows (`hidden`), so what was picked stays as the side form's did.
  */
-export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, initialDesign, initialBody, onNewBodySketch, ask, paletteRev, styleRev, savedStyle, onNewStyle }: {
+export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, onRedoMaterial, initialDesign, initialBody, onNewBodySketch, ask, paletteRev, styleRev, savedStyle, onNewStyle }: {
   hidden: boolean
   /** The library's name, for 「… 라이브러리에 만듭니다」. */
   libraryName: string
@@ -280,6 +280,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
    * was made but whose design request did not go (the list's 「시안 다시 보내기」).
    */
   onMadeMany: (notice: MadeNotice, resend: (assetId: string) => Promise<DesignStart>) => void
+  onRedoMaterial: (assetId: string, reason: string) => void
   /** W65: the library's asset names, to say when the new name is already taken. */
   names: string[]
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; onNewBodySketch: () => void
@@ -512,14 +513,19 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
         reply: palettes.status === 'fulfilled' ? palettes.value : { ok: false, error: '팔레트 목록을 읽지 못했습니다.' }
       })
     })
-    void window.aixelStageSetup.listAssetOutputs(root).then((result) => {
-      if (active && result.ok) setOutputs(result.outputs)
-    })
     void window.aixelStageSetup.listLibraryDesigns(root).then((result) => {
       if (active && result.ok) setLibraryDesigns(result.designs)
     })
     return () => { active = false }
   }, [loadProfiles, focus, profileRefresh, paletteRev, root, setupRetry])
+
+  useEffect(() => {
+    let active = true
+    void window.aixelStageSetup.listAssetOutputs(root).then((result) => {
+      if (active && result.ok) setOutputs(result.outputs)
+    })
+    return () => { active = false }
+  }, [root, hidden, focus, profileRefresh, paletteRev, setupRetry])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const profileVersion = chosen?.profileVersion
@@ -1398,7 +1404,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <div className="pill-row">
                 <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
               </div>
-            </> : tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
+            </> : tileKind(kind) ? <TileFields root={root} kind={kind} onRedoMaterial={onRedoMaterial} form={tileForm} onChange={setTileForm} profile={chosen} profiles={profiles} outputs={outputs} exitSetTaken={exitSetTaken} /> : <>
               {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
               <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} exitSetTaken={exitSetTaken} onRecommendDoor={recommendDoor} />
             </>}

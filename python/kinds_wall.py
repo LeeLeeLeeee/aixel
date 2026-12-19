@@ -14,6 +14,26 @@ from stage import tile_location_check
 from wall_geometry import RULES, TOP_ORIGINALS, TOP_RULES, block, expected_solid, faces, low_piece, piece_height, piece_regions, slots, top_piece_regions
 
 
+def material_pattern(folder, spec, args, review, skips=None):
+    """Sample the raw wall bands, one image per variant, before lighting and rims are drawn."""
+    import box_wall
+    from quarter_box_wall import geometry
+
+    settings = spec["wall"]
+    size = settings["tileSize"]
+    count = settings.get("variants", box_wall.RULES["variants"]["max"])
+    depth = geometry(size)["highHeight"] if settings["view"] == "quarter" else size
+    source = load_rgba(folder / "box-material.png")
+    strip = box_wall.material_strip(source, size, count, material_tile_size=args["boxMaterialTileSize"], depth=depth)
+    tiles = []
+    (folder / "out" / "tiles").mkdir(exist_ok=True)
+    for index, window in enumerate(np.split(strip, count, axis=1), 1):
+        file = f"tiles/{index}.png"
+        Image.fromarray(window.astype(np.uint8)).save(folder / "out" / file)
+        tiles.append({"file": file, "cut": None})
+    return [], {"tiles": tiles}
+
+
 PIECE_NAMES = (
     "X 직선", "Y 직선", "뒤 모서리", "앞 모서리", "X 끝 마감", "Y 끝 마감",
     "왼쪽 모서리", "오른쪽 모서리", "X 시작 마감", "Y 시작 마감",

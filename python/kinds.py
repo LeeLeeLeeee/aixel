@@ -20,6 +20,7 @@ MODES = {
     "poses-check": kinds_poses.check,
     "material-start": kinds_material.start,
     "material-check": kinds_material.check_tiles,
+    "box-material-pattern": kinds_wall.material_pattern,
     "tileset-start": kinds_tileset.start,
     "tileset-check": kinds_tileset.check_tiles,
     "tileset-motion": kinds_tileset.bake_motion,

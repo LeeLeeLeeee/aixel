@@ -263,7 +263,8 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
       kind: 'editor', assetId: t.assetId, stageId: t.stageId, note: t.note
     })
-    if (t.stageId) return setScreen({ kind: 'stage', assetId: t.assetId, stageId: t.stageId, note: t.note ?? null, ...(fromLibrary ? { fromLibrary } : {}) })
+    if (t.stageId) return setScreen({ kind: 'stage', assetId: t.assetId, stageId: t.stageId, note: t.note ?? null,
+      fromLibrary, materialRedoReason: t.materialRedoReason })
     if (!library) return
     // The row did not know its stages yet: ask, then open the stage screen, or the editor for an asset without stages.
     void window.aixelStages.listStages({ root: library.root, assetId: t.assetId }).then((r) => {
@@ -418,7 +419,11 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     )
   }
   const libraryScreen = screen.kind === 'library' ? screen : undefined
-  const libraryPane = <Library result={result} onResult={setResult} onOpen={(t) => open(t, true)}
+  // Keep the originating screen's cut, part and comparison state while the editor is open.
+  const origin = screen.kind === 'editor' ? screen.back : screen
+  const fromBatch = origin?.kind === 'stage' && origin.fromBatch === true
+  const materialRedoReason = origin?.kind === 'stage' ? origin.materialRedoReason : undefined
+  const libraryPane = <Library hidden={!!materialRedoReason} result={result} onResult={setResult} onOpen={(t) => open(t, true)}
     onOpenDesign={({ assetId, stageId }) => {
       if (stageId) setScreen({ kind: 'stage', assetId, stageId, note: null, fromBatch: true })
     }}
@@ -435,17 +440,15 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       root={library.root} assetId={assetId} assetName={nameOf(assetId)} stageId={stageId} versionId={errorVersionId}
       onLibrary={toLibrary} onWork={() => open({ assetId, stageId })} />
   }
-  // Keep the originating screen's cut, part and comparison state while the editor is open.
-  const origin = screen.kind === 'editor' ? screen.back : screen
-  const fromBatch = origin?.kind === 'stage' && origin.fromBatch === true
-  const batchLibrary = fromBatch ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null
+  const retainedLibrary = fromBatch || materialRedoReason
+    ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null
   const want = library ? characterWant(screen, library.assets) : null
   if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
     const runVisit = screen.kind === 'motion' ? screen.runVisit ?? 0 : 0
-    return <>{batchLibrary}<CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+    return <>{retainedLibrary}<CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
       onSendDetails={(confirmOld) => setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, send: true, sendBack: screen, confirmOld, fromBatch })}
@@ -473,7 +476,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const { assetId } = screen
     const sendBack = sendDetails?.sendBack
     const returnStage = screen.classic ? screen.fromTask : undefined
-    return <>{batchLibrary}
+    return <>{retainedLibrary}
     <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
@@ -481,18 +484,19 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         assetName={nameOf(assetId)}
         stageId={screen.stageId}
         note={screen.note}
+        materialRedoReason={materialRedoReason}
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
         onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
-        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch })}
+        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch, materialRedoReason })}
         onPixelConfirmed={screen.fromSet ? undefined : (afterTouch) => setScreen((current) => current === screen
           ? { kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, afterTouch, fromBatch }
           : current)}
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
-        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch })}
-        onWorkspace={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, fromSet: screen.fromSet, fromBatch })}
+        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch, materialRedoReason })}
+        onWorkspace={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, fromSet: screen.fromSet, fromBatch, materialRedoReason })}
         taskBack={returnStage ? {
           stageId: returnStage,
           onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
@@ -518,7 +522,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           }
         })}
         // W74: the editor goes back to the screen it was opened from (a stage screen opened from 「더 보기」 stays one).
-        onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask || fromBatch || isLayerPaintStage(stageId) || stageId === JOINTS_STAGE
+        onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask || fromBatch || materialRedoReason || isLayerPaintStage(stageId) || stageId === JOINTS_STAGE
           ? editorFrom(screen, stageId, { method, note, start })
           : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic, fromTask: screen.fromTask })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}

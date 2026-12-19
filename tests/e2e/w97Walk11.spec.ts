@@ -1,3 +1,5 @@
+import materialPattern from '../../resources/rules/materialPattern.json'
+import { materialThatGetsDenseAt8 } from '../materialPatternFixture'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -30,8 +32,9 @@ function stone(base: [number, number, number], seed: number): Rgba {
 /** Confirms a 마무리 판 of `asset` whose variants are `tiles`. */
 async function publishMaterial(asset: AssetHandle, tiles: Rgba[]): Promise<void> {
   const stage = new StageStore<PixelDocument>(asset, '05-material')
-  const palette = [...new Set(tiles.flatMap((tile) => Array.from({ length: T * T }, (_, i) => pixelAt(tile, i % T, Math.floor(i / T))!)))]
-  const document = pixelDocument(T, T, palette, await asset.blobs.put(encodePng(tiles[0]), 'png'))
+  const size = tiles[0].width
+  const palette = [...new Set(tiles.flatMap((tile) => Array.from({ length: size * size }, (_, i) => pixelAt(tile, i % size, Math.floor(i / size))!)))]
+  const document = pixelDocument(size, size, palette, await asset.blobs.put(encodePng(tiles[0]), 'png'))
   const layer = document.layers[0]
   if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다')
   document.frames = []
@@ -48,7 +51,7 @@ async function publishMaterial(asset: AssetHandle, tiles: Rgba[]): Promise<void>
 /** A material whose confirmed 마무리 has `tiles` as its variants. */
 async function material(lib: Library, name: string, tiles: Rgba[], camera: 'top-down' | 'quarter'): Promise<AssetHandle> {
   const { asset } = await createKindAsset({ root: lib.root, name, request: name, gameId: camera,
-    settings: { kind: 'material', material: { tileSize: T, view: 'top-down', repeat: 'both', variants: tiles.length as 1 | 2 | 3 | 4 } } })
+    settings: { kind: 'material', material: { tileSize: tiles[0].width, view: 'top-down', repeat: 'both', variants: tiles.length as 1 | 2 | 3 | 4 } } })
   await publishMaterial(asset, tiles)
   return asset
 }
@@ -78,11 +81,17 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
   test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 세트·문틀 벌 제작에 필요한 Pillow·NumPy가 설치된 시험용 Python이 없습니다.')
   const fixture = await lnFixture('W97 토리의 방')
   try {
+    const coarse = blankImage(T, T)
+    for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+      setPixel(coarse, x, y, x >= T / 4 && x < 3 * T / 4 ? '#aa6450' : '#784438')
+    }
     for (const camera of ['top-down', 'quarter'] as const) {
       await topGame(fixture.library, camera)
-      await material(fixture.library, `돌벽 ${camera}`, [stone([170, 100, 80], 1), stone([150, 140, 90], 2)], camera)
+      await material(fixture.library, `굵은 돌벽 ${camera}`, [coarse], camera)
+      await material(fixture.library, `돌벽 ${camera}`, [coarse, stone([150, 140, 90], 2)], camera)
       await material(fixture.library, `돌바닥 ${camera}`, [stone([120, 100, 80], 3)], camera)
     }
+    await material(fixture.library, '축소할 때 촘촘한 벽', [materialThatGetsDenseAt8()], 'top-down')
     await createKindAsset({ root: fixture.library.root, name: '먼저 만든 출구', request: '먼저 만든 출구',
       gameId: 'top-down', settings: { kind: 'prop', prop: {
         tileSize: T, footprint: { cols: 1, rows: 1 }, heightAllowance: 0, shadow: false, light: null, view: 'top-down',
@@ -104,9 +113,44 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           const shape = page.getByRole('group', { name: '벽 모양' })
           await expect(shape.getByRole('button', { name: '상자 안', exact: true })).toHaveAttribute('aria-pressed', 'true')
           if (camera === 'quarter') await page.getByLabel('변형 수').selectOption('2')
-          await page.getByLabel('재질', { exact: true }).selectOption({ label: `돌벽 ${camera} · 1판` })
-          await page.getByLabel('견본 방의 바닥').selectOption({ label: `돌바닥 ${camera}` })
+          const material = page.getByLabel('재질', { exact: true })
+          const floor = page.getByLabel('견본 방의 바닥')
+          const warning = page.getByText('무늬가 촘촘함', { exact: true })
+          await material.evaluate((field) => field.scrollIntoView({ block: 'center' }))
+          await material.selectOption({ label: `굵은 돌벽 ${camera} · 1판` })
+          await expect(warning).toHaveCount(0)
+          const size = page.getByRole('group', { name: '한 칸 크기' })
+          const redo = button(page, materialPattern.redo.label)
+          await size.getByRole('button', { name: '64px', exact: true }).click()
+          await material.selectOption({ label: '축소할 때 촘촘한 벽 · 1판' })
+          await expect(warning).toHaveCount(0)
+          await size.getByRole('button', { name: '직접 적기', exact: true }).click()
+          const typedSize = size.getByLabel('한 칸 크기 직접 적기')
+          await typedSize.fill('8')
+          await typedSize.press('Enter')
+          await expect(warning).toBeVisible()
+          await expect(redo).toBeEnabled()
+          await floor.selectOption({ label: `돌바닥 ${camera}` })
+          await shot('00-scaled-material')
+          await redo.click()
+          await expect(currentStage(page)).toHaveText('마무리')
+          await expect(page.getByLabel('손질할 내용')).toHaveValue(materialPattern.redo.reason)
+          await expect(button(page, '선택한 0칸 다시 요청')).toBeDisabled()
+          await page.locator('.tw-drawing.tw-mode-region').click({ position: { x: 40, y: 40 } })
+          await expect(button(page, '선택한 1칸 다시 요청')).toBeEnabled()
+          await shot('00-material-redo')
+          await button(page, '라이브러리').click()
+          await expect(material.locator('option:checked')).toHaveText('축소할 때 촘촘한 벽 · 1판')
+          await expect(floor.locator('option:checked')).toHaveText(`돌바닥 ${camera}`)
+          await expect(size.getByText('한 칸 8×8px')).toBeVisible()
+          await size.getByRole('button', { name: '게임 기본 16px', exact: true }).click()
+          await material.selectOption({ label: `굵은 돌벽 ${camera} · 1판` })
+          const floorBox = await floor.boundingBox()
+          await material.selectOption({ label: `돌벽 ${camera} · 1판` })
+          await floor.selectOption({ label: `돌바닥 ${camera}` })
+          await expect(warning).toBeVisible({ timeout: 5000 })
           await shot('01-wall-form')
+          expect(await floor.boundingBox()).toEqual(floorBox)
           await button(page, '에셋 만들기').click()
           await expect(currentStage(page)).toHaveText('디자인')
           await expect(button(page, '시안 1로 확정')).toBeEnabled()

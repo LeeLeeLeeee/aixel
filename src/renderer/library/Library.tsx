@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useReducer, useState } from 'react'
+import { MATERIAL_FINISH_STAGE } from '../../shared/tileKinds'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
@@ -36,6 +37,7 @@ export interface OpenTarget {
   /** The stage to open, or null for an asset without stages (M1 pictures open in the editor). */
   stageId: string | null
   note?: string
+  materialRedoReason?: string
 }
 
 /** Stage views per asset, read once per asset and kept up to date from stage changes. */
@@ -84,8 +86,8 @@ const LIB_TABS: readonly (readonly [LibTab, string])[] = [
   ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['cleanup', '정리']
 ]
 
-export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, initialTab, onSketch }: {
-  result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
+export function Library({ hidden, result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, initialTab, onSketch }: {
+  hidden?: boolean; result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
@@ -332,9 +334,10 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
         ) : null}
       </main>
       {library ? (
-        <NewAssetScreen key={library.root} hidden={!making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
+        <NewAssetScreen key={library.root} hidden={!!hidden || !making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
           root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
           names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} styleRev={styleRev} savedStyle={savedStyle}
+          onRedoMaterial={(assetId, materialRedoReason) => onOpen({ assetId, stageId: MATERIAL_FINISH_STAGE, materialRedoReason })}
           onNewStyle={() => setStyleEditor({ fromForm: true })} onMade={(t) => {
             onBodiesChanged()
             onOpen(t)
