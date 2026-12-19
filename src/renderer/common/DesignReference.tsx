@@ -23,28 +23,47 @@ export function useDesignReference(target: Target, screen?: string) {
   const key = 'aixel:design-reference:' + JSON.stringify([root, assetId, screen ?? stageId ?? '04-touch'])
   const [saved, setSaved] = useState(() => ({ key, layout: readLayout(key) }))
   const layout = saved.key === key ? saved.layout : readLayout(key)
-  const [loaded, setLoaded] = useState<{ root: string; assetId: string; picture: Picture | null; error?: boolean }>()
-  const current = loaded?.root === root && loaded.assetId === assetId ? loaded : undefined
+  const address = JSON.stringify([root, assetId, stageId ?? '04-touch'])
+  const [loaded, setLoaded] = useState<{ address: string; picture: Picture | null; error?: boolean }>()
+  const [arrangingKey, setArrangingKey] = useState<string | null>(null)
+  const arranging = layout.open && arrangingKey === key
+  const current = loaded?.address === address ? loaded : undefined
   useEffect(() => {
+    if (!layout.open) return
     let revision = 0
+    let origin: string | null | undefined
+    const id = stageId ?? '04-touch'
     const read = () => {
       const request = ++revision
-      void window.aixelStages.readDesignReference({ root, assetId }).then(
-        (picture) => { if (request === revision) setLoaded({ root, assetId, picture }) },
-        () => { if (request === revision) setLoaded({ root, assetId, picture: null, error: true }) }
+      void window.aixelStages.readDesignReference({ root, assetId, stageId: id }).then(
+        (picture) => {
+          if (request !== revision) return
+          if (picture?.origin !== undefined) origin = picture.origin
+          setLoaded({ address, picture })
+        },
+        () => { if (request === revision) setLoaded({ address, picture: null, error: true }) }
       )
     }
-    read()
-    const stop = window.aixelStages.onStageChanged((stage) => {
-      if (stage.assetId === assetId && stage.def.id === '01-design') read()
+    const stopDesign = window.aixelStages.onDesignReferenceChanged((target) => {
+      if (target.root === root && target.assetId === assetId) read()
     })
-    return () => { revision++; stop() }
-  }, [root, assetId])
+    const stopStage = window.aixelStages.onStageChanged((stage) => {
+      if (stage.assetId !== assetId || stage.def.id !== id) return
+      const next = stage.draft?.referenceOrigin ?? null
+      if (next === origin) return
+      origin = next
+      read()
+    })
+    read()
+    return () => { revision++; stopDesign(); stopStage() }
+  }, [address, root, assetId, stageId, layout.open])
 
   return {
-    layout, picture: current?.picture ?? null,
-    status: !current ? '시안 읽는 중' : current.error ? '시안을 읽을 수 없음' : current.picture ? null : '고른 시안 없음',
+    layout, arranging, picture: current?.picture ?? null,
+    status: !layout.open ? null : !current ? '시안 읽는 중' : current.error ? '시안을 읽을 수 없음' : current.picture ? null : '고른 시안 없음',
+    setArranging(value: boolean) { setArrangingKey(value ? key : null) },
     setLayout(next: Layout) {
+      if (!next.open) setArrangingKey(null)
       setSaved({ key, layout: next })
       try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* the layout still works for this visit */ }
     }
@@ -54,10 +73,14 @@ export function useDesignReference(target: Target, screen?: string) {
 export type ReferenceControl = ReturnType<typeof useDesignReference>
 
 export function DesignReferenceButton({ control }: { control: ReferenceControl }) {
-  const { picture, status, layout, setLayout } = control
+  const { picture, status, layout, arranging, setArranging, setLayout } = control
   return <div className="reference-tool">
-    <button type="button" className="ws-btn" disabled={!picture} aria-pressed={!!picture && layout.open} title={status ?? '시안 창 켜기·끄기'}
+    <button type="button" className="ws-btn" disabled={layout.open && !picture} aria-pressed={!!picture && layout.open} title={status ?? '시안 창 켜기·끄기'}
       onClick={() => setLayout({ ...layout, open: !layout.open })}>시안</button>
+    {picture && layout.open ? <button type="button" className="ws-btn" aria-pressed={arranging}
+      aria-label="시안 창 위치와 크기 조절" title="시안 창 위치와 크기 조절" onClick={() => setArranging(!arranging)}>
+      <span aria-hidden="true">↔</span>
+    </button> : null}
     {status ? <span role="status">{status}</span> : null}
   </div>
 }
@@ -73,10 +96,44 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
   control?: ReferenceControl; host: ElementRef; viewport: ElementRef; art: ElementRef; flip?: boolean
   repeat?: number; framing?: Picture['fit'] | null
 }) {
-  const { picture, layout, setLayout } = control ?? {}
+  const { picture, layout: savedLayout, arranging, setLayout } = control ?? {}
+  const [layoutPreview, setLayoutPreview] = useState<Layout | null>(null)
+  const layout = layoutPreview ?? savedLayout
   const open = !!(picture && layout?.open)
   const [space, setSpace] = useState<Space | null>(null)
-  const drag = useRef<{ pointer: number; resize: boolean; x: number; y: number; origin: Layout } | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ pointer: number; resize: boolean; x: number; y: number; origin: Layout; next: Layout } | null>(null)
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!arranging || !panel) return
+    let space = false
+    const update = (event: KeyboardEvent) => {
+      if (event.code === 'Space') space = event.type === 'keydown'
+      panelRef.current?.classList.toggle('reference-pass-input', space || event.ctrlKey || event.metaKey)
+    }
+    const blur = () => {
+      space = false
+      panelRef.current?.classList.remove('reference-pass-input')
+    }
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      const pane = viewport.current
+      if (!pane) return
+      event.preventDefault()
+      pane.dispatchEvent(new WheelEvent('wheel', event))
+    }
+    window.addEventListener('keydown', update, true)
+    window.addEventListener('keyup', update, true)
+    window.addEventListener('blur', blur)
+    panel.addEventListener('wheel', wheel, { passive: false })
+    return () => {
+      window.removeEventListener('keydown', update, true)
+      window.removeEventListener('keyup', update, true)
+      window.removeEventListener('blur', blur)
+      panel.removeEventListener('wheel', wheel)
+      blur()
+    }
+  }, [arranging, viewport])
   useEffect(() => {
     const panel = host.current
     const pane = viewport.current
@@ -116,9 +173,10 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
   const scale = Math.min(width / paneWidth, Math.max(0, height - title) / paneHeight)
   const fit = framing === undefined ? picture.fit : framing
   const start = (event: PointerEvent<HTMLButtonElement>, resize: boolean) => {
-    if (event.button !== 0 || drag.current) return
+    if (!arranging || event.button !== 0 || drag.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { pointer: event.pointerId, resize, x: event.clientX, y: event.clientY, origin: { open: true, x, y, width, height } }
+    const origin = { open: true, x, y, width, height }
+    drag.current = { pointer: event.pointerId, resize, x: event.clientX, y: event.clientY, origin, next: origin }
   }
   const move = (event: PointerEvent<HTMLButtonElement>) => {
     const active = drag.current
@@ -126,15 +184,24 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
     const dx = event.clientX - active.x
     const dy = event.clientY - active.y
     const { origin } = active
-    setLayout(active.resize ? {
-      ...origin, width: Math.min(hostWidth - x, Math.max(92, origin.width + dx)),
-      height: Math.min(hostHeight - y, Math.max(66, origin.height + dy))
-    } : { ...origin, x: clamp((origin.x ?? 0) + dx, hostWidth - width), y: clamp((origin.y ?? 0) + dy, hostHeight - height) })
+    const next = active.resize ? {
+      ...origin, width: Math.min(hostWidth - (origin.x ?? 0), Math.max(92, origin.width + dx)),
+      height: Math.min(hostHeight - origin.y, Math.max(66, origin.height + dy))
+    } : { ...origin, x: clamp((origin.x ?? 0) + dx, hostWidth - origin.width), y: clamp(origin.y + dy, hostHeight - origin.height) }
+    active.next = next
+    setLayoutPreview(next)
   }
-  const end = () => { drag.current = null }
+  const end = () => {
+    const active = drag.current
+    if (!active) return
+    drag.current = null
+    if (active.next !== active.origin) setLayout(active.next)
+    setLayoutPreview(null)
+  }
 
-  return <div className="reference-window" role="region" aria-label="시안 창" style={{ left: x, top: y, width, height }}>
-    <button type="button" className="reference-drag" aria-label="시안 창 옮기기" onPointerDown={(event) => start(event, false)}
+  return <div ref={panelRef} className={`reference-window${arranging ? ' reference-arranging' : ''}`}
+    role="region" aria-label="시안 창" style={{ left: x, top: y, width, height }}>
+    <button type="button" className="reference-drag" tabIndex={arranging ? 0 : -1} aria-label="시안 창 옮기기" onPointerDown={(event) => start(event, false)}
       onPointerMove={move} onLostPointerCapture={end}>{picture.kind === 'improved' ? '개선한 시안' : '고른 시안'}</button>
     <div className="reference-viewport" style={{ width: paneWidth * scale, height: paneHeight * scale }}>
       <div className="reference-art" style={{
@@ -156,7 +223,7 @@ export function DesignReferenceWindow({ control, host, viewport, art, flip = fal
         </div>
       </div>
     </div>
-    <button type="button" className="reference-resize" aria-label="시안 창 크기 조절" onPointerDown={(event) => start(event, true)}
+    <button type="button" className="reference-resize" tabIndex={arranging ? 0 : -1} aria-label="시안 창 크기 조절" onPointerDown={(event) => start(event, true)}
       onPointerMove={move} onLostPointerCapture={end} />
   </div>
 }

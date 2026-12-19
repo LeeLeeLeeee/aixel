@@ -176,7 +176,8 @@ export function Editor({
   start?: EditorStart
 }): React.JSX.Element {
   const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
-  const reference = useDesignReference(target)
+  const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
+    character?.poseView === 'pose' ? 'rig-pose' : undefined)
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -1866,7 +1867,7 @@ export function Editor({
           <ToolGroup tools={rigGroup.map((t) => ({ ...t, pressed: !fence.kind && t.pressed,
             label: t.id === 'move' ? '부위 칠하기' : t.label }))} />
           {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker', 'select'])} /></> : null}
-          {poseView === 'pose' ? <DesignReferenceButton control={reference} /> : null}
+          {poseView !== 'joints' ? <DesignReferenceButton control={reference} /> : null}
           {poseView === 'parts' ? <><ToolSep /><ToolGroup tools={(['capsule', 'circle', 'rect'] as const).map((kind) => ({
             id: kind, icon: kind, label: '울타리 ' + GUIDE_SHAPES[kind], pressed: fence.kind === kind,
             disabledWhy: guidesChanged ? GUIDE_LOCK : !part?.placed ? '부위 고르기 먼저' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : null,

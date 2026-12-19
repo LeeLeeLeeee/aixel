@@ -7,7 +7,7 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, encodePng } from '../png'
 import { StageStore, type DraftFile } from '../stage'
 import { designReferenceRecord, type ReferenceFit } from './designRedraw'
-import { readPinned } from './state'
+import { pinnedStage } from './state'
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 
@@ -16,20 +16,8 @@ type PixelDraft = DraftFile<PixelDocument>
 export async function regionReference(asset: AssetHandle, stageId: string, draft: PixelDraft) {
   if (asset.meta.method !== 'pixel' || stageId === DESIGN ||
       !draft.document.layers.some(({ kind }) => kind === 'pixel' || kind === 'fx')) return null
-  const refs = draft.origin?.pixelDesign ? [draft.origin.pixelDesign] : [...(draft.origin?.inputs ?? [])]
-  const seen = new Set<string>()
-  let design
-  for (const ref of refs) {
-    const key = `${ref.stageId}/${ref.version}/${ref.hash}`
-    if (ref.assetId !== asset.meta.assetId || seen.has(key)) continue
-    seen.add(key)
-    const version = await readPinned(asset, ref).catch(() => null)
-    if (version?.stageId === DESIGN) {
-      design = version
-      break
-    }
-    if (version) refs.push(...version.inputs)
-  }
+  const refs = draft.origin?.pixelDesign ? [draft.origin.pixelDesign] : draft.origin?.inputs ?? []
+  let design = await pinnedStage(asset, refs, DESIGN)
   const pinned = !!design
   design ??= await new StageStore<PixelDocument>(asset, DESIGN).latestVersion()
   if (!design) return null

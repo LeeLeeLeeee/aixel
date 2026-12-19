@@ -351,9 +351,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     })
   }
   // W82 Tkind: a tileset's pieces sit in an 8-column grid beside the 견본 방, which first fits beside it (맞춰 보기).
-  const cropReference = repeatCanvas && cut && work?.crop ? {
-    source: { x: work.crop.x / work.crop.width, y: work.crop.y / work.crop.height,
-      width: cut.width / work.crop.width, height: cut.height / work.crop.height },
+  const referenceCrop = work?.referenceCrop ?? work?.crop
+  const cropReference = repeatCanvas && cut && referenceCrop ? {
+    source: { x: referenceCrop.x / referenceCrop.width, y: referenceCrop.y / referenceCrop.height,
+      width: cut.width / referenceCrop.width, height: cut.height / referenceCrop.height },
     result: { x: 0, y: 0, width: 1, height: 1 }
   } : undefined
   const pieceGrid = p.kind === 'tileset' && !stage.def.candidates && !motion && !resultPicture && (finishPieces?.length ?? cuts.length) > 1

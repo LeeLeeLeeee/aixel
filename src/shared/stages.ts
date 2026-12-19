@@ -501,6 +501,7 @@ export interface StageView {
   draft: {
     documentHash: string
     regionReference?: RegionReferenceKind
+    referenceOrigin?: string
     /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
     rig?: RunRigSnapshot | null
     /** The joints generated before editing the first 05 draft. */
@@ -568,6 +569,7 @@ export interface StageTarget {
 export interface DesignReference {
   src: string
   kind: 'design' | 'improved'
+  origin?: string | null
   fit?: { source: PixelBox; result: PixelBox }
 }
 
@@ -586,7 +588,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** M14b: the asset's 「마무리」 (every step off removes it). */
   setAssetFinish(target: { root: string; assetId: string }, settings: FinishSettings): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
-  readDesignReference(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<DesignReference | null>
+  readDesignReference(target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }): Promise<DesignReference | null>
+  onDesignReferenceChanged(listener: (target: Pick<StageTarget, 'root' | 'assetId'>) => void): () => void
   readStage(target: StageTarget): Promise<StageResult>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
@@ -734,6 +737,7 @@ export const STAGE_IPC = {
   open: 'stages:open',
   read: 'stages:read',
   designReference: 'stages:design-reference',
+  designReferenceChanged: 'stages:design-reference-changed',
   pickCandidate: 'stages:pick-candidate',
   addDesignRender: 'stages:add-design-render',
   addErasedCandidate: 'stages:add-erased-candidate',

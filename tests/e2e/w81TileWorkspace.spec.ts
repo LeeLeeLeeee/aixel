@@ -17,7 +17,8 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument, reference } from '../../src/core/stages/pictures'
-import { stageArtifactsOf } from '../../src/core/stages/state'
+import { stageArtifactsOf, versionRef } from '../../src/core/stages/state'
+import { readTileWorkspace } from '../../src/core/stages/tileWorkspace'
 import type { StageTarget } from '../../src/shared/stages'
 import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
@@ -158,6 +159,23 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
         original.call(this, x, y, width, height)
       }
     })
+    const moveWindow = referenceWindow.getByRole('button', { name: '시안 창 옮기기' })
+    await button(page, '시안 창 위치와 크기 조절').click()
+    const windowStart = (await moveWindow.boundingBox())!
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      document.body.dataset.gridDraws = '0'
+    })
+    await page.mouse.move(windowStart.x + 20, windowStart.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(windowStart.x - 24, windowStart.y + 30, { steps: 4 })
+    await expect(page.locator('body')).toHaveAttribute('data-grid-draws', '0')
+    await page.mouse.up()
+    await button(page, '시안 창 위치와 크기 조절').click()
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      document.body.dataset.gridDraws = '0'
+    })
     const start = (await surface.boundingBox())!
     const end = { x: start.x + 8.5 * 24, y: start.y + 5.5 * 24 }
     await page.mouse.move(start.x + 5.5 * 24, end.y)
@@ -172,6 +190,19 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     }, end)).toEqual([96, 96, 96, 255])
     await expect(page.locator('body')).toHaveAttribute('data-grid-draws', '0')
     await page.mouse.up()
+    const pixel = await store.commitVersion('human')
+    const clean = new StageStore<PixelDocument>(asset, '03-clean')
+    const pin = versionRef(asset, pixel)
+    await clean.replaceDraft(doc, 'human', { inputs: [pin], startedFrom: pin }, null)
+    const cleanVersion = await clean.commitVersion('human')
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const cleanPin = versionRef(asset, cleanVersion)
+    await touch.replaceDraft(doc, 'human', { inputs: [cleanPin], startedFrom: cleanPin }, null)
+    for (const stage of ['03-clean', '04-touch']) {
+      expect(await readTileWorkspace(target(stage))).toMatchObject({
+        crop: null, referenceCrop: { x: 2, y: 1, width: 22, height: 22 }
+      })
+    }
   } finally {
     await app?.close()
     await fixture.dispose()

@@ -18,7 +18,7 @@
   pointer-events: none;
 }
 .reference-drag, .reference-resize {
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: none;
   border: 0;
   color: inherit;
@@ -26,13 +26,13 @@
 .reference-drag {
   flex: 0 0 24px;
   width: 100%;
-  cursor: grab;
   background: #30313a;
   font-size: 11px;
   text-align: left;
   padding: 0 8px;
 }
-.reference-drag:active { cursor: grabbing; }
+.reference-arranging .reference-drag { cursor: grab; }
+.reference-arranging .reference-drag:active { cursor: grabbing; }
 .reference-resize {
   position: absolute;
   right: 0;
@@ -48,3 +48,5 @@
 .reference-tile { position: relative; overflow: hidden; }
 .reference-art, .reference-fit { overflow: hidden; }
 .reference-fit img { image-rendering: pixelated; max-width: none; max-height: none; }
+
+.reference-arranging:not(.reference-pass-input) :is(.reference-drag, .reference-resize) { pointer-events: auto; }

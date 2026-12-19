@@ -130,6 +130,11 @@ const stagesApi: AixelStagesApi = {
   cancelPoseCut: (target) => ipcRenderer.invoke(CHARACTER_TASK_IPC.cancelPoseCut, target),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   readDesignReference: (target) => ipcRenderer.invoke(STAGE_IPC.designReference, target),
+  onDesignReferenceChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, target: Pick<StageTarget, 'root' | 'assetId'>) => listener(target)
+    ipcRenderer.on(STAGE_IPC.designReferenceChanged, handler)
+    return () => ipcRenderer.removeListener(STAGE_IPC.designReferenceChanged, handler)
+  },
   readStage: (target) => ipcRenderer.invoke(STAGE_IPC.read, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   addDesignRender: (target, version, pick) => ipcRenderer.invoke(STAGE_IPC.addDesignRender, target, version, pick),
