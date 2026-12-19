@@ -188,6 +188,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const redoRunIds = runs.filter(({ task, state, decision }) => (task.kind === 'redo' || task.kind === 'stage')
     && (state === 'queued' || state === 'running' || (state === 'done' && decision === 'waiting')))
     .map(({ runId }) => runId).join(',')
+  // A successful recheck changes what can be confirmed without changing the pose draft.
+  const poseCheckRunIds = runs.filter(({ task, state, worker, target }) => task.kind === 'check' && state === 'done'
+    && worker.type === 'app' && [MANNEQUIN_STAGE, JOINTS, PARTS].includes(target.stageId))
+    .map(({ runId }) => runId).join(',')
   /** The open motion's review and confirm state, read again for each draft and when its runs end. */
   const [motion, setMotion] = useState<MotionView | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
@@ -409,23 +413,26 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
 
   const placeNow = place ? placeKey(place) : ''
   const setNote = (text: string, at = placeNow): void => setNoteAt({ text, at })
+  const loadSeq = useRef(0)
   const load = useCallback(async (): Promise<Read | null> => {
+    const seq = ++loadSeq.current
     try {
       const [tasks, list] = await Promise.all([
         window.aixelStages.readCharacterTasks({ root, assetId }),
         window.aixelMotions.list({ root, assetId })
       ])
+      if (seq !== loadSeq.current) return null
       if (!tasks.ok) throw new Error(tasks.error)
       const next = { tasks: tasks.view, list }
       setRead(next)
       setError(null)
       return next
     } catch (e) {
-      setError(messageOf(e))
+      if (seq === loadSeq.current) setError(messageOf(e))
       return null
     }
   }, [root, assetId])
-  useEffect(() => { void load() }, [load, redoRunIds])
+  useEffect(() => { void load() }, [load, redoRunIds, poseCheckRunIds])
 
   const posePrepared = !!read?.tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
   // A 05 made before 06 failed opens too.

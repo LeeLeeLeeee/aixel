@@ -7,6 +7,7 @@ import type { ExportPreview, ExportPreviewRow } from '../../src/shared/exportPre
 const ready: ExportPreview = {
   baseStageId: '06-parts',
   baseVersion: 2,
+  sideView: true,
   expectedVersions: { baseStageId: '06-parts', stages: {}, sources: {}, settingsHash: '' },
   rows: [],
   blockers: [],
