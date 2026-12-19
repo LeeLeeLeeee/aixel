@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { DesignReferenceButton, DesignReferenceWindow, useDesignReference } from '../../common/DesignReference'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { QuarterSides } from '../../../shared/quarterSides'
 import type { StageTarget } from '../../../shared/stages'
 import {
@@ -9,6 +10,7 @@ import type { TileEdgeView } from '../../../shared/tileEdgeView'
 import { testMapInUse, testMapPiece, testMapPixels, testMapPlaces, testMapUses, type TestMapSide } from '../../../shared/tileTestMap'
 import { createPortal } from 'react-dom'
 import { IconButton } from '../../common/IconButton'
+import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, pixelEdge, usePixelViewport } from '../../editor/pixelCanvas'
 import type { WorkspaceCommand, WorkspaceTaskGroup } from '../contract'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { ToolGroup, ToolSep } from '../WorkspaceTools'
@@ -145,6 +147,7 @@ function DragNumber(p: { label: string; description: string; value: number; min:
 
 export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
+  const reference = useDesignReference(p.target, 'edge-shape-pixels')
   const key = `${root}\n${assetId}`
   const [data, setData] = useState<TileEdgeView | null>(null)
   const [error, setError] = useState('')
@@ -382,11 +385,15 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
 
   // ── the work window: the picked piece large over the map ──
   const winScale = Math.max(2, Math.floor(288 / T))
+  const winWidth = grid.width * winScale, winHeight = grid.height * winScale
+  const winOpen = view === 'piece' && picked !== null && !quarter
+  const winSurface = useRef<HTMLDivElement>(null)
+  const winArea = usePixelViewport(winSurface, null, winWidth, winHeight, winOpen)
+  const winBitmap = winArea ? pixelCanvasProps(winArea) : null
   const strokeRef = useRef<{ into: string[]; x: number; y: number } | null>(null)
   const winAt = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    const x = Math.floor((event.clientX - rect.left) / rect.width * grid.width)
-    const y = Math.floor((event.clientY - rect.top) / rect.height * grid.height)
+    const rect = winSurface.current!.getBoundingClientRect()
+    const { x, y } = pixelCell(event, rect, grid.width, grid.height, window.devicePixelRatio)
     return { x: Math.max(-1, Math.min(grid.width, x)), y: Math.max(-1, Math.min(grid.height, y)) }
   }
   const extendStroke = (event: React.PointerEvent<HTMLCanvasElement>): string | null => {
@@ -399,62 +406,65 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
     return stroke.into.join('')
   }
   const winCanvas = useRef<HTMLCanvasElement | null>(null)
-  useEffect(() => {
-    const canvas = winCanvas.current
-    if (!canvas || picked === null || !pieces || !pickedLocked) return
-    const ctx = canvas.getContext('2d')!
-    ctx.imageSmoothingEnabled = false
-    ctx.clearRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(pieces[picked], 0, 0, canvas.width, canvas.height)
+  useLayoutEffect(() => {
+    if (!winArea || picked === null || !pieces || !pickedLocked) return
+    const draw = beginPixelDraw(winCanvas.current, winArea)
+    if (!draw) return
+    const { ctx, clip } = draw
+    const { width, height } = winArea
+    drawPixelImage(ctx, pieces[picked], width, height, clip)
     ctx.fillStyle = 'rgba(96,165,250,.45)'
-    for (let i = 0; i < pickedLocked.length; i++) if (pickedLocked[i]) ctx.fillRect((i % grid.width) * winScale, Math.floor(i / grid.width) * winScale, winScale, winScale)
-    ctx.strokeStyle = 'rgba(0,0,0,.25)'
-    ctx.lineWidth = 1
-    for (let i = 1; i < grid.width; i++) {
-      ctx.beginPath(); ctx.moveTo(i * winScale + 0.5, 0); ctx.lineTo(i * winScale + 0.5, canvas.height); ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(0, i * winScale + 0.5); ctx.lineTo(canvas.width, i * winScale + 0.5); ctx.stroke()
+    for (let i = 0; i < pickedLocked.length; i++) {
+      if (!pickedLocked[i]) continue
+      const col = i % grid.width, row = Math.floor(i / grid.width)
+      const x = pixelEdge(col, width, grid.width), y = pixelEdge(row, height, grid.height)
+      ctx.fillRect(x, y, pixelEdge(col + 1, width, grid.width) - x, pixelEdge(row + 1, height, grid.height) - y)
     }
+    drawPixelGrid(ctx, winArea, clip, grid.width, grid.height, ['#00000020', '#00000020'])
     if (!dots) return
     for (const at of edgeAnchorPoints(picked, T, values.anchor)) {
       ctx.beginPath()
-      ctx.arc(at.x * winScale, at.y * winScale, 6, 0, Math.PI * 2)
+      ctx.arc(at.x * width / grid.width, at.y * height / grid.height, 6 * winArea.ratio, 0, Math.PI * 2)
       ctx.fillStyle = '#ffffff'
       ctx.fill()
-      ctx.lineWidth = 2
+      ctx.lineWidth = 2 * winArea.ratio
       ctx.strokeStyle = '#e5484d'
       ctx.stroke()
     }
-  }, [pieces, picked, pickedLocked, winScale, dots, values.anchor])
+  }, [pieces, picked, pickedLocked, winArea, grid.width, grid.height, dots, T, values.anchor])
   const pickedBrush = picked !== null ? brushCount(brushOf(picked)) : 0
   const lockR = edgeLockRadius(T)
-  const workWindow = view === 'piece' && picked !== null && !quarter ? <div className="es-win" role="dialog" aria-label="고른 조각" onPointerDown={(event) => event.stopPropagation()}>
+  const workWindow = winOpen ? <div className="es-win" role="dialog" aria-label="고른 조각" onPointerDown={(event) => event.stopPropagation()}>
     <div className="es-win-head">
       <b>고른 조각</b>
       <span className="es-win-count">{boundless ? '잠김' : `붓 ${pickedBrush}픽셀`}</span>
       <button type="button" className="ws-btn" disabled={!pickedBrush || !!lockedWhy} onClick={clearBrush}>붓질 지우기</button>
       <IconButton icon="x" label="닫기" onClick={() => goView('map')} />
     </div>
-    <canvas ref={winCanvas} className="es-win-canvas" width={grid.width * winScale} height={grid.height * winScale} role="img" aria-label="조각 픽셀"
-      style={{ cursor: brushWhy ? 'not-allowed' : 'crosshair' }}
-      onPointerDown={(event) => {
-        if (brushWhy || event.button !== 0 || picked === null || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        const into = (brush[String(picked)] ?? '.'.repeat(grid.width * grid.height)).split('')
-        const { x, y } = winAt(event)
-        strokeRef.current = { into, x, y }
-        paintBrush(x, y, into)
-        setDraft(into.join(''))
-      }}
-      onPointerMove={(event) => {
-        const next = extendStroke(event)
-        if (next !== null && next !== draft) setDraft(next)
-      }}
-      onPointerUp={(event) => {
-        const next = extendStroke(event)
-        strokeRef.current = null
-        if (next !== null) finishStroke(next)
-      }}
-      onPointerCancel={() => { strokeRef.current = null; setDraft(null) }} />
+    <div ref={winSurface} style={{ position: 'relative', width: winWidth, height: winHeight }}>
+      <canvas ref={winCanvas} className="es-win-canvas" {...winBitmap} role="img" aria-label="조각 픽셀"
+        style={{ ...winBitmap?.style, cursor: brushWhy ? 'not-allowed' : 'crosshair' }}
+        onPointerDown={(event) => {
+          if (brushWhy || event.button !== 0 || picked === null || (tool !== 'upper' && tool !== 'lower' && tool !== 'erase')) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          const into = (brush[String(picked)] ?? '.'.repeat(grid.width * grid.height)).split('')
+          const { x, y } = winAt(event)
+          strokeRef.current = { into, x, y }
+          paintBrush(x, y, into)
+          setDraft(into.join(''))
+        }}
+        onPointerMove={(event) => {
+          const next = extendStroke(event)
+          if (next !== null && next !== draft) setDraft(next)
+        }}
+        onPointerUp={(event) => {
+          const next = extendStroke(event)
+          strokeRef.current = null
+          if (next !== null) finishStroke(next)
+        }}
+        onPointerCancel={() => { strokeRef.current = null; setDraft(null) }} />
+      <DesignReferenceWindow control={reference} host={winSurface} viewport={winSurface} art={winSurface} />
+    </div>
     <span className="es-win-note">파랑 = 잠김 · 고정점 근처 {Number(lockR.toFixed(1))} px와 바깥 줄</span>
   </div> : null
 
@@ -728,7 +738,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
           {zoom === 'area' ? <option value="area">고른 영역</option> : null}
         </select></> : null}
     </div>}
-    tools={mapShown ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep /></> : null}<ToolGroup tools={viewTools} /></> : null}
+    tools={mapShown ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep />{!quarter ? <DesignReferenceButton control={reference} /> : null}</> : null}<ToolGroup tools={viewTools} /></> : null}
     right="wide"
     palette={right}
     canvas={canvas}

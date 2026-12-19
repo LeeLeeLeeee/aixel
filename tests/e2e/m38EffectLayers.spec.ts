@@ -104,7 +104,9 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await lasts.fill('2000')
     await lasts.press('Enter')
     await expect(actual).not.toHaveText(firstText ?? '')
-    await expect(page.getByTestId('layer-row-rise')).toContainText('2초')
+    const riseState = page.getByTestId('layer-row-rise').locator('.layer-state')
+    await expect(riseState).toHaveText('앞 · 2400ms')
+    await expect(riseState).toHaveAttribute('title', /앞 · 2초 · 실제 2400ms/)
     expect(await barEnd()).toBeLessThan(longBar)
 
     // 룬을 ↑ 두 번: 띠 위로, 그다음 캐릭터 줄을 넘어 앞으로.

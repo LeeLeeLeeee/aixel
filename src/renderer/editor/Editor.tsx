@@ -1,3 +1,4 @@
+import { DesignReferenceButton, useDesignReference } from '../common/DesignReference'
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
 import { LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
@@ -175,6 +176,8 @@ export function Editor({
   start?: EditorStart
 }): React.JSX.Element {
   const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
+  const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
+    character?.poseView === 'pose' ? 'rig-pose' : undefined)
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -1411,6 +1414,7 @@ export function Editor({
   )
   const canvasOf = (): React.JSX.Element => (
               <Canvas
+                reference={reference}
                 view={canvasShown?.view ?? view}
                 layers={canvasShown?.layers ?? shown}
                 zoom={zoom}
@@ -1754,6 +1758,7 @@ export function Editor({
       viewMenu={viewMenu}
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
+      toolWidth={partStage ? 640 : undefined}
       bar={<>
         {!previewComparison ? <>
         {fence.kind ? <>
@@ -1845,7 +1850,8 @@ export function Editor({
           onStarted={(text) => setNote({ text, refused: false })} />) : null}
         {runText ? <span className="ws-bar-note">{runText}</span> : null}
       </>}
-      state={stateText}
+      state={stateText.replace(/^작업본에 저장됨 · (\d+)판 뒤로 고친 것 있음$/, '작업본 저장 · $1판 뒤 수정')}
+      stateDetail={character?.state === stateText ? character?.stateDetail : stateText}
       next={nextStep && comparing ? { ...nextStep, disabledWhy: '비교 끄기 먼저' } : nextStep}
       tools={(() => {
         // W82: 아이콘 + 툴팁(이름 · 키). 그리기 · 고르기 · 색 묶음; 시간표가 있으면 색 묶음을 한 단추로 접는다.
@@ -1861,6 +1867,7 @@ export function Editor({
           <ToolGroup tools={rigGroup.map((t) => ({ ...t, pressed: !fence.kind && t.pressed,
             label: t.id === 'move' ? '부위 칠하기' : t.label }))} />
           {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker', 'select'])} /></> : null}
+          {poseView !== 'joints' ? <DesignReferenceButton control={reference} /> : null}
           {poseView === 'parts' ? <><ToolSep /><ToolGroup tools={(['capsule', 'circle', 'rect'] as const).map((kind) => ({
             id: kind, icon: kind, label: '울타리 ' + GUIDE_SHAPES[kind], pressed: fence.kind === kind,
             disabledWhy: guidesChanged ? GUIDE_LOCK : !part?.placed ? '부위 고르기 먼저' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : null,
@@ -1877,6 +1884,7 @@ export function Editor({
           {pick.length ? <><ToolSep /><ToolGroup tools={pick} /></> : null}
           <ToolSep />
           <ToolGroup tools={colour} fold label="색 도구" />
+          <DesignReferenceButton control={reference} />
         </>
       })()}
       canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>

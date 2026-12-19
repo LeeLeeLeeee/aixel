@@ -132,25 +132,26 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const shownFit = step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.fit ?? null : null
   const unaligned = step === '픽셀화' && !!pixel.shown && !pixel.staleWhy && !shownFit
   const compare = step === '픽셀화' ? (unaligned && overlays(pixelComparison) ? '나란히' : pixelComparison) : comparison
-  const compareControls = (available: boolean): React.ReactNode => available ? (
-    <>
-      <select className="ws-btn" aria-label="비교 방식" value={compare}
-        onChange={(event) => {
-          const mode = event.currentTarget.value
-          if (mode === '나란히' || mode === '번갈아 보기' || mode === '밀어 보기' || mode === '겹쳐 보기') {
-            if (step === '픽셀화') setPixelComparison(mode)
-            else setComparison(mode)
-          }
-        }}>
-        <option>나란히</option><option>번갈아 보기</option><option disabled={unaligned}>밀어 보기</option><option disabled={unaligned}>겹쳐 보기</option>
-      </select>
-      {compare === '번갈아 보기' ? <button className="ws-btn" type="button" onClick={() => setFlipped(!flipped)}>그림 바꾸기</button> : null}
-      {compare === '겹쳐 보기' ? (
-        <input type="range" className="dw-opacity" aria-label="투명도" value={slider}
-          onChange={(event) => setSlider(event.currentTarget.valueAsNumber)} />
-      ) : null}
-    </>
-  ) : null
+  const compareSelect = (disabled = false): React.ReactNode => (
+    <select className="ws-btn" aria-label="비교 방식" value={compare} disabled={disabled}
+      onChange={(event) => {
+        const mode = event.currentTarget.value
+        if (mode === '나란히' || mode === '번갈아 보기' || mode === '밀어 보기' || mode === '겹쳐 보기') {
+          if (step === '픽셀화') setPixelComparison(mode)
+          else setComparison(mode)
+        }
+      }}>
+      <option>나란히</option><option>번갈아 보기</option><option disabled={unaligned}>밀어 보기</option><option disabled={unaligned}>겹쳐 보기</option>
+    </select>
+  )
+  const compareOptions = <>
+    {compare === '번갈아 보기' ? <button className="ws-btn" type="button" onClick={() => setFlipped(!flipped)}>그림 바꾸기</button> : null}
+    {compare === '겹쳐 보기' ? (
+      <input type="range" className="dw-opacity" aria-label="투명도" value={slider}
+        onChange={(event) => setSlider(event.currentTarget.valueAsNumber)} />
+    ) : null}
+  </>
+  const compareControls = (available: boolean): React.ReactNode => available ? <>{compareSelect()}{compareOptions}</> : null
   const pair = (before: StepPicture, after?: StepPicture | null, fit?: PixelizationFit | null): React.ReactNode => (
     <DesignPictures before={before} after={after} mode={compare} value={slider} onSlide={setSlider} flipped={flipped} fit={fit} />
   )
@@ -284,33 +285,36 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     if (improve.state.kind === 'failed') detail = improve.state.error
   } else {
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
-    const ready = pixel.state.kind === 'ready'
+    const ready = pixel.state.kind === 'ready' && !pixel.staleWhy
+    const comparable = !!pixel.shown && !pixel.staleWhy
     next = working ? action('픽셀화 중', idle, '픽셀화 중')
-      : ready && !pixel.staleWhy ? action(pixel.takeLabel, () => pixel.decide(true), sizeOpen ? '목표 크기 고치는 중' : pixel.takeWhy)
+      : ready ? action(pixel.takeLabel, () => pixel.decide(true), sizeOpen ? '목표 크기 고치는 중' : pixel.takeWhy)
         : pixel.handed && !pixel.staleWhy && p.handoff ? action('손질 열기', p.handoff)
           : action('픽셀화 요청', () => void pixel.start(), sizeOpen ? '목표 크기 고치는 중' : pixel.why)
     bar = (
       <>
         {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
-        <select className="ws-btn" aria-label="픽셀화 원본" value={pixel.source} disabled={locked || sizeOpen}
+        <select className="ws-btn dw-pixel-source" aria-label="픽셀화 원본" title={sourceWord} value={pixel.source} disabled={locked || sizeOpen}
           onChange={(event) => pixel.selectSource(event.currentTarget.value === 'improved' ? 'improved' : 'design')}>
           <option value="design">{picked?.tool === 'asset' ? provenance(picked) : `시안 ${picked?.number}`}</option>
           <option value="improved" disabled={!improve.received}>개선한 시안</option>
         </select>
-        <span className="hint">팔레트 · {pixel.paletteName}</span>
-        {compareControls(!!pixel.shown && !pixel.staleWhy)}
-        {ready && !pixel.staleWhy ? <>
-          <button type="button" className="ws-btn" disabled={locked || !!pixel.why} title={pixel.why ?? '다시 픽셀화'}
-            onClick={() => void pixel.start()}>다시 픽셀화</button>
-          <button type="button" className="ws-btn dw-result-menu-button" popoverTarget={resultMenu} disabled={locked} aria-label="결과 더">⋯</button>
-          <div className="dw-result-menu" id={resultMenu} popover="auto" aria-label="픽셀화 결과">
-            <PixelEngineField tool={pixel.tool} onChange={pixel.selectTool} />
+        {compareSelect(!comparable)}
+        <button type="button" className="ws-btn dw-pixel-retry" disabled={!working && (!ready || locked || !!pixel.why)}
+          title={working ? undefined : pixel.why ?? '다시 픽셀화'}
+          onClick={() => void (working ? pixel.stop() : pixel.start())}>{working ? '그만두기' : '다시 픽셀화'}</button>
+        <button type="button" className="ws-btn dw-result-menu-button" popoverTarget={resultMenu}
+          disabled={!previous && (!ready || locked)} aria-label="결과 더">⋯</button>
+        <div className="dw-result-menu" id={resultMenu} popover="auto" aria-label="픽셀화 결과">
+          {ready ? <>
+            <PixelEngineField tool={pixel.tool} onChange={pixel.selectTool} disabled={locked} />
             <button type="button" className="ws-btn" disabled={locked} popoverTarget={resultMenu} popoverTargetAction="hide"
               onClick={() => pixel.decide(false)}>결과 버리기</button>
-          </div>
-        </> : null}
-        {working ? <button type="button" className="ws-btn" onClick={() => void pixel.stop()}>그만두기</button> : null}
-        {previous ? <button type="button" className="ws-btn" onClick={() => setPrior('pixel')}>이전 결과 열기</button> : null}
+          </> : null}
+          {previous ? <button type="button" className="ws-btn" popoverTarget={resultMenu} popoverTargetAction="hide"
+            onClick={() => setPrior('pixel')}>이전 결과 열기</button> : null}
+        </div>
+        {comparable ? compareOptions : null}
       </>
     )
     const shown = pixel.staleWhy ? null : pixel.shown
@@ -346,7 +350,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             onAdded={(message) => { setRenderPicker(false); setRenderNote(message); open('시안 고르기') }} />
         </section> : showSettings ? <section className="dw-side"><button className="ws-btn" type="button" onClick={() => setShowSettings(false)}>닫기</button>
           {p.settings}{flow.useSeg}</section> : undefined}
-        bar={bar} state={state} next={next}
+        bar={bar} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 : undefined}
+        state={state.replace('이미지 개선 그만둠 · 받은 시안 그대로', '이미지 개선 그만둠 · 시안 유지')} stateDetail={state} next={next}
         tools={<>
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />
           {step === '시안 고르기' || step === '픽셀화' ? <IconButton icon="blocks" label="3D 렌더" tip="right" toggle={renderPicker}
@@ -360,7 +365,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}
         redo={redo} note={detail ?? p.note ?? renderNote}
-        info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
+        info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', step === '픽셀화' ? `팔레트 · ${pixel.paletteName}${assets?.palette ? ` · ${assets.palette.colors.length}색` : ''}` : assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}
         {step === '픽셀화' && sizeOpen && pixel.target && <PixelSizeDialog target={pixel.target} game={pixel.pixelSizeGame}
           picture={pixel.sourcePicture} palette={pixel.paletteName} tool={pixel.tool} onTool={pixel.selectTool} onApply={pixel.selectTarget}

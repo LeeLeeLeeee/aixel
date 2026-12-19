@@ -13,7 +13,7 @@ import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBase
 import type { BaseMapFile } from '../shared/tileBaseMap'
 import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
-import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
+import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
@@ -193,6 +193,15 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
         }).catch((error: unknown) => console.warn('단계 상태를 갱신하지 못했습니다', error))
       }, 80)
     }
+    let referenceTimer: NodeJS.Timeout | undefined
+    const referenceChanged = (): void => {
+      clearTimeout(referenceTimer)
+      referenceTimer = setTimeout(() => {
+        for (const receiver of senders) {
+          if (!receiver.isDestroyed()) receiver.send(STAGE_IPC.designReferenceChanged, target)
+        }
+      }, 80)
+    }
     let todoTimer: NodeJS.Timeout | undefined
     const todos = (): void => {
       clearTimeout(todoTimer)
@@ -208,6 +217,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
       // W79 리뷰 3: design-redraw.json too, so a 다시 그리기 that ends while its screen was left reaches the screen opened again.
+      if ((stageChanged && path.startsWith('stages/01-design/')) || path === 'design-redraw.json') referenceChanged()
       if (stageChanged || path === 'meta.json' || path === '.design-handoff.json' || path === '.design-sizes.json' || path === 'design-redraw.json') schedule()
       if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) todos()
     })
@@ -339,6 +349,12 @@ async function layerPictureTool(account: string | null) {
 }
 
 export function registerStageIpc(): void {
+  handleErrorIpc(STAGE_IPC.designReference, '고른 시안 불러오기', 'read-failed',
+    async (event, target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }) => {
+      const picture = await readDesignReference(target)
+      observeAsset(event.sender, target)
+      return picture
+    })
   handleErrorIpc(STAGE_IPC.read, '작업 불러오기', 'read-failed', (event, target: StageTarget) => act(target, async () => {
     const stage = await openStageReadOnly(target)
     observeAsset(event.sender, target)

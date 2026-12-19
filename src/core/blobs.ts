@@ -27,6 +27,7 @@ export class BlobStore {
   constructor(readonly dir: string) {}
 
   path(ref: BlobRef): string {
+    if (!isBlobRef(ref)) throw new Error('blob 참조가 올바르지 않습니다')
     return join(this.dir, blobFileName(ref))
   }
 
@@ -62,6 +63,6 @@ export class BlobStore {
   }
 
   async has(ref: BlobRef): Promise<boolean> {
-    return exists(this.path(ref))
+    return isBlobRef(ref) && exists(this.path(ref))
   }
 }

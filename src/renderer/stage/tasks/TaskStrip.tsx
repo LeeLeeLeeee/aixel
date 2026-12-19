@@ -126,13 +126,15 @@ function TaskCard({ name, on, arrow, sub, chip, lockedWhy, open = false, onOpen 
   open?: boolean
   onOpen: () => void
 }): React.JSX.Element {
+  const visibleSub = lockedWhy?.includes('픽셀 원본이 없습니다.') ? '픽셀 원본 없음'
+    : lockedWhy?.includes('부위를 먼저 확정해 주세요.') ? '부위 확정 필요' : sub
   return (
     <>
       {arrow ? <span className="task-strip-arrow" aria-hidden="true">›</span> : null}
       <button type="button" className="task-card" aria-current={on ? 'page' : undefined} disabled={lockedWhy !== null && !open}
         title={lockedWhy ?? sub} onClick={onOpen}>
         <span className="task-card-name">{name}{on ? ' · 보는 중' : ''}</span>
-        <span className="task-card-sub"><span>{sub}</span>{chip ? <StateChip chip={chip} /> : null}</span>
+        <span className="task-card-sub"><span>{visibleSub}</span>{chip ? <StateChip chip={chip} /> : null}</span>
       </button>
     </>
   )

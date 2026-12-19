@@ -122,7 +122,27 @@ test('W83 E1: 경계 모양 · 앱 제시 → 값 고치기 → 맵 반영 → �
     await page.getByRole('group', { name: '16조각' }).getByRole('button', { name: '조각 6' }).click()
     await expect(page.getByRole('dialog', { name: '고른 조각' })).toBeVisible()
     await expect(page.getByRole('button', { name: '위 재질 쪽 붓' })).toHaveAttribute('aria-pressed', 'true')
-    const piece = (await page.getByRole('img', { name: '조각 픽셀' }).boundingBox())!
+    const pieceCanvas = page.getByRole('img', { name: '조각 픽셀' })
+    const session = await page.context().newCDPSession(page)
+    await session.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1.25, mobile: false })
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')))
+    const alignment = () => pieceCanvas.evaluate((canvas: HTMLCanvasElement) => {
+      const { left, right } = canvas.parentElement!.getBoundingClientRect()
+      return {
+        dx: Math.abs(canvas.getBoundingClientRect().left * devicePixelRatio - Math.round(left * devicePixelRatio)),
+        width: canvas.width - (Math.round(right * devicePixelRatio) - Math.round(left * devicePixelRatio))
+      }
+    })
+    await expect.poll(alignment).toEqual({ dx: expect.closeTo(0, 1), width: 0 })
+    // Move the centered editor as a wider header would, without changing the art's dimensions.
+    const dialog = page.getByRole('dialog', { name: '고른 조각' })
+    await dialog.evaluate((element) => { element.style.translate = '0.4px' })
+    await page.getByRole('button', { name: '고정점 보기' }).click()
+    await expect.poll(alignment).toEqual({ dx: expect.closeTo(0, 1), width: 0 })
+    await dialog.evaluate((element) => { element.style.translate = '' })
+    await page.getByRole('button', { name: '고정점 보기' }).click()
+    await expect.poll(alignment).toEqual({ dx: expect.closeTo(0, 1), width: 0 })
+    const piece = (await pieceCanvas.boundingBox())!
     const mapBefore = await mapPicture(page)
     const px = (x: number, y: number) => ({ x: piece.x + (x + 0.5) * piece.width / 32, y: piece.y + (y + 0.5) * piece.height / 32 })
     await page.mouse.move(px(14, 14).x, px(14, 14).y)

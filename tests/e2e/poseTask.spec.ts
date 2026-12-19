@@ -11,6 +11,7 @@ import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/p
 import { hiddenCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { appendDesignCandidates, pickCandidate } from '../../src/core/stages'
 import { createCharacter, DESIGN, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { preparePose } from '../../src/core/stages/poseTaskWork'
@@ -393,6 +394,9 @@ async function legacyQuadruped(lib: Library, temp: string): Promise<AssetHandle>
   const meta = join(lib.root, 'assets', assetId, 'meta.json')
   await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
   const asset = await openAsset(lib, assetId)
+  const designTarget = { root: lib.root, assetId, stageId: DESIGN }
+  const [candidate] = await appendDesignCandidates(designTarget, [{ bytes: encodePng(picture) }])
+  await pickCandidate(designTarget, candidate.id)
   const { layer } = await readRigFolder({ rig: quadrupedRigJson(), parts: QUADRUPED_PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
   const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette, frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
   const picLayer = { id: 'body', name: '기준 그림', visible: true, kind: 'pixel', cels: { f1: { image: await asset.blobs.put(encodePng(picture), 'png'), x: 0, y: 0, z: 0 } } }
@@ -495,6 +499,11 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
 
       // 2. 관절 작업 화면에서 저장된 부위 검사로 옮겨 사람이 읽는 이름과 손질 행동을 확인한다.
       await page.getByRole('group', { name: '관절과 부위' }).getByRole('button', { name: '부위', exact: true }).click()
+      const reference = tools.getByRole('button', { name: '시안', exact: true })
+      const referenceWindow = page.getByRole('region', { name: '시안 창' })
+      await expect(referenceWindow).toBeVisible()
+      await reference.click()
+      await expect(referenceWindow).toHaveCount(0)
       await page.locator('.ws-checks-btn').click()
       const checks = page.getByRole('dialog', { name: '검사 목록' })
       await expect(checks.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)', { exact: true })).toBeVisible()
@@ -503,6 +512,14 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
       await checks.getByRole('button', { name: '편집기에서 손질' }).click()
       await expect(checks).toHaveCount(0)
       await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await named('자세 확인으로').click()
+      await expect(referenceWindow).toBeVisible()
+      await reference.click()
+      await expect(referenceWindow).toHaveCount(0)
+      const savedViews = await page.evaluate(() => Object.keys(localStorage)
+        .filter((key) => key.startsWith('aixel:design-reference:') && JSON.parse(localStorage[key]).open === false)
+        .map((key) => JSON.parse(key.slice('aixel:design-reference:'.length))[2]).sort())
+      expect(savedViews).toEqual(['rig-parts', 'rig-pose'])
     })
   } finally {
     await f.dispose()

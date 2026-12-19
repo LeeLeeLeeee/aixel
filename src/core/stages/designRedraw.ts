@@ -1,25 +1,27 @@
 import { join } from 'node:path'
 import { gameLabel } from '../../shared/stages'
 import type {
-  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
+  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignReference, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
 } from '../../shared/stages'
 import type { AssetStyleSnapshot, PixelizationRequest, PixelizationTargetSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
+import { isBlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
 import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
 import { decodePng, pixelAt, type Rgba } from '../png'
+import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
-import { DESIGN, readCharacterSpec, stageContext } from './character'
+import { DESIGN, readCharacterSpec, stageAsset, stageContext } from './character'
 import { pngUrl } from './pictures'
 import { validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
-import { graphLock, readCandidates } from './state'
+import { designReferenceOrigin, graphLock, pinnedStage, readCandidates } from './state'
 
 /**
  * W79 디자인 고르기: per 시안, the 남길 특징, the 다시 그리기 in progress, the newest result waiting for 받기 or 버리기,
@@ -526,7 +528,71 @@ export interface RedrawPicture {
 export async function designReferenceRecord(asset: AssetHandle, version: number, candidateId?: string) {
   const file = await readFile(asset)
   const record = candidateId ? file.candidates[candidateId] : null
-  return { improved: (record?.improved ?? record?.received)?.original, fit: file.referenceFits?.[version] }
+  const improved = (record?.improved ?? record?.received)?.original
+  return { improved: isBlobRef(improved) && improved.ext === 'png' ? improved : undefined, fit: file.referenceFits?.[version] }
+}
+
+export async function readDesignReference(target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }): Promise<DesignReference | null> {
+  const asset = await stageAsset(target)
+  if (asset.meta.method !== 'pixel' && asset.meta.method !== 'paint') return null
+  const design = new StageStore<PixelDocument>(asset, DESIGN)
+  let pinned
+  let referenceOrigin: string | null | undefined
+  if (target.stageId && target.stageId !== DESIGN && asset.meta.method === 'pixel' && /^[a-z0-9-]+$/.test(target.stageId)) {
+    const work = new StageStore<PixelDocument>(asset, target.stageId)
+    const active = await work.hasDraft() ? await work.readDraft() : null
+    const origin = active?.origin
+    referenceOrigin = active ? designReferenceOrigin(origin) : null
+    const inputs = active ? [
+      ...(origin?.pixelDesign ? [origin.pixelDesign] : []),
+      ...(origin?.pose ? [origin.pose.touch] : []),
+      ...(origin?.inputs ?? [])
+    ] : (await work.latestVersion())?.inputs ?? []
+    pinned = await pinnedStage(asset, inputs, DESIGN)
+  }
+  const [draft, latest, candidates] = await Promise.all([
+    design.hasDraft().then((hasDraft) => hasDraft ? design.readDraft() : null),
+    design.latestVersion(),
+    readCandidates(asset)
+  ])
+  const picked = pinned ? pinned.candidateId : draft?.origin?.candidateId ?? latest?.candidateId
+  const candidate = candidates.find(({ id }) => id === picked)
+  const savedOriginal = pinned?.document.layers.find((layer) => layer.kind === 'reference')?.image
+  if (!candidate && !savedOriginal && !pinned?.kindPixelization) return null
+
+  let version = pinned ?? (latest?.candidateId === picked ? latest : null)
+  if (!version && latest) {
+    for (const number of (await design.listVersions()).reverse()) {
+      if (number === latest.version) continue
+      const earlier = await design.readVersion(number)
+      if (earlier.candidateId !== picked) continue
+      version = earlier
+      break
+    }
+  }
+  const record = await designReferenceRecord(asset, version?.version ?? 0, picked)
+  const taken = version?.kindPixelization
+  const takenSource = isBlobRef(taken?.source) && taken.source.ext === 'png' && await asset.blobs.has(taken.source) ? taken.source : null
+  const original = savedOriginal ?? (candidate ? { hash: candidate.blob, ext: 'png' } : null)
+  const fitSource = pinned && record.fit ? { hash: record.fit.sourceHash, ext: 'png' } : null
+  const fittedImage = fitSource && await asset.blobs.has(fitSource) ? fitSource : null
+  const improved = record.improved && !fittedImage && await asset.blobs.has(record.improved) ? record.improved : null
+  const image = takenSource ?? fittedImage ?? improved ?? original
+  if (!image || image.ext !== 'png' || !await asset.blobs.has(image)) return null
+  const bytes = await asset.blobs.get(image)
+  const kind = takenSource ? taken?.sourceKind ?? 'design' : image.hash !== original?.hash ? 'improved' : 'design'
+  const fit = [version?.kindPixelization?.referenceFit, record.fit].find((value) => value?.sourceHash === image.hash)
+  const normalized = (box: PixelBox, width: number, height: number): PixelBox => ({
+    x: box.x / width, y: box.y / height, width: box.width / width, height: box.height / height
+  })
+  const dimensions = fit && decodePng(bytes)
+  const source = fit && dimensions && normalized(fit.source, dimensions.width, dimensions.height)
+  const result = fit && normalized(fit.result, fit.width, fit.height)
+  return {
+    src: pngUrl(bytes), kind,
+    ...(referenceOrigin !== undefined && { origin: referenceOrigin }),
+    ...(source && result && isBox(source) && isBox(result) && { fit: { source, result } })
+  }
 }
 
 /** The caller holds the graph lock. Old confirmed designs may have no retained fit. */

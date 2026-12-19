@@ -224,6 +224,15 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
       await request('컷 2 · 빈 컷')
       await expect(page.getByRole('img', { name: '빈 컷' })).toBeVisible()
       await expect(page.locator('.fx-preview figcaption')).toHaveText(['앞 키컷', '빈 컷', '후보', '뒤 키컷'])
+      const previousViewport = page.viewportSize()!
+      const tools = page.locator('.ws-bar-tools')
+      for (const height of [760, 800]) {
+        await page.setViewportSize({ width: 1280, height })
+        await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        await tools.getByRole('button', { name: '후보 받기', exact: true }).click({ trial: true })
+        await tools.getByRole('button', { name: '후보 버리기', exact: true }).click({ trial: true })
+      }
+      await page.setViewportSize(previousViewport)
       await button('후보 받기').click()
       await expect(button('후보 받기')).toBeHidden()
       const accepted = (await frames.readDraft()).document
@@ -698,7 +707,7 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
       await test.step('이전 판에 없는 새 컷은 비교 없음 상태를 표시한다', async () => {
         await cuts.nth(2).click()
         await expect(divider).toBeHidden()
-        await expect.soft(page.getByText('비교할 이전 컷 없음', { exact: true })).toBeVisible({ timeout: 1500 })
+        await expect.soft(page.getByText('이전 컷 없음', { exact: true })).toBeVisible({ timeout: 1500 })
         await expect.soft(prior).toBeHidden({ timeout: 1500 })
         await cuts.nth(1).click()
         await expect(divider).toBeVisible()

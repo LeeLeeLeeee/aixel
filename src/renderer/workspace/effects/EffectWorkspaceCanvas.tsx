@@ -1,3 +1,4 @@
+import type { ReferenceControl } from '../../common/DesignReference'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { strokeEdits, type CellEdit, type Point } from '../../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../../shared/editor'
@@ -9,7 +10,8 @@ import '../../editor/editor.css'
 
 type Cut = EffectFramesView['frames'][number]
 
-export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, paint, ghosts, character, flip = false, light, anchor }: {
+export function EffectWorkspaceCanvas({ reference, view, layer, zoom, zoomBy, tool, color, paint, ghosts, character, flip = false, light, anchor }: {
+  reference: ReferenceControl
   view: EditorView
   layer: EditorLayer | undefined
   zoom: number
@@ -40,7 +42,7 @@ export function EffectWorkspaceCanvas({ view, layer, zoom, zoomBy, tool, color, 
   }
 
   return <div className="ws-canvas-area">
-    <Canvas view={view} layers={layers} zoom={zoom} flip={flip} grid background={light ? 'white' : 'checker'} look="plain" fadeAbove={null}
+    <Canvas reference={reference} view={view} layers={layers} zoom={zoom} flip={flip} grid background={light ? 'white' : 'checker'} look="plain" fadeAbove={null}
       compare={false} underlayView={false} selection={null} marks={[]} ground={null}
       onCell={draw} onCellCancel={cancel} onWheelZoom={zoomBy} strokeOnTop={stroke}
       behind={<>

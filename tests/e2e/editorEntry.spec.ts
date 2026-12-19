@@ -47,6 +47,64 @@ async function launch(temp: string, root: string) {
   return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
 }
 
+test('부위 편집기 도구와 단계 메뉴를 1280 폭에서 모두 쓴다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the joints and parts are the app\'s scripts')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-editor-entry-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const assetId = await soldier(lib.root)
+    const asset = await openAsset(lib, assetId)
+    await saveAssetMeta({ ...asset, meta: { ...asset.meta, directionSet: 'quarter', directionParts: ['ne'] } })
+    const app = await launch(temp, lib.root)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('병정').click()
+      await expect(page.locator('.ws-tab, .ws-task, .task-screen').first()).toBeVisible()
+      if (await page.locator('.task-screen').count()) await toTaskScreen(page, '자세 확인')
+      else await openStage(page, /^자세 확인$/)
+      await expect(page.getByRole('heading', { name: '자세 확인', exact: true })).toBeVisible()
+      await button('처음 모형 그대로 쓰기').click()
+      await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
+      const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ })
+      await head.click()
+      await new StageStore<PixelDocument>(await openAsset(lib, assetId), PARTS).commitVersion('human')
+
+      await button('편집기로 · 가려진 픽셀 칠하기').click()
+      const toolbar = page.getByRole('toolbar', { name: '단계와 도구 값' })
+      const request = button('AI에게 다시 요청')
+      const steps = toolbar.locator('.ws-task')
+      await expect(steps).toBeVisible()
+      const dialog = page.getByRole('dialog', { name: 'AI에게 다시 요청', exact: true })
+      for (const height of [760, 800]) {
+        await page.setViewportSize({ width: 1280, height })
+        await expect.poll(() => toolbar.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        const current = toolbar.locator('[aria-current="step"]')
+        await expect(current).toHaveCount(1)
+        await steps.press('Enter')
+        const menu = toolbar.getByRole('menu', { name: '단계' })
+        await expect(menu).toBeVisible()
+        const tabs = await toolbar.locator('.ws-tab').count()
+        const menuItems = menu.getByRole('menuitem')
+        expect(await menuItems.count()).toBeGreaterThan(tabs)
+        await expect(menuItems.filter({ hasText: '부위(오른쪽 위)' })).toBeVisible()
+        await menu.locator('button:not(:disabled)').first().press('Escape')
+        await expect(steps).toBeFocused()
+        await expect(menu).toBeHidden()
+        await request.click()
+        await expect(dialog).toBeVisible()
+        await expect.poll(() => toolbar.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        expect(await toolbar.locator('.ws-tab').count()).toBe(tabs)
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+      }
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
 test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the joints and parts are the app\'s scripts')
   test.setTimeout(120_000)

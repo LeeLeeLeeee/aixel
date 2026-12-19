@@ -1,11 +1,9 @@
 import { useState } from 'react'
-import type { LayeredDoc, LoopLayerKind } from '../../shared/layered/types'
+import type { LayeredDoc } from '../../shared/layered/types'
 import {
   KIND_LABELS, addLayer, duplicateLayer, kindChip, layerDisplayName, layerState, moveLayer, removeLayer, removeWhy, renameLayer, toggleHidden, type Edit
 } from './layerModel'
 import { addEffectLayer, dropLayer, duplicateEffectLayer, effectLayerState, setBehind, stepLayer } from './effectLayerModel'
-
-const KIND_CHIP: Readonly<Record<LoopLayerKind, string>> = { still: 'kind-still', frames: 'kind-frames', scroll: 'kind-scroll', values: 'kind-values' }
 
 /**
  * Layer list: 보임/숨김 and 혼자 as words, drag to reorder (top = front), 레이어 추가, and 복제 / 이름 바꾸기 / 지우기 for the
@@ -75,14 +73,10 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
             <button type="button" className="layer-pick" style={{ minHeight: 36 }} onClick={() => onPick(layer.id)} aria-pressed={layer.id === picked}>
               <span className="layer-grip" aria-hidden>⋮⋮</span>
               <span className="layer-text">
-                <span className="layer-title">
-                  <span className="layer-name">{layerDisplayName(layer.name, layer.body.kind)}</span>
-                  <span className="layer-picked" aria-hidden="true">고름</span>
+                <span className="layer-name" title={layerDisplayName(layer.name, layer.body.kind)}>{layerDisplayName(layer.name, layer.body.kind)}</span>
+                <span className="layer-state" title={`${kindChip(layer)} · ${effect ? effectLayerState(layer, effect.castMs) : layerState(layer)}`}>
+                  {effect ? effectLayerState(layer, effect.castMs, true) : layerState(layer, true)}
                 </span>
-                {effect
-                  // 이펙트: 앞뒤와 얼마나 트나가 먼저, 좁으면 종류 칩이 잘립니다.
-                  ? <span className="layer-state" title={effectLayerState(layer, effect.castMs)}>{effectLayerState(layer, effect.castMs)} <span className={`chip ${KIND_CHIP[layer.body.kind]}`}>{kindChip(layer)}</span></span>
-                  : <span className="layer-state"><span className={`chip ${KIND_CHIP[layer.body.kind]}`}>{kindChip(layer)}</span> {layerState(layer)}</span>}
               </span>
             </button>
             <button type="button" className="btn btn-sm layer-toggle" disabled={busy} title="미리 보기만" aria-label={`${layerDisplayName(layer.name, layer.body.kind)} ${layer.hidden ? '보이기' : '숨기기'}`}
@@ -94,7 +88,7 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
         {characterAt === doc.layers.length ? characterRow : null}
       </ol>
       <div className="layer-actions">
-        {effect ? null : <span className="layer-actions-name">{pickedLayer ? layerDisplayName(pickedLayer.name, pickedLayer.body.kind) : ''}</span>}
+        {pickedLayer ? <span className="layer-actions-name">{layerDisplayName(pickedLayer.name, pickedLayer.body.kind)}</span> : null}
         {renaming === picked && pickedLayer ? (
           <form onSubmit={(event) => {
             event.preventDefault()

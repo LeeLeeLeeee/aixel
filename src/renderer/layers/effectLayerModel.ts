@@ -22,11 +22,12 @@ export function lastsLabel(lasts: EffectLasts): string {
 export const seconds = (ms: number): string => `${(ms / 1000).toFixed(2)}초`
 
 /** One line under an effect layer's name: 「뒤 · 3초 · 실제 3360ms」, 「앞 · 한 번 · 420ms」, empty layers 「그림 없음 · 안 보냄」. */
-export function effectLayerState(layer: LoopLayer, castMs: number): string {
+export function effectLayerState(layer: LoopLayer, castMs: number, compact = false): string {
   const play = layer.play ?? DEFAULT_PLAY
   const side = play.behind ? '뒤' : '앞'
-  if (isEmptyLayer(layer)) return `${side} · 그림 없음 · 안 보냄`
+  if (isEmptyLayer(layer)) return compact ? `${side} · 그림 없음` : `${side} · 그림 없음 · 안 보냄`
   const life = Math.round(effectLayerLife(layer, castMs))
+  if (compact) return `${side} · ${life}ms`
   const delay = play.delayMs ? ` · ${play.delayMs}ms 뒤 시작` : ''
   return `${side} · ${lastsLabel(play.lasts)} · ${typeof play.lasts === 'object' ? `실제 ${life}ms` : `${life}ms`}${delay}`
 }

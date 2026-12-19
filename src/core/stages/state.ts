@@ -136,6 +136,24 @@ export async function readPinned(asset: AssetHandle, input: InputRef): Promise<P
   return version
 }
 
+export function designReferenceOrigin(origin: DraftOrigin | undefined): string {
+  return hashJson([origin?.pixelDesign ?? null, origin?.pose?.touch ?? null, origin?.inputs ?? []])
+}
+
+export async function pinnedStage(asset: AssetHandle, inputs: readonly InputRef[], stageId: string): Promise<PixelVersion | null> {
+  const refs = [...inputs]
+  const seen = new Set<string>()
+  for (const ref of refs) {
+    const key = `${ref.stageId}/${ref.version}/${ref.hash}`
+    if (ref.assetId !== asset.meta.assetId || !/^[a-z0-9-]+$/.test(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1 || seen.has(key)) continue
+    seen.add(key)
+    const version = await readPinned(asset, ref).catch(() => null)
+    if (version?.stageId === stageId) return version
+    if (version) refs.push(...version.inputs)
+  }
+  return null
+}
+
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
   const inputs = await Promise.all(ctx.def.inputs.map((id) => new StageStore<PixelDocument>(ctx.asset, id).latestVersion()))
   const own = inputs.flatMap((version) => version ? [versionRef(ctx.asset, version)] : [])
@@ -1084,6 +1102,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     draft: ready && hash ? {
       documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
       ...(reference ? { regionReference: reference.kind } : {}),
+      referenceOrigin: designReferenceOrigin(origin),
       ...(firstJoints ? { startRig: jointSnapshot(firstJoints) } : {}),
       ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
     } : null,
