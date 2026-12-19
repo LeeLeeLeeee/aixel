@@ -3,7 +3,8 @@
   "states": ["closed", "open", "locked"],
   "jamb": { "width": 0.125 },
   "threshold": { "depth": 0.40625, "gap": 0.0625 },
-  "leaf": { "outline": 0.03125 },
+  "leaf": { "outline": 0.03125, "apart": 28 },
+  "lines": { "over": 40 },
   "lock": { "plate": 0.1875, "hole": 0.0625 },
-  "checks": { "spread": 0.15, "states": 0 }
+  "checks": { "spread": 0.15, "states": 0, "leafApart": 20, "lineApart": 32 }
 }

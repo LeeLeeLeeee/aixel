@@ -91,6 +91,42 @@ class BoxDoorTest(unittest.TestCase):
         doors["side"]["closed"] = np.clip(brighter, 0, 255).astype(np.uint8)
         self.assertFalse(next(r for r in box_door.checks(doors, pieces) if r["id"] == "doorLight")["ok"])
 
+    def test_closed_and_open_doors_stand_apart_on_any_wall(self):
+        """Dark walls (as 「재질 밝기 그대로」 leaves them), lit ones and pale ones, on dark, plain and bright floors: the
+        closed leaf stands apart from its wall face and the floor, the open door's lit lines from its passage and the
+        floor, and the leaves keep their walls' order."""
+        base = box_wall.compose(blue_stone(), 32)
+        floors = [None, np.full((32, 32, 3), (30, 26, 22), np.uint8), np.full((32, 32, 3), (70, 52, 38), np.uint8),
+                  np.full((32, 32, 3), (190, 180, 168), np.uint8)]
+        for scale in (0.45, 1.0, 1.6):
+            pieces = [{role: np.concatenate((np.clip(tile[..., :3] * scale, 0, 255), tile[..., 3:]), axis=2).astype(np.uint8)
+                       for role, tile in variant.items()} for variant in base]
+            for floor in floors:
+                doors = box_door.compose(pieces, box_door.leaf_sample(planks(), 32), floor=floor)
+                rows = {row["id"]: row for row in box_door.checks(doors, pieces, floor)}
+                for name in ("doorLeaf", "doorLines", "doorLight", "doorSeams", "doorStates"):
+                    if scale > 1 and floor is not None and floor.mean() > 150 and name == "doorLines":
+                        continue  # a lit line cannot stand above a floor this pale; 05 says so (below)
+                    self.assertTrue(rows[name]["ok"], (scale, None if floor is None else floor[0, 0], rows[name]))
+
+    def test_a_leaf_lost_in_its_wall_is_named(self):
+        pieces, doors = setup(32)
+        flat = box_door.compose(pieces, box_door.leaf_sample(planks(), 32))
+        face = box_door.wall_light(pieces)
+        for side in box_door.SIDES:
+            picture = flat[side]["closed"].astype(float)
+            picture[..., :3] *= face[box_door.FACE_OF[side]] / box_door.leaf_light(flat)[side]
+            flat[side]["closed"] = np.clip(picture, 0, 255).astype(np.uint8)
+        rows = {row["id"]: row for row in box_door.checks(flat, pieces)}
+        self.assertFalse(rows["doorLeaf"]["ok"], rows["doorLeaf"])
+
+    def test_lit_lines_lost_on_a_pale_floor_are_named(self):
+        pieces = box_wall.compose(blue_stone(), 32)
+        floor = np.full((32, 32, 3), (250, 250, 250), np.uint8)
+        doors = box_door.compose(pieces, box_door.leaf_sample(planks(), 32), floor=floor)
+        rows = {row["id"]: row for row in box_door.checks(doors, pieces, floor)}
+        self.assertFalse(rows["doorLines"]["ok"], rows["doorLines"])
+
     def test_checks_after_the_palette(self):
         pieces, doors = setup(16)
         atlas = box_door.atlas(doors)

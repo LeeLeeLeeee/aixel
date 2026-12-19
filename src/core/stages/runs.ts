@@ -1503,8 +1503,14 @@ async function prepareTilePixelInputs(
 ) {
   const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
   // W96: a door set composes at 02 from its pinned wall set's atlas, beside the leaf material in input.png.
+  // Its wall set's floor (when chosen) goes beside it: the leaf and the lit lines are drawn apart from it.
   await rm(join(runDir, 'wall.png'), { force: true })
-  if (tile?.settings.kind === 'door') await writeFile(join(runDir, 'wall.png'), (await doorWall(prepared.asset, prepared, tile.settings)).png)
+  await rm(join(runDir, 'floor.png'), { force: true })
+  if (tile?.settings.kind === 'door') {
+    const wall = await doorWall(prepared.asset, prepared, tile.settings)
+    await writeFile(join(runDir, 'wall.png'), wall.png)
+    if (wall.floor) await writeFile(join(runDir, 'floor.png'), wall.floor)
+  }
   // M54: a design the app joined from two materials (or 경계 다듬기 redrew) gets its island and band, so 02 puts the
   // materials back outside the band. Any other confirmed design, an older hand-drawn one included, stays as drawn.
   await rm(join(runDir, 'island-base.png'), { force: true })

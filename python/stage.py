@@ -567,7 +567,8 @@ def box_door_pixelize(source, spec, run_dir):
                            "디자인 단계에서 벽 세트를 다시 골라 주세요.")
     pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
     leaf = box_door.leaf_sample(source, door["tileSize"])
-    image = np.ascontiguousarray(box_door.atlas(box_door.compose(pieces, leaf, door["states"]), door["states"]))
+    floor = pixel.load_rgba(run_dir / "floor.png") if (run_dir / "floor.png").exists() else None
+    image = np.ascontiguousarray(box_door.atlas(box_door.compose(pieces, leaf, door["states"], floor), door["states"]))
     return image, spec["palette"] or suggested_palette(image, spec["maxColors"])
 
 
@@ -582,8 +583,9 @@ def box_door_notices(image, spec, run_dir):
         return []
     pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
     doors = box_door.from_atlas(image, door["tileSize"], door["states"])
+    floor = pixel.load_rgba(run_dir / "floor.png") if (run_dir / "floor.png").exists() else None
     return [check(row["id"], box_door.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름")
-            for row in box_door.checks(doors, pieces)]
+            for row in box_door.checks(doors, pieces, floor)]
 
 
 def box_wall_inspect(image, spec, colors, skips, palette=True):

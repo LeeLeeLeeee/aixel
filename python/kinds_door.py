@@ -52,7 +52,7 @@ def run(folder, spec, args, review, *, skips=None):
         return checks, {}
     doors = box_door.from_atlas(source, size, states)
     rows = [check(row["id"], box_door.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름", level="block")
-            for row in box_door.checks(doors, pieces)]
+            for row in box_door.checks(doors, pieces, floor)]
     checks.extend(skips.keep(rows))
     review("room.png", ROOM_LABEL, rooms(doors, pieces, floor, states, size))
     return checks, {}
