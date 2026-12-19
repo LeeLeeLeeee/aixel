@@ -53,8 +53,6 @@ def parts(size):
         "high": dim["highHeight"], "low": dim["lowHeight"],
         "leaf": max(1, min(dim["highHeight"], box.whole(dim["highHeight"] * RULES["leaf"]["height"]))),
         "line": max(.5, band * RULES["line"]), "jambLine": max(.5, band * RULES["jambLine"]),
-        "plate": max(2, box.whole(size * box_door.RULES["lock"]["plate"])),
-        "hole": max(1, box.whole(size * box_door.RULES["lock"]["hole"])),
     }
 
 
@@ -178,16 +176,22 @@ def regions(side, bank, size, state):
     lock = np.zeros(drawn.shape, bool)
     hole = np.zeros(drawn.shape, bool)
     if state == "locked":
+        # The lock plate sits in the middle of the leaf's front, or of its top when the front is too low (a low door),
+        # a share of that face's width so it reads at every size.
+        lock_rules = RULES["lock"]
         face = leaf & ~door.cap
-        ys, _ = np.nonzero(face)
-        place = face if len(ys) and ys.max() - ys.min() + 1 >= p["plate"] + 2 else leaf & door.cap
+        ys, xs = np.nonzero(face)
+        plate = max(2, box.whole((xs.max() - xs.min() + 1) * lock_rules["plate"])) if len(xs) else 2
+        place = face if len(ys) and ys.max() - ys.min() + 1 >= plate + 2 else leaf & door.cap
         ys, xs = np.nonzero(place)
         if len(ys):
+            plate = max(2, box.whole(min(xs.max() - xs.min() + 1, ys.max() - ys.min() + 1) * lock_rules["plate"]))
+            hole_size = max(1, min(plate - 1, box.whole(plate * lock_rules["hole"])))
             cy, cx = (ys.min() + ys.max() + 1) // 2, (xs.min() + xs.max() + 1) // 2
-            top, left = cy - p["plate"] // 2, cx - p["plate"] // 2
-            lock[top:top + p["plate"], left:left + p["plate"]] = True
-            inner = (p["plate"] - p["hole"]) // 2
-            hole[top + inner:top + inner + p["hole"], left + inner:left + inner + p["hole"]] = True
+            top, left = cy - plate // 2, cx - plate // 2
+            lock[top:top + plate, left:left + plate] = True
+            inner = (plate - hole_size) // 2
+            hole[top + inner:top + inner + hole_size, left + inner:left + inner + hole_size] = True
             lock &= place
             hole &= place
     return {"leaf": leaf, "jamb": jamb, "jambLine": jamb_line, "threshold": threshold, "line": line,
@@ -291,8 +295,11 @@ def frame(atlas, size, leaf, side, bank, state, light):
         target = light["leaf"] * light["walls"][side, bank]
         lit = box.scaled(lit, np.full(len(lit), target / max(float((lit @ box.LUMA).mean()), 1)))
         out[mask, :3] = box.half_up(lit)
-    out[part["lock"], :3] = bright
-    out[part["hole"], :3] = foot
+    # The plate takes whichever of the lit line and the wall's foot stands further from the leaf, the hole the other.
+    leaf_light = mean_light(out, part["leaf"] & ~part["lock"] & ~part["hole"])
+    plate, hole = (foot, bright) if abs(box_door.luma(foot) - leaf_light) > abs(box_door.luma(bright) - leaf_light) else (bright, foot)
+    out[part["lock"], :3] = plate
+    out[part["hole"], :3] = hole
     out[..., 3] = part["opaque"] * 255
     out[~part["opaque"], :3] = 0
     return out
