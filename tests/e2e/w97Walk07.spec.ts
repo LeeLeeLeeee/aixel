@@ -576,8 +576,11 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         for (const motion of ['걷기', '등불 휘두르기']) {
           if (!(await page.locator('.ws-crumb-menu').first().textContent())?.includes(motion)) await menu(new RegExp('^' + motion))
           await expectMotion(page, motion)
+          const repeat = button('반복')
+          if (await repeat.getAttribute('aria-pressed') === 'false') await repeat.click()
           await button('재생').click()
           await button('멈춤').click()
+          await expect(button('재생')).toBeEnabled()
           const handle = await openAsset(fixture.library, assetId)
           const stageId = 'motion-' + handle.meta.motions[motion]
           const store = await stage(stageId)
