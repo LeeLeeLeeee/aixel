@@ -223,6 +223,36 @@ def scale_for(spec, source, bodies, cell_step):
     return float(np.median(close)) if len(close) >= spec["rules"]["minStandingCuts"] else cell_step
 
 
+def support_row(coverage, draft, unobstructed):
+    """Recover a short missing sole edge, never a thin or long attached object."""
+    visible = draft[..., 3] > 0
+    marked = coverage == 255
+    contact = marked & visible
+    if not contact.any():
+        return None
+    bottom = int(np.nonzero(contact)[0].max())
+    result = bottom
+    # A gap in a column breaks contact. Outside the box only a full-width continuation counts.
+    edges = np.flatnonzero(np.diff(np.r_[False, marked[bottom], False]))
+    for left, right in edges.reshape(-1, 2):
+        width = right - left
+        columns = contact[bottom, left:right].copy()
+        row = bottom
+        while row + 1 < len(visible):
+            columns &= unobstructed[row+1, left:right] & visible[row+1, left:right]
+            partial = coverage[row+1, left:right] > 0
+            marked_edge = (columns & partial).sum() * 2 > width
+            same_edge = columns.all() and np.array_equal(draft[row, left:right], draft[row+1, left:right])
+            if not marked_edge and not same_edge:
+                break
+            row += 1
+            if (row - bottom) * 2 > width:
+                row = bottom
+                break
+        result = max(result, row)
+    return result
+
+
 def render(spec, cell, cut, step, pitch, palette, folder, result):
     rules = spec["rules"]
     image, grid = recover(cell, pitch, rules["gridContrast"])
@@ -258,9 +288,9 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
     if spec["draftMethod"] == "dominant":
         stage.apply_dominant_colors(mapped, draft)
     # Only wholly covered output cells may be edited. Other parts win ties.
-    def mask(label):
-        part = Image.fromarray((owner == label).astype(np.uint8)*255)
-        return np.array(part.resize((tw, th), Image.Resampling.BOX)) == 255
+    def coverage(area):
+        part = Image.fromarray(area.astype(np.uint8)*255)
+        return np.array(part.resize((tw, th), Image.Resampling.BOX))
     visible = draft[..., 3] > 0
     sy, sx = np.nonzero(visible)
     if not len(sy):
@@ -269,11 +299,17 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
     x, y = (width-tw)//2, (height-th)//2
     floor = spec["groundY"]
     foot_y = None
-    if not character:
-        # Only the marked contact counts, even if a blade touches the shoe.
-        feet = mask(2) & visible
-        if feet.any():
-            foot_y = int(np.nonzero(feet)[0].max())
+    if not character and (owner == 2).any():
+        unobstructed = coverage((owner == 0) | (owner == 2)) == 255
+        for region in cut["regions"]:
+            if region["part"] != "foot":
+                continue
+            area = box_slice(region["box"], owner.shape)
+            foot = np.zeros_like(owner, bool)
+            foot[area] = owner[area] == 2
+            bottom = support_row(coverage(foot), draft, unobstructed)
+            if bottom is not None and (foot_y is None or bottom > foot_y):
+                foot_y = bottom
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())
         y = height-th-1
@@ -295,7 +331,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
     inside = (dx >= 0) & (dy >= 0) & (dx < width) & (dy < height)
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[dy[inside], dx[inside]] = draft[sy[inside], sx[inside]]
-    allowed = inside & mask(1)[sy, sx]
+    allowed = inside & (coverage(owner == 1)[sy, sx] == 255)
     path = folder / ("draft-%d.png" % cut["cell"])
     Image.fromarray(canvas).save(path)
     result.update(drawn=True, draft=str(path), grid=grid, x=x, y=y, clipped=int((~inside).sum()),

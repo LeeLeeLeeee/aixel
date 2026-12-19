@@ -1,6 +1,6 @@
 import { copyFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { modelFolderJson, modelJointGaps, skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
@@ -13,6 +13,8 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { modelOverlapCheck, rigLayer } from '../../src/core/stages/rigStages'
 import { versionRef } from '../../src/core/stages/state'
 import { EditorSession } from '../../src/main/editorService'
+import * as mannequinModel from '../../src/shared/mannequinModel'
+import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -260,4 +262,31 @@ it('검 끝이 발 아래까지 내려가도 06 뼈대의 바닥 줄은 맞춘 �
   for (let y = 40; y < 64; y++) setPixel(picture, 38, y, '#c0602e')
   fit.ground.y = 60
   expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(59)
+})
+
+it('쿼터뷰에서는 모형 중심보다 아래에 보이는 가까운 발이 바닥 줄이다', () => {
+  const fit = { ...initialFit('humanoid', { azimuth: 315, elevation: 30 }, box()), rest: {} }
+  const picture = modelPicture(fit)
+  const bottom = opaqueBox(picture)!.bottom
+  expect(bottom).toBeGreaterThan(Math.ceil(fit.ground.y) - 1)
+  expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(bottom)
+  for (let y = 40; y < 64; y++) setPixel(picture, 38, y, '#c0602e')
+  expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(bottom)
+})
+
+it('발보다 낮은 꼬리와 그림에 없는 발 투영은 바닥 줄에서 뺀다', () => {
+  const fit = { ...initialFit('humanoid', { azimuth: 315, elevation: 30 }, box()), rest: {} }
+  const picture = modelPicture(fit)
+  const mask = mannequinModel.partMask(fit, mannequinModel.posedModel(fit), 64, 64)
+  mask.cells[62 * 64 + 10] = mask.parts.push('tail')
+  setPixel(picture, 10, 62, '#c0602e')
+  setPixel(picture, 0, 63, '#c0602e')
+  const projection = vi.spyOn(mannequinModel, 'partMask').mockReturnValue(mask)
+  try {
+    expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(59)
+    picture.data.fill(0, 59 * 64 * 4, 60 * 64 * 4)
+    expect(skeletonFromModel(fit, 'biped', picture).groundY).toBe(58)
+  } finally {
+    projection.mockRestore()
+  }
 })

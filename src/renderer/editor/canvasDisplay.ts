@@ -23,7 +23,7 @@ function subscribeBackground(onChange: () => void): () => void {
 }
 
 export function useCanvasBackground(): CanvasBackground {
-  return useSyncExternalStore(subscribeBackground, readBackground)
+  return useSyncExternalStore(subscribeBackground, readBackground, () => canvasBackground(null))
 }
 
 export function setCanvasBackground(value: CanvasBackground): void {

@@ -89,7 +89,7 @@ function bendSide(fit: MannequinFit, chain: [string, string], end: string): 1 | 
  * The 05 skeleton of the model's rest pose, as seen from the fit's camera on the 04 canvas: a bone per model part
  * (pivot = its joint cell), IK chains from the template's limb chains, tips at the parts with no child, `side` from
  * which of a limb pair is nearer the camera (`centre` when neither is), and slots back to front by camera depth.
- * Ground comes from the fitted floor point, height from the picture. A custom side view can also get its leg joints from the picture.
+ * Ground and height follow the picture, excluding overhanging props from the floor. A custom side view can also get its leg joints from the picture.
  */
 export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped' | 'custom', picture: Rgba): RigSkeleton {
   const box = opaqueBox(picture)
@@ -138,7 +138,14 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
     return Math.abs(da - db) < SAME_DEPTH ? order.get(a.bone)! - order.get(b.bone)! : da - db
   })
   const floor = Math.ceil(fit.ground.y) - 1
-  const groundY = floor >= 0 && floor < picture.height ? floor : box.bottom
+  let groundY = box.bottom
+  if (floor >= 0 && box.bottom > floor) {
+    // In a tilted view the near foot can project below the model's ground point.
+    const mask = partMask(fit, model, picture.width, picture.height)
+    const last = mask.cells.findLastIndex((part, index) =>
+      part !== 0 && template.contacts.includes(mask.parts[part - 1]) && picture.data[index * 4 + 3] !== 0)
+    groundY = Math.min(box.bottom, Math.max(floor, Math.floor(last / picture.width)))
+  }
   const skeleton: RigSkeleton = { body, groundY, height: box.bottom - box.top + 1, bones, ik, tips, rest: null, slots }
   bindDrawnSideLegs(fit, model, picture, skeleton)
   skeleton.rest = {

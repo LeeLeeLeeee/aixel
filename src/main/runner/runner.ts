@@ -170,6 +170,9 @@ interface Live<P, S> {
   tool: ToolState
   cancelRequested: boolean
   publishing?: boolean
+  ending?: RunRecord
+  saveFailed?: 'backed-up' | 'unsaved'
+  onSaveFailed?: () => void
   pendingSave?: Promise<void>
   busy: boolean
   ended: Promise<void>
@@ -385,7 +388,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   let closing = false
   const owner = newOwner((runId) => {
     const l = runs.get(runId)
-    return l !== undefined && !l.foreign && !ended(l.record.view.state)
+    return l !== undefined && !l.foreign && !ended(l.record.view.state) && !(closing && l.saveFailed === 'backed-up')
   })
 
   const emit = (l: Live<P, S>): void => {
@@ -393,17 +396,18 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const { target } = l.record.view
     if (!isLibraryTarget(target)) opts.bridge.notifyStageChanged?.(target)
   }
-  const save = (l: Live<P, S>): Promise<void> => {
+  const save = (l: Live<P, S>, record = l.record): Promise<void> => {
+    if (l.ending && record !== l.ending) return Promise.resolve()
     const file = join(l.folder, 'run.json')
     // Queue writes so a progress update cannot rename over the terminal record.
-    const data = JSON.stringify(l.record, null, 2) + '\n'
+    const data = JSON.stringify(record, null, 2) + '\n'
     const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(() => writeFileAtomic(file, data))
     l.pendingSave = pending
     return pending
   }
 
-  const note = (l: Live<P, S>, text: string): void => {
-    const line = { at: now(), text: oneLine(text, 300) }
+  const note = (l: Live<P, S>, text: string, at = now()): void => {
+    const line = { at, text: oneLine(text, 300) }
     l.output.lines.push(line)
     if (l.output.lines.length > MEMORY_LINES) l.output.lines.shift()
     l.record.view.progress = { ...l.record.view.progress, lastLine: line.text, lastLineAt: line.at }
@@ -503,8 +507,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             if (!known) await settleDecision(l)
             continue
           }
-          l.foreign = record.owner !== null && (await ownerAlive(record.owner, runId))
-          if (!l.foreign) await closeLost(l)
+          // Leave the run outside our queue until recovery commits. A failed read can then retry.
+          l.foreign = true
+          if (!record.owner || !await ownerAlive(record.owner, runId)) await closeLost(l)
         }
       }
     })
@@ -514,9 +519,29 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const closeLost = async (l: Live<P, S>): Promise<void> => {
-    await dropAiDraft(l)
-    l.record.view = { ...l.record.view, state: 'failed', stopping: false, ahead: null, endedAt: now(), failure: { reason: LOST, detail: null, code: 'run-lost' } }
-    await save(l)
+    const file = join(l.folder, 'ending.json')
+    const backup = await readJson(file).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined
+      throw error
+    })
+    if (backup !== undefined) {
+      const pending = parseRecord(backup)
+      if (!pending || pending.view.runId !== l.record.view.runId || !ended(pending.view.state)) {
+        throw new Error('저장하지 못한 종료 기록을 읽을 수 없습니다.')
+      }
+      await save(l, pending)
+      l.record = pending
+      await rm(file, { force: true }).catch(() => undefined)
+    } else {
+      await dropAiDraft(l)
+      const lost: RunRecord = {
+        ...l.record,
+        view: { ...l.record.view, state: 'failed', stopping: false, ahead: null, endedAt: now(), failure: { reason: LOST, detail: null, code: 'run-lost' } }
+      }
+      await save(l, lost)
+      l.record = lost
+    }
+    l.foreign = false
     emit(l)
     l.resolveEnded()
   }
@@ -598,7 +623,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     Number(isReview(b)) - Number(isReview(a)) || a.record.view.queuedAt.localeCompare(b.record.view.queuedAt)
 
   const queued = (): Live<P, S>[] =>
-    [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'queued').sort(startOrder)
+    [...runs.values()].filter((l) => !l.foreign && !l.ending && l.record.view.state === 'queued').sort(startOrder)
 
   const renumberQueue = (): void => {
     const ahead = { cli: 0, app: 0 }
@@ -614,7 +639,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const pump = (): void => {
     if (closing) return
     const running = { cli: 0, app: 0 }
-    for (const { foreign, record: { view } } of runs.values()) {
+    for (const { foreign, saveFailed, record: { view } } of runs.values()) {
+      if (saveFailed) return
       if (!foreign && view.state === 'running') running[view.worker.type]++
     }
     for (const l of queued()) {
@@ -1395,14 +1421,34 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const close = async (l: Live<P, S>, patch: Partial<RunView>, line: string): Promise<void> => {
     if (l.process.killTimer) clearTimeout(l.process.killTimer)
     l.process.abort = null
-    l.record.view = { ...l.record.view, stopping: false, ahead: null, endedAt: now(), ...patch }
-    note(l, line)
-    await save(l)
-    if (!(l.record.method && l.busy)) publishClosed(l)
+    if (l.ending || ended(l.record.view.state)) return
+    // The running view keeps its queue slot until the terminal snapshot reaches disk.
+    const endedAt = now()
+    const progress = { ...l.record.view.progress, lastLine: oneLine(line, 300), lastLineAt: endedAt }
+    const terminal: RunRecord = {
+      ...l.record, view: { ...l.record.view, stopping: false, ahead: null, endedAt, progress, ...patch }
+    }
+    l.ending = terminal
+    try {
+      await save(l, terminal)
+    } catch (error) {
+      // A restart must distinguish a finished result from an interrupted worker.
+      const backedUp = await writeJsonAtomic(join(l.folder, 'ending.json'), terminal).then(() => true, () => false)
+      note(l, `종료 기록을 저장하지 못했습니다. ${backedUp ? '다시 열면 저장을 재시도합니다.' : '복구 기록도 저장하지 못했습니다.'} ${errorText(error)}`)
+      l.saveFailed = backedUp ? 'backed-up' : 'unsaved'
+      l.onSaveFailed?.()
+      emit(l)
+      return
+    }
+    l.record = terminal
+    l.ending = undefined
+    note(l, line, endedAt)
+    // A listener may decide immediately. finishProcess publishes after it releases the lock.
+    if (!l.busy) publishClosed(l)
   }
 
   const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, code: ErrorCode = errorCodeFor(`${reason}\n${detail ?? ''}`, 'unknown', l.record.view.worker.type === 'cli' ? l.record.view.worker.choice.tool : undefined), codexIssue?: RunCodexIssue): Promise<void> => {
-    if (ended(l.record.view.state)) return
+    if (l.ending || ended(l.record.view.state)) return
     if (l.cancelRequested) return finishCanceled(l)
     const { end, lastError, lastStderr, imageModeration } = l.output
     const filtered = isAssetLive(l) && l.record.view.target.stageId === '01-design' && l.record.request.task.kind !== 'check' &&
@@ -1417,7 +1463,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
 
   const finishCanceled = async (l: Live<P, S>, late = false): Promise<void> => {
-    if (ended(l.record.view.state)) return
+    if (l.ending || ended(l.record.view.state)) return
     await cutKey(l)
     await dropAiDraft(l)
     const lateResultRefused = l.record.view.lateResultRefused || late
@@ -1531,7 +1577,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const finishProcess = async (
     l: Live<P, S>, toolId: RunTool, repeat?: (answer: string | null) => void, first?: string | null, reviewCount?: number
   ): Promise<void> => {
-    if (ended(l.record.view.state) || l.busy) return
+    if (l.ending || ended(l.record.view.state) || l.busy) return
     l.busy = true
     try {
       if (l.cancelRequested) return await finishCanceled(l)
@@ -1624,7 +1670,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       }
     } finally {
       l.busy = false
-      if (l.record.method && ended(l.record.view.state)) publishClosed(l)
+      if (ended(l.record.view.state)) publishClosed(l)
     }
   }
 
@@ -1635,7 +1681,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!l) return refuse('없는 실행입니다')
     const { state } = l.record.view
     if (ended(state)) return refuse('이미 끝난 실행입니다', l.record.view)
-    if (l.publishing) return refuse('이미 실행 결과를 등록하는 중입니다.', l.record.view)
+    if (l.ending || l.publishing) return refuse('이미 실행 결과를 등록하는 중입니다.', l.record.view)
     if (l.foreign) return refuse(`다른 프로그램(프로세스 ${l.record.owner?.pid ?? '?'})에서 도는 실행이라 여기서 끊을 수 없습니다`, l.record.view)
     l.cancelRequested = true
     if (state === 'queued') {
@@ -1895,14 +1941,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     },
     noteRefused(runId, tool, message) {
       const l = runs.get(runId)
-      if (!l || ended(l.record.view.state)) return
+      if (!l || l.ending || ended(l.record.view.state)) return
       addRefused(l, `${tool}: ${message.split('\n')[0]}`)
       void save(l).catch(() => undefined)
       emit(l)
     },
     noteLateCall(runId) {
       const l = runs.get(runId)
-      if (!l || l.record.view.state === 'done' || l.record.view.lateResultRefused) return
+      if (!l || l.ending || l.record.view.state === 'done' || l.record.view.lateResultRefused) return
       if (!l.cancelRequested) return
       l.record.view = { ...l.record.view, lateResultRefused: true }
       note(l, '끊은 열쇠로 온 도구 호출을 받지 않았습니다.')
@@ -1913,7 +1959,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       closing = true
       const active = [...runs.values()].filter((l) => !l.foreign && !ended(l.record.view.state))
       if (!active.length) return undefined
-      return Promise.allSettled(active.map((l) => l.publishing ? l.ended : cancel(l.record.view.runId, reason, true)))
+      return Promise.allSettled(active.map(async (l) => {
+        if (!l.publishing && !l.ending) return cancel(l.record.view.runId, reason, true)
+        if (!l.saveFailed) await Promise.race([l.ended, new Promise<void>(resolve => { l.onSaveFailed = resolve })])
+        if (l.saveFailed === 'unsaved') {
+          await writeJsonAtomic(join(l.folder, 'ending.json'), l.ending)
+          l.saveFailed = 'backed-up'
+        }
+      }))
         .then((results) => {
           for (const result of results) if (result.status === 'rejected') throw result.reason
         })

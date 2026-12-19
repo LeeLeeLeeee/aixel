@@ -415,8 +415,8 @@ describe('결정 기록 저장 순서', () => {
     const runFile = join(stage.asset.dir, 'runs', runId, 'run.json')
     const aiDraft = openAiDraft(stage.asset, target.stageId, runId)
     const beforeRenames: { record: unknown; aiDraftExists: boolean }[] = []
-    const write = fsx.writeJsonAtomic
-    const stopped = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation((path, value, hooks) => {
+    const write = fsx.writeFileAtomic
+    const stopped = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation((path, value, hooks) => {
       if (path !== runFile) return write(path, value, hooks)
       return write(path, value, {
         async beforeRename(finalPath) {
@@ -444,4 +444,63 @@ describe('결정 기록 저장 순서', () => {
     expect(await aiDraft.hasDraft()).toBe(last.aiDraftExists)
     expect(await fsx.readJson(runFile)).toMatchObject({ aiDraft: last.aiDraftExists ? aiDraft.stageId : null })
   })
+})
+
+it.each(['즉시', '종료 시 재시도'])('종료 기록 저장이 실패하면 완료와 다음 실행을 보류하고 미결 작업본을 복구한다 (복구 기록 저장 %s)', async (backup) => {
+  const { stage, base, target } = await pixelStage()
+  const next = await pixelStage()
+  const notifications: string[] = []
+  const runner = createRunner({
+    bridge: { ...defaultBridge, prepareStageCli: async () => ({ prompt: '빛을 더하기', write: true }) },
+    keys: new KeyRing(), mcpUrl: async () => 'http://127.0.0.1:9/mcp', limit: 1,
+    toolPaths: { codex: await cliProgram() }, onChanged: view => notifications.push(view.state)
+  })
+  runners.push(runner)
+  const writeJson = fsx.writeJsonAtomic
+  const backupFault = vi.spyOn(fsx, 'writeJsonAtomic').mockImplementation(async (path, data, hooks) => {
+    if (backup === '종료 시 재시도' && path.endsWith('/ending.json')) throw new Error('복구 기록 쓰기 실패')
+    return writeJson(path, data, hooks)
+  })
+  let saving = false
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  const write = fsx.writeFileAtomic
+  const fault = vi.spyOn(fsx, 'writeFileAtomic').mockImplementation(async (path, data, hooks) => {
+    if (path.startsWith(stage.asset.dir + '/') && path.endsWith('/run.json') && JSON.parse(data.toString()).view.state === 'done') {
+      saving = true
+      await wait
+      throw new Error('종료 기록 쓰기 실패')
+    }
+    return write(path, data, hooks)
+  })
+  const first = await runner.start({ target, worker: CLI, task: REASON, seenDraftHash: documentHash(base) })
+  if (!first.ok) throw new Error(first.error)
+  const { runId } = first.run
+  const settled = vi.fn()
+  void runner.settled(runId).then(settled)
+  await vi.waitFor(() => expect(saving).toBe(true), { timeout: 5000 })
+  const second = await runner.start({ target: next.target, worker: CLI, task: REASON, seenDraftHash: documentHash(next.base) })
+  release()
+  if (!second.ok) throw new Error(second.error)
+  await vi.waitFor(() => expect(runner.get(runId)?.progress.lastLine).toContain('종료 기록을 저장하지 못했습니다'))
+  expect(notifications).not.toContain('done')
+  expect(settled).not.toHaveBeenCalled()
+  expect(runner.get(runId)?.state).toBe('running')
+  expect(runner.get(second.run.runId)?.state).toBe('queued')
+  const file = join(stage.asset.dir, 'runs', runId, 'run.json')
+  expect(await fsx.readJson(file)).toMatchObject({ view: { state: 'running' } })
+  expect(await fsx.exists(join(stage.asset.dir, 'runs', runId, 'ending.json'))).toBe(backup === '즉시')
+  backupFault.mockRestore()
+  await runner.stopAll('앱 종료')
+  const reopened = runnerFor(defaultBridge)
+  await expect(reopened.assetRuns(target.root, target.assetId)).rejects.toThrow('종료 기록 쓰기 실패')
+  expect(reopened.get(runId)?.state).toBe('running')
+  expect(await openAiDraft(stage.asset, target.stageId, runId).hasDraft()).toBe(true)
+  fault.mockRestore()
+  await reopened.assetRuns(target.root, target.assetId)
+  expect(reopened.get(runId)).toMatchObject({ state: 'done', decision: 'waiting' })
+  expect(await fsx.readJson(file)).toMatchObject({ view: { state: 'done', decision: 'waiting' } })
+  expect(await openAiDraft(stage.asset, target.stageId, runId).hasDraft()).toBe(true)
+  expect(await reopened.result(runId)).not.toBeNull()
+  expect((await reopened.discard(runId)).ok).toBe(true)
 })
