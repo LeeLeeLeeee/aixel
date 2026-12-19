@@ -570,9 +570,14 @@ def box_door_pixelize(source, spec, run_dir):
     if not wall_file.exists():
         raise StageFailure("design", "벽 세트 그림이 없습니다.", "wall.png 없음", "문틀은 벽 세트에 맞춰 그립니다.",
                            "디자인 단계에서 벽 세트를 다시 골라 주세요.")
-    pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
     leaf = box_door.leaf_sample(source, door["tileSize"])
     floor = pixel.load_rgba(run_dir / "floor.png") if (run_dir / "floor.png").exists() else None
+    if door["view"] == "quarter":
+        import quarter_box_door
+        doors = quarter_box_door.compose(pixel.load_rgba(wall_file), leaf, door["tileSize"], door["states"], floor)
+        image = np.ascontiguousarray(quarter_box_door.to_atlas(doors, door["states"]))
+        return image, spec["palette"] or suggested_palette(image, spec["maxColors"])
+    pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
     image = np.ascontiguousarray(box_door.atlas(box_door.compose(pieces, leaf, door["states"], floor), door["states"]))
     return image, spec["palette"] or suggested_palette(image, spec["maxColors"])
 
@@ -586,11 +591,25 @@ def box_door_notices(image, spec, run_dir):
     wall_file = run_dir / "wall.png"
     if not wall_file.exists():
         return []
-    pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
-    doors = box_door.from_atlas(image, door["tileSize"], door["states"])
     floor = pixel.load_rgba(run_dir / "floor.png") if (run_dir / "floor.png").exists() else None
-    return [check(row["id"], box_door.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름")
-            for row in box_door.checks(doors, pieces, floor)]
+    if door["view"] == "quarter":
+        import quarter_box_door
+        rows = quarter_box_door.checks(quarter_box_door.from_atlas(image, door["tileSize"], door["states"]),
+                                       pixel.load_rgba(wall_file), door["tileSize"], floor)
+        labels = quarter_box_door.LABELS
+    else:
+        pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
+        rows = box_door.checks(box_door.from_atlas(image, door["tileSize"], door["states"]), pieces, floor)
+        labels = box_door.LABELS
+    return [check(row["id"], labels[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름") for row in rows]
+
+
+def door_alpha(image, door, fits):
+    """Pixels off a door set's outline: every pixel of a top-down set, a quarter set's frames by their own outline."""
+    if not door or door["view"] != "quarter" or not fits:
+        return image[..., 3] != 255
+    import quarter_box_door
+    return image[..., 3] != quarter_box_door.alpha(door["tileSize"], door["states"]) * 255
 
 
 def box_wall_inspect(image, spec, colors, skips, palette=True):
@@ -599,10 +618,11 @@ def box_wall_inspect(image, spec, colors, skips, palette=True):
     from kinds_wall import box_alpha, box_piece_checks, quarter_checks
     import box_wall
     wall = spec["kindSpec"].get("wall")
+    door = spec["kindSpec"].get("door")
 
     width, height = spec["width"], spec["height"]
     fits = image.shape[:2] == (height, width)
-    holes = box_alpha(image, wall, fits) if wall else image[..., 3] != 255
+    holes = box_alpha(image, wall, fits) if wall else door_alpha(image, door, fits)
     checks = [
         check("canvas", "캔버스", fits, f"캔버스 기준은 {width}×{height}입니다.", f"{image.shape[1]}×{image.shape[0]}", level="block"),
         check("alpha", "빈 칸", not holes.any(), "벽 조각의 윤곽에 맞게 채워 주세요.", f"{holes.sum()}칸", level="block", mask=holes),

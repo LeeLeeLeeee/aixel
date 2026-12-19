@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PropJson } from '../../shared/kinds'
-import { DOOR_SIDE_LABELS, DOOR_SIDES, DOOR_STATE_LABELS, DOOR_STATES, type DoorSide, type DoorState, type TileKindSettings } from '../../shared/tileKinds'
+import { DOOR_SIDE_LABELS, DOOR_STATE_LABELS, DOOR_STATES, doorCell, doorFrames, type DoorSettings, type DoorSide, type DoorState, type DoorWallHeight, type TileKindSettings } from '../../shared/tileKinds'
 import { saveAssetMeta, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { sha256 } from '../hash'
@@ -20,18 +20,22 @@ import { exitSetClash, libraryExitSets } from './exitSets'
 /** The fixed UUID v5 namespace of every cell id. Never changed: gw finds a cell's earlier imports by its id. */
 export const DOOR_BUNDLE_NAMESPACE = '652e61a6-c5f4-4e86-a1fb-d171a5bf4350'
 
-/** RFC 4122 UUID v5 of `<door set assetId, lower case>:<side>:<state>` in `DOOR_BUNDLE_NAMESPACE`. */
-export function doorCellId(assetId: string, side: DoorSide, state: DoorState): string {
+/**
+ * RFC 4122 UUID v5 of `<door set assetId, lower case>:<side>:<state>` in `DOOR_BUNDLE_NAMESPACE`. A quarter set's
+ * low frames add `:low`; its high frames keep the top-down name (a set is one view or the other).
+ */
+export function doorCellId(assetId: string, side: DoorSide, state: DoorState, height?: DoorWallHeight): string {
   const hash = createHash('sha1').update(Buffer.from(DOOR_BUNDLE_NAMESPACE.replaceAll('-', ''), 'hex'))
-    .update(`${assetId.toLowerCase()}:${side}:${state}`).digest()
+    .update(`${assetId.toLowerCase()}:${side}:${state}${height === 'low' ? ':low' : ''}`).digest()
   hash[6] = (hash[6] & 0x0f) | 0x50
   hash[8] = (hash[8] & 0x3f) | 0x80
   const hex = hash.subarray(0, 16).toString('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-/** Every cell id a door set can have, in any of its versions (each side, each state). */
-export const doorCellIds = (assetId: string) => DOOR_SIDES.flatMap((side) => DOOR_STATES.map((state) => doorCellId(assetId, side, state)))
+/** Every cell id a door set of `view` can have, in any of its versions: each frame (a quarter set's low ones too), each state. */
+export const doorCellIds = (assetId: string, view: DoorSettings['view'] = 'top-down') =>
+  doorFrames({ view }).flatMap(({ side, height }) => DOOR_STATES.map((state) => doorCellId(assetId, side, state, height)))
 
 async function readExportVersion(dir: string): Promise<number> {
   const path = join(dir, 'export.json')
@@ -40,8 +44,8 @@ async function readExportVersion(dir: string): Promise<number> {
   return Number.isSafeInteger(exportVersion) ? Number(exportVersion) : 0
 }
 
-function crop(image: Rgba, x: number, y: number, size: number): Rgba {
-  const cell = blankImage(size, size)
+function crop(image: Rgba, x: number, y: number, width: number, height: number): Rgba {
+  const cell = blankImage(width, height)
   paste(cell, image, -x, -y)
   return cell
 }
@@ -63,23 +67,35 @@ async function moveIfThere(from: string, to: string): Promise<boolean> {
 export const doorCollision = (size: number) => ({ x: 0, y: size - Math.max(1, Math.round(size / 8)), width: size, height: Math.max(1, Math.round(size / 8)) })
 
 /**
+ * A quarter frame's prop.json placement, the wall piece's (docs/contracts/w96-quarter-box-wall.md): a T × 2T picture
+ * whose anchor is the floor diamond's centre [T/2, H + round(T/4)], H = 3T/2, and whose collision is that diamond's box.
+ */
+export function quarterDoorPlacement(size: number) {
+  const high = (3 * size) / 2
+  return { anchor: [size / 2, high + Math.floor((size + 2) / 4)] as [number, number], collision: { x: 0, y: high, width: size, height: size / 2 } }
+}
+
+/**
  * Publishes the cells of `version` (the door set's confirmed 05) under one export version and removes the bundles of
  * cells this version no longer has (잠김 left out on a later send), as one change: every cell is written to a temp
  * folder first; then the old bundles (the cells written and the cells dropped) are moved aside and the new ones moved in,
- * and only when every move went does it mark the version sent and drop the old bundles. On a failure the moves are undone,
- * the library keeps the bundles it had, and the version is not marked, so the send can be tried again.
+ * and only when every move went and the asset's export version and the version's sent mark are written does it drop the
+ * old bundles. On a failure at any of these steps the moves are undone, the export version goes back, the library keeps
+ * the bundles it had, and the version is not marked, so the send can be tried again.
  */
 export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: StageStore, version: VersionFile<PixelDocument>,
   settings: Extract<TileKindSettings, { kind: 'door' }>) {
   const doc = version.document
   const { tileSize: size, states, exitSet } = settings.door
+  const quarter = settings.door.view === 'quarter'
+  const cell = doorCell(settings.door)
   if (doc.finish?.kind !== 'door') throw new Error('문틀 벌의 마무리를 먼저 실행해 주세요.')
-  if (doc.width !== states.length * size || doc.height !== DOOR_SIDES.length * size) throw new Error('문틀 그림 크기가 설정과 다릅니다.')
+  if (doc.width !== states.length * cell.width || doc.height !== doorFrames(settings.door).length * cell.height) throw new Error('문틀 그림 크기가 설정과 다릅니다.')
   if (doc.palette.length < 2) throw new Error('그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다.')
   const clash = exitSetClash(await libraryExitSets(lib), exitSet, 'door', asset.meta.assetId)
   if (clash) throw new Error(clash)
   const atlas = await finishedKindPicture(asset, doc)
-  const ids = doorCellIds(asset.meta.assetId)
+  const ids = doorCellIds(asset.meta.assetId, settings.door.view)
   const exportVersion = Math.max(asset.meta.lastExportVersion, ...await Promise.all(ids.map((id) => readExportVersion(libraryPaths.export(lib.root, id))))) + 1
   const exportedAt = new Date().toISOString()
   const root = libraryPaths.exports(lib.root)
@@ -87,26 +103,28 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
   const run = randomBytes(4).toString('hex')
   const cells: { id: string; tmp: string; exportJson: Record<string, unknown> }[] = []
   const moved: { id: string; aside: string | null; placed: boolean }[] = []
+  const lastExportVersion = asset.meta.lastExportVersion
   try {
-    for (const [row, side] of DOOR_SIDES.entries()) {
+    for (const [row, { side, height }] of doorFrames(settings.door).entries()) {
       for (const [column, state] of states.entries()) {
-        const id = doorCellId(asset.meta.assetId, side, state)
-        const prop: PropJson = {
-          footprint: [1, 1], tileSize: size, anchor: [Math.floor(size / 2), size], collision: doorCollision(size),
-          exitFrame: true, exitSide: side, exitState: state, exitSet, exitLayer: 'floor'
-        }
+        const id = doorCellId(asset.meta.assetId, side, state, height)
+        // A quarter frame stands like its wall piece and is told apart by its height; it neither lies flat nor flips.
+        const prop: PropJson = quarter
+          ? { footprint: [1, 1], tileSize: size, ...quarterDoorPlacement(size), exitFrame: true, exitSide: side, exitState: state, exitSet, exitWallHeight: height }
+          : { footprint: [1, 1], tileSize: size, anchor: [Math.floor(size / 2), size], collision: doorCollision(size),
+            exitFrame: true, exitSide: side, exitState: state, exitSet, exitLayer: 'floor' }
         const files: Record<string, Buffer> = {
           'asset.json': json({ version: 1, kind: 'prop', palette: { file: null, colors: doc.palette } }),
-          'prop.png': encodePng(crop(atlas, column * size, row * size, size)),
+          'prop.png': encodePng(crop(atlas, column * cell.width, row * cell.height, cell.width, cell.height)),
           'prop.json': json(prop)
         }
         const exportJson = {
           version: 2, libraryId: lib.info.libraryId, assetId: id, exportVersion, exportedAt, kind: 'prop',
-          name: `${asset.meta.name} · ${DOOR_SIDE_LABELS[side]} ${DOOR_STATE_LABELS[state]}`, motions: {},
+          name: `${asset.meta.name} · ${DOOR_SIDE_LABELS[side]}${height === 'low' ? ' 낮게' : ''} ${DOOR_STATE_LABELS[state]}`, motions: {},
           files: Object.fromEntries(Object.entries(files).map(([path, bytes]) => [path, sha256(bytes)])),
           profile: asset.meta.profile,
           rig: { body: null, weaponPart: false, hasPartRig: false },
-          doorSet: { assetId: asset.meta.assetId.toLowerCase(), side, state }
+          doorSet: { assetId: asset.meta.assetId.toLowerCase(), side, state, ...(height && { height }) }
         }
         const tmp = join(root, `.tmp-${id}-${run}`)
         cells.push({ id, tmp, exportJson })
@@ -127,15 +145,19 @@ export async function publishDoorSet(lib: Library, asset: AssetHandle, stage: St
         entry.placed = true
       }
     }
+    asset.meta.lastExportVersion = exportVersion
+    await saveAssetMeta(asset)
+    await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
   } catch (error) {
     // When even the undo fails, an earlier mark of this version would say it is sent: it goes, so the send can be tried again.
     await undoDoorMoves(lib, moved).catch(() => rm(join(stage.dir, 'exported', `v${version.version}.json`), { force: true }))
     await Promise.all(cells.map(({ tmp }) => rm(tmp, { recursive: true, force: true })))
+    if (asset.meta.lastExportVersion !== lastExportVersion) {
+      asset.meta.lastExportVersion = lastExportVersion
+      await saveAssetMeta(asset).catch(() => undefined)
+    }
     throw error
   }
-  asset.meta.lastExportVersion = exportVersion
-  await saveAssetMeta(asset)
-  await writeJsonAtomic(join(stage.dir, 'exported', `v${version.version}.json`), { exportVersion, documentHash: version.documentHash })
   await Promise.all(moved.map(({ aside }) => aside ? rm(aside, { recursive: true, force: true }) : null))
   return { dir: libraryPaths.export(lib.root, cells[0].id), exportJson: cells[0].exportJson, cells: cells.length }
 }

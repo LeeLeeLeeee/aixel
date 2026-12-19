@@ -120,6 +120,8 @@ export interface ExitFrameFields {
   exitSet?: string
   /** W95 「바닥에 눕힘」: a top-down door frame drawn flat with the box walls, under every actor. Left out otherwise. */
   exitLayer?: 'floor'
+  /** W96 쿼터뷰 문틀 벌: the frame of a quarter box wall at its full height or with the room's front walls low. */
+  exitWallHeight?: 'high' | 'low'
 }
 
 export interface PropSettings extends ExitFrameFields {

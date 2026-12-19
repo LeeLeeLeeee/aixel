@@ -605,7 +605,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         {pieces.map((_, i) => <option key={i} value={i}>조각 {i + 1}</option>)}
       </select> : null}
       {changedWords ? <button className="ws-btn" onClick={() => setShowSettings(true)}>새 판 고르기</button> : null}
-      {boxWall && settings.wall.view === 'top-down' && stageId === WALL_FINISH_STAGE && stage.state === 'confirmed' && p.onMakeDoorSet
+      {boxWall && stageId === WALL_FINISH_STAGE && stage.state === 'confirmed' && p.onMakeDoorSet
         ? <button type="button" className="ws-btn" onClick={p.onMakeDoorSet}>이 벽에 맞는 문틀 벌 만들기</button> : null}
       {cut && brokenSeams ? <button className="ws-btn" disabled={!canEdit} onClick={() => void edit({ kind: 'restore-seams', cut: cut.id })}>이음 되돌리기</button> : null}
       {cut && p.candidate?.onFillHoles && !boxWall ? <button className="ws-btn" disabled={!canEdit} onClick={() => {

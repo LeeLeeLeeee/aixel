@@ -25,6 +25,8 @@ def rooms(doors, pieces, floor, states, size):
 
 
 def run(folder, spec, args, review, *, skips=None):
+    if spec["door"]["view"] == "quarter":
+        return run_quarter(folder, spec, args, review, skips=skips)
     settings, colors = spec["door"], spec["criteria"]["palette"]["colors"]
     size, states = settings["tileSize"], settings["states"]
     source = load_rgba(folder / "picture.png")
@@ -55,4 +57,42 @@ def run(folder, spec, args, review, *, skips=None):
             for row in box_door.checks(doors, pieces, floor)]
     checks.extend(skips.keep(rows))
     review("room.png", ROOM_LABEL, rooms(doors, pieces, floor, states, size))
+    return checks, {}
+
+
+def run_quarter(folder, spec, args, review, *, skips=None):
+    """05 of a quarter door set: its frames against the pinned quarter wall set, and the wall set's sample rooms with
+    four doors, turned and with the front walls low, closed beside open."""
+    import quarter_box_door as quarter
+
+    settings, colors = spec["door"], spec["criteria"]["palette"]["colors"]
+    size, states = settings["tileSize"], settings["states"]
+    source = load_rgba(folder / "picture.png")
+    walls = load_rgba(folder / "wall.png")
+    floor_file = folder / "floor.png"
+    floor = load_rgba(floor_file) if floor_file.exists() else None
+    width, height = quarter.canvas(size, states)
+    fits = source.shape == (height, width, 4)
+    if args.get("roomOnly"):
+        if fits:
+            review("room.png", ROOM_LABEL, quarter.review(walls, quarter.from_atlas(source, size, states), size, floor))
+        return [], {}
+    holes = source[..., 3] != quarter.alpha(size, states) * 255 if fits else np.ones(source.shape[:2], bool)
+    off = (source[..., 3] == 255) & ~np.isin(colour_keys(source), [int(color[1:], 16) for color in colors])
+    checks = [
+        check("fits", "크기", fits, f"문틀 {len(quarter.FRAMES)}줄 × 상태 {len(states)}칸 · {width}×{height}px",
+              f"{source.shape[1]}×{source.shape[0]}", level="block"),
+        tile_location_check("alpha", "빈 칸", f"문틀 윤곽과 다른 칸 {int(holes.sum())}개", holes, level="block"),
+        tile_location_check("palette", "팔레트", f"팔레트 밖 색 {int(off.sum())}개", off, level="block"),
+    ]
+    if not all(row["ok"] for row in checks):
+        for row in checks:
+            if not row["ok"]:
+                row["text"] += " 04 손질에서 고쳐 주세요."
+        return checks, {}
+    doors = quarter.from_atlas(source, size, states)
+    rows = [check(row["id"], quarter.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름", level="block")
+            for row in quarter.checks(doors, walls, size, floor)]
+    checks.extend(skips.keep(rows))
+    review("room.png", ROOM_LABEL, quarter.review(walls, doors, size, floor))
     return checks, {}

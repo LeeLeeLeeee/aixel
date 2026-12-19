@@ -34,7 +34,7 @@ import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, NewStyleField, type DesignSelection, type StartingPicture } from './InputFields'
 import { BodyPlanThumb } from './BodyPlanThumb'
-import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
+import { buildTile, doorWallFits, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../shared/scene'
@@ -482,7 +482,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
     if (id !== gameId) {
-      setTileForm((form) => ({ ...form, size: '', view: '', capHeight: '' }))
+      // W96: a 문틀 벌's wall set seen another way than the new game is let go (its list hides it there too).
+      const next = profiles.find((profile) => profile.gameId === id) ?? null
+      setTileForm((form) => ({ ...form, size: '', view: '', capHeight: '', ...(!doorWallFits(form.doorWall, next) && { doorWall: null }) }))
       setKindForm((form) => ({ ...form, tileSize: '', view: '' }))
     }
     setGameId(id)

@@ -71,6 +71,11 @@ export function PickCards<T extends string | number>({ label, cards, value, onPi
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
 const wallView = (profile: StageDefaults | null): TileView => profile ? profileView(profile) : 'quarter'
+
+/** W96: a 문틀 벌's wall set must be seen the way its game is (a top-down set for a top-down game, a quarter one for quarter). */
+export function doorWallFits(wall: AssetOutputChoice | null | undefined, profile: StageDefaults | null): boolean {
+  return !wall?.boxWall || wall.boxWall.view === wallView(profile)
+}
 const lowerModeOf = (form: TileForm, view: TileView) => form.lowerMode ?? (view === 'side' ? 'empty' : 'material')
 /** W84 rfcover: a new 빈 곳 덮개 is 16 pieces only (its edge goes by 맵 칠하기 · 경계 모양); 47장 빈 곳 assets made before stay as they are. */
 const layoutOf = (form: TileForm, view: TileView): 16 | 47 => lowerModeOf(form, view) === 'empty' ? 16 : form.layout
@@ -109,8 +114,9 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     const wall = form.doorWall ?? null
     const leaf = form.doorLeaf ?? null
     if (!wall?.version || !leaf?.version) inputWhy = '벽 세트와 문짝 재질 선택 필요'
+    else if (!doorWallFits(wall, profile)) inputWhy = '게임과 시점이 다른 벽 세트 · 다시 고르기'
     else inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version }, { slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
-    return { view: 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
+    return { view: wallView(profile) === 'quarter' ? 'quarter' as const : 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
       states: form.locked ? ['closed' as const, 'open' as const, 'locked' as const] : ['closed' as const, 'open' as const], exitSet: (form.exitSet ?? '').trim() }
   }
   const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'
@@ -119,7 +125,7 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
       ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
   const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.'
-    : kind === 'door' && wallView(profile) !== 'top-down' ? '문틀 벌은 탑다운 게임에서 만들 수 있습니다.' : null
+    : kind === 'door' && wallView(profile) === 'side' ? '문틀 벌은 탑다운이나 쿼터뷰 게임에서 만들 수 있습니다.' : null
   const why = wallWhy ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
 }
@@ -214,7 +220,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
     </div>
   }
   if (kind === 'door') {
-    const walls = outputs.filter(({ kind, version, boxWall }) => kind === 'wall' && version && boxWall)
+    const walls = outputs.filter(({ kind, version, boxWall }) => kind === 'wall' && version && boxWall?.view === (wallView(profile) === 'quarter' ? 'quarter' : 'top-down'))
     const value = (row: AssetOutputChoice | null | undefined) => row ? `${row.assetId}/${row.version?.version}` : ''
     return <div className="kind-fields">
       <label>벽 세트
@@ -235,7 +241,7 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
       <label>벌 이름
         <input className="input" aria-label="벌 이름" placeholder="예: root_gate" maxLength={32} value={form.exitSet ?? ''} onChange={(e) => onChange({ ...form, exitSet: e.target.value })} />
       </label>
-      <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽 · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
+      <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽{wallView(profile) === 'quarter' ? ' · 앞벽 낮게 아래·오른쪽' : ''} · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
     </div>
   }
   return <div className="kind-fields">
