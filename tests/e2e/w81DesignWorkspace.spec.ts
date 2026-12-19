@@ -581,8 +581,7 @@ test('아이템을 받은 픽셀화 결과로 2판, 게임 크기 미리보기�
       await button(page, '방패').click()
       await choose(page)
       const confirm = async (version: number) => {
-        await button(page, '보기').click()
-        await page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true }).click()
+        await button(page, '현재 그림으로 디자인 확정').click()
         await expect.poll(() => store.listVersions()).toEqual(Array.from({ length: version }, (_, i) => i + 1))
       }
       await confirm(1)

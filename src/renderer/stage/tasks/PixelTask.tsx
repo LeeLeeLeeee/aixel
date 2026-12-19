@@ -107,6 +107,7 @@ export function PixelTask(p: {
   reload: () => void
   onEditor: (stageId: string, method: string) => void
   onClassic?: (stageId: string) => void
+  onConfirmed?: () => void
   checks: React.ReactNode
   records: React.ReactNode
   workspace: {
@@ -248,6 +249,7 @@ export function PixelTask(p: {
     try {
       const r = await window.aixelStages.confirmTask(target, { confirmHash: task.confirmHash })
       if (!r.ok) return p.setFailed(r.error)
+      if (p.onConfirmed) return p.onConfirmed()
       p.setFailed(null)
       hold(r)
       setMessage(r.message ?? '픽셀 손질을 확정했습니다.')

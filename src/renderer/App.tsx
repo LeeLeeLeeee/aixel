@@ -65,7 +65,7 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
+  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; blocks?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
   | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
@@ -481,6 +481,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
         onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch })}
+        onBlocks={fromBatch || screen.fromSet ? undefined : () => setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, blocks: true })}
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch })}
@@ -526,6 +527,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.classic || screen.fromBatch || screen.fromSet) return null
   if (screen.send) return null
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
+  if (screen.blocks) return { kind: 'blocks' }
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : null
 }

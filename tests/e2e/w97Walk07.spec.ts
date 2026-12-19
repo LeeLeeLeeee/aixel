@@ -18,7 +18,7 @@ import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
-import { expectMotion, openStage } from './w82Tabs'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const cutStructureWhy = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
@@ -161,6 +161,8 @@ exec "$(cat "$dir/python-path")" "$@"
       await confirm.click()
       await expect.poll(async () => (await touch.latestVersion())?.version).toBe((previous?.version ?? 0) + 1)
       expect(await pixelsOf(asset, (await touch.latestVersion())!.document)).toEqual(painted)
+      await expect(currentStage(page)).toHaveText('덩어리')
+      await shot(page, testInfo, '01-touch-confirmed')
     })
   } finally {
     await fixture.dispose()
@@ -321,7 +323,8 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const expectChoices = async () => {
           for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(label)).toBeEnabled()
         }
-        await action('자세 확인으로').click()
+        await expect(currentStage(page)).toHaveText('덩어리')
+        await openStage(page, /^자세$/)
         await expectChoices()
         await capture('01-pose-choices')
         await openStage(page, /^손질$/)

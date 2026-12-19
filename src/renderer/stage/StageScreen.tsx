@@ -118,6 +118,7 @@ export interface StageScreenProps {
   /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
   onEditor: (stageId: string, method: string | undefined, note?: string, start?: EditorStart, fromTask?: boolean) => void
   onMotions: () => void
+  onBlocks?: () => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
   /** W74: open the stage screen even where a character task screen would show (「단계 화면으로 열기」, 1차 sending). */
@@ -1689,9 +1690,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     // M10c: an AI request on the model draft, as 「이유만 적고 다시」. The AI changes values by name only.
     if (traits.mannequin) return (
       <>
-        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={{ card: 'AI에게 모형 맞추기 요청', button: 'AI에게 보내기' }} /> : null}
+        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={{ card: 'AI로 모형 맞추기 요청', button: 'AI에게 보내기' }} /> : null}
         <section className="card">
-          <h3>AI에게 모형 맞추기 요청</h3>
+          <h3>AI로 모형 맞추기 요청</h3>
           <label htmlFor="model-fit-target">맞출 곳</label>
           <textarea id="model-fit-target" className="input textarea textarea-sm" value={form.reason}
             onChange={(e) => setForm({ ...form, kind: 'reason', reason: e.target.value })} />

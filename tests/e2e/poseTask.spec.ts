@@ -20,7 +20,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
-import { expectNewMotion } from './w82Tabs'
+import { currentStage, expectNewMotion } from './w82Tabs'
 import { colorsOf } from '../fixtures/rigCharacter'
 
 // W74 2차 B6p: 자세 확인 on the task screen. 첫 진입 → 모형 편집기에 갔다가 「자세 확인으로 돌아가기」 → 처음 모형 그대로
@@ -40,8 +40,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await button(page, '녹 병정').click()
       await toTaskScreen(page, '디자인 고르기')
       await button(page, '시안 1').click()
-      await button(page, '보기').click()
-      const confirmDesign = page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true })
+      const confirmDesign = button(page, '현재 그림으로 디자인 확정')
       await expect(confirmDesign).toBeEnabled({ timeout: 60_000 })
       await confirmDesign.click()
       await expect.poll(async () => (await design.latestVersion())?.version, { timeout: 60_000 }).toBe(2)
@@ -50,7 +49,9 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await expect(pixel).toBeEnabled({ timeout: 60_000 })
       await pixel.click()
       await expect.poll(async () => (await touch.latestVersion())?.version).toBe(1)
+      await expect(currentStage(page)).toHaveText('덩어리')
       await toTaskScreen(page, '자세 확인')
+      await shot(page, 'touch-to-first-model')
       await button(page, 'AI로 모형 맞추기').click()
       const aiCard = page.getByRole('region', { name: 'AI로 모형 맞추기' })
       await expect(aiCard.getByRole('button', { name: '보내기', exact: true })).toBeVisible()

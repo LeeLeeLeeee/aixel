@@ -325,7 +325,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   }
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
-  const finish = p.confirm.disabledWhy || !picked ? [] : [p.confirm]
+  const confirmWhy = p.confirm.disabledWhy ?? (!picked ? '시안을 골라 주세요'
+    : prior !== null ? '작업본으로 돌아가 주세요' : erasingNow ? '지우개 작업을 마쳐 주세요' : locked ? '작업 중' : null)
   const at = prior === null ? STEPS.indexOf(step) : -1
   const tabs: Partial<Record<CharacterTab, CharacterTabState>> = Object.fromEntries([
     ...STEPS.map((label, i): [CharacterTab, CharacterTabState] => [STEP_TABS[label], {
@@ -343,14 +344,17 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       <WorkspaceFrame root={p.root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
         tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
-        viewMenu={[action('단계 화면', p.onClassic), ...finish]}
+        viewMenu={[action('단계 화면', p.onClassic)]}
         side={renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
           <DesignRenderPicker target={{ root: p.root, assetId: p.assetId, stageId: stage.def.id }} disabled={locked}
             onAdded={(message) => { setRenderPicker(false); setRenderNote(message); open('시안 고르기') }} />
         </section> : showSettings ? <section className="dw-side"><button className="ws-btn" type="button" onClick={() => setShowSettings(false)}>닫기</button>
           {p.settings}{flow.useSeg}</section> : undefined}
-        bar={bar} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 : undefined}
+        bar={<>
+          <button type="button" className="ws-btn" disabled={!!confirmWhy} title={confirmWhy ?? undefined} onClick={p.confirm.run}>{p.confirm.label}</button>
+          {bar}
+        </>} measureTools={step === '픽셀화'} toolWidth={step === '시안 고르기' ? 670 : undefined}
         state={state.replace('이미지 개선 그만둠 · 받은 시안 그대로', '이미지 개선 그만둠 · 시안 유지')} stateDetail={state} next={next}
         tools={<>
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />

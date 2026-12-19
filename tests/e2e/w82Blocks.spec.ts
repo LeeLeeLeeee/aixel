@@ -336,6 +336,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       const pose = await snapshot(await openAsset(copy.fixture.library, copy.assetId))
       expect([pose.joints, pose.parts].map((x) => x?.origin?.runId)).toEqual([candidate.runId, candidate.runId])
       await shot(page, '7-accepted')
+      await expect(state).toHaveText('부위 새로 자름 · 관절에서 확인')
     })
   } finally {
     await copy.fixture.dispose()

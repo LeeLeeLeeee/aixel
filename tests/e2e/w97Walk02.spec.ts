@@ -212,8 +212,11 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
       await test.step('「현재 그림으로 디자인 확정」', async () => {
         await backToLibrary(page)
         await control('토리 · 시안 확정 연습').click()
-        await control('보기').click()
-        await page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true }).click()
+        const tools = page.getByRole('toolbar', { name: '단계와 도구 값' })
+        const confirm = tools.getByRole('button', { name: '현재 그림으로 디자인 확정', exact: true })
+        await expect(confirm).toBeEnabled({ timeout: 60_000 })
+        await shot(page, '06-디자인-도구')
+        await confirm.click()
         await expect.poll(() => new StageStore(direct, '01-design').listVersions()).toEqual([1])
         await expect(page.getByText('디자인 확정 · 픽셀 손질로 이어짐', { exact: true })).toBeVisible()
         await shot(page, '06-디자인-확정')
@@ -226,12 +229,13 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await row.getByRole('button', { name: '지금 기준으로 새로 만들기', exact: true }).click()
         await expect(page.getByText(/시안 1에서 2판 기준 새 에셋을 만들었습니다/)).toBeVisible()
         await expect(currentStage(page)).toHaveText('남길 특징')
+        await expect(page.locator('.ws-note')).toContainText('새 기준으로 픽셀화하기 전에 남길 특징을 확인하세요.')
+        await shot(page, '07-지금-기준으로')
         const assets = await Promise.all((await listAssetIds(lib)).map((id) => openAsset(lib, id)))
         const copies = assets.filter(({ meta }) => meta.name === old.meta.name)
         expect(copies.map(({ meta }) => meta.profile?.version).sort()).toEqual([1, 2])
         const made = copies.find(({ meta }) => meta.assetId !== old.meta.assetId)!
         expect((await readCandidates(made))[0].blob).toBe((await readCandidates(old))[0].blob)
-        await shot(page, '07-지금-기준으로')
       })
     })
   } finally {

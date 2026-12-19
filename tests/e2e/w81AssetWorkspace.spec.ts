@@ -1276,7 +1276,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       expect(await mannequin.locator('option:not([disabled])').count()).toBe(1)
 
       // AI 모형 맞추기: the words on the second line, the candidate over the canvas, then 받기.
-      await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
+      await shot(page, 'j0-model-action')
+      await page.getByRole('button', { name: 'AI로 모형 맞추기' }).click()
       await page.getByRole('textbox', { name: '맞출 곳' }).fill('왼팔을 그림의 팔에 맞춰 주세요')
       await expect(next).toHaveText('모형 맞추기 요청')
       await next.click()
@@ -1365,12 +1366,12 @@ test('W81 joint: AI 모형 맞추기와 자세 확정이 모형 · 관절 · 부
     const before = await confirmed(fresh)
     await fakeModelFit(fresh.fixture.library.root, new StageStore<PixelDocument>(await openAsset(fresh.fixture.library, fresh.assetId), MANNEQUIN_STAGE))
 
-    // 새 작업 화면: 관절 → AI에게 모형 맞추기 → 받기 → (다시 계산) → 자세 확정.
+    // 새 작업 화면: 관절 → AI로 모형 맞추기 → 받기 → (다시 계산) → 자세 확정.
     await fresh.open(async (page) => {
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await openTab(page, /^관절/)
-      await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
+      await page.getByRole('button', { name: 'AI로 모형 맞추기' }).click()
       await page.getByLabel('맞출 곳').fill('왼팔을 조금 올려 주세요')
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
@@ -1430,7 +1431,7 @@ test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 �
       await shot(page, 'jf1-joints')
 
       // The AI fit stops without a result: its reason is said, with 「다시 요청」; closing it brings 「자세 확인으로」 back.
-      await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
+      await page.getByRole('button', { name: 'AI로 모형 맞추기' }).click()
       await next.click()
       await expect(state).toContainText('모형 맞추기 실패', { timeout: 60_000 })
       await expect(next).toHaveText('다시 요청')
