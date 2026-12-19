@@ -7,5 +7,5 @@
   "lines": { "over": 40 },
   "lock": { "plate": 0.1875, "hole": 0.0625 },
   "checks": { "spread": 0.15, "states": 0, "passage": 0.05, "leafApart": 20, "lineApart": 32 },
-  "quarter": { "passage": 0.4, "leaf": { "height": 0.875, "depth": 0.5 }, "line": 0.25, "jambLine": 0.25, "lock": { "plate": 0.7, "hole": 0.4 } }
+  "quarter": { "passage": 0.4, "stateApart": 48, "leaf": { "height": 0.875, "depth": 0.5 }, "line": 0.25, "jambLine": 0.25, "lock": { "plate": 0.7, "hole": 0.4 } }
 }

@@ -62,6 +62,59 @@ class QuarterDoorTest(unittest.TestCase):
                 if bank == "low":
                     self.assertLess(rows.max() - rows.min(), dim["lowHeight"] + size // 2 + 1)
 
+    def test_a_small_low_lock_keeps_its_plate_and_hole(self):
+        """Review 2: at T=8 the low doors' lock plate is clipped by the leaf's top; it keeps a hole all the same."""
+        for size in range(8, 66, 2):
+            _, doors = setup(size)
+            for key, frames in doors.items():
+                part = door.regions(*key, size, "locked")
+                self.assertTrue(part["lock"].any() and part["hole"].any(), (size, key))
+                picture = frames["locked"].astype(int)
+                self.assertGreaterEqual(door.distance(picture[part["lock"], :3].mean(0), picture[part["hole"], :3].mean(0)),
+                                        door.RULES["stateApart"], (size, key))
+
+    def test_locked_must_differ_from_closed_by_colour_not_by_any_change(self):
+        """Review 3: a locked frame that is the closed one with a few pixels nudged by one level is named, as is one
+        whose plate is there but whose hole is the plate's colour."""
+        atlas, doors = setup(32)
+        nudged = {key: {state: picture.copy() for state, picture in frames.items()} for key, frames in doors.items()}
+        picture = nudged["down", "low"]["closed"].copy()
+        leaf = door.regions("down", "low", 32, "closed")["leaf"]
+        ys, xs = np.nonzero(leaf)
+        picture[ys[:6], xs[:6], 0] = np.where(picture[ys[:6], xs[:6], 0] > 0, picture[ys[:6], xs[:6], 0] - 1, 1)
+        nudged["down", "low"]["locked"] = picture
+        row = next(row for row in door.checks(nudged, atlas, 32) if row["id"] == "doorStates")
+        self.assertFalse(row["ok"])
+        self.assertIn("down 낮게 closed=locked", row["detail"])
+        self.assertIn("구멍이 없는 잠김 · down 낮게", row["detail"])
+        filled = {key: {state: picture.copy() for state, picture in frames.items()} for key, frames in doors.items()}
+        part = door.regions("up", "high", 32, "locked")
+        locked = filled["up", "high"]["locked"]
+        locked[part["hole"]] = locked[part["lock"]][0]
+        row = next(row for row in door.checks(filled, atlas, 32) if row["id"] == "doorStates")
+        self.assertFalse(row["ok"])
+        self.assertIn("구멍이 없는 잠김 · up 높게", row["detail"])
+
+    def test_the_jamb_line_lies_on_a_neighbouring_wall_wherever_the_room_puts_the_door(self):
+        """Review 5: rooms round each cell's place once, so a T=14 piece beside a door sits a pixel up or down by
+        the door's place; the lit jamb line is drawn only where a neighbour's end covers it either way."""
+        from quarter_box_wall import positions
+        for size in (10, 14, 18, 32):
+            atlas, doors = setup(size)
+            for (side, bank), frames in doors.items():
+                role = door.ROLE_OF[side]
+                wall = door.wall_surface(role, size, bank).band > 0
+                line = door.regions(side, bank, size, "open")["jambLine"]
+                for start in range(4):
+                    cells = [(start + i, 0) for i in range(3)] if role in ("top", "bottom") else [(0, start + i) for i in range(3)]
+                    at = {cell: positions(size, 8, *cell)["wall"] for cell in cells}
+                    covered = np.zeros((12 * size, 12 * size), bool)
+                    for cell in (cells[0], cells[2]):
+                        x, y = at[cell][0] + 2 * size, at[cell][1] + 2 * size
+                        covered[y:y + 2 * size, x:x + size] |= wall
+                    x, y = at[cells[1]][0] + 2 * size, at[cells[1]][1] + 2 * size
+                    self.assertTrue(covered[y:y + 2 * size, x:x + size][line].all(), (size, side, bank, start))
+
     def test_the_whole_cell_is_the_doorway_and_a_narrow_passage_is_named(self):
         """The frame draws none of the wall: the neighbouring pieces' own ends are its jambs, so the passage between
         them is as wide as a cell with no wall (the research's one-cell threshold), high and low."""

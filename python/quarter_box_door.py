@@ -147,6 +147,30 @@ def door_surface(side, bank, size, state, walls=()):
 
 
 @lru_cache(maxsize=96)
+def neighbour_cover(side, bank, size):
+    """Pixels of a frame that a neighbouring wall piece of its wall covers wherever the room places the frame: the room
+    rounds each cell's height once (`positions`), so a piece beside it sits a pixel higher or lower by the cell's
+    place; a pixel counts only if a neighbour covers it either way."""
+    role = ROLE_OF[side]
+    wall = wall_surface(role, size, bank).band > 0
+    cover = np.zeros(wall.shape, bool)
+    for step in (-1, 1):
+        both = np.ones(wall.shape, bool)
+        for s in range(4):
+            # The neighbour one cell along the wall: x along the grid for top and bottom walls, y for left and right.
+            here = positions(size, 2, s, 0)["wall"] if role in ("top", "bottom") else positions(size, 2, 0, s)["wall"]
+            there = positions(size, 2, s + step, 0)["wall"] if role in ("top", "bottom") else positions(size, 2, 0, s + step)["wall"]
+            dx, dy = there[0] - here[0], there[1] - here[1]
+            shifted = np.zeros(wall.shape, bool)
+            h, w = wall.shape
+            ys, xs = slice(max(0, dy), min(h, h + dy)), slice(max(0, dx), min(w, w + dx))
+            shifted[ys, xs] = wall[max(0, -dy):min(h, h - dy), max(0, -dx):min(w, w - dx)]
+            both &= shifted
+        cover |= both
+    return cover
+
+
+@lru_cache(maxsize=96)
 def regions(side, bank, size, state):
     """Boolean pictures of a frame's parts, from its geometry alone: `leaf`, `jamb` (the end of a neighbouring wall
     piece that shows into the opening), `jambLine` (its edge by the room), `threshold`, `line` (the threshold's lit edge
@@ -162,6 +186,8 @@ def regions(side, bank, size, state):
     # A neighbour's end shows where the wall seen with its ends differs from the wall running on through the cell.
     jamb = (framed.band > 0) & ~framed.cap & ((along < 0) | (along >= n)) & ~drawn
     jamb &= ~(through.same_point(framed) & (through.band == framed.band))
+    # Drawn only where a neighbouring piece's end really stands, however the room rounds the cells' places.
+    jamb &= neighbour_cover(side, bank, size)
     # The lit line runs down that end at its edge nearest the room, as far as it shows.
     nearest = across[jamb].min() if jamb.any() else 0
     jamb_line = jamb & (across <= nearest + p["jambLine"])
@@ -195,10 +221,22 @@ def regions(side, bank, size, state):
             cy, cx = (ys.min() + ys.max() + 1) // 2, (xs.min() + xs.max() + 1) // 2
             top, left = cy - plate // 2, cx - plate // 2
             lock[top:top + plate, left:left + plate] = True
+            lock &= place
+            # Where the face clips the plate, it is at least the two face pixels nearest its middle, and the hole the
+            # nearest of them: a small low door keeps both its plate and its hole.
+            middle = lambda yy, xx: (yy + .5 - (top + plate / 2)) ** 2 + (xx + .5 - (left + plate / 2)) ** 2
+            if lock.sum() < 2:
+                py, px = np.nonzero(place)
+                for k in np.argsort(middle(py, px), kind="stable")[:2]:
+                    lock[py[k], px[k]] = True
             inner = (plate - hole_size) // 2
             hole[top + inner:top + inner + hole_size, left + inner:left + inner + hole_size] = True
-            lock &= place
-            hole &= place
+            hole &= lock
+            if not hole.any() or not (lock & ~hole).any():
+                ly, lx = np.nonzero(lock)
+                k = np.argsort(middle(ly, lx), kind="stable")[0]
+                hole[:] = False
+                hole[ly[k], lx[k]] = True
     # The passage is left clear, so the floor and whatever lies beyond show through it; only the lit lines are drawn.
     return {"leaf": leaf, "jamb": jamb, "jambLine": jamb_line, "threshold": threshold, "line": line,
             "passage": threshold & ~line, "lock": lock & ~hole, "hole": hole, "opaque": drawn | line | jamb_line}
@@ -360,6 +398,16 @@ def passage_width(atlas, frames, size, side, bank):
     return float(np.median(widths)) / (size / 2) if widths else 0.
 
 
+def distance(a, b):
+    """How far two colours are apart: the sum of their channels' differences."""
+    return np.abs(np.asarray(a, float) - np.asarray(b, float)).sum(axis=-1)
+
+
+def apart(a, b):
+    """Pixels two pictures show differently: one clear and the other not, or colours `quarter.stateApart` apart."""
+    return ((a[..., 3] > 0) != (b[..., 3] > 0)) | (distance(a[..., :3], b[..., :3]) >= RULES["stateApart"])
+
+
 def mean_light(picture, mask):
     return float((picture[mask, :3].astype(float) @ box.LUMA).mean()) if mask.any() else 0.
 
@@ -411,7 +459,7 @@ def checks(doors, atlas, size, floor=None):
                 for key, (line, jamb) in lines.items()}
         rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 바닥 "
                      + ", ".join(f"{frame_name(*key)} {gaps[key]:.0f}" for key in lines) + f" (최소 {need})"})
-    changed, alike = [], []
+    changed, alike, unlocked = [], [], []
     limit = box_door.RULES["checks"]["states"]
     for key, frames in doors.items():
         names = list(frames)
@@ -429,14 +477,25 @@ def checks(doors, atlas, size, floor=None):
                 changed.append(f"{frame_name(*key)} {state}")
         for i, a in enumerate(names):
             for b in names[i + 1:]:
-                # Two states must differ across the leaf one of them stands (else across the opening).
+                # Two states must differ across the leaf one of them stands (else across the opening), each pixel by
+                # `quarter.stateApart` at least (or shown in one and clear in the other).
                 leaf = parts_of[a]["leaf"] | parts_of[b]["leaf"]
                 inside = leaf if leaf.any() else opening & (parts_of[a]["opaque"] | parts_of[b]["opaque"])
-                differ = (frames[a] != frames[b]).any(axis=-1) & inside
+                differ = apart(frames[a], frames[b]) & inside
                 if float(differ.sum()) < box_door.RULES["checks"]["passage"] * max(int(inside.sum()), 1):
                     alike.append(f"{frame_name(*key)} {a}={b}")
-    rows.append({"id": "doorStates", "ok": not changed and not alike,
-                 "detail": "문 밖이 다른 상태 · " + box.named(changed) + " · 통로가 같은 상태 · " + box.named(alike)})
+        if "locked" in frames and "closed" in frames:
+            # The lock reads: a plate set apart from the closed leaf under it, and a hole set apart from the plate.
+            part, locked = parts_of["locked"], frames["locked"].astype(int)
+            plate, hole = part["lock"], part["hole"]
+            shown = plate.any() and hole.any() and \
+                float(apart(frames["locked"], frames["closed"])[plate].mean()) >= .5 and \
+                distance(locked[plate, :3].mean(0), locked[hole, :3].mean(0)) >= RULES["stateApart"]
+            if not shown:
+                unlocked.append(frame_name(*key))
+    rows.append({"id": "doorStates", "ok": not changed and not alike and not unlocked,
+                 "detail": "문 밖이 다른 상태 · " + box.named(changed) + " · 통로가 같은 상태 · " + box.named(alike)
+                 + " · 잠금판·구멍이 없는 잠김 · " + box.named(unlocked) + f" (색 차이 최소 {RULES['stateApart']})"})
     return rows
 
 
