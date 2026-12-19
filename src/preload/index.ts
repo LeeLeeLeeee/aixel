@@ -440,7 +440,17 @@ const stylesApi: AixelStylesApi = {
   suggestFeatures: (...args) => ipcRenderer.invoke(STYLE_IPC.suggestFeatures, ...args),
   redraw: (...args) => ipcRenderer.invoke(STYLE_IPC.redraw, ...args),
   cancelRedraw: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelRedraw, ...args),
-  pixelize: (...args) => ipcRenderer.invoke(STYLE_IPC.pixelize, ...args),
+  async pixelize(input, progress) {
+    const handler = (_event: Electron.IpcRendererEvent, runId: string, text: string) => {
+      if (runId === input.runId) progress?.(text)
+    }
+    ipcRenderer.on(STYLE_IPC.pixelizeProgress, handler)
+    try {
+      return await ipcRenderer.invoke(STYLE_IPC.pixelize, input)
+    } finally {
+      ipcRenderer.removeListener(STYLE_IPC.pixelizeProgress, handler)
+    }
+  },
   cancelPixelize: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelPixelize, ...args),
 }
 

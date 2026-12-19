@@ -106,7 +106,8 @@ async function readFile(asset: AssetHandle): Promise<RedrawFile> {
 
 /** Runs this app process started and has not seen end: a record left 「다시 그리는 중」 by a closed app reads as stopped. */
 const live = new Set<string>()
-const pixelLive = new Map<string, string>()
+type PixelizationDisplay = { model: string; progress: string }
+const pixelLive = new Map<string, { runId: string; display?: PixelizationDisplay }>()
 
 const emptyPixelization = (): StoredPixelization => ({ running: null, last: null, received: null })
 
@@ -248,7 +249,8 @@ async function pixelizationLast(asset: AssetHandle, saved: PixelizationRecord & 
 }
 
 async function pixelizationView(asset: AssetHandle, saved = emptyPixelization()): Promise<DesignPixelizationView> {
-  const running = saved.running?.runId === pixelLive.get(asset.dir) ? saved.running : null
+  const active = pixelLive.get(asset.dir)
+  const running = saved.running && saved.running.runId === active?.runId ? { ...saved.running, ...active.display } : null
   if (saved.running && !running) {
     const { runId, targetSize, phaseAt } = saved.running
     saved = { ...saved, last: { runId, targetSize, at: phaseAt, state: 'canceled' } }
@@ -409,7 +411,7 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
     const file = await readFile(asset)
     const record: CandidateRecord = { ...emptyRecord(), ...file.candidates[action.candidateId] }
     const runningHere = record.running && live.has(record.running.runId) ? record.running : null
-    const pixelRunningHere = record.pixelization?.running?.runId === pixelLive.get(asset.dir) && pixelLive.has(asset.dir)
+    const pixelRunningHere = record.pixelization?.running && record.pixelization.running.runId === pixelLive.get(asset.dir)?.runId
     switch (action.kind) {
       case 'features':
         if (runningHere || pixelRunningHere) throw new Error('이미지 개선이나 픽셀화 중에는 남길 특징을 고칠 수 없습니다.')
@@ -488,7 +490,8 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
 export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
   work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>,
-    picture: (key: string, draw: () => Promise<StyleImageRef>) => Promise<StyleImageRef>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>
+    picture: (key: string, draw: () => Promise<StyleImageRef>) => Promise<StyleImageRef>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>,
+  display?: PixelizationDisplay
 ): Promise<void> {
   const { candidateId, runId, tool = 'codex' } = input
   const update = (change: (record: CandidateRecord, file: RedrawFile) => void) => graphLock(asset, async () => {
@@ -520,7 +523,7 @@ export async function runDesignPixelization(
         ...(replaced && resized ? { previous: replaced } : {}),
         running: { runId, startedAt: at, phaseAt: at, phase: 'draft', tool, targetSize }
       }
-      pixelLive.set(asset.dir, runId)
+      pixelLive.set(asset.dir, { runId, display })
       started = true
     })
     let outcome: PixelizationOutcome

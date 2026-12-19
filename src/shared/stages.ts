@@ -877,6 +877,8 @@ export interface DesignPixelizationView {
     phaseAt: string
     phase: 'draft' | 'ai' | 'codex'
     tool?: RunTool
+    model?: string
+    progress?: string
     targetSize: PixelizationTargetSize
   } | null
   last: (PixelizationResult & (
