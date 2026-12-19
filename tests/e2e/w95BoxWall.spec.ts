@@ -406,7 +406,7 @@ test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 0
   }
 })
 
-test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 앞벽 높이, 판 3 내보내기', async () => {
+test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 앞벽 높이, 판 3 내보내기, 그 벽의 문틀 벌', async () => {
   test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 합성과 검사에 Python이 필요합니다')
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('쿼터뷰 상자 안 벽')
@@ -468,7 +468,6 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
         await expect(room).toHaveAttribute('aria-label', '견본 방 · 십자 방 · 0°')
       }
     })
-    await expect(button(page, '이 벽에 맞는 문틀 벌 만들기')).toHaveCount(0)
     await button(page, '게임에 보내기').click()
     const bundle = fixture.bundleDir(made[0])
     await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
@@ -476,6 +475,25 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
     const walls = decodePng(await readFile(join(bundle, 'walls.png')))
     const shade = decodePng(await readFile(join(bundle, 'shade.png')))
     expect(validQuarterBoxWallOutput(json, T, 3, walls, shade)).toBe(true)
+
+    // W96 qdoor: the quarter wall set makes its door set too; 05 shows the wall's turnable rooms, closed beside open.
+    await button(page, '이 벽에 맞는 문틀 벌 만들기').click()
+    await expect(button(page, '문틀 벌')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText('세 빛 돌')
+    await expect(page.getByText(/앞벽 낮게 아래·오른쪽/)).toBeVisible()
+    await page.getByLabel('문짝 재질', { exact: true }).selectOption({ label: '세 빛 돌 · 1판' })
+    await page.getByLabel('벌 이름', { exact: true }).fill('quarter_gate')
+    await shot('10-door-form')
+    const walled = new Set(await listAssetIds(lib))
+    await button(page, '에셋 만들기').click()
+    // The door set opens on its 디자인 단계 with the wall set and the leaf as its 시안 (its stages run as top-down's do;
+    // tests/unit/w96QuarterDoor.test.ts takes it through 05 and the send).
+    await expect(page.getByRole('heading', { name: '디자인', level: 1 })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: /^시안 1 .*벽 세트 · 세 빛 돌 벽 1판 문짝 재질 · 세 빛 돌 1판/ })).toBeVisible()
+    const door = (await listAssetIds(lib)).filter((id) => !walled.has(id))
+    expect(door).toHaveLength(1)
+    expect(await readTileRequest(await openAsset(lib, door[0]))).toMatchObject({ settings: { kind: 'door', door: { view: 'quarter', tileSize: T, wall: made[0], exitSet: 'quarter_gate' } } })
+    await shot('10-door-design')
   } finally {
     await app?.close()
     await fixture.dispose()
