@@ -148,7 +148,7 @@ function directionsText(doc: PixelDocument): string | null {
 }
 
 /** The rig motion plan (공중, 전환, 손) is kept by cut order, so a cut added or moved here would take another cut's plan. */
-const RIG_STRUCTURE_WHY = '컷 수와 순서는 「새 동작 만들기」에서 정합니다'
+const RIG_STRUCTURE_WHY = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
 /** M6a: 06 자세 holds one cut per pose (m6a-kinds.md 2-1). */
 const POSE_CUTS_WHY = '자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
 const EFFECT_FIRST_CUT_WHY = '첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요'

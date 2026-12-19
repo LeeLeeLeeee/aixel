@@ -626,10 +626,11 @@ export function taskScreenFor(view: Pick<CharacterTasksView, 'tasks'> | null, st
   return task && TASK_SCREEN_TASKS.includes(task.id) ? task.id : null
 }
 
-/** Where a task opens: its first stage not confirmed yet (the one with work left), else the representative stage. */
-export function taskEntryStage(task: CharacterTaskView, stages: readonly Pick<StageView, 'def' | 'state'>[]): string {
+/** Confirmed character poses handle a new touch version in the workspace, even if their model is stale. */
+export function taskEntryStage(task: CharacterTaskView, view: Pick<CharacterTasksView, 'graph' | 'stages'>): string {
+  if (view.graph.kind === 'character' && task.id === 'pose' && task.versions.length > 0) return task.representativeStageId
   const open = task.stageIds.find((id) => {
-    const stage = stages.find(({ def }) => def.id === id)
+    const stage = view.stages.find(({ def }) => def.id === id)
     return stage !== undefined && stage.state !== 'confirmed'
   })
   return open ?? task.representativeStageId

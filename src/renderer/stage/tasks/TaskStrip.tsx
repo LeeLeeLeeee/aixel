@@ -153,8 +153,7 @@ export function CharacterTaskAssetLine({ name }: { name: string }): React.JSX.El
 export type StripPlace = CharacterTaskId | 'send' | 'motion'
 
 /**
- * B7: the same 일 줄 on the task screen, 동작 and 게임에 보내기, so each goes to the others and back. A task opens on its
- * first unconfirmed stage (the task screen); 게임에 보내기 and 동작 open their own screens.
+ * B7: the same 일 줄 on the task screen, 동작 and 게임에 보내기, so each goes to the others and back.
  */
 export function AssetTaskStrip({ view, runs, place, onTask, onSend, onMotions }: {
   view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>
@@ -172,5 +171,5 @@ export function AssetTaskStrip({ view, runs, place, onTask, onSend, onMotions }:
   ]
   const current = place === 'send' || place === 'motion' ? null : place
   return <TaskStrip tasks={view.tasks} stages={view.stages} runs={runs} current={current}
-    onTask={(task) => onTask(taskEntryStage(task, view.stages))} later={later} />
+    onTask={(task) => onTask(taskEntryStage(task, view))} later={later} />
 }

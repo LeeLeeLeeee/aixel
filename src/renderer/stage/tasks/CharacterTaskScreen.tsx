@@ -261,7 +261,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       {kind === 'old-version' ? buttons : (
         <>
           {cancelButton}
-          {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
+          {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
           {nextStage ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(nextStage.def.id)}>다음 단계로 · {nextStage.def.label}</button> : null}
           {finished && (!nextStage || !finished.send.lockedWhy) ? <button type="button" className={nextStage ? 'btn' : 'btn btn-primary'} disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
           {makeMotions ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
@@ -293,24 +293,19 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           assetName: p.assetName, onLibrary: p.onLibrary, onClassic: () => p.onClassic?.(p.stageId),
           settings: p.styleLine, dialogs: p.dialogs, note: failed ?? message,
           taskLinks: view.tasks.filter(({ id }) => id !== taskId).map((other) => ({
-            id: other.id, label: TASK_NAMES[other.id], status: taskLatest(other) ? '끝' : '남음', open: () => p.onStage(taskEntryStage(other, view.stages))
+            id: other.id, label: TASK_NAMES[other.id], status: taskLatest(other) ? '끝' : '남음', open: () => p.onStage(taskEntryStage(other, view))
           }))
         }} root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
           setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} side={side}
           onPixel={() => {
             const pixel = view.tasks.find(({ id }) => id === 'pixel')
-            if (pixel) p.onStage(taskEntryStage(pixel, view.stages))
+            if (pixel) p.onStage(taskEntryStage(pixel, view))
           }} />
       </div>
     )
   }
   if (taskId === 'pixel' && !viewingOld && !recordPicture) {
     const shown = canceledAction(kind, { chip: words.chip, text: failed ?? message }, canceled)
-    const openFromPixel = (other: CharacterTaskView): void => {
-      // An existing pose handles a new touch version in the workspace, even if the model is stale.
-      const inWorkspace = view.graph.kind === 'character' && other.id === 'pose' && other.versions.length > 0
-      p.onStage(inWorkspace ? other.representativeStageId : taskEntryStage(other, view.stages))
-    }
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         <PixelTask workspace={{
@@ -318,13 +313,13 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           tasks: [
             ...view.tasks.map((other) => ({
               id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',
-              current: other.id === taskId, open: () => openFromPixel(other)
+              current: other.id === taskId, open: () => p.onStage(taskEntryStage(other, view))
             })),
             { id: 'send', label: '게임에 보내기', status: '', open: p.onSend }
           ],
           cancel: cancelButton ? { id: 'cancel', label: '그만두기', disabledWhy: run?.stopping ? '멈추는 중' : null, run: () => void cancel() } : null,
           next: kind !== 'done' ? null : nextTask ? { id: nextTask.id, label: `${TASK_NAMES[nextTask.id]}${wordRo(TASK_NAMES[nextTask.id])}`,
-            run: () => openFromPixel(nextTask) }
+            run: () => p.onStage(taskEntryStage(nextTask, view)) }
             : nextStage ? { id: nextStage.def.id, label: nextStage.def.label, run: () => p.onClassic?.(nextStage.def.id) }
               : finished ? { id: 'send', label: '게임에 보내기', run: p.onSend, disabledWhy: finished.send.lockedWhy } : null
         }} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}

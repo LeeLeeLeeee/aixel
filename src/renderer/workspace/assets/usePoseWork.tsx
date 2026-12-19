@@ -263,7 +263,7 @@ export function usePoseWork(p: {
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('keep')}>새 판 쓰기 · 편집 유지</button>
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('previous')}>이전 판 그대로</button>
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('fresh')}>처음부터 다시</button>
-      </> : null}
+      </> : pose?.upstream ? <span className="wa-bar-text">픽셀 손질 {pose.upstream.used.version}판 기준 · 최신 아님</span> : null}
       {askReason && canConfirm ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
         value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
     </>

@@ -956,7 +956,7 @@ describe('M5 review fixes', () => {
   it('keeps rig motion cuts in plan order and the rebuild mark on a copied cut', async () => {
     const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
     const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
-    const why = '컷 수와 순서는 「새 동작 만들기」에서 정합니다'
+    const why = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
     expect((await session.view()).cutsWhy).toBe(why)
     await expect(session.act({ type: 'addFrame', after: 'f1' })).rejects.toThrow(why)
     await edit(stage, () => [{ type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: POSE } }])

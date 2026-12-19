@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { cp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
-import { listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
+import { listMannequinLibrary, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
@@ -21,6 +21,7 @@ import { tallCopy } from './w81AssetFixture'
 import { expectMotion, openStage } from './w82Tabs'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const cutStructureWhy = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
 const shot = (page: Page, info: TestInfo, name: string) => {
   const file = `07-${name}.png`
   const output = process.env.W97_WALK_SHOTS
@@ -36,6 +37,40 @@ async function makeWalk(page: Page) {
   await button(page, '톨').first().click()
   await page.locator('.ws-next').click()
   await expectMotion(page, '걷기', 90_000)
+}
+
+async function confirmWalk(page: Page) {
+  await page.locator('.ws-next').and(page.getByRole('button', { name: /검토 요청/ })).click()
+  await page.locator('.ws-next').and(button(page, '걷기 확정')).click({ timeout: 60_000 })
+  await expect(page.locator('.ws-state')).toHaveText(/1판 확정|확정한 1판과 같아/)
+}
+
+async function openDesign(page: Page) {
+  await openStage(page, /^시안$/)
+  await expect(page.locator('[data-workspace-design]')).toBeVisible()
+}
+
+async function confirmPose(page: Page, words: string) {
+  const next = page.locator('.ws-next')
+  const state = page.locator('.ws-state')
+  const confirm = next.and(button(page, '자세 확정'))
+  const reason = page.getByRole('textbox', { name: '확정 까닭' })
+  const calculate = next.and(button(page, '관절과 부위 계산'))
+  const recut = page.getByRole('button', { name: /^새로 자르기(?: · .*)?$/ }).first()
+  const keep = button(page, '유지하며 자르기').first()
+  await expect.poll(async () => {
+    for (const option of [calculate, keep, recut]) {
+      if (await option.isVisible() && await option.isEnabled()) {
+        await option.click()
+        break
+      }
+    }
+    if (await reason.isVisible() || (await confirm.isVisible() && await confirm.isEnabled())) return '확정 가능'
+    return [await state.textContent(), await page.locator('.ws-note').allTextContents(), await next.allTextContents()].flat().join(' / ')
+  }, { timeout: 25_000 }).toBe('확정 가능')
+  if (await reason.isVisible()) await reason.fill(words)
+  await confirm.click({ timeout: 30_000 })
+  await expect(state).toHaveText(/^자세 확정(?! 전)/, { timeout: 30_000 })
 }
 
 async function makeSwing(page: Page) {
@@ -67,6 +102,12 @@ async function weaponHand(joints: StageStore<PixelDocument>) {
   const skeleton = rigLayer((await joints.readDraft()).document)?.skeleton
   if (!skeleton) throw new Error('톨의 관절 작업본에 뼈대가 없습니다')
   return armHands(skeleton).find(({ hand }) => hand === weaponBoneOf(skeleton)?.parent)?.arm
+}
+
+function weaponJoint(document: PixelDocument) {
+  const skeleton = rigLayer(document)?.skeleton
+  const bone = skeleton && weaponBoneOf(skeleton)
+  return bone && { parent: bone.parent, tip: skeleton.tips[bone.id] }
 }
 
 async function editWeapon(joints: StageStore<PixelDocument>, add: boolean) {
@@ -127,7 +168,7 @@ exec "$(cat "$dir/python-path")" "$@"
 })
 
 test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({}, testInfo) => {
-  test.setTimeout(120_000)
+  test.setTimeout(150_000)
   const { fixture, assetId, open } = await tallCopy('W97 휘두르기 컷 복제')
   try {
     await open(async page => {
@@ -143,8 +184,7 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
       await button(page, '편집').click()
       const duplicate = page.getByRole('menuitem', { name: '컷 복제', exact: true })
       await expect(duplicate).toBeDisabled()
-      const why = '컷 수와 순서는 「새 동작 만들기」에서 정합니다'
-      const note = page.getByRole('menu', { name: '편집' }).getByText(why, { exact: true })
+      const note = page.getByRole('menu', { name: '편집' }).getByText(cutStructureWhy, { exact: true })
       await expect(note).toBeInViewport()
       for (const name of ['빈 컷 추가', '컷을 앞으로 옮기기', '컷을 뒤로 옮기기', '컷 삭제']) {
         await expect(page.getByRole('menuitem', { name, exact: true })).toBeDisabled()
@@ -156,6 +196,42 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
       await expect(button(page, '컷 더하기')).toBeDisabled()
       await expect(cuts).toHaveCount(4)
       expect((await store.readDraft()).document.frames).toHaveLength(4)
+
+      await chooseMotion(page, '새 동작 · 공격')
+      const name = '등불 휘두르기 5컷'
+      await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)
+      await page.locator('.ws-crumb-menu').first().click()
+      await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 편집기에서 열기' }).click()
+      await page.getByRole('listitem', { name: '컷 4' }).click()
+      const plan = (await listMannequinLibrary(fixture.library)).find(item => item.kind === 'motion' && item.name === name)!
+      const cutIds = async () => ((await openLibraryDoc(fixture.library, 'motion', plan.id)).document as MotionDoc).cuts.map(cut => cut.id)
+      const original = await cutIds()
+      expect(original).toHaveLength(4)
+      await button(page, '더 보기').click()
+      const values = page.getByRole('group', { name: '컷 값' })
+      await values.getByRole('button', { name: '뒤에 더하기', exact: true }).click()
+      await expect.poll(cutIds).toHaveLength(5)
+      const added = (await cutIds())[4]
+      expect(original).not.toContain(added)
+      await values.getByRole('button', { name: '앞으로', exact: true }).click()
+      const reordered = [...original.slice(0, 3), added, original[3]]
+      await expect.poll(cutIds).toEqual(reordered)
+      await button(page, '판 확정').click()
+      const version = (plan.version ?? 0) + 1
+      await expect(page.getByText(`확정한 ${version}판`, { exact: true })).toBeVisible()
+      const confirmed = await readLibraryVersion(fixture.library, 'motion', plan.id, version) as MotionDoc
+      expect(confirmed.cuts.map(cut => cut.id)).toEqual(reordered)
+      await shot(page, testInfo, '03-source-plan-five-cuts')
+      await button(page, '동작').click()
+      await chooseMotion(page, `내 동작 · ${name} · 5컷`)
+      await page.locator('.ws-next').click()
+      await expectMotion(page, name, 90_000)
+      await expect(cuts).toHaveCount(5)
+      const updatedAsset = await openAsset(fixture.library, assetId)
+      const newMotion = new StageStore<PixelDocument>(updatedAsset, 'motion-' + updatedAsset.meta.motions[name])
+      expect((await newMotion.readDraft()).document.frames).toHaveLength(5)
+      expect((await store.readDraft()).document.frames).toHaveLength(4)
+      await shot(page, testInfo, '03-character-motion-five-cuts')
     })
   } finally {
     await fixture.dispose()
@@ -191,7 +267,7 @@ test('7-5. 관절 편집기에서 무기 관절 만들기', async ({}, testInfo)
 })
 
 test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, testInfo) => {
-  test.setTimeout(360_000)
+  test.setTimeout(420_000)
   const { fixture, assetId, open } = await tallCopy('W97 토리와 동작 고치기')
   try {
     const stage = async (id: string) => new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), id)
@@ -213,26 +289,6 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await button('라이브러리').click()
         return () => button('톨').first().click()
       }
-      const confirmPose = async (words: string) => {
-        const confirm = action('자세 확정')
-        const reason = page.getByRole('textbox', { name: '확정 까닭' })
-        const calculate = action('관절과 부위 계산')
-        const recut = page.getByRole('button', { name: /^새로 자르기(?: · .*)?$/ }).first()
-        const keep = button('유지하며 자르기').first()
-        await expect.poll(async () => {
-          for (const option of [calculate, keep, recut]) {
-            if (await option.isVisible() && await option.isEnabled()) {
-              await option.click()
-              break
-            }
-          }
-          if (await reason.isVisible() || (await confirm.isVisible() && await confirm.isEnabled())) return '확정 가능'
-          return [await state.textContent(), await page.locator('.ws-note').allTextContents(), await next.allTextContents()].flat().join(' / ')
-        }, { timeout: 25_000 }).toBe('확정 가능')
-        if (await reason.isVisible()) await reason.fill(words)
-        await confirm.click({ timeout: 30_000 })
-        await expect(state).toHaveText(/^자세 확정(?! 전)/, { timeout: 30_000 })
-      }
       const paint = async () => {
         await page.locator('.ws-tools').getByRole('button', { name: '연필', exact: true }).click()
         const hit = page.locator('.ed-hit').first()
@@ -241,9 +297,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
       }
 
       await makeWalk(page)
-      await action(/검토 요청/).click()
-      await action('걷기 확정').click({ timeout: 60_000 })
-      await expect(state).toHaveText(/1판 확정|확정한 1판과 같아/)
+      await confirmWalk(page)
       await makeSwing(page)
 
       await test.step('「손질」 → 「픽셀 손질 확정」 → 「새 판 쓰기 · 편집 유지」, 「이전 판 그대로」, 「처음부터 다시」', async () => {
@@ -264,24 +318,44 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const touchVersion = (previous?.version ?? 0) + 1
         await expect.poll(async () => (await touch.latestVersion())?.version).toBe(touchVersion)
         expect(await pixelsOf(source, (await touch.latestVersion())!.document)).toEqual(painted)
-        await expect(action('자세 확인으로')).toBeEnabled()
-        await openStage(page, /^자세/)
-        for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(label)).toBeEnabled()
+        const expectChoices = async () => {
+          for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(label)).toBeEnabled()
+        }
+        await action('자세 확인으로').click()
+        await expectChoices()
         await capture('01-pose-choices')
+        await openStage(page, /^손질$/)
+        await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+        await openStage(page, /^자세/)
+        await expectChoices()
+        await openDesign(page)
+        await openStage(page, /^자세/)
+        await expectChoices()
+        await capture('01-pose-from-design')
 
         for (const [label, fresh] of [['이전 판 그대로', false], ['처음부터 다시', true]] as const) {
           const copy = await tallCopy('W97 ' + label)
           try {
             const asset = await openAsset(copy.fixture.library, copy.assetId)
             const copyTouch = new StageStore<PixelDocument>(asset, '04-touch')
-            const copyDraft = await copyTouch.readDraft()
-            await cp(source.blobs.dir, asset.blobs.dir, { recursive: true })
-            await copyTouch.replaceDraft(newDocument, 'human', copyDraft.origin ?? { inputs: [], startedFrom: null }, copyDraft)
-            const newTouch = await copyTouch.commitVersion('human')
+            const oldTouch = (await copyTouch.latestVersion())!
             const modelStage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+            const jointStage = new StageStore<PixelDocument>(asset, '05-joints')
+            const partStage = new StageStore<PixelDocument>(asset, '06-parts')
+            const [oldModel, oldJoints, oldParts] = await Promise.all([modelStage, jointStage, partStage].map(store => store.latestVersion()))
             const priorModel = await modelStage.readDraft()
-            await copy.open(async (posePage) => {
+            await copy.open(async (posePage, copyApp) => {
               await posePage.setViewportSize({ width: 1440, height: 900 })
+              await copyApp.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+              if (fresh) {
+                await makeWalk(posePage)
+                await confirmWalk(posePage)
+                await posePage.getByRole('button', { name: '라이브러리', exact: true }).click()
+              }
+              const copyDraft = await copyTouch.readDraft()
+              await cp(source.blobs.dir, asset.blobs.dir, { recursive: true })
+              await copyTouch.replaceDraft(newDocument, 'human', copyDraft.origin ?? { inputs: [], startedFrom: null }, copyDraft)
+              const newTouch = await copyTouch.commitVersion('human')
               await posePage.getByRole('button', { name: '톨', exact: true }).first().click()
               await openStage(posePage, /^자세/)
               const choice = posePage.getByRole('button', { name: label, exact: true })
@@ -292,8 +366,34 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
                   touch: { version: newTouch.version }, fresh: true
                 })
                 expect(await pixelsOf(asset, (await modelStage.readDraft()).document)).toEqual(painted)
+                await posePage.getByRole('button', { name: '처음 모형 그대로 쓰기', exact: true }).click()
+                await confirmPose(posePage, '새 손질 판의 모형과 관절, 부위를 확인했습니다.')
+              }
+              await openDesign(posePage)
+              await openStage(posePage, /^자세/)
+              await expect(choice).toHaveCount(0)
+              const [savedModel, savedJoints, savedParts] = await Promise.all([modelStage, jointStage, partStage].map(store => store.latestVersion()))
+              const basis = posePage.locator('.ws-bar-tools').getByText(/픽셀 손질 \d+판 기준 · 최신 아님/)
+              if (fresh) {
+                expect(savedModel!.version).toBe(oldModel!.version + 1)
+                expect(savedJoints!.version).toBe(oldJoints!.version + 1)
+                expect(savedParts!.version).toBe(oldParts!.version + 1)
+                expect(savedModel!.inputs).toEqual([versionRef(asset, newTouch)])
+                expect(savedJoints!.inputs).toEqual([versionRef(asset, newTouch), versionRef(asset, savedModel!)])
+                expect(savedParts!.inputs).toEqual([versionRef(asset, savedJoints!)])
+                await expect(basis).toHaveCount(0)
+                const latestAsset = await openAsset(copy.fixture.library, copy.assetId)
+                const walk = new StageStore<PixelDocument>(latestAsset, 'motion-' + latestAsset.meta.motions['걷기'])
+                expect((await readMotion(walk)).source).toEqual(versionRef(asset, oldParts!))
+                await posePage.locator('.ws-crumb-menu').first().click()
+                await expect(posePage.getByRole('menuitemcheckbox', { name: /^걷기.*옛 기준/ })).toBeVisible()
               } else {
                 expect((await modelStage.readDraft()).document).toEqual(priorModel.document)
+                expect(savedModel).toEqual(oldModel)
+                expect(savedJoints).toEqual(oldJoints)
+                expect(savedParts).toEqual(oldParts)
+                expect(savedModel!.inputs).toContainEqual(versionRef(asset, oldTouch))
+                await expect(basis).toHaveText(`픽셀 손질 ${oldTouch.version}판 기준 · 최신 아님`)
               }
               await capture(fresh ? '01-pose-fresh' : '01-pose-previous', posePage)
             })
@@ -310,7 +410,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         await capture('01-pose-kept')
         const parts = await stage('06-parts')
         const previousParts = (await parts.latestVersion())!.version
-        await confirmPose('칠한 픽셀과 기존 모형 맞춤을 확인했습니다.')
+        await confirmPose(page, '칠한 픽셀과 기존 모형 맞춤을 확인했습니다.')
         await expect.poll(async () => (await parts.latestVersion())?.version).toBe(previousParts + 1)
         expect(await pixelsOf(source, (await model.latestVersion())!.document)).toEqual(painted)
         await page.locator('.ws-crumb-menu').first().click()
@@ -365,7 +465,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const asset = store.asset
         const before = await store.readDraft()
         await expect(await edit('컷 복제')).toBeDisabled()
-        await expect(page.getByText('컷 수와 순서는 「새 동작 만들기」에서 정합니다', { exact: true })).toBeInViewport()
+        await expect(page.getByText(cutStructureWhy, { exact: true })).toBeInViewport()
         await expect(cuts).toHaveCount(4)
         await button('편집').click()
         await (await edit('레이어 더하기')).click()
@@ -491,6 +591,8 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
 
       await test.step('「무기 관절 만들기」 → 관절 편집기, 동작 편집기의 무기 각도', async () => {
         const joints = await stage('05-joints')
+        const parts = await stage('06-parts')
+        const oldParts = (await parts.latestVersion())!
         if (await weaponHand(joints)) {
           const openTori = await reopen()
           await editWeapon(joints, false)
@@ -502,24 +604,31 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const weapon = button('무기 관절 만들기')
         await weapon.click()
         await expect.poll(() => weaponHand(joints)).toBe('right')
-        const weaponRow = page.locator('.wt-row-name').filter({ hasText: /무기/ }).first()
-        await expect(weaponRow).toBeVisible()
-        await weaponRow.scrollIntoViewIfNeeded()
+        const initialWeapon = weaponJoint((await joints.readDraft()).document)!
+        const weaponEnd = page.locator('.ws-timeline .wt-row-name').getByText('무기 끝', { exact: true })
+        await weaponEnd.click()
+        const point = page.locator('.ed-point-strong')
+        await expect(point).toHaveCount(1)
+        const bounds = (await point.boundingBox())!
+        const cell = Number((await page.locator('.ws-info').innerText()).match(/(\d+)배/)?.[1] ?? 1)
+        const x = bounds.x + bounds.width / 2
+        const y = bounds.y + bounds.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 2 * cell, y, { steps: 4 })
+        await page.mouse.up()
+        const movedWeapon = { parent: initialWeapon.parent, tip: { ...initialWeapon.tip, x: initialWeapon.tip.x + 2 } }
+        await expect.poll(async () => weaponJoint((await joints.readDraft()).document)).toEqual(movedWeapon)
+        expect(movedWeapon).not.toEqual(weaponJoint(oldParts.document))
         await capture('05-right-hand-weapon')
         await openStage(page, /^자세/)
-        const parts = await stage('06-parts')
-        const confirmedWeapon = async () => {
-          const version = await parts.latestVersion()
-          const rig = version && rigLayer(version.document)
-          return rig?.skeleton && weaponBoneOf(rig.skeleton)
-        }
-        const skeleton = rigLayer((await joints.readDraft()).document)!.skeleton!
-        const rightHand = armHands(skeleton).find(({ arm }) => arm === 'right')!.hand
-        // The fixture can already have a confirmed pose with this same weapon joint.
-        if ((await confirmedWeapon())?.parent !== rightHand) {
-          await confirmPose('오른손 무기 관절과 부위를 확인했습니다.')
-        }
-        await expect.poll(confirmedWeapon).toMatchObject({ id: 'weapon', parent: rightHand })
+        await confirmPose(page, '오른손 무기 관절과 부위를 확인했습니다.')
+        await expect.poll(async () => (await parts.latestVersion())?.version).toBe(oldParts.version + 1)
+        const savedJoints = (await joints.latestVersion())!
+        const savedParts = (await parts.latestVersion())!
+        expect(weaponJoint(savedJoints.document)).toEqual(movedWeapon)
+        expect(weaponJoint(savedParts.document)).toEqual(movedWeapon)
+        expect(savedParts.inputs).toEqual([versionRef(joints.asset, savedJoints)])
         await menu('새 동작 · 공격')
         const name = '등불 휘두르기 각도'
         await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)
