@@ -630,13 +630,13 @@ def box_guides(size, count):
     return lines
 
 
-def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
+def box_piece_checks(picture, size, floor=None, *, level="block", skips=None, palette=None):
     """`boxLight`, `boxFaces`, `boxRim`, `boxSeams` (and the two floor checks with a floor) measured on an atlas as it
     is: after composing, after the palette step or after a person's touch. A broken join carries its cells."""
     import box_wall
     pieces = box_wall.from_atlas(picture, size)
     wanted = lambda check_id: skips is None or skips.wants(check_id, BOX_LABELS[check_id], level)
-    checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor) if wanted(row["id"])]
+    checks = [box_check(row, level) for row in box_wall.light_checks(pieces, floor, palette=palette) if wanted(row["id"])]
     for index, row in enumerate(checks):
         if row["id"] == "boxRim" and not row["ok"]:
             # The rim and the foot the check measured: where to look in 손질.
@@ -656,13 +656,16 @@ def box_piece_checks(picture, size, floor=None, *, level="block", skips=None):
     return [*checks, seams]
 
 
-def box_to_palette(image, colors):
+def box_to_palette(image, colors, size=None, floor=None):
     """`pixel.to_palette` on the atlas's own colours once each: the same answer for every cell with less memory."""
     rgb, inverse = np.unique(image[..., :3].reshape(-1, 3), axis=0, return_inverse=True)
     samples = np.full((len(rgb), 1, 4), 255, np.uint8)
     samples[:, 0, :3] = rgb
     mapped = image.copy()
     mapped[..., :3] = to_palette(samples, colors)[:, 0, :3][inverse.reshape(-1)].reshape(image.shape[0], image.shape[1], 3)
+    if size is not None:
+        import box_wall
+        return box_wall.palette_pieces(image, mapped, size, colors, floor)
     return mapped
 
 
@@ -714,7 +717,7 @@ def run_box(folder, settings, colors, args, review, skips):
             if not row["ok"]:
                 row["text"] += " 04 손질에서 고쳐 주세요."
         return checks, {}
-    checks.extend(box_piece_checks(source, size, floor, skips=skips))
+    checks.extend(box_piece_checks(source, size, floor, skips=skips, palette=colors))
     if floor is None:
         checks.extend(check(check_id, BOX_LABELS[check_id], True, "바닥을 고르지 않아 보지 않음", "보지 않음")
                       for check_id in ("boxFloor", "boxFoot"))

@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from colour.colormath import oklab
+from colour.colormath import hsv, hue_delta, oklab
 
 RULE_FOLDER = Path(__file__).resolve().parents[1] / "resources/rules"
 RULES = json.loads((RULE_FOLDER / "boxWallRules.json").read_text(encoding="utf-8"))
@@ -21,6 +21,7 @@ ROLES = tuple(RULES["roles"])
 SHADE_ROLES = tuple(RULES["shade"]["roles"])
 FACES = ("top", "bottom", "left", "right")
 STRAIGHT = FACES
+LIGHT_ORDER = ("top", "left", "right", "bottom")
 LUMA = np.array([.299, .587, .114])
 # N, NE, E, SE, S, SW, W, NW: the floor mask game-workbench's boxWalls.ts uses.
 NEIGHBOURS = ((0, -1, 1), (1, -1, 2), (1, 0, 4), (1, 1, 8), (0, 1, 16), (-1, 1, 32), (-1, 0, 64), (-1, -1, 128))
@@ -344,7 +345,9 @@ def compose(material, size, variants=None, settings=None):
     brighter than the brighter.
     """
     variants = variants or RULES["variants"]["max"]
-    strip = toned(material_strip(material, size, variants, (settings or {}).get("band", .5)))
+    strip = material_strip(material, size, variants, (settings or {}).get("band", .5))
+    if (settings or {}).get("tone") != "preserve":
+        strip = toned(strip)
     mean = float((strip @ LUMA).mean())
     line = line_colour(strip)
     plain = mean / max(float(line @ LUMA), 1)
@@ -383,6 +386,168 @@ def from_atlas(picture, size):
     """The pieces of a walls.png again, after the palette step or a person's touch."""
     return [{role: picture[row:row + size, i * size:(i + 1) * size] for i, role in enumerate(ROLES)}
             for row in range(0, picture.shape[0], size)]
+
+
+def straight_lights(pieces, size, depths):
+    """For each variant and face, mean brightness at the given depths, excluding the joined ends."""
+    ends = join_width(size)
+    masks = {}
+    for role in LIGHT_ORDER:
+        _, depth, along, _ = face_map(role, size)
+        masks[role] = (depth >= depths.start) & (depth < depths.stop) & (along >= ends) & (along < size - ends)
+    return np.array([[tiles[role][mask, :3].mean(axis=0) @ LUMA for role, mask in masks.items()] for tiles in pieces])
+
+
+def palette_ramp(light, wanted, limits):
+    """Find palette levels for four faces, reserving room for the foot below and the rim above."""
+    levels = np.unique(light)
+    ceiling = levels[-1] / limits["rim"]
+    ceilings = []
+    for _ in LIGHT_ORDER:
+        possible = levels[(levels > 0) & (levels <= ceiling + TIE)]
+        if not possible.size:
+            return None
+        ceilings.append(possible[-1])
+        ceiling = possible[-1] / limits["order"]
+    anchors = []
+    minimum = levels[0] * limits["foot"]
+    for target, maximum in zip(wanted, reversed(ceilings)):
+        possible = levels[(levels > 0) & (levels >= minimum - TIE) & (levels <= maximum + TIE)]
+        if not possible.size:
+            return None
+        chosen = possible[np.abs(possible - target).argmin()]
+        anchors.append(chosen)
+        minimum = chosen * limits["order"]
+    return anchors
+
+
+def fit_slope(sample, colors, low, high, anchor):
+    """Try to fit the face's mean brightness while keeping its material colours and their pattern."""
+    from pixel import to_palette
+
+    wanted = float((sample[..., :3] @ LUMA).mean())
+    if len(colors) < 2 or wanted <= 0:
+        return None
+    best = None
+    for gain in np.geomspace(.625, 1.6, 17) * anchor / wanted:
+        adjusted = sample.copy()
+        adjusted[..., :3] = half_up(scaled(sample[..., :3], gain))
+        output = to_palette(adjusted, colors)
+        light = output[..., :3] @ LUMA
+        means = light.mean(axis=1)
+        if np.any(means <= 0) or np.any(means + TIE < low) or np.any(means > high + TIE):
+            continue
+        score = (not np.any(light.std(axis=1) > TIE), abs(means.mean() - wanted))
+        if best is None or score < best[0]:
+            best = score, gain, means
+    return None if best is None else best[1:]
+
+
+def palette_pieces(source, mapped, size, colors, floor):
+    """Keep ordinary quantization where it holds, and draw the rules' lines in the palette."""
+    from pixel import rgbs, to_palette
+
+    pieces, drawn = from_atlas(source, size), from_atlas(mapped, size)
+    palette = rgbs(colors)
+    light = palette @ LUMA
+    hue, saturation, _ = hsv(palette).T
+    limits = SYNTHESIS["checks"]
+    family = SYNTHESIS["lineColor"]
+    lip, foot = line_rows(size)
+    # The foot retains the material hue when scaled() has added white to the highlight.
+    raw_foot = pieces[0]["top"][foot.start, size // 2, :3]
+    raw_lip = pieces[0]["top"][lip.start, size // 2, :3]
+    reference = raw_foot if raw_foot.max() - raw_foot.min() > 1 else raw_lip
+    ref_hue, ref_sat, _ = hsv(reference)
+    difference = abs(hue_delta(ref_hue, hue))
+    neutral = saturation < family["neutralSaturation"]
+    same_hue = neutral if ref_sat < family["neutralSaturation"] else ~neutral & (difference <= family["hueDegrees"])
+    same = same_hue & (neutral | (abs(saturation - ref_sat) <= family["saturation"]))
+    nearest = saturation if ref_sat < family["neutralSaturation"] else np.where(neutral, 180, difference)
+
+    slope = slice(lip.stop, foot.start)
+    lights = straight_lights(drawn, size, slope)
+    ramp = None
+    if (np.any(lights[:, 1:] + TIE < lights[:, :-1] * limits["order"])
+            or lights.min() <= 0 or lights.min() + TIE < light.min() * limits["foot"]
+            or lights.max() * limits["rim"] > light.max() + TIE):
+        ramp = palette_ramp(light, straight_lights(pieces, size, slope).mean(axis=0), limits)
+    maps = {role: face_map(role, size) for role in ROLES}
+    if ramp is not None:
+        ceilings = [*(value / limits["order"] for value in ramp[1:]), light.max() / limits["rim"]]
+        hue_colors = [color for color, keep in zip(colors, same_hue) if keep]
+        low = light.min() * limits["foot"]
+        ends = join_width(size)
+        for face, anchor, high in zip(LIGHT_ORDER, ramp, ceilings):
+            _, depth, along, _ = maps[face]
+            inside = (depth >= slope.start) & (depth < slope.stop) & (along >= ends) & (along < size - ends)
+            sample = np.stack([variant[face][inside] for variant in pieces])
+            narrowed = hue_colors
+            fit = fit_slope(sample, narrowed, low, high, anchor)
+            if fit is None and len(narrowed) != len(colors):
+                narrowed = colors
+                fit = fit_slope(sample, narrowed, low, high, anchor)
+            if fit is None:
+                allowed = (light >= anchor - TIE) & (light <= high + TIE)
+                narrowed = [color for color, keep in zip(colors, allowed) if keep]
+                gain = 1
+            else:
+                gain, means = fit
+            for original, tiles in zip(pieces, drawn):
+                for role, (side, depth, _, mate) in maps.items():
+                    area = (side == FACES.index(face)) & (mate == side) & (depth >= slope.start) & (depth < slope.stop)
+                    pixels = original[role][area, None].copy()
+                    pixels[..., :3] = half_up(scaled(pixels[..., :3], gain))
+                    tiles[role][area, :3] = to_palette(pixels, narrowed)[:, 0, :3]
+            low = (high if fit is None else means) * limits["order"]
+        lights = straight_lights(drawn, size, slope)
+
+    def line(wanted, eligible, fallback):
+        choices = np.flatnonzero(eligible & same)
+        if not choices.size:
+            choices = np.flatnonzero(eligible)
+            if not choices.size:
+                return palette[fallback]
+            choices = choices[nearest[choices] == nearest[choices].min()]
+        return palette[choices[abs(light[choices] - wanted @ LUMA).argmin()]]
+
+    ground = ground_colour(floor, size)
+    dark = light * limits["foot"] <= lights.min() + TIE
+    if ground is not None:
+        floor_light = float(ground @ LUMA)
+        dark &= light < floor_light
+        separated = dark & (light * limits["foot"] <= floor_light + TIE)
+        if separated.any():
+            dark = separated
+    foot_colour = line(raw_foot, dark, light.argmin())
+    # The whole atlas shares one lip. If the textured part would pull the combined rim below the required ratio,
+    # raise that part only as much as needed, so it doesn't take an overly bright lip to make a dark rim read.
+    width = lip.stop - lip.start
+    rim_min = float(lights.max() * limits["rim"])
+    lip_colour = line(raw_lip, light + TIE >= rim_min, light.argmax())
+    flat = straight_lights(drawn, size, slice(0, lip.start))
+    flat_min = (lights * limits["rim"] * lip.stop - float(lip_colour @ LUMA) * width) / lip.start
+    if np.any(flat + TIE < flat_min):
+        bright = [color for color, value in zip(colors, light) if value + TIE >= flat_min.max()]
+        for original, tiles in zip(pieces, drawn):
+            for role, (_, depth, _, _) in maps.items():
+                area = depth < lip.start
+                tiles[role][area, :3] = to_palette(original[role][area, None], bright or [colors[light.argmax()]])[:, 0, :3]
+    for original, tiles, row in zip(pieces, drawn, lights):
+        for role, (face, depth, _, mate) in maps.items():
+            rgb = tiles[role][..., :3]
+            rgb[(depth >= lip.start) & (depth < lip.stop)] = lip_colour
+            rgb[depth >= foot.start] = foot_colour
+            diagonal = (face != mate) & (depth >= slope.start) & (depth < slope.stop)
+            if not diagonal.any():
+                continue
+            _, a, b = role.split("-")
+            pair = row[[LIGHT_ORDER.index(a), LIGHT_ORDER.index(b)]]
+            outer = role.startswith("outer")
+            eligible = light < pair.min() if outer else light > pair.max()
+            fallback = light.argmin() if outer else light.argmax()
+            rgb[diagonal] = [line(pixel, eligible, fallback) for pixel in original[role][diagonal, :3]]
+    return mapped
 
 
 def shade_pieces(size):
@@ -435,6 +600,10 @@ def floor_tile(floor, size):
     rgb = np.asarray(floor)[..., :3]
     rgb = np.tile(rgb, (-(-size // rgb.shape[0]), -(-size // rgb.shape[1]), 1))[:size, :size]
     return np.concatenate((rgb, np.full((*rgb.shape[:2], 1), 255, np.uint8)), axis=2)
+
+
+def ground_colour(floor, size):
+    return None if floor is None else floor_tile(floor, size)[..., :3].mean(axis=(0, 1))
 
 
 def longest_run(flags):
@@ -515,7 +684,7 @@ def named(items, shown=6):
     return (", ".join(items[:shown]) + (f" 외 {len(items) - shown}곳" if len(items) > shown else "")) or "없음"
 
 
-def light_checks(pieces, floor=None, settings=None):
+def light_checks(pieces, floor=None, settings=None, *, palette=None):
     """The checks on finished pieces (after the palette step and a person's touch): the faces keep the order of the
     light, a face looks the same in a corner as on its own wall, the rim and the foot read, and the wall stands apart
     from the floor (by its colour, or by the foot line between them). Every variant is checked on its own: a cell of
@@ -524,11 +693,11 @@ def light_checks(pieces, floor=None, settings=None):
     the same rule as a light one. `floor` is the floor picture the room will have, or None to skip what needs it."""
     limits = SYNTHESIS["checks"]
     size = pieces[0][ROLES[0]].shape[0]
-    ground = None if floor is None else floor_tile(floor, size)[..., :3].reshape(-1, 3).astype(float).mean(axis=0)
-    order = ("bottom", "right", "left", "top")
+    ground = ground_colour(floor, size)
+    order = LIGHT_ORDER[::-1]
 
     def clearly(brighter, darker, ratio):
-        return brighter > 0 and brighter >= darker * ratio
+        return brighter > 0 and brighter + TIE >= darker * ratio
 
     weakest, mixed, uneven, flat, near, light_feet = None, [], [], [], [], []
     for number, tiles in enumerate(pieces, 1):
@@ -561,6 +730,11 @@ def light_checks(pieces, floor=None, settings=None):
     ]
     if ground is None:
         return rows
+    foot_detail = "벽 밑 줄이 바닥보다 어둡지 않은 면 · " + named(light_feet)
+    if light_feet and palette is not None:
+        from pixel import rgbs
+        if min(rgbs(palette) @ LUMA) >= float(ground @ LUMA):
+            foot_detail = "팔레트에 바닥보다 어두운 색이 없습니다."
     return [*rows,
             {"id": "boxFloor", "ok": not near, "detail": "바닥과 색이 가까운 면 · " + named(near)},
-            {"id": "boxFoot", "ok": not light_feet, "detail": "벽 밑 줄이 바닥보다 어둡지 않은 면 · " + named(light_feet)}]
+            {"id": "boxFoot", "ok": not light_feet, "detail": foot_detail}]
