@@ -29,6 +29,8 @@ export function WorkspaceFrame(p: {
   tasks: WorkspaceTaskGroup[]
   /** Tool values and view toggles of the second line, between 「하는 일」 and the state. */
   bar?: React.ReactNode
+  /** Width of the widest tool arrangement in this stage, including gaps. */
+  toolWidth?: number
   /** 지금 상태 (170 wide, one line). */
   state: string
   /** The one next action (orange). */
@@ -117,7 +119,7 @@ export function WorkspaceFrame(p: {
         </TopBar>
       </div>
       <div className="ws-bar" role="toolbar" aria-label="단계와 도구 값">
-        <StageTabs groups={p.tasks} fallback={p.task} open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
+        <StageTabs groups={p.tasks} fallback={p.task} toolWidth={p.toolWidth ?? 0} open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
         <div className="ws-bar-tools">{p.bar}</div>
         <span className="ws-state" role="status" title={p.state}>{p.state}</span>
         {p.next ? (
@@ -221,30 +223,82 @@ function CommandMenu({ label, items, done }: { label: string; items: WorkspaceCo
 
 /**
  * 둘째 줄 왼쪽: 단계 탭(이름 아래 끝 · 지금 · 남음 · 건너뜀). With 7 or more 단계 (결정 4) a 묶음 단추 comes first; the tabs
- * are then its group's, and its menu opens every 단계 and the 앞선 판.
+ * are then its group's. When the toolbar needs room, the same menu keeps the stages that do not fit available.
  */
-function StageTabs({ groups, fallback, open, toggle, done }: {
+function StageTabs({ groups, fallback, toolWidth, open, toggle, done }: {
   groups: WorkspaceTaskGroup[]
   fallback?: string
+  toolWidth: number
   open: boolean
   toggle: () => void
   done: () => void
 }): React.JSX.Element | null {
   const { grouped, group: currentGroup, tabs, steps, current } = stageTabs(groups)
+  const ruler = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const [visible, setVisible] = useState<string[] | null>(null)
+  const signature = JSON.stringify(tabs.map(({ id, label }) => [id, label]))
+  const currentId = tabs.find((task) => task.current)?.id
+  useLayoutEffect(() => {
+    const measure = ruler.current
+    const bar = measure?.closest('.ws-bar')
+    if (!measure || !bar) return
+    const items = Array.from(measure.children) as HTMLElement[]
+    const style = getComputedStyle(bar)
+    const gap = parseFloat(style.columnGap)
+    const menuWidth = 118 + gap
+    const reserved = (bar.querySelector('.ws-state')?.getBoundingClientRect().width ?? 0)
+      + (bar.querySelector('.ws-next, .ws-next-space')?.getBoundingClientRect().width ?? 0)
+    const fixedWidth = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 3 * gap + reserved + toolWidth
+    const fit = (): void => {
+      const width = bar.clientWidth - fixedWidth
+      const measured = measure.getBoundingClientRect().width
+      const full = measured + (grouped ? menuWidth : 0)
+      let kept: string[] | null = null
+      if (full > width) {
+        const tabsStyle = getComputedStyle(measure)
+        const tabGap = parseFloat(tabsStyle.columnGap)
+        const overhead = measure.clientLeft * 2 + 2 * parseFloat(tabsStyle.paddingLeft)
+        let left = width - menuWidth - overhead
+        kept = []
+        const preferred = items.find((item) => item.dataset.tab === currentId) ?? items[0]
+        for (const item of preferred ? [preferred, ...items.filter((item) => item !== preferred)] : []) {
+          const needed = item.getBoundingClientRect().width + (kept.length ? tabGap : 0)
+          if (item !== preferred && needed > left) continue
+          kept.push(item.dataset.tab ?? '')
+          left -= needed
+        }
+      }
+      setVisible((previous) => JSON.stringify(previous) === JSON.stringify(kept) ? previous : kept)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(bar)
+    observer.observe(measure)
+    return () => observer.disconnect()
+  }, [signature, currentId, grouped, toolWidth])
   if (!tabs.length && !grouped) return null
+  const shown = visible ? tabs.filter((task) => visible.includes(task.id)) : tabs
   return (
-    <>
-      {grouped ? (
-        <div className="ws-menu-wrap" data-ws-menu>
-          <button type="button" className="ws-task" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+    <div className="ws-stage-nav">
+      <div ref={ruler} className="ws-tabs-measure" aria-hidden="true">
+        {tabs.map((task) => <span key={task.id} data-tab={task.id} className="ws-tab-measure">
+          <span className="ws-tab-measure-name">{task.label}</span><span className="ws-tab-measure-word">건너뜀</span>
+        </span>)}
+      </div>
+      {grouped || shown.length < tabs.length ? (
+        <div className="ws-menu-wrap" data-ws-menu onKeyDown={(event) => {
+          if (event.key === 'Escape' && open) { menuButton.current?.focus(); done() }
+        }}>
+          <button ref={menuButton} type="button" className="ws-task" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
             <span>{currentGroup?.title ?? fallback ?? '단계'}</span><span aria-hidden="true" className="ws-caret">▾</span>
           </button>
           {open ? <TaskMenu groups={groups} done={done}
             head={`전체 ${steps.length}단계 · 끝 ${steps.filter((task) => tabStatus(task) === '끝').length}${current ? ` · 지금 ${current.label}` : ''}`} /> : null}
         </div>
       ) : null}
-      {tabs.length ? <div className="ws-tabs" role="group" aria-label="단계">{tabs.map((task) => <StageTab key={task.id} task={task} />)}</div> : null}
-    </>
+      {shown.length ? <div className="ws-tabs" role="group" aria-label="단계">{shown.map((task) => <StageTab key={task.id} task={task} />)}</div> : null}
+    </div>
   )
 }
 

@@ -1757,6 +1757,7 @@ export function Editor({
       viewMenu={viewMenu}
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
+      toolWidth={partStage ? 640 : undefined}
       bar={<>
         {!previewComparison ? <>
         {fence.kind ? <>

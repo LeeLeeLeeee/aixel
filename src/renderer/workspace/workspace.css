@@ -111,7 +111,9 @@
 .ws-task-menu { left: 0; width: 240px; max-height: 560px; }
 .ws-menu-head { padding: 6px 10px 2px; font-size: 12px; font-weight: 700; color: #d4d4d4; }
 /* 단계 탭: 이름 아래 상태 글자. 지금 단계는 밝은 바탕; 자리는 고정(고를 때 밀리지 않음). */
-.ws-tabs {
+.ws-stage-nav { position: relative; display: flex; align-items: center; gap: 8px; flex: none; }
+.ws-tabs-measure { position: absolute; inset: 0 auto auto 0; visibility: hidden; width: max-content; pointer-events: none; }
+.ws-tabs, .ws-tabs-measure {
   flex: none;
   display: flex;
   align-items: center;
@@ -121,9 +123,9 @@
   border: 1px solid #404040;
   border-radius: 8px;
 }
-.ws-tab {
+.ws-tab, .ws-tab-measure {
   flex: none;
-  min-width: 36px;
+  min-width: 44px;
   height: 36px;
   display: flex;
   flex-direction: column;
@@ -142,8 +144,8 @@
 .ws-tab:hover:not(:disabled) { background: #1f1f1f; }
 .ws-tab[aria-current='step'] { background: #3a3a3a; color: #fff; cursor: default; }
 .ws-tab:disabled { cursor: default; }
-.ws-tab-name { font-size: 12px; font-weight: 700; }
-.ws-tab-word { font-size: 10px; font-weight: 600; }
+.ws-tab-name, .ws-tab-measure-name { font-size: 12px; font-weight: 700; }
+.ws-tab-word, .ws-tab-measure-word { font-size: 10px; font-weight: 600; }
 .ws-tab-끝 { color: #6ee7a8; }
 .ws-tab-지금 { color: var(--ws-orange); }
 .ws-tab-남음, .ws-tab-건너뜀 { color: #8f8f8f; }
