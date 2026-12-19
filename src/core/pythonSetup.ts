@@ -3,6 +3,8 @@ import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { z } from 'zod'
+import { readRuleFile } from './ruleFile'
 import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT, pythonModuleProblems, type StagePythonModule, type StagePythonImportFailure } from '../shared/stageSetup'
 
 const runProcess = promisify(execFile)
@@ -57,7 +59,23 @@ const PROBE_TIMEOUT_MS = 2000
 const DIRECTORY_TIMEOUT_MS = 500
 const DISCOVERY_TIMEOUT_MS = 8000
 const BATCH_SIZE = 3
-const HOMEBREW_BIN = ['/opt/homebrew/bin', '/usr/local/bin']
+const pathPart = z.string().trim().min(1)
+const pythonDiscoveryRules = z.object({
+  command: pathPart,
+  pyenv: z.object({ homeRoot: pathPart, versions: pathPart, bin: pathPart }),
+  homebrew: z.object({ bins: z.array(pathPart).min(1), versionedCommand: z.string().min(1) })
+})
+
+function readDiscoveryRules(resourceRoot: string) {
+  const file = readRuleFile(resourceRoot, 'pythonDiscovery.json', 'Python 자동 탐색 설정')
+  if ('error' in file) throw new Error(file.error)
+  try {
+    const rules = pythonDiscoveryRules.parse(JSON.parse(file.text))
+    return { ...rules, brewVersionedCommand: new RegExp(rules.homebrew.versionedCommand) }
+  } catch {
+    throw new Error('Python 자동 탐색 설정 파일의 형식이 올바르지 않습니다.')
+  }
+}
 
 async function versionEntries(path: string): Promise<string[]> {
   let timer: NodeJS.Timeout | undefined
@@ -70,19 +88,21 @@ async function versionEntries(path: string): Promise<string[]> {
   }
 }
 
-export async function findPython(defaultPath = 'python3') {
+export async function findPython(defaultPath?: string, resourceRoot = process.cwd()) {
+  const { command, pyenv, homebrew, brewVersionedCommand } = readDiscoveryRules(resourceRoot)
+  const firstPath = defaultPath ?? command
   const deadline = performance.now() + DISCOVERY_TIMEOUT_MS
-  const status = await checkPython(defaultPath, PROBE_TIMEOUT_MS)
-  if (status.ok) return { path: defaultPath, status }
+  const status = await checkPython(firstPath, PROBE_TIMEOUT_MS)
+  if (status.ok) return { path: firstPath, status }
 
-  const versionsPath = join(process.env.PYENV_ROOT || join(homedir(), '.pyenv'), 'versions')
-  const [versions, ...brewVersions] = await Promise.all([versionsPath, ...HOMEBREW_BIN].map(versionEntries))
-  const brewPaths = HOMEBREW_BIN.flatMap((bin, index) => {
-    const versioned = brewVersions[index].filter((name) => /^python3\.\d+$/.test(name))
-    return ['python3', ...versioned].map((name) => join(bin, name))
+  const versionsPath = join(process.env.PYENV_ROOT || join(homedir(), pyenv.homeRoot), pyenv.versions)
+  const [versions, ...brewVersions] = await Promise.all([versionsPath, ...homebrew.bins].map(versionEntries))
+  const brewPaths = homebrew.bins.flatMap((bin, index) => {
+    const versioned = brewVersions[index].filter((name) => brewVersionedCommand.test(name))
+    return [command, ...versioned].map((name) => join(bin, name))
   })
   const paths = [
-    ...versions.map((version) => join(versionsPath, version, 'bin', 'python3')),
+    ...versions.map((version) => join(versionsPath, version, pyenv.bin, command)),
     ...brewPaths
   ]
   for (let offset = 0; offset < paths.length; offset += BATCH_SIZE) {
@@ -93,7 +113,7 @@ export async function findPython(defaultPath = 'python3') {
     const found = results.find((candidate) => candidate.status.ok)
     if (found) return found
   }
-  return { path: defaultPath, status }
+  return { path: firstPath, status }
 }
 
 export function pythonInstallCommand(path: string, missing: StagePythonModule[]): string {

@@ -1,0 +1,8 @@
+{
+  "command": "python3",
+  "pyenv": { "homeRoot": ".pyenv", "versions": "versions", "bin": "bin" },
+  "homebrew": {
+    "bins": ["/opt/homebrew/bin", "/usr/local/bin"],
+    "versionedCommand": "^python3\\.\\d+$"
+  }
+}
