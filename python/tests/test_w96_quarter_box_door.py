@@ -62,22 +62,23 @@ class QuarterDoorTest(unittest.TestCase):
                 if bank == "low":
                     self.assertLess(rows.max() - rows.min(), dim["lowHeight"] + size // 2 + 1)
 
-    def test_ends_match_every_wall_variant_and_a_broken_end_is_named(self):
+    def test_the_whole_cell_is_the_doorway_and_a_narrow_passage_is_named(self):
+        """The frame draws none of the wall: the neighbouring pieces' own ends are its jambs, so the passage between
+        them is as wide as a cell with no wall (the research's one-cell threshold), high and low."""
         atlas, doors = setup(32, 4)
         for (side, bank), frames in doors.items():
-            role = door.ROLE_OF[side]
-            ends = door.wall_surface(role, 32, bank).join
-            for variant in range(4):
-                tile = door.wall_piece(atlas, 32, role, bank, variant)
-                for picture in frames.values():
-                    np.testing.assert_array_equal(picture[ends], tile[ends])
-        broken = {key: {state: picture.copy() for state, picture in frames.items()} for key, frames in doors.items()}
-        picture = broken["up", "high"]["open"]
-        ends = door.wall_surface("top", 32, "high").join
-        picture[ends, :3] = 255 - picture[ends, :3]
-        row = next(row for row in door.checks(broken, atlas, 32) if row["id"] == "doorSeams")
+            part = door.regions(side, bank, 32, "open")
+            self.assertFalse((frames["open"][..., 3] == 255)[~(part["line"] | part["jambLine"])].any(), (side, bank))
+            # The open frame between its walls: the passage shows as the wall's band leaves it, n − band of n.
+            self.assertGreaterEqual(door.passage_width(atlas, frames, 32, side, bank), 0.5, (side, bank))
+        narrow = {key: {state: picture.copy() for state, picture in frames.items()} for key, frames in doors.items()}
+        leaf = door.regions("up", "high", 32, "closed")["leaf"]
+        picture = narrow["up", "high"]["open"]
+        picture[leaf] = narrow["up", "high"]["closed"][leaf]
+        picture[leaf, 3] = 255
+        row = next(row for row in door.checks(narrow, atlas, 32) if row["id"] == "doorPassage")
         self.assertFalse(row["ok"])
-        self.assertIn("up 높게 open", row["detail"])
+        self.assertIn("up 높게 0.00", row["detail"])
 
     def test_states_differ_only_in_the_opening_and_a_lock_drawn_closed_is_named(self):
         atlas, doors = setup(32)
@@ -191,7 +192,7 @@ class QuarterDoorStageTest(unittest.TestCase):
         checks = json.loads((folder / "out/checks.json").read_text())
         checks = checks["checks"] if isinstance(checks, dict) else checks
         self.assertEqual([row["id"] for row in checks if not row["ok"]], [])
-        self.assertTrue({"doorSeams", "doorLight", "doorLeaf", "doorLines", "doorStates"} <= {row["id"] for row in checks})
+        self.assertTrue({"doorPassage", "doorLight", "doorLeaf", "doorLines", "doorStates"} <= {row["id"] for row in checks})
         room = next((folder / "out").rglob("room.png"))
         self.assertEqual(Image.open(room).width % 8, 0)
 

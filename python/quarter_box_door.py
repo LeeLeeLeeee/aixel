@@ -1,11 +1,12 @@
 """Draw the door frames of a W96 quarter 「상자 안」 wall set by rule (docs/contracts/w96-box-door.md, 「쿼터뷰」).
 
 A quarter door frame stands in the cell of a straight wall piece and is drawn the way the wall is: a height field on the
-cell's floor (`quarter_box_synthesis.plane`), projected with the same occlusion and light. Two jambs keep the wall's
-own height at both ends of the cell; between them lies a flat threshold, and a closed or locked door adds a leaf set
-back into the wall's band. Wherever the frame shows the same point of the same surface as its wall piece, it takes the
-wall's own pixel, so both ends meet every variant of the wall. New surfaces (the jambs' inner sides, the leaf, the
-threshold) take the wall's colours by surface and height, the leaf its material lit apart from wall and floor.
+cell's floor (`quarter_box_synthesis.plane`), projected with the same occlusion and light. The whole cell is the
+opening, as the research's one-cell threshold is: the jambs are the neighbouring wall pieces' own ends (every piece
+draws its end, and the frame draws none of the wall), so the frame meets every variant of the wall. The frame draws
+the lit line down the jamb that shows and along the threshold by the room; a closed or locked door adds a leaf across
+the whole cell, set back into the wall's band, its material lit apart from wall and floor. The open passage is left
+clear, so the floor and what lies beyond show through it.
 
 The atlas has one row per frame (`FRAMES`: the four screen sides high, then the front sides low) and one column per
 state. A cell is T × 2T like a wall piece, with the wall's anchor. Pure functions, no files.
@@ -27,7 +28,7 @@ ROLE_OF = {side: role for role, side in WALL["exitSide"].items()}
 BANKS = tuple(WALL["banks"])
 # Rows of the atlas: every side at the full height, then the sides a room's 「앞벽 낮게」 lowers.
 FRAMES = tuple((side, BANKS[0]) for side in SIDES) + tuple((side, BANKS[1]) for side in SIDES if ROLE_OF[side] in WALL["front"])
-LABELS = box_door.LABELS
+LABELS = {**box_door.LABELS, "doorPassage": "열린 문 통로 폭"}
 # The floor beside a sample room's door cell tells the wall it stands in: floor to the south is a top wall.
 ROLE_OF_FLOOR = {(0, 1): "top", (0, -1): "bottom", (1, 0): "left", (-1, 0): "right"}
 
@@ -46,10 +47,9 @@ def parts(size):
     n = size // 2
     band = n * WALL["thickness"]
     dim = geometry(size)
-    jamb = min((n - 1) // 2, max(1, box.whole(n * RULES["jamb"])))
     leaf_depth = max(.5, band * RULES["leaf"]["depth"])
     return {
-        "n": n, "band": band, "jamb": jamb, "recess": (band - leaf_depth) / 2,
+        "n": n, "band": band, "recess": (band - leaf_depth) / 2,
         "high": dim["highHeight"], "low": dim["lowHeight"],
         "leaf": max(1, min(dim["highHeight"], box.whole(dim["highHeight"] * RULES["leaf"]["height"]))),
         "line": max(.5, band * RULES["line"]), "jambLine": max(.5, band * RULES["jambLine"]),
@@ -66,21 +66,26 @@ def wall_height(size, bank):
     return parts(size)["low" if bank == BANKS[1] else "high"]
 
 
-def heights(side, size, bank, state, u, v):
-    """The frame's height field: jambs at the wall's height, the leaf (closed, locked) set back in the band, else 0."""
+def heights(side, size, bank, state, u, v, walls=()):
+    """The frame's height field: the leaf (closed, locked) across the cell, set back in the band, else 0. `walls`
+    adds the neighbouring wall pieces at the wall's height: "ends" one floor unit of each beside the cell (the jambs
+    they make), "through" the wall running on through the cell as if it had no door."""
     p = parts(size)
     role = ROLE_OF[side]
     n = p["n"]
     along, across = axes(role, n, u, v)
-    inside = (0 <= u) & (u < n) & (0 <= v) & (v < n) & (across > 0) & (across <= p["band"])
+    band = (across > 0) & (across <= p["band"])
+    cell = (0 <= along) & (along < n)
     high = wall_height(size, bank)
-    jamb = (along < p["jamb"]) | (along >= n - p["jamb"])
-    field = np.where(jamb, high, 0)
+    field = np.zeros(np.shape(u), int)
     if state != "open":
         leaf = high if bank == BANKS[1] else p["leaf"]
-        slab = ~jamb & (across > p["recess"]) & (across <= p["band"] - p["recess"])
-        field = np.where(slab, leaf, field)
-    return np.where(inside, field, 0).astype(int)
+        field = np.where(cell & (across > p["recess"]) & (across <= p["band"] - p["recess"]), leaf, field)
+    if "ends" in walls:
+        field = np.where(((-1 <= along) & (along < 0)) | ((n <= along) & (along < n + 1)), high, field)
+    if "through" in walls:
+        field = np.where((-1 <= along) & (along < n + 1), high, field)
+    return np.where(band, field, 0).astype(int)
 
 
 class Surface:
@@ -135,39 +140,39 @@ def wall_surface(role, size, bank):
     return Surface(lambda u, v: q.elevation(role, size, low, u, v), size, "top" in role or "bottom" in role, low)
 
 
-@lru_cache(maxsize=96)
-def door_surface(side, bank, size, state):
-    return Surface(lambda u, v: heights(side, size, bank, state, u, v), size, ROLE_OF[side] in ("top", "bottom"),
+@lru_cache(maxsize=192)
+def door_surface(side, bank, size, state, walls=()):
+    return Surface(lambda u, v: heights(side, size, bank, state, u, v, walls), size, ROLE_OF[side] in ("top", "bottom"),
                    bank == BANKS[1])
 
 
 @lru_cache(maxsize=96)
 def regions(side, bank, size, state):
-    """Boolean pictures of a frame's parts, from its geometry alone: `leaf`, `jamb`, `jambLine` (the jambs' inner
-    sides by the room), `threshold`, `line` (the threshold's lit edge by the room), `passage` (the rest of it), `lock`
-    (plate) and `hole`, and `opaque`."""
+    """Boolean pictures of a frame's parts, from its geometry alone: `leaf`, `jamb` (the end of a neighbouring wall
+    piece that shows into the opening), `jambLine` (its edge by the room), `threshold`, `line` (the threshold's lit edge
+    by the room), `passage` (the rest of it), `lock` (plate) and `hole`, and `opaque`."""
     p = parts(size)
     n = p["n"]
-    role = ROLE_OF[side]
     door = door_surface(side, bank, size, state)
-    wall = wall_surface(role, size, bank)
-    along, across = axes(role, n, door.u, door.v)
+    framed = door_surface(side, bank, size, state, ("ends",))
+    through = door_surface(side, bank, size, state, ("through",))
+    along, across = axes(ROLE_OF[side], n, framed.u, framed.v)
     drawn = door.band > 0
-    jamb = drawn & ((along < p["jamb"]) | (along >= n - p["jamb"]))
-    leaf = drawn & ~jamb
-    side_face = jamb & ~door.cap & ~(wall.same_point(door) & (wall.band == door.band))
-    # The lit line runs down the jambs' inner side at its edge nearest the room, as far as that side shows.
-    nearest = across[side_face].min() if side_face.any() else 0
-    jamb_line = side_face & (across <= nearest + p["jambLine"])
+    leaf = drawn
+    # A neighbour's end shows where the wall seen with its ends differs from the wall running on through the cell.
+    jamb = (framed.band > 0) & ~framed.cap & ((along < 0) | (along >= n)) & ~drawn
+    jamb &= ~(through.same_point(framed) & (through.band == framed.band))
+    # The lit line runs down that end at its edge nearest the room, as far as it shows.
+    nearest = across[jamb].min() if jamb.any() else 0
+    jamb_line = jamb & (across <= nearest + p["jambLine"])
     # The flat threshold under the opening, where no surface stands in front of it.
     high = p["high"]
     fu, fv = q.plane(size)
-    f_along, f_across = axes(role, n, fu, fv)
+    f_along, f_across = axes(ROLE_OF[side], n, fu, fv)
     floor = (0 <= fu) & (fu < n) & (0 <= fv) & (fv < n) & (f_across > 0) & (f_across <= p["band"])
-    floor &= (f_along >= p["jamb"]) & (f_along < n - p["jamb"])
     threshold = np.zeros(drawn.shape, bool)
     threshold[high:high + n] = floor
-    threshold &= ~drawn
+    threshold &= framed.band == 0
     # The lit line is the threshold's edge nearest the room, as far as the threshold shows.
     edge = np.full(drawn.shape, np.inf)
     edge[high:high + n] = f_across
@@ -194,8 +199,9 @@ def regions(side, bank, size, state):
             hole[top + inner:top + inner + hole_size, left + inner:left + inner + hole_size] = True
             lock &= place
             hole &= place
+    # The passage is left clear, so the floor and whatever lies beyond show through it; only the lit lines are drawn.
     return {"leaf": leaf, "jamb": jamb, "jambLine": jamb_line, "threshold": threshold, "line": line,
-            "passage": threshold & ~line, "lock": lock & ~hole, "hole": hole, "opaque": drawn | threshold}
+            "passage": threshold & ~line, "lock": lock & ~hole, "hole": hole, "opaque": drawn | line | jamb_line}
 
 
 def alpha(size, states):
@@ -286,15 +292,16 @@ def frame(atlas, size, leaf, side, bank, state, light):
     bright = box_door.raised(colours.of(None, q.LIP, None), light["line"][side, bank])
     foot = colours.of(None, q.FOOT, None)
     out[part["jambLine"], :3] = bright
-    out[part["passage"], :3] = foot
     out[part["line"], :3] = bright
     if state != "open" and leaf is not None:
         mask = part["leaf"]
         texel = leaf[door.depth[mask] % len(leaf), (door.along[mask] * 2 + door.cap[mask]) % leaf.shape[1], :3]
         lit = box.scaled(texel.astype(float), door.gain[mask])
         target = light["leaf"] * light["walls"][side, bank]
-        lit = box.scaled(lit, np.full(len(lit), target / max(float((lit @ box.LUMA).mean()), 1)))
-        out[mask, :3] = box.half_up(lit)
+        # Pixels held at white take no more light, so the rest are raised again until the leaf's mean is the target.
+        for _ in range(4):
+            lit = box.scaled(lit, np.full(len(lit), target / max(float((np.clip(lit, 0, 255) @ box.LUMA).mean()), 1)))
+        out[mask, :3] = np.clip(box.half_up(lit), 0, 255)
     # The plate takes whichever of the lit line and the wall's foot stands further from the leaf, the hole the other.
     leaf_light = mean_light(out, part["leaf"] & ~part["lock"] & ~part["hole"])
     plate, hole = (foot, bright) if abs(box_door.luma(foot) - leaf_light) > abs(box_door.luma(bright) - leaf_light) else (bright, foot)
@@ -321,24 +328,36 @@ def from_atlas(picture, size, states=STATES):
                   for column, state in enumerate(states)} for row, key in enumerate(FRAMES)}
 
 
-def seam_issues(doors, atlas, size):
-    """Frames whose end columns do not meet every variant of their wall piece."""
-    difference = box.SYNTHESIS["checks"]["seam"]["difference"]
-    count, run = box.seam_limits(size)
-    issues = []
-    for (side, bank), frames in doors.items():
-        role = ROLE_OF[side]
-        wall = wall_surface(role, size, bank)
-        for state, picture in frames.items():
-            ends = wall.join & door_surface(side, bank, size, state).same_point(wall)
-            for variant in range(wall_count(atlas, size)):
-                tile = wall_piece(atlas, size, role, bank, variant)
-                jumps = np.abs(tile[..., :3].astype(int) - picture[..., :3]).sum(axis=-1) > difference
-                jumps &= ends
-                if int(jumps.sum()) >= count or int(jumps.sum(axis=0).max()) >= run:
-                    issues.append(f"{frame_name(side, bank)} {state} · 벽 {variant + 1}")
-                    break
-    return issues
+def scene(atlas, picture, size, side, bank):
+    """The frame `picture` between the two straight wall pieces beside it, as a room draws them (RGBA), and the
+    frame's top-left in it."""
+    role = ROLE_OF[side]
+    cells = [(i, 0) for i in range(3)] if role in ("top", "bottom") else [(0, i) for i in range(3)]
+    rows = 1 + max(y for _, y in cells)
+    n, high = size // 2, geometry(size)["highHeight"]
+    out = Image.new("RGBA", (4 * size, high + 3 * size))
+    tile = Image.fromarray(np.ascontiguousarray(wall_piece(atlas, size, role, bank)))
+    at = None
+    for k, (x, y) in enumerate(sorted(cells, key=sum)):
+        px, py = positions(size, rows, x, y)["wall"]
+        place = (px, py + high)
+        if k == 1:
+            at = place
+            out.alpha_composite(Image.fromarray(np.ascontiguousarray(picture)), place)
+        else:
+            out.alpha_composite(tile, place)
+    return np.asarray(out), at
+
+
+def passage_width(atlas, frames, size, side, bank):
+    """How wide the open passage shows between its wall pieces, as a share of the cell's width along the wall
+    (T/2 pixels): the pixels across where a full-height closed leaf would stand (the doorway a figure walks
+    through, the same for a lowered wall) that show clear or the threshold's line, row by row, the median over its rows."""
+    leaf = regions(side, BANKS[0], size, "closed")["leaf"]
+    picture, (x, y) = scene(atlas, frames["open"], size, side, bank)
+    clear = (picture[y:y + 2 * size, x:x + size, 3] == 0) | regions(side, bank, size, "open")["line"]
+    widths = [int((clear[row] & leaf[row]).sum()) for row in range(leaf.shape[0]) if leaf[row].any()]
+    return float(np.median(widths)) / (size / 2) if widths else 0.
 
 
 def mean_light(picture, mask):
@@ -349,8 +368,12 @@ def checks(doors, atlas, size, floor=None):
     """05's rows on the finished frames, as `box_door.checks` reads a top-down set: the ends meet the wall, the closed
     leaves keep the walls' order of light and stand apart from wall and floor, an open door's lit lines stand above
     its passage and the floor, and the states differ only in the opening."""
-    seams = seam_issues(doors, atlas, size)
-    rows = [{"id": "doorSeams", "ok": not seams, "detail": "벽과 이어지지 않는 문틀 · " + box.named(seams)}]
+    rows = []
+    widths = {key: passage_width(atlas, frames, size, *key) for key, frames in doors.items() if {"open", "closed"} <= set(frames)}
+    if widths:
+        need = RULES["passage"]
+        rows.append({"id": "doorPassage", "ok": min(widths.values()) >= need, "detail": "열린 문 통로 폭(칸 폭 대비) "
+                     + ", ".join(f"{frame_name(*key)} {value:.2f}" for key, value in widths.items()) + f" (최소 {need})"})
     colours = WallColours(atlas, size)
     ground = box_door.floor_light(floor, size)
     walls = {key: colours.mean(ROLE_OF[key[0]], key[1]) for key in doors}
@@ -377,16 +400,16 @@ def checks(doors, atlas, size, floor=None):
             continue
         part = regions(*key, size, "open")
         picture = frames["open"]
-        # A part too small to show at this size (a low jamb has no inner side) is left out of the comparison.
-        shown = {name: mean_light(picture, part[name]) if part[name].any() else None for name in ("line", "jambLine", "passage")}
-        lines[key] = (shown["line"], shown["jambLine"], shown["passage"])
+        # A part too small to show at this size (a low jamb shows no end) is left out of the comparison.
+        shown = {name: mean_light(picture, part[name]) if part[name].any() else None for name in ("line", "jambLine")}
+        lines[key] = (shown["line"], shown["jambLine"])
     if lines:
         need = box_door.RULES["checks"]["lineApart"]
-        # A threshold drawn with no lit line at all fails the row outright.
-        gaps = {key: -255. if line is None else min([line - ground] + [bright - passage for bright in (line, jamb)
-                                                                         if bright is not None and passage is not None])
-                for key, (line, jamb, passage) in lines.items()}
-        rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 통로·바닥 "
+        # The passage is clear, so the lines stand above the floor seen through it and the wall they are drawn on; a
+        # threshold drawn with no lit line at all fails the row outright.
+        gaps = {key: -255. if line is None else min([line - ground] + ([jamb - ground, jamb - walls[key]] if jamb is not None else []))
+                for key, (line, jamb) in lines.items()}
+        rows.append({"id": "doorLines", "ok": min(gaps.values()) >= need, "detail": "열린 문 밝은 줄(문턱·문설주) − 바닥·벽 "
                      + ", ".join(f"{frame_name(*key)} {gaps[key]:.0f}" for key in lines) + f" (최소 {need})"})
     changed, alike = [], []
     limit = box_door.RULES["checks"]["states"]
@@ -396,7 +419,7 @@ def checks(doors, atlas, size, floor=None):
         surfaces = [door_surface(*key, size, state) for state in names]
         opening = np.zeros(surfaces[0].band.shape, bool)
         for state, surface in zip(names, surfaces):
-            opening |= parts_of[state]["leaf"] | parts_of[state]["threshold"] | parts_of[state]["jambLine"]
+            opening |= parts_of[state]["leaf"] | parts_of[state]["threshold"] | parts_of[state]["jamb"]
             # Points the opening uncovers or hides, and jamb faces lit by what stands beside them, change with the state.
             opening |= (~surface.same_point(surfaces[0]) | (surface.band != surfaces[0].band)) & ((surface.band > 0) | (surfaces[0].band > 0))
         first = frames[names[0]]

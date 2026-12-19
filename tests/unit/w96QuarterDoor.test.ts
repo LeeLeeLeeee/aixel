@@ -142,14 +142,14 @@ describe.skipIf(!pythonPath)('W96 쿼터뷰 문틀 벌 흐름', () => {
     await d.confirm('01-design')
     const pixel = await d.run('02-pixel')
     expect([pixel.document.width, pixel.document.height]).toEqual([3 * T, 6 * 2 * T])
-    for (const id of ['alpha', 'doorSeams', 'doorLight', 'doorLeaf', 'doorLines', 'doorStates']) expect(row(pixel.checks, id), id).toMatchObject({ ok: true })
+    for (const id of ['alpha', 'doorPassage', 'doorLight', 'doorLeaf', 'doorLines', 'doorStates']) expect(row(pixel.checks, id), id).toMatchObject({ ok: true })
     await d.confirm('02-pixel')
     await d.run('03-clean')
     await d.confirm('03-clean')
     await openStage(d.target('04-touch'))
     await d.confirm('04-touch')
     const finish = await d.run('05-door')
-    for (const id of ['fits', 'alpha', 'palette', 'doorSeams', 'doorLight', 'doorLeaf', 'doorLines', 'doorStates']) {
+    for (const id of ['fits', 'alpha', 'palette', 'doorPassage', 'doorLight', 'doorLeaf', 'doorLines', 'doorStates']) {
       expect(row(finish.checks, id), id).toMatchObject({ ok: true, level: 'block' })
     }
     expect(finish.kind?.review.map(({ label }) => label)).toEqual(['견본 방 · 닫힘과 열림'])

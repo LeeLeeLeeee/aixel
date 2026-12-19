@@ -596,10 +596,12 @@ def box_door_notices(image, spec, run_dir):
         import quarter_box_door
         rows = quarter_box_door.checks(quarter_box_door.from_atlas(image, door["tileSize"], door["states"]),
                                        pixel.load_rgba(wall_file), door["tileSize"], floor)
+        labels = quarter_box_door.LABELS
     else:
         pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
         rows = box_door.checks(box_door.from_atlas(image, door["tileSize"], door["states"]), pieces, floor)
-    return [check(row["id"], box_door.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름") for row in rows]
+        labels = box_door.LABELS
+    return [check(row["id"], labels[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름") for row in rows]
 
 
 def door_alpha(image, door, fits):
