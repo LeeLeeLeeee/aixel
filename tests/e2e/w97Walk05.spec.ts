@@ -9,10 +9,13 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { preparePose } from '../../src/core/stages/poseTaskWork'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { RUN_IPC, type RunView } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { colorsOf, confirmTestFit, seedTouch } from '../fixtures/rigCharacter'
 import { toStageScreen } from './stageScreen'
+import { pauseIpc } from './taskFixture'
 import { button, lnFixture } from './w74LnFixture'
 import { currentStage, expectMotion, expectNewMotion, openStage } from './w82Tabs'
 
@@ -281,24 +284,44 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
   }
 })
 
-test('W97 05 열린 화면에서 재검사 직후 자세 확정이 활성화된다', async () => {
+test('W97 05 재검사 뒤 늦게 도착한 이전 조회에도 자세 확정이 유지된다', async () => {
   test.skip(!python, '관절과 부위 계산에 Python 필요')
   test.setTimeout(60_000)
   const fixture = await lnFixture('W97 05 자세 재검사')
   try {
     const pose = await prepareCharacter(fixture)
-    await fixture.run(async (page) => {
+    await fixture.run(async (page, app) => {
       await openCharacterStage(page, /^관절/)
       await button(page, '부위').click()
       await paintHiddenForearm(page, pose)
-      const confirm = await recheckPose(page, pose.target)
-      await test.step('열린 자세 화면에서 재검사 직후 「자세 확정」 활성화 확인', async () => {
-        try {
-          await expect(confirm).toBeEnabled()
-        } finally {
-          await shot(page, '03-재검사-직후')
-        }
-      })
+      const confirm = page.locator('.ws-next')
+      await expect(confirm).toHaveAttribute('title', '확정을 막는 검사 문제를 고쳐 주세요.')
+      const previous = await pauseIpc(app, CHARACTER_TASK_IPC.read)
+      const now = new Date().toISOString()
+      const run: RunView = {
+        runId: 'earlier-pose-check', number: 1, target: { root: pose.target.root, assetId: pose.target.assetId, stageId: '06-parts' },
+        state: 'done', task: { kind: 'check', question: '검사' }, worker: { type: 'app', job: 'script', name: '이전 검사' },
+        stopping: false, ahead: null, queuedAt: now, startedAt: now, endedAt: now,
+        progress: { done: null, total: null, lastLine: '', lastLineAt: null }, message: null,
+        failure: null, cancelReason: null, decision: null, baseHash: null, refused: [], lateResultRefused: false
+      }
+      // Trigger a refresh and hold its already-read response before the real recheck.
+      const window = await app.browserWindow(page)
+      await window.evaluate(({ webContents }, { channel, run }) => { webContents.send(channel, run) }, { channel: RUN_IPC.changed, run })
+      await previous.wait()
+      try {
+        await recheckPose(page, pose.target)
+        await expect(confirm).toBeEnabled()
+      } finally {
+        await previous.resume()
+      }
+      // Give the released IPC reply a chance to render before checking the button again.
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      try {
+        await expect(confirm).toBeEnabled()
+      } finally {
+        await shot(page, '03-재검사-이전-조회-도착')
+      }
     })
   } finally {
     await fixture.dispose()

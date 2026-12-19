@@ -413,19 +413,22 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
 
   const placeNow = place ? placeKey(place) : ''
   const setNote = (text: string, at = placeNow): void => setNoteAt({ text, at })
+  const loadSeq = useRef(0)
   const load = useCallback(async (): Promise<Read | null> => {
+    const seq = ++loadSeq.current
     try {
       const [tasks, list] = await Promise.all([
         window.aixelStages.readCharacterTasks({ root, assetId }),
         window.aixelMotions.list({ root, assetId })
       ])
+      if (seq !== loadSeq.current) return null
       if (!tasks.ok) throw new Error(tasks.error)
       const next = { tasks: tasks.view, list }
       setRead(next)
       setError(null)
       return next
     } catch (e) {
-      setError(messageOf(e))
+      if (seq === loadSeq.current) setError(messageOf(e))
       return null
     }
   }, [root, assetId])

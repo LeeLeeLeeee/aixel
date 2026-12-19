@@ -434,11 +434,16 @@ export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec
   await writeJsonAtomic(join(asset.dir, 'character-request.json'), spec)
 }
 
-export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {
+export async function readSavedCharacterSpec(asset: AssetHandle): Promise<CharacterSpec | null> {
   const kind = await readTileRequest(asset) ?? await readKindRequest(asset)
   if (kind) return { request: kind.request, profile: kind.profile, defaults: kind.defaults, references: kind.references }
   const path = join(asset.dir, 'character-request.json')
-  if (await exists(path)) return await readJson(path) as CharacterSpec
+  return await exists(path) ? await readJson(path) as CharacterSpec : null
+}
+
+export async function readCharacterSpec(asset: AssetHandle): Promise<CharacterSpec> {
+  const saved = await readSavedCharacterSpec(asset)
+  if (saved) return saved
   const profile = asset.meta.profile ? await readProfile(asset.lib, asset.meta.profile.gameId) : null
   return { request: asset.meta.name, defaults: defaultsFor(profile), profile, references: [] }
 }

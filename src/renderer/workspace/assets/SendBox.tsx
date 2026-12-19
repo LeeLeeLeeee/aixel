@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
-import { gameLabel, type StageDefaults } from '../../../shared/stages'
+import { gameLabel } from '../../../shared/stages'
 import { OldMotionsAsk, oldMotionsWords } from '../../stage/OldMotionsAsk'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -30,12 +30,13 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
    * W81 F2b: the game it goes to. A character's bundle carries the game it was made for (its profile), so with several
    * connected games the box names that one rather than offering a choice the bundle would not follow.
    */
-  const [profile, setProfile] = useState<StageDefaults | null>(null)
+  const [gameName, setGameName] = useState('game-workbench')
   useEffect(() => {
     let live = true
     void Promise.all([window.aixelStageSetup.listProfiles(root), window.aixelExport.gameInfo({ root, assetId })]).then(([profiles, info]) => {
       const own = info.ok ? info.info.gameId ?? null : null
-      if (live) setProfile((profiles.ok ? profiles.profiles.find((p) => p.gameId === own) : undefined) ?? null)
+      const profile = profiles.ok ? profiles.profiles.find((p) => p.gameId === own) : undefined
+      if (live) setGameName(profile ? gameLabel(profile) : 'game-workbench')
     }, () => undefined)
     return () => { live = false }
   }, [root, assetId])
@@ -50,8 +51,9 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
   const base = rows.find(({ kind }) => kind === 'base')
   const baseMotions = rows.filter(({ kind, direction }) => kind === 'motion' && !direction)
   const directions = rows.filter(({ kind, direction }) => kind === 'direction' || (kind === 'motion' && direction))
-  const gameName = profile ? gameLabel(profile) : 'game-workbench'
-  const sidePose = (profile?.camera ?? profile?.view) === 'side' && base?.frameCount === 1
+  const loading = !preview && !error
+  const baseDirection = base?.direction ? `${DIRECTION_WORDS[base.direction]} 1장` : '기준 방향 1장'
+  const directionHint = preview?.sideView ? '옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전' : baseDirection
   const already = preview?.blockers.length === 1 ? sentBlocker.exec(preview.blockers[0]) : null
   const blocked = !preview || preview.baseVersion === null || preview.blockers.length > 0
   const oldNames = [...new Set(preview?.olderSourceMotions ?? [])]
@@ -80,20 +82,20 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
       <div className="wa-side-head"><h2>게임에 보내기</h2><span className="wa-bar-text">{baseMotions.length ? `동작 ${baseMotions.length}` : '자세만'}</span></div>
       <dl>
         <dt>받는 곳</dt><dd><span className="wa-chip wa-chip-off">aixel 보관함 → {gameName}</span></dd>
-        <dt>보낼 판</dt><dd><span className="wa-chip">{base ? `${base.label} ${base.version ?? '-'}판` : '읽는 중'}</span></dd>
+        <dt>보낼 판</dt><dd><span className="wa-chip">{base ? `${base.label} ${base.version ?? '-'}판` : loading ? '읽는 중' : '보낼 판 없음'}</span></dd>
         <dt>동작</dt><dd>{baseMotions.length ? baseMotions.map((row) => (
           <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
             {row.exclusion ? '' : '✓'}{row.name} {row.version === null ? '확정 판 없음' : `${row.version}판 · ${row.frameCount}컷`}{row.olderSource ? ' · 옛 기준' : ''}
           </span>
         )) : <span className="wa-chip wa-chip-off">동작 없음 · 자세만</span>}</dd>
-        {(directions.length > 0 || sidePose) && <><dt>방향</dt><dd>{directions.length ? directions.map((row) => (
+        <dt>방향</dt><dd>{directions.length ? directions.map((row) => (
           <span key={row.id} className={row.exclusion ? 'wa-chip wa-chip-off' : 'wa-chip'} title={row.exclusion?.reason}>
             {row.exclusion ? '' : '✓'}{row.direction ? DIRECTION_WORDS[row.direction] : row.label}{row.kind === 'motion' ? ` · ${row.name}` : ''}
           </span>
-        )) : <span className="wa-chip">옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전</span>}</dd></>}
+        )) : <span className={base ? 'wa-chip' : 'wa-chip wa-chip-off'}>{base ? directionHint : loading ? '읽는 중' : '보낼 그림 없음'}</span>}</dd>
       </dl>
       {sent !== null ? <p className="wa-bar-text" role="status">{sent}번째 묶음 · aixel 보관함 · {gameName} 「aixel에서 가져오기」</p>
-        : why ? <p className="wa-side-why" role="status">{why}</p> : null}
+        : why && !loading ? <p className="wa-side-why" role="status">{why}</p> : null}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
       {rows.some(row => row.sideUnknown) && <p className="wa-side-why">{UNKNOWN_HAND_SIDE_NOTE}</p>}
       {oldLabels.length && !ask ? <p className="wa-side-why">{oldMotionsWords(oldLabels)} 게임에서 동작마다 기준 그림이 다르게 보입니다.</p> : null}

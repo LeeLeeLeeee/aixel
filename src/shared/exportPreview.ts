@@ -53,6 +53,7 @@ export interface ExportHistoryEntry {
 export interface ExportPreview {
   baseStageId: string
   baseVersion: number | null
+  sideView: boolean
   expectedVersions: ExpectedExportVersions
   rows: ExportPreviewRow[]
   blockers: string[]

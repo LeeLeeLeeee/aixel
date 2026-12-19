@@ -6,6 +6,7 @@ import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { parseQuarterSides } from '../shared/quarterSides'
+import { NO_PROFILE_DEFAULTS } from '../shared/stages'
 import { TILE_KIND_BUNDLE_FILES } from '../shared/tileKinds'
 import { openAsset, type AssetHandle } from './asset'
 import {
@@ -29,6 +30,7 @@ import { changedCells, pngUrl } from './stages/pictures'
 import type { LayeredSendPreview } from '../shared/layered/types'
 import { libraryPaths, assetProfileState, paletteWarning, profileText, readProfile, type Library } from './library'
 import { assetPaletteState } from './palette'
+import { readSavedCharacterSpec } from './stages/character'
 import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { getMethod } from './method'
@@ -292,6 +294,13 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
   return results
 }
 
+async function isSideView(asset: AssetHandle): Promise<boolean> {
+  if (asset.meta.directionSet || asset.meta.assetFields?.directions) return false
+  const spec = await readSavedCharacterSpec(asset)
+  const view = spec?.defaults?.camera ?? spec?.profile?.camera ?? spec?.defaults?.view ?? spec?.profile?.view
+  return (view ?? (asset.meta.profile ? null : NO_PROFILE_DEFAULTS.view)) === 'side'
+}
+
 /** Read the exact plan, last published pictures and stage marks together, without producing a bundle or assigning ids. */
 export async function readExportPreview(lib: Library, assetId: string): Promise<ExportPreview> {
   const first = await openAsset(lib, assetId)
@@ -304,7 +313,7 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     const history = await bundleHistory(asset, published)
     const lastExport = published ? { exportVersion: published.exportJson.exportVersion, at: published.at } : null
     const overview = {
-      baseStageId, baseVersion: version?.version ?? null, lastExport, history, historyNote: HISTORY_NOTE,
+      baseStageId, baseVersion: version?.version ?? null, sideView: false, lastExport, history, historyNote: HISTORY_NOTE,
       rows: [], expectedVersions: { baseStageId, stages: {}, sources: {}, settingsHash: '' }, olderSourceMotions: []
     }
     if (!version) return { ...overview, blockers: [NO_BASE] }
@@ -318,9 +327,12 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     const sent = await samePublishedBundle(asset, version, selection, published, history)
     if (sent !== null) blockers.push(alreadySent(version.version, sent))
     const last = history.find((entry) => entry.exportVersion === lastExport?.exportVersion)?.stages ?? []
-    const rows = await previewRows(asset, version, selection, published, last, blockers)
+    const [rows, sideView] = await Promise.all([
+      previewRows(asset, version, selection, published, last, blockers),
+      selection.directions?.document.directions ? false : isSideView(asset).catch(() => false)
+    ])
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
-    return { ...overview, rows, blockers, expectedVersions, olderSourceMotions }
+    return { ...overview, rows, sideView, blockers, expectedVersions, olderSourceMotions }
   }))
 }
 
