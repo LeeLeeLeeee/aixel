@@ -1,0 +1,240 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
+import { importScene } from '../../src/core/methods/scene/import'
+import { decodePng } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
+import { readDesignRedraw } from '../../src/core/stages/designRedraw'
+import { readCandidates } from '../../src/core/stages/state'
+import { createStyleDraft, publishStyleDraft, putStyleImages } from '../../src/core/styles'
+import { backToLibrary, button, lnFixture } from './w74LnFixture'
+import { DESIGN_PICTURES, pythonPath } from './w74Tasks'
+import { currentStage, openStage } from './w82Tabs'
+
+const shot = (page: Page, name: string) => {
+  const file = '02-' + name + '.png'
+  const dir = process.env.W97_WALK_SHOTS
+  return page.screenshot({ path: dir ? join(dir, file) : test.info().outputPath(file), scale: 'css', animations: 'disabled' })
+}
+
+async function profile(lib: Library, version: number, referenceHeight: number) {
+  await writeFile(join(libraryPaths.profiles(lib.root), 'quarter.json'), JSON.stringify({
+    schemaVersion: 1, gameId: 'quarter', version, view: 'top', camera: 'quarter', tileSize: null,
+    palette: null, style: null, referenceHeight, characters: [], items: []
+  }))
+}
+
+test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
+  test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
+  test.setTimeout(210_000)
+  const fixture = await lnFixture('W97 02 시안과 픽셀화')
+  try {
+    const lib = fixture.library
+    const [original, redraw, alternate] = [1, 2, 3].map((number) => join(DESIGN_PICTURES, `cand${number}.png`))
+    const bytes = await readFile(original)
+    const styleDraft = await createStyleDraft(lib)
+    const style = await publishStyleDraft(lib, styleDraft.draftId, {
+      name: '등불 마을', description: '모자와 손, 등불의 실루엣이 뚜렷함.',
+      representativeImages: await putStyleImages(lib, styleDraft, [{ bytes, name: '마을 주민' }]),
+      paletteRef: null, pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: false }
+    })
+    const { asset } = await createCharacter(lib.root, {
+      name: '등불지기 토리', request: '등불을 들고 둥근 모자를 쓴 토리', gameId: null, partRig: 'biped',
+      mannequin: false, styleRef: { styleId: style.styleId, version: style.version }
+    })
+    const { asset: direct } = await createCharacter(lib.root, { name: '토리 · 시안 확정 연습', request: '등불지기', gameId: null })
+    await profile(lib, 1, 48)
+    const { asset: old } = await createCharacter(lib.root, { name: '토리 · 게임 연결본', request: '등불지기', gameId: 'quarter' })
+    await profile(lib, 2, 40)
+    for (const entry of [asset, direct, old]) {
+      const target = { root: lib.root, assetId: entry.meta.assetId, stageId: '01-design' }
+      const [candidate] = await appendDesignCandidates(target, [{ bytes, tool: 'codex' }])
+      await pickCandidate(target, candidate.id)
+    }
+    const model = await importScene(lib, {
+      name: '토리의 3D 참고', file: resolve('tests/fixtures/m9-3d/Kenney-character-a.glb'), baseDirection: 'e'
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const [originalCandidate] = await readCandidates(asset)
+    const readCandidatePng = (hash: string) => asset.blobs.get({ hash, ext: 'png' })
+    await fixture.ai.setPlan({ designFiles: [redraw, alternate] })
+
+    await fixture.run(async (page) => {
+      const control = (name: string | RegExp) => button(page, name)
+      const candidate = (number: number) => page.locator('.dw-candidates').getByRole('button', { name: `시안 ${number}`, exact: true })
+
+      await test.step('「시안」 → 「시안 요청」 또는 「시안 다시 요청」 → 「시안 요청 보내기」', async () => {
+        await control('등불지기 토리').click()
+        await expect(currentStage(page)).toHaveText('시안')
+        await control('시안 다시 요청').click()
+        await page.getByLabel('요청 글').fill('둥근 모자와 손에 든 작은 등불이 잘 보이게 그려 주세요.')
+        await page.getByLabel('시안 수').selectOption('2')
+        const worker = page.getByRole('combobox', { name: /AI/ }).first()
+        await worker.selectOption('codex')
+        await control('시안 요청 보내기').click()
+        await expect(candidate(3)).toBeVisible({ timeout: 60_000 })
+        await candidate(3).click()
+        await expect(candidate(3)).toHaveAttribute('aria-pressed', 'true')
+        const compare = page.getByLabel('비교 방식')
+        await compare.selectOption('밀어 보기')
+        await expect(page.getByRole('slider', { name: '밀기' })).toBeVisible()
+        await shot(page, '01-다시-요청한-시안')
+        await compare.selectOption('나란히')
+      })
+
+      await test.step('「시안」 → 「시안 지우개」', async () => {
+        await candidate(1).click()
+        await control('지우개').click()
+        const canvas = page.getByLabel('시안 1 지우개')
+        await expect(canvas).toBeVisible()
+        const originalBytes = await readCandidatePng(originalCandidate.blob)
+        const image = decodePng(originalBytes)
+        const { width, height } = image
+        const x = Math.floor(width / 2)
+        const y = Math.floor(height / 2)
+        const offset = (y * width + x) * 4
+        expect(image.data[offset + 3]).toBeGreaterThan(0)
+        await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement, p) =>
+          el.getContext('2d')!.getImageData(p.x, p.y, 1, 1).data[3], { x, y })).toBe(image.data[offset + 3])
+        await canvas.evaluate((el: HTMLCanvasElement) => {
+          el.addEventListener('pointerdown', (event) => {
+            const rect = el.getBoundingClientRect()
+            el.dataset.pressX = String((event.clientX - rect.left) * el.width / rect.width)
+            el.dataset.pressY = String((event.clientY - rect.top) * el.height / rect.height)
+          }, { once: true })
+        })
+        const bounds = (await canvas.boundingBox())!
+        await page.mouse.click(bounds.x + (x + .5) * bounds.width / width, bounds.y + (y + .5) * bounds.height / height)
+        const [pressX, pressY] = await canvas.evaluate((el: HTMLCanvasElement) =>
+          [Number(el.dataset.pressX), Number(el.dataset.pressY)])
+        const save = control('새 시안으로 저장')
+        await expect(save).toBeEnabled()
+        await save.click()
+        await expect(candidate(4)).toBeVisible()
+        const [source, , , erased] = await readCandidates(asset)
+        expect(erased).toMatchObject({ tool: 'human', note: '시안 1에서 지움' })
+        expect(source.blob).toBe(originalCandidate.blob)
+        expect(await readCandidatePng(source.blob)).toEqual(originalBytes)
+        const saved = decodePng(await readCandidatePng(erased.blob))
+        expect(saved).toMatchObject({ width, height })
+        expect(saved.data[offset + 3]).toBe(0)
+        const radius = Math.max(2, Math.round(Math.max(width, height) / 48))
+        const expected = image.data.slice()
+        for (let yy = 0; yy < height; yy++) {
+          for (let xx = 0; xx < width; xx++) {
+            const cell = (yy * width + xx) * 4
+            if ((xx + .5 - pressX) ** 2 + (yy + .5 - pressY) ** 2 <= radius ** 2) expected.fill(0, cell, cell + 4)
+          }
+        }
+        expect(Buffer.from(saved.data).equals(Buffer.from(expected))).toBe(true)
+        await shot(page, '02-지운-시안')
+      })
+
+      await test.step('「시안」 → 「3D 렌더」 → 「렌더를 시안으로 추가」', async () => {
+        await backToLibrary(page)
+        await control('토리의 3D 참고').click()
+        await control('기본값으로 렌더까지').click()
+        await expect(control('받기')).toBeEnabled({ timeout: 45_000 })
+        await control('받기').click()
+        await control('1판으로 확정').click()
+        await expect(page.locator('.ws-state')).toHaveText('1판 확정')
+        await backToLibrary(page)
+        await control('등불지기 토리').click()
+        await openStage(page, /^시안/)
+        await control('3D 렌더').click()
+        const picker = page.getByRole('region', { name: '3D 렌더에서 시안 추가' })
+        await picker.getByLabel('3D 렌더', { exact: true }).selectOption(model.meta.assetId)
+        await picker.getByLabel('렌더 방향').selectOption('w')
+        await expect(page.getByAltText('고른 3D 렌더 컷')).toBeVisible()
+        await control('렌더를 시안으로 추가').click()
+        await expect(candidate(5)).toBeVisible()
+        expect((await readCandidates(asset))[4].inputs).toMatchObject([
+          { assetId: model.meta.assetId, version: 1, pick: { design: { direction: 'w', frame: 0 } } }
+        ])
+        await shot(page, '03-렌더-시안')
+      })
+
+      await test.step('「남길 특징」 → 「이미지 개선」 → 「개선한 시안 받기」 또는 「건너뛰기」', async () => {
+        await candidate(1).click()
+        await control('남길 특징으로').click()
+        const features = page.getByRole('region', { name: '남길 특징', exact: true })
+        await features.getByRole('button', { name: '특징 더하기' }).click()
+        await features.getByLabel('새 특징 이름').fill('둥근 모자')
+        const image = page.getByAltText('시안 1과 남길 특징', { exact: true })
+        await expect(image).toBeVisible()
+        const bounds = (await image.boundingBox())!
+        await page.mouse.move(bounds.x + bounds.width * 0.35, bounds.y + bounds.height * 0.17)
+        await page.mouse.down()
+        await page.mouse.move(bounds.x + bounds.width * 0.65, bounds.y + bounds.height * 0.43, { steps: 4 })
+        await page.mouse.up()
+        await features.getByRole('button', { name: '새 특징 끝' }).click()
+        await expect(features.getByText('둥근 모자', { exact: true })).toBeVisible()
+        await fixture.ai.setPlan({ style: { redraw: { png: redraw }, pixelize: {} } })
+        await control('이미지 개선').click()
+        const take = control('개선한 시안 받기')
+        await expect(take).toBeEnabled({ timeout: 60_000 })
+        await expect(page.getByAltText('개선한 시안', { exact: true })).toBeVisible()
+        await shot(page, '04-개선-전후')
+        await take.click()
+        await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
+      })
+
+      await test.step('「픽셀화」 → 「픽셀화 원본」, 「픽셀화 요청」 → 「받기 · 픽셀 손질로」', async () => {
+        const source = page.getByLabel('픽셀화 원본')
+        await source.selectOption('design')
+        await source.selectOption('improved')
+        const size = page.getByRole('button', { name: /\d+\s*[×x]\s*\d+/ }).first()
+        await size.click()
+        const dialog = page.getByRole('dialog', { name: '크기', exact: true })
+        await dialog.getByLabel('캔버스 가로 (px)', { exact: true }).fill('72')
+        await dialog.getByLabel('캔버스 세로 (px)', { exact: true }).fill('68')
+        await dialog.getByLabel('캐릭터 키 (px)', { exact: true }).fill('48')
+        await dialog.getByRole('button', { name: '크기 적용' }).click()
+        await expect(size).toContainText('72×68')
+        const improved = (await readDesignRedraw(target)).candidates[originalCandidate.id].improved
+        expect(improved?.hash).toBeTruthy()
+        expect(improved?.hash).not.toBe(originalCandidate.blob)
+        await control('픽셀화 요청').click()
+        const take = control('받기 · 픽셀 손질로')
+        await expect(take).toBeEnabled({ timeout: 90_000 })
+        await expect(page.getByAltText('픽셀화 결과', { exact: true })).toBeVisible()
+        await take.click()
+        await expect(currentStage(page)).toHaveText('손질')
+        const received = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.received!
+        expect(received).toMatchObject({ sourceHash: improved!.hash, targetSize: { width: 72, height: 68, characterHeight: 48 } })
+        expect(decodePng(await readCandidatePng(received.resultHash))).toMatchObject({ width: 72, height: 68 })
+        await shot(page, '05-픽셀-손질로')
+      })
+
+      await test.step('「현재 그림으로 디자인 확정」', async () => {
+        await backToLibrary(page)
+        await control('토리 · 시안 확정 연습').click()
+        await control('보기').click()
+        await page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true }).click()
+        await expect.poll(() => new StageStore(direct, '01-design').listVersions()).toEqual([1])
+        await expect(page.getByText('디자인 확정 · 픽셀 손질로 이어짐', { exact: true })).toBeVisible()
+        await shot(page, '06-디자인-확정')
+      })
+
+      await test.step('「라이브러리」 → 「지금 기준으로 새로 만들기」', async () => {
+        await backToLibrary(page)
+        const row = page.locator('.asset-row').filter({ hasText: '토리 · 게임 연결본' })
+        await expect(row).toContainText('1판에서 2판으로 바뀜')
+        await row.getByRole('button', { name: '지금 기준으로 새로 만들기', exact: true }).click()
+        await expect(page.getByText(/시안 1에서 2판 기준 새 에셋을 만들었습니다/)).toBeVisible()
+        await expect(currentStage(page)).toHaveText('남길 특징')
+        const assets = await Promise.all((await listAssetIds(lib)).map((id) => openAsset(lib, id)))
+        const copies = assets.filter(({ meta }) => meta.name === old.meta.name)
+        expect(copies.map(({ meta }) => meta.profile?.version).sort()).toEqual([1, 2])
+        const made = copies.find(({ meta }) => meta.assetId !== old.meta.assetId)!
+        expect((await readCandidates(made))[0].blob).toBe((await readCandidates(old))[0].blob)
+        await shot(page, '07-지금-기준으로')
+      })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

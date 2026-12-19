@@ -15,7 +15,7 @@ export async function chooseFile(app: ElectronApplication, path?: string) {
   }, path)
 }
 
-export async function lnFixture(name: string, source?: string) {
+export async function lnFixture(name: string, source?: string, { drawPose = false } = {}) {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture(name, source)
   const dir = dirname(fixture.library.root)
@@ -32,6 +32,20 @@ export async function lnFixture(name: string, source?: string) {
       "const codex = args[0] === 'exec'",
       "const account = codex ? process.env.CODEX_HOME : process.env.CLAUDE_CONFIG_DIR",
       "if (codex || args.includes('-p')) await appendFile(process.env.W74_CALLS, JSON.stringify({ codex, account, args }) + '\\n')",
+      ...(drawPose ? [
+        "const { existsSync } = await import('node:fs')",
+        "const dir = codex && args.includes('-C') ? args[args.indexOf('-C') + 1] : process.cwd()",
+        "const { join } = await import('node:path')",
+        "const pose = join(dir, 'reference-02-pose.png')",
+        "if (existsSync(pose)) {",
+        "  const { mkdir, copyFile } = await import('node:fs/promises')",
+        "  const out = join(dir, 'out')",
+        "  await mkdir(out, { recursive: true })",
+        "  await copyFile(pose, join(out, 'candidate-1.png'))",
+        "  console.log(JSON.stringify({ type: 'turn.completed' }))",
+        "  process.exit(0)",
+        "}"
+      ] : []),
       "const plan = JSON.parse(process.env.FAKE_PLAN)",
       "if (plan.holdFile) {",
       "  const { existsSync } = await import('node:fs')",
