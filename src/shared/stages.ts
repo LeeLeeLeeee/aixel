@@ -7,7 +7,7 @@ import type { BaseMapFile, BaseMapView } from './tileBaseMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
-import type { KindPixelizationSize, PixelizationDraftMethod, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
+import type { KindPixelizationSize, PixelizationDisplay, PixelizationDraftMethod, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -877,6 +877,8 @@ export interface DesignPixelizationView {
     phaseAt: string
     phase: 'draft' | 'ai' | 'codex'
     tool?: RunTool
+    engine?: PixelizationDisplay['engine']
+    progress?: string
     targetSize: PixelizationTargetSize
   } | null
   last: (PixelizationResult & (

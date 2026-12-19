@@ -309,6 +309,7 @@ def process(spec, source, picture, folder):
     if spec["kind"] == "character" and not bodies[0]:
         raise ValueError("불투명한 본체가 없습니다.")
     step = scale_for(spec, source, bodies, cell_step)
+    print("palette", flush=True)
     palette = choose_colors(spec, source, contacts(spec["cuts"], cells))
     results = []
     for cut, cell, body, sizes in zip(spec["cuts"], cells, bodies, periods):

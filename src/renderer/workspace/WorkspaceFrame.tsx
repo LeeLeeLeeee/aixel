@@ -39,6 +39,7 @@ export function WorkspaceFrame(p: {
   /** 지금 상태 (170 wide, one line). */
   state: string
   stateDetail?: string
+  localWork?: string
   /** The one next action (orange). */
   next: WorkspaceCommand | null
   tools: React.ReactNode
@@ -112,7 +113,7 @@ export function WorkspaceFrame(p: {
     <div className={['ws', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
       style={{ '--ws-right': `${rightWidth}px` } as React.CSSProperties}>
       <div className="ws-top">
-        <TopBar crumbs={p.crumbs} root={p.root} after={p.crumbMenus?.map((m) => (
+        <TopBar crumbs={p.crumbs} root={p.root} localWork={p.localWork} after={p.crumbMenus?.map((m) => (
           <span key={m.id} className="crumb-wrap ws-menu-wrap" data-ws-menu>
             <span className="crumb-sep">/</span>
             <button type="button" className="ws-crumb-menu" aria-haspopup="menu" aria-expanded={open === `crumb:${m.id}`}
