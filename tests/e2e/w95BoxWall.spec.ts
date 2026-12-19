@@ -442,6 +442,11 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
         await shot('05-low')
         await button(page, 'ㄱ자 방').click()
         const { x, y, width, height } = (await room.boundingBox())!
+        await page.mouse.move(x + width / 2, y + height / 2)
+        await page.mouse.down()
+        await room.dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 2, button: 0, clientX: x + width / 2 + 100 })
+        await page.mouse.up()
+        await expect(room).toHaveAttribute('aria-label', '견본 방 · ㄱ자 방 · 0°')
         for (const angle of [90, 180, 270, 0]) {
           const before = await pixels()
           await page.mouse.move(x + width / 2, y + height / 2)

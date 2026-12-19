@@ -32,12 +32,12 @@ export function QuarterRoom({ sheet }: { sheet: string }) {
     <div className="tw-preview">
       <canvas ref={canvas} className="tw-quarter-room" role="img" aria-label={`견본 방 · ${rooms[plan]} · ${turn * 90}°`}
         onPointerDown={(e) => {
-          if (e.button !== 0) return
+          if (e.pointerType !== 'mouse' || e.button !== 0) return
           start.current = e.clientX
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerUp={(e) => {
-          if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+          if (e.pointerType !== 'mouse' || !e.currentTarget.hasPointerCapture(e.pointerId)) return
           const dx = e.clientX - start.current
           if (Math.abs(dx) >= 16) setTurn((turn + Math.sign(dx) + 4) % 4)
         }} />
