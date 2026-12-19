@@ -98,6 +98,10 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await expect(cancel).toBeInViewport({ ratio: 1 })
       await expect(make(page)).toBeInViewport({ ratio: 1 })
       await page.getByLabel(/방 출구 문틀/).press('Tab')
+      for (const label of ['문틀 방향', '문틀 상태', '문틀 벌 이름']) {
+        await expect(page.getByLabel(label)).toBeFocused()
+        await page.keyboard.press('Tab')
+      }
       await expect(cancel).toBeFocused()
       await cancel.press('Enter')
       await expect(page.locator('.lib-main')).toBeVisible()
