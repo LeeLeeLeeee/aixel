@@ -127,10 +127,11 @@ def compose(material, size, count, tone=None):
 
 
 def face_lights(image, bands, size, count):
-    """Check each variant on the long visible faces of the four high straight pieces."""
-    faces = (slice(0, count * 2 * size), slice(0, len(box.FACES) * size))
-    light = (image[faces][..., :3] @ box.LUMA).reshape(count, -1)
-    labels = bands[faces].reshape(count, -1)
+    """Check each variant on the long visible faces of both banks."""
+    rows = len(RULES["banks"]) * count
+    faces = (slice(None), slice(0, len(box.FACES) * size))
+    light = (image[faces][..., :3] @ box.LUMA).reshape(rows, -1)
+    labels = bands[faces].reshape(rows, -1)
     return np.array([[row[mask == face].mean() for face in (WEST, EAST)]
                      for row, mask in zip(light, labels)])
 
@@ -220,18 +221,19 @@ def rooms(picture, size, count, floor, actor):
         doors.append(Image.fromarray(threshold))
     unfit = []
     for plan, rows in enumerate(plans):
+        # Choose the actor's cell once. Even-sized rooms have several equally central cells.
+        floor_cells = [(x, y) for y, row in enumerate(rows) for x, ch in enumerate(row) if ch == "."]
+        centre = min(floor_cells, key=lambda p: (2 * p[0] - len(rows[0]) + 1) ** 2 + (2 * p[1] - len(rows) + 1) ** 2)
         for turns in range(4):
             for low in (False, True):
                 room = room_pieces(rows, turns, low, count)
-                if not low:
-                    unfit.extend((plan, turns, cell) for cell in room.unfit + room.unclosed)
+                if turns == 0 and not low:
+                    unfit.extend((plan, cell) for cell in room.unfit)
                 w, h = len(room.rows[0]), len(room.rows)
                 left = (width - (w + h) * n) // 2
                 top = high + (height - high - (w + h) * n // 2) // 2
                 frame = Image.new("RGBA", (width, height))
                 cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
-                centre = min((p for p in cells if room.rows[p[1]][p[0]] == "."),
-                             key=lambda p: (2 * p[0] - w + 1) ** 2 + (2 * p[1] - h + 1) ** 2)
                 for x, y in cells:
                     px, py = positions(size, h, x, y)["shade"]
                     tile = floor_image if room.rows[y][x] == "." else doors[int(y in (0, h - 1))]
@@ -248,4 +250,5 @@ def rooms(picture, size, count, floor, actor):
                     px, py = pos["wall"]
                     frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
                 sheet.paste(frame, (turns * width, (2 * plan + low) * height))
+            centre = (h - 1 - centre[1], centre[0])
     return sheet, shades, unfit

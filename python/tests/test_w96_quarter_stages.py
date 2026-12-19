@@ -1,12 +1,14 @@
 """쿼터뷰 상자 벽 — synthesis and the same 02–05 tools the editor calls."""
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_w95_box_wall_stages import EARTH, Tools, dark_earth, opaque
+from test_w96_quarter_box_wall import FIXTURE
 import quarter_box_synthesis as q
 import box_wall
 
@@ -29,6 +31,14 @@ class QuarterStagesTest(Tools):
             for col in [0, 2, 4, 8]:
                 top, low = np.split(image[:, col * size:(col + 1) * size], 2)
                 np.testing.assert_array_equal(top, low)
+
+    def test_unfit_cells_count_once_across_all_views(self):
+        cases = FIXTURE["cases"]
+        rows = [case["rows"] for case in cases]
+        expected = [(plan, tuple(cell)) for plan, case in enumerate(cases) for cell in case["picks"][0]["unfit"]]
+        with patch.dict(q.LIGHT, rooms=rows):
+            _, _, unfit = q.rooms(q.compose(dark_earth(), 16, 1), 16, 1, None, Image.new("RGBA", (1, 1)))
+        self.assertEqual(unfit, expected)
 
     def test_auto_and_preserve(self):
         source = dark_earth()
@@ -62,7 +72,8 @@ class QuarterStagesTest(Tools):
         self.assertFalse(checks["boxSeams"]["ok"])
         self.assertTrue(checks["boxSeams"]["restoreAreas"])
         broken = image.copy()
-        broken[bands == q.WEST] = image[bands == q.LIP][0]
+        low = slice(size * 2 * count, None)
+        broken[low][bands[low] == q.WEST] = image[bands == q.LIP][0]
         _, checks, _ = self.finish("light", broken, EARTH, wall=wall)
         self.assertFalse(checks["boxLight"]["ok"])
         broken[0, 0] = (255, 0, 255, 255)
