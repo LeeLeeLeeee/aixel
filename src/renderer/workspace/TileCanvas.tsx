@@ -9,6 +9,7 @@ import type { TileInk, TileWorkspaceCrop, TileWorkspaceCut, TileWorkspacePlaceme
 export type TileCanvasMode = 'paint' | 'protected-repair' | 'arrange' | 'region' | 'crop' | 'horizontal' | 'vertical' | 'view'
 export interface TileCanvasPart extends TileWorkspacePlacement {
   picture: TileWorkspaceCut
+  roomIndex?: number
 }
 
 export function TileCanvas(p: {
@@ -40,7 +41,7 @@ export function TileCanvas(p: {
   scroll?: { left: number; top: number }
   onScroll?: (left: number, top: number) => void
   onSelect(cut: string): void
-  onArrange?(index: number): void
+  onArrange?(index: number, cut: string): void
   onPaint(cut: string, cells: TileInk[], seam?: 'horizontal' | 'vertical'): void
   onRegion(cut: string, cells: CellPoint[]): void
   onCrop(x: number, y: number): void
@@ -172,9 +173,10 @@ export function TileCanvas(p: {
       y: Math.floor((e.clientY - rect.top) * p.height / rect.height)
     }
   }
-  const hit = ({ x, y }: CellPoint) => p.parts.findLastIndex((part) => x >= part.x && y >= part.y
+  const contains = (part: TileCanvasPart, { x, y }: CellPoint) => x >= part.x && y >= part.y
     && x < part.x + part.picture.width && y < part.y + part.picture.height
-    && (p.parts.length === 1 || !part.picture.preview || solidAt(part.picture.preview, x - part.x, y - part.y)))
+  const hit = (at: CellPoint) => p.parts.findLastIndex((part) => contains(part, at)
+    && (p.parts.length === 1 || !part.picture.preview || solidAt(part.picture.preview, at.x - part.x, at.y - part.y)))
   const alpha = useRef(new Map<string, Uint8ClampedArray>())
   const solidAt = (src: string, x: number, y: number) => {
     const img = pictures.current.get(src)
@@ -254,12 +256,14 @@ export function TileCanvas(p: {
             return
           }
           const index = hit(at)
-          const part = p.parts[index]
-          if (!part) return
           if (p.mode === 'arrange') {
-            p.onArrange?.(index)
+            // Prefer the visible tile where parts overlap. A transparent tile still occupies a room cell.
+            const part = p.parts[index] ?? p.parts.findLast((part) => part.roomIndex !== undefined && contains(part, at))
+            if (part?.roomIndex !== undefined) p.onArrange?.(part.roomIndex, part.cut)
             return
           }
+          const part = p.parts[index]
+          if (!part) return
           if (!p.editable || (!p.color && p.mode !== 'region')) return
           p.onSelect(part.cut)
           stroke.current = { cut: part.cut, cells: new Map(), last: null, part: index }

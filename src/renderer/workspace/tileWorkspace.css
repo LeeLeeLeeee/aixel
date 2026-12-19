@@ -82,7 +82,7 @@
 .tw-main-picture { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
 .material-pattern-notice { display:flex; align-items:center; gap:8px; min-height:36px; padding:0 8px; }
 .tw-main-picture > .material-pattern-notice { flex-shrink:0; }
-.tw-room-bar { display:flex; flex:none; gap:6px; padding:12px 16px 0; }
+.tw-room-bar { display:flex; flex:none; flex-wrap:wrap; gap:6px; padding:12px 16px 0; }
 .tw-room-bar button[aria-pressed="true"] { color:#ffaf65; border-color:#ca8a55; }
 .tw-piece-cells { align-self:flex-start; }
 .tw-variants { display:grid; gap:10px; padding-top:8px; border-top:1px solid #373941; }
