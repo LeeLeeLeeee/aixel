@@ -1,0 +1,97 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseStyleFeatures } from '../../src/core/stages/stylePrompts'
+import { picturePixelsExample, type PictureRegion } from '../../src/shared/picturePixels'
+import { expect, it } from 'vitest'
+import { blankImage, encodePng, pixelAt } from '../../src/core/png'
+import { mergePictureEdit, parsePictureRegions, processPicture } from '../../src/core/stages/picturePixels'
+
+it('keeps only registered recolors inside opaque face or hand cells', () => {
+  const draft = blankImage(6, 1)
+  for (let i = 0; i < 5; i++) draft.data[4 * i + 3] = 255
+  const edit = blankImage(6, 1)
+  edit.data.fill(255)
+  edit.data[7] = 0
+  edit.data[11] = 125
+  edit.data[12] = 1
+  const { image, changed, reverted } = mergePictureEdit(draft, edit, [0, 1, 2, 3, 5], ['#000000', '#ffffff'])
+  expect([changed, reverted]).toEqual([1, 5])
+  expect(pixelAt(image, 0, 0)).toBe('#ffffff')
+  expect(image.data.slice(4)).toEqual(draft.data.slice(4))
+  expect(pixelAt(draft, 0, 0)).toBe('#000000')
+})
+
+it('rejects invalid boxes and unrecognized parts', () => {
+  const face = { id: 'a', part: 'face', box: { x: 0.1, y: 0, width: 0.2, height: 0.3 } }
+  expect(parsePictureRegions([face, null, { ...face, part: 'coat' }, { ...face, box: { ...face.box, width: 1 } }])).toEqual([face])
+})
+
+it('keeps the original color sample distinct from the whole feature', () => {
+  const size = { width: 80, height: 60 }
+  const feature = { name: '소매', note: '', box: { x: 5, y: 10, width: 30, height: 15 } }
+  const sample = { x: 15, y: 12, width: 2, height: 2, erase: [{ x: 15, y: 12, width: 1, height: 1 }] }
+  expect(parseStyleFeatures([{ ...feature, sample }], size)[0]).toMatchObject({ ...feature, sample })
+  expect(() => parseStyleFeatures([{ ...feature, sample: { ...sample, x: 79 } }], size)).toThrow('위치')
+})
+
+it('passes neighboring drafts in loop order and skips unlocated cuts', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'picture-pixels-'))
+  try {
+    const sheet = blankImage(192, 64)
+    for (let cell = 0; cell < 3; cell++) {
+      for (let y = 8; y < 56; y++) {
+        for (let x = 20; x < 44; x++) sheet.data[4 * (y * 192 + cell * 64 + x) + 3] = 255
+      }
+    }
+    const path = join(folder, 'sheet.png')
+    await writeFile(path, encodePng(sheet))
+    const input = {
+      ...picturePixelsExample.input, columns: 3, source: { path, hash: 'sheet' },
+      cuts: [3, 1, 2].map((cell) => ({ cell, cutId: String(cell), grounded: false, poseText: '' }))
+    }
+    const services = { folder, resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON!, picture: async () => path }
+    const region: PictureRegion = { part: 'hand', id: 'a', outline: [[.4, .3], [.6, .3], [.6, .5], [.4, .5]], box: { x: .35, y: .2, width: .3, height: .4 } }
+    const controller = new AbortController()
+    const result = await processPicture(input, services, controller.signal, {
+      locate: async () => new Map([['3', [region]]]),
+      edit: async (cut, image, _, images, allowed) => {
+        expect(cut.cutId).toBe('3')
+        expect(images).toEqual([path, join(folder, 'draft-2.png'), join(folder, 'draft-1.png')])
+        expect(allowed).toContain(22 * 64 + 32)
+        const changed = { ...image, data: image.data.slice() }
+        // One hand pixel and two other opaque pixels inside the same box (sleeve, grip).
+        for (const y of [16, 22, 35]) changed.data.set([236, 203, 170, 255], 4 * (y * 64 + 32))
+        return changed
+      }
+    })
+    expect(result.cuts[0]).toMatchObject({ changed: 1, reverted: 2 })
+    expect(result.cuts.map((c) => c.cell)).toEqual([3, 1, 2])
+    expect(result.cuts[0].result).toBe(join(folder, 'result-3.png'))
+    expect(result.cuts[1].result).toBe(result.cuts[1].draft)
+    expect(result.cuts[1].warnings.join()).toContain('얼굴·손')
+    const partial = await processPicture(input, services, controller.signal, {
+      locate: async () => new Map(input.cuts.map(({ cutId }) => [cutId, [region]])),
+      edit: async (cut, image) => {
+        if (cut.cell === 1) throw new Error('시간 초과')
+        return image
+      }
+    })
+    expect(partial.cuts.map((cut) => cut.drawn)).toEqual([true, false, true])
+    expect(partial.cuts[1].result).toBeUndefined()
+    expect(partial.cuts[1].draft).toBeDefined()
+    expect(partial.cuts[1].warnings.join()).toContain('시간 초과')
+    expect(partial.cuts[2].result).toBe(join(folder, 'result-2.png'))
+    const editing = new AbortController()
+    await expect(processPicture(input, services, editing.signal, {
+      locate: async () => new Map([['3', [region]]]),
+      edit: async () => { editing.abort(new Error('cancel')); throw new Error('timeout') }
+    })).rejects.toThrow('cancel')
+    await expect(processPicture(input, services, controller.signal, {
+      locate: async () => { controller.abort(new Error('stop')); return new Map() },
+      edit: async () => { throw new Error('unexpected edit') }
+    })).rejects.toThrow('stop')
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})

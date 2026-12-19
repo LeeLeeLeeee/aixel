@@ -105,6 +105,21 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
           await next.click()
           await expect(state).toContainText('그리는 중')
           await expect(page.locator('.ws-timeline')).toBeVisible()
+          // 실행 목록: 에셋과 동작 이름, Esc 또는 바깥을 누르면 닫힘.
+          const runs = page.locator('.top-runs button')
+          const active = page.getByRole('list', { name: '도는 실행' })
+          await runs.click()
+          await expect(active).toContainText('톨 · 걷기')
+          const menuBox = (await active.boundingBox())!
+          const nextBox = (await next.boundingBox())!
+          expect(menuBox.y).toBeGreaterThanOrEqual(nextBox.y + nextBox.height)
+          await shot('04-walk-runs')
+          await page.keyboard.press('Escape')
+          await expect(active).toHaveCount(0)
+          await runs.click()
+          await expect(active).toBeVisible()
+          await state.click()
+          await expect(active).toHaveCount(0)
           await shot('04-walk-drawing')
         } finally {
           await rm(hold, { force: true })

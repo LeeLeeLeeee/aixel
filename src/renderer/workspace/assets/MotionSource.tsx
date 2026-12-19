@@ -74,6 +74,7 @@ export interface MotionSourceArgs {
   dir: Direction | null
   cleanup: boolean
   busy: string | null
+  buildingName: string | null
   setBusy: (busy: string | null) => void
   setNote: (text: string) => void
   /** Why nothing may be made now (자세 확정 전, 다른 동작 만드는 중, the AI's own why); null: it may. */
@@ -183,7 +184,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const play = useTimelinePlayback({ startMs: 0, endMs: total, selectedMs: spans[sel]?.startMs ?? 0, playing, setPlaying, repeat, setRepeat })
   const shown = playing ? Math.max(0, timelineFrameIndex(spans, play.sceneMs)) : sel
   const asked = card?.choice.kind === 'library' ? pick?.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
-  const name = nameOverride ?? (card ? pickedName(asked ?? card.doc.name, a.motions) : '')
+  const name = a.buildingName ?? nameOverride ?? (card ? pickedName(asked ?? card.doc.name, a.motions) : '')
 
   useEffect(() => {
     if (!tryRun) return
@@ -392,7 +393,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     {barValues}
     <button type="button" className="ws-btn" disabled={!template} title={template ? undefined : TEMPLATE_ONLY}
       onClick={() => { if (template) { setValues({ ...values, [template.id]: defaultValues(template, weapon) }) } }}>기본값</button>
-    <input className="ws-input ms-name" aria-label="만들 동작 이름" title="만들 동작 이름" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} />
+    <input className="ws-input ms-name" aria-label="만들 동작 이름" title="만들 동작 이름" maxLength={80} value={name} readOnly={!!a.buildingName} onChange={(e) => setNameOverride(e.target.value)} />
   </>
 
   // ── 시간표 ──

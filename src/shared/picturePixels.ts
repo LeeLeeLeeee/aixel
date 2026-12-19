@@ -6,6 +6,7 @@ export interface PictureBox { x: number; y: number; width: number; height: numbe
 export interface PictureRegion {
   id: string
   box: PictureBox
+  outline?: [number, number][] // inner contour in the same coordinates as box, required for editing
   part: 'face' | 'hand' | 'color' | 'foot'
 }
 export interface PictureCut {
@@ -22,7 +23,7 @@ export interface PicturePixelsInput {
   kind: 'character' | 'motion'
   source: { path: string; hash: string }
   style?: StylePixelization
-  features?: { id: string; name: string; note: string; sample?: PictureBox }[]
+  features?: { id: string; name: string; note: string; sample?: PictureBox & { erase?: PictureBox[] } }[]
   width: number
   height: number
   characterHeight: number
@@ -41,11 +42,13 @@ export interface PictureCutResult {
   cutId: string
   cell: number
   drawn: boolean
+  regions?: PictureRegion[]
   draft?: string
   result?: string
   x?: number
   y?: number
   grid?: { step: number; offset: [number, number]; contrast: number; method: 'grid' | 'area' }
+  fit?: { source: PictureBox; result: PictureBox } // pixel bounds on the large picture and draft
   clipped: number
   touches: boolean
   sizeOff: boolean

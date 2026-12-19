@@ -88,6 +88,9 @@ export async function tallCopy(name: string) {
   return { fixture, assetId, open, setPlan }
 }
 
+/** W99 k4: the walk planned as the walkthrough keeps it (its first 6 cuts). */
+export const WALK_PLAN_6 = { cuts: WALK_PLAN.cuts.slice(0, 6) }
+
 /** W99 k4: a swing of 4 cuts (the plan a 공격 gets in the walkthrough). */
 export const SWING_PLAN = {
   cuts: ['오른팔 뒤로 들어 올림', '오른팔 머리 위', '오른팔 앞으로 휘두름', '오른팔 아래로 내림'].map((poseText) => ({ durationMs: 90, poseText, grounded: true }))

@@ -150,7 +150,7 @@ export async function toStageScreen(page: Page, label?: string): Promise<void> {
     await expect(view.or(summary).first()).toBeVisible()
     if (await view.isVisible()) {
       await view.click()
-      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+      await page.getByRole('menuitem', { name: /^단계 화면(?:으로 열기)?$/ }).click()
     } else {
       const stageId = await task.getAttribute('data-stage')
       await summary.click()

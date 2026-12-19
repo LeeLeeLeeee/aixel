@@ -24,7 +24,7 @@ import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { stopStyleRuns } from '../styleRunJobs'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
-import { runPicturePixels } from '../picturePixelsMock'
+import { runPicturePixels } from '../picturePixels'
 
 export interface RunService extends Runner {
   /** Every run change (state, progress line, decision). Returns an unsubscribe function. */
@@ -103,7 +103,7 @@ export function stagesBridge(
     },
     async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
       if ('methodScript' in prepared) return null
-      // W99 k4: an AI-planned motion's sheet goes through the shared pixel step (px-core's runPicturePixels once merged).
+      // W99 k4: an AI-planned motion's sheet goes through the shared pixel step (px-core).
       if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, runPicturePixels)
       if (prepared.task.kind === 'motionDraft') {
         guard()

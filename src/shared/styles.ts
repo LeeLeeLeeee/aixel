@@ -174,6 +174,7 @@ export interface StyleCandidateTarget extends StageTarget {
 }
 
 export interface StyleFeature {
+  sample?: StyleFeature['box'] & { erase?: StyleFeature['box'][] }
   id: string
   name: string
   note: string

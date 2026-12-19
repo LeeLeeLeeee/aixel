@@ -11,7 +11,7 @@ import {
 } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { summarizeAssets } from '../../src/core/summary'
-import { paletteOptions, pickedPalette } from '../../src/renderer/library/paletteField'
+import { paletteOptions, pickedPalette, profilePaletteProblem } from '../../src/renderer/library/paletteField'
 import type { PaletteListItem } from '../../src/shared/palettes'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageDefaults, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -177,6 +177,19 @@ describe('새 에셋 만들기의 팔레트 칸 (D1)', () => {
     const options = paletteOptions({ ...base, paletteRef: { paletteId: 'dungeon', version: 3 } }, [forest, dungeon])
     expect(options.map((o) => o.label)).toEqual(['던전 4판 (프로필)', '숲 1판', '고르지 않음 (시안에서 제안)'])
     expect(pickedPalette(options, null)).toMatchObject({ ref: { paletteId: 'dungeon', version: 4 }, note: '게임은 3판을 쓰는 중', colors: [DARK, RED] })
+  })
+
+  // W99 B01·B02: 게임은 도토리-굴 3판을 쓰는데 이 라이브러리에는 그 팔레트가 없거나 2판까지만 있다. 2판 색으로 시작하지 않고
+  // Workbench와 같은 이름과 판으로 막는다.
+  it('게임 팔레트가 라이브러리에 없거나 게임 판보다 낮은 판만 있으면 그 이름과 판으로 막는다', () => {
+    const ref = (version: number) => ({ ...base, paletteRef: { paletteId: 'dungeon', version } })
+    expect(profilePaletteProblem(ref(3), [forest], [])).toBe('게임 팔레트 「dungeon」 3판 · 이 라이브러리에 없음 · Workbench에서 팔레트 다시 고르기')
+    expect(profilePaletteProblem(ref(5), [forest, dungeon], [])).toBe('게임 5판 · 여기엔 4판까지 · Workbench에서 팔레트 다시 고르기')
+    expect(profilePaletteProblem(ref(3), [forest], ['dungeon'])).toBe('게임 팔레트 읽기 실패')
+    expect(profilePaletteProblem(ref(3), [forest, dungeon], [])).toBeNull()
+    expect(profilePaletteProblem(ref(4), [forest, dungeon], [])).toBeNull()
+    expect(profilePaletteProblem(base, [forest], [])).toBeNull()
+    expect(profilePaletteProblem(null, [forest], [])).toBeNull()
   })
 
   it('이은 팔레트가 없으면 프로필 색, 프로필 색도 없으면 「고르지 않음」이 기본이다', () => {

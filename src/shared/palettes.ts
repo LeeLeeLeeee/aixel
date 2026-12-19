@@ -1,3 +1,11 @@
+import type { StageDef } from './stages'
+
+export function palettePictureStageIds(stages: readonly Pick<StageDef, 'id' | 'candidates'>[], exportStage: string): string[] {
+  const index = stages.findIndex(({ id }) => id === exportStage)
+  const earlier = stages.slice(0, index < 0 ? stages.length : index).reverse().filter((stage) => !stage.candidates)
+  return [exportStage, ...earlier.map(({ id }) => id)]
+}
+
 export interface PaletteRef {
   paletteId: string
   version: number

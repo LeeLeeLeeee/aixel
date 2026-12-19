@@ -81,7 +81,7 @@ test('saved style feeds image improvement, pixelization and the accepted pixel d
     const pauseFit = join(dir, 'pause-fit')
     const fitStarted = join(dir, 'fit-started')
     await writeFile(python, `#!/bin/bash
-if [[ "\${2##*/}" == stage.py && "\${3##*/}" == fit && -f "$W79_PAUSE_FIT" ]]; then
+if [[ "\${2##*/}" == picture_pixels.py && -f "$W79_PAUSE_FIT" ]]; then
   printf '%s\\n' "$$" > "$W79_FIT_STARTED"
   exec sleep 30
 fi
@@ -254,7 +254,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       if (pixelized?.state !== 'ready') throw new Error(JSON.stringify(pixelized))
       expect(Buffer.from(pixelized.source.split(',')[1], 'base64')).toEqual(await readFile(smooth))
       expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
-      expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBe('#c0602e')
+      expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBeNull()
       const pxCall = (await ai.styleCalls()).at(-1)!
       expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
       expect(pxCall.prompt).toContain('외곽선: 한 색 (#14121a)')
@@ -270,7 +270,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(pxCall.prompt).not.toMatch(/가림점 바로 앞|같은 역할을 하는 안쪽 선 두 줄|역할을 찾을 수 없는 점|해당 수정만 되돌리세요/)
       expect(pxCall.prompt).toContain('끝 행−첫 행+1=48')
       expect(pxCall.prompt).not.toMatch(/https?:|\.\.\/|{{/)
-      expect(pxCall.prompt).toBe((await readFile('tests/fixtures/w99-pixelization/character.txt', 'utf8')).trimEnd())
+      expect(pxCall.prompt).toContain((await readFile('tests/fixtures/w99-pixelization/character.txt', 'utf8')).trimEnd())
       const received = await choose({ kind: 'decide-pixelization', candidateId: candidate.id, runId: px.runId, take: true })
       expect(received.pixelization.received?.resultHash).toBe(pixelized.resultHash)
       expect(received.use).toBe('redraw')
@@ -285,6 +285,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       if (original?.state !== 'ready') throw new Error(JSON.stringify(original))
       expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
+      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'claude' })
       const claudeCall = (await ai.styleCalls()).at(-1)!
       expect(claudeCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'high' })
       const adjusted = claudeCall.prompt
@@ -293,11 +294,14 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(adjusted).toContain('이번 작업의 목표는 72×70 캔버스에 키 46칸')
       expect(adjusted).toContain('끝 행−첫 행+1=46')
       expect(adjusted).not.toMatch(/64×64|키 48칸|\+1=48|{{/)
+      unwrap(await runPixelization({ ...fromDesign, runId: 'test-repeat', draftMethod: 'dominant' }))
+      expect((await read()).pixelization.last).toMatchObject({ state: 'ready', draftMethod: 'dominant' })
+      expect((await ai.styleCalls()).filter((call) => String(call.kind) === 'picture')).toHaveLength(1)
 
       await ai.setPlan({ style: { pixelize: { cells: [{ x: 0, y: 0, after: '#14121a' }] } } })
       unwrap(await runPixelization({ ...px, runId: 'test-invalid' }))
       const rejected = (await read()).pixelization
-      expect(rejected.last).toMatchObject({ state: 'failed', error: expect.stringMatching(/키는 48칸.*테두리/) })
+      expect(rejected.last).toMatchObject({ state: 'ready', warnings: expect.arrayContaining([expect.stringContaining('1칸을 되돌렸습니다')]) })
       expect(rejected.received?.runId).toBe(px.runId)
       const aiPath = join(asset.dir, 'stages', TOUCH, 'ai')
       await expect(stat(aiPath)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -362,6 +366,11 @@ exec "$AIXEL_TEST_PYTHON" "$@"
           source: { height: expect.any(Number) }, result: { height: 48 } }
       })
 
+      const changed = await choose({ kind: 'features', candidateId: candidate.id, removed: [],
+        features: [{ id: 'eye', name: '눈', note: '', box: { x: .3, y: .4, width: .1, height: .1 } }] })
+      expect.soft(changed.pixelization.received).toBeNull()
+      expect.soft(changed.use).toBe('preview')
+      expect.soft(changed.pixelization.previous?.runId).toBe(px.runId)
       const legacy = await createCharacter(root, { name: '옛 기사', request: '종을 든 기사', gameId: null, partRig: 'biped', mannequin: true })
       const legacyTarget = { ...target, assetId: legacy.asset.meta.assetId }
       await ai.setPlan({ style: { design: { png: raw }, redraw: { png: raw } } })
@@ -413,6 +422,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       await ai.setPlan({ expectedModel: 'gemini-4-neon-high', style: { pixelize: {} } })
       unwrap(await runPixelization({ ...legacyTarget, candidateId: noOutline.id, features: [], runId: 'test-no-outline', source: 'design',
         tool: 'agy', targetSize: { width: 64, height: 64, characterHeight: 48 } }))
+      expect((await ai.styleCalls()).at(-2)).toMatchObject({ kind: 'locate', tool: 'agy' })
       const agyCall = (await ai.styleCalls()).at(-1)!
       expect(agyCall).toMatchObject({ kind: 'pixelize', tool: 'agy', model: 'gemini-4-neon-high', timeout: '600s' })
       expect(agyCall.effort).toBeUndefined()

@@ -14,6 +14,7 @@ import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf 
 import { characterTaskIds, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
 import { preview } from './pictures'
+import { readBlockProgress } from './blocks'
 import { inspectPose, restorePoseVersion, type PoseGuideView } from './poseTaskWork'
 import { rigLayer, type GuideJointFinding } from './rigStages'
 import { readPixelTask } from './taskCleanup'
@@ -187,7 +188,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
   const guideJoints = (jointCheck as { guideJoints?: GuideJointFinding[] } | undefined)?.guideJoints ?? []
   const count = pose?.view.guides?.groups.length
   return {
-    graph, stages, tasks, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
+    graph, stages, tasks, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
     pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null
   }
 }

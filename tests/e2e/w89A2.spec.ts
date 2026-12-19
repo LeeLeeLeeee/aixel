@@ -16,6 +16,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE } from '../../src/shared/kinds'
 import type { RunStartRequest, RunWorker } from '../../src/shared/runs'
+import { toStageScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
 import { currentStage, openStage as showStage } from './w82Tabs'
@@ -131,7 +132,7 @@ test('전체 이펙트 후보를 새 화면에서 비교하고 받으며, 바뀐
     const secondId = acceptedDraft.frames[1].id
     await fake.setPlan({ frame: secondId, edits: [[{ x: 6, y: 7, before: null, after: blue }]] })
     await writeFile(codex, pixelCodex)
-    await showStage(page, '단계 화면으로 열기')
+    await toStageScreen(page)
     await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
     await page.locator('.run-choice .run-pick select').first().selectOption('codex')
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('둘째 컷에 불씨를 더 그려 주세요.')

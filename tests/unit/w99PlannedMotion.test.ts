@@ -15,7 +15,7 @@ import { PARTS } from '../../src/core/stages/character'
 import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
-import { runPicturePixels } from '../../src/main/picturePixelsMock'
+import { processPicture } from '../../src/core/stages/picturePixels'
 import type { AiPlanCut } from '../../src/shared/motionPlan'
 import type { PicturePixelsInput } from '../../src/shared/picturePixels'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
@@ -49,9 +49,18 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
   let assetId: string
   let runs = 0
   const asked: PicturePixelsInput[] = []
-  const pixels: RunPicturePixels = (asset, stageId, choice, input, services, signal) => {
+  const located: string[][] = []
+  // px-core's own processing (grid, size and place, palette, checks) on the saved sheet; only the AI's answers are faked:
+  // every drawn cut gets a hand region, and the hand touch-up hands the draft back as it was.
+  const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => {
     asked.push(input)
-    return runPicturePixels(asset, stageId, choice, input, services, signal)
+    return processPicture(input, services, signal, {
+      locate: async () => {
+        located.push(input.cuts.map(({ cutId }) => cutId))
+        return new Map(input.cuts.map(({ cutId }) => [cutId, [{ id: 'hand', part: 'hand' as const, box: { x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, outline: [[0.42, 0.42], [0.58, 0.42], [0.58, 0.58], [0.42, 0.58]] as [number, number][] }]]))
+      },
+      edit: async (_cut, draft) => draft
+    })
   }
 
   beforeAll(async () => {
@@ -130,6 +139,8 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const source = (await readPinned(asset, (await readMotion(stage)).source)).document
     const color = source.palette.find((c) => c.toLowerCase().startsWith('#c0602e')) ?? source.palette[1]
     const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 3, rows: 2, painted: [1, 2, 3, 5, 6], cell: 256, color, size: source })
+    // The real processing asked where each cut's hand is (faked answer) before its touch-up.
+    expect(located.at(-1)).toHaveLength(6)
     expect(draw.cli).toMatchObject({ write: true })
     expect(draw.cli?.prompt).toContain('3열 × 2행 시트, 칸 6개.')
     expect(draw.cli?.prompt).not.toContain('자세 그림')

@@ -532,9 +532,11 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       const stageId = `motion-${(await openAsset(fixture.library, assetId)).meta.motions[made]}`
       expect((await page.evaluate((t) => window.aixelMotions.open(t), { root, assetId, stageId })).draftHash).toBeNull()
       await leave()
-      const runMenu = page.getByRole('button', { name: /실행 중 · 조치 1개/ })
+      const runMenu = page.getByRole('button', { name: /^조치 1개/ })
       await runMenu.click()
       const needsReview = page.getByRole('list', { name: '도는 실행' }).locator('li').filter({ hasText: '자세 검토 거절' })
+      await expect(needsReview).toBeVisible()
+      await shot(page, 's1-f03-action-only')
       await needsReview.getByRole('button', { name: '그 화면으로' }).click()
       await expect(past).toBeEnabled()
 

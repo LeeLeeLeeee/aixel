@@ -108,22 +108,28 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const resultMenu = useId()
   const step: Step = !picked || (showDesign && !flow.edit) ? '시안 고르기' : model.view
   const erasingNow = step === '시안 고르기' && prior === null && !!picked && erasing === picked.id
-  const open = (next: Step): void => {
+  const [pendingStep, setPendingStep] = useState<Step | null>(null)
+  const navigated = useRef(false)
+  const setView = model.setView
+  const open = useCallback((next: Step): void => {
+    navigated.current = true
     setPrior(null)
     setMakingRequest(false)
     setErasing(null)
     setShowDraft(false)
     setShowDesign(next === '시안 고르기')
     sessionStorage.setItem(key, next === '시안 고르기' ? 'design' : 'flow')
-    if (next !== '시안 고르기') model.setView(next)
-  }
-  // A design tab on another screen (손질, 몸과 동작) opens this screen at its step.
+    if (next !== '시안 고르기') setView(next)
+  }, [key, setView])
   useEffect(() => {
     const asked = takeDesignStep(p.root, p.assetId)
-    const at = asked ? STEPS.find((label) => STEP_TABS[label] === asked) : undefined
-    if (at && (at === '시안 고르기' || picked)) open(at)
-    // Once, when the screen opens.
-  }, [])
+    if (asked) setPendingStep(STEPS.find((label) => STEP_TABS[label] === asked) ?? null)
+  }, [p.root, p.assetId])
+  useEffect(() => {
+    if (!pendingStep || (pendingStep !== '시안 고르기' && !picked)) return
+    open(pendingStep)
+    setPendingStep(null)
+  }, [open, pendingStep, picked])
   const designRuns = p.runs.filter((r) => r.target.stageId === stage.def.id && (r.task.kind === 'stage' || r.task.kind === 'redo'))
   const active = designRuns.filter((r) => !isEnded(r))
   const latest = designRuns.reduce<RunView | null>((before, run) => !before || run.number > before.number ? run : before, null)
@@ -136,7 +142,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const locked = p.busy || running || flow.redrawing || flow.pixelizing || !!flow.edit
   const resultWoke = improve.state.kind === 'ready' ? flow.record?.last?.runId : pixel.state.kind === 'ready' ? pixel.shown?.runId : null
   useEffect(() => {
-    if (!resultWoke) return
+    if (!resultWoke || navigated.current) return
     setShowDesign(false)
     sessionStorage.setItem(key, 'flow')
   }, [key, resultWoke])
@@ -330,19 +336,27 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       </>
     )
     const shown = pixel.staleWhy ? null : pixel.shown
-    canvas = pair({ name: shown ? '요청 당시 원본' : sourceWord, src: shown?.source ?? pixel.sourcePicture },
+    canvas = pair({ name: shown?.picture ? '큰 그림' : shown ? '요청 당시 원본' : sourceWord, src: shown?.picture ?? shown?.source ?? pixel.sourcePicture },
       shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null, shownFit)
     if (pixel.state.kind === 'failed') detail = pixel.state.error
-    else detail = pixel.staleWhy ?? pixel.heightWhy ?? detail
+    else detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)
   }
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
   const confirmWhy = p.confirm.disabledWhy ?? (!picked ? '시안을 골라 주세요'
     : prior !== null ? '작업본으로 돌아가 주세요' : erasingNow ? '지우개 작업을 마쳐 주세요' : locked ? '작업 중' : null)
   const at = prior === null ? STEPS.indexOf(step) : -1
+  const stepStatus: Record<Step, string> = {
+    '시안 고르기': picked || stage.versions.length ? '끝' : '남음',
+    '남길 특징': flow.record?.features ? '끝' : '남음',
+    '이미지 개선': improve.state.kind === 'running' ? '실행 중' : improve.state.kind === 'ready' ? '결과 받기 전'
+      : improve.skipped ? '건너뜀' : improve.received ? '끝' : pixel.shown || pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '건너뜀' : '남음',
+    '픽셀화': pixel.state.kind === 'draft' || pixel.state.kind === 'ai' ? '실행 중' : pixel.state.kind === 'ready' ? '결과 받기 전'
+      : pixel.received ? '끝 · 결과 받음' : '남음'
+  }
   const tabs: Partial<Record<CharacterTab, CharacterTabState>> = Object.fromEntries([
     ...STEPS.map((label, i): [CharacterTab, CharacterTabState] => [STEP_TABS[label], {
-      status: i === at ? '지금' : i < at ? (label === '이미지 개선' && !improve.received ? '건너뜀' : '끝') : '남음',
+      status: i === at ? '지금' : stepStatus[label],
       current: i === at, open: () => open(label), disabledWhy: label !== '시안 고르기' && !picked ? '시안을 골라 주세요' : null
     }]),
     ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
@@ -376,7 +390,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             toggle={showDraft} onClick={() => setShowDraft(!showDraft)} /> : null}
         </>}
         canvas={<div className="dw-canvas">
-          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? <aside className="dw-features">{flow.features}</aside> : null}
+          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
           {canvas}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}

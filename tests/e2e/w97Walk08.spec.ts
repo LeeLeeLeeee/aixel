@@ -68,6 +68,13 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
       }
       const next = page.locator('.ws-next')
       const cuts = page.locator('.wt-cut')
+      const classicInView = async (file: string) => {
+        await expect(page.getByRole('toolbar').getByText('단계 화면으로 열기')).toHaveCount(0)
+        await button(page, '보기').click()
+        await expect(page.getByRole('menu', { name: '보기', exact: true }).getByRole('menuitem', { name: '단계 화면으로 열기' })).toBeVisible()
+        await shot(file)
+        await page.keyboard.press('Escape')
+      }
       const newEffect = async (mode: string, name: string) => {
         await button(page, '새 에셋 만들기').click()
         await button(page, '이펙트').click()
@@ -99,6 +106,7 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         }
         await expect(currentStage(page)).toHaveText('프레임')
         await expect(cuts.first()).toBeVisible()
+        await classicInView('s1-f07-frames')
         const effect = await locateEffect('등불 불꽃')
         const { document } = await new StageStore<PixelDocument>(effect, EFFECT_FRAMES_STAGE).readDraft()
         expect(document.frames).toHaveLength(3)
@@ -207,6 +215,7 @@ test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, test
         await button(page, /^레이어 이펙트 만들기/).click()
         const addLayer = button(page, '+ 레이어')
         await expect(addLayer).toBeEnabled()
+        await classicInView('s1-f07-layers')
         const effect = await locateEffect('불꽃과 잔상')
         const layers = new StageStore<PixelDocument>(effect, PROP_LAYERS_STAGE)
         const before = (await layers.readDraft()).document.layered?.layers.length ?? 0

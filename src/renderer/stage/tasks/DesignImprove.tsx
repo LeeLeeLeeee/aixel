@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { RUN_TOOLS, type RunTool, type RunView } from '../../../shared/runs'
 import type { DesignCandidate, DesignFeature } from '../../../shared/stages'
 import { DEFAULT_PIXELIZATION_TOOL, type PixelizationDraftMethod, type PixelizationSize, type PixelizationTargetSize } from '../../../shared/styles'
@@ -93,7 +93,9 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       const r = await window.aixelStyles.suggestFeatures({ root, assetId, stageId, candidateId })
       if (!r.ok) return setSuggest({ candidateId, busy: false, error: r.error, empty: false })
       const size = candidates.find(({ id }) => id === candidateId) ?? { width: 1, height: 1 }
-      const shared = r.value.map((f) => ({ ...f, box: boxToShare(f.box, size) }))
+      const shared = r.value.map((f) => ({ ...f, box: boxToShare(f.box, size), ...(f.sample && { sample: {
+        ...boxToShare(f.sample, size), ...(f.sample.erase && { erase: f.sample.erase.map((area) => boxToShare(area, size)) })
+      } }) }))
       const saved = await redraw.act({ kind: 'features', candidateId, features: shared, removed: [] })
       setSuggest({ candidateId, busy: false, error: saved, empty: saved === null && r.value.length === 0 })
     } catch (e) {
@@ -120,7 +122,9 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   }, [pixelizing])
 
   // What this 시안 is at: the view shown under the flow line, 건너뛰기, 픽셀화 원본과 목표 (per 시안, reset on another pick).
-  const [shownView, setShownView] = useState<FlowView | null>(null)
+  const [shown, setShown] = useState<{ candidate: typeof picked; view: FlowView } | null>(null)
+  const shownView = shown?.candidate === picked ? shown.view : null
+  const setShownView = useCallback((view: FlowView) => setShown({ candidate: picked, view }), [picked])
   const [skipped, setSkipped] = useState(false)
   const [sourceChoice, setSourceChoice] = useState<{ key: string | null; value: 'improved' | 'design' | null } | null>(null)
   const { settings, error: settingsError } = useStageSettings()
@@ -153,7 +157,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       ? { width: storedSize[0], height: storedSize[1], characterHeight: storedSize[2] } : null : temporaryTarget
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
-    setShownView(null)
     setSkipped(false)
     setSourceChoice(null)
     setTemporaryTarget(null)
@@ -294,13 +297,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       onDecide={decidePixelize} />
   ) : null
 
-  // A new 개선한 시안 or 픽셀화 결과 opens its own view.
-  useEffect(() => {
-    if (improvedReady) setShownView('이미지 개선')
-  }, [improvedReady?.runId])
-  useEffect(() => {
-    if (pxLast?.state === 'ready' || pxLast?.state === 'failed') setShownView('픽셀화')
-  }, [pxLast?.runId])
   const autoView: FlowView = pxRunning || pxLast || pxReceived || skipped ? '픽셀화' : running || last || improved ? '이미지 개선' : '남길 특징'
   const view: FlowView = edit ? '남길 특징' : shownView ?? autoView
 
@@ -314,13 +310,51 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pxWord = pixelizeStateWord(pxState, pxReceived !== null)
   const pxShown = pxLast?.state === 'ready' ? pxLast : pxReceived
   const isHanded = pxReceived !== null && handedVersion !== null && redraw.view?.confirmed[String(handedVersion)]?.runId === pxReceived.runId
+  const sampleEdit = edit?.kind === 'sample' ? edit : null
+  const currentSample = record?.features?.find((feature) => feature.id === sampleEdit?.id)?.sample
+  const saveSample = (box?: DesignFeature['box']): void => {
+    if (!picked || !sampleEdit || !record?.features) return
+    let sample: DesignFeature['sample'] = box
+    if (sampleEdit.erase && box && currentSample) {
+      const x = Math.max(box.x, currentSample.x)
+      const y = Math.max(box.y, currentSample.y)
+      const width = Math.min(box.x + box.width, currentSample.x + currentSample.width) - x
+      const height = Math.min(box.y + box.height, currentSample.y + currentSample.height) - y
+      if (width <= 0 || height <= 0) return
+      sample = { ...currentSample, erase: [...currentSample.erase ?? [], { x, y, width, height }] }
+    }
+    const features = record.features.map((f) => f.id === sampleEdit.id ? { ...f, sample } : f)
+    void act({ kind: 'features', candidateId: picked, features, removed: record.removed })
+    setEdit(null)
+  }
   const featurePicture = pickedCandidate ? (
         <div className="redraw-row px-row">
           <div className="redraw-col">
-            <div className="redraw-col-head"><span className="strong">시안 {pickedCandidate.number}</span><span className="chip chip-wait">{styleWord(candidateStyle)}</span></div>
-            <FeaturePicture src={pickedCandidate.preview} alt={`시안 ${pickedCandidate.number}과 남길 특징`} features={onSource} shown={showFeatures || edit !== null}
+            <div className="redraw-col-head">
+              <span className="strong">시안 {pickedCandidate.number}</span>
+              {editTarget && featureCount ? <>
+                <select aria-label="색 표본" value={sampleEdit?.id ?? ''} disabled={!!busyWhy && !sampleEdit}
+                  onChange={(e) => {
+                    setShowFeatures(true)
+                    setEdit({ kind: 'sample', id: e.currentTarget.value, box: null })
+                  }}>
+                  <option value="" disabled>색 표본</option>
+                  {record?.features?.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+                {sampleEdit ? <>
+                  {currentSample ? <button type="button" className="btn" aria-pressed={!!sampleEdit.erase}
+                    onClick={() => setEdit({ ...sampleEdit, erase: !sampleEdit.erase })}>일부 지우기</button>
+                    : <span className="hint">끌어서 지정</span>}
+                  <button type="button" className="btn" onClick={() => saveSample()}>표본 지우기</button>
+                  <button type="button" className="btn" onClick={() => setEdit(null)}>취소</button>
+                </> : null}
+              </> : null}
+              {!sampleEdit && <span className="chip chip-wait">{styleWord(candidateStyle)}</span>}
+            </div>
+            <FeaturePicture src={pickedCandidate.preview} alt={`시안 ${pickedCandidate.number}과 남길 특징`} features={sampleEdit ? onSource.filter(({ feature }) => feature.id === sampleEdit.id) : onSource}
+              sampleId={sampleEdit?.id} shown={showFeatures || edit !== null}
               draw={edit !== null} pending={edit?.box ?? null}
-              onDrawn={(box) => edit && setEdit({ ...edit, box })} />
+              onDrawn={(box) => sampleEdit ? saveSample(box) : edit && setEdit({ ...edit, box })} />
           </div>
           <div className="redraw-col">
             <div className="redraw-col-head"><span className="strong">게임 크기 미리보기</span>
@@ -354,7 +388,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     return (
       <>
         <StepCompare key={`${picked}|px|${pxShown?.runId ?? ''}|${size.width}×${size.height}`} label="픽셀화 비교"
-          before={{ name: pxShown ? '픽셀화 원본' : source === 'improved' ? '개선한 시안' : `시안 ${pickedCandidate.number}`, src: pxShown?.source ?? fallback }}
+          before={{ name: pxShown?.picture ? '큰 그림' : pxShown ? '픽셀화 원본' : source === 'improved' ? '개선한 시안' : `시안 ${pickedCandidate.number}`, src: pxShown?.picture ?? pxShown?.source ?? fallback }}
           after={{ name: `픽셀화 결과 · ${size.width}×${size.height}px${pxLast?.state === 'ready' ? ' · 받기 전' : ''}`, src: pxShown?.result ?? null, pixel: true }}
           size={size} zooms note={pxState.kind === 'none' ? '픽셀화 결과 없음' : `픽셀화 결과 · ${pxWord}`} />
         <details className="px-draft">
@@ -400,7 +434,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     </div>
   ) : null
 
-  const editing = edit ? (edit.kind === 'move' ? `${record?.features?.find(({ id }) => id === edit.id)?.name ?? '특징'} 옮기는 중` : '특징 더하는 중') : null
+  const editing = sampleEdit?.erase ? '표본에서 지울 부분을 끌어 주세요' : sampleEdit ? '색 표본을 시안에 그려 주세요' : edit ? (edit.kind === 'move' ? `${record?.features?.find(({ id }) => id === edit.id)?.name ?? '특징'} 옮기는 중` : '특징 더하는 중') : null
   // Of an ended 이미지 개선 and 픽셀화, the newer one speaks first (건너뛰기 comes after the 이미지 개선 it skips).
   const pxEnded = pxState.kind === 'failed' ? '픽셀화하지 못함'
     : pxState.kind === 'canceled' ? (pxReceived ? '픽셀화 그만둠 · 받은 결과 그대로' : '픽셀화 그만둠') : null
@@ -426,7 +460,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       view, setView: setShownView, featurePicture, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
       candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
-        received: improved !== null, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
+        received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
       pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
         sourcePicture, pixelSizeGame, paletteName,
         target: dialogTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool, draftMethod,

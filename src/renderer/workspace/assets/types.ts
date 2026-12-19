@@ -64,7 +64,9 @@ export interface CharacterSlots {
   /** 「몸 틀」 lines over a motion cut. */
   body?: boolean
   /** 「고른 컷만 다시 요청」 from the edit menu: the picked cuts, or the shown cut when none is picked. */
-  onRedoCuts?: (frameIds: string[]) => void
+  onRedoCuts?: (frameIds: string[], current: boolean) => void
+  onRedoSelection?: (frameIds: string[], current: boolean) => void
+  measureTools?: boolean
   /** The current or just discarded candidate's fit findings, for the same draft. */
   redoFitWarnings?: readonly string[]
 }
