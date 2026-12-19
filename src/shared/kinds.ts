@@ -419,9 +419,9 @@ export function propSettingsProblem(prop: PropSettings): string | null {
 }
 
 export function effectSettingsProblem(effect: EffectSettings): string | null {
-  if (!whole(effect.frameWidth, 8, 256) || !whole(effect.frameHeight, 8, 256)) return '프레임 가로와 세로는 8부터 256칸까지로 적어 주세요.'
-  if (!whole(effect.frameCount, 1, 64)) return '프레임 수는 1부터 64장까지로 적어 주세요.'
-  if (!whole(effect.durationMs, 20, 60000)) return '프레임 시간은 20부터 60000ms까지로 적어 주세요.'
+  if (!whole(effect.frameWidth, 8, 256) || !whole(effect.frameHeight, 8, 256)) return '컷 가로와 세로는 8부터 256칸까지로 적어 주세요.'
+  if (!whole(effect.frameCount, 1, 64)) return '컷 수는 1부터 64까지로 적어 주세요.'
+  if (!whole(effect.durationMs, 20, 60000)) return '한 컷 시간은 20부터 60000ms까지로 적어 주세요.'
   return null
 }
 

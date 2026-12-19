@@ -19,6 +19,7 @@ import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { openNewAsset } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
+import { currentStage } from './w82Tabs'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, onboarding, rows, tab } from './w74LnFixture'
 
 type Fixture = Awaited<ReturnType<typeof lnFixture>>
@@ -109,11 +110,11 @@ test('L02 에셋 이름과 줄을 열고 돌아오면 단계와 줄 위치가 �
             if (name === '톨') await waitForTaskScreen(page, '자세 확인')
             if (name === '녹 병정') {
               await waitForTaskScreen(page, '픽셀 손질')
-              await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeVisible()
+              await expect(button(page, '픽셀 원본 만들기')).toBeVisible()
             }
             if (name === '벽 횃불') {
-              await expect(page.locator('.stage-title h1')).toHaveText('디자인')
-              await expect(page.locator('.cand')).toHaveCount(3)
+              await expect(currentStage(page)).toHaveText('시안')
+              await expect(page.locator('.dw-candidates figure')).toHaveCount(3)
             }
             await backToLibrary(page)
             await expect(names(page)).toHaveText(order.map((name) => name.trim()))
@@ -256,18 +257,18 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await expect(notice).toBeHidden()
       await button(page, '녹 병정').click()
       await waitForTaskScreen(page, '픽셀 손질')
-      await button(page, '디자인 1판으로 픽셀 원본 만들기').click()
+      await button(page, '픽셀 원본 만들기').click()
       await expect.poll(async () => new StageStore(await onboardingAsset(fixture, '녹 병정'), '02-pixel').hasDraft(), { timeout: 30_000 }).toBe(true)
-      const wipe = button(page, /^밀어 보기/)
-      await expect(wipe).toHaveAttribute('aria-pressed', 'false')
+      const comparison = page.getByRole('combobox', { name: '비교 방식' })
+      await expect(comparison).toHaveValue('')
       const grip = button(page, '전후 비교 선')
       await expect(grip).toHaveCount(0)
-      await wipe.click()
-      await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+      await comparison.selectOption('wipe')
+      await expect(comparison).toHaveValue('wipe')
       await expect(grip).toBeVisible()
       await expect(button(page, '픽셀 손질 확정')).toBeVisible()
-      await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeHidden()
-      await button(page, '직접 칠하기 · 편집기 열기').click()
+      await expect(button(page, '픽셀 원본 만들기')).toBeHidden()
+      await button(page, '직접 칠하기').click()
       await button(page, '픽셀 손질로 돌아가기').click()
       await waitForTaskScreen(page, '픽셀 손질')
     })
@@ -310,6 +311,8 @@ test('L06 그림 검사 전체와 개별 토글, 잠금 이유와 다음 에셋 
     await createEdgeProp(fixture.library)
     await fixture.run(async (page) => {
       await button(page, '벽 횃불').click()
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
       const summary = page.locator('.asset-checks > summary')
       await summary.click()
       const pop = page.locator('.asset-checks-pop')
@@ -336,6 +339,8 @@ test('L06 그림 검사 전체와 개별 토글, 잠금 이유와 다음 에셋 
 
       await backToLibrary(page)
       await button(page, '가장자리 등불').click()
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
       await page.locator('button.strip-box[title="배경 지우기"]').click()
       const edge = page.locator('.check-row').filter({ hasText: '그림 확인' })
       await expect(edge).toBeVisible()

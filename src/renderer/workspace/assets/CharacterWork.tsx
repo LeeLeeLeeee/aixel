@@ -892,7 +892,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const aiPick = <select className="ws-input ms-ai" aria-label="컷을 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
       const tool = runChoice.tools.find((x) => x === e.target.value)
       if (tool) runChoice.setTool(tool)
-    }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}로 그림</option>)}</select>
+    }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}</option>)}</select>
     slots = {
       crumbMenus, tasks: tasksMenu,
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
@@ -1240,7 +1240,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const next = sendOpen ? sendNext : hasBody ? poseWork.next : { id: 'touch', label: '손질로 돌아가기', run: () => onOld(firstStage('pixel') ?? '04-touch') }
     const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
     return (
-      <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" tasks={tasksMenu}
+      <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" tasks={tasksMenu}
         bar={poseWork.bar}
         state={busy ?? (poseWork.live ? poseWork.state : null) ?? (note && note.at === placeKey(place) ? note.text : null) ?? poseWork.state ?? '모형 맞추기 전'}
         next={next} side={sendBox} tools={null} palette={null} checks={null} info=""

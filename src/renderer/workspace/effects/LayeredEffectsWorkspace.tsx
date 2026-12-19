@@ -43,9 +43,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   const body = layer?.body
   const cut = body?.kind === 'frames' ? Math.min(cutAt, Math.max(0, body.cuts.length - 1)) : 0
   const cutId = body?.kind === 'frames' && body.cuts.length ? `cut-${cut + 1}` : undefined
-  const [addOpen, setAddOpen] = useState(false)
-  const [menu, setMenu] = useState(false)
-  const [requestOpen, setRequestOpen] = useState(false)
+  const [panel, setPanel] = useState<'add' | 'settings' | 'request' | 'scene' | null>(null)
+  const togglePanel = (next: NonNullable<typeof panel>) => setPanel(panel === next ? null : next)
   const [inPaint, setInPaint] = useState(false)
   const [mask, setMask] = useState(false)
   const [erase, setErase] = useState(false)
@@ -140,7 +139,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     setCutAt(0)
     setMask(false)
     setPrompt(null)
-    setRequestOpen(false)
+    setPanel(null)
     setCandidate(null)
     setPlaying(false)
     setSelectedMs(doc.layers.find((item) => item.id === id)?.play?.delayMs ?? 0)
@@ -201,7 +200,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     setInPaint(false)
     setCandidate(null)
     setAsking(true)
-    setRequestOpen(false)
+    setPanel(null)
     setNote(null)
     try {
       const result = await window.aixelStages.requestLayerPictures(target, hash, {
@@ -239,7 +238,7 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
     id: type, label, disabledWhy: writable ?? (id ? null : '적용할 변경이 없습니다.'),
     run: () => { if (hash && id) void change(() => window.aixelStages.editLayerHistory(target, { type, id, hash })) }
   })
-  return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]}
+  return <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]}
     task="레이어 편집" tasks={[{ tasks: [{ id: 'layers', label: '레이어 편집', status: '지금', current: true, open: () => {} }] }]}
     viewMenu={onClassic ? [{ id: 'classic', label: '단계 화면으로 열기', run: () => onClassic(stageId) }] : undefined}
     state={asking ? '그림 요청 중' : review ? review.current ? '후보 확인' : '작업본이 바뀐 후보' : label}
@@ -247,11 +246,11 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       : version !== undefined && stage.draft?.matchesLatest ? { id: 'send', label: '게임에 보내기', disabledWhy: stage.sendWhy ?? null, run: () => void send() }
       : { id: 'save', label: '판으로 확정', disabledWhy: writable ?? stage.confirmWhy, run: () => hash && void change(() => window.aixelStages.confirmStage(target, hash)) }}
     bar={<>
-      <IconButton icon="wand" label="고른 레이어 그림 요청" aria-expanded={requestOpen}
+      <IconButton icon="wand" label="고른 레이어 그림 요청" aria-expanded={panel === 'request'}
         disabledWhy={!canPaint ? '그림 크기 없음' : asking ? '그림 요청 중' : writable}
-        onClick={() => { setAddOpen(false); setMenu(false); setRequestOpen(!requestOpen) }} />
-      <IconButton icon="gear" label="레이어 설정" aria-expanded={menu} disabledWhy={layer ? null : '고른 레이어 없음'}
-        onClick={() => { setAddOpen(false); setRequestOpen(false); setMenu(!menu) }} />
+        onClick={() => { togglePanel('request') }} />
+      <IconButton icon="gear" label="레이어 설정" aria-expanded={panel === 'settings'} disabledWhy={layer ? null : '고른 레이어 없음'}
+        onClick={() => { togglePanel('settings') }} />
       {body?.kind === 'frames' ? <select className="input input-sm" aria-label="레이어 컷" value={cut}
         onChange={(event) => pickCut(Number(event.target.value))}>
         {body.cuts.length ? body.cuts.map((_, i) => <option value={i} key={i}>컷 {i + 1}</option>) : <option value={0}>첫 컷</option>}
@@ -284,24 +283,24 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
             if (hash) void change(() => window.aixelStages.putLayerImage(target, hash, layer.id, { part, cutId, painted, x: layer.x, y: layer.y, prompt: layer.prompt }))
           }} />
       </div> : <EffectStageHost root={root} assetId={assetId} preview={gamePreview ?? undefined} onPreview={savePreview}
-        effect={doc.layers.length ? scene : null} workspace={{ time: playback.sceneMs, effectTime: playback.sceneMs }} />}
-      {addOpen ? <div className="d4-menu d4-menu-bottom" role="group" aria-label="레이어 추가">
+        effect={doc.layers.length ? scene : null} workspace={{ time: playback.sceneMs, effectTime: playback.sceneMs, settings: { open: panel === 'scene', toggle: () => togglePanel('scene') } }} />}
+      {panel === 'add' ? <div className="d4-menu d4-menu-bottom" role="group" aria-label="레이어 추가">
         {kinds.map((kind) => <button type="button" key={kind} className="ws-btn" disabled={!!writable || doc.layers.length >= LIMITS.layers} onClick={() => {
           const next = addEffectLayer(doc, kind, palette, layer?.id ?? null)
           const added = next.doc.layers.find(({ id }) => !doc.layers.some((item) => item.id === id))
           if (added) pick(added.id)
           edit(next)
-          setAddOpen(false)
+          setPanel(null)
         }}>{KIND_LABELS[kind]}</button>)}
       </div> : null}
-      {requestOpen && canPaint ? <form className="d4-menu d4-picture-request" aria-label="레이어 그림 요청"
+      {panel === 'request' && canPaint ? <form className="d4-menu d4-picture-request" aria-label="레이어 그림 요청"
         onSubmit={(event) => { event.preventDefault(); void ask() }}>
         <input className="input input-sm" aria-label="레이어 그림 요청 글" placeholder="그릴 내용"
           maxLength={2000} value={prompt ?? layer?.prompt ?? ''} onChange={(event) => setPrompt(event.target.value)} />
         <button type="submit" className="ws-btn" disabled={!!writable || asking || !(prompt ?? layer?.prompt)?.trim()}>그림 요청</button>
       </form> : null}
-      {menu && layer ? <LayerMenu key={layer.id} layer={layer} view={view} disabled={!!writable}
-        edit={edit} onClose={() => setMenu(false)} onResize={(width, height) => {
+      {panel === 'settings' && layer ? <LayerMenu key={layer.id} layer={layer} view={view} disabled={!!writable}
+        edit={edit} onClose={() => setPanel(null)} onResize={(width, height) => {
           if (hash) void change(() => window.aixelStages.resizeLayerPicture(target, hash, layer.id, { mode: 'scale', width, height }))
         }}/>: null}
     </>}
@@ -315,8 +314,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       <span className="sr-only">시전 끝 {castMs}ms</span>
       <WorkspaceTimeline axis={{ kind: 'time', durationMs: Math.max(500, length, castMs), playMs: length, pxPerMs: TIME_SCALE }}
         rows={rows} selection={{ rowId: layer?.id ?? null, cutId: cutId ?? null }} draftHash={writable ? undefined : hash}
-        headAction={<IconButton icon="layer_add" label="+ 레이어" tip="above" aria-expanded={addOpen}
-          onClick={() => { setMenu(false); setRequestOpen(false); setAddOpen(!addOpen) }} />}
+        headAction={<IconButton icon="layer_add" label="+ 레이어" tip="above" aria-expanded={panel === 'add'}
+          onClick={() => { togglePanel('add') }} />}
         playback={playback} onSeek={seek} onCommand={timelineCommand} />
     </div>}
     checks={doc.layers.filter(isEmptyLayer).map((item) => ({ id: item.id, label: '빈 레이어', level: 'warn', where: item.name }))}

@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExportPreview, type ExportPreviewRow } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import type { AssetFinishView, StageView } from '../../../shared/stages'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
+import { useCanvasBackground, type CanvasBackground } from '../../editor/canvasDisplay'
+import { CommandMenu } from '../../workspace/WorkspaceFrame'
 import { FinishSetting } from '../FinishSetting'
 import { OldMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
 import { useSendGameName } from '../useSendGameName'
 import { useSendOnce } from '../useSendOnce'
+import { usePopClose } from '../usePopClose'
 import type { ChipTone } from '../words'
 import { TaskAction } from './TaskAction'
 import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
@@ -91,7 +94,7 @@ export function SendPlanTable({ rows, selected, labels, onSelect }: {
   )
 }
 
-function SendComparison({ row, previousExport }: { row: ExportPreviewRow | null; previousExport: number }): React.JSX.Element {
+function SendComparison({ row, previousExport, background }: { row: ExportPreviewRow | null; previousExport: number; background: CanvasBackground }): React.JSX.Element {
   const compare = useTaskCompare()
   const before = row?.comparison?.previous ?? null
   const after = row?.comparison?.current ?? null
@@ -104,12 +107,12 @@ function SendComparison({ row, previousExport }: { row: ExportPreviewRow | null;
   return (
     <section className="card send-comparison" aria-label="보낼 그림 비교">
       <h2>{name}</h2>
-      <div className="send-picture">
+      <div className="send-picture" data-canvas-background={background}>
         {after ? <TaskPicture compare={compare} before={before} after={after} beforeName={beforeName} afterName={afterName} diff={diff} />
           : <p className="hint">{missing}</p>}
       </div>
       <div className="send-comparison-facts">
-        <TaskCompareBar compare={compare} missing={missing} line={missing ?? taskCompareLine(compare.mode, beforeName, afterName, null)} />
+        <TaskCompareBar compare={compare} missing={missing} showBackground={false} line={missing ?? taskCompareLine(compare.mode, beforeName, afterName, null)} />
         {!missing && row ? <p className="hint">{compareFacts(row).join(' · ')}</p> : null}
       </div>
     </section>
@@ -149,6 +152,11 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   onSend: () => void
   onSaved: () => void
 }): React.JSX.Element {
+  const background = useCanvasBackground()
+  const [viewOpen, setViewOpen] = useState(false)
+  const viewMenu = useRef<HTMLDivElement>(null)
+  const closeView = useCallback(() => setViewOpen(false), [])
+  usePopClose(viewOpen, viewMenu, closeView)
   const gameName = useSendGameName(root, assetId)
   const runs = useAssetRuns(root, assetId)
   const [read, setRead] = useState<PlanRead>({ state: 'reading', preview: null })
@@ -255,7 +263,12 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
 
   return (
     <div className="app task-screen send-task">
-      <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]} />
+      <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]}>
+        <div className="ws-menu-wrap send-view" ref={viewMenu}>
+          <button type="button" className="ws-menu-btn" aria-haspopup="menu" aria-expanded={viewOpen} onClick={() => setViewOpen(!viewOpen)}>보기</button>
+          {viewOpen ? <CommandMenu label="보기" background={background} done={closeView} /> : null}
+        </div>
+      </TopBar>
       <CharacterTaskAssetLine name={assetName} />
       {view ? <AssetTaskStrip view={view} runs={runs} place="send" hasMotions={rows.some(({ kind, id }) => kind === 'motion' && !id.startsWith('tag:'))} onTask={onTask} onSend={onSend} onMotions={onMotions} /> : null}
       <div className="task-body">
@@ -268,7 +281,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
               <div className="send-plan-scroll"><SendPlanTable rows={rows} selected={selected} labels={labels} onSelect={setSelectedId} /></div>
             ) : <p className="hint">{read.state === 'ready' ? '보낼 판 없음' : action.title}</p>}
           </section>
-          <SendComparison row={selected} previousExport={exportNumber(preview)} />
+          <SendComparison row={selected} previousExport={exportNumber(preview)} background={background} />
         </main>
         <aside className="task-side">
           <TaskAction chip={{ tone: action.tone, text: action.state }} title={action.title} text={actionText}>

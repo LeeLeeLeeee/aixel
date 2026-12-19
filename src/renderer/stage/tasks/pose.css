@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0a0a0a;
+  background: var(--ws-canvas-background, #0a0a0a);
 }
 /* 2차 화면 리뷰 5: the background picked under the picture (TaskCompareBar), as on .pic-dark and .pic-light. */
 .pose-picture.pose-bg-dark {

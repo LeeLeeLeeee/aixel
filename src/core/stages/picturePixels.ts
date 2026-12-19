@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import type { PictureCut, PictureCutResult, PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, PictureRegion } from '../../shared/picturePixels'
 import { hashJson, sha256 } from '../hash'
@@ -58,7 +59,7 @@ export async function processPicture(
   await mkdir(folder, { recursive: true })
   const path = await services.picture(signal)
   signal.throwIfAborted()
-  progress?.('그림에서 얼굴과 손 찾는 중')
+  progress?.('큰 그림 · 부위 찾는 중')
   const located = input.cuts.some((cut) => !cut.regions) ? await actions.locate(path) : null
   signal.throwIfAborted()
   const cuts = input.cuts.map((cut) => ({ ...cut, regions: parsePictureRegions(cut.regions ?? located?.get(cut.cutId)) }))
@@ -66,9 +67,14 @@ export async function processPicture(
   const rules = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
   const inputHash = hashJson({ ...input, source: source.hash, picture: picture.hash, cuts, rules })
   await writeFile(join(folder, 'picture-input.json'), JSON.stringify({ ...input, cuts, picture: path, rules }))
-  progress?.('픽셀화 중')
+  progress?.('격자 복원 중')
   try {
-    await promisify(execFile)(pythonPath, ['-B', join(resourceRoot, 'python/picture_pixels.py'), folder], { signal })
+    const processing = promisify(execFile)(pythonPath, ['-B', join(resourceRoot, 'python/picture_pixels.py'), folder], { signal })
+    const stdout = processing.child.stdout
+    if (stdout && progress) createInterface({ input: stdout }).on('line', (line) => {
+      if (line === 'palette') progress('색 맞추는 중')
+    })
+    await processing
   } catch (error) {
     signal.throwIfAborted()
     const detail = (error as { stderr?: string }).stderr?.trim()
@@ -96,7 +102,7 @@ export async function processPicture(
       result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
       continue
     }
-    progress?.(`손질 중 ${index + 1}/${cuts.length}`)
+    progress?.(`손질 ${index + 1}/${cuts.length}`)
     const neighbor = (delta: number) => {
       const n = index + delta
       return output.cuts[input.loop ? (n + cuts.length) % cuts.length : n]?.draft

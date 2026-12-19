@@ -145,7 +145,7 @@ describe('poseflow 리뷰 — 자세 확인의 단추', () => {
   const joints = stage('05-joints', { draft: draft('j') })
   const posed = stage('06-parts', { draft: draft('p'), partEdits: { draft: { moved: 0, hidden: 0, points: 0 }, versions: {} } } as unknown as Partial<StageView>)
   const stale = stage('06-parts', { ...posed, checks: { checks: [row({ id: 'crumbs', amount: '다시 검사 필요' })] } } as unknown as Partial<StageView>)
-  const compare: TaskCompare = { mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'dark', setBackdrop: noop }
+  const compare: TaskCompare = { mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'checker' }
   const task = (over: Partial<CharacterTaskView> = {}): CharacterTaskView => ({
     id: 'pose', stageIds: ['mannequin', '05-joints', '06-parts'], representativeStageId: '06-parts', versions: [], hasDraft: true,
     lockedWhy: null, confirmWhy: null, draftHash: 'p', confirmHash: 'p', ...over

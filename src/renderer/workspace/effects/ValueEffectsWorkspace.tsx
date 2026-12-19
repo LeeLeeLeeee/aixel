@@ -43,7 +43,7 @@ export function ValueEffectsWorkspace(p: {
   const reference = useDesignReference(p.target)
   const { view, selected, layers, busy } = p
   const { document, palettes, hash, touchStatuses } = view
-  const [panel, setPanel] = useState<'add' | 'values' | 'candidates' | null>(null)
+  const [panel, setPanel] = useState<'add' | 'values' | 'candidates' | 'scene' | null>(null)
   const [part, setPart] = useState<ValueFieldsPart>('numbers')
   const [previewLayer, setPreviewLayer] = useState<EffectLayer | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -212,7 +212,7 @@ export function ValueEffectsWorkspace(p: {
     if (key) showComparison(compareMode === 'overlay' ? 'overlay' : 'slide')
   }
 
-  return <WorkspaceFrame root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
+  return <WorkspaceFrame showCanvasBackground root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
     task="값 편집" tasks={[{ tasks: [
       { id: 'values', label: '값 편집', status: '지금', current: true }
     ] }]}
@@ -278,6 +278,7 @@ export function ValueEffectsWorkspace(p: {
       : <EffectStageHost root={p.target.root} assetId={p.target.assetId} effect={workingEffect} compare={p.compare}
         preview={gamePreview ?? undefined} onPreview={savePreview}
         workspace={{ time: playback.sceneMs, effectTime: playback.sceneMs,
+          settings: { open: panel === 'scene', toggle: () => openPanel('scene') },
           comparison: { mode: showingCompare, position: divider, opacity: compareOpacity, onPosition: setDivider },
           overlay: selected && !selected.hidden && !playing && showingCompare === 'off' ? (place) =>
             <ValueHandles key={`${hash}/${selected.id}`} place={place} layer={previewLayer ?? selected} disabled={busy}

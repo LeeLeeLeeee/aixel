@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -490,13 +490,17 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
   }
 })
 
-test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배치', async () => {
+const roomVariant = (page: Page, side: '위' | '아래') => page.getByRole('group', { name: `${side} 재질`, exact: true })
+  .getByRole('button', { name: `${side} 변형 1`, exact: true })
+
+async function withVariantRoom(check: (page: Page, room: Locator, clickCell: (column: number, row?: number) => Promise<void>) => Promise<void>,
+  emptyLower = false) {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('타일셋 변형 배치')
   let app: Awaited<ReturnType<typeof workspace>> | undefined
   try {
     const tileset: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
-      upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } }
+      upper: { source: 'words', description: '풀' }, lower: emptyLower ? { source: 'empty' } : { source: 'words', description: '물' } }
     const { asset } = await createKindAsset({ root: fixture.library.root, name: '변형 샘터', request: '풀과 물', gameId: null,
       settings: { kind: 'tileset', tileset } })
     const piece = (color: string, variant = false) => {
@@ -506,7 +510,8 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
       }
       return image
     }
-    const { image: island } = tilesetComposed(tileset, piece(colors[0]), piece(colors[1]))
+    const lower = emptyLower ? blankImage(16, 16) : piece(colors[1])
+    const { image: island } = tilesetComposed(tileset, piece(colors[0]), lower)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     await touch.createDraft(pixelDocument(island.width, island.height, colors, await asset.blobs.put(encodePng(island), 'png')), 'human')
     await touch.commitVersion('human')
@@ -515,7 +520,7 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
     const layer = sheet.layers[0]
     if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다.')
     for (let i = 1; i <= 50; i++) {
-      const image = piece(colors[i % 2], i >= 49)
+      const image = emptyLower && (i === 48 || i === 50) ? lower : piece(colors[i % 2], i >= 49)
       const id = `f${i}`
       sheet.frames[i - 1] = { id, durationMs: 100 }
       layer.cels[id] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
@@ -532,18 +537,89 @@ test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배
     const room = page.getByLabel('타일셋 견본 방')
     await expect(room).toBeVisible()
     const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
-    await button(page, '칸 배치').click()
-    for (const [index, n] of [49, 50].entries()) {
-      const use = button(page, `조각 ${n}`)
-      await expect(use).toHaveAttribute('title', /방에서 0곳/)
-      await button(page, `조각 ${n}`).click()
-      await room.click({ position: { x: (8 + index * 16) * scale, y: 8 * scale } })
-      await expect(use).toHaveAttribute('title', /방에서 1곳/)
-    }
+    await check(page, room, (column, row = 0) => room.click({
+      position: { x: (8 + column * 16) * scale, y: (8 + row * 16) * scale }
+    }))
   } finally {
     await app?.close()
     await fixture.dispose()
   }
+}
+
+const roomPixel = (room: Locator, column: number, row = 0) => room.evaluate((element, { x, y }) => {
+  return [...(element as HTMLCanvasElement).getContext('2d')!.getImageData(x, y, 1, 1).data]
+}, { x: 8 + column * 16, y: 8 + row * 16 })
+
+test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배치', async () => {
+  await withVariantRoom(async (page, room, clickCell) => {
+    const arrange = button(page, '칸 배치')
+    await arrange.click()
+    for (const [index, side] of (['위', '아래'] as const).entries()) {
+      const use = roomVariant(page, side)
+      await expect(use).toHaveAttribute('title', /방에서 0곳/)
+      await use.click()
+      await expect(use).toHaveAttribute('aria-pressed', 'true')
+      await expect(button(page, '픽셀 칠하기')).toBeDisabled()
+      await expect(arrange).toBeEnabled()
+      await expect(room).toHaveAttribute('data-mode', 'arrange')
+      await clickCell(index)
+      await expect(use).toHaveAttribute('title', /방에서 1곳/)
+    }
+  })
+})
+
+test('E04 · 배치한 변형을 지운 뒤에도 클릭한 칸만 바뀜', async () => {
+  await withVariantRoom(async (page, room, clickCell) => {
+    const original = [160, 160, 160, 255]
+    const variantPixel = [96, 96, 96, 255]
+    await expect.poll(() => roomPixel(room, 0)).toEqual(original)
+    await button(page, '칸 배치').click()
+    const upper = roomVariant(page, '위')
+    await upper.click()
+    await clickCell(0)
+    await expect.poll(() => roomPixel(room, 0)).toEqual(variantPixel)
+    await button(page, '지우기').click()
+    await expect(upper).toHaveCount(0)
+    await expect(button(page, '칸 배치')).toBeEnabled()
+    await expect.soft.poll(() => roomPixel(room, 0)).toEqual(original)
+
+    await roomVariant(page, '아래').click()
+    await clickCell(1)
+    await expect.poll(async () => [await roomPixel(room, 0), await roomPixel(room, 1)]).toEqual([original, variantPixel])
+  })
+})
+
+test('E04 · 타일 보기에서 클릭해도 견본 방 배치가 유지됨', async () => {
+  await withVariantRoom(async (page, room, clickCell) => {
+    const upper = roomVariant(page, '위')
+    await upper.click()
+    await button(page, '칸 배치').click()
+    await button(page, '타일 보기').click()
+    await page.getByLabel('픽셀 작업 캔버스').click()
+    await button(page, '견본 방').click()
+    await expect(upper).toHaveAttribute('title', /방에서 0곳/)
+    await expect(room).toHaveAttribute('data-mode', 'arrange')
+    await clickCell(0)
+    await expect(upper).toHaveAttribute('title', /방에서 1곳/)
+  })
+})
+
+test('E04 · 투명한 아래 변형을 놓은 칸도 다시 바꿀 수 있음', async () => {
+  await withVariantRoom(async (page, room, clickCell) => {
+    await expect.poll(async () => (await roomPixel(room, 2, 1))[3]).toBe(255)
+    await button(page, '칸 배치').click()
+    const lower = roomVariant(page, '아래')
+    await lower.click()
+    await clickCell(2, 1)
+    await expect(lower).toHaveAttribute('title', /방에서 1곳/)
+    await expect.poll(() => roomPixel(room, 2, 1)).toEqual([0, 0, 0, 0])
+    const upper = roomVariant(page, '위')
+    await upper.click()
+    await clickCell(2, 1)
+    await expect(upper).toHaveAttribute('title', /방에서 1곳/)
+    await expect(lower).toHaveAttribute('title', /방에서 0곳/)
+    await expect.poll(() => roomPixel(room, 2, 1)).toEqual([96, 96, 96, 255])
+  }, true)
 })
 
 test('W82 · 글로 요청한 타일셋: 픽셀 실행 실패의 이유와 다음 행동, 다른 시안으로 성공', async () => {

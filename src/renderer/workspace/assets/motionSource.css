@@ -1,8 +1,9 @@
 /* W87 동작: 새 동작 자리의 원본 고르기 · 모형 안내 · 한 컷 시험. */
 
 .ms-value { flex: none; width: 76px; min-width: 0; }
+.ms-speed { width: 92px; }
 .ms-cuts { width: 60px; }
-.ms-ai { flex: none; width: 88px; min-width: 0; }
+.ms-ai { flex: none; width: 72px; min-width: 0; }
 .ms-name { flex: none; width: 64px; min-width: 0; }
 .ms-thumb { height: 30px; width: auto; image-rendering: pixelated; }
 .ms-try { height: 30px; padding: 0 8px; }
@@ -21,7 +22,8 @@
 .ms-value, .ms-ai, .ms-name { padding: 0 2px 0 6px; font-size: 12px; }
 
 /* W89 a1: 좁은 창에서 새 동작 자리의 둘째 줄은 묶음 단위로 두 줄(값 묶음 · 편집기 단추). 상태와 큰 단추는 그 자리 그대로. */
-.wa-bar-group { display: flex; flex: none; align-items: center; gap: 6px; }
+.wa-bar-group { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wa-bar-group > .ws-btn { flex: none; white-space: nowrap; }
 .wa-replan { display: flex; align-items: center; gap: 8px; max-width: min(50vw, 560px); overflow-x: auto; white-space: nowrap; }
 .wa-replan label { display: inline-flex; align-items: center; gap: 3px; }
 .wa-loop-pictures { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--canvas-bg, #17191d); pointer-events: none; }

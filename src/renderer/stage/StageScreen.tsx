@@ -33,8 +33,10 @@ import {
   ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
+import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type CompareMode, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
+import { CompareBackground } from './tasks/TaskCompare'
+import { useCanvasBackground } from '../editor/canvasDisplay'
 import { Candidates, CompareControls, PastRuns, VersionStrip, type CompareWith } from './tasks/TaskPieces'
 import { CharacterTaskScreen, useCharacterTasks } from './tasks/CharacterTaskScreen'
 import { SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
@@ -441,7 +443,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // M12e: agy draws new pictures only: 01 시안 (with 둘 다), 07 방향, and a kind's frame or pose sheet.
   const pickedWorker = useRunChoice(stage.def.candidates && !paintDesign ? 'pair'
     : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
-  const [backdrop, setBackdrop] = useState<Backdrop>('dark')
+  const backdrop = useCanvasBackground()
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [showDiff, setShowDiff] = useState(false)
   const [hoveredPart, setHoveredPart] = useState<string | null>(null)
@@ -2150,14 +2152,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
                   onClick={() => setShowDiff((on) => !on)}>다른 픽셀 보기</button>
                 <span className="hint">배경</span>
-                <div className="seg">
-                  <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>
-                    어두운
-                  </button>
-                  <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>
-                    밝은
-                  </button>
-                </div>
+                <CompareBackground value={backdrop} />
                 <OpacityControl label={singleModel ? '모형' : undefined} value={singleModel ? modelOpacity : opacity}
                   onChange={singleModel ? setModelOpacity : setOpacity}
                   visible={!!singleModel || hasPair && pairWanted && mode === 'overlay'} />

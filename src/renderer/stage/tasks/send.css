@@ -61,6 +61,8 @@
   text-align: center;
 }
 
+.send-view .ws-menu { right: 0; }
+
 .send-comparison-facts {
   display: grid;
   gap: 4px;

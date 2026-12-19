@@ -1,4 +1,5 @@
-import type { RunTool } from './runs'
+import type { RunChoice, RunTool } from './runs'
+import type { StageSettings } from './stageSetup'
 import type { PaletteRef } from './palettes'
 import type { InputVersionRef, StageTarget } from './stages'
 
@@ -214,6 +215,19 @@ export type PixelizationDraftMethod = 'area' | 'dominant'
 export const DEFAULT_PIXELIZATION_TOOL: RunTool = 'codex'
 export const PIXELIZATION_MODELS: Record<RunTool, string> = { claude: 'opus', codex: 'gpt-6.2-sol', agy: 'gemini-4-neon-high' }
 
+export function pixelizationChoice(tool: RunTool, defaults?: StageSettings['runDefaults']): RunChoice & { model: string } {
+  return {
+    tool, model: defaults?.[tool]?.model ?? PIXELIZATION_MODELS[tool],
+    account: tool === 'agy' ? null : defaults?.[tool]?.account ?? null,
+    effort: tool === 'agy' ? null : 'high'
+  }
+}
+
+export interface PixelizationDisplay {
+  progress: string
+  engine: Pick<RunChoice, 'tool' | 'model' | 'effort'>
+}
+
 export interface PixelizationRequest extends PixelizationTarget {
   tool?: RunTool
   source: 'improved' | 'design'
@@ -229,7 +243,7 @@ export interface AixelStyleRunApi {
   suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<StyleFeature[]>>
   redraw(input: StyleRedrawRequest): Promise<StyleReply<StyleRedrawResult>>
   cancelRedraw(input: Pick<StyleRedrawRequest, 'root' | 'assetId' | 'stageId' | 'candidateId' | 'runId'>): Promise<StyleReply<void>>
-  pixelize(input: PixelizationRequest): Promise<StyleReply<void>>
+  pixelize(input: PixelizationRequest, progress?: (display: PixelizationDisplay) => void): Promise<StyleReply<void>>
   cancelPixelize(input: PixelizationTarget): Promise<StyleReply<void>>
 }
 
@@ -268,5 +282,6 @@ export const STYLE_IPC = {
   gameStyle: 'styles:game-style',
   assetSnapshot: 'styles:asset-snapshot',
   assetImage: 'styles:asset-image',
+  pixelizeProgress: 'styles:pixelize-progress',
   ...STYLE_RUN_IPC
-} as const satisfies Record<keyof AixelStylesApi, string>
+} as const satisfies Record<keyof AixelStylesApi | 'pixelizeProgress', string>

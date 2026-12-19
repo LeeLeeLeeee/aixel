@@ -14,7 +14,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import type { AssetOutputChoice } from '../../src/shared/assetInputs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { button, lnFixture } from './w74LnFixture'
-import { currentStage } from './w82Tabs'
+import { currentStage, openStage } from './w82Tabs'
 
 const T = 16
 
@@ -135,7 +135,8 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await redo.click()
           await expect(currentStage(page)).toHaveText('마무리')
           await expect(page.getByLabel('손질할 내용')).toHaveValue(materialPattern.redo.reason)
-          await expect(button(page, '선택한 0칸 다시 요청')).toBeDisabled()
+          // W99 g3 B04: a material redraws all its variants together: no 0칸 lock, the whole cut is asked until cells are picked.
+          await expect(button(page, '전체 다시 요청')).toBeEnabled()
           await page.locator('.tw-drawing.tw-mode-region').click({ position: { x: 40, y: 40 } })
           await expect(button(page, '선택한 1칸 다시 요청')).toBeEnabled()
           await shot('00-material-redo')
@@ -158,9 +159,24 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
 
         await test.step('「조각 시트」, 「견본 방」 → 「게임에 보내기」', async () => {
           await button(page, '시안 1로 확정').click()
+          await openStage(page, '마무리')
+          await button(page, '보기').click()
+          const dark = page.getByRole('menuitemradio', { name: '어두움' })
+          await dark.click()
+          await expect(page.locator('.tw-empty')).toContainText('아직 그림이 없습니다')
+          await shot('02-wall-empty')
+          await expect.soft(page.locator('.ws-status')).not.toContainText('1×1 · 5배', { timeout: 1_000 })
+          const toPixel = button(page, '픽셀로 가기')
+          await expect.soft(toPixel).toBeVisible({ timeout: 1_000 })
+          if (await toPixel.isVisible()) {
+            await toPixel.click()
+            await expect(currentStage(page)).toHaveText('픽셀')
+          }
+          await openStage(page, '디자인')
           await finish(page, async () => {
             await button(page, '조각 시트').click()
             await expect(button(page, '조각 시트')).toHaveAttribute('aria-pressed', 'true')
+            await expect(page.locator('.tw-drawing')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
             await button(page, '견본 방').click()
             if (camera === 'quarter') {
               const room = page.locator('canvas.tw-quarter-room')

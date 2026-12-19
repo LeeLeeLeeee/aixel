@@ -533,6 +533,8 @@ input.step-chips-type {
 .lib-search {
   width: 180px;
 }
+.lib-profile-issue > summary { width: fit-content; cursor: pointer; }
+.lib-profile-issue > div { overflow-wrap: anywhere; }
 .lib-state .chip {
   margin-bottom: 4px;
 }

@@ -217,9 +217,9 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await range.getByRole('button', { name: '닫기', exact: true }).click()
 
       const view = page.getByRole('menu', { name: '보기' })
-      const viewOption = async (name: string, checked?: boolean) => {
+      const viewOption = async (name: string, checked?: boolean, role: 'menuitemcheckbox' | 'menuitemradio' = 'menuitemcheckbox') => {
         await button('보기').click()
-        const option = view.getByRole('menuitemcheckbox', { name, exact: true })
+        const option = view.getByRole(role, { name, exact: true })
         if (checked !== undefined) await expect(option).toHaveAttribute('aria-checked', String(checked))
         await option.click()
       }
@@ -229,7 +229,7 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
         const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
         return Array.from(data.filter((_, i) => i % 4 === 0))
       }
-      await viewOption('배경 체크 무늬', true)
+      await viewOption('체크', true, 'menuitemradio')
       await expect(art).toHaveCSS('background-image', /repeating-conic-gradient/)
       await tools.getByRole('button', { name: '사각형 선택', exact: true }).click()
       await page.mouse.move(...cell(12, 9))
@@ -242,7 +242,7 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
         ['흰색', 'rgb(255, 255, 255)'],
         ['검은색', 'rgb(0, 0, 0)']
       ] as const) {
-        await viewOption(`배경 ${value}`)
+        await viewOption(value === '흰색' ? '밝음' : '어두움', undefined, 'menuitemradio')
         await expect(art).toHaveCSS('background-color', color)
         const empty = await acrossGrid(2, 2)
         if (value === '흰색') {
@@ -262,8 +262,8 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       }
       await page.reload()
       await openPartEditor(page, true)
-      await viewOption('배경 검은색', true)
-      await viewOption('배경 체크 무늬')
+      await viewOption('어두움', true, 'menuitemradio')
+      await viewOption('체크', undefined, 'menuitemradio')
       await expect(art).toHaveCSS('background-image', /repeating-conic-gradient/)
     } finally {
       await app.close()

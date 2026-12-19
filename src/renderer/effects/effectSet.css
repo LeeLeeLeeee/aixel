@@ -1,19 +1,27 @@
 /* M33c 스킬 그림 묶음, 값 후보, 시작 모양. 상태는 글자로 보이고, 재생하거나 고를 때 자리가 바뀌지 않게 칸 크기를 정해 둡니다. */
 .effect-flow { display: flex; gap: 8px; align-items: center; padding: 8px 24px; border-bottom: 1px solid #262626; }
-/* 네 칸과 알림은 왼쪽, 이어 보기 무대는 오른쪽(1440×900 첫 화면에 같이 보임). */
-.effect-set-main { display: flex; gap: 16px; padding: 14px 24px; align-items: flex-start; }
-.effect-set-left { flex: 1 1 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.effect-set-phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.effect-phase { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.effect-phase-name { display: flex; flex-direction: column; gap: 2px; min-height: 40px; }
-.effect-phase-state { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-height: 92px; }
+.effect-set-main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(100%, 896px); margin-inline: auto; padding: 12px 24px 0; }
+.effect-set-phases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-block: 8px; }
+.effect-phase-tab { display: flex; align-items: center; gap: 6px; min-width: 0; text-align: left; white-space: nowrap; }
+.effect-phase-tab[aria-pressed='true'] { background: #303030; border-color: #aaa; }
+.effect-phase-tab .hint:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.effect-set-details { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.effect-phase { display: flex; flex-direction: column; gap: 6px; }
 .effect-phase-actions, .effect-phase-path, .effect-phase-pick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.effect-set-note { margin: 4px 0; }
-.effect-set-preview { flex: 0 0 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.effect-set-empty { min-height: 200px; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; }
-.effect-set-strip { display: flex; gap: 2px; height: 22px; font-size: 11px; line-height: 22px; text-align: center; }
+.effect-set-preview { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.effect-set-preview > p { margin: 0; }
+.effect-set-preview .fxs-canvas-box { max-width: min(100%, clamp(360px, calc(100vh - 380px), 560px)); margin-inline: auto; }
+@media (min-width: 760px) and (max-height: 700px) {
+  .effect-set-preview { padding-block: 10px; gap: 4px; }
+  .effect-set-preview .fxs-middle { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); column-gap: 16px; }
+  .effect-set-preview :is(.fxs-head, .fxs-compare-row) { grid-column: 1 / -1; }
+  .effect-set-preview .fxs-canvas-box { grid-column: 1; grid-row: 2 / span 4; align-self: center; }
+}
+.effect-set-empty { height: min(280px, 36vh); display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; }
+.effect-set-timing { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.effect-set-strip { flex: 1 1 280px; display: flex; gap: 2px; height: 22px; font-size: 11px; line-height: 22px; text-align: center; }
 .effect-set-strip span { background: #333; border-radius: 3px; overflow: hidden; white-space: nowrap; }
-.effect-set-fields { display: flex; gap: 16px; }
+.effect-set-fields { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .effect-set-fields label { display: flex; gap: 6px; align-items: center; }
 .effect-set-fields input { width: 80px; }
 .effect-thumb { position: relative; background: #000; border-radius: 6px; flex: none; align-self: center; }

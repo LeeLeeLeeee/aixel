@@ -43,7 +43,7 @@ function task(over: Partial<CharacterTaskView> = {}): CharacterTaskView {
 }
 
 const compare: TaskCompare = {
-  mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'dark', setBackdrop: noop
+  mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'checker'
 }
 
 const state = (over: Partial<PoseTaskView>): PoseTaskView => ({ status: 'review', recut: null, upstream: null, confirmReason: null, ...over })

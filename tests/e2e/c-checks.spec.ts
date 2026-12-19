@@ -238,7 +238,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         await expect(show).toBeDisabled()
         const toolbar = page.locator('.pic-summary').locator('..')
         const backgroundLeft = async () => {
-          const [bar, background] = await Promise.all([toolbar.boundingBox(), btn('밝은').boundingBox()])
+          const [bar, background] = await Promise.all([toolbar.boundingBox(), btn('밝음').boundingBox()])
           return background!.x - bar!.x
         }
         const unavailable = await backgroundLeft()
@@ -265,7 +265,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         await btn('나란히').click()
         await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
         expect(await backgroundLeft()).toBe(before)
-        const background = btn('밝은')
+        const background = btn('밝음')
         const target = toolbar.getByText(/^비교:/)
         const targetControls = [btn('밀어 보기'), compareMore, show, background]
         const previousLayout = await Promise.all(targetControls.map((control) => control.boundingBox()))

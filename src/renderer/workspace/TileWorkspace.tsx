@@ -5,7 +5,7 @@ import type { RunResult } from '../../shared/runs'
 import type { CellPoint, StageCheck, StageResult, StageTarget, StageView, TilePreviewResult } from '../../shared/stages'
 import type { TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { Band } from '../stage/TileMotionCard'
-import { MaterialPatternNotice } from '../stage/MaterialPatternNotice'
+import { MaterialPatternNotice, useWallMaterialPattern, WallMaterialNotice } from '../stage/MaterialPatternNotice'
 import { TileCanvas, type TileCanvasMode, type TileCanvasPart } from './TileCanvas'
 import { ErrorCanvasArrival } from '../errors/ErrorPicture'
 import { WorkspaceFrame } from './WorkspaceFrame'
@@ -72,6 +72,23 @@ type Props = {
 }
 
 const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
+
+/**
+ * W99 g3 (B17): the 맵 칠하기 tab's state word. A tileset's map is optional: left empty it is 건너뜀, not 남음. A material's
+ * 바탕과 장식 is ended by confirming it, so it stays 남음 until then.
+ */
+export function mapTabStatus(kind: Props['kind'], open: boolean, painted: boolean): '지금' | '끝' | '남음' | '건너뜀' {
+  return open ? '지금' : painted ? '끝' : kind === 'tileset' ? '건너뜀' : '남음'
+}
+
+/**
+ * W99 g3 (B04): what 「다시 요청」 sends in the AI 영역 tool. A material redraws all its variants together, so with no cell
+ * picked (as when 「굵은 무늬로 다시 요청」 brought the person here from a wall) it asks for the whole cut, not 0칸.
+ */
+export function regionRequest(kind: Props['kind'], region: CellPoint[], cut: { width: number; height: number }): { label: string; cells: CellPoint[] } {
+  if (region.length || kind !== 'material') return { label: `선택한 ${region.length}칸 다시 요청`, cells: region }
+  return { label: '전체 다시 요청', cells: Array.from({ length: cut.width * cut.height }, (_, i) => ({ x: i % cut.width, y: Math.floor(i / cut.width) })) }
+}
 // W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
 const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 
@@ -224,10 +241,17 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   }, [p.kind, readMap, root, assetId])
   const room = work?.room ?? (!p.candidate ? stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))?.image : null)
   const placements = shownWork?.placements ?? []
+  const cutsById = new Map(cuts.map((piece) => [piece.id, piece]))
+  const roomParts = placements.flatMap((position, roomIndex) => {
+    const id = roomCutAt(placements, placed, roomIndex, !!pair)
+    const picture = cutsById.get(id) ?? cutsById.get(position.cut)
+    return picture ? [{ ...position, cut: picture.id, picture, roomIndex }] : []
+  })
   const locked = p.busy || p.going || editing || (!!stage.heldWhy && !p.candidate)
   const canEdit = !!work && !locked && (!p.waiting || !!p.candidate)
-  const finishWhy = !canEdit || !hash ? '지금 작업본을 고칠 수 없음' : checkingOrientation || previewOrientation ? '타일 비교 중' : null
-  const paintWhy = variantPicked ? '변형 안쪽은 칠할 수 없음' : checkingOrientation || previewOrientation ? '타일 비교 중' : null
+  const compareWhy = checkingOrientation || previewOrientation ? '타일 비교 중' : null
+  const finishWhy = !canEdit || !hash ? '지금 작업본을 고칠 수 없음' : compareWhy
+  const paintWhy = variantPicked ? '변형 안쪽은 칠할 수 없음' : compareWhy
   const canRegion = canEdit && !p.candidate && !!p.onRegion
   useEffect(() => {
     if (focusWeight && !finishWhy) {
@@ -291,6 +315,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     void editFinish(
       (seen) => id ? window.aixelStages.removeTileVariant(target, side, id, seen) : window.aixelStages.addTileVariant(target, side, seen),
       (next) => {
+        if (id) setPlaced((all) => Object.fromEntries(Object.entries(all).filter(([, cut]) => cut !== id)))
         if (selectionRevision.current !== selectionAtStart) return
         pick(id ? variantRow(next, side)[0] : next.variants[side].at(-1) ?? variantRow(next, side)[0])
       }
@@ -319,10 +344,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   let repeatCanvas = false
   const repairMode = mode === 'protected-repair' && !!cut?.protectedRepair
   const activeTool = repairMode ? mode : p.candidate || mode === 'protected-repair' ? 'paint' : mode
-  let canvasMode: TileCanvasMode = canEdit && !paintWhy ? activeTool : 'view'
+  const activeToolWhy = activeTool === 'arrange' ? compareWhy : paintWhy
   const crop = canEdit && mode === 'crop' ? work?.crop : null
   const compose = stage.def.candidates && designPicture?.tileJoinCorrections !== undefined
   const resultPicture = !!result && !p.candidate
+  const showTileRoom = !resultPicture && settings?.kind === 'tileset' && placements.length > 0 && layout !== 'cut'
+  const arrangeRoom = showTileRoom && layout === 'room' && !pair
+  let canvasMode: TileCanvasMode = canEdit && !activeToolWhy && (activeTool !== 'arrange' || arrangeRoom) ? activeTool : 'view'
   if (compose || (designPicture && !work)) {
     background = designPicture.preview ?? undefined
     canvasMode = 'view'
@@ -338,22 +366,15 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     parts = Array.from({ length: repeat ** 2 }, (_, i) => ({ cut: cut.id, x: i % repeat * cut.width, y: Math.floor(i / repeat) * cut.height, picture: cut }))
     canvasLabel = `재질 ${repeat}×${repeat} 반복`
     repeatCanvas = true
-  } else if (!resultPicture && settings?.kind === 'tileset' && placements.length && layout !== 'cut') {
+  } else if (showTileRoom) {
     ;({ width, height } = tilesetCanvas(settings.tileset))
-    parts = placements.flatMap((position, index) => {
-      const id = placed[index] ?? position.cut
-      const picture = cuts.find(({ id: value }) => value === id)
-      return picture ? [{ ...position, cut: id, picture }] : []
-    })
+    parts = roomParts
     canvasLabel = settings.tileset.view === 'quarter' ? '쿼터뷰 견본 방' : '타일셋 견본 방'
   }
   if (resultPicture && result.tileResultSize) ({ width, height } = result.tileResultSize)
   if (pair && placements.length && settings?.kind === 'tileset') {
     ;({ width, height } = tilesetCanvas(settings.tileset))
-    parts = placements.flatMap((position) => {
-      const picture = cuts.find(({ id }) => id === position.cut)
-      return picture ? [{ ...position, picture }] : []
-    })
+    parts = roomParts
   }
   // W82 Tkind: a tileset's pieces sit in an 8-column grid beside the 견본 방, which first fits beside it (맞춰 보기).
   const referenceCrop = work?.referenceCrop ?? work?.crop
@@ -419,7 +440,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const paints = canEdit && (canvasMode === 'paint' || canvasMode === 'protected-repair' || canvasMode === 'horizontal' || canvasMode === 'vertical')
   // W82: 시안 and pieces are not time: they are a list in the right column (176), each with its picture and its words
   // (고름 · 지금, 견본 방 쓰임, 검사). The timeline stays for 움직이는 타일 only.
-  const useCount = (id: string): number => placements.filter((_, index) => roomCutAt(placements, placed, index, !!pair) === id).length
+  const useCount = (id: string): number => roomParts.filter(({ cut }) => cut === id).length
   const listItems = stage.def.candidates ? design.map(({ id, number, preview }) => ({ id, name: `시안 ${number}`, preview,
     words: id === stage.design?.pickedId ? '고름' : '', current: id === stage.design?.pickedId }))
     : motion || p.kind === 'material' || pieceGrid ? [] : cuts.map(({ id, preview }, i) => ({ id, name: columns[i]?.label ?? `조각 ${i + 1}`, preview, current: id === cut?.id,
@@ -437,11 +458,16 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       <span className="tw-list-words">{item.words}</span>
     </button>)}
   </div> : null
-  const uses = !stage.def.candidates && !variantPicked && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
+  const uses = !stage.def.candidates && placements.length && cut ? ` · 쓰임 ${useCount(cut.id)}곳` : ''
   const designStage = p.stages.find(({ def }) => def.candidates && def.id !== stageId)
   // W82 Tkind (KindWall): a wall's blocking check with marks: which piece it is in, and its cells on that piece.
   const pieces = wallPieces(settings)
   const boxWall = settings?.kind === 'wall' && isBoxWall(settings.wall)
+  // W99 g3 (B04): the box wall's material, as its stages used it, checked at the wall's size on every wall stage.
+  const asked = cut ? regionRequest(p.kind, region, cut) : null
+  const wallMaterialInput = boxWall ? p.stages.flatMap(({ assetInputs }) => assetInputs ?? []).find(({ source }) => source?.kind === 'material') : undefined
+  const wallMaterialPattern = useWallMaterialPattern(root, wallMaterialInput ? wallMaterialInput.used ?? wallMaterialInput.latest : null,
+    settings?.kind === 'wall' && isBoxWall(settings.wall) ? settings.wall : null)
   // W95 5-5: 손질 of a box wall puts the edge lines of its broken joins back as the 정리 판 has them.
   const brokenSeams = boxWall && stageId === '04-touch' && !p.candidate && !p.waiting && !!stage.checks?.checks.some(({ id, ok }) => id === BOX_SEAMS_CHECK && !ok)
   // W95 리뷰 6: an input that changed is said in the state word (「재질 새 판」, 「앞 판 바뀜」); 「새 판 고르기」 opens 작업 값·실행,
@@ -506,7 +532,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const wordsEdge = inPieces && !edgeAsk && edgeOn
   const stageTabs = p.stages.flatMap((item) => !piecesTab || !pieceStages.includes(item) ? [stageTab(item)] : item === pieceStages[0] ? [piecesTab] : [])
   const mapTab = mapOn ? [{ id: 'test-map', label: p.kind === 'material' ? '바탕과 장식' : '맵 칠하기', current: mapOpen,
-    status: mapOpen ? '지금' : painted ? '끝' : '남음', open: () => openMap(true) }] : []
+    status: mapTabStatus(p.kind, mapOpen, painted), open: () => openMap(true) }] : []
   const edgeTab = edgeOn && p.kind === 'tileset' ? [{ id: 'edge-shape', label: '경계 모양', current: edgeShown,
     status: edgeShown ? '지금' : edgeSaved ? '끝' : '남음', open: () => openEdge(true) }] : []
   // W83 E1: 맵 칠하기 · 경계 모양 · 16조각. Seven steps make the 묶음 단추 (결정 4): the map and the shape are one group, the
@@ -516,6 +542,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       ? [{ title: '맵과 경계', tasks: [...mapTab, ...edgeTab] }, { title: '16조각', tasks: stageTabs }]
       : [{ tasks: [...mapTab, ...edgeTab, ...stageTabs] }]
   const firstStage = p.stages[0]
+  const priorTodo = p.stages.slice(0, p.stages.findIndex(({ def }) => def.id === stageId)).find(({ state }) => state !== 'confirmed')
   if (edgeShown) {
     return <EdgeShapeScreen key={assetId} target={target} name={p.name} tasks={tasks} onLibrary={p.onLibrary}
       lockedWhy={p.going ? '실행 중에는 바꾸지 않음' : null}
@@ -564,15 +591,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       <IconButton icon="stack" label="위아래 뒤집기" disabledWhy={orientationWhy}
         onClick={() => void showOrientation({ cut: picked, rotate: 0, flipX: false, flipY: true })} />
     </div>
-    {rebuildNote ? <div className="tw-rebuild-note">
-      <span role="status">{rebuildNote}</span>
-      {rebuildNote === REBUILD_WEIGHTS_LOST ? <button type="button" className="ws-btn" onClick={() => {
-        if (!variantRow(finish, 'upper').includes(picked) && !variantRow(finish, 'lower').includes(picked)) pick(variantRow(finish, 'upper')[0])
-        setFocusWeight(true)
-      }}>비율 정하기</button> : null}
-    </div> : null}
   </div> : null
-  return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
+  return <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={tasks}
     state={p.going ? '실행 중' : p.failed?.gridRetry ? RUN_END_WORDS.failed : failedEmpty ? '결과 없음 · 마지막 실행 실패' : p.failed ? RUN_END_WORDS.failed : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : changedWords ?? (stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind])}
     next={p.next}
@@ -616,17 +636,20 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         setCompare(true)
       }}>구멍 메우기</button> : null}
       {mode === 'region' && !paintWhy ? <span className="tw-region"><input aria-label="손질할 내용" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <button className="ws-btn" disabled={!cut || !work?.layerId || !region.length || !reason.trim() || !canRegion} onClick={() => {
-          if (cut && work?.layerId) p.onRegion?.(cut.id, work.layerId, region, reason.trim())
-        }}>선택한 {region.length}칸 다시 요청</button></span> : null}
+        <button className="ws-btn" disabled={!cut || !work?.layerId || !asked?.cells.length || !reason.trim() || !canRegion} onClick={() => {
+          if (cut && work?.layerId && asked) p.onRegion?.(cut.id, work.layerId, asked.cells, reason.trim())
+        }}>{asked?.label ?? `선택한 ${region.length}칸 다시 요청`}</button></span> : null}
     </div>}
     tools={<>
       {tools.map(({ id, label, icon }) => <IconButton key={id} icon={icon} label={label} tip="right" pressed={activeTool === id}
-        disabledWhy={paintWhy ?? (canEdit ? null : !work ? '작업본 없음' : locked ? '다른 일 진행 중' : '결과를 받거나 버린 뒤')} onClick={() => {
+        disabledWhy={(id === 'arrange' ? compareWhy : paintWhy) ?? (canEdit ? null : !work ? '작업본 없음' : locked ? '다른 일 진행 중' : '결과를 받거나 버린 뒤')} onClick={() => {
         setMode(id)
         setNote('')
         if ((id === 'region' || id === 'paint') && p.kind === 'wall') setLayout('sheet')
-        if (id === 'arrange' && placements.length) setLayout('room')
+        if (id === 'arrange' && placements.length) {
+          setPickedCheck(null)
+          setLayout('room')
+        }
         if (id === 'protected-repair' && cut?.protectedRepair) {
           setPickedCheck(null)
           setLayout('sheet')
@@ -645,6 +668,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     canvas={<div className="tw-layout">
       <ErrorCanvasArrival root={root} assetId={assetId} stageId={stageId} />
       <div className="tw-main-picture">
+        {boxWall ? <WallMaterialNotice pattern={wallMaterialPattern} /> : null}
         {stageId === MATERIAL_FINISH_STAGE ? <MaterialPatternNotice
           checks={p.waiting ? result?.tileChecks : stage.checks?.checks} disabled={!canRegion || !!paintWhy}
           onRedo={(why) => {
@@ -653,7 +677,16 @@ export function TileWorkspace(p: Props): React.JSX.Element {
             setNote('')
             setReason(why)
           }} /> : null}
-        {finish ? <div className="tw-room-bar">{layoutButtons}</div> : null}
+        {finish ? <div className="tw-room-bar">
+          {layoutButtons}
+          {rebuildNote ? <div className="tw-rebuild-note">
+            <span role="status">{rebuildNote}</span>
+            {rebuildNote === REBUILD_WEIGHTS_LOST ? <button type="button" className="ws-btn" onClick={() => {
+              if (!variantRow(finish, 'upper').includes(picked) && !variantRow(finish, 'lower').includes(picked)) pick(variantRow(finish, 'upper')[0])
+              setFocusWeight(true)
+            }}>비율 정하기</button> : null}
+          </div> : null}
+        </div> : null}
         {checkingOrientation ? <div className="tw-empty" role="status">타일 검사 중</div>
         : previewOrientation && cut ? <div className="tw-preview">
           <PieceCompare before={cut.preview} after={previewOrientation.result.image}
@@ -677,17 +710,15 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         : parts.length || background || sheetCheck ? <TileCanvas reference={reference} referenceRepeat={repeatCanvas ? repeat : undefined}
           referenceFraming={crop ? null : cropReference} label={canvasLabel} width={width} height={height}
           scale={canvasScale} grid={repeatCanvas ? grid : undefined} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? sheetCheck?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}
-          selected={cut?.id ?? null} editable={canEdit && !paintWhy} color={ink} crop={crop} check={sheetCheck} focus={focus} region={region}
+          selected={cut?.id ?? null} editable={canEdit && !activeToolWhy} color={ink} crop={crop} check={sheetCheck} focus={focus} region={region}
           corrections={corrections ? designPicture?.tileJoinCorrections : undefined} scroll={scroll.current}
           guides={!resultPicture && !p.candidate ? work?.guides : undefined}
-          marked={pieceGrid && layout === 'room' && !variantPicked ? cut?.id ?? null : null} outline={shownPiece >= 0 ? pieces[shownPiece] : null}
+          marked={pieceGrid && layout === 'room' ? cut?.id ?? null : null} outline={shownPiece >= 0 ? pieces[shownPiece] : null}
           onScroll={(left, top) => { scroll.current = { left, top }; hold(finish ? picked : cut?.id ?? '', zoom) }}
           onSelect={pick} onRegion={(_id, cells) => setRegion(cells)} onCrop={(x, y) => { if (cut) void edit({ kind: 'crop', cut: cut.id, x, y }) }}
-          onArrange={(index) => {
-            const at = placements[index]
-            if (!at || paintWhy) return
-            if (cuts.some(({ id }) => id === selected)) setPlaced((all) => ({ ...all, [index]: selected }))
-            else pick(placed[index] ?? at.cut)
+          onArrange={(index, id) => {
+            if (cutsById.has(selected)) setPlaced((all) => ({ ...all, [index]: selected }))
+            else pick(id)
           }}
           onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam, ...(repairMode && { repairProtected: true }) })}
           onProtected={() => setNote(repairMode ? '검사에 나온 보호 칸을 골라 주세요.' : '보호 칸이나 투명 칸에는 칠할 수 없습니다.')} />
@@ -711,7 +742,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           </div>
         </div>
         : reading ? <div className="tw-empty" role="status">작업본을 읽는 중</div>
-        : <div className="tw-empty">{emptyText}<button className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button></div>}
+        : <div className="tw-empty">{emptyText}
+          {priorTodo ? <button type="button" className="ws-btn" onClick={stageTab(priorTodo).open}>{priorTodo.def.label}로 가기</button>
+            : <button type="button" className="ws-btn" onClick={() => setShowSettings(true)}>만들기 방법</button>}
+        </div>}
       </div>
       {corrections && designPicture?.tileJoinBefore ? <div className="tw-preview tw-compare"><span>경계 보정 전</span><img src={designPicture.tileJoinBefore} alt="경계 보정 전" /></div> : null}
       {compare && result?.beforePreview && !wallCompare ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}
@@ -738,7 +772,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       </aside> : null}
       {pieceGrid ? <PieceGrid pieces={sheetPieces} picked={finish ? picked : cut?.id ?? null} uses={useCount} counted={placements.length > 0}
         columns={finish?.tiles.length === 16 ? 4 : undefined} onPick={pickItem}>
-        {finish ? <TilesetVariantRows finish={finish} names={variantNames} picked={picked} preview={previewOf} why={finishWhy}
+        {finish ? <TilesetVariantRows finish={finish} names={variantNames} picked={picked} preview={previewOf}
+          uses={placements.length ? useCount : undefined} why={finishWhy}
           onPick={pickItem} onAdd={changeVariant} /> : null}
       </PieceGrid> : null}
     </div>}
@@ -776,7 +811,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     redo={{ id: 'redo', label: '다시 하기', disabledWhy: !canEdit || !work?.redo || !!p.candidate ? '다시 할 편집 없음' : null, run: () => void edit({ kind: 'redo' }) }}
     note={note || (repairMode ? '조각 안은 칠하고, 밖은 지웁니다.' : '') || check?.text || wallFootBlock?.text || (boxWall && wallBlock ? `막힘 · ${wallBlock.label} ${wallBlock.amount} · ${wallBlock.text}` : '') || (!rebuildNote ? p.message : '') || (p.kind === 'material' && canEdit ? '이음새 잠김' : '')}
     info={reading ? '' : failedEmpty && goal ? `목표 ${goal.width} × ${goal.height} px`
-      : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
+      : !hasPicture ? '' : `${width}×${height} · ${Number(canvasScale.toFixed(2))}배${uses}${repeatCanvas ? ` · ${repeat} × ${repeat} 반복` : ''}`}>
     {showSettings ? <div className="tw-dialog-back"><section className="tw-dialog" role="dialog" aria-modal="true" aria-label="작업 값·실행">
       <button className="ws-btn tw-close" onClick={() => setShowSettings(false)}>닫기</button>
       {p.settings(() => setShowSettings(false))}

@@ -38,7 +38,7 @@ function poseTask(over: Partial<CharacterTaskView> = {}): CharacterTaskView {
   }
 }
 const compare = (over: Partial<TaskCompare> = {}): TaskCompare => ({
-  mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'dark', setBackdrop: noop, ...over
+  mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'checker', ...over
 })
 const state = (over: Partial<PoseTaskView>): PoseTaskView => ({ status: 'review', recut: null, upstream: null, confirmReason: null, ...over })
 
@@ -99,8 +99,8 @@ describe('리뷰 4: 비교하는 동안 그림 위 표시', () => {
 
 describe('리뷰 5: 배경', () => {
   it('자세 미리보기도 고른 배경을 따른다', () => {
-    expect(screen(state({}), { compare: compare({ backdrop: 'light' }) })).toContain('class="task-picture pose-picture pose-bg-light"')
-    expect(screen(state({}))).toContain('class="task-picture pose-picture pose-bg-dark"')
+    expect(screen(state({}), { compare: compare({ backdrop: 'white' }) })).toContain('class="task-picture pose-picture pose-bg-white"')
+    expect(screen(state({}))).toContain('class="task-picture pose-picture pose-bg-checker"')
   })
 })
 
