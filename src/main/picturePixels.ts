@@ -36,6 +36,15 @@ function fillRules(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '').replace(/\n{3,}/g, '\n\n').trim()
 }
 
+function pixelizationRules(config: string) {
+  const rules: { timeoutSeconds: number; characterExtras: boolean; style: PixelizationStyleRules } = JSON.parse(config)
+  const { timeoutSeconds } = rules
+  if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 2_147_483) {
+    throw new Error('픽셀화 시간 제한을 초 단위로 설정해 주세요.')
+  }
+  return rules
+}
+
 export async function pixelizationPrompt(
   resourceRoot: string, target: PixelizationTargetSize, palette: string[],
   style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false
@@ -45,11 +54,8 @@ export async function pixelizationPrompt(
     read('pixelize.json'), read(motion ? 'pixelize-motion.md' : target.kind ? 'pixelize-rules.md' : 'pixelize-character.md'),
     read('pixelize-edits.md'), features.length ? read('pixelize-features.md') : ''
   ])
-  const rules: { timeoutSeconds: number; characterExtras: boolean; style: PixelizationStyleRules } = JSON.parse(config)
+  const rules = pixelizationRules(config)
   const { timeoutSeconds } = rules
-  if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 2_147_483) {
-    throw new Error('픽셀화 시간 제한을 초 단위로 설정해 주세요.')
-  }
   const [kindRules, silhouette] = await Promise.all([
     target.kind ? read(`pixelize-${target.kind}.md`) : '',
     target.kind === 'item' || target.kind === 'prop' ? read('pixelize-silhouette.md') : ''
@@ -119,6 +125,23 @@ async function withReferences<T>(folder: string, images: string[], run: (dir: st
   }
 }
 
+export function parseRegionAnswer(text: string, cuts: readonly { cutId: string }[]): Map<string, PictureRegion[]> {
+  const data = answerJson(text)
+  if (!Array.isArray(data)) throw new Error('부위 찾기 응답이 배열이 아닙니다.')
+  const regions = new Map<string, PictureRegion[]>()
+  for (const entry of data) {
+    if (!cuts.some(({ cutId }) => cutId === entry?.cutId) || regions.has(entry.cutId)) {
+      throw new Error('부위 찾기 응답의 컷 ID가 잘못되었습니다.')
+    }
+    const parsed = parsePictureRegions(entry.regions)
+    if (!Array.isArray(entry.regions) || parsed.length !== entry.regions.length) {
+      throw new Error('부위 찾기 응답의 영역 형식이 잘못되었습니다.')
+    }
+    regions.set(entry.cutId, parsed)
+  }
+  return regions
+}
+
 export function runPicturePixels(
   asset: AssetHandle, stageId: string, choice: RunChoice, input: PicturePixelsInput,
   services: PicturePixelsServices, signal: AbortSignal, startAi?: () => Promise<void>
@@ -131,17 +154,11 @@ export function runPicturePixels(
       const { rows, columns } = input
       const cuts = input.cuts.map(({ cutId, cell, poseText, supportFoot }) => ({ cutId, cell, poseText, supportFoot }))
       const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features })
+      const { timeoutSeconds } = pixelizationRules(await read('pixelize.json'))
       const images = [input.source.path, picture]
-      const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal)({ prompt, images: files })
+      const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal, timeoutSeconds)({ prompt, images: files })
       const text = await (choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images))
-      const regions = new Map<string, PictureRegion[]>()
-      let data: unknown
-      try { data = answerJson(text) } catch { return regions }
-      if (!Array.isArray(data)) return regions
-      for (const entry of data) {
-        if (typeof entry?.cutId === 'string') regions.set(entry.cutId, parsePictureRegions(entry.regions))
-      }
-      return regions
+      return parseRegionAnswer(text, cuts)
     },
     async edit(cut, draft, palette, images, allowed) {
       const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion')

@@ -1,6 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parseRegionAnswer } from '../../src/main/picturePixels'
 import { parseStyleFeatures } from '../../src/core/stages/stylePrompts'
 import { picturePixelsExample, type PictureRegion } from '../../src/shared/picturePixels'
 import { expect, it } from 'vitest'
@@ -82,6 +83,10 @@ it('passes neighboring drafts in loop order and skips unlocated cuts', async () 
     expect(partial.cuts[1].draft).toBeDefined()
     expect(partial.cuts[1].warnings.join()).toContain('시간 초과')
     expect(partial.cuts[2].result).toBe(join(folder, 'result-2.png'))
+    await expect(processPicture(input, services, controller.signal, {
+      locate: async () => new Map(input.cuts.map(({ cutId }) => [cutId, [region]])),
+      edit: async () => { throw new Error('시간 초과') }
+    })).rejects.toThrow('시간 초과')
     const editing = new AbortController()
     await expect(processPicture(input, services, editing.signal, {
       locate: async () => new Map([['3', [region]]]),
@@ -93,5 +98,14 @@ it('passes neighboring drafts in loop order and skips unlocated cuts', async () 
     })).rejects.toThrow('stop')
   } finally {
     await rm(folder, { recursive: true, force: true })
+  }
+})
+
+it('distinguishes an empty region response from malformed JSON or invalid cuts and regions', () => {
+  const parse = (text: string) => parseRegionAnswer(text, [{ cutId: 'a' }])
+  expect(parse('[]').size).toBe(0)
+  expect(parse('[{"cutId":"a","regions":[]}]').get('a')).toEqual([])
+  for (const text of ['malformed', '{}', '[{}]', '[{"cutId":"b","regions":[]}]', '[{"cutId":"a","regions":[{}]}]']) {
+    expect(() => parse(text)).toThrow(/JSON|부위/)
   }
 })

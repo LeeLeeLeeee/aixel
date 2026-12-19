@@ -6,7 +6,8 @@ import { rigPlanFailureWords } from '../../src/renderer/stage/todoRows'
 import { openAsset } from '../../src/core/asset'
 import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
-import { createRunner } from '../../src/main/runner/runner'
+import * as executable from '../../src/main/runner/executable'
+import { createRunner, runPictureReview } from '../../src/main/runner/runner'
 import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
 import { DIRECTIONS_STAGE } from '../../src/shared/rig'
 import { PoseRefusedError, type RunStartRequest, type RunTool, type RunView } from '../../src/shared/runs'
@@ -284,4 +285,52 @@ describe('W55a a refused pose review', () => {
     const motion = { ...run, target: { ...run!.target, stageId: 'motion-00000000-0000-4000-8000-000000000000' } } as RunView
     expect(rigPlanFailureWords(motion)).toBeNull()
   })
+})
+
+it('uses the picture review deadline for both the runner and agy, and reports a timeout', async () => {
+  vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
+  const cwd = await tempDir()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const review = runPictureReview({ tool: 'agy', account: null, model: null, effort: null }, cwd, new AbortController().signal, 90)
+    const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
+    const child = await processAt(0)
+    const args = spawned.mock.calls[0][1] as string[]
+    expect(args[args.indexOf('--print-timeout') + 1]).toBe('90s')
+    vi.advanceTimersByTime(61_000)
+    expect(process.kill).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(29_000)
+    expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+    child.end(1)
+    await expect(result).rejects.toThrow('판단 시간이 초과')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('reports a failed region review separately from a timeout', async () => {
+  vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
+  const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, await tempDir(), new AbortController().signal, 90)
+  const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
+  const child = await processAt(0)
+  child.end(1)
+  await expect(result).rejects.toThrow('Codex 응답을 받지 못했습니다 (종료 1)')
+})
+
+it.each([false, true])('distinguishes the Codex review deadline from the reconnect watchdog (reconnecting %s)', async (reconnecting) => {
+  vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
+  const cwd = await tempDir()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, cwd, new AbortController().signal, reconnecting ? 90 : 60)
+    const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
+    const child = await processAt(0)
+    if (reconnecting) child.line({ type: 'error', message: 'Reconnecting... waiting for network' })
+    vi.advanceTimersByTime(60_000)
+    expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+    child.end(1)
+    await expect(result).rejects.toThrow(reconnecting ? '재연결 시간 초과' : 'Codex 판단 시간이 초과됐습니다.')
+  } finally {
+    vi.useRealTimers()
+  }
 })

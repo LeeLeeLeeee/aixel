@@ -68,6 +68,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    */
   serializePreparedRun?(prepared: P): unknown
   restorePreparedRun?(raw: unknown): Promise<P>
+  canReuseSheet?(before: P, after: P): boolean
   /**
    * 01: the prompt with where to put the pictures (`<runDir>/out/candidate-N.png`) and how many. `command` is the
    * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.

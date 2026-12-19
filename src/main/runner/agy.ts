@@ -31,7 +31,7 @@ export function agyArgs(spec: LaunchSpec, unseenRule: string): string[] {
     '--output-format', 'stream-json',
     '--mode', 'accept-edits',
     '--disable-slash-commands',
-    '--print-timeout', spec.imagesOnly ? '60s' : spec.pixelization ? `${spec.pixelization.timeoutSeconds}s` : PRINT_TIMEOUT,
+    '--print-timeout', spec.imagesOnly ? `${spec.reviewTimeoutSeconds ?? 60}s` : spec.pixelization ? `${spec.pixelization.timeoutSeconds}s` : PRINT_TIMEOUT,
     ...(spec.imagesOnly || spec.pixelization ? ['--settings', join(spec.cwd, '.agents', 'pixelization-settings.json')] : []),
     '--model', model ?? AGY_DESIGN_MODEL
   ]

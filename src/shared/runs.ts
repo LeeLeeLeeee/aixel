@@ -203,6 +203,8 @@ export interface RunFailure {
 /** A run as the screens see it. `RunView` is an asset run; the queue and change events carry `AnyRunView`. */
 export interface RunView<T extends AnyRunTarget = RunTarget> {
   runId: string
+  /** The run that finished drawing this sheet, kept through every retry of the pixel step. */
+  sheetRunId?: string
   /** 실행 7: per library, counts up, never reused. */
   number: number
   /** `AnyRunView`: a body sketch run's target has no asset; check with `isBodySketchTarget` first. */

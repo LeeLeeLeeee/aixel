@@ -33,6 +33,7 @@ export interface LaunchSpec {
   values?: boolean
   blocks?: boolean
   imagesOnly?: boolean
+  reviewTimeoutSeconds?: number
   pixelization?: { timeoutSeconds: number }
   disabledMcpServers?: string[]
   images?: string[]
