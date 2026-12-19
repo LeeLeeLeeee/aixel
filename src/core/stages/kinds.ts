@@ -94,13 +94,14 @@ export async function stageGraph(asset: AssetHandle): Promise<StageGraph> {
 }
 
 /**
- * A character's bundle stage: 06 부위 with a part rig (M5), else the drawing method's (04 손질). M12c: a rig added later
- * (`partRigAdded`) takes over only once its first 06 is confirmed; until then the bundle goes out from 04 as before.
+ * A character's bundle stage: 06 부위 with a part rig (M5), else the drawing method's (04 손질). A part rig takes over only
+ * once its first 06 is confirmed; until then the bundle goes out from 04 (M12c for a rig added later, W99 k4 for one chosen
+ * when the character was made), the same 기준 판 motions are planned on (`basisReference`).
  */
 export async function bundleStage(asset: AssetHandle): Promise<StageId> {
   const drawn = getMethod(asset.meta.method).exportStage
   if (asset.meta.method !== 'pixel' || !asset.meta.partRig) return drawn
-  if (asset.meta.partRigAdded && !(await new StageStore(asset, RIG_STAGES[1]).latestVersion())) return drawn
+  if (!(await new StageStore(asset, RIG_STAGES[1]).latestVersion())) return drawn
   return RIG_STAGES[1]
 }
 

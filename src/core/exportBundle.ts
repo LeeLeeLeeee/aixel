@@ -23,6 +23,7 @@ import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf, readTileRequest } from './stages/kinds'
 import { findMotions, motionSourceKind, sameSource, type MotionSettings } from './stages/motions'
+import { plannedGroundY } from './stages/plannedMotion'
 import { heldArmOf } from './stages/heldArm'
 import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
@@ -537,8 +538,10 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       }
       out.files.push({ path: `${name}.png`, bytes: encodePng(finished(asset, document, sheet, document)) })
       const cutIds = document.frames.map(({ id }) => id)
+      const groundY = await plannedGroundY(asset, settings, latest)
       layout[name] = {
         ...await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn', partNames),
+        ...(groundY !== undefined && { directionGroundY: groundY }),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs),
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.

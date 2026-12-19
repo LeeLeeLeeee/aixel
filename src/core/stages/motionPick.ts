@@ -30,7 +30,7 @@ import { JOINTS, PARTS, stageAsset } from './character'
 import { isDrawn, missingCuts, readDrawn } from './drawnCuts'
 import { addModelDirections, createModelMotion, modelMotionNameProblem, motionSourceLine, planFromModel, savedLoopPictures, templateMade } from './modelMotion'
 import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
-import { currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
+import { basisReference, currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { heldArmOf, saveHeldArm } from './heldArm'
@@ -149,8 +149,7 @@ function pendingDirections(asset: AssetHandle, job: PickJob): Direction[] {
  * without a confirmed 부위). The body kind, when there is one, names the 기본 동작 offered as references.
  */
 async function planOnly(asset: AssetHandle): Promise<Pick<PickInfo, 'planOnly'>> {
-  const basis = (asset.meta.partRig ? await latestReference(asset, 'rig') : null) ?? await latestReference(asset)
-  if (!basis) return {}
+  if (!await basisReference(asset)) return {}
   const ref = assetBodyPlan(asset.meta)
   const own = ref ? templatesFor(ref) : []
   const names = own.length ? own.map(({ id, name, label, loop }) => ({ id, name, label, loop }))

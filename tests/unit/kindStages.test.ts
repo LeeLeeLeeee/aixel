@@ -347,11 +347,12 @@ describe('M6a 종류 단계', () => {
     await expect(takeRun({ ...input, draftHash: documentHash(same) })).rejects.toThrow('앞으로 내린 채 듦 자세의 점을 옮겨서')
   })
 
-  it('부위 리그 캐릭터는 부위를, 리그 없는 캐릭터는 손질을 보냅니다', async () => {
+  it('리그 없는 캐릭터와 06을 아직 확정하지 않은 부위 리그 캐릭터는 손질을 보냅니다', async () => {
+    // W99 k4: a part rig takes over the bundle only once its first 06 is confirmed (06 confirmed: w99PlannedMotion).
     const lib = await tempLibrary()
     const { asset: plain } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
     const { asset: rigged } = await createCharacter(lib.root, { name: '도적', request: '도적', gameId: null, partRig: 'biped' })
-    expect([await exportStageOf(plain), await exportStageOf(rigged)]).toEqual(['04-touch', '06-parts'])
-    expect((await listStages({ root: lib.root, assetId: rigged.meta.assetId })).graph.exportStage).toBe('06-parts')
+    expect([await exportStageOf(plain), await exportStageOf(rigged)]).toEqual(['04-touch', '04-touch'])
+    expect((await listStages({ root: lib.root, assetId: rigged.meta.assetId })).graph.exportStage).toBe('04-touch')
   })
 })

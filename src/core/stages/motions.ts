@@ -134,6 +134,14 @@ export function latestReference(asset: AssetHandle, kind?: MotionKind, dir?: Dir
   return new StageStore<PixelDocument>(asset, kind === 'rig' ? dir ? directionPartsStage(dir) : PARTS : TOUCH).latestVersion()
 }
 
+/**
+ * W99 k4: the character's 기준 판, one rule for 계획, 그리기, 다시 열기 and 보내기 (`bundleStage`): the confirmed 06 부위 of
+ * a part-rig character, else the confirmed 04 손질 (a part rig whose 06 is not confirmed yet included).
+ */
+export async function basisReference(asset: AssetHandle) {
+  return (asset.meta.partRig ? await latestReference(asset, 'rig') : null) ?? await latestReference(asset)
+}
+
 export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '부위' : '손질'
 
 export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument) {
@@ -231,7 +239,7 @@ export async function oldBaseMotions(asset: AssetHandle, motions?: FoundMotion[]
 export async function listMotions(target: AssetTarget, options?: { resourceRoot: string; pythonPath?: string }): Promise<MotionList> {
   const asset = await stageAsset(target)
   const hasCharacterTasks = (await characterTaskIds(asset)).length > 0
-  const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
+  const latest = await basisReference(asset)
   const found = await findMotions(asset)
   const protectedGroups = found.some(({ latest }) => !latest) ? await protectedMotionGroups(asset, found) : new Set<string>()
   const motions = await Promise.all(found.map(async (item) => {

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -23,6 +23,9 @@ import type { PicturePixelsInput } from '../../src/shared/picturePixels'
 import type { RunTask, RunWorker } from '../../src/shared/runs'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { seedTouch } from '../fixtures/rigCharacter'
+import { writeExportBundle } from '../../src/core/exportBundle'
+import { bundleStage } from '../../src/core/stages/kinds'
+import { confirmMotion, listMotions, recordMotionReview } from '../../src/core/stages/motions'
 
 // W99 k4 ②안 (pxdesign 「동작 ②안과 작업 화면」, 검증 목록 k4): the AI plans first, a person edits the plan, one sheet
 // is drawn from it and goes through the shared pixel step. The AI and its sheet are faked; the pixel step is the
@@ -112,6 +115,9 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const stageId = await createPlannedMotion(target(), { name: '걷기', description: '', loop: true, reference: { name: '걷기(기본 동작)' } })
     const { stage, asset } = await stageOf('걷기')
     expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ state: 'planning', cuts: [] })
+    // 06을 확정한 부위 캐릭터는 그대로 06에서 계획하고 보낸다.
+    expect(await bundleStage(asset)).toBe('06-parts')
+    expect((await readMotion(stage)).source.stageId).toBe('06-parts')
 
     // 「계획 요청」: words only (base picture attached), nothing drawn.
     const plan = await run(stageId, stage, { kind: 'motionPlan' }, walkAnswer)
@@ -271,6 +277,48 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       expect(drawn.frames.map(({ id }) => id)).toEqual(cuts.map(({ cutId }) => cutId))
       const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
       expect(cuts.every(({ cutId }) => !!cels[cutId])).toBe(true)
+    } finally {
+      assetId = own
+    }
+  }, 120_000)
+
+  it('처음부터 부위 리그를 고른 캐릭터가 04만 확정했으면 계획·그리기·다시 열기·보내기가 모두 04 판을 쓴다', async () => {
+    // 부위 리그와 모형을 고르고 만들었지만 06은 아직 확정하지 않은 캐릭터: 04 손질만 확정.
+    const { asset: rigged } = await createCharacter(lib.root, { name: '04만 확정', request: '서 있는 사람', gameId: null, partRig: 'biped', mannequin: true })
+    const picture = blankImage(64, 64)
+    for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(picture, x, y, '#c0602e')
+    await seedTouch(rigged, picture)
+    const own = assetId
+    assetId = rigged.meta.assetId
+    try {
+      const touch = (await new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch').latestVersion())!
+      expect(await bundleStage(await openAsset(lib, assetId))).toBe('04-touch')
+      expect((await listMotions(target(), options)).sourceVersion).toBe(touch.version)
+
+      const stageId = await createPlannedMotion(target(), { name: '뛰기', description: '', loop: true, reference: { name: '뛰기' } })
+      const { stage, asset } = await stageOf('뛰기')
+      expect((await readMotion(stage)).source).toMatchObject({ stageId: '04-touch', version: touch.version })
+      await run(stageId, stage, { kind: 'motionPlan' }, JSON.stringify({ cuts: [
+        { durationMs: 100, poseText: '왼발 디딤', grounded: true, supportFoot: 'left' },
+        { durationMs: 100, poseText: '두 발 뜸', grounded: false },
+        { durationMs: 100, poseText: '오른발 디딤', grounded: true, supportFoot: 'right' }
+      ] }))
+      const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+      const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 2, rows: 2, painted: [1, 2, 3], cell: 256, color: '#c0602e', size: source })
+      await draw.accept()
+      const view = await openMotion({ ...target(), stageId })
+      expect(view.upstreamChanged).toBe(false)
+      // 그림 검토는 모의: 적어 둔 검토로 확정한다.
+      await recordMotionReview(stage, view.draftHash!, (await readMotion(stage)).source, 'codex', '그림 검토', [])
+      expect((await openMotion({ ...target(), stageId })).drawnBlocks ?? []).toEqual([])
+      await confirmMotion({ ...target(), stageId }, view.draftHash!)
+
+      // 보내기: 04 판에서 나가고, 새 계획 동작은 그린 판의 바닥선만 싣는다(손·부위 좌표는 확인된 것이 없어 싣지 않음).
+      const written = await writeExportBundle(await openLibrary(lib.root), assetId, options)
+      const motion = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8')).motions['뛰기']
+      expect(motion).toMatchObject({ frameCount: 3, frameWidth: 64, frameHeight: 64, directionGroundY: 59 })
+      expect(motion.hand).toBeUndefined()
+      expect(motion.partRig).toBeUndefined()
     } finally {
       assetId = own
     }

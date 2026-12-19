@@ -22,11 +22,11 @@ import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, type Rgba } from '../png'
 import { readRuleFile } from '../ruleFile'
-import { documentHash, StageStore, type DraftFile } from '../stage'
+import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
-import { stageAsset } from './character'
-import { latestReference, motionContext, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
-import { graphLock, versionRef } from './state'
+import { PARTS, stageAsset } from './character'
+import { basisReference, latestReference, motionContext, motionReferenceImage, motionStageId, readMotion, settingsPath, type MotionSettings } from './motions'
+import { graphLock, readPinned, versionRef } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -86,11 +86,11 @@ export async function createPlannedMotion(target: AssetTarget, input: { name: st
   const first = await stageAsset(target)
   return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
-    // W99 k4: no 모형 is needed; the 기준 그림 is the confirmed 부위, or the 손질 판 when there is no confirmed 부위.
-    const rig = asset.meta.partRig ? await latestReference(asset, 'rig') : null
+    // W99 k4: no 모형 is needed; the 기준 판 is the one the bundle goes out from (`basisReference`).
+    const source = await basisReference(asset)
     const base = await latestReference(asset)
-    const source = rig ?? base
     if (!source) throw new Error('기준 그림을 먼저 확정해 주세요')
+    const rig = source.stageId === PARTS
     if ([...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)]
       .some((other) => other.toLowerCase() === name.toLowerCase())) {
       throw new Error('같은 이름의 동작이 있습니다. 다른 이름을 적어 주세요')
@@ -231,6 +231,18 @@ export function paintedBox(image: Rgba): { top: number; bottom: number; left: nu
     }
   }
   return top < 0 ? null : { top, bottom, left, right }
+}
+
+/**
+ * W99 k4: the foot row a planned motion is sent with (asset.json `motions[name].directionGroundY`, the field the game's
+ * layout already keeps per sheet): the bottom of the 기준 판 picture its cuts were placed on (the pixel step's `groundY`).
+ * A planned motion has no checked hand or part points, so only this row goes along; other motions send none.
+ */
+export async function plannedGroundY(asset: AssetHandle, settings: MotionSettings, version: { inputs: readonly InputRef[]; document: PixelDocument }): Promise<number | undefined> {
+  if (!settings.aiPlan || !version.inputs[0]) return undefined
+  const source = (await readPinned(asset, version.inputs[0])).document
+  const y = paintedBox(await motionReferenceImage(asset, source))?.bottom
+  return y !== undefined && y < version.document.height ? y : undefined
 }
 
 /** The shared pixel step's input for the cuts `send` (a redraw keeps the earlier scale and the cut ids). */
