@@ -30,7 +30,7 @@ import { GuideOverlay, JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
-import { CANVAS_BACKGROUNDS, CANVAS_BACKGROUND_KEY, canvasBackground } from './canvasDisplay'
+import { useCanvasBackground } from './canvasDisplay'
 import type { CompareMode } from '../stage/Picture'
 import { shortcutKey } from '../common/shortcutKey'
 import { resolveEditorKey, TOOL_KEYS, TOOL_LABELS, type DrawingTool, type Popup } from './editorKeys'
@@ -246,7 +246,7 @@ export function Editor({
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
   const [grid, setGrid] = useState(true)
-  const [background, setBackground] = useState(() => canvasBackground(localStorage.getItem(CANVAS_BACKGROUND_KEY)))
+  const background = useCanvasBackground()
   const [compare, setCompare] = useState(false)
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [compareOpacity, setCompareOpacity] = useState(50)
@@ -1622,11 +1622,6 @@ export function Editor({
     } },
     ...(!layerPaint ? [{ id: 'underlay', label: '위 그림 옅게', on: showUnderlay, run: () => setUnderlayView(!underlayView), disabledWhy: underlayViewWhy ?? null }] : []),
     { id: 'hidden', label: '가려진 곳 보기', on: hiddenView, run: () => setShowHidden(!showHidden), disabledWhy: hiddenWhy ?? null },
-    ...Object.entries(CANVAS_BACKGROUNDS).map(([value, label]) => ({ id: `bg-${value}`, label: `배경 ${label}`, on: background === value, run: () => {
-      const next = canvasBackground(value)
-      setBackground(next)
-      localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
-    } })),
     { id: 'zoom-in', label: '크게 보기', run: () => zoomTo(zoom + 1), disabledWhy: zoom >= 48 ? '가장 큼' : null },
     { id: 'zoom-out', label: '작게 보기', run: () => zoomTo(zoom - 1), disabledWhy: zoom <= 1 ? '가장 작음' : null },
     { id: 'zoom-fit', label: '화면에 맞추기', run: () => setManualZoom(null) },
@@ -1763,6 +1758,7 @@ export function Editor({
       editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
       editMenuNote={rig?.structureWhy}
       viewMenu={viewMenu}
+      showCanvasBackground
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
       toolWidth={partStage ? 640 : undefined}

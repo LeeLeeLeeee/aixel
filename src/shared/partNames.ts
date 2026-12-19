@@ -110,7 +110,9 @@ const END_WORDS = new Map(Object.entries({ arm: '손목', leg: '발목', fl: '�
  */
 export function jointLabel(kind: 'pivot' | 'end' | 'tip', name: string, modelPartLabel?: string): string {
   const { side, stem, numbers } = split(name)
-  const word = kind === 'pivot' ? PIVOT_WORDS.get(stem) : kind === 'end' ? END_WORDS.get(stem) : undefined
+  const pivot = PIVOT_WORDS.get(stem)
+  const word = kind === 'pivot' && ![...END_WORDS.values()].includes(pivot ?? '') ? pivot
+    : kind === 'end' ? END_WORDS.get(stem) : undefined
   if (word !== undefined && !numbers) return `${side}${word}`
   return `${modelPartLabel ?? partLabel(name)} ${kind === 'pivot' ? '뿌리' : '끝'}`
 }

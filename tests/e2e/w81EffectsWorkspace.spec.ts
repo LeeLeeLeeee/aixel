@@ -694,8 +694,8 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
           const x = Math.floor(width * 4.5 / 16)
           const y = Math.floor(height * 5.5 / 16)
           const colorAt = (column: number) => Array.from(data.subarray((y * width + column) * 4, (y * width + column) * 4 + 3))
-          // The checkerboard repeats every 16 CSS pixels. Sample the same square clear of the painted cell.
-          return { cell: colorAt(x), checker: colorAt(x - 16) }
+          // The shared checkerboard repeats every 32 CSS pixels. Sample the same square away from the painted cell.
+          return { cell: colorAt(x), checker: colorAt(x - 32) }
         }
         await divider.fill('0')
         const working = await sample()
@@ -1031,6 +1031,17 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await button('장면 설정').click()
       await expect(button('장면 설정')).toHaveAttribute('aria-expanded', 'true')
       expect(await canvas.boundingBox()).toEqual(canvasBox)
+      await page.getByRole('group', { name: '바탕', exact: true }).getByRole('button', { name: '원본 크기' }).click()
+      const floor = page.getByRole('group', { name: '바닥', exact: true })
+      const groundPixel = () => canvas.evaluate((node: HTMLCanvasElement) =>
+        [...node.getContext('2d')!.getImageData(2, node.height - 3, 1, 1).data])
+      await floor.getByRole('button', { name: '밝게' }).click()
+      await expect.soft.poll(groundPixel, { timeout: 1_000 }).toEqual([207, 207, 207, 255])
+      await capture('value-floor-light')
+      await floor.getByRole('button', { name: '어둡게' }).click()
+      await expect.soft.poll(groundPixel, { timeout: 1_000 }).toEqual([32, 32, 32, 255])
+      await capture('value-floor-dark')
+      await page.getByRole('group', { name: '바탕', exact: true }).getByRole('button', { name: '캐릭터 위' }).click()
       await button('장면 설정').click()
       await expect(button('장면 설정')).toHaveAttribute('aria-expanded', 'false')
       expect(await canvas.boundingBox()).toEqual(canvasBox)

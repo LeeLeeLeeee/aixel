@@ -94,7 +94,6 @@ export function useEffectWorkspaceRuns({ target, frames, finish, runs, applyStag
     if (!current.draft) throw new Error('마무리 작업본이 없습니다.')
     if (current.draft.matchesLatest) return
     stage(await window.aixelStages.confirmStage(finishTarget, current.draft.documentHash), EFFECT_FINISH_STAGE)
-    note('마무리 완료')
   }, true)
 
   const autoFinish = useEffectEvent((run: RunView) => {
