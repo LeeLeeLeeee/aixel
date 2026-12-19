@@ -21,7 +21,7 @@ import { TestMapScreen } from './tiles/TestMapScreen'
 import { EdgeShapeScreen } from './tiles/EdgeShapeScreen'
 import { EdgePiecesScreen, type EdgeRunControl } from './tiles/EdgePiecesScreen'
 import { BaseMapScreen } from './tiles/BaseMapScreen'
-import { QuarterRoom } from './tiles/QuarterRoom'
+import { SampleRoom } from './tiles/SampleRoom'
 import { PieceGrid } from './tiles/PieceGrid'
 import { PieceCompare } from './tiles/PieceCompare'
 import { confirmedDesign, goalBoxOf, markedPiece, marksOf, roomCutAt, targetOf, wallPieces, wallSheetPicture } from './tiles/tileKindViews'
@@ -658,7 +658,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         </div>
         : showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
           label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
-        : showRoom && boxWall && settings.wall.view === 'quarter' ? <QuarterRoom sheet={room} />
+        : showRoom && boxWall && settings.wall.view === 'quarter' ? <SampleRoom sheet={room} />
         : showRoom ? <div className="tw-preview"><img src={room} alt={boxWall ? '견본 방 · 十자 방과 네 방향 문 방' : settings?.kind === 'wall' && settings.wall.view === 'top-down' ? '견본 방 · 사각 방과 꺾인 방' : '인물을 세운 견본 방'} /></div>
         // W84: a tileset's result is its pieces on one sheet, over the checker (a 빈 곳 덮개's first piece is clear).
         : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"

@@ -103,7 +103,8 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     }
   } else if (settings.kind === 'door') {
     const wall = await doorWall(asset, prepared, settings)
-    output = await runTileMode(asset, { mode: 'door', settings, document: source, wall: wall.png, floor: wall.floor }, dir, toolOptions)
+    const actor = await wallActorPng(wall.source, wall.actor)
+    output = await runTileMode(asset, { mode: 'door', settings, document: source, wall: wall.png, floor: wall.floor, actor }, dir, toolOptions)
     if (!check || options.tileRepair) document = { ...source, finish: { kind: 'door' } }
   } else {
     const actorPng = await wallActorPng(asset, settings.wall.actor)

@@ -96,7 +96,7 @@ function NumberField({ label, value, onChange, placeholder }: { label: string; v
  * 새 에셋의 종류별 칸. Shown in the place of the character's size fields; the box keeps one height for every kind
  * (`.kind-fields`), so picking a kind moves nothing below it.
  */
-export function KindFields({ kind, form, onChange, profile, characters, effectSet, layered = false }: {
+export function KindFields({ kind, form, onChange, profile, characters, effectSet, layered = false, exitSetTaken, onRecommendDoor }: {
   kind: M6aKind
   form: KindForm
   onChange: (form: KindForm) => void
@@ -105,6 +105,8 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
   effectSet?: Parameters<typeof EffectSetTemplateFields>[0]
   /** M37b: a layered prop cannot be a door frame. */
   layered?: boolean
+  exitSetTaken?: string | null
+  onRecommendDoor?: () => void
 }): React.JSX.Element {
   if (effectSet) return <EffectSetTemplateFields {...effectSet} />
   const set = (patch: Partial<KindForm>): void => onChange({ ...form, ...patch })
@@ -180,12 +182,18 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
           </select>
         </div>
         <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
-        <label className="check-line">
-          <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({
-            exitFrame: e.target.checked, exitFloor: false,
-            ...(top && { heightAllowance: e.target.checked ? '0' : EMPTY_KIND_FORM.heightAllowance })
-          })} /> 방 출구 문틀{exitFrameWhy}
-        </label>
+        <div className="exit-frame-choice">
+          <label className="check-line">
+            <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({
+              exitFrame: e.target.checked, exitFloor: false,
+              ...(top && { heightAllowance: e.target.checked ? '0' : EMPTY_KIND_FORM.heightAllowance })
+            })} /> 방 출구 문틀{exitFrameWhy}
+          </label>
+          {onRecommendDoor && !exitFrameWhy ? <div className="exit-frame-choice" style={form.exitFrame ? undefined : { visibility: 'hidden' }}>
+            <span className="hint">맞는 벽 세트 있음</span>
+            <button type="button" className="btn btn-sm" onClick={onRecommendDoor}>문틀 벌 만들기</button>
+          </div> : null}
+        </div>
         {form.exitFrame && top ? <label className="check-line">
           <input type="checkbox" checked={form.exitFloor} onChange={(e) => set({ exitFloor: e.target.checked, ...(e.target.checked && { heightAllowance: '0' }) })} /> 바닥에 눕힘
         </label> : null}
@@ -203,8 +211,9 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
             </select>
           </label>
           <label className="size-field kind-wide"><span className="hint">문틀 벌 이름</span>
-            <input className="input input-sm" value={form.exitSet} maxLength={32} onChange={(e) => set({ exitSet: e.target.value })} />
+            <input className="input input-sm" aria-describedby="prop-set-name-note" aria-invalid={!!exitSetTaken} value={form.exitSet} maxLength={32} onChange={(e) => set({ exitSet: e.target.value })} />
           </label>
+          <p className="hint kind-wide exit-set-note" id="prop-set-name-note" aria-live="polite" title={exitSetTaken ?? undefined}>{exitSetTaken}</p>
         </div> : null}
         <p className="hint">{why ?? (canvas ? `캔버스 ${canvas.width}×${canvas.height}px` : '')}</p>
       </div>

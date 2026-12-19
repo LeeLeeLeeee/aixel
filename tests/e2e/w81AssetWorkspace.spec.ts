@@ -968,9 +968,10 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await openTab(page, /^보내기/)
       await expect(side).toContainText('옛 기준')
       await side.getByRole('button', { name: '보내기', exact: true }).click()
-      await expect(side.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })).toBeVisible()
+      const oldMotions = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
+      await expect(oldMotions).toBeVisible()
       await shot(page, '8-old-pose')
-      await side.getByRole('button', { name: '동작 먼저 고치기' }).click()
+      await oldMotions.getByRole('button', { name: '동작 먼저 고치기' }).click()
       await expectMotion(page, '걷기')
     })
 

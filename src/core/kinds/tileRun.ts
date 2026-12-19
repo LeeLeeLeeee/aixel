@@ -186,7 +186,7 @@ export type TileRunInput =
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
   /** W96 door set: the wall set's pinned atlas, and the wall set's floor for the sample rooms. */
-  | { mode: 'door'; settings: Settings<'door'>; document: PixelDocument; wall: Uint8Array; floor?: Uint8Array; roomOnly?: boolean; guidesOnly?: boolean }
+  | { mode: 'door'; settings: Settings<'door'>; document: PixelDocument; wall: Uint8Array; floor?: Uint8Array; actor?: Uint8Array | null; roomOnly?: boolean; guidesOnly?: boolean }
   | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean; guidesOnly?: boolean
       /** W95 box wall: the chosen floor's picture for the sample rooms and the floor checks. */
       floor?: Uint8Array | null }
@@ -262,6 +262,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
     case 'door': {
       pictures['picture.png'] = await cut(document.frames[0].id)
       pictures['wall.png'] = input.wall
+      if (input.actor) pictures['actor.png'] = input.actor
       if (input.floor) pictures['floor.png'] = input.floor
       if (input.roomOnly) args.roomOnly = true
       if (input.guidesOnly) args.guidesOnly = true

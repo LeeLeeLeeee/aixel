@@ -157,6 +157,8 @@ export const DOOR_SIDE_LABELS: Readonly<Record<DoorSide, string>> = { up: '위',
 export const DOOR_STATES = ['closed', 'open', 'locked'] as const
 export type DoorState = (typeof DOOR_STATES)[number]
 export const DOOR_STATE_LABELS: Readonly<Record<DoorState, string>> = { closed: '닫힘', open: '열림', locked: '잠김' }
+export const DOOR_ROOM_LABEL = '견본 방'
+export const LEGACY_DOOR_ROOM_LABEL = '견본 방 · 닫힘과 열림'
 /** The input slots of a door set, both on 01: the box wall set and the door leaf material asset. */
 export const DOOR_WALL_SLOT = 'wall'
 export const DOOR_LEAF_SLOT = 'material'

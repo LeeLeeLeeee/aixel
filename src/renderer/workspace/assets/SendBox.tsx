@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { EXPORT_PLAN_CHANGED, type ExportPreview } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
 import { DIRECTION_WORDS } from '../../../shared/rig'
-import { gameLabel } from '../../../shared/stages'
-import { OldMotionsAsk, oldMotionsWords } from '../../stage/OldMotionsAsk'
+import { useSendGameName } from '../../stage/useSendGameName'
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
@@ -12,34 +11,18 @@ const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 �
  * W81 F 게임에 보내기 확인: the same plan and send as the old 「게임에 보내기」 task (inspectCharacterSend, then
  * sendToGame with the versions it read), in the box at the canvas's right. With no motion it sends the pose alone.
  */
-export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
+export function SendBox({ root, assetId, onClose, onSent, onDetails }: {
   root: string
   assetId: string
   onClose: () => void
-  /** 「동작 먼저 고치기」 when motions are on an older 기준 그림: those motions' names. */
-  onFixMotions: (names: string[]) => void
+  onDetails: (confirmOld: boolean) => void
   onSent: (exportVersion: number) => void
 }): React.JSX.Element {
   const [preview, setPreview] = useState<ExportPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState<number | null>(null)
-  /** 리뷰 5: as the old send, motions on an older 기준 그림 are asked about before sending. */
-  const [ask, setAsk] = useState(false)
-  /**
-   * W81 F2b: the game it goes to. A character's bundle carries the game it was made for (its profile), so with several
-   * connected games the box names that one rather than offering a choice the bundle would not follow.
-   */
-  const [gameName, setGameName] = useState('game-workbench')
-  useEffect(() => {
-    let live = true
-    void Promise.all([window.aixelStageSetup.listProfiles(root), window.aixelExport.gameInfo({ root, assetId })]).then(([profiles, info]) => {
-      const own = info.ok ? info.info.gameId ?? null : null
-      const profile = profiles.ok ? profiles.profiles.find((p) => p.gameId === own) : undefined
-      if (live) setGameName(profile ? gameLabel(profile) : 'game-workbench')
-    }, () => undefined)
-    return () => { live = false }
-  }, [root, assetId])
+  const gameName = useSendGameName(root, assetId)
   const read = useCallback(async () => {
     const result = await window.aixelExport.inspectCharacterSend({ root, assetId }).catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     if (result.ok) setPreview(result.preview)
@@ -56,13 +39,11 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
   const directionHint = preview?.sideView ? '옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전' : baseDirection
   const already = preview?.blockers.length === 1 ? sentBlocker.exec(preview.blockers[0]) : null
   const blocked = !preview || preview.baseVersion === null || preview.blockers.length > 0
-  const oldNames = [...new Set(preview?.olderSourceMotions ?? [])]
-  const oldLabels = oldNames.map((name) => rows.find((row) => row.kind === 'motion' && row.name === name && row.olderSource)?.label ?? name)
+  const old = !!preview?.olderSourceMotions.length
   const why = !preview ? (error ?? '보낼 판 읽는 중') : already ? `같은 판으로 이미 ${already[1]}번째 묶음을 보냄` : preview.blockers[0] ?? null
   const send = async (): Promise<void> => {
     if (blocked || sending || !preview || preview.baseVersion === null) return
-    if (oldNames.length && !ask) return setAsk(true)
-    setAsk(false)
+    if (old) return onDetails(true)
     setSending(true)
     setError(null)
     try {
@@ -98,15 +79,14 @@ export function SendBox({ root, assetId, onClose, onSent, onFixMotions }: {
         : why && !loading ? <p className="wa-side-why" role="status">{why}</p> : null}
       {error && preview ? <p className="wa-side-why">{error}</p> : null}
       {rows.some(row => row.sideUnknown) && <p className="wa-side-why">{UNKNOWN_HAND_SIDE_NOTE}</p>}
-      {oldLabels.length && !ask ? <p className="wa-side-why">{oldMotionsWords(oldLabels)} 게임에서 동작마다 기준 그림이 다르게 보입니다.</p> : null}
-      {ask ? <OldMotionsAsk names={oldLabels} className="wa-side-foot" sendDisabled={blocked || sending}
-        onSend={() => void send()} onFix={() => { setAsk(false); onFixMotions(oldNames) }} />
-        : <div className="wa-side-foot">
-          <button type="button" className="ws-btn" onClick={onClose}>닫기</button>
-          <button type="button" className="ws-btn wa-next-orange" disabled={blocked || sending} title={why ?? undefined} onClick={() => void send()}>
-            {sending ? '보내는 중' : '보내기'}
-          </button>
-        </div>}
+      <p className="wa-side-why" style={old ? undefined : { visibility: 'hidden' }}>옛 기준 동작을 함께 보낼지 상세 화면에서 확인합니다.</p>
+      <div className="wa-side-foot">
+        <button type="button" className="ws-btn" onClick={onClose}>닫기</button>
+        <button type="button" className="ws-btn" disabled={sending} onClick={() => onDetails(false)}>자세히</button>
+        <button type="button" className="ws-btn wa-next-orange" disabled={blocked || sending} title={why ?? undefined} onClick={() => void send()}>
+          {sending ? '보내는 중' : '보내기'}
+        </button>
+      </div>
     </div>
   )
 }

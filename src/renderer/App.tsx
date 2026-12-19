@@ -65,7 +65,7 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { fromBatch?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
+  | (StageOrigin & { fromBatch?: boolean; sendBack?: Screen; confirmOld?: boolean; old?: boolean; fromLibrary?: boolean; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
   | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
@@ -443,6 +443,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
+      onSendDetails={(confirmOld) => setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, send: true, sendBack: screen, confirmOld })}
       onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
       onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onRecut={() => {
@@ -463,9 +464,11 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
   // Keep the originating screen's cut, part and comparison state while the editor is open.
   const origin = screen.kind === 'editor' ? screen.back : screen
+  const sendDetails = screen.kind === 'stage' ? screen : null
   if (library && origin?.kind === 'stage') {
     const screen = origin
     const { assetId } = screen
+    const sendBack = sendDetails?.sendBack
     const returnStage = screen.classic ? screen.fromTask : undefined
     const fromBatch = 'fromBatch' in screen && screen.fromBatch === true
     return <>{fromBatch ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null}
@@ -490,7 +493,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
         } : undefined}
         sending={screen.send}
-        onSend={() => setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true, fromBatch })}
+        confirmOld={sendDetails?.confirmOld}
+        onSendBack={sendBack ? () => setScreen(sendBack) : undefined}
+        onFixOld={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
+        onSend={(confirmOld) => {
+          if (screen.send) return
+          setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true, sendBack: screen, confirmOld: confirmOld === true, fromBatch })
+        }}
         onOpenAsset={(target) => {
           readLibrary()
           open(target)
