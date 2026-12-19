@@ -189,8 +189,8 @@ export function registerStyleIpc(): void {
   registerRun('suggestFeatures', (api, input) => api.suggestFeatures?.(input))
   registerRun('redraw', (api, input) => api.redraw?.(input))
   registerRun('cancelRedraw', (api, input) => api.cancelRedraw?.(input))
-  registerRun('pixelize', (api, input, { sender }) => api.pixelize?.(input, (text) => {
-    if (!sender.isDestroyed()) sender.send(STYLE_IPC.pixelizeProgress, input.runId, text)
+  registerRun('pixelize', (api, input, { sender }) => api.pixelize?.(input, (display) => {
+    if (!sender.isDestroyed()) sender.send(STYLE_IPC.pixelizeProgress, input.runId, display)
   }))
   registerRun('cancelPixelize', (api, input) => api.cancelPixelize?.(input))
 }

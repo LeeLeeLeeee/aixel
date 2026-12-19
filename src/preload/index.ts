@@ -410,7 +410,7 @@ const palettesApi: AixelPalettesApi = {
 
 contextBridge.exposeInMainWorld('aixelPalettes', palettesApi)
 
-import { STYLE_IPC, type AixelStylesApi } from '../shared/styles'
+import { STYLE_IPC, type AixelStylesApi, type PixelizationDisplay } from '../shared/styles'
 
 const stylesApi: AixelStylesApi = {
   list: (...args) => ipcRenderer.invoke(STYLE_IPC.list, ...args),
@@ -441,8 +441,8 @@ const stylesApi: AixelStylesApi = {
   redraw: (...args) => ipcRenderer.invoke(STYLE_IPC.redraw, ...args),
   cancelRedraw: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelRedraw, ...args),
   async pixelize(input, progress) {
-    const handler = (_event: Electron.IpcRendererEvent, runId: string, text: string) => {
-      if (runId === input.runId) progress?.(text)
+    const handler = (_event: Electron.IpcRendererEvent, runId: string, display: PixelizationDisplay) => {
+      if (runId === input.runId) progress?.(display)
     }
     ipcRenderer.on(STYLE_IPC.pixelizeProgress, handler)
     try {

@@ -136,7 +136,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await expect(source).toHaveValue('design')
       await expect(state(page)).toContainText('손질 1/1')
       expect((await redrawView(page, target)).candidates[candidate.id].pixelization.running).toMatchObject({
-        model: 'gpt-6.2-sol', progress: '손질 1/1'
+        engine: { tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, progress: '손질 1/1'
       })
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
       await expect(page.getByLabel('비교 방식')).toHaveValue('밀어 보기')
@@ -539,16 +539,22 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
             return text.measureText(node.selectedOptions[0].text).width <= available + 1
           })).toBe(true)
           await page.getByLabel('비교 방식').selectOption('번갈아 보기')
+          await page.setViewportSize({ width: 2800, height: 900 })
+          const large = await page.addStyleTag({ content: '.dw .ws-bar-tools { font-size: 20px; }' })
+          const engine = toolbar.getByLabel('픽셀화 AI')
+          await expect(engine).toHaveCSS('font-size', '20px')
           const tab = toolbar.locator('.ws-tab:not([aria-current="step"])').first()
+          await expect(tab).toBeVisible()
           await tab.focus()
           await expect(tab).toBeFocused()
           await page.setViewportSize({ width: 1280, height: 760 })
           await expect(toolbar.locator('.ws-task')).toBeFocused()
-          const large = await page.addStyleTag({ content: '.dw .ws-bar-tools { font-size: 20px; }' })
+          if (process.env.W97_WALK_SHOTS) await page.screenshot({ path: join(process.env.W97_WALK_SHOTS, 'prop-large.png'), scale: 'css' })
+          await expect(engine).toBeInViewport({ ratio: 1 })
+          await expect.poll(() => toolbar.locator('.ws-state').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
           await expect.poll(() => toolbar.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
           await expect.poll(() => toolbar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
           await button(page, '그림 바꾸기').click({ trial: true })
-          if (process.env.W97_WALK_SHOTS) await page.screenshot({ path: join(process.env.W97_WALK_SHOTS, 'prop-large.png'), scale: 'css' })
           await large.evaluate((node) => node.parentNode?.removeChild(node))
         }
         await next(page).click()

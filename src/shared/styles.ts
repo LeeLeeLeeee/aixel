@@ -223,6 +223,11 @@ export function pixelizationChoice(tool: RunTool, defaults?: StageSettings['runD
   }
 }
 
+export interface PixelizationDisplay {
+  progress: string
+  engine: Pick<RunChoice, 'tool' | 'model' | 'effort'>
+}
+
 export interface PixelizationRequest extends PixelizationTarget {
   tool?: RunTool
   source: 'improved' | 'design'
@@ -238,7 +243,7 @@ export interface AixelStyleRunApi {
   suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<StyleFeature[]>>
   redraw(input: StyleRedrawRequest): Promise<StyleReply<StyleRedrawResult>>
   cancelRedraw(input: Pick<StyleRedrawRequest, 'root' | 'assetId' | 'stageId' | 'candidateId' | 'runId'>): Promise<StyleReply<void>>
-  pixelize(input: PixelizationRequest, progress?: (text: string) => void): Promise<StyleReply<void>>
+  pixelize(input: PixelizationRequest, progress?: (display: PixelizationDisplay) => void): Promise<StyleReply<void>>
   cancelPixelize(input: PixelizationTarget): Promise<StyleReply<void>>
 }
 

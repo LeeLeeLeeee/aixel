@@ -40,7 +40,8 @@ function codexChoice(options: PrepareStageOptions): Omit<RunChoice, 'tool'> {
 }
 
 async function draw(
-  root: string, prompt: string, references: string[], dir: string, options: PrepareStageOptions, signal: AbortSignal, source?: string
+  root: string, prompt: string, references: string[], dir: string, options: PrepareStageOptions, signal: AbortSignal, source?: string,
+  onDraw?: (choice: RunChoice) => void
 ): Promise<Buffer> {
   const output = join(dir, 'out', 'candidate-1.png')
   await mkdir(join(dir, 'out'))
@@ -52,7 +53,9 @@ async function draw(
     decodePng(bytes)
     return bytes
   }
-  const result = await codexStyleDraw(codexChoice(options), dir, signal)({
+  const choice: RunChoice = { ...codexChoice(options), tool: 'codex' }
+  onDraw?.(choice)
+  const result = await codexStyleDraw(choice, dir, signal)({
     images: [...design, ...references],
     prompt: [
       '내장 이미지 생성 도구 image_gen으로 그림 한 장을 그립니다. 대표 그림과 시안의 역할은 아래 각 지시를 따릅니다.',

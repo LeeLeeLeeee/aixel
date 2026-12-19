@@ -4,7 +4,7 @@ import { gameLabel } from '../../shared/stages'
 import type {
   DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignReference, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
 } from '../../shared/stages'
-import type { AssetStyleSnapshot, PixelizationRequest, PixelizationTargetSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { AssetStyleSnapshot, PixelizationDisplay, PixelizationRequest, PixelizationTargetSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
@@ -106,7 +106,6 @@ async function readFile(asset: AssetHandle): Promise<RedrawFile> {
 
 /** Runs this app process started and has not seen end: a record left 「다시 그리는 중」 by a closed app reads as stopped. */
 const live = new Set<string>()
-type PixelizationDisplay = { model: string; progress: string }
 const pixelLive = new Map<string, { runId: string; display?: PixelizationDisplay }>()
 
 const emptyPixelization = (): StoredPixelization => ({ running: null, last: null, received: null })

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
-import { RUN_TOOLS, RUN_TOOL_LABELS, type RunView } from '../../../shared/runs'
+import { RUN_TOOLS, RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
 import { pixelizationChoice } from '../../../shared/styles'
 import type { DesignCandidate, PixelizationFit, StageView } from '../../../shared/stages'
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
@@ -308,10 +308,11 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     const ready = pixel.state.kind === 'ready' && !pixel.staleWhy
     const comparable = !!pixel.shown && !pixel.staleWhy
     pixelControls = <>{compareSelect(!comparable)}{comparable ? compareOptions : null}</>
+    const selected = pixel.runningEngine?.tool ?? pixel.tool
     const engines = RUN_TOOLS.map((tool) => {
-      const { model, effort } = pixelizationChoice(tool, pixel.defaults)
-      const actual = tool === pixel.tool ? pixel.runningModel ?? model : model
-      return { tool, label: [RUN_TOOL_LABELS[tool], actual, effort].filter(Boolean).join(' · ') }
+      const choice = pixel.runningEngine?.tool === tool ? pixel.runningEngine : pixelizationChoice(tool, pixel.defaults)
+      const label = [RUN_TOOL_LABELS[tool], choice.model ?? '기본 모델', runEffort(choice)].filter(Boolean).join(' · ')
+      return { tool, label }
     })
     next = working ? action('픽셀화 중', idle, '픽셀화 중')
       : ready ? action(pixel.takeLabel, () => pixel.decide(true), sizeOpen ? '목표 크기 고치는 중' : pixel.takeWhy)
@@ -338,7 +339,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             onClick={() => setPrior('pixel')}>이전 결과 열기</button> : null}
         </div>
         <select className="ws-btn dw-pixel-engine" aria-label="픽셀화 AI" disabled={locked || sizeOpen || !pixel.defaults}
-          title={engines.find(({ tool }) => tool === pixel.tool)?.label} value={pixel.tool}
+          title={engines.find(({ tool }) => tool === selected)?.label} value={selected}
           onChange={(event) => {
             const tool = RUN_TOOLS.find((option) => option === event.currentTarget.value)
             if (tool) pixel.selectTool(tool)
