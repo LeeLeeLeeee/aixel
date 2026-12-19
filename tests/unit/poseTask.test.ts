@@ -235,10 +235,10 @@ describe('맞춘 뒤', () => {
   it('W75real2-03: 다시 자르기를 권할 때 까닭 줄은 「다시 잘라도 남으면」으로 시작한다', () => {
     const reason = { checks: ['partReach'], text: '모형보다 넓게 퍼진 부위가 있습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 모형을 다시 맞춘 뒤 관절과 부위를 다시 준비하거나, 그대로 확정하려면 까닭을 적어 주세요.' }
     const offered = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: false }, confirmReason: reason }))
-    expect(offered).toContain('다시 잘라도 남으면: 모형보다 넓게 퍼진 부위가 있습니다. 「AI로 다시」나 「모형 다시 맞추기」로')
+    expect(offered).toContain('다시 잘라도 남으면: 모형보다 넓게 퍼진 부위가 있습니다. 「AI로 모형 맞추기」나 「모형 다시 맞추기」로')
     const plain = screen([touch, fittedModel, joints, parts], task(), state({ confirmReason: reason }))
     expect(plain).not.toContain('다시 잘라도 남으면')
-    expect(plain).toContain('모형보다 넓게 퍼진 부위가 있습니다. 「AI로 다시」나 「모형 다시 맞추기」로')
+    expect(plain).toContain('모형보다 넓게 퍼진 부위가 있습니다. 「AI로 모형 맞추기」나 「모형 다시 맞추기」로')
   })
 
   it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {

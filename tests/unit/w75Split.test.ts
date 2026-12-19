@@ -84,7 +84,7 @@ describe('W75 split: the 확정 reason line says what stops it', () => {
   })
 
   it('자세 확인 names its own model buttons in the same line', () => {
-    expect(poseReasonText({ text: partsReasonText(['partReach']) })).toContain('「AI로 다시」나 「모형 다시 맞추기」로 모형을 다시 맞춘 뒤')
+    expect(poseReasonText({ text: partsReasonText(['partReach']) })).toContain('「AI로 모형 맞추기」나 「모형 다시 맞추기」로 모형을 다시 맞춘 뒤')
   })
 })
 

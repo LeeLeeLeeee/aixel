@@ -8,16 +8,9 @@ import { createLibrary, libraryPaths, openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
 import { summarizeAssets } from '../core/summary'
 import type { LibraryResult, LibraryView } from '../shared/api'
+import { KIND_CARDS } from '../shared/kinds'
 
-const KIND_LABELS: Record<string, string> = {
-  character: '캐릭터',
-  item: '아이템',
-  prop: '소품',
-  material: '재질',
-  tileset: '타일셋',
-  wall: '벽 세트',
-  effect: '이펙트'
-}
+const KIND_LABELS = new Map(KIND_CARDS.map(({ id, label }) => [id, label]))
 
 const settingsPath = (): string => join(app.getPath('userData'), 'settings.json')
 
@@ -40,7 +33,7 @@ async function view(root: string): Promise<LibraryView> {
       return {
         assetId: row.assetId,
         name: row.name,
-        kindLabel: KIND_LABELS[row.kind] ?? row.kind,
+        kindLabel: KIND_LABELS.get(row.kind) ?? row.kind,
         kind: row.kind,
         methodLabel: row.methodLabel,
         stageLabel: row.stageLabel,

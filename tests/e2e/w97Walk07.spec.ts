@@ -16,9 +16,10 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { appWithRules, writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
-import { expectMotion, openStage } from './w82Tabs'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const cutStructureWhy = '컷 수와 순서를 바꾸려면 「새 동작 만들기」에서 원본을 골라 동작 메뉴의 「동작 편집기에서 열기」를 누르세요.'
@@ -116,7 +117,7 @@ async function editWeapon(joints: StageStore<PixelDocument>, add: boolean) {
   })
 }
 
-test('7-1. 직접 칠한 픽셀을 손질 판으로 확정', async ({}, testInfo) => {
+for (const leave of [false, true]) test(leave ? '7-1. 손질 확정을 기다리며 라이브러리로 이동' : '7-1. 직접 칠한 픽셀을 손질 판으로 확정', async ({}, testInfo) => {
   test.setTimeout(120_000)
   const { fixture, assetId, open } = await tallCopy('W97 픽셀 손질 확정')
   try {
@@ -140,7 +141,7 @@ esac
 exec "$(cat "$dir/python-path")" "$@"
 `, { mode: 0o755 })
     await writeTestSettings(fixture.userData, { agyDraw: false, pythonPath: python })
-    await open(async page => {
+    await open(async (page, app) => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await makeWalk(page)
       const workspace = page.locator('[data-workspace-touch]')
@@ -156,11 +157,43 @@ exec "$(cat "$dir/python-path")" "$@"
       await expect(workspace.locator('.ws-tools').getByRole('button', { name: '직접 칠하기' })).toBeEnabled()
       const confirm = page.locator('.ws-next').and(button(page, '픽셀 손질 확정'))
       await expect(confirm).toBeEnabled()
-      await shot(page, testInfo, '01-touch-confirm-ready')
+      if (!leave) await shot(page, testInfo, '01-touch-confirm-ready')
       const painted = await pixelsOf(asset, (await touch.readDraft()).document)
+      if (leave) await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const original = handlers.get(channel)!
+        let ready = false
+        ipcMain.on('test:touch-confirm-ready', (_event, reply: (pending: boolean) => void) => reply(ready))
+        handlers.set(channel, async (...args) => {
+          const result = await original(...args)
+          const release = new Promise<void>((resolve) => ipcMain.once('test:touch-confirm-release', () => resolve()))
+          ready = true
+          await release
+          return result
+        })
+      }, CHARACTER_TASK_IPC.confirmTask)
       await confirm.click()
+      if (leave) {
+        await expect.poll(() => app.evaluate(({ ipcMain }) => {
+          let ready = false
+          ipcMain.emit('test:touch-confirm-ready', null, (pending: boolean) => { ready = pending })
+          return ready
+        })).toBe(true)
+        await button(page, '라이브러리').click()
+        await expect(page.locator('.lib-main')).toBeVisible()
+        await app.evaluate(({ ipcMain }) => ipcMain.emit('test:touch-confirm-release'))
+      }
       await expect.poll(async () => (await touch.latestVersion())?.version).toBe((previous?.version ?? 0) + 1)
       expect(await pixelsOf(asset, (await touch.latestVersion())!.document)).toEqual(painted)
+      if (leave) {
+        // The stored version is already present while the reply is held back.
+        await page.waitForTimeout(500)
+        await expect(page.locator('.lib-main')).toBeVisible()
+        return
+      }
+      await expect(currentStage(page)).toHaveText('자세')
+      for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(page, label)).toBeEnabled()
+      await shot(page, testInfo, '01-touch-confirmed')
     })
   } finally {
     await fixture.dispose()
@@ -321,7 +354,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         const expectChoices = async () => {
           for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(label)).toBeEnabled()
         }
-        await action('자세 확인으로').click()
+        await expect(currentStage(page)).toHaveText('자세')
         await expectChoices()
         await capture('01-pose-choices')
         await openStage(page, /^손질$/)
@@ -543,8 +576,11 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         for (const motion of ['걷기', '등불 휘두르기']) {
           if (!(await page.locator('.ws-crumb-menu').first().textContent())?.includes(motion)) await menu(new RegExp('^' + motion))
           await expectMotion(page, motion)
+          const repeat = button('반복')
+          if (await repeat.getAttribute('aria-pressed') === 'false') await repeat.click()
           await button('재생').click()
           await button('멈춤').click()
+          await expect(button('재생')).toBeEnabled()
           const handle = await openAsset(fixture.library, assetId)
           const stageId = 'motion-' + handle.meta.motions[motion]
           const store = await stage(stageId)

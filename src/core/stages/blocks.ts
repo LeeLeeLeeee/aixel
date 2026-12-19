@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { replaceBlocks } from '../blockRecovery'
 import { parsePartGuides } from '../../shared/partGuides'
@@ -47,6 +48,17 @@ const stale = '그림이나 덩어리가 바뀌었습니다. 다시 열어 주�
 const invalid = '덩어리 이름과 연결, 도형과 칠한 위치를 확인해 주세요.'
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
 const key = (d: Pick<BlockDirection, 'direction' | 'pictureUrl'>) => hashJson([d.direction, d.pictureUrl])
+const blocksDir = (asset: AssetHandle) => join(asset.dir, 'blocks', 'v1')
+
+export async function hasSavedBlocks(asset: AssetHandle): Promise<boolean> {
+  const dir = blocksDir(asset)
+  if (!await exists(dir)) return false
+  for (const name of await readdir(dir)) {
+    if (await exists(join(dir, name, 'book.json'))) return true
+  }
+  return false
+}
+
 function sidePairs(asset: AssetHandle) {
   const plan = assetBodyPlan(asset.meta)
   return plan ? bodyPlanFor(plan).sidePairs : []
@@ -106,7 +118,7 @@ async function load(asset: AssetHandle) {
   if (!s.selectedTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
   const touch = s.selectedTouch
   const doc = (await readPinned(asset, touch)).document
-  const file = join(asset.dir, 'blocks', 'v1', touch.version + '-' + touch.hash, 'book.json')
+  const file = join(blocksDir(asset), touch.version + '-' + touch.hash, 'book.json')
   const book: Book = await exists(file) ? await readJson(file) as Book : { items: initialItems(asset), sheets: {} }
   const dirs = await store(asset, DIRECTIONS_STAGE).latestVersion()
   const set = dirs?.document.directions

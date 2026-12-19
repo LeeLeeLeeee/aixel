@@ -244,6 +244,10 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           }
           await shot('05-door-sent')
           await button(page, '라이브러리').click()
+          const row = page.getByRole('row').filter({ has: button(page, `돌벽 ${camera} 벽 문틀`) })
+          await expect(row).toBeVisible()
+          await shot('06-door-library')
+          await expect(row.getByRole('cell', { name: '문틀 벌', exact: true })).toBeVisible()
         })
 
         await test.step('「소품」 → 「방 출구 문틀」에서 이름 확인과 「문틀 벌 만들기」', async () => {

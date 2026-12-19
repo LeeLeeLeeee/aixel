@@ -201,8 +201,8 @@ describe('리뷰 6. 옛 모형 편집기에서 자세 확인으로 가는 단추
 
 describe('리뷰 7. 실패 카드는 화면에 있는 단추를 안내한다', () => {
   it('모형 단계는 「AI에게 보내기」, 다시 요청 카드가 없으면 안내하지 않는다', () => {
-    expect(stoppedRetryLine(run({}), { card: 'AI에게 모형 맞추기 요청', button: 'AI에게 보내기' }))
-      .toBe('다시 실행 · 「AI에게 모형 맞추기 요청」 → 「AI에게 보내기」')
+    expect(stoppedRetryLine(run({}), { card: 'AI로 모형 맞추기 요청', button: 'AI에게 보내기' }))
+      .toBe('다시 실행 · 「AI로 모형 맞추기 요청」 → 「AI에게 보내기」')
     expect(stoppedRetryLine(run({}), null)).toBeNull()
   })
 })

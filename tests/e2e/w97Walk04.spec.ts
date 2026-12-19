@@ -161,11 +161,13 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         const recut = control('새로 자르기')
         const joint = page.getByRole('rowheader', { name: '목 밑', exact: true })
         await expect(recut.or(joint)).toBeVisible({ timeout: 60_000 })
-        if (await recut.isVisible()) await recut.click()
+        const recutting = await recut.isVisible()
+        if (recutting) await recut.click()
         const discard = control(/^새로 자르기 · .+ 버림$/)
         await expect(discard.or(joint)).toBeVisible({ timeout: 60_000 })
         if (await discard.isVisible()) await discard.click()
         await expect(joint).toBeVisible({ timeout: 60_000 })
+        if (recutting) await expect(page.locator('.ws-state')).toHaveText('부위 새로 자름 · 관절에서 확인')
         expect((await view(target.assetId)).accepted).toBe(true)
       })
 
@@ -214,6 +216,7 @@ test('W97 04 덩어리와 마네킹으로 몸의 초안 만들기', async () => 
         await expect(page.getByRole('heading', { name: '자세 확인', exact: true })).toBeVisible()
         const defaultFit = control('처음 모형 그대로 쓰기')
         await expect(defaultFit).toBeEnabled()
+        await expect(control('AI로 모형 맞추기')).toBeEnabled()
         await shot(page, '04-처음-모형')
       })
 

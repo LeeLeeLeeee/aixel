@@ -50,7 +50,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   /** The 단계 탭 with `current` as 지금 (the character's own tabs and menus). */
   tasks: (current: BlocksStage) => WorkspaceTaskGroup[]
   /** 받기 끝: the pose work copies changed; the character reads its tasks again and goes on to 관절. */
-  onAccepted: () => void
+  onAccepted: (recut: boolean) => void
   /** 리뷰 9: the 「보내기」 box opened from the tabs, shown beside the blocks with its own next action. */
   send?: { side: ReactNode; next: WorkspaceCommand } | null
 }): React.JSX.Element {
@@ -290,7 +290,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
     if (!still) {
       setRecut(null)
       setNote('관절·부위 받음')
-      onAccepted()
+      onAccepted(decision?.kind === 'fresh')
       return
     }
     // 이전 편집을 옮길지 묻는 질문: 자세 작업의 다시 자르기 질문을 읽어 같은 후보에 답을 넣고 다시 받는다.

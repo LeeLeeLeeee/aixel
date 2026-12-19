@@ -250,7 +250,7 @@ export function usePoseWork(p: {
           .map((item) => <option key={item.id} value={item.id} disabled={item.id !== shownPlan!.id}>마네킹 · {item.label}</option>)}
       </select> : null}
       {p.tools && newer ? <button type="button" className="ws-btn" disabled={!!busy || !!modelRun} onClick={() => void takePlan()}>새 판 받기 · {newer}판</button> : null}
-      {p.tools ? <button type="button" className="ws-btn" disabled={!!modelRun} onClick={() => { setFailed(null); setFitAsk({ words: '' }) }}>AI에게 모형 맞추기</button> : null}
+      {p.tools ? <button type="button" className="ws-btn" disabled={!!modelRun} onClick={() => { setFailed(null); setFitAsk({ words: '' }) }}>AI로 모형 맞추기</button> : null}
       {runFailed && !modelRun ? <button type="button" className="ws-btn" onClick={() => setSeenFailure(runFailed.runId)}>실패 닫기</button> : null}
       {recut ? <>
         <span className="wa-sep" aria-hidden="true" />

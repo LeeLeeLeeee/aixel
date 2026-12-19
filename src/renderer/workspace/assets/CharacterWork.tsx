@@ -37,8 +37,8 @@ export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'jo
   /** `resume`: the stopped (or going) press of that name goes on here; without it a source of that name is picked. */
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string }
 
-/** What the screen was asked to open (App): the pose task or a motion (null: the first with cuts). */
-export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus; showResult?: boolean }
+/** What the screen was asked to open (App); a null motion stage opens the first motion with cuts. */
+export type CharacterWant = { kind: 'blocks' } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus; showResult?: boolean }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -438,7 +438,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const posePrepared = !!read?.tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
   // A 05 made before 06 failed opens too.
   const jointsPrepared = !!read?.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
-  const legacyRig = !!read && (jointsPrepared || posePrepared) && !read.tasks.graph.stages.some(({ id }) => id === MANNEQUIN_STAGE)
+  const hasMannequin = !!read?.tasks.graph.stages.some(({ id }) => id === MANNEQUIN_STAGE)
+  const legacyRig = !!read && (jointsPrepared || posePrepared) && !hasMannequin
 
   // The first place, once read: the asked motion, the first motion, or the pose (no motion yet: making the first).
   useEffect(() => {
@@ -454,13 +455,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     }
     // 리뷰 8: only a plain opening (the library's row) goes back to where the character was left.
     const resume = want.kind === 'pose' && want.resume
+    if (want.kind === 'blocks') return setPlace({ kind: 'blocks' })
     if (want.kind === 'new') return setPlace({ kind: 'new', name: want.making.seed })
     if (goingOn && (resume || (want.kind === 'motion' && !want.stageId))) return setPlace({ kind: 'new', name: goingOn.name, resume: true })
     if (resume && left && read.list.motions.some(({ stageId }) => stageId === left)) return open(left)
     // W82 I5 (2차 리뷰 6): 덩어리 is the first work of the body; a character with no 관절 yet opens there (not on the
     // 첫 맞춤 page, which has no tabs), and the automatic calculation waits while it is open.
     const touched = read.tasks.stages.some(({ def, versions }) => def.id === '04-touch' && versions.length > 0)
-    if (!legacyRig && !jointsPrepared && touched && (want.kind === 'pose' || want.kind === 'joints')) return setPlace({ kind: 'blocks' })
+    if (!legacyRig && !jointsPrepared && touched && (want.kind === 'joints' || (want.kind === 'pose' && !posePrepared))) return setPlace({ kind: 'blocks' })
     if (want.kind === 'joints') return setPlace({ kind: legacyRig && !jointsPrepared ? 'pose' : 'joints' })
     if (want.kind === 'motion') {
       // A cut request is for this very stage, also when its motion is unfinished.
@@ -711,6 +713,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     return task.versions.length ? `끝 · ${task.versions.length}판` : task.hasDraft ? '작업본' : '남음'
   }
   const firstStage = (id: 'design' | 'pixel'): string | null => tasks.tasks.find((t) => t.id === id)?.representativeStageId ?? null
+  const poseStartsFromBlocks = place.kind === 'blocks' && hasMannequin && firstFit
   const taskRows: WorkspaceTask[] = [
     ...(['design', 'pixel'] as const).flatMap((id) => {
       const stageId = firstStage(id)
@@ -719,7 +722,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     { id: 'joints', label: '관절', status: poseConfirmed ? taskStatus('pose') : place.kind === 'joints' ? '지금' : '', current: place.kind === 'joints' && !sendOpen,
       open: () => { setSendOpen(false); setPlace({ kind: 'joints' }) }, disabledWhy: jointsPrepared ? null : '모형 맞추기 먼저' },
     { id: 'pose', label: '자세 확인', status: poseConfirmed ? taskStatus('pose') : '지금', current: place.kind === 'pose' && !sendOpen,
-      open: () => { setSendOpen(false); setPlace({ kind: 'pose' }) }, disabledWhy: posePrepared ? null : '모형 맞추기 먼저' }
+      open: () => {
+        if (poseStartsFromBlocks) return onOld(PARTS)
+        setSendOpen(false)
+        setPlace({ kind: 'pose' })
+      }, disabledWhy: posePrepared || poseStartsFromBlocks ? null : '모형 맞추기 먼저' }
   ]
   const motionRows: WorkspaceTask[] = [
     ...motions.map((m) => ({ id: m.stageId, label: m.name, status: m.version ? `끝 · ${m.version}판` : '작업본',
@@ -811,7 +818,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const bodyTabs = (blocks?: BlocksStage) => characterTaskGroups({
     ...designTabs(tab('design'), root, assetId),
     touch: tab('pixel'), pose: tab('pose'), send: tab('send'),
-    // 리드 결정: 픽셀 손질 확정은 다음 탭으로 넘기지 않는 옛 화면의 일이라, 덩어리는 탭 글자 「지금」으로만 알림.
     blocks: legacyRig ? undefined : { status: jointsPrepared ? '끝' : tasks.tasks.some((t) => t.id === 'pixel' && t.versions.length) ? '지금' : '', current: blocks === 'blocks' && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } },
     joints: { ...tab('joints')!, ...(blocks && { current: blocks === 'joints' && !sendOpen }) },
     motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
@@ -820,7 +826,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const tasksMenu = bodyTabs()
   if (place.kind === 'blocks') {
     return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={bodyTabs} send={sendBox ? { side: sendBox, next: sendNext } : null}
-      onAccepted={() => { void load().then(() => setPlace({ kind: 'joints' })) }} />
+      onAccepted={(recut) => {
+        void load().then(() => {
+          if (recut) setNote('부위 새로 자름 · 관절에서 확인', 'joints')
+          setPlace({ kind: 'joints' })
+        })
+      }} />
   }
   const stageId = editorStage
   let slots: CharacterSlots

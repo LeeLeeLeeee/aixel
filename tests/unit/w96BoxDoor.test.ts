@@ -170,7 +170,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     const finish = await d.run('05-door')
     expect(finish.document.finish).toEqual({ kind: 'door' })
     for (const id of ['fits', 'alpha', 'palette', 'doorSeams', 'doorLight', 'doorStates']) expect(row(finish.checks, id), id).toMatchObject({ ok: true, level: 'block' })
-    expect(finish.kind?.review.map(({ label }) => label)).toEqual(['견본 방 · 닫힘과 열림'])
+    expect(finish.kind?.review.map(({ label }) => label)).toEqual(['견본 방'])
     await d.confirm('05-door')
 
     expect(await sendToGame(d.lib, d.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })

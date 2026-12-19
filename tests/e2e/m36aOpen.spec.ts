@@ -121,7 +121,7 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
     expect(await handOff(userData, request)).toBe(0)
     await expect(page.getByRole('main', { name: '첫 맞춤' })).toBeVisible()
     await expect(openNote).toContainText('「걷기」 동작 없음')
-    await expect(page.getByRole('button', { name: 'AI에게 모형 맞추기' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'AI로 모형 맞추기' })).toBeEnabled()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

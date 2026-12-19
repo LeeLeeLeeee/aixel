@@ -8,7 +8,7 @@ import { startBodyOf } from '../../shared/bodyPlan'
 
 /**
  * W90 토리 ②: 「지금 기준으로 새로 만들기」. A new character from the old one's request and body, on the game profile as it
- * is now, starting from the old one's picked 시안 (or the 시안 of its newest confirmed design), picked so 픽셀화 is next.
+ * is now, starting from the old one's picked 시안 (or the 시안 of its newest confirmed design), picked so the features can be reviewed before 픽셀화.
  * The old asset and what was sent to a game stay as they are.
  */
 export async function remakeWithCurrentProfile(root: string, assetId: string): Promise<{ assetId: string; note: string }> {
@@ -36,7 +36,7 @@ export async function remakeWithCurrentProfile(root: string, assetId: string): P
     // Picked while the new asset is still hidden: a failure leaves no half-made asset, and a retry makes no twin.
     pickStart: true
   })
-  return { assetId: made.asset.meta.assetId, note: `「${old.meta.name}」 시안 ${candidate.number}에서 ${profile.to}판 기준 새 에셋을 만들었습니다. 픽셀화부터 다시 합니다.` }
+  return { assetId: made.asset.meta.assetId, note: `「${old.meta.name}」 시안 ${candidate.number}에서 ${profile.to}판 기준 새 에셋을 만들었습니다. 새 기준으로 픽셀화하기 전에 남길 특징을 확인하세요.` }
 }
 
 async function oldPicked(asset: AssetHandle) {

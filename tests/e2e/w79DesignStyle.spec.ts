@@ -114,7 +114,7 @@ const features = (page: Page) => page.getByRole('region', { name: '남길 특징
 const next = (page: Page) => page.locator('.ws-next')
 const status = (page: Page) => page.locator('.ws-state')
 const assetSettings = (page: Page) => page.locator('[data-workspace-design] button[aria-label="설정"]')
-const confirmMenu = (page: Page) => page.getByRole('menuitem', { name: '현재 그림으로 디자인 확정', exact: true })
+const confirmDesign = (page: Page) => button(page, '현재 그림으로 디자인 확정')
 const pickFirst = async (page: Page) => {
   const first = page.getByRole('button', { name: '시안 1', exact: true })
   await expect(first).toBeEnabled({ timeout: 60_000 })
@@ -259,13 +259,8 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await button(page, '초롱').click()
       await waitForTaskScreen(page, '디자인 고르기')
       await pickFirst(page)
-      await expect(async () => {
-        await button(page, '보기').click()
-        const ready = await confirmMenu(page).isVisible()
-        if (!ready) await page.keyboard.press('Escape')
-        expect(ready).toBe(true)
-      }).toPass({ timeout: 60_000 })
-      await confirmMenu(page).click()
+      await expect(confirmDesign(page)).toBeEnabled({ timeout: 60_000 })
+      await confirmDesign(page).click()
       await expect.poll(() => new StageStore<PixelDocument>(asset, '01-design').latestVersion(), { timeout: 60_000 }).toMatchObject({ version: 1 })
 
       // 리뷰 3·7: the 시안 request waits; the screen left and opened again gets the answer.
@@ -392,13 +387,9 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await assetSettings(page).click()
       const use = page.getByRole('group', { name: '쓸 그림' })
       await use.getByRole('button', { name: /게임 크기 미리보기/ }).click()
-      await button(page, '보기').click()
-      await expect(confirmMenu(page)).toBeEnabled()
-      await page.keyboard.press('Escape')
+      await expect(confirmDesign(page)).toBeEnabled()
       await use.getByRole('button', { name: /픽셀화 결과/ }).click()
-      await button(page, '보기').click()
-      await expect(confirmMenu(page)).toHaveCount(0)
-      await page.keyboard.press('Escape')
+      await expect(confirmDesign(page)).toBeDisabled()
       await assetSettings(page).click()
 
       // 리뷰 4: another 시안 has its own target, and the confirmed 2판 still shows the received pixels.

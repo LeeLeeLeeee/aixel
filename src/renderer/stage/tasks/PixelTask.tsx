@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, CharacterTaskView, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
+import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, CharacterTaskView, PixelConfirmNext, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
@@ -107,6 +107,7 @@ export function PixelTask(p: {
   reload: () => void
   onEditor: (stageId: string, method: string) => void
   onClassic?: (stageId: string) => void
+  onConfirmed?: (next: PixelConfirmNext) => void
   checks: React.ReactNode
   records: React.ReactNode
   workspace: {
@@ -248,6 +249,7 @@ export function PixelTask(p: {
     try {
       const r = await window.aixelStages.confirmTask(target, { confirmHash: task.confirmHash })
       if (!r.ok) return p.setFailed(r.error)
+      if (r.pixelNext && p.onConfirmed) return p.onConfirmed(r.pixelNext)
       p.setFailed(null)
       hold(r)
       setMessage(r.message ?? '픽셀 손질을 확정했습니다.')
