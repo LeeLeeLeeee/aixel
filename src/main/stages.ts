@@ -11,7 +11,7 @@ import { importBaseDeco, readBaseMap, saveBaseMap } from '../core/kinds/tileBase
 import type { BaseMapFile } from '../shared/tileBaseMap'
 import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
-import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
+import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
@@ -337,6 +337,8 @@ async function layerPictureTool(account: string | null) {
 }
 
 export function registerStageIpc(): void {
+  handleErrorIpc(STAGE_IPC.designReference, '고른 시안 불러오기', 'read-failed',
+    (_event, target: Pick<StageTarget, 'root' | 'assetId'>) => readDesignReference(target))
   handleErrorIpc(STAGE_IPC.read, '작업 불러오기', 'read-failed', (event, target: StageTarget) => act(target, async () => {
     const stage = await openStageReadOnly(target)
     observeAsset(event.sender, target)

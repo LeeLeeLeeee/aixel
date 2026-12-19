@@ -565,6 +565,12 @@ export interface StageTarget {
   stageId: StageId
 }
 
+export interface DesignReference {
+  src: string
+  kind: 'design' | 'improved'
+  fit?: { source: PixelBox; result: PixelBox }
+}
+
 export type StageResult = { ok: true; stage: StageView; message: string | null } | { ok: false; error: string; stage: StageView | null }
 
 export interface AixelStagesApi extends AixelCharacterTaskCommands {
@@ -580,6 +586,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** M14b: the asset's 「마무리」 (every step off removes it). */
   setAssetFinish(target: { root: string; assetId: string }, settings: FinishSettings): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
+  readDesignReference(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<DesignReference | null>
   readStage(target: StageTarget): Promise<StageResult>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
@@ -726,6 +733,7 @@ export const STAGE_IPC = {
   finish: 'stages:asset-finish',
   open: 'stages:open',
   read: 'stages:read',
+  designReference: 'stages:design-reference',
   pickCandidate: 'stages:pick-candidate',
   addDesignRender: 'stages:add-design-render',
   addErasedCandidate: 'stages:add-erased-candidate',

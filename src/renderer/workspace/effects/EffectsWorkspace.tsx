@@ -1,3 +1,4 @@
+import { DesignReferenceButton, useDesignReference } from '../../common/DesignReference'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorResult, EditorView } from '../../../shared/editor'
 import { DEFAULT_PREVIEW, EFFECT_MAX_CUTS, type EffectCutMarks, type EffectFramesView, type EffectPreview, type StageCharacter, type StageMotion, type StageTileset } from '../../../shared/effectStage'
@@ -45,6 +46,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
   applyStage(result: StageResult, stageId: string): void
 }): React.JSX.Element {
   const target = useMemo(() => ({ root, assetId, stageId: EFFECT_FRAMES_STAGE }), [root, assetId])
+  const reference = useDesignReference(target)
   const workFrames = framesStage.kindPanel?.effectFrames
   const workCuts = workFrames?.frames ?? EMPTY_CUTS
   const hash = framesStage.draft?.documentHash
@@ -419,6 +421,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       </> : null}
     </>}
     tools={<>
+      <DesignReferenceButton control={reference} />
       <IconButton icon="pencil" label="연필" tip="right" pressed={tool === 'pen' && !prior} disabledWhy={prior ? '비교 중 · 읽기만' : null} onClick={() => setTool('pen')} />
       <IconButton icon="eraser" label="지우개" tip="right" pressed={tool === 'erase' && !prior} disabledWhy={prior ? '비교 중 · 읽기만' : null} onClick={() => setTool('erase')} />
       <IconButton icon="zoom_in" label="확대" tip="right" onClick={() => zoomBy(1)} />
@@ -430,7 +433,7 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
       </figure>)}
     </div> : frames && shown ? <EffectFloor floor={floor} tileset={floorTiles} zoom={scale} groundY={frames.anchor.y}>{play.playing || seam || candidate || prior || !view || view.frameId !== shown.id || view.docHash !== hash ?
       <EffectPreviewCanvas frames={frames} current={shown} zoom={scale} candidate={candidate} prior={prior} keys={keys} seam={seam && seamGhost && !play.playing} character={motion} time={characterMs} flip={flip} ghosts={ghosts} />
-      : <EffectWorkspaceCanvas key={`${shown.id}:${paintLayer?.id ?? ''}`} view={view} layer={paintLayer} zoom={scale} zoomBy={zoomBy} tool={tool} color={ink}
+      : <EffectWorkspaceCanvas reference={reference} key={`${shown.id}:${paintLayer?.id ?? ''}`} view={view} layer={paintLayer} zoom={scale} zoomBy={zoomBy} tool={tool} color={ink}
         paint={editable ? (layerId, cells) => void edit(() => window.aixelEditor.editorAct(target, {
           type: 'cells', layerId, cells, frameId: shown.id, effectWorkspaceHash: hash
         })) : null} ghosts={ghosts} character={motion ? { motion, time: characterMs } : undefined} flip={flip} light={floor.kind === 'light'} anchor={frames.anchor} />}</EffectFloor>

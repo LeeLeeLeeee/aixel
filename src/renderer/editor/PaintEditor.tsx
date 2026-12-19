@@ -1,3 +1,4 @@
+import { DesignReferenceButton, DesignReferenceWindow, useDesignReference } from '../common/DesignReference'
 import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
@@ -95,6 +96,7 @@ export function PaintEditor(props: MethodEditorProps): React.JSX.Element {
 }
 
 function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: DraftEditorProps): React.JSX.Element {
+  const reference = useDesignReference(target)
   const [place] = useState(() => workScreen ? placeOf(target.root, target.assetId, target.stageId) : null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const loadedRef = useRef<Loaded | null>(null)
@@ -609,7 +611,9 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
             onPointerDown={begin} onPointerMove={move} onPointerUp={(e) => end(e)} onPointerCancel={(e) => end(e, true)}
             onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
             onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
-            {transformHandles}</> : <p>작업본 읽는 중…</p>}
+            {transformHandles}
+            <DesignReferenceWindow control={reference} host={workspaceRef} viewport={workspaceRef} art={display} />
+          </> : <p>작업본 읽는 중…</p>}
       {compare || comparingRun ? <CompareView pair={hasPair} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
     </div>
   )
@@ -776,7 +780,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
         </>}
         {!comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
       </>}
-      tools={<>{tools}{goToBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right"
+      tools={<>{tools}<DesignReferenceButton control={reference} />{goToBackground && <IconButton icon="bg_erase" label="배경 지우기 단계" tip="right"
         disabledWhy={backgroundWhy} onClick={goToBackground} />}</>}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', disabledWhy: undoWhy, run: () => void history('undo') }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', disabledWhy: redoWhy, run: () => void history('redo') }}
@@ -804,6 +808,7 @@ function DraftEditor({ target, onBack, onStage, onOpenStage, workScreen }: Draft
         <nav className="ed-tools" aria-label="도구">
           <span className="ed-tools-label">도구</span>
           {tools}
+          <DesignReferenceButton control={reference} />
         </nav>
         <section className="pe-center">
           {canvas}

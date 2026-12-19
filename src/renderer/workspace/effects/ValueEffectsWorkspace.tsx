@@ -1,3 +1,4 @@
+import { DesignReferenceButton, useDesignReference } from '../../common/DesignReference'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EditorTarget } from '../../../shared/editor'
 import { effectDuration, type StageCompare, type StageCompareMode } from '../../../shared/effectStage'
@@ -39,6 +40,7 @@ export function ValueEffectsWorkspace(p: {
   onTouch: (action: ValueTouchAction, hash: string) => Promise<boolean>
   extras: ReactNode; dialog: ReactNode
 }): React.JSX.Element {
+  const reference = useDesignReference(p.target)
   const { view, selected, layers, busy } = p
   const { document, palettes, hash, touchStatuses } = view
   const [panel, setPanel] = useState<'add' | 'values' | 'candidates' | null>(null)
@@ -266,9 +268,10 @@ export function ValueEffectsWorkspace(p: {
         setPanel(null); setPlaying(false); setMode('erase')
         if (touchStatus?.state === 'detached') setFrom(touchStatus)
       }} />
+      {touchView ? <DesignReferenceButton control={reference} /> : null}
     </>}
     canvas={<>
-      {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={gameId} profileRevision={profileRevision} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
+      {touchView && !playing ? <ValueTouchCanvas reference={reference} target={p.target} hash={hash} gameId={gameId} profileRevision={profileRevision} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
         detached={comparingTouch} occupied={comparingTouch ? !!touch && !sameCut(comparingTouch, key) : touchStatus?.state === 'detached'}
         colorCheck={colorCheck && sameCut(colorCheck.key, key) ? colorCheck.count : 0}
         color={mode === 'erase' ? null : color} busy={busy} act={p.onTouch} onCancel={() => setFrom(null)} />

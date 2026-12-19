@@ -1,10 +1,13 @@
+import type { RefObject } from 'react'
+import { DesignReferenceWindow, type ReferenceControl } from '../../common/DesignReference'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { linePoints } from '../../../core/methods/pixel/tools/line'
 import type { ValueTouchPixel } from '../../../shared/effects/touches'
 
 type Point = Pick<ValueTouchPixel, 'x' | 'y'>
 
-export function EffectPixelCanvas({ label, width, height, picture, fill, color, disabled, onPaint }: {
+export function EffectPixelCanvas({ reference, host, label, width, height, picture, fill, color, disabled, onPaint }: {
+  reference: ReferenceControl; host: RefObject<HTMLDivElement | null>
   label: string; width: number; height: number; picture?: string; fill?: string
   color: string | null; disabled: boolean
   onPaint: (pixels: ValueTouchPixel[], png: string) => void
@@ -55,7 +58,7 @@ export function EffectPixelCanvas({ label, width, height, picture, fill, color, 
     active.last = next
   }
 
-  return <canvas ref={canvas} className="d4-pixel-canvas" width={width} height={height}
+  return <><canvas ref={canvas} className="d4-pixel-canvas" width={width} height={height}
     style={{ '--pixel-ratio': width / height } as React.CSSProperties}
     aria-label={label} aria-disabled={disabled || loaded !== source} onPointerDown={(event) => {
       if (event.button !== 0 || disabled || loaded !== source || stroke.current) return
@@ -72,4 +75,6 @@ export function EffectPixelCanvas({ label, width, height, picture, fill, color, 
       if (stroke.current && original.current) canvas.current?.getContext('2d')?.putImageData(original.current, 0, 0)
       stroke.current = null
     }} />
+    <DesignReferenceWindow control={reference} host={host} viewport={host} art={canvas} />
+  </>
 }

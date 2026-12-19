@@ -1,3 +1,4 @@
+import { DesignReferenceButton, DesignReferenceWindow, useDesignReference, type ReferenceControl } from '../../common/DesignReference'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunTask } from '../../../shared/runs'
 import type { DesignCandidate, StageTarget } from '../../../shared/stages'
@@ -116,6 +117,7 @@ type Phase = 'loading' | 'prep' | 'asking' | 'failed' | 'checking' | 'checkFaile
 
 export function EdgePiecesScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
+  const reference = useDesignReference(p.target, 'edge-check-pixels')
   const key = `${root}\n${assetId}`
   const [shapeView, setShapeView] = useState<TileEdgeView | null>(null)
   const [ask, setAsk] = useState<TileEdgeAskView | null>(null)
@@ -577,7 +579,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
     </div> : null}
     <span className="tm-dim">디자인 확정 → 픽셀 → 정리 · 「이어서 하기」는 {EDGE_ACCEPT_STEP_LABELS[accepted.stopped.step]}부터</span>
   </div> : null
-  const blockWindow = phase === 'blocked' && fixing && current ? <BlockWindow piece={current} index={Math.min(at, blocked.length - 1)} count={blocked.length} size={T} height={grid.height}
+  const blockWindow = phase === 'blocked' && fixing && current ? <BlockWindow reference={reference} piece={current} index={Math.min(at, blocked.length - 1)} count={blocked.length} size={T} height={grid.height}
     paintMode={paintMode} palette={report?.palette ?? []} ink={ink} painted={painted} busy={locked}
     askWhy={p.run.why} onInk={setInk} onPaint={(i, color) => setPainted((now) => new Map(now).set(i, color))}
     onPrev={() => { setAt((at - 1 + blocked.length) % blocked.length); setPainted(new Map()) }}
@@ -688,7 +690,7 @@ export function EdgePiecesScreen(p: Props): React.JSX.Element {
       <IconButton icon="image" label="그림 입혀 보기" toggle={pictures} disabledWhy={paints ? null : '재질 그림을 읽는 중'} onClick={() => setPictures(!pictures)} />
       <IconButton icon="seam" label="허용 띠 보기 · 보라" toggle={bandOn && !resultShown} disabledWhy={resultShown ? 'AI 결과를 보는 중' : null} onClick={() => setBandOn(!bandOn)} />
     </div>}
-    tools={map ? <ToolGroup tools={viewTools} /> : null}
+    tools={map ? <><ToolGroup tools={viewTools} />{blockWindow && paintMode ? <DesignReferenceButton control={reference} /> : null}</> : null}
     right="wide"
     palette={right}
     canvas={canvas}
@@ -723,6 +725,7 @@ function SheetPiece(p: { piece: HTMLCanvasElement; m: number; quarter: boolean; 
 }
 
 function BlockWindow(p: {
+  reference: ReferenceControl
   piece: EdgePieceCheck; index: number; count: number; size: number; height: number; paintMode: boolean; palette: string[]; ink: string | null
   painted: Map<number, string>; busy: boolean; askWhy: string | null
   /** W83 W2: the blocked pieces 「모두 모양대로 채우기」 fills (0: no button, one piece is this one's 채우기). */
@@ -731,6 +734,7 @@ function BlockWindow(p: {
   onAsk(): void; onFill(): void; onPaintMode(): void; onPaintDone(): void
 }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement | null>(null)
+  const surface = useRef<HTMLDivElement>(null)
   const scale = Math.max(3, Math.floor(192 / p.size))
   const [image, setImage] = useState<HTMLImageElement | null>(null)
   const painting = useRef(false)
@@ -767,11 +771,13 @@ function BlockWindow(p: {
       <IconButton icon="chev_r" label="다음 막힌 조각" disabledWhy={p.count > 1 ? null : '막힌 조각 하나'} onClick={p.onNext} />
       <IconButton icon="x" label="닫기" onClick={p.onClose} />
     </div>
-    <canvas ref={ref} className="es-win-canvas ep-block-canvas" width={p.size * scale} height={p.height * scale} role="img" aria-label="막힌 조각 픽셀"
+    <div ref={surface} className="ep-block-surface"><canvas ref={ref} className="es-win-canvas ep-block-canvas" width={p.size * scale} height={p.height * scale} role="img" aria-label="막힌 조각 픽셀"
       style={{ cursor: p.paintMode ? 'crosshair' : 'default' }}
       onPointerDown={(event) => { if (!p.paintMode) return; event.currentTarget.setPointerCapture(event.pointerId); painting.current = true; paint(event) }}
       onPointerMove={(event) => { if (painting.current) paint(event) }}
       onPointerUp={() => { painting.current = false }} />
+      {p.paintMode ? <DesignReferenceWindow control={p.reference} host={surface} viewport={ref} art={ref} /> : null}
+    </div>
     <span><b className="ep-bad">막힘</b> · {what} · 조각 안 {n}픽셀</span>
     {p.piece.closed ? <span className="ep-note">위 재질에 둘러싸인 빈 곳 · 모양대로 채우면 경계를 다시 엽니다</span> : null}
     {p.piece.restored ? <span className="ep-note">알림 · 띠 밖 {p.piece.restored}픽셀을 앱이 모양대로 되돌림(파랑)</span> : null}

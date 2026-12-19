@@ -30,7 +30,8 @@
 .ep-pop-actions .ws-btn { height:36px; }
 .ep-block { position:absolute; z-index:8; left:50%; top:56px; transform:translateX(-50%); width:300px; display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid #3a3a3a; border-radius:10px; background:#1a1a1a; box-shadow:0 10px 30px #0009; font-size:13px; }
 .ep-block .es-win-head b { margin-right:auto; }
-.ep-block-canvas { align-self:center; box-shadow:0 0 0 1px #525252; }
+.ep-block-surface { position:relative; align-self:center; }
+.ep-block-canvas { display:block; position:static; box-shadow:0 0 0 1px #525252; }
 .ep-wide { height:36px; justify-content:center; }
 .ep-palette { display:flex; flex-wrap:wrap; gap:4px; }
 .ep-palette button { width:36px; height:36px; border:1px solid #525252; border-radius:4px; padding:0; }

@@ -1,3 +1,4 @@
+import { DesignReferenceWindow, type ReferenceControl } from '../../common/DesignReference'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { TileInk } from '../../../shared/tileWorkspace'
 import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, usePixelViewport } from '../../editor/pixelCanvas'
@@ -9,6 +10,7 @@ import { lineCells } from './TestMapCanvas'
  */
 export function PiecePixels(p: {
   picture: string
+  reference: ReferenceControl
   size: number
   /** W83 qmap: a quarter-view piece is size × ceil(size / 2); square when left out. */
   height?: number
@@ -108,5 +110,6 @@ export function PiecePixels(p: {
         stroke.current = null
         if (cells.length) p.onPaint(cells)
       }} />
+    <DesignReferenceWindow control={p.reference} host={surface} viewport={surface} art={surface} />
   </div>
 }

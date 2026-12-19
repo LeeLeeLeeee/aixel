@@ -1,3 +1,4 @@
+import { DesignReferenceButton, DesignReferenceWindow, useDesignReference } from '../../common/DesignReference'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { QuarterSides } from '../../../shared/quarterSides'
 import type { StageTarget } from '../../../shared/stages'
@@ -146,6 +147,7 @@ function DragNumber(p: { label: string; description: string; value: number; min:
 
 export function EdgeShapeScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
+  const reference = useDesignReference(p.target, 'edge-shape-pixels')
   const key = `${root}\n${assetId}`
   const [data, setData] = useState<TileEdgeView | null>(null)
   const [error, setError] = useState('')
@@ -461,6 +463,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
           if (next !== null) finishStroke(next)
         }}
         onPointerCancel={() => { strokeRef.current = null; setDraft(null) }} />
+      <DesignReferenceWindow control={reference} host={winSurface} viewport={winSurface} art={winSurface} />
     </div>
     <span className="es-win-note">파랑 = 잠김 · 고정점 근처 {Number(lockR.toFixed(1))} px와 바깥 줄</span>
   </div> : null
@@ -735,7 +738,7 @@ export function EdgeShapeScreen(p: Props): React.JSX.Element {
           {zoom === 'area' ? <option value="area">고른 영역</option> : null}
         </select></> : null}
     </div>}
-    tools={mapShown ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep /></> : null}<ToolGroup tools={viewTools} /></> : null}
+    tools={mapShown ? <>{view === 'piece' ? <><ToolGroup tools={brushTools} /><ToolSep />{!quarter ? <DesignReferenceButton control={reference} /> : null}</> : null}<ToolGroup tools={viewTools} /></> : null}
     right="wide"
     palette={right}
     canvas={canvas}

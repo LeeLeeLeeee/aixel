@@ -84,6 +84,13 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     await button(page, '픽셀 칠하기').click()
     await page.getByLabel('반복 보기').selectOption('3')
     await button(page, colors[2]).click()
+    const referenceWindow = page.getByRole('region', { name: '시안 창' })
+    await expect(referenceWindow.locator('img')).toHaveCount(9)
+    await expect(referenceWindow.locator('.reference-fit').first()).toBeVisible()
+    if (process.env.AIXEL_REFVIEW_SHOTS) {
+      const { data } = await session.send('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(process.env.AIXEL_REFVIEW_SHOTS, 'material-repeat.png'), Buffer.from(data, 'base64'))
+    }
     const repeat = page.getByLabel('재질 3×3 반복')
     await expect.poll(() => repeat.evaluate((element) => [devicePixelRatio, (element as HTMLCanvasElement).width, element.getBoundingClientRect().width])).toEqual([1.25, 300, 240])
     const sample = (x: number, y: number) => repeat.evaluate((element, point) => {

@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { gameLabel } from '../../shared/stages'
 import type {
-  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
+  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignReference, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
 } from '../../shared/stages'
 import type { AssetStyleSnapshot, PixelizationRequest, PixelizationTargetSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
@@ -15,7 +15,7 @@ import {
 import { decodePng, pixelAt, type Rgba } from '../png'
 import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
-import { DESIGN, readCharacterSpec, stageContext } from './character'
+import { DESIGN, readCharacterSpec, stageAsset, stageContext } from './character'
 import { pngUrl } from './pictures'
 import { validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
@@ -527,6 +527,44 @@ export async function designReferenceRecord(asset: AssetHandle, version: number,
   const file = await readFile(asset)
   const record = candidateId ? file.candidates[candidateId] : null
   return { improved: (record?.improved ?? record?.received)?.original, fit: file.referenceFits?.[version] }
+}
+
+export async function readDesignReference(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<DesignReference | null> {
+  const asset = await stageAsset(target)
+  if (asset.meta.method !== 'pixel' && asset.meta.method !== 'paint') return null
+  const design = new StageStore(asset, DESIGN)
+  const [draft, latest, candidates] = await Promise.all([
+    design.hasDraft().then((hasDraft) => hasDraft ? design.readDraft() : null),
+    design.latestVersion(),
+    readCandidates(asset)
+  ])
+  const picked = draft?.origin?.candidateId ?? latest?.candidateId
+  const candidate = candidates.find(({ id }) => id === picked)
+  if (!candidate) return null
+
+  let version = latest?.candidateId === picked ? latest : null
+  if (!version && latest) {
+    for (const number of (await design.listVersions()).reverse()) {
+      if (number === latest.version) continue
+      const earlier = await design.readVersion(number)
+      if (earlier.candidateId !== picked) continue
+      version = earlier
+      break
+    }
+  }
+  const record = await designReferenceRecord(asset, version?.version ?? 0, picked)
+  const improved = record.improved && await asset.blobs.has(record.improved) ? record.improved : null
+  const image = improved ?? { hash: candidate.blob, ext: 'png', width: candidate.width, height: candidate.height }
+  const fit = [version?.kindPixelization?.referenceFit, record.fit].find((value) => value?.sourceHash === image.hash)
+  const normalized = (box: PixelBox, width: number, height: number): PixelBox => ({
+    x: box.x / width, y: box.y / height, width: box.width / width, height: box.height / height
+  })
+  const source = fit && normalized(fit.source, image.width, image.height)
+  const result = fit && normalized(fit.result, fit.width, fit.height)
+  return {
+    src: pngUrl(await asset.blobs.get(image)), kind: improved ? 'improved' : 'design',
+    ...(source && result && isBox(source) && isBox(result) && { fit: { source, result } })
+  }
 }
 
 /** The caller holds the graph lock. Old confirmed designs may have no retained fit. */
