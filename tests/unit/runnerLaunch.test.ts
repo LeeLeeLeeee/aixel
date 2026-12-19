@@ -316,3 +316,21 @@ it('reports a failed region review separately from a timeout', async () => {
   child.end(1)
   await expect(result).rejects.toThrow('Codex 응답을 받지 못했습니다 (종료 1)')
 })
+
+it.each([false, true])('distinguishes the Codex review deadline from the reconnect watchdog (reconnecting %s)', async (reconnecting) => {
+  vi.spyOn(executable, 'findTool').mockResolvedValue({ path: FAKE })
+  const cwd = await tempDir()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const review = runPictureReview({ tool: 'codex', account: null, model: null, effort: null }, cwd, new AbortController().signal, reconnecting ? 90 : 60)
+    const result = review({ prompt: '부위 찾기', images: ['base.png', 'sheet.png'] })
+    const child = await processAt(0)
+    if (reconnecting) child.line({ type: 'error', message: 'Reconnecting... waiting for network' })
+    vi.advanceTimersByTime(60_000)
+    expect(process.kill).toHaveBeenCalledWith(-child.pid, 'SIGTERM')
+    child.end(1)
+    await expect(result).rejects.toThrow(reconnecting ? '재연결 시간 초과' : 'Codex 판단 시간이 초과됐습니다.')
+  } finally {
+    vi.useRealTimers()
+  }
+})

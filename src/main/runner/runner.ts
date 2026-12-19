@@ -148,7 +148,6 @@ interface Live<P, S> {
   record: RunRecord
   folder: string
   workDir: string
-  savedSheet?: string
   scriptResult: S | null
   /** Queued or running in another process or runner: shown, never launched or stopped from here. */
   foreign: boolean
@@ -171,7 +170,7 @@ interface Live<P, S> {
   tool: ToolState
   cancelRequested: boolean
   publishing?: boolean
-  methodSave?: Promise<void>
+  pendingSave?: Promise<void>
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
@@ -396,11 +395,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   }
   const save = (l: Live<P, S>): Promise<void> => {
     const file = join(l.folder, 'run.json')
-    if (!l.record.method) return writeJsonAtomic(file, l.record)
     // Queue writes so a progress update cannot rename over the terminal record.
     const data = JSON.stringify(l.record, null, 2) + '\n'
-    const pending = (l.methodSave ?? Promise.resolve()).catch(() => undefined).then(() => writeFileAtomic(file, data))
-    l.methodSave = pending
+    const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(() => writeFileAtomic(file, data))
+    l.pendingSave = pending
     return pending
   }
 
@@ -454,10 +452,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const sheetPath = (l: Live<P, S>): string => join(l.workDir, 'out', 'candidate-1.png')
 
-  // Older failures have the sheet and prepared.json but no retry flag. Keep unrelated drawings on the usual retry.
-  const hasPlannedSheet = async (l: Live<P, S>): Promise<boolean> => {
+  // Older runs only reached the pixel phase after the drawing CLI completed successfully.
+  const reachedPixelPhase = async (l: Live<P, S>): Promise<boolean> => {
     if (!isAssetLive(l) || !isMotionStage(l.record.view.target.stageId) || !await exists(sheetPath(l))) return false
-    const saved = l.prepared ?? await readJson(join(l.folder, 'prepared.json')).catch(() => null)
+    const log = await readFile(join(l.folder, 'activity.log'), 'utf8').catch(() => '')
+    if (!log.split('\n').some((line) => line.split('\t')[1]?.startsWith(PLAN_PIXEL_PHASE))) return false
+    const saved = await readJson(join(l.folder, 'prepared.json')).catch(() => null)
     return !!saved && typeof saved === 'object' && 'planned' in saved && !!saved.planned
   }
 
@@ -499,7 +499,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           if (ended(record.view.state)) {
             l.foreign = false
             l.resolveEnded()
-            if (record.view.state === 'failed' && record.view.failure && await hasPlannedSheet(l)) record.view.failure.savedSheet = true
+            if (record.view.state === 'failed' && !record.view.sheetRunId && await reachedPixelPhase(l)) record.view.sheetRunId = runId
             if (!known) await settleDecision(l)
             continue
           }
@@ -623,7 +623,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       running[worker]++
       l.record.view = { ...l.record.view, state: 'running', ahead: null, startedAt: now() }
       note(l, '실행을 시작합니다.')
-      void launch(l).catch((error: unknown) => finishFailed(l, l.savedSheet ? '저장한 시트를 처리하지 못했습니다.' : '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown')))
+      void launch(l).catch((error: unknown) => finishFailed(l, l.record.view.sheetRunId ? '저장한 시트를 처리하지 못했습니다.' : '실행을 시작하지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown')))
     }
     renumberQueue()
   }
@@ -819,7 +819,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     mkdirSync(join(folder, 'work'), { recursive: true })
     const l = makeLive({ version: 1, view, request: { ...request, target }, aiDraft, fresh: draftStart?.from === 'document', candidateIds: [], owner }, folder)
     l.prepared = prepared
-    if (sheetFrom) l.savedSheet = sheetPath(sheetFrom)
+    if (sheetFrom) view.sheetRunId = sheetFrom.record.view.runId
     // A new stage run of the same stage cuts the ones before it (redo). They are picked in the same step that
     // registers this run, so of two starts that overlap the later one cuts the earlier, never both each other.
     // Runs another process holds are left to it. On 01 a run cuts only its own AI's (M12e: Codex and agy draw side by side).
@@ -941,7 +941,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       previous.view.task.kind === 'redo' && previous.view.task.redo.kind === 'reason'
     // Send the saved AI request again after failure or a stopped effect reason request.
     if (!previous || previous.view.worker.type !== 'cli' ||
-      (previous.view.state !== 'failed' && !(previous.view.state === 'canceled' && effectReason))) {
+      (previous.view.state !== 'failed' && !(previous.view.state === 'canceled' && (effectReason || previous.view.sheetRunId)))) {
       return refuse('다시 보낼 멈춘 실행을 찾지 못했습니다.')
     }
     if (retrying.has(runId)) return refuse('이 요청을 이미 다시 보내고 있습니다.')
@@ -990,7 +990,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         const choice = previous.view.worker.choice
         again.worker = { type: 'cli', choice: { ...choice, effort: runEffort(choice) } }
       }
-      const sheetFrom = previous.view.failure?.savedSheet ? runs.get(runId) : undefined
+      const { sheetRunId } = previous.view
+      const sheetFrom = sheetRunId ? runs.get(sheetRunId) : undefined
+      if (sheetRunId && (!sheetFrom || sheetFrom.record.view.sheetRunId !== sheetRunId ||
+        !sameTarget(sheetFrom.record.view.target, previous.view.target))) {
+        return refuse('저장한 시트의 원래 실행을 찾지 못했습니다. 그림을 새로 만들어 주세요.')
+      }
       return await start(again, inBatch ? batchOf(previous.view) : undefined, sheetFrom)
     } finally {
       retrying.delete(runId)
@@ -1042,8 +1047,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     if (l.cancelRequested) return finishCanceled(l)
-    if (l.savedSheet) {
-      await copyFile(l.savedSheet, sheetPath(l))
+    if (view.sheetRunId) {
+      const source = runs.get(view.sheetRunId)
+      if (!source) throw new Error('저장한 시트의 원래 실행을 찾지 못했습니다.')
+      await copyFile(sheetPath(source), sheetPath(l))
       if (l.cancelRequested) return finishCanceled(l)
       return completeCli(l, null)
     }
@@ -1387,6 +1394,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const close = async (l: Live<P, S>, patch: Partial<RunView>, line: string): Promise<void> => {
     if (l.process.killTimer) clearTimeout(l.process.killTimer)
+    l.process.abort = null
     l.record.view = { ...l.record.view, stopping: false, ahead: null, endedAt: now(), ...patch }
     note(l, line)
     await save(l)
@@ -1401,10 +1409,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       (!!imageModeration || [detail, end?.message, lastError, lastStderr].some((raw) => !!raw && imageModerationBlocked(raw)))
     await cutKey(l)
     await dropAiDraft(l)
-    const savedSheet = await hasPlannedSheet(l)
+    if (l.cancelRequested) return finishCanceled(l)
     const phase = l.record.view.progress.lastLine
-    if (savedSheet && phase?.startsWith(PLAN_PIXEL_PHASE) && detail) detail = `${phase.slice(PLAN_PIXEL_PHASE.length)} · ${detail}`
-    await close(l, { state: 'failed', failure: { reason, detail, code, ...(savedSheet && { savedSheet: true }), ...(filtered ? { imageModeration: true } : {}),
+    if (l.record.view.sheetRunId && phase?.startsWith(PLAN_PIXEL_PHASE) && detail) detail = `${phase.slice(PLAN_PIXEL_PHASE.length)} · ${detail}`
+    await close(l, { state: 'failed', failure: { reason, detail, code, ...(filtered ? { imageModeration: true } : {}),
       ...(code === 'pose-refused' ? { kind: code } : {}), ...(codexIssue ? { codexIssue } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
@@ -1499,7 +1507,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const document = l.prepared && await opts.bridge.completeStageCli?.(
       l.prepared, l.workDir, answer, guard, first, view.runId, (note) => notes.push(note),
       { signal: abort.signal, progress: (line) => { note(l, line); emit(l) } }
-    ).finally(() => { if (l.process.abort === abort) l.process.abort = null })
+    )
     if (l.cancelRequested) return await finishCanceled(l)
     if (document) {
       if (!l.record.aiDraft || !l.prepared) throw new Error('그림을 넣을 AI 작업본이 없습니다')
@@ -1508,6 +1516,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       // The run's copy has no origin of its own (createAiDraft); accepting takes its cells or document, not the origin.
       await store.replaceDraft(document, `run:${view.runId}`, draft.origin ?? { inputs: [], startedFrom: null, runId: view.runId }, draft, guard)
     }
+    // A cancellation can arrive during the last write, after replaceDraft's final guard.
+    if (l.cancelRequested) return await finishCanceled(l)
     if (first !== undefined) {
       l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: reviewCount ?? 2 } }
     }
@@ -1597,6 +1607,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
         return await finishDone(l, answer, 'accepted')
       }
+      if (l.prepared && 'planned' in l.prepared && l.prepared.planned && await exists(sheetPath(l))) {
+        l.record.view.sheetRunId = view.runId
+        await save(l)
+      }
+      if (l.cancelRequested) return await finishCanceled(l)
       await completeCli(l, answer, first, reviewCount)
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)

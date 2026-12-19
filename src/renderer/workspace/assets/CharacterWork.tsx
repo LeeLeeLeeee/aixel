@@ -265,6 +265,16 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const pressing = rebuild?.going === true || !!read?.list.pick?.jobs.some((j) => j.running && j.stages.some(({ stageId }) => stageId === motionStage))
   const waitingRun = stageRuns.find((run) => (run.task.kind === 'redo' || (run.task.kind === 'stage' && !pressing)) && run.state === 'done' && run.decision === 'waiting') ?? null
   const candidate = useRunReview(waitingRun?.runId ?? null, `${draft}`)
+  // A background read on reopen must not hide an error before the person retries.
+  const receiveKey = `${lastKey(root, assetId)}|collect|${waitingRun?.runId}`
+  const readErrorKey = receiveKey + '|read'
+  useEffect(() => {
+    if (candidate.error) localStorage.setItem(readErrorKey, candidate.error)
+  }, [readErrorKey, candidate.error])
+  const clearReceiveErrors = () => {
+    localStorage.removeItem(readErrorKey)
+    localStorage.removeItem(receiveKey)
+  }
   const [discardedFit, setDiscardedFit] = useState<{ stageId: string; draftHash: string; warnings: string[] } | null>(null)
   const pendingFit = waitingRun && !candidate.reading && candidate.result?.draftHash === draft
     ? candidate.result.drawnFitWarnings : undefined
@@ -388,6 +398,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     try {
       const answer = await window.aixelRuns.acceptRun({ runId: waitingRun.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: candidate.picks, destination: 'cells' })
       if (!answer.ok) throw new Error(answer.error)
+      clearReceiveErrors()
       // W99 k4: after a planned motion's first sheet the state place goes on to its next step (검토, 확정). 리뷰 2: a cut
       // whose plan or picture changed while the result waited is not taken; it is named and waits on 「다시 그리기」.
       const sent = waitingRun.task.kind === 'redo' && waitingRun.task.redo.kind === 'cuts' ? waitingRun.task.redo.frameIds : []
@@ -396,7 +407,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       if (!plan.firstDrawing) setNote(left.length ? `후보를 받음 · 보낸 뒤 바뀐 컷 ${left.join(', ')} 받지 않음` : '후보를 받음')
       void load()
     } catch (e) {
-      setNoteAt({ text: messageOf(e), at: placeNow, runId: waitingRun.runId })
+      localStorage.setItem(receiveKey, messageOf(e))
     } finally {
       setBusy(null)
     }
@@ -441,7 +452,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const discard = async (): Promise<void> => {
     if (!waitingRun || busy) return
     const answer = await window.aixelRuns.discardRun(waitingRun.runId)
-    if (answer.ok) setDiscardedFit(pendingFit?.length && motionStage && draft ? { stageId: motionStage, draftHash: draft, warnings: pendingFit } : null)
+    if (answer.ok) {
+      clearReceiveErrors()
+      setDiscardedFit(pendingFit?.length && motionStage && draft ? { stageId: motionStage, draftHash: draft, warnings: pendingFit } : null)
+    }
     setNote(answer.ok ? '후보를 버림' : answer.error)
   }
 
@@ -1054,14 +1068,16 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W89 a1: the last drawing on what is shown failed or was stopped: said by its word, 「다시 요청」 asks it again.
     const ended = motionRun || waitingRun || !shownView ? null : motionRunEnd(stageRuns, shownView.draftHash, needsFrames)
     const endedTask = ended?.run.task
-    const savedSheet = ended?.run.failure?.savedSheet
+    const savedSheet = ended?.run.sheetRunId
     const onCut = (id: string): boolean => !!shownView?.frames.some((f) => f.id === id)
+    const redrawCuts = savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
+      ? endedTask.redo.frameIds.filter(onCut) : []
     // 리뷰 4–6: a failed AI run is sent again as it was (its cuts, 고른 칸 and layer, 「손질한 컷도」); a stopped one asks
     // the same of its kind: the build, the cuts it drew, or the cut request with its words and 「손질한 컷도」.
     // Once the motion is to be built again (a new 기준), only its build is asked again; cut requests on the old draft are moot.
     const moot = needsFrames && !(endedTask?.kind === 'stage' && !endedTask.drawCuts)
     const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot ? null
-      : ended.end === 'failed' && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? '저장한 시트로 다시 처리' : '다시 요청', disabledWhy: rescueWhy,
+      : (ended.end === 'failed' || savedSheet) && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? '저장한 시트로 다시 처리' : '다시 요청', disabledWhy: rescueWhy,
         run: () => void motionAct('다시 요청 보내는 중', async () => {
           if (savedSheet) await plan.waitForSaves()
           const answer = await window.aixelRuns.retryRun(ended.run.runId)
@@ -1178,6 +1194,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         {plan.bar}
         {savedSheet && plan.next && <button type="button" className="ws-btn" disabled={!!plan.next.disabledWhy}
           title={plan.next.disabledWhy ?? undefined} onClick={plan.next.run}>그림 새로 만들기</button>}
+        {redrawCuts.length > 0 && <button type="button" className="ws-btn" disabled={!!(rescueWhy ?? runChoice.why)}
+          title={rescueWhy ?? runChoice.why ?? undefined} onClick={() => setAsk({ frameIds: redrawCuts, overwrite: false })}>
+          다시 그리기 · {redrawCuts.length}컷</button>}
         {cleanupButton}
         {chooseBase ? <button type="button" className="ws-btn" disabled={!!rescueWhy} title={rescueWhy ?? `${baseLabel} · 새 기준 ${upstream.latestSourceVersion}판`} onClick={rebase}>새 기준 고르기</button> : null}
         {leave && fresh?.reviewNo ? <input className="ws-input" aria-label="확정 까닭" placeholder="지적 남기는 까닭" maxLength={200}
@@ -1201,11 +1220,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       const fitWarnings = result?.drawnFitWarnings ?? []
       slots.state = RUN_END_WORDS[fitWarnings.length ? 'checkStopped' : 'waiting']
       slots.note = fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
-      const receiveError = candidate.error || (note?.runId === waitingRun.runId ? note.text : null)
+      const readError = candidate.error || localStorage.getItem(readErrorKey)
+      const receiveError = readError || localStorage.getItem(receiveKey)
       if (receiveError) {
-        slots.state = '받기 실패'
+        slots.state = readError ? '후보 읽기 실패' : '받기 실패'
         slots.note = receiveError
-        if (candidate.error) slots.next = { id: 'reload', label: '후보 다시 읽기', run: candidate.reload, disabledWhy: busy }
+        if (readError) slots.next = { id: 'reload', label: '후보 다시 읽기', disabledWhy: busy, run: () => {
+          localStorage.removeItem(readErrorKey)
+          candidate.reload()
+        } }
       }
       slots.noteKey = waitingRun.runId
     } else if (otherResult) {
@@ -1228,10 +1251,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.state = RUN_END_WORDS.checkStopped
       slots.note = `${RUN_TOOL_LABELS[rejection.tool]} 자세 검토 거절 · ${rejection.note}`
       slots.noteKey = `refused:${rejection.runId}`
-    } else if (plan.planned && ended?.end === 'failed' && again) {
+    } else if (plan.planned && ended && (ended.end === 'failed' || savedSheet) && again) {
       live = true
       slots.next = savedSheet ? again : plan.next ?? again
-      slots.state = savedSheet ? '받기 실패' : '그림 만들기 실패'
+      slots.state = ended.end === 'canceled' ? '받기 취소' : savedSheet ? '받기 실패' : '그림 만들기 실패'
       slots.note = note?.runId === ended.run.runId ? note.text : ended.run.failure?.detail || runEndWhy(ended.run)
       slots.noteKey = ended.run.runId
     } else if (plan.next && !fresh?.draftHash) {

@@ -794,6 +794,37 @@ describe('runner: stage runs without the aixel server (motion drawing and review
     expect(result?.draftHash).toBe(documentHash(rigAt(3)))
   })
 
+  it('keeps a cancellation received during the final draft write after the last guard', async () => {
+    const s = await setup()
+    const document = (await s.stage.readDraft()).document
+    let cancel: ReturnType<Runner['cancel']> | undefined
+    const { runner } = await makeRunner({ bridge: {
+      ...defaultBridge,
+      prepareStageCli: async () => ({ prompt: '시트', write: true }),
+      completeStageCli: async (_p, _dir, _message, _guard, _first, runId) => {
+        const original = StageStore.prototype.replaceDraft
+        vi.spyOn(StageStore.prototype, 'replaceDraft').mockImplementationOnce(async function (this: typeof StageStore.prototype, ...args) {
+          const result = await original.call(this, ...args)
+          cancel = runner.cancel(runId!)
+          return result
+        })
+        return document
+      }
+    } })
+    try {
+      const started = await runner.start(request(s, 'claude', await hashOf(s.stage)))
+      if (!started.ok) throw new Error(started.error)
+      const ended = await runner.settled(started.run.runId)
+      expect(await cancel).toMatchObject({ ok: true, run: { state: 'canceled' } })
+      expect(ended).toMatchObject({ state: 'canceled' })
+      const later = (await makeRunner()).runner
+      expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'canceled' })
+      expect(await later.result(started.run.runId)).toBeNull()
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('a drawn document goes into the AI draft and is taken into the stage draft', async () => {
     const s = await setup()
     const base = (await s.stage.readDraft()).document

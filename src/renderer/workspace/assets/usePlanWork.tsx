@@ -270,7 +270,8 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
     next = { id: 'draw', label: '그림 만들기', run: () => undefined, disabledWhy: state }
   } else if (plan?.state === 'planning') {
     const failed = a.last?.task.kind === 'motionPlan' && (a.last.state === 'failed' || a.last.state === 'canceled')
-    state = failed ? `계획 요청 ${a.last!.state === 'failed' ? '실패' : '그만둠'}${a.last!.failure?.reason ? ` · ${a.last!.failure.reason}` : ''}` : '계획 전'
+    const reason = a.last?.failure?.detail || a.last?.failure?.reason
+    state = failed ? `계획 요청 ${a.last!.state === 'failed' ? '실패' : '그만둠'}${reason ? ` · ${reason}` : ''}` : '계획 전'
     next = { id: 'plan-again', label: '계획 다시 요청', run: () => void askPlan(), disabledWhy: a.busy ?? (a.run ? '실행 중' : a.workerWhy) }
   } else if (plan && !drawn) {
     const drawing = a.run && (a.run.task.kind === 'stage' || a.run.task.kind === 'redo')

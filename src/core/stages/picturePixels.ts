@@ -83,6 +83,8 @@ export async function processPicture(
   const output: Omit<PicturePixelsResult, 'cuts'> & { cuts: (PictureCutResult & { allowed: number[] })[] } =
     JSON.parse(await readFile(join(folder, 'picture-output.json'), 'utf8'))
   const results: PictureCutResult[] = []
+  let edited = false
+  let firstFailure: string | undefined
   const validate = (image: Rgba) => validatePixelization(image, { width, height, characterHeight }, output.palette, kind === 'motion')
   const drafts = await Promise.all(output.cuts.map(async ({ draft }) => {
     if (!draft) return null
@@ -119,13 +121,17 @@ export async function processPicture(
       if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)
       result.result = join(folder, `result-${cut.cell}.png`)
       await writeFile(result.result, encodePng(image))
+      edited = true
     } catch (error) {
       signal.throwIfAborted()
       if (kind !== 'motion') throw error
       result.drawn = false
       delete result.result
-      result.warnings.push(`손질 실패 · ${error instanceof Error ? error.message : String(error)}`)
+      const reason = `손질 실패 · ${error instanceof Error ? error.message : String(error)}`
+      firstFailure ??= reason
+      result.warnings.push(reason)
     }
   }
+  if (!edited && firstFailure) throw new Error(firstFailure)
   return { ...output, inputHash, picture, cuts: results }
 }

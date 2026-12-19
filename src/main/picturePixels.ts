@@ -125,6 +125,23 @@ async function withReferences<T>(folder: string, images: string[], run: (dir: st
   }
 }
 
+export function parseRegionAnswer(text: string, cuts: readonly { cutId: string }[]): Map<string, PictureRegion[]> {
+  const data = answerJson(text)
+  if (!Array.isArray(data)) throw new Error('부위 찾기 응답이 배열이 아닙니다.')
+  const regions = new Map<string, PictureRegion[]>()
+  for (const entry of data) {
+    if (!cuts.some(({ cutId }) => cutId === entry?.cutId) || regions.has(entry.cutId)) {
+      throw new Error('부위 찾기 응답의 컷 ID가 잘못되었습니다.')
+    }
+    const parsed = parsePictureRegions(entry.regions)
+    if (!Array.isArray(entry.regions) || parsed.length !== entry.regions.length) {
+      throw new Error('부위 찾기 응답의 영역 형식이 잘못되었습니다.')
+    }
+    regions.set(entry.cutId, parsed)
+  }
+  return regions
+}
+
 export function runPicturePixels(
   asset: AssetHandle, stageId: string, choice: RunChoice, input: PicturePixelsInput,
   services: PicturePixelsServices, signal: AbortSignal, startAi?: () => Promise<void>
@@ -141,14 +158,7 @@ export function runPicturePixels(
       const images = [input.source.path, picture]
       const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal, timeoutSeconds)({ prompt, images: files })
       const text = await (choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images))
-      const regions = new Map<string, PictureRegion[]>()
-      let data: unknown
-      try { data = answerJson(text) } catch { return regions }
-      if (!Array.isArray(data)) return regions
-      for (const entry of data) {
-        if (typeof entry?.cutId === 'string') regions.set(entry.cutId, parsePictureRegions(entry.regions))
-      }
-      return regions
+      return parseRegionAnswer(text, cuts)
     },
     async edit(cut, draft, palette, images, allowed) {
       const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion')

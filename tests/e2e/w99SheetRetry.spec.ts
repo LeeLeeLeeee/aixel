@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -10,7 +10,7 @@ import { tallCopy } from './w81AssetFixture'
 import { expectNewMotion } from './w82Tabs'
 
 test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 처리한다', async () => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const { fixture, open, assetId } = await tallCopy('저장한 시트로 다시 처리')
   const dir = dirname(fixture.library.root)
   const mock = join(dir, 'bin', 'codex')
@@ -18,11 +18,22 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
     await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
     await page.getByRole('button', { name: '톨', exact: true }).click()
   }
+  const failOnce = (electron: ElectronApplication, channel: string) => electron.evaluate(({ ipcMain }, name) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+    const original = handlers.get(name)!
+    ipcMain.removeHandler(name)
+    ipcMain.handleOnce(name, () => {
+      ipcMain.handle(name, original)
+      return { ok: false, error: '시험 실패 · ' + name }
+    })
+  }, channel)
   try {
     const script = (await readFile(mock, 'utf8')).replace('  node ', '  echo draw >>"$(dirname "$0")/draws"\n  node ')
     const failReview = (command: string) => writeFile(mock, script.replace('#!/bin/sh\n',
       `#!/bin/sh\ncase "$*" in *"픽셀화용 영역을 찾습니다"*) ${command};; esac\n`))
-    await failReview('sleep 4; exit 1')
+    const plan = join(dir, 'bin', 'plan-answer.json')
+    const validPlan = await readFile(plan)
+    await writeFile(plan, JSON.stringify({ edits: [], message: '{}' }))
     const app = await appWithRules(join(dir, 'app'), async (rules) => {
       const file = join(rules, '../stages/pixelize.json')
       await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), timeoutSeconds: 1 }))
@@ -33,24 +44,45 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       const next = page.locator('.ws-next')
       await expect(next).toHaveText('계획 요청')
       await next.click()
+      await expect(next).toHaveText('계획 다시 요청', { timeout: 20_000 })
+      await expect(page.locator('.ws-state')).toContainText('컷 목록이 없습니다')
+      await writeFile(plan, validPlan)
+      await next.click()
       await expect(next).toHaveText('그림 만들기', { timeout: 20_000 })
+      await writeFile(mock, script.replace('"$dir" || exit 1', '"$dir" || exit 1\n  exit 1'))
+      await next.click()
+      await expect(page.locator('.ws-state')).toContainText('그림 만들기 실패', { timeout: 20_000 })
+    }, app)
+    await failReview('sleep 4; exit 1')
+    await open(async (page) => {
+      await select(page)
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('그림 만들기', { timeout: 15_000 })
       await next.click()
       await expect(page.locator('.ws-state')).toContainText('받기 실패', { timeout: 20_000 })
       await expect(page.locator('.ws-note')).toContainText('부위 찾는 중 · Codex 판단 시간이 초과')
       await expect(next).toHaveText('저장한 시트로 다시 처리')
     }, app)
 
-    // A run saved before the retry action existed only has the sheet, preparation and original failure.
+    // Simulate an older run: the activity log shows that only the second drawing reached pixel processing.
     const runs = join(fixture.library.root, 'assets', assetId, 'runs')
+    let originalRun: string | undefined
     for (const run of await readdir(runs)) {
       const file = join(runs, run, 'run.json')
       const record = JSON.parse(await readFile(file, 'utf8'))
-      if (!record.view.failure) continue
-      delete record.view.failure.savedSheet
+      if (!record.view.failure?.detail?.includes('Codex 판단 시간이 초과')) {
+        expect(record.view.sheetRunId).toBeUndefined()
+        continue
+      }
+      originalRun = run
+      expect(record.view.sheetRunId).toBe(run)
+      delete record.view.sheetRunId
       await writeFile(file, JSON.stringify(record))
     }
-    await failReview('exit 1')
-    await open(async (page, electron) => {
+    expect(originalRun).toBeDefined()
+    const guide = join(app, 'resources/stages/motion-sheet.md')
+    await rename(guide, guide + '.disabled')
+    await open(async (page) => {
       await select(page)
       const next = page.locator('.ws-next')
       await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
@@ -65,35 +97,85 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       await pose.press('Enter')
 
       await next.click()
+      await expect(page.locator('.ws-note')).toContainText('motion-sheet.md')
+      await expect(next).toHaveText('저장한 시트로 다시 처리')
+    }, app)
+    await rename(guide + '.disabled', guide)
+    await failReview('sleep 20; exit 1')
+    await open(async (page) => {
+      await select(page)
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
+      await next.click()
+      await expect(page.locator('.ws-state')).toContainText('부위 찾는 중')
+      await page.getByRole('button', { name: '취소', exact: true }).click()
+      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
+    })
+    await open(async (page, electron) => {
+      await select(page)
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
+      await failReview(`echo '{"type":"item.completed","item":{"type":"agent_message","text":"{}"}}'; echo '{"type":"turn.completed"}'; exit 0`)
+      await next.click()
+      await expect(page.locator('.ws-note')).toContainText('부위 찾기 응답')
+      await expect(next).toHaveText('저장한 시트로 다시 처리')
+      await failReview('exit 1')
+      await next.click()
       await expect(page.locator('.ws-note')).toContainText('Codex 응답을 받지 못했습니다 (종료 1)', { timeout: 15_000 })
       await expect(next).toHaveText('저장한 시트로 다시 처리')
+      await writeFile(mock, script.replace('#!/bin/sh\n', '#!/bin/sh\ncase "$*" in *"위의 모든 손질"*) exit 1;; esac\n'))
+      await next.click()
+      await expect(page.locator('.ws-note')).toContainText('손질 실패', { timeout: 30_000 })
+      await expect(page.locator('.ws-state')).toContainText('받기 실패')
+      await expect(next).toHaveText('저장한 시트로 다시 처리')
       await writeFile(mock, script)
-
-      // Fail the first candidate read and the first take before either changes the draft.
-      await electron.evaluate(({ ipcMain }, channels) => {
-        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
-        for (const channel of channels) {
-          const original = handlers.get(channel)!
-          ipcMain.removeHandler(channel)
-          ipcMain.handleOnce(channel, () => {
-            ipcMain.handle(channel, original)
-            return { ok: false, error: '시험 실패 · ' + channel }
-          })
-        }
-      }, [RUN_IPC.result, RUN_IPC.accept])
+      await failOnce(electron, RUN_IPC.result)
       await next.click()
       await expect(next).toHaveText('후보 다시 읽기', { timeout: 60_000 })
       await expect(page.locator('.ws-note')).toContainText('시험 실패 · runs:result')
+    })
+    await open(async (page, electron) => {
+      await select(page)
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('후보 다시 읽기', { timeout: 15_000 })
+      await expect(page.locator('.ws-note')).toContainText('시험 실패 · runs:result')
+      await expect(page.locator('.ws-state')).toContainText('후보 읽기 실패')
+      await failOnce(electron, RUN_IPC.accept)
       await next.click()
       await expect(next).toHaveText('받기')
       await next.click()
+      await expect(page.locator('.ws-note')).toContainText('시험 실패 · runs:accept')
+    })
+    await open(async (page) => {
+      await select(page)
+      const next = page.locator('.ws-next')
+      await expect(next).toHaveText('받기', { timeout: 15_000 })
       await expect(page.locator('.ws-note')).toContainText('시험 실패 · runs:accept')
       await next.click()
       await expect(next).toHaveText(/검토 요청/, { timeout: 30_000 })
       const asset = await openAsset(fixture.library, assetId)
       const walk = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
       expect((await walk.readDraft()).document.frames).toHaveLength(8)
-      expect(await readFile(join(dir, 'bin', 'draws'), 'utf8')).toBe('draw\n')
+      // One failed and one successful drawing. Every later attempt points to the successful one.
+      expect(await readFile(join(dir, 'bin', 'draws'), 'utf8')).toBe('draw\ndraw\n')
+      const records = await Promise.all((await readdir(runs)).map(async (run) =>
+        JSON.parse(await readFile(join(runs, run, 'run.json'), 'utf8')).view))
+      const original = records.find((view) => view.runId === originalRun)
+      const retries = records.filter((view) => view.number > original.number)
+      expect(retries.map((view) => view.sheetRunId)).toEqual(Array(6).fill(originalRun))
+      const pose = page.getByRole('textbox', { name: '2번 컷 자세 글', exact: true })
+      await pose.fill('발 들기')
+      await pose.press('Enter')
+      await expect(next).toHaveText('다시 그리기 · 1컷')
+      await next.click()
+      await failReview('exit 1')
+      await expect(next).toHaveText('다시 요청 · 1컷')
+      await next.click()
+      await expect(next).toHaveText('저장한 시트로 다시 처리', { timeout: 15_000 })
+      await pose.fill('발 더 들기')
+      await pose.press('Enter')
+      await page.getByRole('button', { name: '다시 그리기 · 1컷', exact: true }).click()
+      await expect(next).toHaveText('다시 요청 · 1컷')
     })
   } finally {
     await fixture.dispose()
