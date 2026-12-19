@@ -45,7 +45,7 @@ export interface TileRunOutput {
   pictures: Map<string, Buffer>
 }
 
-const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|floor|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
+const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|floor|wall|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
 const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|shade|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
 
 /** M41 1-4: property order is part of the key. */
@@ -73,6 +73,10 @@ export function tileStageSpec(settings: TileKindSettings, edge?: TileEdgeRun | n
     const { tileSize, view, layout } = settings.tileset
     return { kind: 'tileset', tileset: { tileSize, view, layout, variantPatch: layout === 47, ...lowerSpec(settings), ...(edge && layout === 16 && { edge: tileEdgeSpec(edge) }) } }
   }
+  if (settings.kind === 'door') {
+    const { view, tileSize, states } = settings.door
+    return { kind: 'door', door: { view, tileSize, states } }
+  }
   if (isBoxWall(settings.wall)) {
     const { view, shape, tileSize } = settings.wall
     return { kind: 'wall', wall: { view, shape, tileSize, ...(view === 'quarter' && { variants: settings.wall.variants ?? BOX_WALL_VARIANTS }) } }
@@ -93,6 +97,7 @@ export function tilePySpec(settings: TileKindSettings, palette: string[], edge?:
   const stage = tileStageSpec(settings, edge)
   if (stage.kind === 'material') return { kind: 'material', char: 'tiles', material: stage.material, criteria }
   if (stage.kind === 'tileset') return { kind: 'tileset', char: 'tiles', tileset: stage.tileset, criteria }
+  if (stage.kind === 'door') return { kind: 'door', char: 'doors', door: stage.door, criteria }
   return { kind: 'wall', char: 'walls', wall: stage.wall, criteria }
 }
 
@@ -180,6 +185,8 @@ export type TileRunInput =
       materials: Partial<Record<TileSide, Uint8Array>>
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
+  /** W96 door set: the wall set's pinned atlas, and the wall set's floor for the sample rooms. */
+  | { mode: 'door'; settings: Settings<'door'>; document: PixelDocument; wall: Uint8Array; floor?: Uint8Array; roomOnly?: boolean; guidesOnly?: boolean }
   | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean; guidesOnly?: boolean
       /** W95 box wall: the chosen floor's picture for the sample rooms and the floor checks. */
       floor?: Uint8Array | null }
@@ -250,6 +257,14 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
         if (motion.pattern) pictures['motion-pattern.png'] = await asset.blobs.get(motion.pattern)
         if (motion.mask) pictures['motion-mask.png'] = await asset.blobs.get(motion.mask)
       } else if (input.transforms?.length) args.transforms = input.transforms
+      break
+    }
+    case 'door': {
+      pictures['picture.png'] = await cut(document.frames[0].id)
+      pictures['wall.png'] = input.wall
+      if (input.floor) pictures['floor.png'] = input.floor
+      if (input.roomOnly) args.roomOnly = true
+      if (input.guidesOnly) args.guidesOnly = true
       break
     }
     case 'wall': {

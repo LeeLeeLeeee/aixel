@@ -1,3 +1,4 @@
+import { DesignReferenceWindow, type ReferenceControl } from '../common/DesignReference'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { gridColors } from '../editor/canvasDisplay'
 import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, usePixelViewport } from '../editor/pixelCanvas'
@@ -12,6 +13,9 @@ export interface TileCanvasPart extends TileWorkspacePlacement {
 
 export function TileCanvas(p: {
   label: string
+  reference?: ReferenceControl
+  referenceRepeat?: number
+  referenceFraming?: NonNullable<ReferenceControl['picture']>['fit'] | null
   width: number
   height: number
   scale: number
@@ -42,6 +46,7 @@ export function TileCanvas(p: {
   onCrop(x: number, y: number): void
   onProtected(): void
 }) {
+  const host = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const logical = useRef<HTMLCanvasElement>(null)
   const gridCanvas = useRef<HTMLCanvasElement>(null)
@@ -231,7 +236,7 @@ export function TileCanvas(p: {
     setMoved(next)
     return next
   }
-  return <div className="tw-scroll" ref={viewport} onScroll={(e) => p.onScroll?.(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}>
+  return <div className="tw-canvas-frame" ref={host}><div className="tw-scroll" ref={viewport} onScroll={(e) => p.onScroll?.(e.currentTarget.scrollLeft, e.currentTarget.scrollTop)}>
     <div className="tw-surface">
       <div className={`tw-drawing tw-mode-${p.mode}`} ref={surface} style={{ width, height }}
         onPointerDown={(e) => {
@@ -298,5 +303,8 @@ export function TileCanvas(p: {
         </svg> : null}
       </div>
     </div>
+  </div>
+    <DesignReferenceWindow control={p.reference} host={host} viewport={viewport} art={surface}
+      repeat={p.referenceRepeat} framing={p.referenceFraming} />
   </div>
 }

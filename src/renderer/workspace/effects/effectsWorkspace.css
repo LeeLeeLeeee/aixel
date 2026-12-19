@@ -53,3 +53,5 @@ select.fx-floor-name { height: 36px; padding: 0 2px; border: 1px solid #404040; 
 .fx-facing { display: inline-flex; flex: none; height: 36px; border: 1px solid #404040; border-radius: 6px; overflow: hidden; }
 .fx-facing button { height: 34px; padding: 0 10px; border: 0; background: transparent; color: #a3a3a3; font: inherit; font-weight: 600; cursor: pointer; }
 .fx-facing button[aria-pressed='true'] { background: #404040; color: #fff; }
+
+.fx-candidate-actions { display: flex; flex: none; gap: 6px; }

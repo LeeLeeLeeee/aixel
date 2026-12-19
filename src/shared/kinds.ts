@@ -9,7 +9,7 @@ import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import type { StyleRef } from './styles'
 import type { LibraryDesignPick } from './stageSetup'
-import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
+import { DOOR_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
 import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
@@ -17,7 +17,7 @@ import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './l
 // ── 종류 ───────────────────────────────────────────────────
 
 /** Same ids as core `ASSET_KINDS` (src/core/asset.ts). `src/core/kinds/registry.ts` checks that the two lists match. */
-export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'effect'
+export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect'
 
 /** The kinds M6a makes besides characters. */
 export type M6aKind = 'item' | 'prop' | 'effect'
@@ -43,7 +43,8 @@ export const KIND_CARDS: readonly KindCard[] = [
   { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
   { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: null },
   { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: null },
-  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null }
+  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null },
+  { id: 'door', label: '문틀 벌', examples: '상자 벽의 네 방향 문', closedWhy: null }
 ]
 
 // ── 단계 이름 ──────────────────────────────────────────────
@@ -377,10 +378,10 @@ export type KindStageId = (typeof KIND_STAGE_IDS)[number]
  * Stages whose draft starts as a copy of the confirmed input when the stage opens, as 04 손질 does: the finishing
  * stages keep the 04 picture, and 04 프레임 starts from the 02 picture. 06 자세 starts from its AI run instead.
  */
-export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall']
+export const KIND_DRAFT_FROM_INPUT: readonly string[] = [ITEM_FINISH_STAGE, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, EFFECT_FRAMES_STAGE, EFFECT_FINISH_STAGE, '05-material', '05-wall', DOOR_FINISH_STAGE]
 
 /** Stages that cannot be confirmed until the finishing script has judged this very draft (2-4절). */
-export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, TILESET_MOTION_STAGE]
+export const KIND_JUDGED_STAGES: readonly string[] = [ITEM_FINISH_STAGE, ITEM_POSES_STAGE, PROP_FINISH_STAGE, EFFECT_FINISH_STAGE, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, DOOR_FINISH_STAGE, TILESET_MOTION_STAGE]
 
 const whole = (n: number, min: number, max: number): boolean => Number.isInteger(n) && n >= min && n <= max
 

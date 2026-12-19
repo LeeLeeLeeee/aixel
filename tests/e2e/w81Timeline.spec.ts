@@ -630,13 +630,15 @@ test('W81B: 17행·47조각과 레이어 시간 막대', async () => {
       expect(row.y + row.height).toBeLessThanOrEqual(scroll.y + scroll.height)
       expect(cut.x).toBeGreaterThanOrEqual(scroll.x + 264)
       // W87: 오른쪽 끝 단추는 스크롤해도 제자리이고, 고른 컷을 가리지 않는다.
-      expect(end['.wt-end'].x + end['.wt-end'].width).toBeLessThanOrEqual(scroll.x + scroll.width)
+      expect(end['.wt-end'].x).toBeGreaterThanOrEqual(scroll.x + scroll.width)
+      expect(end['.wt-end'].x + end['.wt-end'].width).toBeLessThanOrEqual(1280)
       expect(cut.x + cut.width).toBeLessThanOrEqual(end['.wt-end'].x + 1)
       await expect(page.locator('.wt-cut').last()).toContainText('키컷 · 막힘 · 고름')
       await expect(page.locator('.ws-row[aria-selected=true] .wt-row-name')).toHaveText('레이어 17')
       await shot(page, 'w81b-scroll')
       await page.getByRole('button', { name: '끝 조각을 앞으로' }).click()
-      const moved = await boxes(page, ['[data-cut-id="piece-47"]'])
+      const moved = await boxes(page, ['[data-cut-id="piece-47"]', '.wt-end'])
+      expect(moved['.wt-end']).toEqual(end['.wt-end'])
       expect(moved['[data-cut-id="piece-47"]'].x).toBeGreaterThanOrEqual(scroll.x + 264)
       await expect(page.locator('[data-cut-id="piece-47"] .wt-cut')).toHaveAttribute('aria-pressed', 'true')
 

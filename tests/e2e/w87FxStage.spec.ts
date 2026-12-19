@@ -104,8 +104,10 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
       }
       const places = () => page.evaluate(() => Object.fromEntries(['.ws-canvas', '.ws-timeline', '.wt-play', '.wt-prev', '.wt-next', '.wt-speed', '.wt-repeat',
         '.wt-end', '.fx-slot', ':is(.fx-prior-select, .fx-prior-status)', '.ws-state', '.ws-next', '[data-row-id="floor"] .fx-choice'].map((selector) => {
-        const { x, y, width, height } = document.querySelector(selector)!.getBoundingClientRect()
-        return [selector, [x, y, width, height]]
+        const control = document.querySelector(selector)!
+        const { x, y, width, height } = control.getBoundingClientRect()
+        // Measure the floor choice in the scroll area's coordinates.
+        return [selector, [x, y + (control.closest('.ws-row')?.closest('.ws-rows')?.scrollTop ?? 0), width, height]]
       })))
       /** The canvas's colour at a picture cell, or at a window point given from the canvas's top left. */
       const colorAt = async (at: { cell?: [number, number]; point?: [number, number] }) => {
@@ -193,7 +195,7 @@ test('W87: 프레임 이펙트에서 바닥을 바꾸고 한 컷씩 넘기며 �
 
       await test.step('이전 판과 비교: 밀어 보기와 겹쳐 보기, 보는 동안 읽기만', async () => {
         // 작업본이 1판과 같은 동안.
-        await expect(page.getByText('비교할 이전 컷 없음')).toBeVisible()
+        await expect(page.getByText('이전 컷 없음')).toBeVisible()
         await heads.nth(2).click()
         await floor('어둡게').click()
         // 3번 컷에 흰 점 하나: 1판에는 없는 칸(왼쪽 4, 위 4).
@@ -325,7 +327,7 @@ test('W87: 확정 판이 없으면 비교할 수 없고, 한 컷이면 시간표
       await button('판 없는 불꽃').click()
       await expect(heads).toHaveCount(3)
       await expect(page.locator('.ed-hit')).toBeVisible()
-      await expect(page.getByText('비교할 이전 컷 없음')).toBeVisible()
+      await expect(page.getByText('이전 컷 없음')).toBeVisible()
       // 고쳐도 견줄 판은 생기지 않고, 계속 그릴 수 있다(첫 컷은 잠겨 있어 둘째 컷에).
       await heads.nth(1).click()
       await expect(page.locator('.ws-state')).toContainText('컷 2')
@@ -333,7 +335,7 @@ test('W87: 확정 판이 없으면 비교할 수 없고, 한 컷이면 시간표
       await button(WHITE).click()
       await page.locator('.ed-hit').click({ position: { x: 20, y: 20 } })
       await expect(button('되돌리기')).toBeEnabled()
-      await expect(page.getByText('비교할 이전 컷 없음')).toBeVisible()
+      await expect(page.getByText('이전 컷 없음')).toBeVisible()
       await expect(page.getByLabel('이전 판 비교')).toHaveCount(0)
       await expect(button('밀어 보기')).toHaveCount(0)
       await expect(button('연필')).toBeEnabled()

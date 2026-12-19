@@ -27,16 +27,12 @@
   background: #151515 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23a3a3a3'/%3E%3C/svg%3E") no-repeat right 4px center;
   font-size: 12px;
 }
-/* 머리 줄 오른쪽 끝: stays in view while the cuts scroll under it. */
 .wt-end {
-  position: sticky;
-  right: 0;
-  z-index: 1;
-  flex: none;
+  align-self: start;
+  height: 40px;
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
   padding: 0 8px;
   border-left: 1px solid #262626;
   background: #0a0a0a;
@@ -75,6 +71,7 @@
 .wt-row-note { flex: 0 1000 auto; min-width: 24px; color: #b5b5b5; font-size: 11px; }
 
 .wt-track { position: relative; display: flex; flex: none; min-height: 0; }
+.wt-ruler { margin-right: 8px; }
 .wt-column, .wt-cell {
   box-sizing: border-box;
   flex: none;

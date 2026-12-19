@@ -8,7 +8,7 @@
 .dw-asking .ws { grid-template-rows: 40px 72px minmax(0, 1fr) 180px 40px; }
 .dw-asking .ws.ws-no-timeline { grid-template-rows: 40px 72px minmax(0, 1fr) 0 40px; }
 .dw-asking .ws-bar-tools { align-self: stretch; }
-.dw .ws-bar-tools .run-choice { flex: 0 1 auto; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(96px, 150px); }
+.dw .ws-bar-tools .run-choice { flex: 0 1 auto; grid-template-columns: minmax(118px, 150px); grid-auto-flow: column; grid-auto-columns: minmax(96px, 150px); }
 .dw-canvas { height: 100%; padding: 18px 24px; box-sizing: border-box; }
 .dw-empty { display: grid; align-content: center; justify-items: center; gap: 12px; height: 100%; }
 .dw-pictures, .dw-candidates { display: flex; align-items: center; justify-content: safe center; gap: 16px; height: 100%; overflow: auto; }
@@ -48,6 +48,10 @@
 .dw-wipe-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
 .dw-overlay:focus-within { outline: 2px solid var(--ws-orange); }
 .dw-opacity { width: 70px; }
+.dw .ws-bar-tools .dw-pixel-retry { min-width: max(96px, calc(5.5em + 26px)); }
+.dw .ws-bar-tools .dw-pixel-source { flex: 0 1 auto; min-width: 132px; }
+.dw .ws-info { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.dw .ws-status:has(.ws-note:not(:empty)) .ws-info { max-width: 50%; }
 .dw-result-menu-button { anchor-name: --pixel-result-menu; }
 .dw-result-menu {
   position: fixed;

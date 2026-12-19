@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { createPalette } from '../../src/core/palette'
 import { importScene } from '../../src/core/methods/scene/import'
 import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
@@ -159,6 +160,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
         await expect(next(page)).toHaveText('픽셀화 요청')
       }
       const openPrevious = async (result: string) => {
+        await button(page, '결과 더').click()
         await button(page, '이전 결과 열기').click()
         await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', result)
         await next(page).click()
@@ -177,9 +179,33 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await next(page).click()
       await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 60_000 })
       await openPrevious(second.result)
-      await ai.setPlan({ style: { pixelize: {} } })
+      const viewport = page.viewportSize()!
+      const bar = page.locator('.ws-bar-tools')
+      const retry = bar.locator('.dw-pixel-retry')
+      const more = button(page, '결과 더')
+      const positions = async () => {
+        await expect.poll(() => bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        return Promise.all([retry.boundingBox(), more.boundingBox(), next(page).boundingBox()])
+      }
+      await page.setViewportSize({ width: 1280, height: 760 })
+      const before = await positions()
+      await ai.setPlan({ style: { pixelize: { waitMs: 4000 } } })
       await next(page).click()
+      await expect(retry).toHaveText('그만두기')
+      for (const height of [760, 800]) {
+        await page.setViewportSize({ width: 1280, height })
+        expect(await positions()).toEqual(before)
+        await more.click()
+        await expect(button(page, '이전 결과 열기')).toBeVisible()
+        await page.keyboard.press('Escape')
+      }
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
+      for (const height of [760, 800]) {
+        await page.setViewportSize({ width: 1280, height })
+        expect(await positions()).toEqual(before)
+        await retry.click({ trial: true })
+      }
+      await page.setViewportSize(viewport)
       const third = await ready()
       expect(third.targetSize.width).toBe(first.targetSize.width + 16)
       await openPrevious(second.result)
@@ -422,11 +448,14 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
       { name: '불꽃', settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 2, durationMs: 100, loop: true } },
         size: /프레임 32×32px · 첫 컷/ }
     ]
+    const sourceName = '「마을 입구에 오래 놓여 있던 참나무 통의 원본 그림」 디자인 12판'
+    const palette = await createPalette(fixture.library, '마을 팔레트'.repeat(10), ['#14121a', '#c0602e', '#3a3355'])
     const bytes = await readFile(join(DESIGN_PICTURES, 'cand1.png'))
     const targets = await Promise.all(samples.map(async ({ name, settings, size }) => {
-      const { asset } = await createKindAsset({ root, name, request: `작은 ${name}`, gameId: null, settings })
+      const { asset } = await createKindAsset({ root, name, request: `작은 ${name}`, gameId: null, settings,
+        ...(settings.kind === 'prop' && { palette: { paletteId: palette.paletteId, version: palette.version } }) })
       const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
-      const [candidate] = await appendDesignCandidates(target, [{ bytes }])
+      const [candidate] = await appendDesignCandidates(target, [{ bytes, ...(settings.kind === 'prop' && { tool: 'asset', note: sourceName }) }])
       return { name, size, asset, target, candidate, kind: settings.kind }
     }))
     const improved = blankImage(256, 256)
@@ -469,8 +498,46 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
           await button(page, '건너뛰기').click()
         }
         await expect(toolbar).toContainText(size)
+        if (kind === 'prop') {
+          await page.setViewportSize({ width: 1280, height: 760 })
+          await ai.setPlan({ style: { pixelize: { error: '팔레트를 적용하지 못했습니다. AI 응답을 재확인하세요.' } } })
+          await next(page).click()
+          await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 30_000 })
+          const status = page.locator('.ws-status')
+          await expect(status.locator('.ws-note')).toContainText('AI 응답을 재확인하세요.')
+          await expect(status.locator('.ws-info')).toContainText(palette.name)
+          expect(await status.evaluate((row, name) => {
+            const note = row.querySelector('.ws-note')!
+            const info = row.querySelector('.ws-info')!
+            return { noteFits: note.scrollWidth === note.clientWidth, footerFits: row.scrollWidth === row.clientWidth,
+              names: info.textContent?.split(name).length }
+          }, palette.name)).toEqual({ noteFits: true, footerFits: true, names: 2 })
+          await ai.setPlan({ style: { pixelize: {} } })
+        }
         await next(page).click()
         await expect(next(page)).toHaveText(/^받기 · /, { timeout: 30_000 })
+        if (kind === 'prop') {
+          await page.setViewportSize({ width: 2048, height: 900 })
+          const source = page.getByLabel('픽셀화 원본')
+          await expect(source).toHaveAttribute('title', sourceName)
+          await expect.poll(() => source.evaluate((node: HTMLSelectElement) => {
+            const style = getComputedStyle(node)
+            const text = document.createElement('canvas').getContext('2d')!
+            text.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+            const available = node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 12
+            return text.measureText(node.selectedOptions[0].text).width <= available + 1
+          })).toBe(true)
+          await page.getByLabel('비교 방식').selectOption('번갈아 보기')
+          const large = await page.addStyleTag({ content: '.dw .ws-bar-tools { font-size: 20px; }' })
+          const tab = toolbar.locator('.ws-tab:not([aria-current="step"])').first()
+          await tab.focus()
+          await expect(tab).toBeFocused()
+          await page.setViewportSize({ width: 1280, height: 760 })
+          await expect(toolbar.locator('.ws-task')).toBeFocused()
+          await expect.poll(() => toolbar.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+          await button(page, '그림 바꾸기').click({ trial: true })
+          await large.evaluate((node) => node.parentNode?.removeChild(node))
+        }
         await next(page).click()
         const store = new StageStore<PixelDocument>(asset, target.stageId)
         await expect.poll(() => store.listVersions()).toEqual([1])

@@ -1,3 +1,4 @@
+import { DesignReferenceButton, useDesignReference } from '../../common/DesignReference'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { effectLayerLife, effectLength, effectLoopMs, frameIndexAt, isEmptyLayer, localTime } from '../../../shared/layered/sample'
 import type { LayerPicturePart, LayerPictureRun } from '../../../shared/layered/pictureRequests'
@@ -32,6 +33,8 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   const { doc, palette } = view
   const stageId = stage.def.id
   const target = useMemo(() => ({ root, assetId, stageId }), [root, assetId, stageId])
+  const reference = useDesignReference(target)
+  const paintHost = useRef<HTMLDivElement>(null)
   const hash = stage.draft?.documentHash
   const version = stage.versions.at(-1)?.version
   const [picked, setPicked] = useState<string | null>(null)
@@ -271,10 +274,11 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
       <IconButton icon="eraser" label="지우개" tip="right" pressed={inPaint && erase}
         disabledWhy={!canPaint ? '그림 크기 없음' : part === 'pattern' && !!picture ? '무늬 그림은 지울 수 없음' : null}
         onClick={() => { setCandidate(null); setPlaying(false); setInPaint(true); setErase(true) }} />
+      {inPaint ? <DesignReferenceButton control={reference} /> : null}
     </>}
     canvas={<>
-      {inPaint && !playing && canPaint ? <div className="d4-paint-plane">
-        <EffectPixelCanvas key={`${hash}/${layer.id}/${part}/${cut}/${busy}`} label={`${label} · 컷 ${cut + 1} 칠하기`} width={width} height={height}
+      {inPaint && !playing && canPaint ? <div className="d4-paint-plane" ref={paintHost}>
+        <EffectPixelCanvas reference={reference} host={paintHost} key={`${hash}/${layer.id}/${part}/${cut}/${busy}`} label={`${label} · 컷 ${cut + 1} 칠하기`} width={width} height={height}
           picture={picture ? view.images[picture.hash] : undefined} fill={part === 'mask' && !picture ? '#ffffff' : part === 'pattern' && !picture ? palette[0] : undefined}
           color={erase && part !== 'pattern' ? null : color} disabled={!!writable} onPaint={(_, painted) => {
             if (hash) void change(() => window.aixelStages.putLayerImage(target, hash, layer.id, { part, cutId, painted, x: layer.x, y: layer.y, prompt: layer.prompt }))

@@ -1,3 +1,4 @@
+import { DesignReferenceWindow, type ReferenceControl } from '../common/DesignReference'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
@@ -15,6 +16,7 @@ export type Look = 'plain' | 'shape' | 'grey'
 const FILTERS: Record<Look, string> = { plain: 'none', shape: 'brightness(0) invert(1)', grey: 'grayscale(1)' }
 
 interface Props {
+  reference?: ReferenceControl
   view: EditorView
   layers: Map<string, EditorLayer>
   zoom: number
@@ -161,6 +163,7 @@ export function canvasPoint(event: { clientX: number; clientY: number }, hit: El
 /** The zoomed canvas: layers, grid, selection, before/after slider and the cursor cell chip. */
 export function Canvas(props: Props): React.JSX.Element {
   const { view, layers, zoom, flip, background } = props
+  const stageRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<HTMLCanvasElement>(null)
@@ -423,7 +426,7 @@ export function Canvas(props: Props): React.JSX.Element {
   const selEnd = sel && at(sel.x + sel.width, sel.y + sel.height)
 
   return (
-    <div className="ed-stage" style={props.inset ? { bottom: props.inset } : undefined}>
+    <div className="ed-stage" ref={stageRef} style={props.inset ? { bottom: props.inset } : undefined}>
       <div
         ref={scrollRef}
         className="ed-scroll"
@@ -560,6 +563,7 @@ export function Canvas(props: Props): React.JSX.Element {
           ) : null}
         </div>
       </div>
+      <DesignReferenceWindow control={props.reference} host={stageRef} viewport={scrollRef} art={surfaceRef} flip={flip} />
       <div className="ed-compare-controls">{props.compareControls}</div>
       {(props.partLine ?? props.focus?.label) && !props.compare && !props.noTag ? <span className="ed-focus-tag" role="status">{props.partLine ?? props.focus?.label}</span> : null}
       {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 픽셀 {props.underlayDiff.length}개</span> : null}

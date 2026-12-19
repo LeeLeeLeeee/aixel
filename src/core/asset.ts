@@ -14,7 +14,7 @@ import { asArray, asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 import { parseMigrationHold, readHold } from './migrationHold'
 
-export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'effect'] as const
+export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'door', 'effect'] as const
 export type AssetKind = (typeof ASSET_KINDS)[number]
 
 /** `assets/<assetId>/meta.json`: what the app base knows about an asset. Nothing about layers or palettes. */

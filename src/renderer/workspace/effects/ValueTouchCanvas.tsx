@@ -1,3 +1,4 @@
+import type { ReferenceControl } from '../../common/DesignReference'
 import { useEffect, useRef, useState } from 'react'
 import type { EditorTarget } from '../../../shared/editor'
 import type { ValueTouchAction } from '../../../shared/effects/editor'
@@ -29,11 +30,12 @@ function TouchReference({ src, touch }: { src: string; touch: ValueTouch }): Rea
   return <canvas ref={canvas} width={touch.basis.width} height={touch.basis.height} aria-label="보관한 손질" />
 }
 
-export function ValueTouchCanvas({ target, hash, gameId, profileRevision, cut, attached, detached, occupied, colorCheck, color, busy, act, onCancel }: {
-  target: EditorTarget; hash: string; gameId: string | null; cut: ValueTouchKey | null; attached?: ValueTouch; detached?: ValueTouch
+export function ValueTouchCanvas({ reference: designReference, target, hash, gameId, profileRevision, cut, attached, detached, occupied, colorCheck, color, busy, act, onCancel }: {
+  reference: ReferenceControl; target: EditorTarget; hash: string; gameId: string | null; cut: ValueTouchKey | null; attached?: ValueTouch; detached?: ValueTouch
   profileRevision: number | null
   occupied: boolean; colorCheck: number; color: string | null; busy: boolean; act: (action: ValueTouchAction, hash: string) => Promise<boolean>; onCancel: () => void
 }): React.JSX.Element {
+  const paintHost = useRef<HTMLDivElement>(null)
   const [failedPaint, setFailedPaint] = useState(0)
   const [sampleRead, setSample] = useState<{ key: string; sample?: ValueTouchSample; error?: string } | null>(null)
   const [referenceRead, setReference] = useState<{ key: string; src?: string; error?: string } | null>(null)
@@ -99,8 +101,8 @@ export function ValueTouchCanvas({ target, hash, gameId, profileRevision, cut, a
   const ignored = dismissed?.key === colorCheckKey ? dismissed.colors : []
   const outside = sample.outside.filter((entry) => !ignored.includes(entry.color))
   return <>
-    <div className="d4-paint-plane">
-      <EffectPixelCanvas key={`${sampleKey}/${failedPaint}`} label="값 표본 컷 손질" width={basis.width} height={basis.height}
+    <div className="d4-paint-plane" ref={paintHost}>
+      <EffectPixelCanvas reference={designReference} host={paintHost} key={`${sampleKey}/${failedPaint}`} label="값 표본 컷 손질" width={basis.width} height={basis.height}
         picture={sample.composite} color={color} disabled={busy || occupied} onPaint={(stroke) => {
           const pixels = new Map((attached?.pixels ?? []).map((pixel) => [pixel.y * basis.width + pixel.x, pixel]))
           for (const pixel of stroke) pixels.set(pixel.y * basis.width + pixel.x, pixel)

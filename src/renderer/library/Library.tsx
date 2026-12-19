@@ -84,7 +84,7 @@ const LIB_TABS: readonly (readonly [LibTab, string])[] = [
   ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['cleanup', '정리']
 ]
 
-export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, sketchId, initialTab, onSketch }: {
+export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, initialDoorWall, sketchId, initialTab, onSketch }: {
   result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
@@ -93,6 +93,8 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
   onOpenPalette: (paletteId: string) => void
   initialDesign?: DesignSelection
   initialBody?: SketchCharacterFields
+  /** W96: a box wall set's 「이 벽에 맞는 문틀 벌 만들기」: the new-asset screen opens as 문틀 벌 with it picked. */
+  initialDoorWall?: string
   sketchId?: string
   /** W66 (U2): the tab to open on, e.g. 팔레트 when coming back from a palette. */
   initialTab?: LibTab
@@ -122,6 +124,11 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
    */
   const [ask, setAsk] = useState<AskPick | null>(null)
   const askFor = (pick: Omit<AskPick, 'n'>): void => setAsk((old) => ({ ...pick, n: (old?.n ?? 0) + 1 }))
+  useEffect(() => {
+    if (!initialDoorWall) return
+    askFor({ kind: 'door', effectMode: 'frames', doorWall: initialDoorWall })
+    dispatch({ type: 'new' })
+  }, [initialDoorWall])
   /** W66g 리뷰 1: assets are being made; the way back to the list stays off meanwhile. */
   const [screenBusy, setScreenBusy] = useState(false)
   // W66 리뷰 1: counts up when the 팔레트 tab imports or removes a palette, so the new-asset form reads its list again.

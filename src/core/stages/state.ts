@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BOX_WALL_MATERIAL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, isBoxWall, CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
@@ -134,6 +134,24 @@ export async function readPinned(asset: AssetHandle, input: InputRef): Promise<P
   const version = await new StageStore<PixelDocument>(asset, input.stageId).readVersion(input.version)
   if (input.hash !== version.documentHash) throw new Error('앞 판의 그림이 기록한 해시와 다릅니다')
   return version
+}
+
+export function designReferenceOrigin(origin: DraftOrigin | undefined): string {
+  return hashJson([origin?.pixelDesign ?? null, origin?.pose?.touch ?? null, origin?.inputs ?? []])
+}
+
+export async function pinnedStage(asset: AssetHandle, inputs: readonly InputRef[], stageId: string): Promise<PixelVersion | null> {
+  const refs = [...inputs]
+  const seen = new Set<string>()
+  for (const ref of refs) {
+    const key = `${ref.stageId}/${ref.version}/${ref.hash}`
+    if (ref.assetId !== asset.meta.assetId || !/^[a-z0-9-]+$/.test(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1 || seen.has(key)) continue
+    seen.add(key)
+    const version = await readPinned(asset, ref).catch(() => null)
+    if (version?.stageId === stageId) return version
+    if (version) refs.push(...version.inputs)
+  }
+  return null
 }
 
 export async function newestInputs(ctx: StageContext): Promise<InputRef[]> {
@@ -1084,6 +1102,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     draft: ready && hash ? {
       documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
       ...(reference ? { regionReference: reference.kind } : {}),
+      referenceOrigin: designReferenceOrigin(origin),
       ...(firstJoints ? { startRig: jointSnapshot(firstJoints) } : {}),
       ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
     } : null,
@@ -1341,7 +1360,7 @@ export async function withOldTouch(ctx: StageContext, document: PixelDocument, o
   if (ctx.id !== TOUCH || !old) return document
   // W95 (w95-box-wall.md 3절): a box wall's 손질 starts clean on the new synthesis; the old edits are the old material's colours.
   const tile = (await readTileRequest(ctx.asset))?.settings
-  if (tile?.kind === 'wall' && isBoxWall(tile.wall)) return document
+  if (tile?.kind === 'door' || (tile?.kind === 'wall' && isBoxWall(tile.wall))) return document
   const image = await ctx.asset.blobs.put(encodePng(await body(ctx.asset, old)), 'png')
   return { ...document, layers: [reference(`old-${randomUUID()}`, '이전 손질본', image), ...document.layers] }
 }
@@ -1385,9 +1404,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
           previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedComposed(ctx, inputs)
       }
-      if (choice === 'restart' && latest.slot === BOX_WALL_MATERIAL_SLOT) {
-        // W95 5-4: the new material version is seeded again; the old 시안 stays in the row.
-        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest : input)
+      if (choice === 'restart' && (latest.slot === BOX_WALL_MATERIAL_SLOT || latest.slot === DOOR_WALL_SLOT)) {
+        // W95 5-4: the new material version is seeded again; the old 시안 stays in the row. W96: a 문틀 벌's new wall set
+        // version too: the leaf is seeded again with the new wall pinned beside it, so 02 composes on the new wall.
+        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
+          previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedWallMaterial(ctx, inputs)
       }
       await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])

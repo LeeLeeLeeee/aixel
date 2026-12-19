@@ -17,7 +17,8 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument, reference } from '../../src/core/stages/pictures'
-import { stageArtifactsOf } from '../../src/core/stages/state'
+import { stageArtifactsOf, versionRef } from '../../src/core/stages/state'
+import { readTileWorkspace } from '../../src/core/stages/tileWorkspace'
 import type { StageTarget } from '../../src/shared/stages'
 import { TILE_KIND_BUNDLE_FILES, wallSlots, type FrontWallSettings, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
@@ -84,6 +85,13 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     await button(page, '픽셀 칠하기').click()
     await page.getByLabel('반복 보기').selectOption('3')
     await button(page, colors[2]).click()
+    const referenceWindow = page.getByRole('region', { name: '시안 창' })
+    await expect(referenceWindow.locator('img')).toHaveCount(9)
+    await expect(referenceWindow.locator('.reference-fit').first()).toBeVisible()
+    if (process.env.AIXEL_REFVIEW_SHOTS) {
+      const { data } = await session.send('Page.captureScreenshot', { format: 'png' })
+      await writeFile(join(process.env.AIXEL_REFVIEW_SHOTS, 'material-repeat.png'), Buffer.from(data, 'base64'))
+    }
     const repeat = page.getByLabel('재질 3×3 반복')
     await expect.poll(() => repeat.evaluate((element) => [devicePixelRatio, (element as HTMLCanvasElement).width, element.getBoundingClientRect().width])).toEqual([1.25, 300, 240])
     const sample = (x: number, y: number) => repeat.evaluate((element, point) => {
@@ -95,18 +103,25 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     for (const [x, y] of [[4, 4], [20, 20], [36, 36]]) await expect.poll(() => rgb(x, y)).toEqual([96, 96, 96, 255])
     const edges = [[124, 129], [125, 129], [129, 124], [129, 125]]
     const readEdges = () => Promise.all(edges.map(([x, y]) => sample(x, y)))
+    await expect.poll(async () => (await readEdges()).map(([red]) => red)).toEqual([160, 96, 160, 96])
     const grid = page.locator('.tw-grid')
-    const gridAlpha = () => grid.evaluate((element, edges) => {
+    const gridOffsets = () => grid.evaluate((element) => {
       const ctx = (element as HTMLCanvasElement).getContext('2d')!
-      return edges.map(([x, y]) => ctx.getImageData(x, y, 1, 1).data[3])
-    }, edges)
-    await expect.poll(async () => (await gridAlpha()).map((alpha) => alpha > 0)).toEqual([false, true, false, true])
+      return [true, false].map((horizontal) => {
+        const painted = Array.from({ length: 5 }, (_, i) => i + 123)
+          .filter((at) => ctx.getImageData(horizontal ? at : 129, horizontal ? 129 : at, 1, 1).data[3] > 0)
+        return (painted[0] + painted[painted.length - 1] + 1) / 2 - 125
+      })
+    })
     if (process.env.AIXEL_GRID_SHOTS) {
       const box = await repeat.boundingBox()
       if (!box) throw new Error('재질 반복을 볼 수 없습니다.')
+      const phase = process.env.AIXEL_GRID_PHASE ?? 'after'
       const { data } = await session.send('Page.captureScreenshot', { format: 'png', clip: { ...box, scale: 1 } })
-      await writeFile(join(process.env.AIXEL_GRID_SHOTS, `grid-tile-${process.env.AIXEL_GRID_PHASE ?? 'after'}.png`), Buffer.from(data, 'base64'))
+      await writeFile(join(process.env.AIXEL_GRID_SHOTS, `grid-tile-${phase}.png`), Buffer.from(data, 'base64'))
+      console.log(`${phase} material-repeat 5 1.25 1400x920 ${(await gridOffsets()).join(' ')}`)
     }
+    await expect.poll(gridOffsets).toEqual([0, 0])
     const toggleGrid = async () => {
       await button(page, '보기').click()
       await page.getByRole('menuitemcheckbox', { name: '격자', exact: true }).click()
@@ -144,6 +159,23 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
         original.call(this, x, y, width, height)
       }
     })
+    const moveWindow = referenceWindow.getByRole('button', { name: '시안 창 옮기기' })
+    await button(page, '시안 창 위치와 크기 조절').click()
+    const windowStart = (await moveWindow.boundingBox())!
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      document.body.dataset.gridDraws = '0'
+    })
+    await page.mouse.move(windowStart.x + 20, windowStart.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(windowStart.x - 24, windowStart.y + 30, { steps: 4 })
+    await expect(page.locator('body')).toHaveAttribute('data-grid-draws', '0')
+    await page.mouse.up()
+    await button(page, '시안 창 위치와 크기 조절').click()
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      document.body.dataset.gridDraws = '0'
+    })
     const start = (await surface.boundingBox())!
     const end = { x: start.x + 8.5 * 24, y: start.y + 5.5 * 24 }
     await page.mouse.move(start.x + 5.5 * 24, end.y)
@@ -158,6 +190,19 @@ test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새�
     }, end)).toEqual([96, 96, 96, 255])
     await expect(page.locator('body')).toHaveAttribute('data-grid-draws', '0')
     await page.mouse.up()
+    const pixel = await store.commitVersion('human')
+    const clean = new StageStore<PixelDocument>(asset, '03-clean')
+    const pin = versionRef(asset, pixel)
+    await clean.replaceDraft(doc, 'human', { inputs: [pin], startedFrom: pin }, null)
+    const cleanVersion = await clean.commitVersion('human')
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const cleanPin = versionRef(asset, cleanVersion)
+    await touch.replaceDraft(doc, 'human', { inputs: [cleanPin], startedFrom: cleanPin }, null)
+    for (const stage of ['03-clean', '04-touch']) {
+      expect(await readTileWorkspace(target(stage))).toMatchObject({
+        crop: null, referenceCrop: { x: 2, y: 1, width: 22, height: 22 }
+      })
+    }
   } finally {
     await app?.close()
     await fixture.dispose()

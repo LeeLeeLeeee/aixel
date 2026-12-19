@@ -38,7 +38,7 @@
  * ```
  */
 
-import type { BoxWallGuides, BoxWallSettings, FrontWallSettings, RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
+import type { BoxWallGuides, BoxWallSettings, DoorSettings, FrontWallSettings, RepeatDirection, TileBlobRef, TileMotion, TileView, TilesetJson, TilesetLayout, WallSettings } from '../../shared/tileKinds'
 import type { TileEdgeValues } from '../../shared/tileEdgeShape'
 
 /**
@@ -64,7 +64,8 @@ export const CARRIED_REFERENCE_LAYERS = ['swatch'] as const
  *   step of this kind.
  * No outline checks or outline cleanup for any of these (game-workbench skips them for these kinds).
  */
-export type TilePictureFit = 'tile' | 'island' | 'wall' | 'box-wall'
+/** `box-door` (W96): a door set's atlas, composed at 02 from the wall set and the leaf material (`python/box_door.py`). */
+export type TilePictureFit = 'tile' | 'island' | 'wall' | 'box-wall' | 'box-door'
 
 /** Empty or described lower side. A pinned material is supplied as a picture instead. */
 export type TilesetLowerSide = { source: 'words'; description: string; opaque?: true } | { source: 'empty' }
@@ -76,6 +77,8 @@ export type TilesetLowerSide = { source: 'words'; description: string; opaque?: 
 export type TileEdgeSpec = TileEdgeValues & { brush: Record<string, string>; band: number }
 
 /** A box wall's spec carries its shape and cell size only: the material and the floor arrive as pictures. */
+/** W96: a door set's spec: its cell and states; the wall atlas, the leaf and the floor arrive as pictures. */
+type DoorStageSpec = Pick<DoorSettings, 'view' | 'tileSize' | 'states'>
 type WallStageSpec = Omit<Extract<WallSettings, { view: 'quarter' }>, 'actor'> | Omit<FrontWallSettings, 'actor'>
   | Pick<BoxWallSettings, 'view' | 'shape' | 'tileSize' | 'variants'>
 
@@ -84,6 +87,7 @@ export type TileStageSpec =
   | { kind: 'material'; material: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView } }
   | { kind: 'tileset'; tileset: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide; edge?: TileEdgeSpec } }
   | { kind: 'wall'; wall: WallStageSpec }
+  | { kind: 'door'; door: DoorStageSpec }
 
 /**
  * - `material-start`: ports the first half of `material_tile.py`, with its two routes. `swatch` (2–4 variants and a
@@ -105,16 +109,17 @@ export type TileStageSpec =
  * - `wall`: ports `wall.py` without Aseprite. Picture checks, cuts the high and low pieces, seams, the sample room.
  *   W95 box wall: `picture.png` is the atlas, `floor.png` the chosen floor (optional); no pieces are cut.
  */
-export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'tileset-motion' | 'wall'
+export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'tileset-motion' | 'wall' | 'door'
 
 export interface TilePySpec {
-  kind: 'material' | 'tileset' | 'wall'
+  kind: 'material' | 'tileset' | 'wall' | 'door'
   /** File stem the ported code writes (`tiles`, `walls`). */
-  char: 'tiles' | 'walls'
+  char: 'tiles' | 'walls' | 'doors'
   material?: { tileSize: number; repeat: RepeatDirection; variants: number; view: TileView }
   /** `variantPatch`: true for every 47-tile tileset (the core sets it), false for 16 (game-workbench `extra_tiles`). */
   tileset?: { tileSize: number; view: TileView; layout: TilesetLayout; variantPatch: boolean; lower?: TilesetLowerSide; edge?: TileEdgeSpec }
   wall?: WallStageSpec
+  door?: DoorStageSpec
   criteria: {
     palette: { colors: string[] }
   }

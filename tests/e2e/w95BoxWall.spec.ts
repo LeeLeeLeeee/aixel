@@ -274,6 +274,13 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
     await expectBoxBundle(bundle)
     await shot('06-보냄')
+    // W96: 「이 벽에 맞는 문틀 벌 만들기」 opens 새 에셋 as 문틀 벌 with this wall set picked.
+    await button(page, '이 벽에 맞는 문틀 벌 만들기').click()
+    await expect(page.getByRole('button', { name: '문틀 벌', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText('세 빛 돌 벽')
+    await shot('07-문틀-벌로')
+    await button(page, '그만두기').click()
+    await button(page, '세 빛 돌 벽').click()
     if (process.env.AIXEL_W95_BUNDLE) {
       // Kept for a check with game-workbench's own reader (readBoxWallOutput), outside this test.
       await mkdir(process.env.AIXEL_W95_BUNDLE, { recursive: true })
@@ -461,6 +468,7 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
         await expect(room).toHaveAttribute('aria-label', '견본 방 · 십자 방 · 0°')
       }
     })
+    await expect(button(page, '이 벽에 맞는 문틀 벌 만들기')).toHaveCount(0)
     await button(page, '게임에 보내기').click()
     const bundle = fixture.bundleDir(made[0])
     await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)

@@ -1,7 +1,7 @@
 import { checkIsOff } from '../../shared/checkSettings'
 import type { StageCheck, StageTarget } from '../../shared/stages'
 import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, WALL_FINISH_STAGE, type TileKindSettings } from '../../shared/tileKinds'
-import type { TileWorkspaceCrop, TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
+import type { TileWorkspaceCrop, TileWorkspaceCropFrame, TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import type { EditChange, ValueChange } from '../edits'
 import { framePng } from '../kinds/run'
@@ -17,7 +17,7 @@ import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
 import { boxWallGuides, wallRoomPreview } from './wallRoom'
 import { duplicateFrame } from '../methods/pixel/frameChanges'
-import { graphLock, readDraft, readPinned, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
+import { graphLock, pinnedStage, readDraft, readPinned, readStageArtifacts, stageChecks, store, viewStage, type PixelDraft } from './state'
 
 type Context = Awaited<ReturnType<typeof stageContext>>
 type Candidate = Extract<TileWorkspaceEdit, { kind: 'paint' }>
@@ -103,7 +103,17 @@ export async function readTileWorkspace(target: StageTarget, options?: TileRunOp
   if (!draft) return null
   const checks = ctx.asset.meta.kind === 'wall' ? await wallRepairChecks(ctx, draft) : undefined
   const view = await tileWorkspaceView(ctx, draft.document, undefined, options, checks)
-  return { ...view, undo: !!draft.history.done.length, redo: !!draft.history.undone.length }
+  let referenceCrop: TileWorkspaceCropFrame | undefined
+  if (view.settings.kind === 'material' && (ctx.id === CLEAN || ctx.id === TOUCH)) {
+    const pixel = await pinnedStage(ctx.asset, draft.origin?.inputs ?? [], PIXEL)
+    const ref = pixel && swatchLayerBlob(pixel.document)
+    if (pixel && ref) {
+      const swatch = decodePng(await ctx.asset.blobs.get(ref))
+      const position = pixel.document.materialCrop ?? findCrop(decodePng(await framePng(ctx.asset, pixel.document, pixel.document.frames[0].id)), swatch)
+      referenceCrop = { ...position, width: swatch.width, height: swatch.height }
+    }
+  }
+  return { ...view, referenceCrop, undo: !!draft.history.done.length, redo: !!draft.history.undone.length }
 }
 
 function bodyChange(doc: PixelDocument, cut: string, cells: CellEdit[]): CellsChange {
@@ -121,7 +131,7 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
   const base = protectedBase ? decodePng(await framePng(ctx.asset, protectedBase, edit.cut)) : image
   const maskDoc = protectedBase ?? doc
   const savedMortar = maskDoc.tileMortar?.[edit.cut]
-  const mortar = savedMortar ?? (settings.kind === 'tileset' || paintsEveryCell(settings) ? undefined : tileMortarCells(settings, base))
+  const mortar = savedMortar ?? (settings.kind === 'tileset' || settings.kind === 'door' || paintsEveryCell(settings) ? undefined : tileMortarCells(settings, base))
   const editable = tileEditableMask(settings, base, maskDoc.finish?.kind === 'tileset' ? maskDoc.finish.tiles.indexOf(edit.cut) : undefined, mortar, !!protectedBase)
   const repairProtected = edit.repairProtected === true
   const repair = repairProtected && settings.kind === 'wall' && !edit.seam

@@ -1,3 +1,4 @@
+import { DesignReferenceButton, useDesignReference } from '../../common/DesignReference'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { StageCheck, StageTarget } from '../../../shared/stages'
@@ -142,6 +143,7 @@ export function SizeWindow(p: { map: Pick<TestMapCells, 'cols' | 'rows'> & Parti
 
 export function TestMapScreen(p: Props): React.JSX.Element {
   const { root, assetId } = p.target
+  const reference = useDesignReference(p.target, 'test-map-pixels')
   const key = `${root}\n${assetId}`
   const [view, setView] = useState<TestMapView | null>(null)
   const [error, setError] = useState('')
@@ -471,7 +473,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
     const miniScale = Math.min(480 / (size?.width ?? 16 * T), 320 / (size?.height ?? 10 * T))
     canvas = <div className="tm-pxview">
       <div className="tm-pxside"><b>조각 {picked} · 고친 픽셀은 바로 저장</b>
-        <PiecePixels picture={pickedCut.preview} size={pickedCut.width} height={pickedCut.height} editable={pickedCut.editable} scale={Math.floor(416 / pickedCut.width)}
+        <PiecePixels reference={reference} picture={pickedCut.preview} size={pickedCut.width} height={pickedCut.height} editable={pickedCut.editable} scale={Math.floor(416 / pickedCut.width)}
           color={pxColor ?? finish?.palette[0] ?? null} tool={pxTool} disabledWhy={lockedWhy} onPaint={paintPiece}
           onPickColor={(color) => { setPxColor(color); setPxTool('pencil') }} onLocked={() => setPxNote('잠근 픽셀(맞닿는 변 한 줄)은 칠하지 않음')} /></div>
       <div className="tm-pxside"><b>바뀔 자리 {places.length}곳 · 고치는 대로 보임</b>
@@ -577,7 +579,7 @@ export function TestMapScreen(p: Props): React.JSX.Element {
           {zoom === 'area' ? <option value="area">고른 영역</option> : null}
         </select></> : null}
     </div>}
-    tools={mode === 'pixel' ? <ToolGroup tools={pixelTools} /> : <>
+    tools={mode === 'pixel' ? <><ToolGroup tools={pixelTools} /><DesignReferenceButton control={reference} /></> : <>
       {mode === 'paint' ? <><ToolGroup tools={[tool_('brush', 'brush', '붓', 'B', true), tool_('fill', 'fill', '연결 영역 채우기', 'G', true), tool_('erase', 'eraser', view?.lower.empty ? '지우개 · 빈 곳으로' : '지우개 · 아래 재질로', 'E', true)]} />
         <ToolSep /></> : mode === 'place' ? <><ToolGroup tools={[{ id: 'pick', icon: 'cursor', label: '자리 누르기 · 그 조각 고르기', pressed: tool !== 'hand' && tool !== 'zoom', run: () => setTool('brush') }]} /><ToolSep /></> : null}
       <ToolGroup tools={[tool_('hand', 'hand', '손 · 끌어 옮기기', 'H', false), tool_('zoom', 'zoom_in', '확대 · 끌면 그 영역 맞춰 보기', 'Z', false),

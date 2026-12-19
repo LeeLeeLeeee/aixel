@@ -1,3 +1,4 @@
+import { DesignReferenceButton, useDesignReference } from '../common/DesignReference'
 import { useEffect, useRef, useState } from 'react'
 import { BOX_SEAMS_CHECK, MATERIAL_FINISH_STAGE, MATERIAL_VARIANT_LIMIT, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, isBoxWall, tilesetCanvas, type TileKindSettings, type TileTransform } from '../../shared/tileKinds'
 import type { RunResult } from '../../shared/runs'
@@ -48,6 +49,8 @@ type Props = {
   onLibrary(): void
   onStage(id: string): void
   onClassic?: () => void
+  /** W96: 「이 벽에 맞는 문틀 벌 만들기」 on a confirmed box wall set's 05: 새 에셋 as 문틀 벌 with this wall set picked. */
+  onMakeDoorSet?: () => void
   onPick(id: string): void
   onEdit(view: StageView): void
   onRegion?: (cut: string, layer: string, cells: CellPoint[], reason: string) => void
@@ -66,7 +69,7 @@ type Props = {
   }
 }
 
-const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트' }
+const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
 // W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
 const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 
@@ -75,6 +78,7 @@ const pieceStageOf = new Map<string, boolean>()
 
 export function TileWorkspace(p: Props): React.JSX.Element {
   const { target, stage, result } = p
+  const reference = useDesignReference(target)
   const { root, assetId, stageId } = target
   const place = useRef(placeOf(root, assetId, stageId))
   // W82: the zoom and scroll last used on this asset in any 단계 come first (the tile zoom is a step over each picture's
@@ -350,6 +354,12 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     })
   }
   // W82 Tkind: a tileset's pieces sit in an 8-column grid beside the 견본 방, which first fits beside it (맞춰 보기).
+  const referenceCrop = work?.referenceCrop ?? work?.crop
+  const cropReference = repeatCanvas && cut && referenceCrop ? {
+    source: { x: referenceCrop.x / referenceCrop.width, y: referenceCrop.y / referenceCrop.height,
+      width: cut.width / referenceCrop.width, height: cut.height / referenceCrop.height },
+    result: { x: 0, y: 0, width: 1, height: 1 }
+  } : undefined
   const pieceGrid = p.kind === 'tileset' && !stage.def.candidates && !motion && !resultPicture && (finishPieces?.length ?? cuts.length) > 1
   const previewOf = (id: string) => work?.cuts.find((piece) => piece.id === id)?.preview
     ?? stage.kindPanel?.tileCuts?.find((piece) => piece.id === id)?.preview
@@ -595,6 +605,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         {pieces.map((_, i) => <option key={i} value={i}>조각 {i + 1}</option>)}
       </select> : null}
       {changedWords ? <button className="ws-btn" onClick={() => setShowSettings(true)}>새 판 고르기</button> : null}
+      {boxWall && settings.wall.view === 'top-down' && stageId === WALL_FINISH_STAGE && stage.state === 'confirmed' && p.onMakeDoorSet
+        ? <button type="button" className="ws-btn" onClick={p.onMakeDoorSet}>이 벽에 맞는 문틀 벌 만들기</button> : null}
       {cut && brokenSeams ? <button className="ws-btn" disabled={!canEdit} onClick={() => void edit({ kind: 'restore-seams', cut: cut.id })}>이음 되돌리기</button> : null}
       {cut && p.candidate?.onFillHoles && !boxWall ? <button className="ws-btn" disabled={!canEdit} onClick={() => {
         setFillBefore(result?.afterPreview ?? null)
@@ -620,6 +632,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
           setFocus((current) => ({ x: first % cut.width, y: Math.floor(first / cut.width), serial: (current?.serial ?? 0) + 1 }))
         }
       }} />)}
+      <DesignReferenceButton control={reference} />
       {savedMotion && !p.waiting && !p.going ? <IconButton icon="loop" label="움직임 편집" tip="right" onClick={() => setShowSettings(true)} /> : null}
     </>}
     right={pieceList ? 'list' : undefined}
@@ -651,7 +664,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         : resultPicture && !sheetCheck ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림"
           {...(p.kind === 'tileset' ? { className: 'tw-result-sheet', style: { width: width * canvasScale } } : {})} /> : null}</div>
         : !parts.length && !background && (result?.afterPreview ?? draftPicture) && !check ? <div className="tw-preview"><img src={(result?.afterPreview ?? draftPicture)!} alt="작업 그림" /></div>
-        : parts.length || background || sheetCheck ? <TileCanvas label={canvasLabel} width={width} height={height}
+        : parts.length || background || sheetCheck ? <TileCanvas reference={reference} referenceRepeat={repeatCanvas ? repeat : undefined}
+          referenceFraming={crop ? null : cropReference} label={canvasLabel} width={width} height={height}
           scale={canvasScale} grid={repeatCanvas ? grid : undefined} parts={resultPicture && !pair ? [] : parts} background={resultPicture && !pair ? sheetCheck?.pictureUrl ?? result.afterPreview : background} mode={canvasMode}
           selected={cut?.id ?? null} editable={canEdit && !paintWhy} color={ink} crop={crop} check={sheetCheck} focus={focus} region={region}
           corrections={corrections ? designPicture?.tileJoinCorrections : undefined} scroll={scroll.current}

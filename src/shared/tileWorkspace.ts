@@ -11,8 +11,11 @@ export interface TileWorkspaceCut {
   height: number
 }
 
-export interface TileWorkspaceCrop extends CellPoint {
+export interface TileWorkspaceCrop extends TileWorkspaceCropFrame {
   preview: string
+}
+
+export interface TileWorkspaceCropFrame extends CellPoint {
   width: number
   height: number
 }
@@ -28,6 +31,7 @@ export interface TileWorkspaceView {
   palette: string[]
   layerId: string | null
   crop: TileWorkspaceCrop | null
+  referenceCrop?: TileWorkspaceCropFrame
   room: string | null
   /** W95: a box wall's 손질 guide lines (rim, foot), on the atlas. */
   guides?: BoxWallGuides

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
 import { NO_PROFILE_DEFAULTS, gameLabel, type StageDefaults } from '../../shared/stages'
-import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, TOP_WALL_SHAPE_LABELS, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
+import { BOX_WALL_VARIANTS, BOX_WALL_MATERIAL_SLOT, DOOR_LEAF_SLOT, DOOR_WALL_SLOT, defaultTopWallCapHeight, REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, TOP_WALL_SHAPE_LABELS, type TileKind, type TileKindSettings, type TileView, type TopWallShape } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
 import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
 
 const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 
-export const tileKind = (value: string): value is TileKind => value === 'material' || value === 'tileset' || value === 'wall'
+export const tileKind = (value: string): value is TileKind => value === 'material' || value === 'tileset' || value === 'wall' || value === 'door'
 
 interface TileForm {
   size: string
@@ -35,6 +35,11 @@ interface TileForm {
   floor: string
   /** M41: 「움직임: 흐르는 물」 adds 06 움직임 after 05 (tilesets only). */
   motion: boolean
+  /** W96 문틀 벌: the box wall set, the door leaf material, 잠김, and the set name. */
+  doorWall?: AssetOutputChoice | null
+  doorLeaf?: AssetOutputChoice | null
+  locked?: boolean
+  exitSet?: string
 }
 
 export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 16, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, frontHeight: 1, capHeight: '', walls: 6, actor: '', shape: 'box', wallVariants: BOX_WALL_VARIANTS, wallWords: '', wallAsset: null, floor: '', motion: false }
@@ -100,12 +105,21 @@ export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults
     return { view: quarter ? 'quarter' as const : 'top-down' as const, shape: 'box' as const, ...(quarter && { variants: form.wallVariants }), floor: form.floor || null,
       material: found ? { source: 'asset' as const, assetId: found.assetId } : { source: 'words' as const, description: form.wallWords.trim() } }
   }
-  const settings: TileKindSettings = kind === 'material'
+  const door = () => {
+    const wall = form.doorWall ?? null
+    const leaf = form.doorLeaf ?? null
+    if (!wall?.version || !leaf?.version) inputWhy = '벽 세트와 문짝 재질 선택 필요'
+    else inputs.push({ slot: DOOR_WALL_SLOT, assetId: wall.assetId, version: wall.version }, { slot: DOOR_LEAF_SLOT, assetId: leaf.assetId, version: leaf.version })
+    return { view: 'top-down' as const, tileSize: wall?.boxWall?.tileSize ?? tileSize, wall: wall?.assetId ?? '', leaf: leaf?.assetId ?? '',
+      states: form.locked ? ['closed' as const, 'open' as const, 'locked' as const] : ['closed' as const, 'open' as const], exitSet: (form.exitSet ?? '').trim() }
+  }
+  const settings: TileKindSettings = kind === 'door' ? { kind, door: door() } : kind === 'material'
     ? { kind, material: { tileSize, view, repeat: form.repeat, variants: form.variants } }
     : kind === 'tileset'
       ? { kind, tileset: { tileSize, view, layout: layoutOf(form, view), upper: choice('upper'), lower: lowerModeOf(form, view) === 'empty' ? { source: 'empty' } : choice('lower'), ...(form.motion && { motion: 'scroll' as const }) } }
       : { kind, wall: { tileSize, actor: form.actor || null, ...wallFields() } }
-  const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.' : null
+  const wallWhy = kind === 'wall' && wallView(profile) === 'side' ? '옆모습 게임에서는 벽 세트를 만들 수 없습니다.'
+    : kind === 'door' && wallView(profile) !== 'top-down' ? '문틀 벌은 탑다운 게임에서 만들 수 있습니다.' : null
   const why = wallWhy ?? tileKindSettingsProblem(settings) ?? inputWhy ?? (palette.size > 64 ? `재질 포함 ${palette.size}색 · 최대 64색` : null)
   return { settings, why, inputs }
 }
@@ -197,6 +211,31 @@ export function TileFields({ kind, form, profile, profiles, outputs, onChange }:
           cards={[1, 2, 3, 4].map((count) => ({ value: count, text: `${count}가지`, picture: <MaterialVariantsPreview count={count} /> }))}
           now={`${form.variants}장${form.variants > 1 ? ' 섞기' : ''}`} />
       </div>
+    </div>
+  }
+  if (kind === 'door') {
+    const walls = outputs.filter(({ kind, version, boxWall }) => kind === 'wall' && version && boxWall)
+    const value = (row: AssetOutputChoice | null | undefined) => row ? `${row.assetId}/${row.version?.version}` : ''
+    return <div className="kind-fields">
+      <label>벽 세트
+        <select className="input" aria-label="벽 세트" value={value(form.doorWall)} onChange={(e) => onChange({ ...form, doorWall: walls.find((row) => value(row) === e.target.value) ?? null })}>
+          <option value="">고르기</option>
+          {walls.map((row) => <option key={value(row)} value={value(row)}>{row.name} · {row.version?.version}판 · {row.boxWall?.tileSize}px</option>)}
+        </select>
+      </label>
+      <label>문짝 재질
+        <select className="input" aria-label="문짝 재질" value={value(form.doorLeaf)} onChange={(e) => onChange({ ...form, doorLeaf: confirmedMaterials.find((row) => value(row) === e.target.value) ?? null })}>
+          <option value="">고르기</option>
+          {groupedByGame(confirmedMaterials, profile, profiles).map(([game, rows]) => <optgroup key={game} label={game}>
+            {rows.map((row) => <option key={value(row)} value={value(row)}>{row.name} · {row.version?.version}판</option>)}
+          </optgroup>)}
+        </select>
+      </label>
+      <label className="check"><input type="checkbox" checked={!!form.locked} onChange={(e) => onChange({ ...form, locked: e.target.checked })} /> 잠김도 만들기</label>
+      <label>벌 이름
+        <input className="input" aria-label="벌 이름" placeholder="예: root_gate" maxLength={32} value={form.exitSet ?? ''} onChange={(e) => onChange({ ...form, exitSet: e.target.value })} />
+      </label>
+      <p className="hint">닫힘과 열림{form.locked ? ', 잠김' : ''} × 위·아래·왼쪽·오른쪽 · 한 칸 {form.doorWall?.boxWall?.tileSize ?? size}px</p>
     </div>
   }
   return <div className="kind-fields">

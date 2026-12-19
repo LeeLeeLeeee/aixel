@@ -53,7 +53,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
     const { left, right } = cut.getBoundingClientRect()
     const viewport = scroll.getBoundingClientRect()
     const pinnedRight = viewport.left + name.offsetWidth
-    const viewportRight = viewport.left + scroll.clientWidth - (scroll.querySelector<HTMLElement>('.wt-end')?.offsetWidth ?? 0)
+    const viewportRight = viewport.left + scroll.clientWidth - 8
     if (right > viewportRight) scroll.scrollLeft += right - viewportRight
     else if (left < pinnedRight) scroll.scrollLeft += left - pinnedRight
   }, [selection.cutId, selectedIndex, columns?.length, columnWidth])
@@ -112,15 +112,15 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
       head={playback ? <PlaybackControls playback={playback} step={canStep ? step : null} stepNote={columns ? null : '40ms씩'} /> : head}
-      columns={<><div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
+      columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
         {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
           value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}
-      </div>
-      {headAction || columnsEnd ? <div className="wt-end">
+      </div>}
+      headEnd={headAction || columnsEnd ? <div className="wt-end">
         {headAction}
         {headAction && columnsEnd ? <span className="wt-end-sep" aria-hidden="true" /> : null}
         {columnsEnd}
-      </div> : null}</>}
+      </div> : null}
       rows={rows.map((row) => {
         const chosen = row.id === selection.rowId
         const rowTime = chosen && playback?.canPlay ? timelineTimeText(sceneMs, row.intervals) : null

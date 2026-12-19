@@ -17,7 +17,7 @@ import { parseQuarterSides, type QuarterSides } from './quarterSides'
 // ── 종류 ───────────────────────────────────────────────────
 
 /** The kinds M6b makes. Same ids as core `ASSET_KINDS` and shared `KindId`. */
-export type TileKind = 'material' | 'tileset' | 'wall'
+export type TileKind = 'material' | 'tileset' | 'wall' | 'door'
 
 /** Same three views as props (`PropView`). A profile's `side` is `side`, `top` is `top-down`; `quarter` is picked by hand. */
 export type TileView = 'side' | 'top-down' | 'quarter'
@@ -28,18 +28,21 @@ export type TileView = 'side' | 'top-down' | 'quarter'
 export const MATERIAL_FINISH_STAGE = '05-material'
 export const TILESET_FINISH_STAGE = '05-tileset'
 export const WALL_FINISH_STAGE = '05-wall'
+/** W96 문틀 벌 (docs/contracts/w96-box-door.md). */
+export const DOOR_FINISH_STAGE = '05-door'
 
 /** M41: the moving-tile stage after 05, only on a tileset with `motion: 'scroll'` (m41-tile-motion.md 1-3). */
 export const TILESET_MOTION_STAGE = '06-tile-motion'
 export const TILESET_MOTION_DRAFT_CHANGED = '검사하는 동안 작업본이 바뀌었습니다. 다시 실행해 주세요.'
 
-export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, TILESET_MOTION_STAGE] as const
+export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, WALL_FINISH_STAGE, DOOR_FINISH_STAGE, TILESET_MOTION_STAGE] as const
 export type TileKindStageId = (typeof TILE_KIND_STAGE_IDS)[number]
 
 export const TILE_KIND_STAGE_LABELS: Readonly<Record<TileKindStageId, string>> = {
   [MATERIAL_FINISH_STAGE]: '마무리',
   [TILESET_FINISH_STAGE]: '마무리',
   [WALL_FINISH_STAGE]: '마무리',
+  [DOOR_FINISH_STAGE]: '마무리',
   [TILESET_MOTION_STAGE]: '움직임'
 }
 
@@ -49,8 +52,9 @@ export const TILE_KIND_STAGE_LABELS: Readonly<Record<TileKindStageId, string>> =
  *   the edge strips of the middle tile with their seam state in words.
  * - `tileset`: the assembled island (default) or the tile sheet; tile number, mask in words and neighbour state.
  * - `wall`: the sample room (high back wall, low front wall, a standing character) and the seam list.
+ * - `door`: W96 the wall set's door room with the frames closed and open.
  */
-export type TileKindPanel = 'material' | 'tileset' | 'wall' | 'tile-motion'
+export type TileKindPanel = 'material' | 'tileset' | 'wall' | 'door' | 'tile-motion'
 
 // ── 새 에셋 요청의 종류별 설정 ─────────────────────────────
 
@@ -143,6 +147,41 @@ export const BOX_SHADE_ROLES: readonly string[] = boxWallRules.shade.roles
 /** The input slot a box wall takes its material asset through (assetInputs.ts). */
 export const BOX_WALL_MATERIAL_SLOT = 'material'
 
+/**
+ * W96 문틀 벌 (docs/contracts/w96-box-door.md): door frames for a box wall set, drawn by rule from the set's finished
+ * pieces and one door leaf material. Rows of the atlas are the sides, columns the states.
+ */
+export const DOOR_SIDES = ['up', 'down', 'side', 'side-right'] as const
+export type DoorSide = (typeof DOOR_SIDES)[number]
+export const DOOR_SIDE_LABELS: Readonly<Record<DoorSide, string>> = { up: '위', down: '아래', side: '왼쪽', 'side-right': '오른쪽' }
+export const DOOR_STATES = ['closed', 'open', 'locked'] as const
+export type DoorState = (typeof DOOR_STATES)[number]
+export const DOOR_STATE_LABELS: Readonly<Record<DoorState, string>> = { closed: '닫힘', open: '열림', locked: '잠김' }
+/** The input slots of a door set, both on 01: the box wall set and the door leaf material asset. */
+export const DOOR_WALL_SLOT = 'wall'
+export const DOOR_LEAF_SLOT = 'material'
+
+export interface DoorSettings {
+  view: 'top-down'
+  /** The wall set's cell. */
+  tileSize: number
+  /** A 「상자 안」 wall set of this library (input slot `wall`: its confirmed 05 version). */
+  wall: string
+  /**
+   * The door leaf: a material asset of this library (input slot `material`), taken as 01's 시안 without an AI run. Words
+   * are not taken: a new wall version restarts 01, which must not draw the leaf again.
+   */
+  leaf: string
+  /** Closed and open always, then locked when chosen: in `DOOR_STATES` order, the atlas's columns. */
+  states: DoorState[]
+  /** prop.json `exitSet` of every frame. */
+  exitSet: string
+}
+
+export function doorCanvas(door: DoorSettings): { width: number; height: number } {
+  return { width: door.states.length * door.tileSize, height: DOOR_SIDES.length * door.tileSize }
+}
+
 export const TOP_WALL_ROLES = topWallRules.pieces.slice(0, topWallRules.required)
 const mirroredRoles: Readonly<Record<string, string>> = topWallRules.mirrors
 export const TOP_WALL_ORIGINALS = TOP_WALL_ROLES.filter((role) => !mirroredRoles[role])
@@ -177,6 +216,7 @@ export type TileKindSettings =
   | { kind: 'material'; material: MaterialSettings }
   | { kind: 'tileset'; tileset: TilesetSettings }
   | { kind: 'wall'; wall: WallSettings }
+  | { kind: 'door'; door: DoorSettings }
 
 // ── 마무리 값 (문서의 `finish`) ──────────────────────────────
 
@@ -222,6 +262,8 @@ export type TileKindFinish =
       motion?: TileMotion | null
     }
   | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef; shade?: TileBlobRef } | null }
+  /** W96: 05 makes no picture of its own; the frames are the confirmed atlas as it is. */
+  | { kind: 'door' }
 
 // ── 내보내기 묶음 (game-workbench 모양) ─────────────────────
 
@@ -229,7 +271,9 @@ export type TileKindFinish =
 export const TILE_KIND_BUNDLE_FILES = {
   material: { tiles: 'tiles.png', json: 'material.json' },
   tileset: { tiles: 'tiles.png', lower: 'lower.png', variants: 'variants.png', json: 'tileset.json' },
-  wall: { high: 'walls.png', low: 'walls-low.png', shade: 'shade.png', json: 'wall.json' }
+  wall: { high: 'walls.png', low: 'walls-low.png', shade: 'shade.png', json: 'wall.json' },
+  /** W96: a door set goes out as one prop bundle per frame (docs/contracts/w96-box-door.md), not as a bundle of its own. */
+  door: { picture: 'prop.png', json: 'prop.json' }
 } as const
 
 /** `asset.json` of a tile-kind bundle: the kind and the production palette. The game writes its own motions. */
@@ -585,9 +629,22 @@ export function wallSettingsProblem(wall: WallSettings): string | null {
   return null
 }
 
+export function doorSettingsProblem(door: DoorSettings): string | null {
+  if (door.view !== 'top-down') return '문틀 벌은 위에서 봄 게임에서 만들 수 있습니다.'
+  if (!whole(door.tileSize, 8, 64)) return TILE_SIZE_TEXT
+  if (typeof door.wall !== 'string' || !door.wall) return '상자 안 벽 세트를 골라 주세요.'
+  if (typeof door.leaf !== 'string' || !door.leaf) return '문짝 재질 에셋을 골라 주세요.'
+  const states = DOOR_STATES.filter((state) => door.states.includes(state))
+  if (states.length !== door.states.length || !door.states.every((state, i) => state === states[i]) ||
+      states[0] !== 'closed' || states[1] !== 'open') return '닫힘과 열림은 꼭 만들고, 잠김은 고를 수 있습니다.'
+  if (!/^[a-z][a-z0-9_]{1,31}$/.test(door.exitSet)) return '벌 이름은 영문 소문자로 시작하고 소문자, 숫자, _를 써서 2–32자로 적어 주세요.'
+  return null
+}
+
 export function tileKindSettingsProblem(settings: TileKindSettings): string | null {
   if (settings.kind === 'material') return materialSettingsProblem(settings.material)
   if (settings.kind === 'tileset') return tilesetSettingsProblem(settings.tileset)
+  if (settings.kind === 'door') return doorSettingsProblem(settings.door)
   return wallSettingsProblem(settings.wall)
 }
 
@@ -692,6 +749,7 @@ export const REASON_CONFIRMABLE_CHECKS: Readonly<Record<TileKindStageId, readonl
   [TILESET_FINISH_STAGE]: ['neighbours'],
   // W95 box wall: the floor differs by room, so its two checks may be confirmed past with a reason.
   [WALL_FINISH_STAGE]: ['boxFloor', 'boxFoot'],
+  [DOOR_FINISH_STAGE]: [],
   [TILESET_MOTION_STAGE]: ['maskNeighbours', 'stillNeighbours']
 }
 export const CONFIRM_REASON_LIMIT = 200

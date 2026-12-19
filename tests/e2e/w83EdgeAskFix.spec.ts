@@ -104,7 +104,14 @@ test('W83 aifit2: 받기 중 픽셀 맞춤이 실패하면 다시 요청하거�
       await expect(stopped).toContainText('「앱이 만든 모양으로 계속」을 선택하세요.')
     }
     await acceptUntilStopped()
-    expect((await readAsk()).accepted?.candidateId).toBe(drawn.id)
+    const accepted = (await readAsk()).accepted
+    expect(accepted?.candidateId).toBe(drawn.id)
+    await expect(page.locator('.ws-note')).toHaveText('픽셀 맞춤 실패 · 다시 요청')
+    await page.locator('.ws-checks-btn').click()
+    const checks = page.getByRole('dialog', { name: '검사 목록' })
+    expect(accepted?.stopped?.reason).toBeTruthy()
+    await expect(checks.locator('.ws-check-text')).toHaveText(accepted!.stopped!.reason!)
+    await checks.getByRole('button', { name: '닫기' }).click()
     await stopped.getByRole('button', { name: '다시 요청', exact: true }).click({ timeout: 5_000 })
     await acceptUntilStopped()
     const retried = await readAsk()

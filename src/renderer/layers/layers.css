@@ -21,21 +21,13 @@
 .layer-pick { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; min-width: 0; padding: 0; }
 .layer-grip { color: #777; cursor: grab; }
 .layer-text { display: flex; flex-direction: column; min-width: 0; }
-.layer-title { display: flex; gap: 4px; min-width: 0; align-items: center; }
-.layer-picked { flex: none; visibility: hidden; font-size: 10px; }
-.layer-pick[aria-pressed="true"] .layer-picked { visibility: visible; }
 .layer-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.layer-state .chip { font-size: 10px; line-height: 14px; padding: 0 5px; }
 .layer-state { font-size: 11px; color: #a3a3a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layer-row-picked .layer-state { color: #404040; }
 .layer-toggle { min-width: 40px; padding-left: 6px; padding-right: 6px; }
 .layer-actions { display: flex; align-items: center; gap: 4px; min-height: 30px; }
 .layer-actions form { display: flex; gap: 4px; }
-.layer-actions-name { flex: 1; font-size: 11px; color: #a3a3a3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kind-still { background: #a3a3a3; }
-.kind-frames { background: #8fb3ff; }
-.kind-scroll { background: #7fd6c8; }
-.kind-values { background: #d6b27f; }
+.layer-actions-name { flex: 0 0 100%; font-size: 11px; color: #a3a3a3; overflow-wrap: anywhere; }
 
 .layer-center { min-width: 0; }
 .layer-stage { width: 100%; display: flex; align-items: center; justify-content: center; background: #000; border-radius: 6px; overflow: hidden; flex: none; }
@@ -96,7 +88,7 @@
 .stage-side.stage-side-narrow { width: 280px; }
 .layer-template { display: inline-flex; align-items: center; gap: 6px; }
 .layer-template form { display: inline-flex; gap: 4px; }
-.layer-template-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-template-note { max-width: 260px; overflow-wrap: anywhere; }
 
 /* M38 이펙트 레이어 편집: 캐릭터 줄과 시전 끝 선은 자리를 차지하지 않습니다.
    M45: 칸이 창 높이를 채우고 무대는 칸 안에 맞춰 줄어듭니다(안에서 스크롤하지 않음). 창이 아주 낮으면 화면 전체가 스크롤합니다. */

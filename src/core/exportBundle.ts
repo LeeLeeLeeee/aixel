@@ -12,6 +12,7 @@ import { exportRigFields } from './exportRig'
 import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
+import { publishDoorSet } from './kinds/doorExport'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
@@ -20,7 +21,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from './png'
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
-import { exportStageOf } from './stages/kinds'
+import { exportStageOf, readTileRequest } from './stages/kinds'
 import { findMotions, sameSource, type MotionSettings } from './stages/motions'
 import { heldArmOf } from './stages/heldArm'
 import { StageStore, type InputRef, type VersionFile } from './stage'
@@ -460,6 +461,13 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
   if (!version) throw new Error(`확정한 판이 없어 내보낼 수 없습니다(${stage.stageId} 단계). 먼저 확정해 주세요`)
+  if (asset.meta.kind === 'door') {
+    // W96: a door set goes out as one prop bundle per cell (kinds/doorExport.ts), not as its own bundle.
+    const settings = (await readTileRequest(asset))?.settings
+    if (settings?.kind !== 'door') throw new Error('문틀 벌 설정을 읽을 수 없습니다.')
+    const { dir, exportJson } = await publishDoorSet(lib, asset, stage, version as VersionFile<PixelDocument>, settings)
+    return { dir, exportJson: exportJson as unknown as ExportJson, olderSourceMotions: [] }
+  }
   const ctx = { blobs: asset.blobs, stage: { asset, id: stage.stageId }, exportGameId: options?.exportGameId }
   const isRig = stage.stageId === PARTS
   const baseSource = await bundleBase(asset, version)

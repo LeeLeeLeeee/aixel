@@ -33,7 +33,7 @@ async function assetsNamed(lib: Library, name: string) {
   return assets.filter(({ meta }) => meta.name === name)
 }
 
-test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 이름표가 세 크기에서 줄 안에 있고, 밀어 보기가 같은 자리를 맞춘다', async () => {
+test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대상과 이름표가 창 안에 있고, 밀어 보기가 같은 자리를 맞춘다', async () => {
   test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
   test.setTimeout(180_000)
   registerBuiltinMethods()
@@ -109,11 +109,22 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 이름표�
 
       // ④ 다시 요청 줄: 이름표와 칸이 줄 안에, 이름표를 가리키면 이름표가 잡힌다.
       await button(page, '시안 다시 요청').click()
-      for (const [width, height] of [[1440, 960], [1728, 1117], [1920, 1080]]) {
+      for (const [width, height] of [[1280, 760], [1280, 800], [1440, 960], [1728, 1117], [1920, 1080]]) {
         await page.setViewportSize({ width, height })
         const bar = (await page.locator('.ws-bar').boundingBox())!
         const picks = page.locator('.ws-bar .run-pick')
         await expect(picks).toHaveCount(3)
+        const tools = page.locator('.ws-bar-tools')
+        await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        const aiChoice = picks.first().locator('select')
+        const choiceRoom = await aiChoice.evaluate((select) => {
+          const style = getComputedStyle(select)
+          const measure = document.createElement('canvas').getContext('2d')!
+          measure.font = style.font
+          const labelWidths = Array.from((select as HTMLSelectElement).options, ({ text }) => measure.measureText(text).width)
+          return select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16 - Math.max(...labelWidths)
+        })
+        expect(choiceRoom, `${width} 실행할 AI 전체 이름`).toBeGreaterThanOrEqual(0)
         for (let i = 0; i < 3; i++) {
           const label = (await picks.nth(i).locator('.hint').boundingBox())!
           const field = (await picks.nth(i).locator('select, input').boundingBox())!
