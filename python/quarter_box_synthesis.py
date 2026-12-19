@@ -13,12 +13,12 @@ LIMITS = box.SYNTHESIS["checks"]
 WEST, EAST, RIM, LIP, FOOT = range(1, 6)
 
 
-def plane(size):
+def plane(size, offset=0):
     """Inverse projection of pixel centres on the floor, in half-tile units."""
     n = size // 2
     y, x = np.indices((n, size))
     d = (x - n + .5) / 2
-    return y + .5 + d, y + .5 - d
+    return y + .5 + offset + d, y + .5 + offset - d
 
 
 def elevation(role, size, low, u, v):
@@ -64,6 +64,14 @@ def projection(role, size, low):
     n = size // 2
     u, v = plane(size)
     heights = elevation(role, size, low, u, v)
+    if low and n % 2 and geometry(size)["lowHeight"] == 1:
+        # A one-pixel wall has no side below its cap to cover the half-row rounding
+        # at alternate origins. Include cap samples from both origins in the atlas.
+        shifted = elevation(role, size, low, u + .5, v + .5)
+        extra = (heights == 0) & (shifted == 1)
+        u[extra] += .5
+        v[extra] += .5
+        heights[extra] = 1
     z = np.full((high + n, size), -1)
     for level in range(high):
         z[high - level:high - level + n][heights > level] = level
@@ -217,9 +225,9 @@ def seam_marks(image, joins):
     return marks
 
 
-def project_floor(square, size):
+def project_floor(square, size, offset=0):
     n = size // 2
-    u, v = plane(size)
+    u, v = plane(size, offset)
     mask = (0 <= u) & (u < n) & (0 <= v) & (v < n)
     out = np.zeros((n, size, 4), np.uint8)
     scale = len(square) / n
@@ -247,14 +255,18 @@ def rooms(picture, size, count, floor, actor):
              for i in range(len(box.ROLES)) for j in range(count * 2)}
     shades = shade_pieces(size)
     shadows = [Image.fromarray(shades[role]) for role in box.SHADE_ROLES]
-    ground = project_floor(box.floor_tile(floor, size), size)
-    floor_image = Image.fromarray(ground)
-    doors = []
-    for axis in plane(size):
-        threshold = ground.copy()
-        threshold[..., :3] = box.half_up(ground[..., :3] * np.where(
-            (axis < n / 8) | (axis >= n * 7 / 8), 1, .6)[..., None])
-        doors.append(Image.fromarray(threshold))
+    square = box.floor_tile(floor, size)
+    floors = {}
+    # Rounding moves half-pixel origins down the screen. Sample the floor at that same offset.
+    for offset in (0, .5) if n % 2 else (0,):
+        ground = project_floor(square, size, offset)
+        doors = []
+        for axis in plane(size, offset):
+            threshold = ground.copy()
+            threshold[..., :3] = box.half_up(ground[..., :3] * np.where(
+                (axis < n / 8) | (axis >= n * 7 / 8), 1, .6)[..., None])
+            doors.append(Image.fromarray(threshold))
+        floors[offset] = Image.fromarray(ground), doors
     unfit = []
     for plan, rows in enumerate(plans):
         # Choose the actor's cell once. Even-sized rooms have several equally central cells.
@@ -272,6 +284,7 @@ def rooms(picture, size, count, floor, actor):
                 cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
                 for x, y in cells:
                     px, py = positions(size, h, x, y)["shade"]
+                    floor_image, doors = floors[py - (x + y) * n / 2]
                     tile = floor_image if room.rows[y][x] == "." else doors[int(y in (0, h - 1))]
                     frame.alpha_composite(tile, (left + px, top + py))
                     if (x, y) in room.shades:

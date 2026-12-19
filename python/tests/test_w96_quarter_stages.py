@@ -61,6 +61,16 @@ class QuarterStagesTest(Tools):
         self.assertFalse(checks["boxSeams"]["ok"])
         self.assertFalse(checks["boxSeams"]["restoreAreas"])
 
+    def test_rounded_origins_leave_no_holes_in_rooms(self):
+        from kinds_wall import sample_actor
+        for size in (10, 14):
+            image = q.compose(dark_earth(), size, 1)
+            sheet, _, _ = q.rooms(image, size, 1, None, sample_actor(size))
+            solid = np.asarray(sheet)[..., 3] > 0
+            holes = (~solid[1:-1, 1:-1] & solid[:-2, 1:-1] & solid[2:, 1:-1]
+                     & solid[1:-1, :-2] & solid[1:-1, 2:])
+            self.assertEqual(holes.sum(), 0, size)
+
     def test_unfit_cells_count_once_across_all_views(self):
         cases = FIXTURE["cases"]
         rows = [case["rows"] for case in cases]
