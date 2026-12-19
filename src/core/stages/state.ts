@@ -1341,7 +1341,7 @@ export async function withOldTouch(ctx: StageContext, document: PixelDocument, o
   if (ctx.id !== TOUCH || !old) return document
   // W95 (w95-box-wall.md 3절): a box wall's 손질 starts clean on the new synthesis; the old edits are the old material's colours.
   const tile = (await readTileRequest(ctx.asset))?.settings
-  if (tile?.kind === 'wall' && isBoxWall(tile.wall)) return document
+  if (tile?.kind === 'door' || (tile?.kind === 'wall' && isBoxWall(tile.wall))) return document
   const image = await ctx.asset.blobs.put(encodePng(await body(ctx.asset, old)), 'png')
   return { ...document, layers: [reference(`old-${randomUUID()}`, '이전 손질본', image), ...document.layers] }
 }

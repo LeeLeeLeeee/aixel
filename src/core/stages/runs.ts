@@ -29,6 +29,7 @@ import { composedIsland } from '../kinds/tileCompose'
 import { acceptedEdge, askedEdge } from '../kinds/tileEdgeAsk'
 import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
+import { doorWall } from './doorRoom'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
@@ -841,7 +842,7 @@ export async function previewTilePalette(
   const tile = await readTileRequest(ctx.asset)
   if (!tile || ctx.id !== PIXEL) throw new Error('타일의 픽셀 단계에서 팔레트를 미리 볼 수 있습니다.')
   // W95: 02 of a box wall composes in the material's own colours; its palette step is 03.
-  if (tile.fit === 'box-wall') return { ok: true, skipped: true }
+  if (tile.fit === 'box-wall' || tile.fit === 'box-door') return { ok: true, skipped: true }
   if (!validTileColors(additions)) throw new Error('팔레트에 넣을 색을 다시 골라 주세요.')
   refuseLogicalSize(ctx, { kind: 'stage', logicalSize })
   const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
@@ -871,7 +872,7 @@ export async function previewTilePalette(
       `data:image/png;base64,${(await readFile(join(dir, `${name}.png`))).toString('base64')}`))
     const settings = tile.settings
     const tileSize = settings.kind === 'material' ? settings.material.tileSize
-      : settings.kind === 'tileset' ? settings.tileset.tileSize : settings.wall.tileSize
+      : settings.kind === 'tileset' ? settings.tileset.tileSize : settings.kind === 'door' ? settings.door.tileSize : settings.wall.tileSize
     return { ok: true, ...report, before, after, tileSize }
   } catch (error) {
     const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim() : ''
@@ -1147,7 +1148,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   })
   const image = decodePng(bytes)
   const expectedPalette = choice ? [...new Set([...choice.base, ...choice.additions])] : inputPalette
-  const composed = fromDesign && tile?.fit === 'box-wall'
+  const composed = fromDesign && (tile?.fit === 'box-wall' || tile?.fit === 'box-door')
   validatePixelOutput(image, report.palette, expectedPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length', composed)
   if (redo?.kind === 'painted') {
     const marked = new Set(redo.cells.map(({ x, y }) => `${x},${y}`))
@@ -1500,6 +1501,9 @@ async function prepareTilePixelInputs(
   fromDesign: boolean, runDir: string, palette: StageDefaults['palette']
 ) {
   const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
+  // W96: a door set composes at 02 from its pinned wall set's atlas, beside the leaf material in input.png.
+  await rm(join(runDir, 'wall.png'), { force: true })
+  if (tile?.settings.kind === 'door') await writeFile(join(runDir, 'wall.png'), (await doorWall(prepared.asset, prepared, tile.settings)).png)
   // M54: a design the app joined from two materials (or 경계 다듬기 redrew) gets its island and band, so 02 puts the
   // materials back outside the band. Any other confirmed design, an older hand-drawn one included, stays as drawn.
   await rm(join(runDir, 'island-base.png'), { force: true })

@@ -17,7 +17,7 @@ import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './l
 // ── 종류 ───────────────────────────────────────────────────
 
 /** Same ids as core `ASSET_KINDS` (src/core/asset.ts). `src/core/kinds/registry.ts` checks that the two lists match. */
-export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'effect'
+export type KindId = 'character' | 'item' | 'prop' | 'material' | 'tileset' | 'wall' | 'door' | 'effect'
 
 /** The kinds M6a makes besides characters. */
 export type M6aKind = 'item' | 'prop' | 'effect'
@@ -43,7 +43,8 @@ export const KIND_CARDS: readonly KindCard[] = [
   { id: 'effect', label: '이펙트', examples: '불꽃, 먼지, 베기 자국', closedWhy: null },
   { id: 'material', label: '재질', examples: '돌바닥, 풀, 천', closedWhy: null },
   { id: 'tileset', label: '타일셋', examples: '풀과 흙 경계, 벽', closedWhy: null },
-  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null }
+  { id: 'wall', label: '벽 세트', examples: '석벽, 목재 벽', closedWhy: null },
+  { id: 'door', label: '문틀 벌', examples: '상자 벽의 네 방향 문', closedWhy: null }
 ]
 
 // ── 단계 이름 ──────────────────────────────────────────────

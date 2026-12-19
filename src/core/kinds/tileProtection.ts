@@ -7,7 +7,7 @@ import { decodePng, pixelAt, type Rgba } from '../png'
 import { readTileRequest } from '../stages/kinds'
 import { isTileKind } from './tileStages'
 import { tilesetBoundaryBand } from './tileReferences'
-import { TOP_WALL_ORIGINALS, isBoxWall, topWallFace, wallPieceHeight, materialCanvas, tilesetCanvas, tilesetTileSize, wallSlots, type TileKindSettings, type WallSettings } from '../../shared/tileKinds'
+import { TOP_WALL_ORIGINALS, isBoxWall, topWallFace, wallPieceHeight, materialCanvas, tilesetCanvas, tilesetTileSize, wallSlots, type TileKindSettings, type WallSettings, doorCanvas } from '../../shared/tileKinds'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 
 const adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const
@@ -60,7 +60,7 @@ type MortarSettings = Extract<TileKindSettings, { kind: 'material' | 'wall' }>
  * W95 (w95-box-wall.md 5-5): a box wall keeps no cell from a person. Its joins are on the edge cells of its pieces, so
  * the cells a failing 조각 이음 points at must be paintable; nothing is pinned and no outline is guarded.
  */
-export const paintsEveryCell = (settings: TileKindSettings): boolean => settings.kind === 'wall' && isBoxWall(settings.wall)
+export const paintsEveryCell = (settings: TileKindSettings): boolean => settings.kind === 'door' || (settings.kind === 'wall' && isBoxWall(settings.wall))
 
 function tileFaces(settings: MortarSettings, { width, height, data }: Rgba): (x: number, y: number) => number {
   const faces = settings.kind === 'wall' ? wallFaces(settings.wall) : undefined
@@ -107,6 +107,11 @@ export function tileMortarCells(settings: MortarSettings, picture: Rgba): number
 
 export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number, mortar?: number[], repair = false): Uint8Array {
   const { width, height, data } = picture
+  // W96: a door set, like a box wall, keeps no cell from a person.
+  if (settings.kind === 'door') {
+    const canvas = doorCanvas(settings.door)
+    return new Uint8Array(width * height).fill(canvas.width === width && canvas.height === height ? 1 : 0)
+  }
   const size = settings.kind === 'material' ? materialCanvas(settings.material) : settings.kind === 'wall' ? wallSlots(settings.wall)
     : cutIndex === undefined ? tilesetCanvas(settings.tileset) : tilesetTileSize(settings.tileset)
   if (size.width !== width || size.height !== height) return new Uint8Array(width * height)

@@ -22,12 +22,12 @@ import type { CellPoint } from '../../shared/stages'
 
 /** The `finish` kind each kind panel's stage keeps. 04 프레임 keeps none. */
 export const PANEL_FINISH: Readonly<Record<KindPanel, KindFinish['kind'] | null>> = {
-  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall', 'tile-motion': 'tileset'
+  item: 'item', poses: 'poses', prop: 'prop', 'effect-frames': null, layers: null, effect: 'effect', material: 'material', tileset: 'tileset', wall: 'wall', door: 'door', 'tile-motion': 'tileset'
 }
 
 /** What a finish of each kind is called in sentences. */
-const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값', material: '변형', tileset: '타일 배치와 비중', wall: '벽 조각' }
-const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트', material: '재질', tileset: '타일셋', wall: '벽 세트' }
+const FINISH_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '잡는 점', poses: '자세의 점', prop: '마무리 값', effect: '마무리 값', material: '변형', tileset: '타일 배치와 비중', wall: '벽 조각', door: '문틀' }
+const KIND_NAMES: Readonly<Record<KindFinish['kind'], string>> = { item: '아이템', poses: '자세', prop: '소품', effect: '이펙트', material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
 
 const point = (value: unknown, what: string): CellPoint => {
   const raw = asRecord(value, what)

@@ -1,4 +1,5 @@
 import { CodedError } from '../core/errorCauses'
+import { isBoxWall } from '../shared/tileKinds'
 import { captureError, handleErrorIpc } from './errorJournal'
 import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
 import { readTestMap, saveTestMap, testMapUnderlays } from '../core/kinds/tileTestMap'
@@ -950,11 +951,12 @@ export function registerStageIpc(): void {
         const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
         const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
         const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
-        const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
+        const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' || asset.meta.kind === 'wall' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,
           ...(settings?.kind === 'material' && { view: settings.material.view }),
           // W95: a box wall's floor is a top-down material or tileset.
           ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
+          ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize } }),
           ...(propPalette?.length ? { propPalette } : {}),
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))

@@ -21,6 +21,7 @@ FACE_OF = RULES["sides"]
 LUMA = wall.LUMA
 # The sample room's door cells and the side each faces: the floor next to it tells the wall it stands in.
 SIDE_OF_FLOOR = {(0, 1): "up", (0, -1): "down", (1, 0): "side", (-1, 0): "side-right"}
+LABELS = {"doorSeams": "문틀과 벽 이음", "doorLight": "문짝 밝기 순서", "doorStates": "상태끼리 같은 틀"}
 
 
 def parts(size):

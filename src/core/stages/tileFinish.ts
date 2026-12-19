@@ -1,4 +1,5 @@
 import { skipPatterns } from '../../shared/checkSettings'
+import { doorWall } from './doorRoom'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { framePng } from '../kinds/run'
 import { materialFinishOf, runTileMode, swatchLayerBlob, tilesetFinishOf, wallFinishOf, type TileRunOutput } from '../kinds/tileRun'
@@ -100,6 +101,10 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
         output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
       }
     }
+  } else if (settings.kind === 'door') {
+    const wall = await doorWall(asset, prepared, settings)
+    output = await runTileMode(asset, { mode: 'door', settings, document: source, wall: wall.png, floor: wall.floor }, dir, toolOptions)
+    if (!check || options.tileRepair) document = { ...source, finish: { kind: 'door' } }
   } else {
     const actorPng = await wallActorPng(asset, settings.wall.actor)
     floor = await wallFloor(asset, settings)

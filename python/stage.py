@@ -529,6 +529,8 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
 TILE_FITS = {"tile": "material", "island": "tileset", "wall": "wall"}
 # W95: a box wall is composed from its material, not fitted: it never goes through TILE_FITS and tile_fit.
 BOX_WALL_FIT = "box-wall"
+# W96: a door set is composed by rule from its wall set (wall.png) and its leaf material (input.png).
+BOX_DOOR_FIT = "box-door"
 
 
 def box_wall_pixelize(source, spec, skips):
@@ -552,6 +554,38 @@ def box_wall_pixelize(source, spec, skips):
     return image, colors, skips.keep([box_check(row) for row in rows])
 
 
+def box_door_pixelize(source, spec, run_dir):
+    """02 of a door set: the four sides × its states drawn by rule from the pinned wall set's atlas, the leaf material
+    lit like each wall face. The palette is 03's; one the game does not give is proposed from the atlas."""
+    import box_door
+    import box_wall
+
+    door = spec["kindSpec"]["door"]
+    wall_file = run_dir / "wall.png"
+    if not wall_file.exists():
+        raise StageFailure("design", "벽 세트 그림이 없습니다.", "wall.png 없음", "문틀은 벽 세트에 맞춰 그립니다.",
+                           "디자인 단계에서 벽 세트를 다시 골라 주세요.")
+    pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
+    leaf = box_door.leaf_sample(source, door["tileSize"])
+    image = np.ascontiguousarray(box_door.atlas(box_door.compose(pieces, leaf, door["states"]), door["states"]))
+    return image, spec["palette"] or suggested_palette(image, spec["maxColors"])
+
+
+def box_door_notices(image, spec, run_dir):
+    """The door rows 05 blocks on, told early as notices on the picture as it is now (when the wall set is at hand)."""
+    import box_door
+    import box_wall
+
+    door = spec["kindSpec"]["door"]
+    wall_file = run_dir / "wall.png"
+    if not wall_file.exists():
+        return []
+    pieces = box_wall.from_atlas(pixel.load_rgba(wall_file), door["tileSize"])
+    doors = box_door.from_atlas(image, door["tileSize"], door["states"])
+    return [check(row["id"], box_door.LABELS[row["id"]], row["ok"], row["detail"], "맞음" if row["ok"] else "다름")
+            for row in box_door.checks(doors, pieces)]
+
+
 def box_wall_inspect(image, spec, colors, skips, palette=True):
     """02–04 checks of a box wall: the atlas size, every cell opaque, and from 03 on the palette. The light and join
     checks 05 blocks on are told here early, as notices, on the picture as it is now."""
@@ -568,7 +602,7 @@ def box_wall_inspect(image, spec, colors, skips, palette=True):
         off = ~holes & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
         checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.",
                             f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
-    if fits and not holes.any():
+    if fits and not holes.any() and "wall" in spec["kindSpec"]:
         checks.extend(box_piece_checks(image, spec["kindSpec"]["wall"]["tileSize"], level="notice", skips=skips))
     return checks
 
@@ -956,12 +990,15 @@ def main(run_dir):
     source = pixel.load_rgba(run_dir / "input.png")
     colors, recovered, grid = spec["palette"], None, None
     cleanup = {"cleaned": None}
-    box = spec.get("fit") == BOX_WALL_FIT
+    door = spec.get("fit") == BOX_DOOR_FIT
+    box = door or spec.get("fit") == BOX_WALL_FIT
     tile = box or spec.get("fit") in TILE_FITS
     dither = quality.pattern_mask(source.shape[:2], spec.get("dither"))
     skips = Skips(spec)
     if spec.get("check") and tile:
         checks = box_wall_inspect(source, spec, colors, skips) if box else tile_inspect(source, spec, colors, skips)
+        if door and all(row["ok"] for row in checks):
+            checks += skips.keep(box_door_notices(source, spec, run_dir))
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": [], "skipped": skips.skipped},
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
@@ -976,7 +1013,10 @@ def main(run_dir):
         return
     notes = []
     design, design_height = None, None
-    if spec["stageId"] == "02-pixel" and spec["fromDesign"] and box:
+    if spec["stageId"] == "02-pixel" and spec["fromDesign"] and door:
+        image, colors = box_door_pixelize(source, spec, run_dir)
+        print("벽 세트에 맞춰 문틀을 그렸습니다", flush=True)
+    elif spec["stageId"] == "02-pixel" and spec["fromDesign"] and box:
         image, colors, notes = box_wall_pixelize(source, spec, skips)
         print("재질로 벽 조각을 합성했습니다", flush=True)
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"] and tile:
@@ -1044,6 +1084,8 @@ def main(run_dir):
     if box:
         composed = spec["stageId"] == "02-pixel" and spec["fromDesign"]
         checks, proposals = [*box_wall_inspect(image, spec, colors, skips, palette=not composed), *notes], []
+        if door and all(row["ok"] for row in checks):
+            checks += skips.keep(box_door_notices(image, spec, run_dir))
     elif tile:
         checks, proposals = [*tile_inspect(image, spec, colors, skips), *skips.keep(notes)], []
     else:

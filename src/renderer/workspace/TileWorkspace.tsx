@@ -65,7 +65,7 @@ type Props = {
   }
 }
 
-const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트' }
+const draftLabels = { material: '재질', tileset: '타일셋', wall: '벽 세트', door: '문틀 벌' }
 // W83 E2: the stages that make the 16 pieces, one 「16조각」 tab.
 const PIECE_STAGES = ['01-design', '02-pixel', '03-clean'] as const
 

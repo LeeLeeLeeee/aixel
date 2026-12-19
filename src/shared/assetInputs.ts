@@ -126,6 +126,8 @@ export interface AssetOutputChoice {
   /** W85: the game the asset was made for (null: 프로필 없음), and a material's view (W95: a tileset's too), so a tileset's material list can say whose it is. */
   gameId?: string | null
   view?: 'side' | 'top-down' | 'quarter'
+  /** W96: a 「상자 안」 wall set's cell, so 문틀 벌 lists only those. */
+  boxWall?: { tileSize: number }
 }
 
 /**

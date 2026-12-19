@@ -157,7 +157,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const floor = /^[\w-]+$/.test(settings.wall.floor) ? await openAsset(lib, settings.wall.floor).catch(() => null) : null
     if (floor?.meta.kind !== 'material' && floor?.meta.kind !== 'tileset') throw new Error('견본 방의 바닥은 이 라이브러리의 재질이나 타일셋으로 골라 주세요')
   }
-  const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
+  const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall' || settings.kind === 'door'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)
   const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
