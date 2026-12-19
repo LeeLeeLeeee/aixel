@@ -1,0 +1,251 @@
+"""Projection, material and atlas checks for W96 quarter box walls."""
+
+from functools import lru_cache
+from typing import NamedTuple
+
+import numpy as np
+
+import box_wall as box
+from quarter_box_wall import RULES, geometry
+
+LIGHT = box.SYNTHESIS["quarter"]
+LIMITS = box.SYNTHESIS["checks"]
+WEST, EAST, RIM, LIP, FOOT = range(1, 6)
+
+
+def plane(size):
+    """Inverse projection of pixel centres on the floor, in half-tile units."""
+    n = size // 2
+    y, x = np.indices((n, size))
+    d = (x - n + .5) / 2
+    return y + .5 + d, y + .5 - d
+
+
+def elevation(role, size, low, u, v):
+    n = size // 2
+    w = n * RULES["thickness"]
+    dim = geometry(size)
+    high, front = dim["highHeight"], dim["lowHeight"]
+    sides = role.split("-")[-2:]
+    bands = {"top": v >= n - w, "bottom": v < w, "left": u >= n - w, "right": u < w}
+    inside = (0 <= u) & (u < n) & (0 <= v) & (v < n)
+    outer = role.startswith("outer")
+    inside &= (np.all if outer else np.any)([bands[side] for side in sides], axis=0)
+    height = high
+    if low and role in RULES["transition"]:
+        # The first and last sample centres are a quarter pixel from the ends of the overlap.
+        a, b = (u, v) if "top" in sides else (v, u)
+        t = np.clip((a - .25) / (w - .5), 0, 1)
+        if not outer:
+            t = np.where(b >= n - w, 1 - t, 1)
+        steps = RULES["cornerSteps"]
+        height = box.half_up(high + (front - high) * box.half_up(t * steps) / steps)
+    elif low and all(side in RULES["front"] for side in sides):
+        height = front
+    return np.where(inside, height, 0).astype(int)
+
+
+class Projection(NamedTuple):
+    band: np.ndarray
+    along: np.ndarray
+    depth: np.ndarray
+    gain: np.ndarray
+    join: np.ndarray
+
+
+@lru_cache(maxsize=48)
+def projection(role, size, low):
+    """Resolve occlusion by projecting the footprint from the floor up, once per role and bank."""
+    high = geometry(size)["highHeight"]
+    n = size // 2
+    u, v = plane(size)
+    heights = elevation(role, size, low, u, v)
+    z = np.full((high + n, size), -1)
+    for level in range(high):
+        z[high - level:high - level + n][heights > level] = level
+    y, x = np.indices(z.shape)
+    row = np.clip(y - high + z, 0, n - 1)
+    u, v, height = u[row, x], v[row, x], heights[row, x]
+    du = elevation(role, size, low, u + 1, v)
+    dv = elevation(role, size, low, u, v + 1)
+    a, b = np.floor(u).astype(int), np.floor(v).astype(int)
+    across = "top" in role or "bottom" in role
+    cap = z + 1 == height
+    lip = ((du < height) & ((a < n - 1) | (not across))) | ((dv < height) & ((b < n - 1) | across))
+    east = (dv <= z) & ((du > z) | across)
+    along = np.where(np.where(cap, across, east), a, b)
+    depth = np.where(cap, b if across else a, high - 1 - z)
+    foot = z < np.maximum(1, box.half_up(height * LIGHT["footWidth"]))
+    band = np.where(cap, np.where(lip, LIP, RIM), np.where(foot, FOOT, np.where(east, EAST, WEST)))
+    band[z < 0] = 0
+    gain = np.choose(band, [0, LIGHT["west"], LIGHT["east"], LIGHT["rim"], LIGHT["lip"], LIGHT["foot"]])
+    gain *= np.where((band == WEST) | (band == EAST),
+                     1 - LIGHT["falloff"] * (1 - (z + 1) / np.maximum(height, 1)) ** 2, 1)
+    # All variants meet on the same material column. Match equal levels and faces across both banks.
+    ends = ((along == 0) | (along == n - 1)) & (band != 0)
+    join = np.where(ends, (band * (high + 1) + height) * (high + 1) + np.where(cap, 0, z), 0)
+    return Projection(band, along, depth, gain, join)
+
+
+def layers(size, count):
+    for bank, name in enumerate(RULES["banks"]):
+        for col, role in enumerate(box.ROLES):
+            tile = projection(role, size, name == "low")
+            for variant in range(count):
+                row = bank * count + variant
+                yield (slice(row * size * 2, (row + 1) * size * 2), slice(col * size, (col + 1) * size)), tile, variant
+
+
+def masks(size, count):
+    shape = (len(RULES["banks"]) * count * 2 * size, len(box.ROLES) * size)
+    bands, joins = np.zeros(shape, np.uint8), np.zeros(shape, int)
+    for at, tile, _ in layers(size, count):
+        bands[at], joins[at] = tile.band, tile.join
+    return bands, joins
+
+
+def texture(material, size):
+    period = size // 2 * box.RULES["variants"]["max"]
+    return box.material_strip(material, period, 1)
+
+
+def compose(material, size, count, tone=None):
+    strip = texture(material, size)
+    if tone != "preserve":
+        strip = box.toned(strip)
+    line = box.line_colour(strip)
+    line = box.scaled(line, (strip @ box.LUMA).mean() / max(1, line @ box.LUMA))
+    atlas = np.zeros((len(RULES["banks"]) * count * size * 2, len(box.ROLES) * size, 4), np.uint8)
+    for at, tile, variant in layers(size, count):
+        along = np.where(tile.join > 0, 0, variant * (size // 2) + tile.along)
+        depth = np.where((tile.join > 0) & (tile.band == RIM), 0, tile.depth)
+        rgb = strip[depth % len(strip), along % len(strip)]
+        rgb[(tile.band == LIP) | (tile.band == FOOT)] = line
+        atlas[at][..., :3] = box.half_up(box.scaled(rgb, tile.gain))
+        atlas[at][..., 3] = (tile.band > 0) * 255
+    return atlas
+
+
+def face_lights(image, bands, size, count):
+    """Check each variant on the long visible faces of the four high straight pieces."""
+    faces = (slice(0, count * 2 * size), slice(0, len(box.FACES) * size))
+    light = (image[faces][..., :3] @ box.LUMA).reshape(count, -1)
+    labels = bands[faces].reshape(count, -1)
+    return np.array([[row[mask == face].mean() for face in (WEST, EAST)]
+                     for row, mask in zip(light, labels)])
+
+
+def ordered(lights, dark, bright):
+    return (lights.min() > 0 and dark * LIMITS["foot"] <= lights.min() + box.TIE
+            and lights.max() * LIMITS["rim"] <= bright + box.TIE
+            and np.all(lights[:, 0] * LIMITS["order"] <= lights[:, 1] + box.TIE))
+
+
+def palette_pieces(source, mapped, size, count, colors, floor, material):
+    from pixel import rgbs, to_palette
+
+    bands, _ = masks(size, count)
+    lip, foot = bands == LIP, bands == FOOT
+    palette = rgbs(colors)
+    light = palette @ box.LUMA
+    raw_lip, raw_foot = source[lip, :3].mean(axis=0), source[foot, :3].mean(axis=0)
+    reference = raw_lip if material is None else box.line_colour(texture(material, size))
+    _, line = box.line_palette(palette, reference)
+    lights = face_lights(mapped, bands, size, count)
+    if not ordered(lights, light.min(), light.max()):
+        ramp = box.palette_ramp(light, face_lights(source, bands, size, count).mean(axis=0), LIMITS)
+        if ramp is not None:
+            # Quantize within two disjoint ranges so texture survives a coarse game palette.
+            for face, low, high in ((WEST, light.min() * LIMITS["foot"], ramp[0]),
+                                    (EAST, ramp[0] * LIMITS["order"], light.max() / LIMITS["rim"])):
+                allowed = [c for c, value in zip(colors, light) if low - box.TIE <= value <= high + box.TIE]
+                mask = bands == face
+                mapped[mask, :3] = to_palette(source[mask, None], allowed)[:, 0, :3]
+            lights = face_lights(mapped, bands, size, count)
+    mapped[foot, :3] = box.palette_foot(light, lights, line, raw_foot, floor, size)
+    mapped[lip, :3] = line(raw_lip, light + box.TIE >= lights.max() * LIMITS["rim"], light.argmax())
+    return mapped
+
+
+def seam_marks(image, joins):
+    """Find broken end columns, including the last/first variant and the high ends of the lowered bank."""
+    marks = joins > 0
+    keys, inverse = np.unique(joins[marks], return_inverse=True)
+    values = image[marks, :3]
+    low = np.full((len(keys), 3), 255, np.uint8)
+    high = np.zeros_like(low)
+    np.minimum.at(low, inverse.reshape(-1), values)
+    np.maximum.at(high, inverse.reshape(-1), values)
+    marks[marks] = (low != high).any(axis=1)[inverse.reshape(-1)]
+    return marks
+
+
+def project_floor(square, size):
+    n = size // 2
+    u, v = plane(size)
+    mask = (0 <= u) & (u < n) & (0 <= v) & (v < n)
+    out = np.zeros((n, size, 4), np.uint8)
+    scale = len(square) / n
+    out[mask] = square[(v[mask] * scale).astype(int), (u[mask] * scale).astype(int)]
+    return out
+
+
+def shade_pieces(size):
+    return {role: project_floor(piece, size) for role, piece in box.shade_pieces(size // 2).items()}
+
+
+def rooms(picture, size, count, floor, actor):
+    """Review sheet: one column per clockwise turn, two rows (high, low) per plan."""
+    from PIL import Image
+    from quarter_box_wall import positions, room_pieces
+
+    n = size // 2
+    high = geometry(size)["highHeight"]
+    plans = LIGHT["rooms"]
+    extent = max(len(rows) + len(rows[0]) for rows in plans)
+    width, height = extent * n + size, high + (extent * n + 1) // 2 + size
+    sheet = Image.new("RGBA", (4 * width, len(plans) * 2 * height))
+    walls = Image.fromarray(picture)
+    tiles = {(i, j): walls.crop((i * size, j * 2 * size, (i + 1) * size, (j + 1) * 2 * size))
+             for i in range(len(box.ROLES)) for j in range(count * 2)}
+    shades = shade_pieces(size)
+    shadows = [Image.fromarray(shades[role]) for role in box.SHADE_ROLES]
+    ground = project_floor(box.floor_tile(floor, size), size)
+    floor_image = Image.fromarray(ground)
+    doors = []
+    for axis in plane(size):
+        threshold = ground.copy()
+        threshold[..., :3] = box.half_up(ground[..., :3] * np.where(
+            (axis < n / 8) | (axis >= n * 7 / 8), 1, .6)[..., None])
+        doors.append(Image.fromarray(threshold))
+    unfit = []
+    for plan, rows in enumerate(plans):
+        for turns in range(4):
+            for low in (False, True):
+                room = room_pieces(rows, turns, low, count)
+                if not low:
+                    unfit.extend((plan, turns, cell) for cell in room.unfit + room.unclosed)
+                w, h = len(room.rows[0]), len(room.rows)
+                left = (width - (w + h) * n) // 2
+                top = high + (height - high - (w + h) * n // 2) // 2
+                frame = Image.new("RGBA", (width, height))
+                cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
+                centre = min((p for p in cells if room.rows[p[1]][p[0]] == "."),
+                             key=lambda p: (2 * p[0] - w + 1) ** 2 + (2 * p[1] - h + 1) ** 2)
+                for x, y in cells:
+                    px, py = positions(size, h, x, y)["shade"]
+                    tile = floor_image if room.rows[y][x] == "." else doors[int(y in (0, h - 1))]
+                    frame.alpha_composite(tile, (left + px, top + py))
+                    if (x, y) in room.shades:
+                        frame.alpha_composite(shadows[room.shades[x, y]], (left + px, top + py))
+                for x, y in sorted([*room.pieces, centre], key=sum):
+                    pos = positions(size, h, x, y)
+                    if (x, y) == centre:
+                        px, py = pos["shade"]
+                        frame.alpha_composite(actor, (left + px + n - actor.width // 2,
+                                                      top + py + (n + 1) // 2 - actor.height))
+                        continue
+                    px, py = pos["wall"]
+                    frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
+                sheet.paste(frame, (turns * width, (2 * plan + low) * height))
+    return sheet, shades, unfit

@@ -406,11 +406,11 @@ def straight_lights(pieces, size, depths):
 
 
 def palette_ramp(light, wanted, limits):
-    """Find palette levels for four faces, reserving room for the foot below and the rim above."""
+    """Find palette levels for the requested faces, reserving room for the foot below and the rim above."""
     levels = np.unique(light)
     ceiling = levels[-1] / limits["rim"]
     ceilings = []
-    for _ in LIGHT_ORDER:
+    for _ in wanted:
         possible = levels[(levels > 0) & (levels <= ceiling + TIE)]
         if not possible.size:
             return None
@@ -450,6 +450,43 @@ def fit_slope(sample, colors, low, high, anchor):
     return None if best is None else best[1:]
 
 
+def line_palette(palette, reference):
+    """Choose a light or dark line in the material colour family whenever the palette allows it."""
+    light = palette @ LUMA
+    hue, saturation, _ = hsv(palette).T
+    family = SYNTHESIS["lineColor"]
+    ref_hue, ref_sat, _ = hsv(reference)
+    difference = abs(hue_delta(ref_hue, hue))
+    neutral = saturation < family["neutralSaturation"]
+    same_hue = neutral if ref_sat < family["neutralSaturation"] else ~neutral & (difference <= family["hueDegrees"])
+    same = same_hue & (neutral | (abs(saturation - ref_sat) <= family["saturation"]))
+    nearest = saturation if ref_sat < family["neutralSaturation"] else np.where(neutral, 180, difference)
+
+    def line(wanted, eligible, fallback):
+        choices = np.flatnonzero(eligible & same)
+        if not choices.size:
+            choices = np.flatnonzero(eligible)
+            if not choices.size:
+                return palette[fallback]
+            choices = choices[nearest[choices] == nearest[choices].min()]
+        return palette[choices[abs(light[choices] - wanted @ LUMA).argmin()]]
+
+    return same_hue, line
+
+
+def palette_foot(light, lights, line, raw_foot, floor, size):
+    limits = SYNTHESIS["checks"]
+    ground = ground_colour(floor, size)
+    dark = light * limits["foot"] <= lights.min() + TIE
+    if ground is not None:
+        floor_light = float(ground @ LUMA)
+        dark &= light < floor_light
+        separated = dark & (light * limits["foot"] <= floor_light + TIE)
+        if separated.any():
+            dark = separated
+    return line(raw_foot, dark, light.argmin())
+
+
 def palette_pieces(source, mapped, size, colors, floor, material=None):
     """Keep ordinary quantization where it holds, and draw the rules' lines in the palette."""
     from pixel import rgbs, to_palette
@@ -457,9 +494,7 @@ def palette_pieces(source, mapped, size, colors, floor, material=None):
     pieces, drawn = from_atlas(source, size), from_atlas(mapped, size)
     palette = rgbs(colors)
     light = palette @ LUMA
-    hue, saturation, _ = hsv(palette).T
     limits = SYNTHESIS["checks"]
-    family = SYNTHESIS["lineColor"]
     lip, foot = line_rows(size)
     raw_foot = pieces[0]["top"][foot.start, size // 2, :3]
     edge = lip if lip.start < lip.stop else slice(0, lip.stop)
@@ -469,12 +504,7 @@ def palette_pieces(source, mapped, size, colors, floor, material=None):
     else:
         # Older inputs without the original material still have the drawn line colours.
         reference = raw_foot if raw_foot.max() - raw_foot.min() > 1 else raw_lip
-    ref_hue, ref_sat, _ = hsv(reference)
-    difference = abs(hue_delta(ref_hue, hue))
-    neutral = saturation < family["neutralSaturation"]
-    same_hue = neutral if ref_sat < family["neutralSaturation"] else ~neutral & (difference <= family["hueDegrees"])
-    same = same_hue & (neutral | (abs(saturation - ref_sat) <= family["saturation"]))
-    nearest = saturation if ref_sat < family["neutralSaturation"] else np.where(neutral, 180, difference)
+    same_hue, line = line_palette(palette, reference)
 
     slope = slice(lip.stop, foot.start)
     lights = straight_lights(drawn, size, slope)
@@ -513,24 +543,7 @@ def palette_pieces(source, mapped, size, colors, floor, material=None):
             low = (high if fit is None else means) * limits["order"]
         lights = straight_lights(drawn, size, slope)
 
-    def line(wanted, eligible, fallback):
-        choices = np.flatnonzero(eligible & same)
-        if not choices.size:
-            choices = np.flatnonzero(eligible)
-            if not choices.size:
-                return palette[fallback]
-            choices = choices[nearest[choices] == nearest[choices].min()]
-        return palette[choices[abs(light[choices] - wanted @ LUMA).argmin()]]
-
-    ground = ground_colour(floor, size)
-    dark = light * limits["foot"] <= lights.min() + TIE
-    if ground is not None:
-        floor_light = float(ground @ LUMA)
-        dark &= light < floor_light
-        separated = dark & (light * limits["foot"] <= floor_light + TIE)
-        if separated.any():
-            dark = separated
-    foot_colour = line(raw_foot, dark, light.argmin())
+    foot_colour = palette_foot(light, lights, line, raw_foot, floor, size)
     # The whole atlas shares one lip. If the textured part would pull the combined rim below the required ratio,
     # raise that part only as much as needed, so it doesn't take an overly bright lip to make a dark rim read.
     rim_min = float(lights.max() * limits["rim"])
