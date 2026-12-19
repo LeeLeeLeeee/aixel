@@ -84,6 +84,24 @@ class PicturePixels(unittest.TestCase):
         self.assertEqual(assigned["a"], [1, 2, 0])
         self.assertFalse(warnings)
 
+    def test_recover_each_support_before_selecting_lowest(self):
+        image = np.zeros((64, 64, 4), np.uint8)
+        image[14:63, 16:22] = image[14:61, 30:36] = [75, 100, 125, 255]
+        feet = [dict(id=str(x), part="foot", box=dict(x=x/64, y=54/64, width=6/64, height=(end-54)/64))
+                for x, end in ((16, 60), (30, 61))]
+        cut = self.run_sheet(image, groundY=57, cuts=[dict(cell=1, cutId="a", grounded=True, regions=feet)])["cuts"][0]
+        self.assertEqual((cut["y"], cut["footY"], cut["belowFloor"]), (-5, 57, 0))
+
+    def test_unmarked_hem_below_exact_support_does_not_move_foot(self):
+        image = np.zeros((64, 64, 4), np.uint8)
+        image[14:60, 16:22] = [75, 100, 125, 255]
+        foot = dict(id="shoe", part="foot", box=dict(x=16/64, y=54/64, width=6/64, height=6/64))
+        for width, color in ((4, [75, 100, 125, 255]), (6, [230, 50, 40, 255])):
+            image[60:62, 16:16+width] = color
+            cut = self.run_sheet(image, groundY=61, cuts=[dict(cell=1, cutId="a", grounded=True, regions=[foot])])["cuts"][0]
+            with self.subTest(width=width):
+                self.assertEqual((cut["y"], cut["footY"], cut["belowFloor"]), (2, 61, 2))
+
     def test_short_support_box_never_clips_shoe(self):
         # Same 5-pixel sole, with the foot box ending 0, 1 or 2 rows above it.
         image = np.zeros((64, 64, 4), np.uint8)

@@ -142,7 +142,8 @@ export function skeletonFromModel(fit: MannequinFit, body: 'biped' | 'quadruped'
   if (floor >= 0 && box.bottom > floor) {
     // In a tilted view the near foot can project below the model's ground point.
     const mask = partMask(fit, model, picture.width, picture.height)
-    const last = mask.cells.findLastIndex((part) => part !== 0)
+    const last = mask.cells.findLastIndex((part, index) =>
+      part !== 0 && template.contacts.includes(mask.parts[part - 1]) && picture.data[index * 4 + 3] !== 0)
     groundY = Math.min(box.bottom, Math.max(floor, Math.floor(last / picture.width)))
   }
   const skeleton: RigSkeleton = { body, groundY, height: box.bottom - box.top + 1, bones, ik, tips, rest: null, slots }
