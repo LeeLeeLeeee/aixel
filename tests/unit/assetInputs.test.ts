@@ -347,9 +347,14 @@ it.skipIf(!pythonPath)('carries the material swatch through 04 and sends the fin
   const clean = await run('03-clean')
   expect(swatchLayerBlob(clean.document)).toEqual(swatch)
   await confirm(asset, '03-clean')
-  await openStage(target(asset, '04-touch'))
+  const touchView = await openStage(target(asset, '04-touch'))
   const touch = await new StageStore<PixelDocument>(asset, '04-touch').readDraft()
   expect(swatchLayerBlob(touch.document)).toEqual(swatch)
+  const repair = await prepareStageRun({ target: target(asset, '04-touch'), worker: codex,
+    task: { kind: 'redo', redo: { kind: 'painted', reason: '이음새를 잇기', cells: [{ x: 0, y: 0 }] } },
+    seenDraftHash: touchView.draft!.documentHash }, { pythonPath })
+  expect(repair.prompt).toContain('반복 면에 새 외곽선이나 방향 명암을 추가하지 않습니다.')
+  expect(repair.prompt).not.toContain('밝은 면과 그림자 면을 두세 단계로')
   await confirm(asset, '04-touch')
   const finish = await run('05-material')
   expect(finish.document.finish).toMatchObject({ kind: 'material' })

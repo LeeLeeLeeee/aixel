@@ -17,6 +17,7 @@ import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, wor
 // 확정하면 예전처럼 픽셀 단계로. 재질에는 아직 없다. 픽셀화는 실제 처리기와 가짜 Codex.
 
 const PROP: KindSettings = { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false } }
+const ITEM: KindSettings = { kind: 'item', item: { size: 16, held: false, madeFor: null } }
 const EFFECT: KindSettings = { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 2, durationMs: 100, loop: true } }
 const MATERIAL: KindSettings = { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }
 
@@ -59,6 +60,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
     const lib = fixture.library
     const prop = await kindAsset(lib, '나무 통', PROP)
     const effect = await kindAsset(lib, '불꽃', EFFECT)
+    await kindAsset(lib, '작은 열쇠', ITEM)
     await kindAsset(lib, '돌바닥', MATERIAL)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { pixelize: { waitMs: 1000 } } })
@@ -78,10 +80,14 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       const size = page.getByRole('dialog', { name: '크기' })
       await expect(size).toContainText('캔버스 32×32px')
       await expect(size.getByLabel('캔버스 가로 (px)')).toHaveCount(0)
+      await expect(size.getByLabel('초안 방식')).toHaveCount(0)
       await size.getByRole('button', { name: '취소' }).click()
       await expect(page.getByLabel('픽셀화 원본')).toHaveValue('design')
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
+      const propPrompt = (await ai.styleCalls()).at(-1)!.prompt
+      expect(propPrompt).toContain('소품이 맨 아랫줄에 닿고')
+      expect(propPrompt).not.toMatch(/벽 조각|이웃 조각|아이템 긴 변|그림 이펙트 첫 컷/)
       await shot(page, 'k02-prop-pixelize')
       await button(page, '결과 더').click()
       await button(page, '결과 버리기').click()
@@ -98,10 +104,24 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
       await expect(target(page)).toContainText('프레임 32×32px · 첫 컷')
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
+      const effectPrompt = (await ai.styleCalls()).at(-1)!.prompt
+      expect(effectPrompt).toContain('발광 중심과 주변 발광 띠')
+      expect(effectPrompt).not.toMatch(/벽 조각|이웃 조각|아이템 긴 변|소품이 맨 아랫줄|화풍 픽셀화 값\n외곽선/)
       await next(page).click()
       await expect(design(page)).toHaveCount(0, { timeout: 60_000 })
       const received = Object.values((await redrawView(page, lib.root, effect.meta.assetId)).candidates)[0].pixelization.received
       expect(received?.targetSize).toMatchObject({ kind: 'effect', width: 32, height: 32 })
+
+      await button(page, '라이브러리').click()
+      await button(page, '작은 열쇠').click()
+      await pick(page, 1)
+      await openStage(page, /^픽셀화$/)
+      await next(page).click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 단계로', { timeout: 90_000 })
+      const itemPrompt = (await ai.styleCalls()).at(-1)!.prompt
+      expect(itemPrompt).toMatch(/아이템 긴 변 \d+칸/)
+      expect(itemPrompt).not.toMatch(/벽 조각|이웃 조각|소품이 맨 아랫줄|그림 이펙트 첫 컷/)
+      expect(itemPrompt).toBe((await readFile('tests/fixtures/w99-pixelization/item.txt', 'utf8')).trimEnd())
 
       // 재질: the 시안 list as before.
       await button(page, '라이브러리').click()

@@ -244,6 +244,41 @@ def resize_index(n, m):
     return np.minimum(m - 1, (np.arange(n) * m) // n)
 
 
+def box_bounds(length, cells):
+    # Match Pillow BOX's bounds and its filter at rounded edges.
+    scale = length / cells
+    filter_scale = max(1.0, scale)
+    support = filter_scale / 2
+    centers = (np.arange(cells) + 0.5) * scale
+    starts = np.maximum(0, (centers - support + 0.5).astype(int))
+    ends = np.minimum(length, (centers + support + 0.5).astype(int))
+    inverse = 1.0 / filter_scale
+    starts += (starts - centers + 0.5) * inverse <= -0.5
+    ends -= (ends - 1 - centers + 0.5) * inverse > 0.5
+    return starts, ends
+
+
+def apply_dominant_colors(source, draft, palette):
+    """Vote with opaque source pixels inside each draft cell, preserving the draft mask."""
+    height, width = source.shape[:2]
+    rows, cols = draft.shape[:2]
+    left, right = box_bounds(width, cols)
+    top, bottom = box_bounds(height, rows)
+
+    # Bound the temporary distance matrix in to_palette for large source images.
+    flat = source.reshape(-1, 1, 4)
+    mapped = np.empty_like(flat)
+    for start in range(0, len(flat), 16384):
+        chunk = slice(start, start + 16384)
+        mapped[chunk] = pixel.to_palette(flat[chunk], palette)
+    mapped = mapped.reshape(source.shape)
+    for row, col in zip(*np.nonzero(draft[..., 3])):
+        block = mapped[top[row]:bottom[row], left[col]:right[col]]
+        colors, counts = np.unique(block[block[..., 3] > 0, :3], axis=0, return_counts=True)
+        if counts.size:
+            draft[row, col, :3] = colors[counts.argmax()]
+
+
 def direct_pixelize(image, spec):
     """Resize the source body once, leaving a one-cell ring on the requested canvas."""
     bounds = source_body(image)
@@ -269,6 +304,8 @@ def direct_pixelize(image, spec):
             alpha[strongest] = pixel.ALPHA
     colors = spec["palette"] or suggested_palette(reduced, spec["maxColors"])
     mapped = pixel.to_palette(reduced, colors)
+    if spec.get("draftMethod") == "dominant":
+        apply_dominant_colors(np.asarray(source), mapped, colors)
     visible = mapped[..., 3] > 0
     _, columns = np.nonzero(visible)
     left, right = int(columns.min()), int(columns.max()) + 1

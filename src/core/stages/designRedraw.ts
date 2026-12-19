@@ -44,6 +44,7 @@ interface PixelizationPictures {
   palette: string[]
   fit?: DesignFit
   sourceKind?: PixelizationRequest['source']
+  draftMethod?: PixelizationRequest['draftMethod']
   settingsHash?: string
 }
 
@@ -213,7 +214,10 @@ async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecor
     source: saved.fit.source, result: saved.fit.result,
     sourceSize: { width: saved.source.width, height: saved.source.height }, resultSize: { width: saved.result.width, height: saved.result.height }
   }
-  return { runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultHash: saved.result.hash, ...(fit && { fit }) }
+  return {
+    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result,
+    resultHash: saved.result.hash, ...(saved.draftMethod && { draftMethod: saved.draftMethod }), ...(fit && { fit })
+  }
 }
 
 async function pixelizationLast(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
@@ -455,7 +459,7 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
 /** Record progress and the decision, while the app works on a separate AI draft. */
 export async function runDesignPixelization(
   asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
-  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>) => Promise<Omit<PixelizationPictures, 'source'>>
+  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>) => Promise<Omit<PixelizationPictures, 'source' | 'draftMethod'>>
 ): Promise<void> {
   const { candidateId, runId, tool = 'codex' } = input
   const update = (change: (record: CandidateRecord, file: RedrawFile) => void) => graphLock(asset, async () => {
@@ -500,7 +504,7 @@ export async function runDesignPixelization(
           running.phaseAt = new Date().toISOString()
         }
       }))
-      outcome = { state: 'ready', source, sourceKind: input.source, ...pictures }
+      outcome = { state: 'ready', source, sourceKind: input.source, draftMethod: input.draftMethod, ...pictures }
     } catch (error) {
       outcome = { state: 'failed', error: messageOf(error) }
     }
@@ -645,14 +649,17 @@ export async function pendingPixelization(
   const sourceHash = expected.source === 'design' ? designHash
     : expected.source === 'improved' ? (record?.improved ?? record?.received)?.original.hash : undefined
   if (saved.source.hash !== sourceHash) throw new Error('원본이 바뀌었습니다. 다시 픽셀화해 주세요.')
+  if ((saved.draftMethod ?? 'area') !== (expected.draftMethod ?? 'area')) {
+    throw new Error('초안 방식이 바뀌었습니다. 다시 픽셀화해 주세요.')
+  }
   const picture = await pixelizationPicture(asset, saved)
   validatePixelization(picture.image, saved.targetSize, saved.palette)
   return picture
 }
 
 function receivePixelization(record: CandidateRecord, pixelization: StoredPixelization, saved: PixelizationRecord & PixelizationPictures): void {
-  const { runId, targetSize, source, sourceKind, settingsHash, draft, result, palette, fit } = saved
-  pixelization.received = { runId, targetSize, source, sourceKind, settingsHash, draft, result, palette, fit, at: new Date().toISOString() }
+  const { runId, targetSize, source, sourceKind, settingsHash, draftMethod, draft, result, palette, fit } = saved
+  pixelization.received = { runId, targetSize, source, sourceKind, settingsHash, draftMethod, draft, result, palette, fit, at: new Date().toISOString() }
   pixelization.last = null
   record.use = 'redraw'
 }

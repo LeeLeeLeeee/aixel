@@ -162,6 +162,7 @@ export interface PixelBox { x: number; y: number; width: number; height: number 
 
 export interface DesignPixelizationTake {
   targetSize: import('./styles').PixelizationSize
+  draftMethod?: import('./styles').PixelizationDraftMethod
   source: 'design' | 'improved'
 }
 

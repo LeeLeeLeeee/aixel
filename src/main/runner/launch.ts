@@ -33,7 +33,7 @@ export interface LaunchSpec {
   values?: boolean
   blocks?: boolean
   imagesOnly?: boolean
-  pixelization?: boolean
+  pixelization?: { timeoutSeconds: number }
   disabledMcpServers?: string[]
   images?: string[]
   /** A mixed text and image user turn, with MCP available. */

@@ -216,11 +216,13 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+type PixelizationRun = { url: string; token: string; timeoutSeconds: number }
+
 /** One picture-only Codex session per batch of candidates, shared with the cleanup runner. */
 interface PictureRunOptions {
   path?: string | null
   signal?: AbortSignal
-  pixelization?: { url: string; token: string }
+  pixelization?: PixelizationRun
   started?: (child: ChildProcess, account: string | undefined) => void
   ended?: () => void
   output?: (line: string) => void
@@ -237,7 +239,7 @@ export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, sig
 }
 
 export function runPixelization(
-  choice: RunChoice, cwd: string, signal: AbortSignal, pixelization: { url: string; token: string }
+  choice: RunChoice, cwd: string, signal: AbortSignal, pixelization: PixelizationRun
 ): CleanupJudge {
   return pictureRun(choice, cwd, { signal, pixelization }, false)
 }
@@ -257,7 +259,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
     const env = withAccount(tool, choice.account, await toolEnv(located.path))
     const spec: LaunchSpec = {
       prompt, images, cwd, choice,
-      standalone: !pixelization, imagesOnly: !draw && !pixelization, design: draw, pixelization: !!pixelization,
+      standalone: !pixelization, imagesOnly: !draw && !pixelization, design: draw, pixelization: pixelization && { timeoutSeconds: pixelization.timeoutSeconds },
       mcpUrl: pixelization?.url ?? '', token: pixelization?.token ?? '', write: draw ? [cwd] : [], commands: []
     }
     if (tool === 'codex' && !draw) {
@@ -284,7 +286,7 @@ function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, 
       const timeout = setTimeout(() => {
         timedOut = true
         stop()
-      }, pixelization ? 600_000 : draw ? 300_000 : 60_000)
+      }, (pixelization?.timeoutSeconds ?? (draw ? 300 : 60)) * 1000)
       const readLine = createLineReader(tool)
       let end: LineEvent['end']
       let problem: string | undefined

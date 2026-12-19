@@ -132,6 +132,7 @@ if (!stylePixelization && codex && plan.style) {
   let kind = 'design'
   if (prompt.includes('장 전체에서 반복되는 화풍')) kind = 'infer'
   else if (prompt.includes('남길 특징을 최대 5개')) kind = 'features'
+  else if (prompt.includes('읽기 전용 검사')) kind = 'check'
   else if (prompt.includes('첫 첨부는 생김새 참고 시안')) kind = 'redraw'
   else if (prompt.includes('시험 그림\n그릴 대상')) kind = 'test'
   const reply = plan.style[kind]
@@ -261,7 +262,8 @@ if (stylePixelization) {
   await realpath(design)
   const exposed = await withMcp((client) => client.listTools())
   deepStrictEqual(exposed.tools.map(({ name }) => name).sort(), [...tools].sort())
-  const callLog = { kind: 'pixelize', tool, model, effort, prompt, images: [design], pid: process.pid, cwd: process.cwd() }
+  const callLog = { kind: 'pixelize', tool, model, effort, prompt, images: [design], pid: process.pid, cwd: process.cwd(),
+    ...(agy && { timeout: args[args.indexOf('--print-timeout') + 1] }) }
   await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify(callLog) + '\n')
 
   const { cells = [], waitMs, error } = stylePixelization

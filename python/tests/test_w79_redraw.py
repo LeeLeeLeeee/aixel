@@ -62,3 +62,67 @@ def test_direct_pixelization_keeps_the_height_of_a_thin_tip(monkeypatch, tmp_pat
     assert not fitted[:, [0, -1], 3].any()
     assert stage.pixel.off_palette(fitted, palette) == 0
     assert grid is None
+
+
+def test_dominant_draft_votes_on_palette_colors_and_keeps_the_area_mask(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    source = np.zeros((11, 11, 4), dtype=np.uint8)
+    source[1:10, 1:10] = (255, 0, 0, 255)
+    source[1:10, 3:10:3] = (0, 0, 255, 255)
+    settings = {"width": 8, "height": 8, "characterHeight": 3, "maxColors": 8,
+                "palette": ["#ff0000", "#0000ff", "#aa0055"], "directHeight": True}
+    default = stage.pixelize(source, settings.copy(), tmp_path)[0]
+    area = stage.pixelize(source, {**settings, "draftMethod": "area"}, tmp_path)[0]
+    dominant = stage.pixelize(source, {**settings, "draftMethod": "dominant"}, tmp_path)[0]
+
+    np.testing.assert_array_equal(default, area)
+    np.testing.assert_array_equal(area[..., 3], dominant[..., 3])
+    assert tuple(area[4, 2]) == (170, 0, 85, 255)
+    assert tuple(dominant[4, 2]) == (255, 0, 0, 255)
+
+
+def test_dominant_draft_falls_back_to_area_when_source_cell_is_empty(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    source = np.zeros((4, 4, 4), dtype=np.uint8)
+    source[1:3, 1:3] = 255
+    settings = {"width": 8, "height": 8, "characterHeight": 6, "maxColors": 8,
+                "palette": ["#ffffff"], "directHeight": True}
+    area = stage.pixelize(source, settings.copy(), tmp_path)[0]
+    dominant = stage.pixelize(source, {**settings, "draftMethod": "dominant"}, tmp_path)[0]
+
+    np.testing.assert_array_equal(area, dominant)
+
+
+@pytest.mark.parametrize('axis', [0, 1])
+def test_dominant_draft_votes_over_the_same_half_cell_boundary_as_area(monkeypatch, axis):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    source = np.full((25, 25, 4), (255, 0, 0, 255), dtype=np.uint8)
+    source.swapaxes(0, axis)[0] = (0, 0, 255, 255)
+    settings = {"width": 12, "height": 12, "characterHeight": 10, "maxColors": 8,
+                "palette": ["#ff0000", "#0000ff", "#aa0055"], "directHeight": True}
+    area = stage.direct_pixelize(source, settings.copy())[0]
+    dominant = stage.direct_pixelize(source, {**settings, "draftMethod": "dominant"})[0]
+
+    assert tuple(area[1, 1]) == (170, 0, 85, 255)
+    assert tuple(dominant[1, 1]) == (255, 0, 0, 255)
+
+
+def test_dominant_draft_matches_area_at_an_enlarged_cell_edge(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    source = np.full((2, 2, 4), (255, 0, 0, 255), dtype=np.uint8)
+    source[:, 1] = (0, 0, 255, 255)
+    settings = {"width": 51, "height": 51, "characterHeight": 49,
+                "maxColors": 8, "palette": ["#ff0000", "#0000ff"]}
+    area = stage.direct_pixelize(source, settings.copy())[0]
+    dominant = stage.direct_pixelize(source, {**settings, "draftMethod": "dominant"})[0]
+
+    assert tuple(area[25, 25]) == (255, 0, 0, 255)
+    np.testing.assert_array_equal(area, dominant)

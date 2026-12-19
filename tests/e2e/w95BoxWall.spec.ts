@@ -21,7 +21,8 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { appendDesignCandidates, readCandidates } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
 import { openNewAsset } from './newAsset'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { workDir } from './w74Tasks'
 import { currentStage, openStage } from './w82Tabs'
 
 const T = 16
@@ -71,10 +72,10 @@ async function topGame(lib: Library, camera: 'top-down' | 'quarter' = 'top-down'
   })
 }
 
-async function launch(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>) {
+async function launch(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>) {
   await mkdir(fixture.userData)
   await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON }))
-  return electron.launch(fixture.launch)
+  return electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...env } })
 }
 
 const shotter = (page: Page) => {
@@ -104,11 +105,11 @@ async function expectBoxBundle(dir: string): Promise<void> {
 }
 
 /**
- * 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed. `atPixel` runs before synthesis, `atTouch` before its stage is
+ * 픽셀 → 정리 → 손질 → 마무리, each run, taken and confirmed. `atPixel` runs before synthesis, `atPixelResult` after taking it, `atTouch` before its stage is
  * confirmed, and `atFinish` after 마무리 was run and before its result is taken (it leaves a 마무리 run going).
  */
 async function throughFinish(page: Page, shot: (name: string) => Promise<void>,
-  hooks: { atRoom?: () => Promise<void>; atPixel?: () => Promise<void>; atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
+  hooks: { atRoom?: () => Promise<void>; atPixel?: () => Promise<void>; atPixelResult?: () => Promise<void>; atTouch?: () => Promise<void>; atFinish?: () => Promise<void> } = {}): Promise<void> {
   for (const [index, step] of ['픽셀', '정리', '손질', '마무리'].entries()) {
     await expect(page.locator('.ws-state')).toHaveText('확정함')
     // The button is there before the confirmed stage has settled; a press that came too early is made again.
@@ -120,6 +121,7 @@ async function throughFinish(page: Page, shot: (name: string) => Promise<void>,
     if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
     if (step === '마무리') await hooks.atFinish?.()
     if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+    if (step === '픽셀') await hooks.atPixelResult?.()
     if (step === '손질') await hooks.atTouch?.()
     const confirm = page.getByRole('button', { name: /^1판으로 확정/ })
     await expect(confirm).toBeEnabled()
@@ -151,7 +153,9 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     const stoneAsset = await material(lib, '세 빛 돌', [stone([170, 80, 70], 1), stone([80, 150, 90], 2), stone([80, 100, 180], 3)])
     const floor = await material(lib, '흙바닥', [stone([150, 120, 80], 4)])
     const before = new Set(await listAssetIds(lib))
-    app = await launch(fixture)
+    const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { check: { message: '벽 조각의 이음 검사를 마쳤습니다.' } } })
+    app = await launch(fixture, ai.env)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     const shot = shotter(page)
@@ -202,10 +206,26 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
         await shot('02-재질-밝기')
         await dialog.getByRole('button', { name: '닫기' }).click()
       },
+      atPixelResult: async () => {
+        const result = await page.evaluate((pixel) => window.aixelRuns.startRun({
+          target: pixel, seenDraftHash: null,
+          worker: { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } },
+          task: { kind: 'check', question: '벽 조각의 이음을 확인해 주세요.' }
+        }), target('02-pixel'))
+        if (!result.ok) throw new Error(result.error)
+        await expect.poll(async () => (await page.evaluate(({ root, assetId }) =>
+          window.aixelRuns.assetRuns(root, assetId), target('02-pixel'))).find(({ runId }) => runId === result.run.runId)?.state).toBe('done')
+        const call = (await ai.styleCalls()).at(-1)!
+        expect(call).toMatchObject({ kind: 'check', effort: 'medium' })
+        expect(call.prompt).toContain('직선과 모서리 조각을 이어 보고')
+        expect(call.prompt).not.toMatch(/이웃 조각|아이템 긴 변|그림 이펙트 첫 컷/)
+        expect(call.prompt).toBe((await readFile('tests/fixtures/w99-pixelization/wall.txt', 'utf8')).trimEnd())
+      },
       // 손질: a piece's edge column painted another colour breaks its joins.
       atTouch: async () => {
         const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target('02-pixel'))
-        expect(runs.find((run) => run.target.stageId === '02-pixel')?.task).toMatchObject({ wallTone: 'preserve' })
+        expect(runs.find((run) => run.target.stageId === '02-pixel' && run.task.kind === 'stage')?.task)
+          .toMatchObject({ wallTone: 'preserve' })
         await expect.poll(() => touch.hasDraft(), { timeout: 20_000 }).toBe(true)
         const { document } = await touch.readDraft()
         const [seed] = await readCandidates(asset)
