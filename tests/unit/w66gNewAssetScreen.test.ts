@@ -112,7 +112,7 @@ describe('W66g 만든 뒤 목록의 알림 줄', () => {
 })
 
 describe('W66g 만들기 화면의 고정 줄', () => {
-  const screen = (props: { design?: DesignSelection } = {}): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(NewAssetScreen, {
+  const screen = (props: { design?: DesignSelection } = {}): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(NewAssetScreen, { onRedoMaterial: () => {},
     hidden: false, libraryName: '온보딩', onCancel: () => {}, root: '/lib', bodies: null, characters: [], names: [], onMade: () => {},
     onMadeMany: () => {}, onNewBodySketch: () => {}, ask: null, paletteRev: 0, initialDesign: props.design, onBusy: () => {}
   })))

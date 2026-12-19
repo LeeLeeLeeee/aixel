@@ -6,9 +6,9 @@ export function MaterialPatternNotice({ checks, disabled, onRedo }: {
   disabled: boolean
   onRedo: (reason: string) => void
 }) {
-  const dense = checks?.some(({ id, ok }) => id === materialPattern.densityCheck.id && !ok)
+  const dense = checks?.some(({ id, ok }) => !ok && (id === materialPattern.densityCheck.id || id === materialPattern.motifCheck.id))
   return <div className="material-pattern-notice">
-    <span className="hint hint-warn" role="status">{dense ? materialPattern.densityCheck.warning : null}</span>
+    <span className="hint hint-warn" role="status">{dense ? materialPattern.warning : null}</span>
     {dense ? <>
       <span aria-hidden="true">·</span>
       <button type="button" className="ws-btn" disabled={disabled} onClick={() => onRedo(materialPattern.redo.reason)}>

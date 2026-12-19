@@ -15,6 +15,7 @@ import { readTestMapFile } from '../../src/core/kinds/tileTestMap'
 import { TILESET_MOTION_STAGE } from '../../src/shared/tileKinds'
 import { testMapCell } from '../../src/shared/tileTestMap'
 import type { KindFinish } from '../../src/shared/kinds'
+import { spacedDots } from '../materialPatternFixture'
 import { openNewAsset } from './newAsset'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
@@ -71,10 +72,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
       return asset
     }
 
-    const dense = blankImage(16, 16)
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      setPixel(dense, x, y, colors[((x % 15) + (y % 15)) % 2])
-    }
+    const dense = spacedDots(16, colors[0], colors[1])
     const water = blankImage(16, 16)
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       setPixel(water, x, y, y > 3 && y < 12 && x > 3 && x < 12 ? '#68a8f8' : '#325780')

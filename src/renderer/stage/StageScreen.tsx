@@ -104,6 +104,7 @@ export interface StageScreenProps {
   assetName: string
   stageId: string
   note: string | null
+  materialRedoReason?: string
   /** 06 자세 and 04 프레임: the cuts picked in the editor's timeline, opening 정한 컷만 다시 with them. */
   cuts?: string[]
   todoFocus?: TodoFocus
@@ -1854,7 +1855,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       },
       cancel: () => void cancel()
     } : undefined
-    return <><TileWorkspace edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
+    return <><TileWorkspace materialRedoReason={stage.def.id === MATERIAL_FINISH_STAGE ? p.materialRedoReason : undefined}
+      edgeRun={edgeRun} opening={p.opening} key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
       busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command} failed={failed}
       message={tileSendError ?? p.message ?? coverWords} onLibrary={p.onLibrary} onStage={p.onStage}
       onClassic={p.onClassic ? () => p.onClassic?.(stage.def.id) : undefined} onMakeDoorSet={p.onCreateDoorSet}

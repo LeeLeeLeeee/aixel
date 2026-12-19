@@ -109,7 +109,7 @@ export type TileStageSpec =
  * - `wall`: ports `wall.py` without Aseprite. Picture checks, cuts the high and low pieces, seams, the sample room.
  *   W95 box wall: `picture.png` is the atlas, `floor.png` the chosen floor (optional); no pieces are cut.
  */
-export type TilePyMode = 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'tileset-motion' | 'wall' | 'door'
+export type TilePyMode = 'box-material-pattern' | 'material-start' | 'material-check' | 'tileset-start' | 'tileset-check' | 'tileset-motion' | 'wall' | 'door'
 
 export interface TilePySpec {
   kind: 'material' | 'tileset' | 'wall' | 'door'
@@ -147,6 +147,8 @@ export interface TilePyRequest {
     /** wall (box): only the guide lines of the rim and the foot, no pictures. */
     guidesOnly?: boolean
     boxMaterialScale?: number
+    /** box-material-pattern: the confirmed material canvas width. */
+    boxMaterialTileSize?: number
     /** tileset-motion: blob refs identify the supplied PNGs and become part of the bake key. */
     motion?: TileMotion
   }
@@ -171,7 +173,7 @@ export interface TilePyResult {
   sourceHash: string
   /** All blocking checks passed. Failing ones are in `out/checks.json` with `level: 'block'`. */
   ok: boolean
-  /** material-start: variant files under `out/` in order, and where each was cut (null when not cut from the swatch). */
+  /** material-start and box-material-pattern: variant files under `out/` in order, and where each was cut (null when not cut from the swatch). */
   tiles?: { file: string; cut: { x: number; y: number } | null }[]
   /** material-check: game-workbench `material.json` as `material_tile.py` writes it. */
   material?: {

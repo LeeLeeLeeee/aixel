@@ -1,4 +1,5 @@
 import materialPattern from '../../../resources/rules/materialPattern.json'
+import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
 import { resize } from '../methods/paint/runPixels'
 import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
@@ -609,7 +610,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   const motifTileSize = settings?.kind === 'material' && (design || task.kind === 'redo') ? settings.material.tileSize
     : design && settings?.kind === 'wall' && isBoxWall(settings.wall) && settings.wall.material.source === 'words' ? settings.wall.tileSize
       : null
-  const motif = motifTileSize === null ? '' : materialPattern.request.replace('{pixels}', String(Math.ceil(motifTileSize * materialPattern.minMotifTileFraction)))
+  const motif = motifTileSize === null ? '' : materialPattern.request.replace('{pixels}', String(minMaterialMotifPixels(motifTileSize)))
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
     canvas, palette, motif, work, scope, rigScope].filter(Boolean).join('\n\n')
 }

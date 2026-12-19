@@ -1,5 +1,6 @@
-import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, isBoxWall } from '../../shared/tileKinds'
+import { BOX_WALL_MATERIAL_SLOT, DOOR_WALL_SLOT, MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, isBoxWall, wallSettingsProblem, type BoxWallSettings } from '../../shared/tileKinds'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
@@ -7,12 +8,13 @@ import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { finishedKindPicture } from './pictures'
-import { blankImage, encodePng, paste } from '../png'
+import { blankImage, decodePng, encodePng, paste } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
-import { materialDensity } from '../kinds/materialDensity'
+import { materialPatternChecks } from '../kinds/materialDensity'
+import { runTilePython, tilePySpec, type TileRunOptions } from '../kinds/tileRun'
 import { openLibrary, type Library } from '../library'
 import type { InputVersionRef, TilesetMaterialUpdate } from '../../shared/stages'
 import { getMethod } from '../method'
@@ -76,20 +78,34 @@ export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
  * W95 (w95-box-wall.md 5-3): every variant of a material's confirmed version, side by side in their order. A box wall's
  * 01 shows this picture as its 시안 and 02 composes the wall from the confirmed 시안, so both read the same one.
  */
-export async function materialVariantStrip(lib: Library, ref: InputVersionRef): Promise<{ source: AssetHandle; bytes: Buffer; variants: number }> {
+export async function materialVariantStrip(lib: Library, ref: InputVersionRef): Promise<{ source: AssetHandle; bytes: Buffer; variants: number; tileSize: number }> {
   const { source, doc } = await readFinishedMaterial(lib, ref)
   const strip = blankImage(doc.width * doc.frames.length, doc.height)
   for (const [index, { id }] of doc.frames.entries()) {
     const frame = await renderFrame(doc, { blobs: source.blobs }, id, BODY_KINDS, true)
     paste(strip, frame, index * doc.width, 0)
   }
-  return { source, bytes: encodePng(strip), variants: doc.frames.length }
+  return { source, bytes: encodePng(strip), variants: doc.frames.length, tileSize: doc.width }
 }
 
-/** The picker reads the confirmed variants just as the wall composer does, including versions without a check report. */
-export async function finishedMaterialDensity(source: AssetHandle, doc: PixelDocument): Promise<number> {
-  const frames = await Promise.all(doc.frames.map(({ id }) => renderFrame(doc, { blobs: source.blobs }, id, BODY_KINDS, true)))
-  return materialDensity(frames).ratio
+/** Inspect the same confirmed pixels and sampling geometry used by a new box wall. */
+export async function wallMaterialPattern(root: string, ref: InputVersionRef,
+  geometry: Pick<BoxWallSettings, 'view' | 'tileSize' | 'variants'>, options: TileRunOptions): Promise<boolean> {
+  const { view, tileSize, variants } = geometry
+  if (view !== 'top-down' && view !== 'quarter') throw new Error('벽 세트의 시점을 다시 골라 주세요.')
+  const wall: BoxWallSettings = { view, tileSize, variants, shape: 'box', actor: null, floor: null,
+    material: { source: 'asset', assetId: ref.assetId } }
+  const problem = wallSettingsProblem(wall)
+  if (problem) throw new Error(problem)
+
+  const material = await materialVariantStrip(await openLibrary(root), ref)
+  const output = await runTilePython(tmpdir(), {
+    mode: 'box-material-pattern', sourceHash: ref.hash, spec: tilePySpec({ kind: 'wall', wall }, []),
+    args: { boxMaterialTileSize: material.tileSize }
+  }, { 'box-material.png': material.bytes }, options)
+  if (output.result.failure) throw new Error(output.result.failure.reason)
+  const tiles = (output.result.tiles ?? []).map(({ file }) => decodePng(output.pictures.get(file)!))
+  return materialPatternChecks(tiles, wall.tileSize).some(({ ok }) => !ok)
 }
 
 async function readFinishedMaterial(lib: Library, ref: InputVersionRef) {

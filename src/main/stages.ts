@@ -1,4 +1,4 @@
-import { MATERIAL_FINISH_STAGE, isBoxWall } from '../shared/tileKinds'
+import { isBoxWall } from '../shared/tileKinds'
 import { CodedError } from '../core/errorCauses'
 import { libraryExitSets } from '../core/kinds/exitSets'
 import { captureError, handleErrorIpc } from './errorJournal'
@@ -33,7 +33,7 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { assetOutput, finishedMaterialDensity, readAssetInputs, readAssetOutput } from '../core/stages/assetInputs'
+import { assetOutput, readAssetInputs, readAssetOutput, wallMaterialPattern } from '../core/stages/assetInputs'
 import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
@@ -978,6 +978,14 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(STAGE_SETUP_IPC.wallMaterialPattern, async (_event, ...[root, ref, wall]: Parameters<AixelStageSetupApi['wallMaterialPattern']>) => {
+    try {
+      const dense = await wallMaterialPattern(root, ref, wall, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
+      return { ok: true, dense }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_SETUP_IPC.listAssetOutputs, async (_event, root: string) => {
     try {
       const lib = await openLibrary(root)
@@ -990,11 +998,8 @@ export function registerStageIpc(): void {
         const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
         const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
         const settings = asset.meta.kind === 'material' || asset.meta.kind === 'tileset' || asset.meta.kind === 'wall' ? (await readTileRequest(asset).catch(() => null))?.settings : undefined
-        const materialEdgeDensity = asset.meta.kind === 'material' && stageId === MATERIAL_FINISH_STAGE && version && output?.shape === 'picture'
-          ? await finishedMaterialDensity(asset, version.document as PixelDocument).catch(() => undefined) : undefined
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output, gameId: asset.meta.profile?.gameId ?? null,
           ...(settings?.kind === 'material' && { view: settings.material.view }),
-          ...(materialEdgeDensity !== undefined && { materialEdgeDensity }),
           // W95: a box wall's floor is a top-down material or tileset.
           ...(settings?.kind === 'tileset' && { view: settings.tileset.view }),
           ...(settings?.kind === 'wall' && isBoxWall(settings.wall) && { boxWall: { tileSize: settings.wall.tileSize, view: settings.wall.view } }),

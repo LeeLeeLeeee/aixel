@@ -31,6 +31,8 @@ export type StageOrigin = {
   note: string | null
   cuts?: string[]
   todoFocus?: TodoFocus
+  /** The wall form that opened this material’s redo stays mounted while this stage is open. */
+  materialRedoReason?: string
   /** Opened by a skill effect set's [편집]. */
   fromSet?: string
   /** Show the stage even where a character task screen would normally open. */

@@ -54,6 +54,7 @@ type Props = {
   onMakeDoorSet?: () => void
   onPick(id: string): void
   onEdit(view: StageView): void
+  materialRedoReason?: string
   onRegion?: (cut: string, layer: string, cells: CellPoint[], reason: string) => void
   onRecheck?: () => void
   /** W83 E2: the 디자인 단계's runs, for 16조각 요청 (a tileset joined from two materials). */
@@ -91,7 +92,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [zoom, setZoom] = useState(carried.current?.zoom ?? place.current?.view?.zoom ?? 5)
   const [repeat, setRepeat] = useState(3)
   const [grid, setGrid] = useState(true)
-  const [mode, setMode] = useState<TileCanvasMode>('paint')
+  const [mode, setMode] = useState<TileCanvasMode>(p.materialRedoReason ? 'region' : 'paint')
   const [draftLayout, setDraftLayout] = useState<'room' | 'sheet' | 'cut'>('room')
   const [repairLayout, setRepairLayout] = useState<'room' | 'sheet' | 'cut'>('cut')
   const layout = p.candidate ? repairLayout : draftLayout
@@ -116,7 +117,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [corrections, setCorrections] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [region, setRegion] = useState<CellPoint[]>([])
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(p.materialRedoReason ?? '')
   const [pickedCheck, setPickedCheck] = useState<number | null>(null)
   const [comparePiece, setComparePiece] = useState<number | null>(null)
   // The candidate as it was when 구멍 메우기 was pressed: the comparison's 메우기 전.

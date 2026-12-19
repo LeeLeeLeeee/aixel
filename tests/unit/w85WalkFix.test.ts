@@ -22,7 +22,7 @@ const material = (assetId: string, name: string, gameId: string | null, view: As
 const grass = material('grass', '풀밭', 'moon', 'top-down', ['#aaaaaa', '#bbbbbb', '#111111'])
 const snow = material('snow', '눈', 'ember', 'side', ['#111111'])
 
-const fields = (upperAsset: AssetOutputChoice | null) => renderToStaticMarkup(createElement(TileFields, {
+const fields = (upperAsset: AssetOutputChoice | null) => renderToStaticMarkup(createElement(TileFields, { root: '/test', onRedoMaterial: () => {},
   kind: 'tileset', form: { ...EMPTY_TILE, size: '16', upperAsset }, profile: ember, profiles: [ember, moon],
   outputs: [grass, snow], onChange: () => {}
 })).replaceAll('<!-- -->', '')
