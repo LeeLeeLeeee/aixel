@@ -1,7 +1,7 @@
 // W90 토리 가 묶음: 시안 지우개(①), 지금 기준으로 새로 만들기(②), 라이브러리 시안에서 시작(③), 시안 다시 요청 줄(④),
 // 밀어 보기 맞춤(⑤).
 import { expect, test, type Page } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
@@ -21,9 +21,9 @@ const next = (page: Page) => page.locator('.ws-next')
 const design = (page: Page) => page.locator('[data-workspace-design]')
 const choose = (page: Page, number = 1) => page.locator('.dw-candidates').getByRole('button', { name: `시안 ${number}`, exact: true }).click()
 
-async function profile(lib: Library, version: number, referenceHeight: number): Promise<void> {
-  await writeFile(join(libraryPaths.profiles(lib.root), 'g.json'), JSON.stringify({
-    schemaVersion: 1, gameId: 'g', version, view: 'side', camera: 'side', tileSize: null, palette: null,
+async function profile(lib: Library, version: number, referenceHeight: number, gameId = 'g'): Promise<void> {
+  await writeFile(join(libraryPaths.profiles(lib.root), `${gameId}.json`), JSON.stringify({
+    schemaVersion: 1, gameId, version, view: 'side', camera: 'side', tileSize: null, palette: null,
     style: null, referenceHeight, characters: [], items: []
   }))
 }
@@ -179,6 +179,38 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
     } finally {
       await app.close()
     }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('라이브러리에서 사라지거나 읽히지 않는 게임 프로필의 이유를 키보드로 연다', async () => {
+  const fixture = await lnFixture('W99 게임 프로필 오류')
+  try {
+    const expectations = [
+      { gameId: 'missing', name: '사라진 기준', label: '프로필 없음', detail: /라이브러리에 없음 · 에셋에 복사한 4판 기준/ },
+      { gameId: 'unreadable', name: '깨진 기준', label: '프로필 읽기 실패', detail: /읽지 못함 · 에셋에 복사한 4판 기준 \(/ },
+    ]
+    for (const { gameId, name } of expectations) {
+      await profile(fixture.library, 4, 48, gameId)
+      await createCharacter(fixture.library.root, { name, request: name, gameId })
+    }
+    const path = libraryPaths.profiles(fixture.library.root)
+    await unlink(join(path, 'missing.json'))
+    await writeFile(join(path, 'unreadable.json'), '{')
+    await fixture.run(async (page) => {
+      for (const { name, label, detail } of expectations) {
+        const row = page.locator('.asset-row').filter({ hasText: name })
+        await row.getByRole('button', { name, exact: true }).focus()
+        await page.keyboard.press('Tab')
+        const badge = row.locator('summary').filter({ hasText: label })
+        await expect(badge).toBeFocused()
+        await expect(row.getByText(detail)).toBeHidden()
+        await page.keyboard.press('Enter')
+        await expect(row.getByText(detail)).toBeVisible()
+        await expect(row.getByText('옛 기준', { exact: true })).toHaveCount(0)
+      }
+    })
   } finally {
     await fixture.dispose()
   }

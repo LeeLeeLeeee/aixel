@@ -168,6 +168,7 @@
 .tw-room-states { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: 6px; }
 .pic {
   position: relative;
+  background: var(--ws-canvas-background, transparent);
   flex: 1;
   overflow: hidden;
   border-radius: 10px;

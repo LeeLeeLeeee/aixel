@@ -96,6 +96,7 @@ export function WorkspaceFrame(p: {
     }
   }, [open])
   const background = useCanvasBackground()
+  const canvasBackground = p.showCanvasBackground ? background : undefined
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
@@ -122,7 +123,7 @@ export function WorkspaceFrame(p: {
           </span>
         ))}>
           {menu('edit', '편집', p.editMenu)}
-          {menu('view', '보기', p.viewMenu, p.showCanvasBackground ? background : undefined)}
+          {menu('view', '보기', p.viewMenu, canvasBackground)}
         </TopBar>
       </div>
       <div className={p.measureTools ? 'ws-bar ws-bar-measured' : 'ws-bar'} role="toolbar" aria-label="단계와 도구 값">
@@ -139,7 +140,7 @@ export function WorkspaceFrame(p: {
       <ToolsFolded.Provider value={timeline !== null}>
         <nav className="ws-tools" aria-label="도구">{p.tools}</nav>
       </ToolsFolded.Provider>
-      <section className="ws-canvas" aria-label="그림" data-canvas-background={p.showCanvasBackground ? background : undefined}>
+      <section className="ws-canvas" aria-label="그림" data-canvas-background={canvasBackground}>
         {p.canvas}
         {open === 'checks' && p.checks ? (
           <div className="ws-pop" role="dialog" aria-label="검사 목록" data-ws-menu>
@@ -183,7 +184,7 @@ export function WorkspaceFrame(p: {
         ) : null}
       </section>
       {p.palette !== null ? <aside className="ws-palette" aria-label="팔레트">{p.palette}</aside> : null}
-      {p.side ? <div className="ws-side" role="dialog" aria-label="확인 칸">{p.side}</div> : null}
+      {p.side ? <div className="ws-side" role="dialog" aria-label="확인 칸" data-canvas-background={canvasBackground}>{p.side}</div> : null}
       {timeline !== null ? <section className="ws-timeline" aria-label="시간표">{timeline}</section> : null}
       <footer className="ws-status">
         {p.checks ? (

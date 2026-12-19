@@ -1172,6 +1172,7 @@
   width: 52px;
   color: #a3a3a3;
 }
+.ed-fx-seg { min-width: 0; flex-wrap: wrap; }
 .ed-fx-seg button {
   display: inline-flex;
   align-items: center;

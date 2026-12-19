@@ -159,6 +159,9 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
         await test.step('「조각 시트」, 「견본 방」 → 「게임에 보내기」', async () => {
           await button(page, '시안 1로 확정').click()
           await openStage(page, '마무리')
+          await button(page, '보기').click()
+          const dark = page.getByRole('menuitemradio', { name: '어두움' })
+          await dark.click()
           await expect(page.locator('.tw-empty')).toContainText('아직 그림이 없습니다')
           await shot('02-wall-empty')
           await expect.soft(page.locator('.ws-status')).not.toContainText('1×1 · 5배', { timeout: 1_000 })
@@ -172,6 +175,7 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
           await finish(page, async () => {
             await button(page, '조각 시트').click()
             await expect(button(page, '조각 시트')).toHaveAttribute('aria-pressed', 'true')
+            await expect(page.locator('.tw-drawing')).toHaveCSS('background-color', 'rgb(0, 0, 0)')
             await button(page, '견본 방').click()
             if (camera === 'quarter') {
               const room = page.locator('canvas.tw-quarter-room')

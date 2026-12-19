@@ -124,7 +124,7 @@ function drawFloor(ctx: CanvasRenderingContext2D, preview: EffectPreview, tile: 
       for (let x = shift - (quarter ? w : 0); x < STAGE_W; x += w) ctx.drawImage(tile, x, y, w, h)
     }
     ctx.restore()
-  } else if (preview.backdrop === 'character') {
+  } else if (useCanvasBackdrop || preview.backdrop === 'character') {
     ctx.fillStyle = FLOOR_COLORS[preview.floor.kind][1]
     ctx.fillRect(0, GROUND, STAGE_W, STAGE_H - GROUND)
   }
@@ -297,8 +297,9 @@ export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceSta
     ctx.imageSmoothingEnabled = false
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     const tile = tileset ? images.get(tileset.tile) : undefined
-    drawFloor(ctx, preview, tile, tileset?.quarter ?? false, !!props.workspace)
-    if (preview.grid) drawGrid(ctx, preview, tileSize, props.workspace ? background : null, !!tile || preview.backdrop === 'character')
+    const workspaceBackground = props.workspace ? background : null
+    drawFloor(ctx, preview, tile, tileset?.quarter ?? false, workspaceBackground !== null)
+    if (preview.grid) drawGrid(ctx, preview, tileSize, workspaceBackground, !!workspaceBackground || !!tile || preview.backdrop === 'character')
     const mirror = (): void => { if (preview.facing === 'left') ctx.setTransform(-1, 0, 0, 1, STAGE_W, 0) }
     mirror()
     const effectAt = (e: StageEffect, time: number | null, clip: [number, number] | null, opacity: number, pass: StagePass): void => {

@@ -573,7 +573,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       }}>비율 정하기</button> : null}
     </div> : null}
   </div> : null
-  return <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
+  return <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.name }]}
     task={stage.def.label} tasks={tasks}
     state={p.going ? '실행 중' : p.failed?.gridRetry ? RUN_END_WORDS.failed : failedEmpty ? '결과 없음 · 마지막 실행 실패' : p.failed ? RUN_END_WORDS.failed : p.candidate ? '후보 손질 중' : p.waiting ? '결과 확인' : changedWords ?? (stage.state === 'confirmed' ? '확정함' : work ? '작업본' : draftLabels[p.kind])}
     next={p.next}

@@ -1,6 +1,6 @@
 import { DesignReferenceWindow, type ReferenceControl } from '../common/DesignReference'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { gridColors } from '../editor/canvasDisplay'
+import { gridColors, useCanvasBackground } from '../editor/canvasDisplay'
 import { beginPixelDraw, drawPixelGrid, drawPixelImage, pixelCanvasProps, pixelCell, usePixelViewport } from '../editor/pixelCanvas'
 import type { CellPoint, StageCheck } from '../../shared/stages'
 import type { BoxWallGuides } from '../../shared/tileKinds'
@@ -58,6 +58,7 @@ export function TileCanvas(p: {
   const area = usePixelViewport(surface, viewport, width, height, repeat)
   const bitmap = area && pixelCanvasProps(area)
   const showGrid = p.grid && p.scale >= 4
+  const canvasBackground = useCanvasBackground()
   const pictures = useRef(new Map<string, HTMLImageElement>())
   const [revision, refresh] = useState(0)
   const [staged, setStaged] = useState<TileInk[]>([])
@@ -160,8 +161,8 @@ export function TileCanvas(p: {
   useLayoutEffect(() => {
     if (!area || !showGrid) return
     const draw = beginPixelDraw(gridCanvas.current, area)
-    if (draw) drawPixelGrid(draw.ctx, area, draw.clip, p.width, p.height, gridColors('checker'))
-  }, [area, showGrid, p.width, p.height])
+    if (draw) drawPixelGrid(draw.ctx, area, draw.clip, p.width, p.height, gridColors(canvasBackground))
+  }, [area, showGrid, p.width, p.height, canvasBackground])
 
   const point = (e: React.PointerEvent<HTMLDivElement>): CellPoint => {
     const rect = e.currentTarget.getBoundingClientRect()

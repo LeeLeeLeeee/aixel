@@ -210,9 +210,9 @@
   min-height: 0;
   overflow: hidden;
 }
-[data-canvas-background='white'] { --ws-canvas-background: #fff; }
-[data-canvas-background='black'] { --ws-canvas-background: #000; }
-[data-canvas-background='checker'] {
+:is([data-canvas-background='white'], .pic-white, .pose-bg-white) { --ws-canvas-background: #fff; }
+:is([data-canvas-background='black'], .pic-black, .pose-bg-black) { --ws-canvas-background: #000; }
+:is([data-canvas-background='checker'], .pic-checker, .pose-bg-checker) {
   --ws-canvas-background: repeating-conic-gradient(#161616 0 25%, #0e0e0e 0 50%) 0 0 / 32px 32px;
 }
 :is(.ws-canvas, .send-picture)[data-canvas-background] :is(.pic, .fxs-canvas, .wa-pose-first-picture, .f3-picture) {

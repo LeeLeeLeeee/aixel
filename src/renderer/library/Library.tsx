@@ -561,7 +561,10 @@ function AssetTable({ rows, onOpen, justMade, remake, onRemake }: {
                   {row.name}
                 </button>
                 <div className="dim">
-                  {row.profile?.changed ? <span className="chip chip-changed" title={row.profile.text}>옛 기준</span>
+                  {row.profile?.issue ? <details className="lib-profile-issue">
+                    <summary><span className="chip chip-changed">{row.profile.issue === 'missing' ? '프로필 없음' : '프로필 읽기 실패'}</span></summary>
+                    <div>{row.profile.text}</div>
+                  </details> : row.profile?.changed ? <span className="chip chip-changed" title={row.profile.text}>옛 기준</span>
                     : row.profile?.text ?? (row.problem ? '에셋 읽기 실패' : '프로필 없음')}
                   {row.palette ? <> <span className="chip chip-changed" title={row.palette}>팔레트 확인</span></> : null}
                   {justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}

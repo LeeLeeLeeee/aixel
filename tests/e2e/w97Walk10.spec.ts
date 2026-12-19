@@ -294,6 +294,11 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
         await shot('04-composed-room')
         await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
         await openStage(page, '마무리')
+        const picture = page.getByRole('region', { name: '그림', exact: true })
+        await expect(picture).toHaveAttribute('data-canvas-background', 'checker')
+        await button('보기').click()
+        const light = page.getByRole('menuitemradio', { name: '밝음' })
+        await light.click()
         await expect(page.locator('.tw-empty')).toContainText('아직 그림이 없습니다')
         await shot('04-tileset-empty')
         await expect.soft(page.locator('.ws-status')).not.toContainText('1×1 · 5배', { timeout: 1_000 })
@@ -311,6 +316,7 @@ test('10. 등불 아이템과 소품, 재질과 타일셋으로 갈라지는 곳
           if (step === '픽셀' || step === '마무리') await button('실행').click()
           if (step !== '손질') await button('받기').click({ timeout: 30_000 })
           if (step === '마무리') {
+            await expect(picture).toHaveAttribute('data-canvas-background', 'white')
             await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
             await shot('04-sample-room')
           }
