@@ -1,0 +1,115 @@
+import { execFile } from 'node:child_process'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+import type { PictureCut, PictureCutResult, PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, PictureRegion } from '../../shared/picturePixels'
+import { hashJson, sha256 } from '../hash'
+import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
+import { isBox } from './designRedraw'
+import { validatePixelization } from './pixelization'
+
+export function parsePictureRegions(value: unknown): PictureRegion[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((r): r is PictureRegion => !!r && typeof r.id === 'string' && !!r.id &&
+    ['face', 'hand', 'color', 'foot'].includes(r.part) && isBox(r.box))
+}
+
+export function mergePictureEdit(draft: Rgba, edit: Rgba, allowed: number[], palette: string[]) {
+  if (edit.width !== draft.width || edit.height !== draft.height) throw new Error('손질 중 캔버스 크기가 바뀌었습니다.')
+  const mask = new Set(allowed)
+  const colors = new Set(palette.map((color) => color.toLowerCase()))
+  const image = { ...draft, data: draft.data.slice() }
+  let changed = 0
+  let reverted = 0
+  for (let i = 0; i < draft.width * draft.height; i++) {
+    const x = i % draft.width
+    const y = Math.floor(i / draft.width)
+    const after = pixelAt(edit, x, y)
+    if (pixelAt(draft, x, y) === after) continue
+    if (!mask.has(i) || draft.data[4 * i + 3] !== 255 || !after || !colors.has(after)) {
+      reverted++
+      continue
+    }
+    image.data.set(edit.data.subarray(4 * i, 4 * i + 4), 4 * i)
+    changed++
+  }
+  return { image, changed, reverted }
+}
+
+interface PictureActions {
+  locate: (picture: string) => Promise<Map<string, PictureRegion[]>>
+  edit: (cut: PictureCut, image: Rgba, colors: string[], images: string[], allowed: number[]) => Promise<Rgba>
+}
+
+export async function processPicture(
+  input: PicturePixelsInput, services: PicturePixelsServices, signal: AbortSignal, actions: PictureActions
+): Promise<PicturePixelsResult> {
+  const { folder, resourceRoot, pythonPath, progress } = services
+  const { width, height, characterHeight, kind, source, palette } = input
+  signal.throwIfAborted()
+  if ('colors' in palette && (!palette.colors.length || !palette.colors.every((c) => /^#[0-9a-f]{6}$/i.test(c)))) {
+    throw new Error('팔레트를 다시 골라 주세요.')
+  }
+  if (input.cuts.some((cut) => !Number.isSafeInteger(cut.cell) || cut.cell < 1 || cut.cell > input.rows * input.columns)) {
+    throw new Error('그림 칸 번호를 확인해 주세요.')
+  }
+  await mkdir(folder, { recursive: true })
+  const path = await services.picture(signal)
+  signal.throwIfAborted()
+  progress?.('그림에서 얼굴과 손 찾는 중')
+  const located = input.cuts.some((cut) => !cut.regions) ? await actions.locate(path) : null
+  signal.throwIfAborted()
+  const cuts = input.cuts.map((cut) => ({ ...cut, regions: parsePictureRegions(cut.regions ?? located?.get(cut.cutId)) }))
+  const picture = { path, hash: sha256(await readFile(path)) }
+  const rules = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
+  const inputHash = hashJson({ ...input, source: source.hash, picture: picture.hash, cuts, rules })
+  await writeFile(join(folder, 'picture-input.json'), JSON.stringify({ ...input, cuts, picture: path, rules }))
+  progress?.('픽셀화 중')
+  try {
+    await promisify(execFile)(pythonPath, ['-B', join(resourceRoot, 'python/picture_pixels.py'), folder], { signal })
+  } catch (error) {
+    signal.throwIfAborted()
+    const detail = (error as { stderr?: string }).stderr?.trim()
+    throw new Error(detail || '픽셀화 스크립트를 실행하지 못했습니다.', { cause: error })
+  }
+  const output: Omit<PicturePixelsResult, 'cuts'> & { cuts: (PictureCutResult & { allowed: number[] })[] } =
+    JSON.parse(await readFile(join(folder, 'picture-output.json'), 'utf8'))
+  const results: PictureCutResult[] = []
+  const validate = (image: Rgba) => validatePixelization(image, { width, height, characterHeight }, output.palette, kind === 'motion')
+  const drafts = await Promise.all(output.cuts.map(async ({ draft }) => {
+    if (!draft) return null
+    const image = decodePng(await readFile(draft))
+    validate(image)
+    return image
+  }))
+  for (const [index, cut] of cuts.entries()) {
+    signal.throwIfAborted()
+    const { allowed, ...result } = output.cuts[index]
+    result.regions = cut.regions
+    results.push(result)
+    const draft = drafts[index]
+    if (!draft || result.clipped) continue
+    result.result = result.draft
+    if (!allowed.length) {
+      result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
+      continue
+    }
+    progress?.(`손질 중 ${index + 1}/${cuts.length}`)
+    const neighbor = (delta: number) => {
+      const n = index + delta
+      return output.cuts[input.loop ? (n + cuts.length) % cuts.length : n]?.draft
+    }
+    const images = [...new Set([source.path, path, cut.before ?? neighbor(-1), cut.after ?? neighbor(1)]
+      .filter((p): p is string => !!p && p !== result.draft))]
+    const edit = await actions.edit(cut, draft, output.palette, images, allowed)
+    signal.throwIfAborted()
+    const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
+    validate(image)
+    result.changed = changed
+    result.reverted = reverted
+    if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)
+    result.result = join(folder, `result-${cut.cell}.png`)
+    await writeFile(result.result, encodePng(image))
+  }
+  return { ...output, inputHash, picture, cuts: results }
+}

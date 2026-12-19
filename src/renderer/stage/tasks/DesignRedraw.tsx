@@ -145,6 +145,12 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
             <span className="redraw-box-name" style={{ background: color }}>{feature.name}</span>
           </span>
         )) : null}
+        {shown && !pixel ? features.map(({ feature: { id, name, sample }, color }) => sample && (
+          <span key={id} className="redraw-box" aria-label={`${name} 색 표본`} style={{
+            left: `${sample.x * 100}%`, top: `${sample.y * 100}%`, width: `${sample.width * 100}%`,
+            height: `${sample.height * 100}%`, borderColor: color, borderStyle: 'dashed'
+          }} />
+        )) : null}
         {drawn ? <span className="redraw-box redraw-box-new" style={{ left: `${drawn.x * 100}%`, top: `${drawn.y * 100}%`, width: `${drawn.width * 100}%`, height: `${drawn.height * 100}%` }} /> : null}
       </div>
     </div>
@@ -152,6 +158,7 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
 }
 
 export type FeatureEdit =
+  | { kind: 'sample'; id: string; box: Box | null }
   | { kind: 'move'; id: string; box: Box | null }
   | { kind: 'add'; name: string; box: Box | null }
 
@@ -173,6 +180,7 @@ export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, at
   const count = `${features.length}${removed.length ? ` · 빠짐 ${removed.length}` : ''}${edit?.kind === 'add' ? ' · 더하는 중' : ''}`
   const commit = (): void => {
     if (!edit || !edit.box) return
+    if (edit.kind === 'sample') return
     if (edit.kind === 'move') {
       onSave(features.map((f) => f.id === edit.id ? { ...f, box: edit.box! } : f), removed)
     } else {
@@ -302,8 +310,8 @@ export function boxToPixels(box: Box, size: { width: number; height: number }): 
 }
 
 /** A 남길 특징 as the AI requests take it: whole pixels of the 시안 (one the person added has an empty note). */
-export function featureForAi({ id, name, note, box }: DesignFeature, size: { width: number; height: number }): DesignFeature {
-  return { id, name, note, box: boxToPixels(box, size) }
+export function featureForAi({ id, name, note, box, sample }: DesignFeature, size: { width: number; height: number }): DesignFeature {
+  return { id, name, note, box: boxToPixels(box, size), ...(sample && { sample: boxToPixels(sample, size) }) }
 }
 
 /** Sends one 이미지 개선 and records its answer; a late answer for another run is dropped by the main process. */

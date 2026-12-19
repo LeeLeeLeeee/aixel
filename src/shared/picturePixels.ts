@@ -41,11 +41,13 @@ export interface PictureCutResult {
   cutId: string
   cell: number
   drawn: boolean
+  regions?: PictureRegion[]
   draft?: string
   result?: string
   x?: number
   y?: number
   grid?: { step: number; offset: [number, number]; contrast: number; method: 'grid' | 'area' }
+  fit?: { source: PictureBox; result: PictureBox } // pixel bounds on the large picture and draft
   clipped: number
   touches: boolean
   sizeOff: boolean

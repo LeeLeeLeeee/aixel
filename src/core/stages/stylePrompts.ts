@@ -74,7 +74,7 @@ export function styleInferencePrompt(count: number): string {
   ].join('\n')
 }
 
-function answerJson(answer: string): unknown {
+export function answerJson(answer: string): unknown {
   const trimmed = answer.trim()
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)
   try {
@@ -99,27 +99,31 @@ export function styleFeaturePrompt({ width, height }: { width: number; height: n
   return [
     `첨부한 ${width}×${height} 시안에서 게임 크기로 다시 그릴 때 남길 특징을 최대 5개 골라 주세요. ${focus} 작아져도 알아볼 수 있어야 하는 모습에 집중합니다.`,
     'JSON 배열만 반환합니다. 각 항목은 { "name": "짧은 이름", "note": "남길 모양과 색", "box": { "x": 0, "y": 0, "width": 1, "height": 1 } }입니다.',
-    'box는 첨부한 원본의 왼쪽 위가 0,0인 정수 픽셀 좌표입니다. 범위는 특징을 꼭 둘러싸는 원본 안의 사각형입니다. 고를 특징이 없으면 []를 반환합니다.'
+    'box는 첨부한 원본의 왼쪽 위가 0,0인 정수 픽셀 좌표입니다. 범위는 특징을 꼭 둘러싸는 원본 안의 사각형입니다. 고를 특징이 없으면 []를 반환합니다.',
+    ...(kind ? [] : ['남기려는 색이 뚜렷하면 같은 좌표 형식으로 sample도 넣어 주세요. 윤곽선과 배경, 이웃 색을 빼고 한 재질 안에서 색을 뽑을 작은 사각형입니다.'])
   ].join('\n')
 }
 
 export function parseStyleFeatures(raw: unknown, { width, height }: { width: number; height: number }): StyleFeature[] {
   const ids = new Set<string>()
+  const rect = (value: unknown) => {
+    const box = asRecord(value, '특징 위치')
+    return {
+      x: asInt(box.x, '왼쪽 위치', 0), y: asInt(box.y, '위쪽 위치', 0),
+      width: asInt(box.width, '특징 너비', 1), height: asInt(box.height, '특징 높이', 1)
+    }
+  }
   return asArray(raw, '남길 특징').map((value, index) => {
     const row = asRecord(value, '특징')
-    const box = asRecord(row.box, '특징 위치')
     const feature = {
       id: asString(row.id ?? `feature-${index + 1}`, '특징 ID').trim(),
       name: asString(row.name, '특징 이름').trim(),
       // 사람이 더한 특징은 설명이 비어 있습니다: 이름과 위치만으로 요청에 들어갑니다.
       note: row.note === '' ? '' : asString(row.note, '특징 설명').trim(),
-      box: {
-        x: asInt(box.x, '왼쪽 위치', 0), y: asInt(box.y, '위쪽 위치', 0),
-        width: asInt(box.width, '특징 너비', 1), height: asInt(box.height, '특징 높이', 1)
-      }
+      box: rect(row.box), ...(row.sample != null && { sample: rect(row.sample) })
     }
-    const b = feature.box
-    if (!feature.id || ids.has(feature.id) || !feature.name || b.x + b.width > width || b.y + b.height > height) {
+    const outside = [feature.box, feature.sample].some((b) => b && (b.x + b.width > width || b.y + b.height > height))
+    if (!feature.id || ids.has(feature.id) || !feature.name || outside) {
       throw new Error('시안에서 남길 특징의 이름이나 위치를 확인해 주세요.')
     }
     ids.add(feature.id)

@@ -241,7 +241,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         await styleRun(async (dir, signal) => {
           const { ctx, candidate } = await styleCandidate(input)
           if (ctx.asset.meta.method !== 'pixel') throw new Error('픽셀 에셋의 시안을 골라 주세요.')
-          await pixelizeStyle(ctx, candidate, input, dir, signal, getStageRunOptions)
+          await pixelizeStyle(ctx, candidate, input, dir, signal, getStageRunOptions, draw)
         }, redrawJobKey(input, 'pixelize'))
       } catch (error) {
         if (!(error instanceof Error && error.name === 'AbortError')) throw error

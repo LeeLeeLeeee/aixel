@@ -1,0 +1,11 @@
+{
+  "gridContrast": 0.06,
+  "featureShare": 0.5,
+  "tones": [0.30, 0.88, 0.98],
+  "highlights": [0.96, 0.995],
+  "colorDifference": 0.045,
+  "maxColorDistance": 0.12,
+  "maxPartShare": 0.25,
+  "sizeTolerance": 0.15,
+  "minStandingCuts": 3
+}

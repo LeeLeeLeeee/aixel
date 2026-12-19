@@ -1,0 +1,154 @@
+import { randomUUID } from 'node:crypto'
+import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { RunChoice } from '../shared/runs'
+import type { PixelizationTargetSize, StyleFeature, StylePixelization } from '../shared/styles'
+import type { PicturePixelsInput, PicturePixelsServices, PictureRegion } from '../shared/picturePixels'
+import type { AssetHandle } from '../core/asset'
+import { encodePng, type Rgba } from '../core/png'
+import { answerJson } from '../core/stages/stylePrompts'
+import { parsePictureRegions, processPicture } from '../core/stages/picturePixels'
+import { PIXELIZATION_TOOLS } from '../core/ai/keys'
+import { aiDraftStageId, createAiDraft, openAiDraft, removeAiDraft } from '../core/aiDraft'
+import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
+import { pixelDocument } from '../core/stages/pictures'
+import { aiKeys, issueRunKey, startAiServer } from './aiServer'
+import { codexCleanupJudge, runPixelization } from './runner/runner'
+
+interface PixelizationStyleRules {
+  heading: string
+  outline: Record<StylePixelization['outline']['mode'], string>
+  dithering: Record<StylePixelization['dithering'], string>
+  edgeMidtones: { on: string; off: string }
+}
+
+function pixelStyleRules(rules: PixelizationStyleRules, style: StylePixelization | undefined, includeOutline: boolean): string {
+  const outline = style?.outline
+  const lines = [
+    includeOutline && fillRules(rules.outline[outline?.mode ?? 'keep'], { color: outline?.mode === 'one-color' ? outline.color : '' }),
+    style && rules.dithering[style.dithering],
+    style && rules.edgeMidtones[style.edgeMidtones ? 'on' : 'off']
+  ].filter(Boolean)
+  return lines.length ? [rules.heading, ...lines].join('\n') : ''
+}
+
+function fillRules(template: string, values: Record<string, string>): string {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+export async function pixelizationPrompt(
+  resourceRoot: string, target: PixelizationTargetSize, palette: string[],
+  style: StylePixelization | undefined, features: Pick<StyleFeature, 'name' | 'note'>[], motion = false
+): Promise<{ prompt: string; timeoutSeconds: number }> {
+  const read = (name: string) => readFile(join(resourceRoot, 'resources', 'stages', name), 'utf8').then((text) => text.trim())
+  const [config, template, edits, featureTemplate] = await Promise.all([
+    read('pixelize.json'), read(motion ? 'pixelize-motion.md' : target.kind ? 'pixelize-rules.md' : 'pixelize-character.md'),
+    read('pixelize-edits.md'), features.length ? read('pixelize-features.md') : ''
+  ])
+  const rules: { timeoutSeconds: number; characterExtras: boolean; style: PixelizationStyleRules } = JSON.parse(config)
+  const { timeoutSeconds } = rules
+  if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds <= 0 || timeoutSeconds > 2_147_483) {
+    throw new Error('픽셀화 시간 제한을 초 단위로 설정해 주세요.')
+  }
+  const [kindRules, silhouette] = await Promise.all([
+    target.kind ? read(`pixelize-${target.kind}.md`) : '',
+    target.kind === 'item' || target.kind === 'prop' ? read('pixelize-silhouette.md') : ''
+  ])
+  const extras: Record<string, string> = !motion && !target.kind && rules.characterExtras
+    ? JSON.parse(await read('pixelize-character-extras.json')) : {}
+  const values = {
+    ...Object.fromEntries(Object.entries(extras).map(([key, value]) => [key, ` ${value}`])),
+    canvasWidth: String(target.width),
+    canvasHeight: String(target.height),
+    characterHeight: String(target.characterHeight),
+    palette: palette.join(', '),
+    style: pixelStyleRules(rules.style, style, target.kind !== 'effect'),
+    features: fillRules(featureTemplate, { featureList: features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`).join('\n') }),
+    kindRules: fillRules(kindRules, { longSide: target.kind === 'item' ? String(target.longSide) : '' }),
+    silhouette,
+    edits
+  }
+  return { prompt: fillRules(template, values), timeoutSeconds }
+}
+
+export async function editPixels(
+  asset: AssetHandle, stageId: string, choice: RunChoice, cwd: string, signal: AbortSignal,
+  image: Rgba, palette: string[], images: string[], request: { prompt: string; timeoutSeconds: number },
+  startAi?: () => Promise<void>
+): Promise<Rgba> {
+  const { prompt, timeoutSeconds } = request
+  const draft = await asset.blobs.put(encodePng(image), 'png')
+  const doc = pixelDocument(image.width, image.height, palette, draft)
+  const privateRun = randomUUID()
+  const server = await startAiServer()
+  signal.throwIfAborted()
+  try {
+    await createAiDraft(asset, stageId, privateRun, doc)
+    const key = issueRunKey({
+      runId: privateRun, libraryRoot: asset.lib.root, assets: [asset.meta.assetId], stageId,
+      aiDraft: aiDraftStageId(stageId, privateRun), permission: 'edit', cuts: ['f1'], allowedTools: PIXELIZATION_TOOLS, scope: { layerId: 'body', cells: true, finish: null, durations: false }
+    })
+    const revoke = () => aiKeys().revoke(key.token)
+    const onAbort = () => { void revoke() }
+    signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      await startAi?.()
+      await runPixelization(choice, cwd, signal,
+        { url: server.url, token: key.token, timeoutSeconds })({ prompt, images })
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+      await revoke()
+    }
+    signal.throwIfAborted()
+    const changed = (await openAiDraft(asset, stageId, privateRun).readDraft()).document
+    return await renderFrame(changed, { blobs: asset.blobs }, 'f1', PREVIEW_KINDS)
+  } finally {
+    await removeAiDraft(asset, stageId, privateRun)
+  }
+}
+
+export function runPicturePixels(
+  asset: AssetHandle, stageId: string, choice: RunChoice, input: PicturePixelsInput,
+  services: PicturePixelsServices, signal: AbortSignal, startAi?: () => Promise<void>,
+  codex: Pick<RunChoice, 'model' | 'account'> | undefined = choice.tool === 'codex' ? choice : undefined
+) {
+  const { folder, resourceRoot } = services
+  const { width, height, characterHeight, features = [], style, kind } = input
+  const read = (name: string) => readFile(join(resourceRoot, 'resources/stages', name), 'utf8')
+  return processPicture(input, services, signal, {
+    async locate(picture) {
+      const { rows, columns } = input
+      const cuts = input.cuts.map(({ cutId, cell, poseText, supportFoot }) => ({ cutId, cell, poseText, supportFoot }))
+      const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features })
+      const judge = codexCleanupJudge({
+        model: codex?.model ?? null, account: codex?.account ?? null, effort: null
+      }, folder, { signal })
+      const text = await judge({ prompt, images: [input.source.path, picture] })
+      const regions = new Map<string, PictureRegion[]>()
+      let data: unknown
+      try { data = answerJson(text) } catch { return regions }
+      if (!Array.isArray(data)) return regions
+      for (const entry of data) {
+        if (typeof entry?.cutId === 'string') regions.set(entry.cutId, parsePictureRegions(entry.regions))
+      }
+      return regions
+    },
+    async edit(cut, draft, palette, images, allowed) {
+      const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion')
+      request.prompt += '\n\n' + await read('pixelize-parts.md') + JSON.stringify({ cell: cut.cell, pose: cut.poseText, allowed })
+      const tool = { ...choice, effort: choice.tool === 'agy' ? null : 'high' }
+      if (kind !== 'motion' || tool.tool !== 'agy') {
+        return editPixels(asset, stageId, tool, folder, signal, draft, palette, images, request, startAi)
+      }
+      // agy reads local files only and writes a fresh .agents configuration per edit.
+      const dir = await mkdtemp(join(folder, 'edit-'))
+      try {
+        const copies = images.map((_, i) => join(dir, `reference-${i + 1}.png`))
+        await Promise.all(images.map((path, i) => copyFile(path, copies[i])))
+        return await editPixels(asset, stageId, tool, dir, signal, draft, palette, copies, request, startAi)
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
+  })
+}
