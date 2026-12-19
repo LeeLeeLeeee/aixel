@@ -108,6 +108,12 @@ class QuarterStagesTest(Tools):
         self.assertFalse(checks["boxSeams"]["ok"])
         self.assertFalse(checks["alpha"]["ok"])
         broken = image.copy()
+        at = (slice(size * 2 * count, size * 2 * (count + 1)), slice(10 * size, 11 * size))
+        broken[at][(bands[at] == q.WEST) & (joins[at] == 0)] = image[bands == q.LIP][0]
+        _, checks, _ = self.finish("corner-light", broken, EARTH, wall=wall)
+        self.assertTrue(checks["boxSeams"]["ok"])
+        self.assertFalse(checks["boxLight"]["ok"])
+        broken = image.copy()
         low = slice(size * 2 * count, None)
         broken[low][bands[low] == q.WEST] = image[bands == q.LIP][0]
         _, checks, _ = self.finish("light", broken, EARTH, wall=wall)

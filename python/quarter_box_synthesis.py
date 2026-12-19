@@ -131,13 +131,18 @@ def compose(material, size, count, tone=None):
 
 
 def face_lights(image, bands, size, count):
-    """Check each variant on the long visible faces of both banks."""
-    rows = len(RULES["banks"]) * count
-    faces = (slice(None), slice(0, len(box.FACES) * size))
-    light = (image[faces][..., :3] @ box.LUMA).reshape(rows, -1)
-    labels = bands[faces].reshape(rows, -1)
-    return np.array([[row[mask == face].mean() for face in (WEST, EAST)]
-                     for row, mask in zip(light, labels)])
+    """Compare each piece separately. Use the row mean for a face hidden in that piece."""
+    shape = (len(RULES["banks"]) * count, 2 * size, len(box.ROLES), size)
+    light = (image[..., :3] @ box.LUMA).reshape(shape)
+    labels = bands.reshape(shape)
+    means = []
+    for face in (WEST, EAST):
+        mask = labels == face
+        total = np.where(mask, light, 0).sum(axis=(1, 3))
+        pixels = mask.sum(axis=(1, 3))
+        row = total.sum(axis=1) / pixels.sum(axis=1)
+        means.append(np.where(pixels, total / np.maximum(pixels, 1), row[:, None]))
+    return np.stack(means, axis=-1).reshape(-1, 2)
 
 
 def ordered(lights, dark, bright):
