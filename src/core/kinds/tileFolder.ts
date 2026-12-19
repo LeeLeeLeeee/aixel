@@ -146,6 +146,7 @@ export interface TilePyRequest {
     roomOnly?: boolean
     /** wall (box): only the guide lines of the rim and the foot, no pictures. */
     guidesOnly?: boolean
+    boxMaterialScale?: number
     /** tileset-motion: blob refs identify the supplied PNGs and become part of the bake key. */
     motion?: TileMotion
   }

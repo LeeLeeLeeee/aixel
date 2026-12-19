@@ -93,9 +93,11 @@ def projection(role, size, low):
     gain = np.choose(band, [0, LIGHT["west"], LIGHT["east"], LIGHT["rim"], LIGHT["lip"], LIGHT["foot"]])
     gain *= np.where((band == WEST) | (band == EAST),
                      1 - LIGHT["falloff"] * (1 - (z + 1) / np.maximum(height, 1)) ** 2, 1)
-    # All variants meet on the same material column. Match equal levels and faces across both banks.
+    # Identify equal levels and faces across both banks for the seam check.
     ends = ((along == 0) | (along == n - 1)) & (band != 0)
     join = np.where(ends, (band * (high + 1) + height) * (high + 1) + np.where(cap, 0, z), 0)
+    # Keep footprint coordinates for joins. Read vertical faces one material column per screen column.
+    along = np.where(band == EAST, x, np.where(band == WEST, size - 1 - x, along))
     return Projection(band, along, depth, gain, join)
 
 
@@ -116,23 +118,24 @@ def masks(size, count):
     return bands, joins
 
 
-def texture(material, size, count):
-    # One shared end column plus the interior columns of each requested variant.
-    period = 1 + (size // 2 - 2) * count
-    return box.material_strip(material, period, 1)
+def material_checks(material, size, scale):
+    return box.material_checks(material, size, depth=geometry(size)["highHeight"], scale=scale)
 
 
-def compose(material, size, count, tone=None):
-    strip = texture(material, size, count)
+def compose(material, size, count, tone=None, material_tile_size=None, *, scale=None):
+    strip = box.material_period(material, size, geometry(size)["highHeight"], material_tile_size, scale=scale)
     if tone != "preserve":
         strip = box.toned(strip)
     line = box.line_colour(strip)
     line = box.scaled(line, (strip @ box.LUMA).mean() / max(1, line @ box.LUMA))
     atlas = np.zeros((len(RULES["banks"]) * count * size * 2, len(box.ROLES) * size, 4), np.uint8)
+    width = strip.shape[1]
+    starts = box.material_starts(width, count)
     for at, tile, variant in layers(size, count):
-        along = np.where(tile.join > 0, 0, variant * (size // 2 - 2) + tile.along)
-        depth = np.where((tile.join > 0) & (tile.band == RIM), 0, tile.depth)
-        rgb = strip[depth % len(strip), along % len(strip)]
+        rim_join = (tile.join > 0) & (tile.band == RIM)
+        along = np.where(rim_join, 0, starts[variant] + tile.along)
+        depth = np.where(rim_join, 0, tile.depth)
+        rgb = strip[depth % len(strip), along % width]
         rgb[(tile.band == LIP) | (tile.band == FOOT)] = line
         atlas[at][..., :3] = box.half_up(box.scaled(rgb, tile.gain))
         atlas[at][..., 3] = (tile.band > 0) * 255
@@ -160,7 +163,7 @@ def ordered(lights, dark, bright):
             and np.all(lights[:, 0] * LIMITS["order"] <= lights[:, 1] + box.TIE))
 
 
-def palette_pieces(source, mapped, size, count, colors, floor, material):
+def palette_pieces(source, mapped, size, count, colors, floor, material, material_scale):
     from pixel import rgbs, to_palette
 
     bands, _ = masks(size, count)
@@ -168,7 +171,12 @@ def palette_pieces(source, mapped, size, count, colors, floor, material):
     palette = rgbs(colors)
     light = palette @ box.LUMA
     raw_lip, raw_foot = source[lip, :3].mean(axis=0), source[foot, :3].mean(axis=0)
-    reference = raw_lip if material is None else box.line_colour(texture(material, size, count))
+    reference = raw_lip
+    if material is not None:
+        strip = (box.legacy_material_strip(material, 1 + (size // 2 - 2) * count, 1)
+                 if material_scale is None
+                 else box.material_period(material, size, geometry(size)["highHeight"], scale=material_scale))
+        reference = box.line_colour(strip)
     _, line = box.line_palette(palette, reference)
     lights = face_lights(mapped, bands, size, count)
     if not ordered(lights, light.min(), light.max()):
@@ -212,9 +220,11 @@ def height_marks(image, bands, size, count):
     return marks
 
 
-def seam_marks(image, joins):
-    """Find broken end columns, including the last/first variant and the high ends of the lowered bank."""
+def seam_marks(image, joins, side_joins=None, reference=None):
+    """Shared lines use equal colours. Each projected side keeps its own sampled end colours."""
     marks = joins > 0
+    if side_joins is not None:
+        marks &= ~side_joins
     keys, inverse = np.unique(joins[marks], return_inverse=True)
     values = image[marks, :3]
     low = np.full((len(keys), 3), 255, np.uint8)
@@ -222,6 +232,8 @@ def seam_marks(image, joins):
     np.minimum.at(low, inverse.reshape(-1), values)
     np.maximum.at(high, inverse.reshape(-1), values)
     marks[marks] = (low != high).any(axis=1)[inverse.reshape(-1)]
+    if side_joins is not None and reference is not None:
+        marks[side_joins] = np.any(image[side_joins, :3] != reference[side_joins, :3], axis=1)
     return marks
 
 

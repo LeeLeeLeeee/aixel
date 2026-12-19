@@ -542,7 +542,14 @@ def box_wall_pixelize(source, spec, skips):
 
     wall = spec["kindSpec"]["wall"]
     size = wall["tileSize"]
-    rows = box_wall.material_checks(source, size)
+    scale = box_wall.material_scale(source.shape[1], size, spec.get("boxMaterialTileSize"))
+    spec["boxMaterialScale"] = scale
+    quarter = wall["view"] == "quarter"
+    if quarter:
+        import quarter_box_synthesis as q
+        rows = q.material_checks(source, size, scale)
+    else:
+        rows = box_wall.material_checks(source, size, scale=scale)
     failed = [row["detail"] for row in rows if not row["ok"]]
     if failed:
         raise StageFailure(
@@ -550,11 +557,12 @@ def box_wall_pixelize(source, spec, skips):
             "이 재질로는 끊김 없는 벽 면을 만들 수 없습니다.",
             "디자인 단계에서 다른 재질을 고르거나 재질 시안을 다시 요청해 주세요.",
         )
-    if wall["view"] == "quarter":
-        import quarter_box_synthesis as q
-        image = q.compose(source, size, wall.get("variants", box_wall.RULES["variants"]["max"]), spec.get("wallTone"))
+    if quarter:
+        image = q.compose(source, size, wall.get("variants", box_wall.RULES["variants"]["max"]),
+                          spec.get("wallTone"), scale=scale)
     else:
-        image = np.ascontiguousarray(box_wall.atlas(box_wall.compose(source, size, settings={"tone": spec.get("wallTone")})))
+        pieces = box_wall.compose(source, size, settings={"tone": spec.get("wallTone")}, scale=scale)
+        image = np.ascontiguousarray(box_wall.atlas(pieces))
     colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
     return image, colors, skips.keep([box_check(row) for row in rows])
 
@@ -612,7 +620,7 @@ def door_alpha(image, door, fits):
     return image[..., 3] != quarter_box_door.alpha(door["tileSize"], door["states"]) * 255
 
 
-def box_wall_inspect(image, spec, colors, skips, palette=True):
+def box_wall_inspect(image, spec, colors, skips, palette=True, *, material=None, reference=None):
     """02–04 checks of a box wall or door: atlas size, silhouette and from 03 on the palette. The light and join
     checks 05 blocks on are told here early, as notices, on the picture as it is now."""
     from kinds_wall import box_alpha, box_piece_checks, quarter_checks
@@ -635,7 +643,8 @@ def box_wall_inspect(image, spec, colors, skips, palette=True):
         return checks
     if wall["view"] == "quarter":
         count = wall.get("variants", box_wall.RULES["variants"]["max"])
-        checks.extend(quarter_checks(image, wall["tileSize"], count, level="notice", skips=skips))
+        checks.extend(quarter_checks(image, wall["tileSize"], count, level="notice", skips=skips,
+                                     material=material, material_scale=spec.get("boxMaterialScale"), reference=reference))
     else:
         checks.extend(box_piece_checks(image, wall["tileSize"], level="notice", skips=skips))
     return checks
@@ -1029,8 +1038,11 @@ def main(run_dir):
     tile = box or spec.get("fit") in TILE_FITS
     dither = quality.pattern_mask(source.shape[:2], spec.get("dither"))
     skips = Skips(spec)
+    material = pixel.load_rgba(run_dir / "box-material.png") if box and spec.get("boxMaterial") else None
+    reference = pixel.load_rgba(run_dir / "box-reference.png") if box and spec.get("boxReference") else None
     if spec.get("check") and tile:
-        checks = box_wall_inspect(source, spec, colors, skips) if box else tile_inspect(source, spec, colors, skips)
+        checks = (box_wall_inspect(source, spec, colors, skips, material=material, reference=reference)
+                  if box else tile_inspect(source, spec, colors, skips))
         if door and all(row["ok"] for row in checks):
             checks += skips.keep(box_door_notices(source, spec, run_dir))
         (run_dir / "checks.json").write_text(json.dumps({"palette": colors, "checks": checks, "proposals": [], "skipped": skips.skipped},
@@ -1052,6 +1064,7 @@ def main(run_dir):
         print("벽 세트에 맞춰 문틀을 그렸습니다", flush=True)
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"] and box:
         image, colors, notes = box_wall_pixelize(source, spec, skips)
+        material = source
         print("재질로 벽 조각을 합성했습니다", flush=True)
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"] and tile:
         image, colors, grid, notes = tile_pixelize(source, spec, run_dir, skips)
@@ -1117,15 +1130,15 @@ def main(run_dir):
                         and source.shape[:2] == (spec["height"], spec["width"]) and (count or np.all(source[..., 3] == 255)))
             size = wall["tileSize"] if composed else None
             floor = pixel.load_rgba(run_dir / "floor.png") if composed and spec.get("boxFloor") else None
-            material = pixel.load_rgba(run_dir / "box-material.png") if composed and spec.get("boxMaterial") else None
-            image = box_to_palette(source, colors, size, floor, material, count)
+            image = box_to_palette(source, colors, size, floor, material, count, spec.get("boxMaterialScale"))
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:
             image[protected] = source[protected]
     if box:
         composed = spec["stageId"] == "02-pixel" and spec["fromDesign"]
-        checks, proposals = [*box_wall_inspect(image, spec, colors, skips, palette=not composed), *notes], []
+        checks = box_wall_inspect(image, spec, colors, skips, palette=not composed, material=material, reference=reference) + notes
+        proposals = []
         if door and all(row["ok"] for row in checks):
             checks += skips.keep(box_door_notices(image, spec, run_dir))
     elif tile:
@@ -1138,6 +1151,7 @@ def main(run_dir):
         "palette": colors, "checks": checks, "proposals": proposals, "skipped": skips.skipped, "grid": grid, **cleanup,
         "canvas": {"width": int(image.shape[1]), "height": int(image.shape[0])}, "widenedFrom": spec.get("widenedFrom"),
         **fit_report(spec.get("sourceBody"), image),
+        **({"boxMaterialScale": spec["boxMaterialScale"]} if spec.get("boxMaterialScale") is not None else {}),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 

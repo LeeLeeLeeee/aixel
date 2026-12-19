@@ -7,6 +7,7 @@ import boxWallRules from '../../resources/rules/boxWallRules.json'
 import type { AssetHandle } from '../../src/core/asset'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { sha256 } from '../../src/core/hash'
 import { validQuarterBoxWallOutput } from '../../src/core/kinds/tileExport'
 import { framePng } from '../../src/core/kinds/run'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
@@ -17,6 +18,7 @@ import { StageStore } from '../../src/core/stage'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset, readTileRequest } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { appendDesignCandidates, readCandidates } from '../../src/core/stages/state'
 import type { StageTarget } from '../../src/shared/stages'
 import { openNewAsset } from './newAsset'
 import { prepareTaskFixture } from './taskFixture'
@@ -206,6 +208,8 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
         expect(runs.find((run) => run.target.stageId === '02-pixel')?.task).toMatchObject({ wallTone: 'preserve' })
         await expect.poll(() => touch.hasDraft(), { timeout: 20_000 }).toBe(true)
         const { document } = await touch.readDraft()
+        const [seed] = await readCandidates(asset)
+        expect(document.boxWallTexture).toMatchObject({ scale: 1, material: { hash: seed.blob } })
         const picture = clean = decodePng(await framePng(asset, document))
         const cells = Array.from({ length: T }, (_, y) => ({ x: T - 1, y, color: document.palette.find((color) => color !== pixelAt(picture, T - 1, y))! }))
         const view = await page.evaluate((target) => window.aixelStages.openStage(target), target('04-touch'))
@@ -323,6 +327,36 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     const atlas = decodePng(await framePng(asset, (await pixel.readDraft()).document))
     // Gold: blue is the least of the three in every cell, in every variant row (the old rows were red, green and blue stone).
     expect(atlas.data.every((_, i) => i % 4 !== 0 || atlas.data[i + 2] < Math.min(atlas.data[i], atlas.data[i + 1]))).toBe(true)
+
+    // A new 4×4 swatch still carries the confirmed material pin, but has its own tile width.
+    const designs = new StageStore(asset, '01-design')
+    const design = await designs.latestVersion()
+    const swatch = blankImage(1024, 1024)
+    const tile = stone([120, 140, 190], 7)
+    const magnification = swatch.width / (4 * T)
+    for (let y = 0; y < swatch.height; y++) {
+      const rowOffset = Math.floor(y / magnification) % T * T
+      for (let x = 0; x < swatch.width; x++) {
+        const offset = 4 * (rowOffset + Math.floor(x / magnification) % T)
+        swatch.data.set(tile.data.subarray(offset, offset + 4), 4 * (y * swatch.width + x))
+      }
+    }
+    const bytes = encodePng(swatch)
+    const [candidate] = await appendDesignCandidates(target('01-design'), [{ tool: 'imagegen', bytes, inputs: design!.inputs }])
+    await openStage(page, '디자인')
+    await button(page, '시안 3').click()
+    await button(page, '시안 3으로 확정').click()
+    await expect.poll(async () => (await designs.latestVersion())?.candidateId).toBe(candidate.id)
+    await openStage(page, '픽셀')
+    await expect(page.locator('.ws-state')).toHaveText('앞 판 바뀜')
+    await button(page, '새 판 고르기').click()
+    await page.getByRole('button', { name: /^디자인 3판에서 다시 시작/ }).click()
+    await page.locator('button.tw-close').click()
+    await page.locator('button.ws-next', { hasText: '실행' }).click()
+    await button(page, '받기').click({ timeout: 30_000 })
+    await expect.poll(async () => (await pixel.readDraft()).document.boxWallTexture).toMatchObject({
+      scale: 1 / magnification, material: { hash: sha256(bytes) }
+    })
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -430,6 +464,7 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
     await expect(currentStage(page)).toContainText('디자인', { timeout: 20_000 })
     const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
     expect(made).toHaveLength(1)
+    const wallAsset = await openAsset(lib, made[0])
     await button(page, '시안 1로 확정').click()
     await throughFinish(page, shot, {
       atTouch: async () => {
@@ -468,6 +503,10 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
         await expect(room).toHaveAttribute('aria-label', '견본 방 · 십자 방 · 0°')
       }
     })
+    const touch = await new StageStore<PixelDocument>(wallAsset, '04-touch').latestVersion()
+    const finish = await new StageStore<PixelDocument>(wallAsset, '05-wall').latestVersion()
+    expect(touch?.document.boxWallTexture).toMatchObject({ scale: 1, reference: { ext: 'png' } })
+    expect(finish?.document.boxWallTexture).toEqual(touch?.document.boxWallTexture)
     await button(page, '게임에 보내기').click()
     const bundle = fixture.bundleDir(made[0])
     await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
