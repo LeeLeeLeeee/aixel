@@ -1,0 +1,196 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { AssetHandle } from '../../src/core/asset'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { button, lnFixture } from './w74LnFixture'
+import { currentStage } from './w82Tabs'
+
+const T = 16
+
+/** A stone tile in shades of `base`: courses with mortar lines, so the pattern survives the wall's light. */
+function stone(base: [number, number, number], seed: number): Rgba {
+  const image = blankImage(T, T)
+  for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
+    const mortar = y % 8 === 0 || (x + (Math.floor(y / 8) % 2) * 4) % 8 === 0
+    const step = mortar ? -48 : ((x * 7 + y * 13 + seed * 5) % 3) * 12 - 12
+    setPixel(image, x, y, `#${base.map((value) => Math.max(0, Math.min(255, value + step)).toString(16).padStart(2, '0')).join('')}`)
+  }
+  return image
+}
+
+/** Confirms a 마무리 판 of `asset` whose variants are `tiles`. */
+async function publishMaterial(asset: AssetHandle, tiles: Rgba[]): Promise<void> {
+  const stage = new StageStore<PixelDocument>(asset, '05-material')
+  const palette = [...new Set(tiles.flatMap((tile) => Array.from({ length: T * T }, (_, i) => pixelAt(tile, i % T, Math.floor(i / T))!)))]
+  const document = pixelDocument(T, T, palette, await asset.blobs.put(encodePng(tiles[0]), 'png'))
+  const layer = document.layers[0]
+  if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다')
+  document.frames = []
+  for (const [index, tile] of tiles.entries()) {
+    const id = `f${index + 1}`
+    document.frames.push({ id, durationMs: 100 })
+    layer.cels[id] = { image: await asset.blobs.put(encodePng(tile), 'png'), x: 0, y: 0, z: 0 }
+  }
+  document.finish = { kind: 'material', route: 'drafts', swatch: null }
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
+  await stage.commitVersion('human')
+}
+
+/** A material whose confirmed 마무리 has `tiles` as its variants. */
+async function material(lib: Library, name: string, tiles: Rgba[], camera: 'top-down' | 'quarter'): Promise<AssetHandle> {
+  const { asset } = await createKindAsset({ root: lib.root, name, request: name, gameId: camera,
+    settings: { kind: 'material', material: { tileSize: T, view: 'top-down', repeat: 'both', variants: tiles.length as 1 | 2 | 3 | 4 } } })
+  await publishMaterial(asset, tiles)
+  return asset
+}
+
+async function topGame(lib: Library, camera: 'top-down' | 'quarter' = 'top-down'): Promise<void> {
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), `${camera}.json`), {
+    schemaVersion: 1, gameId: camera, name: camera === 'quarter' ? '토리 쿼터뷰 게임' : '토리 위에서 본 게임', version: 1, view: 'top', camera,
+    tileSize: { width: T, height: T }, palette: null, style: null, referenceHeight: null, characters: [], items: []
+  })
+}
+
+async function finish(page: Page, preview: () => Promise<void>) {
+  for (const stage of ['픽셀', '정리', '손질', '마무리']) {
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+    await button(page, '다음 단계로').click()
+    await expect(currentStage(page)).toContainText(stage)
+    if (stage === '픽셀' || stage === '마무리') await button(page, '실행').click()
+    if (stage !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+    if (stage === '마무리') await preview()
+    await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+  }
+  await expect(page.locator('.ws-state')).toHaveText('확정함')
+}
+
+test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo) => {
+  test.setTimeout(240_000)
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 세트·문틀 벌 제작에 필요한 Pillow·NumPy가 설치된 시험용 Python이 없습니다.')
+  const fixture = await lnFixture('W97 토리의 방')
+  try {
+    for (const camera of ['top-down', 'quarter'] as const) {
+      await topGame(fixture.library, camera)
+      await material(fixture.library, `돌벽 ${camera}`, [stone([170, 100, 80], 1), stone([150, 140, 90], 2)], camera)
+      await material(fixture.library, `돌바닥 ${camera}`, [stone([120, 100, 80], 3)], camera)
+    }
+    await fixture.run(async page => {
+      for (const camera of ['top-down', 'quarter'] as const) {
+        const shot = (name: string) => {
+          const file = `11-${name}-${camera}.png`
+          const output = process.env.W97_WALK_SHOTS
+          return page.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
+        }
+        const seen = new Set(await listAssetIds(fixture.library))
+
+        await test.step('「벽 세트」 → 「벽 모양」의 「상자 안」 → 「재질」, 「견본 방의 바닥」', async () => {
+          await button(page, '새 에셋 만들기').click()
+          await page.getByLabel('게임 프로필').selectOption(camera)
+          await button(page, '벽 세트').click()
+          const shape = page.getByRole('group', { name: '벽 모양' })
+          await expect(shape.getByRole('button', { name: '상자 안', exact: true })).toHaveAttribute('aria-pressed', 'true')
+          if (camera === 'quarter') await page.getByLabel('변형 수').selectOption('2')
+          await page.getByLabel('재질', { exact: true }).selectOption({ label: `돌벽 ${camera} · 1판` })
+          await page.getByLabel('견본 방의 바닥').selectOption({ label: `돌바닥 ${camera}` })
+          await shot('01-wall-form')
+          await button(page, '에셋 만들기').click()
+          await expect(currentStage(page)).toHaveText('디자인')
+          await expect(button(page, '시안 1로 확정')).toBeEnabled()
+        })
+
+        await test.step('「조각 시트」, 「견본 방」 → 「게임에 보내기」', async () => {
+          await button(page, '시안 1로 확정').click()
+          await finish(page, async () => {
+            await button(page, '조각 시트').click()
+            await expect(button(page, '조각 시트')).toHaveAttribute('aria-pressed', 'true')
+            await button(page, '견본 방').click()
+            if (camera === 'quarter') {
+              const room = page.locator('canvas.tw-quarter-room')
+              await expect.poll(() => room.evaluate((c: HTMLCanvasElement) => c.width)).not.toBe(300)
+              const low = button(page, '앞벽 낮게')
+              await low.click()
+              await expect(low).toHaveAttribute('aria-pressed', 'true')
+              const at = (await room.boundingBox())!
+              await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+              await page.mouse.down()
+              await page.mouse.move(at.x + at.width / 2 + 50, at.y + at.height / 2)
+              await page.mouse.up()
+              await expect(room).toHaveAttribute('aria-label', /90°/)
+            } else {
+              await expect(page.getByAltText('견본 방 · 十자 방과 네 방향 문 방')).toBeVisible()
+            }
+            await shot('02-wall-room')
+          })
+          const ids = (await listAssetIds(fixture.library)).filter(id => !seen.has(id))
+          expect(ids).toHaveLength(1)
+          seen.add(ids[0])
+          await button(page, '게임에 보내기').click()
+          await expect.poll(async () => {
+            const json = await readFile(join(fixture.bundleDir(ids[0]), 'wall.json'), 'utf8').catch(() => null)
+            return json && JSON.parse(json)
+          }).toMatchObject({ view: camera, tileSize: T, variants: { count: camera === 'quarter' ? 2 : 4 } })
+          const walls = decodePng(await readFile(join(fixture.bundleDir(ids[0]), 'walls.png')))
+          expect(walls.width).toBeGreaterThan(T)
+          expect(walls.data.some((value, index) => index % 4 === 3 && value > 0)).toBe(true)
+        })
+
+        await test.step('「이 벽에 맞는 문틀 벌 만들기」 → 「벽 세트」, 「문짝 재질」, 「잠김도 만들기」, 「벌 이름」 → 「에셋 만들기」', async () => {
+          await button(page, '이 벽에 맞는 문틀 벌 만들기').click()
+          await expect(page.getByLabel('벽 세트', { exact: true }).locator('option:checked')).toContainText(`돌벽 ${camera}`)
+          await page.getByLabel('문짝 재질', { exact: true }).selectOption({ label: `돌바닥 ${camera} · 1판` })
+          await page.getByLabel('잠김도 만들기').check()
+          await page.getByLabel('벌 이름').fill(`tori_${camera.replace('-', '_')}`)
+          await button(page, '에셋 만들기').click()
+          await expect(page.getByRole('heading', { name: '디자인', exact: true })).toBeVisible()
+          await expect(page.getByRole('button', { name: /^시안 1 .*벽 세트.*문짝 재질/ })).toBeVisible()
+          await shot('03-door-design')
+        })
+
+        await test.step('「디자인」 → 「픽셀」 → 「정리」 → 「손질」 → 「마무리」', async () => {
+          await button(page, '시안 1로 확정').click()
+          for (const stage of ['픽셀', '정리', '손질', '마무리']) {
+            await page.locator('.strip-box[title="' + stage + '"]').click()
+            await expect(page.getByRole('heading', { name: stage, exact: true })).toBeVisible()
+            if (stage === '픽셀' || stage === '마무리') await button(page, '실행').click()
+            if (stage !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+            await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+          }
+          await expect(button(page, '게임에 보내기')).toBeEnabled()
+          await expect(button(page, '견본 방')).toHaveCount(0)
+          await shot('04-door-sheet')
+        })
+
+        await test.step('「게임에 보내기」', async () => {
+          const newExports = async () => (await readdir(join(fixture.library.root, 'exports'))).filter(id => !id.startsWith('.'))
+          const before = await newExports()
+          await button(page, '게임에 보내기').click()
+          const published = async () => (await newExports()).filter(id => !before.includes(id))
+          const pieceCount = camera === 'quarter' ? 18 : 12
+          await expect.poll(async () => (await published()).length, { timeout: 20_000 }).toBe(pieceCount)
+          const states: string[] = []
+          for (const id of await published()) {
+            const dir = fixture.bundleDir(id)
+            const prop = JSON.parse(await readFile(join(dir, 'prop.json'), 'utf8'))
+            expect(prop).toMatchObject({ exitFrame: true, tileSize: T, exitSet: `tori_${camera.replace('-', '_')}` })
+            states.push(prop.exitState)
+            const image = decodePng(await readFile(join(dir, 'prop.png')))
+            expect([image.width, image.height]).toEqual([T, camera === 'quarter' ? T * 2 : T])
+          }
+          expect(new Set(states)).toEqual(new Set(['closed', 'open', 'locked']))
+          for (const state of ['closed', 'open', 'locked']) expect(states.filter(value => value === state)).toHaveLength(pieceCount / 3)
+          await shot('05-door-sent')
+          await button(page, '라이브러리').click()
+        })
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

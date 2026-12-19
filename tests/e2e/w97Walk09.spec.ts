@@ -1,0 +1,183 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { existsSync } from 'node:fs'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { createEffectValues } from '../../src/core/methods/effectValues'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
+import type { EffectFile } from '../../src/shared/effects/types'
+import { libraryPaths } from '../../src/core/library'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { versionRef } from '../../src/core/stages/state'
+import { StageStore } from '../../src/core/stage'
+import { tallCopy } from './w81AssetFixture'
+import { currentStage, expectMotion, openStage } from './w82Tabs'
+
+test('9. 확인하고 게임에 보내기', async ({}, testInfo) => {
+  test.setTimeout(240_000)
+  const workbenchRoot = process.env.W97_WORKBENCH ?? join(process.cwd(), '..', '..', '..', 'game-workbench')
+  const workbenchApp = join(workbenchRoot, 'app')
+  const project = join(workbenchRoot, 'examples', 'sprite-lab', 'project.godot')
+  test.skip(!existsSync(project), `game-workbench 시험 프로젝트 견본이 없습니다: ${project}. W97_WORKBENCH로 저장소 경로를 지정할 수 있습니다.`)
+  test.skip(!existsSync(join(workbenchApp, 'out', 'main', 'index.js')), `가져오기에 필요한 game-workbench 앱 빌드가 없습니다: ${workbenchApp}`)
+  const { fixture, assetId, open } = await tallCopy('W97 게임에 보내기')
+  const temp = dirname(fixture.userData)
+  try {
+    const gameId = 'w97-tori-test'
+    const gameName = '토리 시험 게임'
+    const game = join(temp, 'game')
+    const workbench = join(temp, 'workbench')
+    await mkdir(join(game, '.workbench'), { recursive: true })
+    await cp(project, join(game, 'project.godot'))
+    await writeFile(join(game, '.workbench', 'settings.json'), JSON.stringify({ characterDir: 'assets/characters', palette: null, aixelLibrary: fixture.library.root }))
+    await mkdir(workbench)
+    await writeFile(join(workbench, 'config.json'), JSON.stringify({
+      games: [{ id: gameId, name: gameName, path: game, godotPath: null, aixelLibrary: fixture.library.root, aixelProfileAuto: false }],
+      godotPath: null, last: { gameId, tab: 'assets', item: null }
+    }))
+    const profile = { schemaVersion: 1, gameId, name: gameName, version: 1, view: 'side', camera: 'side',
+      tileSize: { width: 32, height: 32 }, palette: null, style: null, referenceHeight: 64, characters: [], items: [] }
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), gameId + '.json'), JSON.stringify(profile))
+    const { asset: lamp } = await createKindAsset({ root: fixture.library.root, name: '등불', request: '손에 드는 등불', gameId,
+      settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
+    const image = blankImage(32, 32)
+    for (let y = 6; y < 30; y++) for (let x = 12; x < 20; x++) setPixel(image, x, y, y < 15 ? '#f0b162' : '#393146')
+    const lampPicture = pixelDocument(32, 32, ['#f0b162', '#393146'], await lamp.blobs.put(encodePng(image), 'png'))
+    const lampTouch = new StageStore<PixelDocument>(lamp, '04-touch')
+    await lampTouch.createDraft(lampPicture, 'human')
+    const pin = versionRef(lamp, await lampTouch.commitVersion('human'))
+    const lampFinish = new StageStore<PixelDocument>(lamp, '05-item')
+    await lampFinish.createDraft({ ...lampPicture, finish: { kind: 'item', grip: null, anchor: { x: 16, y: 30 } } },
+      'human', { inputs: [pin], startedFrom: pin })
+    await lampFinish.commitVersion('human')
+    const spark = await createEffectValues(fixture.library, { name: '등불 불꽃', startShape: 'sparks' })
+    await new StageStore<EffectFile>(spark, EFFECT_VALUES_STAGE).commitVersion('human')
+    let asset = await openAsset(fixture.library, assetId)
+    await writeFile(join(asset.dir, 'meta.json'), JSON.stringify({ ...asset.meta, profile: { gameId, version: 1 } }))
+
+    await open(async (page, app) => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const next = page.locator('.ws-next')
+      const box = page.getByRole('dialog', { name: '확인 칸' })
+      const shot = (name: string, target = page) => {
+        const file = `09-${name}.png`
+        const output = process.env.W97_WALK_SHOTS
+        return target.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
+      }
+      const showSend = () => openStage(page, /^보내기/)
+      const send = () => box.getByRole('button', { name: '보내기', exact: true }).click()
+      await button('톨').first().click()
+
+      await test.step('「보내기」 → 「게임에 보내기」 → 「받는 곳」, 「보낼 판」, 「동작」, 「방향」', async () => {
+        await showSend()
+        await expect(box).toContainText('동작 없음 · 자세만')
+        await expect(box).toContainText('aixel 보관함 → ' + gameName)
+        await expect(box.getByText('받는 곳', { exact: true })).toBeVisible()
+        await expect(box.getByText('보낼 판', { exact: true })).toBeVisible()
+        await expect(box.getByText('방향', { exact: true })).toHaveCount(0)
+        await shot('01-pose-only')
+        await box.getByRole('button', { name: '닫기' }).click()
+        for (const motion of ['걷기', '등불 휘두르기']) {
+          if (motion !== '걷기') {
+            await page.locator('.ws-crumb-menu').first().click()
+            await page.getByRole('menuitemcheckbox', { name: '새 동작 · 공격', exact: true }).click()
+            await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(motion)
+          }
+          await next.click()
+          await expectMotion(page, motion, 90_000)
+          await expect(next).toHaveText(/검토 요청/)
+          await next.click()
+          await expect(next).toHaveText(motion + ' 확정', { timeout: 60_000 })
+          await next.click()
+          await expect(next).toHaveText('게임에 보내기')
+        }
+        await next.click()
+        await expect(box).toContainText('걷기 1판 · 6컷')
+        await expect(box).toContainText('등불 휘두르기 1판 · 4컷')
+        await shot('01-motions')
+        await box.getByRole('button', { name: '닫기' }).click()
+      })
+
+      await test.step('「옛 기준 동작과 함께 보내기」 → 「동작 먼저 고치기」 또는 「그대로 보내기」', async () => {
+        await button('라이브러리').click()
+        asset = await openAsset(fixture.library, assetId)
+        await new StageStore<PixelDocument>(asset, '06-parts').commitVersion('human')
+        await button('톨').first().click()
+        await showSend()
+        await send()
+        const old = box.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
+        await expect(old).toContainText('걷기')
+        await expect(old).toContainText('등불 휘두르기')
+        await shot('02-old-motions')
+        await old.getByRole('button', { name: '동작 먼저 고치기' }).click()
+        await expect(box).toHaveCount(0)
+        await expect(next).toHaveText('새 기준 고르기')
+        await showSend()
+        await send()
+        await expect(old.getByRole('button', { name: '그대로 보내기' })).toBeEnabled()
+      })
+
+      await test.step('「게임에 보내기」', async () => {
+        await box.getByRole('button', { name: '그대로 보내기' }).click()
+        await expect(box).toContainText('1번째 묶음 · aixel 보관함 · ' + gameName + ' 「aixel에서 가져오기」')
+        await shot('03-sent')
+        const bundle = JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8'))
+        expect(bundle.motions['걷기'].cutIds).toHaveLength(6)
+        expect(bundle.motions['등불 휘두르기'].cutIds).toHaveLength(4)
+        const receivingApp = await electron.launch({
+          args: ['.', '--user-data-dir=' + workbench], cwd: workbenchApp,
+          env: { ...process.env, WB_USER_DATA: workbench, QUIET_WINDOW: '1' }
+        })
+        try {
+          const receiving = await receivingApp.firstWindow()
+          await receiving.setViewportSize({ width: 1440, height: 900 })
+          await receiving.getByRole('main', { name: '에셋 목록' }).getByRole('button', { name: /^aixel에서 가져오기/ }).click()
+          const row = receiving.locator('.ai-list').getByText('톨', { exact: true })
+          await expect(row).toBeVisible({ timeout: 15_000 })
+          await receiving.getByRole('button', { name: '가져오기', exact: true }).first().click()
+          const registered = 'aixel_' + BigInt('0x' + assetId.replaceAll('-', '')).toString(32).padStart(26, '0')
+          await expect.poll(async () => {
+            const data = await readFile(join(game, 'assets', 'characters', registered, 'asset.json'), 'utf8').catch(() => null)
+            if (!data) return null
+            const { motions } = JSON.parse(data)
+            return [motions['걷기']?.frameCount, motions['등불 휘두르기']?.frameCount]
+          }).toEqual([6, 4])
+          await shot('03-received', receiving)
+        } finally {
+          await receivingApp.close()
+        }
+
+        await button('라이브러리').first().click()
+        await button('등불').click()
+        const legacy = page.locator('.strip-box[title="마무리"]')
+        await expect(page.locator('.ws-tabs').or(legacy).first()).toBeVisible()
+        if (await legacy.isVisible()) await legacy.click()
+        else if (!(await currentStage(page).textContent())?.startsWith('마무리')) await openStage(page, /^마무리/)
+        await button('게임에 보내기').click()
+        await expect.poll(async () => {
+          const path = join(fixture.bundleDir(lamp.meta.assetId), 'export.json')
+          return JSON.parse(await readFile(path, 'utf8').catch(() => '{}')).kind
+        }).toBe('item')
+        await shot('03-item-sent')
+
+        await button('라이브러리').first().click()
+        await button('등불 불꽃').click()
+        await button('게임에 보내기').click()
+        const effectSend = page.getByRole('dialog', { name: '게임에 보내기 · 등불 불꽃' })
+        await effectSend.getByLabel('검사 기준 게임').selectOption(gameId)
+        await effectSend.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+        await expect(effectSend.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
+        const effectBundle = JSON.parse(await readFile(join(fixture.bundleDir(spark.meta.assetId), 'export.json'), 'utf8'))
+        expect(effectBundle.kind).toBe('effect')
+        await shot('03-effect-sent')
+      })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

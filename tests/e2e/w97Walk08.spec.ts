@@ -1,0 +1,211 @@
+import { expect, test } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { libraryPaths, listAssetIds } from '../../src/core/library'
+import { openAsset } from '../../src/core/asset'
+import { createEffectSet, readEffectSetVersion } from '../../src/core/effectSets'
+import { readPreview } from '../../src/core/effectPreview'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { importPicture } from '../../src/core/importPicture'
+import { createMotion } from '../../src/core/stages/motions'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, PROP_LAYERS_STAGE } from '../../src/shared/kinds'
+import { BODY_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
+import { backToLibrary, button, lnFixture } from './w74LnFixture'
+import { currentStage } from './w82Tabs'
+
+test('8. 토리의 동작을 보며 불꽃 이펙트 만들기', async ({}, testInfo) => {
+  test.setTimeout(180_000)
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '불꽃 픽셀화에 필요한 Pillow·NumPy가 설치된 시험용 Python이 없습니다.')
+  const fixture = await lnFixture('W97 토리의 불꽃')
+  try {
+    const { root } = fixture.library
+    const spark = blankImage(128, 128)
+    for (let y = 22; y < 106; y++) for (let x = 29; x < 99; x++) {
+      const width = Math.min((y - 22) * 0.62, (107 - y) * 1.6)
+      if (Math.abs(x - 64 + Math.sin(y / 18) * 9) < width) setPixel(spark, x, y, y > 76 ? '#ffc45b' : '#ec5a34')
+    }
+    const sparkFile = join(fixture.dir, 'spark.png')
+    await writeFile(sparkFile, encodePng(spark))
+    const heroImage = blankImage(32, 32)
+    for (let y = 6; y < 29; y++) for (let x = 11; x < 21; x++) setPixel(heroImage, x, y, y < 12 ? '#df9971' : '#304568')
+    const heroFile = join(fixture.dir, 'tori.png')
+    await writeFile(heroFile, encodePng(heroImage))
+    const { assetId } = await importPicture(fixture.library, heroFile, { name: '토리', palette: ['#df9971', '#304568'] })
+    const hero = await openAsset(fixture.library, assetId)
+    const pose = await new StageStore<PixelDocument>(hero, '04-touch').commitVersion('human')
+    const { stageId } = await createMotion({ root, assetId }, { name: '등불 휘두르기', description: '등불을 휘두른다', frameCount: 3, loop: false })
+    const poseCut = pose.document.frames[0].id
+    await new StageStore<PixelDocument>(hero, stageId).createDraft({
+      ...pose.document,
+      frames: [{ id: poseCut, durationMs: 100 }, { id: 'm2', durationMs: 100 }, { id: 'm3', durationMs: 100 }],
+      layers: pose.document.layers.map(layer => 'cels' in layer ? { ...layer,
+        cels: { ...layer.cels, m2: { ...layer.cels[poseCut], x: 1 }, m3: { ...layer.cels[poseCut], x: 2 } } } : layer)
+    }, 'human')
+    const setId = await createEffectSet(fixture.library, { template: 'fireball', name: '등불 불꽃 묶음' })
+    await writeJsonAtomic(join(libraryPaths.profiles(root), 'w97-effect.json'), {
+      schemaVersion: 1, gameId: 'w97-effect', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      palette: ['#ec5a34', '#ffc45b'], style: null, referenceHeight: 32, characters: [], items: []
+    })
+    await fixture.settings({ defaultTool: 'codex', pythonPath: process.env.AIXEL_TEST_PYTHON })
+    await fixture.ai.setPlan({ designFiles: [sparkFile], style: { pixelize: {} } })
+
+    const locateEffect = async (name: string) => {
+      for (const id of await listAssetIds(fixture.library)) {
+        const asset = await openAsset(fixture.library, id)
+        if (asset.meta.name === name) return asset
+      }
+      throw new Error('만든 이펙트 없음 · ' + name)
+    }
+
+    await fixture.run(async page => {
+      const shot = (name: string) => {
+        const file = `08-${name}.png`
+        const output = process.env.W97_WALK_SHOTS
+        return page.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
+      }
+      const next = page.locator('.ws-next')
+      const cuts = page.locator('.wt-cut')
+      const newEffect = async (mode: string, name: string) => {
+        await button(page, '새 에셋 만들기').click()
+        await button(page, '이펙트').click()
+        await button(page, mode).click()
+        const nameField = page.locator('#new-name').or(page.getByLabel('이름', { exact: true }))
+        if (!(await nameField.isVisible())) await page.locator('.new-more > summary').click()
+        await nameField.fill(name)
+      }
+      await test.step('「이펙트」 → 「만드는 법」 → 「그림으로 만들기」 → 「첫 컷」', async () => {
+        await newEffect('그림으로 만들기', '등불 불꽃')
+        await page.getByLabel('컷 수', { exact: true }).fill('3')
+        await page.locator('#new-request').fill('등불에서 튀는 주황 불꽃')
+        await button(page, /^에셋 만들기/).click()
+        const candidate = page.locator('.dw-candidates').getByRole('button', { name: '시안 1', exact: true })
+        await candidate.click({ timeout: 30_000 })
+        await next.click()
+        await button(page, '건너뛰기').click()
+        await expect(currentStage(page)).toHaveText('픽셀화')
+        await fixture.ai.setPlan({ style: { pixelize: {} } })
+        await next.click()
+        await expect(next).toHaveText(/^받기 · /, { timeout: 30_000 })
+        await shot('01-first-cut-preview')
+        await next.click()
+        await expect(page.getByRole('heading', { name: '픽셀', exact: true }).or(cuts.first())).toBeVisible()
+        if (await page.getByRole('heading', { name: '픽셀', exact: true }).isVisible()) {
+          await button(page, '받기').click()
+          await button(page, '1판으로 확정').click()
+          await page.locator('.strip-box[title="프레임"]').click()
+        }
+        await expect(currentStage(page)).toHaveText('프레임')
+        await expect(cuts.first()).toBeVisible()
+        const effect = await locateEffect('등불 불꽃')
+        const { document } = await new StageStore<PixelDocument>(effect, EFFECT_FRAMES_STAGE).readDraft()
+        expect(document.frames).toHaveLength(3)
+        const first = await renderFrame(document, { blobs: effect.blobs }, document.frames[0].id, BODY_KINDS)
+        expect(first.data.some((value, index) => index % 4 === 3 && value > 0)).toBe(true)
+        await shot('01-first-cut')
+      })
+
+      await test.step('「프레임」 → 「캐릭터 참고」 → 「공격자」, 「시작 컷」, 「보는 쪽」', async () => {
+        const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '캐릭터 참고' }) })
+        await row.locator('.wt-row-name').click()
+        await page.getByLabel('공격자').selectOption({ label: '토리 · 등불 휘두르기' })
+        await page.getByLabel('시작 컷').selectOption('2')
+        await page.getByRole('group', { name: '보는 쪽' }).getByRole('button', { name: '왼쪽', exact: true }).click()
+        await expect(row.locator('.wt-row-note')).toHaveAttribute('title', '토리 · 시작 컷 2 · 왼쪽')
+        await expect(page.getByRole('img', { name: '캐릭터 참고' })).toBeVisible()
+        const effect = await locateEffect('등불 불꽃')
+        await expect.poll(() => readPreview(root, effect.meta.assetId)).toMatchObject({
+          attacker: { assetId, motion: stageId }, startCut: 2, facing: 'left'
+        })
+        await shot('02-character-reference')
+      })
+
+      await test.step('「프레임」 → 「그리기 요청」 → 「마무리」', async () => {
+        const frame = blankImage(32, 32)
+        for (let y = 7; y < 25; y++) for (let x = 9; x < 23; x++) if (Math.abs(x - 16) < (y - 6) / 2) setPixel(frame, x, y, '#ec5a34')
+        const frameFile = join(fixture.dir, 'effect-cut.png')
+        await writeFile(frameFile, encodePng(frame))
+        await fixture.ai.setPlan({ designFiles: [frameFile] })
+        await button(page, '그림 이펙트').click()
+        await cuts.last().click()
+        await button(page, '연필').click()
+        await page.locator('.ed-hit').click()
+        await expect(button(page, '사이 컷 요청')).toBeEnabled()
+        await cuts.first().click()
+        await expect(button(page, '잠금 해제')).toBeEnabled()
+        await cuts.nth(1).click()
+        await button(page, '사이 컷 요청').click()
+        const dialog = page.getByRole('dialog').filter({ has: button(page, '그리기 요청') })
+        await expect(dialog.getByRole('checkbox', { name: /컷 2/ })).toBeChecked()
+        await dialog.getByRole('button', { name: '그리기 요청', exact: true }).click()
+        await expect(button(page, '후보 받기')).toBeEnabled({ timeout: 30_000 })
+        await shot('03-effect-candidate')
+        const effect = await locateEffect('등불 불꽃')
+        const frames = new StageStore<PixelDocument>(effect, EFFECT_FRAMES_STAGE)
+        const before = (await frames.readDraft()).document
+        const cut = before.frames[1].id
+        const beforeCut = await renderFrame(before, { blobs: effect.blobs }, cut, BODY_KINDS)
+        await button(page, '후보 받기').click()
+        await expect(next).toHaveText('마무리')
+        await next.click()
+        await expect(next).toHaveText('게임에 보내기', { timeout: 30_000 })
+        const finish = await new StageStore<PixelDocument>(effect, EFFECT_FINISH_STAGE).readDraft()
+        expect(finish.document.frames.map(frame => frame.id)).toEqual(before.frames.map(frame => frame.id))
+        const bakedCut = await renderFrame(finish.document, { blobs: effect.blobs }, cut, BODY_KINDS)
+        expect(bakedCut.data.some((value, index) => index % 4 === 3 && value > 0)).toBe(true)
+        expect(Buffer.from(bakedCut.data).equals(Buffer.from(beforeCut.data))).toBe(false)
+        await shot('03-effect-finish')
+      })
+
+      await test.step('「값으로 만들기」 또는 「레이어로 만들기」 → 「+ 레이어」', async () => {
+        await backToLibrary(page)
+        await newEffect('레이어로 만들기', '불꽃과 잔상')
+        await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^마법진/ }).click()
+        await button(page, /^레이어 이펙트 만들기/).click()
+        const addLayer = button(page, '+ 레이어')
+        await expect(addLayer).toBeEnabled()
+        const effect = await locateEffect('불꽃과 잔상')
+        const layers = new StageStore<PixelDocument>(effect, PROP_LAYERS_STAGE)
+        const before = (await layers.readDraft()).document.layered?.layers.length ?? 0
+        await addLayer.click()
+        await expect(addLayer).toHaveAttribute('aria-expanded', 'true')
+        await page.getByRole('group', { name: '레이어 추가' }).getByRole('button', { name: '흐르는 그림', exact: true }).click()
+        await expect(page.locator('.wt-row-name').getByText('흐르는 그림').first()).toBeVisible()
+        await expect.poll(async () => (await layers.readDraft()).document.layered?.layers).toHaveLength(before + 1)
+        await shot('04-layer-add')
+      })
+
+      await test.step('「스킬 그림 묶음」 → 「판으로 저장」, 「게임에 보내기」', async () => {
+        await backToLibrary(page)
+        await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
+        await button(page, '등불 불꽃 묶음').click()
+        const end = page.getByRole('region', { name: '사라짐' })
+        await end.getByRole('button', { name: '새로', exact: true }).click()
+        await end.getByLabel('사라짐 시작 모양').selectOption({ label: '바닥 먼지' })
+        await end.getByRole('button', { name: '만들어 넣기', exact: true }).click()
+        await expect(page.getByRole('region', { name: '이어 보기' }).locator('.effect-set-strip span')).toHaveCount(4)
+        await button(page, '판으로 저장').click()
+        await expect(page.getByTestId('set-head')).toContainText('2판')
+        const saved = await readEffectSetVersion(fixture.library, setId, 2)
+        expect(saved.phases.end?.assetId).toBeTruthy()
+        await expect(button(page, '게임에 보내기')).toBeEnabled()
+        await shot('05-effect-set')
+        await button(page, '게임에 보내기').click()
+        const send = page.getByRole('dialog', { name: '게임에 보내기 · 등불 불꽃 묶음' })
+        await expect(send).toBeVisible()
+        await send.getByLabel('검사 기준 게임').selectOption('w97-effect')
+        await send.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+        await expect(send.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
+        const exported = JSON.parse(await readFile(join(fixture.bundleDir(setId), 'set.json'), 'utf8'))
+        expect(exported.phases.end).toBe(saved.phases.end?.assetId)
+        const endBundle = await readFile(join(fixture.bundleDir(setId), 'effects', exported.phases.end, 'export.json'), 'utf8')
+        expect(JSON.parse(endBundle).kind).toBe('effect')
+        await shot('05-effect-set-sent')
+      })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
