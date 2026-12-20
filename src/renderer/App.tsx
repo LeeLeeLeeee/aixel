@@ -263,6 +263,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
       kind: 'editor', assetId: t.assetId, stageId: t.stageId, note: t.note
     })
+    if (t.stageId && isMotionStage(t.stageId)) return setScreen({ kind: 'motion', assetId: t.assetId, stageId: t.stageId })
     if (t.stageId) return setScreen({ kind: 'stage', assetId: t.assetId, stageId: t.stageId, note: t.note ?? null,
       fromLibrary, materialRedoReason: t.materialRedoReason })
     if (!library) return

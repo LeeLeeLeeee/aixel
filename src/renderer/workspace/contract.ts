@@ -5,6 +5,8 @@
  */
 
 import type { CharacterGoal } from '../../shared/characterTasks'
+import type { RunView } from '../../shared/runs'
+import type { useRunChoice } from '../common/RunChoice'
 import type { CharacterStep } from '../../shared/characterSteps'
 
 /** Fixed sizes in px for the 1280×720 content of a 1280×760 window (the window's title bar is 40). */
@@ -38,6 +40,8 @@ export const WORKSPACE_SIZE = {
   next: 150
 } as const
 
+export const RUN_HISTORY_SIZE = 5
+
 export interface CharacterNavigation {
   tasks: WorkspaceTaskGroup[]
   /** 목표를 직접 고를 때만 meta.goal을 쓴다. 값이 없으면 모형·관절·부위 중 하나라도 확정했거나
@@ -50,6 +54,8 @@ export interface CharacterNavigation {
     current: string
     name?: string
     running?: boolean
+    run?: RunView
+    history?: RunView[]
     keyboardTarget: { current: string | null }
     secondary?: [] | [WorkspaceCommand] | [WorkspaceCommand, WorkspaceCommand]
   }
@@ -57,6 +63,9 @@ export interface CharacterNavigation {
 
 /** A thing a person can do from a menu, the status bar or the second line. */
 export interface WorkspaceCommand {
+  ai?: ReturnType<typeof useRunChoice>
+  generations?: number
+  aiTask?: RunView['task']['kind']
   id: string
   label: string
   run: () => void

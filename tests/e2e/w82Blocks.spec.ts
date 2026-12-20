@@ -241,13 +241,13 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(next).toHaveText('덩어리 확인')
       await next.click()
       await expect(status).toContainText('막힘 0')
-      await expect(next).toHaveText('관절·부위 요청')
+      await expect(next).toHaveText('관절·부위 요청 · AI')
       // A change after the check: 「검사 전」 again.
       await tool(page, '덩어리 칠하기 · 덮어 칠함').click()
       await dragPixels(page, { x: torso % 64, y: Math.floor(torso / 64) }, { x: torso % 64, y: Math.floor(torso / 64) }, 64)
       await expect(status).toHaveText('검사 전')
       await next.click()
-      await expect(next).toHaveText('관절·부위 요청')
+      await expect(next).toHaveText('관절·부위 요청 · AI')
 
       // 요청 중: 탭은 관절·부위, 경과 시간, 「그만두기」, 고칠 수 없음. 그만두면 칠은 그대로.
       await expect(next).toBeEnabled()
@@ -271,7 +271,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await ai.mode('fail')
       await next.click()
       await expect(state).toContainText('요청 실패', { timeout: 30_000 })
-      await expect(next).toHaveText('다시 요청')
+      await expect(next).toHaveText('다시 요청 · AI')
       expect(JSON.stringify((await open(page, target)).directions[0].sheet)).toBe(painted)
       await shot(page, '4-failed')
 
@@ -359,7 +359,7 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       await expect(next).toHaveText('덩어리 확인')
       await paintSix(page, await open(page, { root, assetId: copy.assetId }))
       await next.click()
-      await expect(next).toHaveText('관절·부위 요청')
+      await expect(next).toHaveText('관절·부위 요청 · AI')
       await ai.mode('outside')
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
@@ -375,7 +375,7 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(width)
 
       await page.getByRole('button', { name: '덩어리 고치기' }).click()
-      await expect(next).toHaveText('관절·부위 요청')
+      await expect(next).toHaveText('관절·부위 요청 · AI')
       await expect(status).toContainText('막힘 0')
       await ai.mode('ok')
       await next.click()
@@ -419,7 +419,7 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
         await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
         await next.click()
       }
-      await expect(next).toHaveText('관절·부위 요청')
+      await expect(next).toHaveText('관절·부위 요청 · AI')
 
       // 경로 「방향 ▾」에 방향별 상태 글자.
       await dirs.click()

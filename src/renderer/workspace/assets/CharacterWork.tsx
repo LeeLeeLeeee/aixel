@@ -10,7 +10,7 @@ import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplat
 import { DIRECTIONS_STAGE, directionPartsStage, type Direction } from '../../../shared/rig'
 import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
-import { RUN_TOOL_LABELS, type RunTool, type RunView, type RunWorker } from '../../../shared/runs'
+import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../../../shared/runs'
 import { MODEL_FIRST, TEMPLATE_BUILD } from '../../../shared/motions'
 import { drawingRetries, paintedCutIndex } from './motionDrawing'
 import type { TodoFocus } from '../../../shared/characterTodos'
@@ -188,7 +188,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   /** The motion a 「○○ 만들기」 started: opened when its build is done. */
   const [building, setBuilding] = useState<{ name: string; dir: Direction | null; resuming: boolean } | null>(null)
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
-  const runChoice = useRunChoice()
+  const runChoice = useRunChoice('none', null, { root, assetId })
   const runs = useAssetRuns(root, assetId)
   /** The runs as now, for answers that come after the render they were asked in (the build's settling). */
   const runsNow = useRef(runs)
@@ -335,12 +335,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const onLost = useCallback((text: string) => setNoteAt({ text: `떠난 화면의 편집 저장 안 됨 · ${text}`, at: placeRef.current }), [])
   // As on the motion screen: the picture review goes to the other model than the one that drew the cuts.
   const builder = motion?.producer ?? null
-  const checkTool: RunTool = builder === 'claude' ? 'codex' : builder === 'codex' ? 'claude' : runChoice.choice.tool === 'agy' ? 'codex' : runChoice.choice.tool
+  const reviewChoice = useRunChoice('none', null, { root, assetId, exclude: builder })
   const review = async (): Promise<void> => {
     if (!motionStage || !motion?.draftHash) return
     setBusy('그림 검토 요청 중')
     try {
-      const worker = { type: 'cli' as const, choice: { tool: checkTool, model: null, account: null, effort: null } }
+      const worker = { type: 'cli' as const, choice: reviewChoice.choice }
       const answer = await window.aixelRuns.startRun({ target: { root, assetId, stageId: motionStage }, task: { kind: 'check', question: '그림만 보고 동작 검토' }, worker, seenDraftHash: motion.draftHash })
       if (!answer.ok) throw new Error(answer.error)
     } catch (e) {
@@ -944,7 +944,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const navigation = (blocks?: BlocksStage): CharacterNavigation => {
     if (!mapped) return { tasks: legacyTabs(blocks) }
     const running = new Set(runs.filter((r) => r.state === 'running' || r.state === 'queued')
-      .map((r) => r.task.kind === 'blocks' && !r.task.transfer ? JOINTS : r.target.stageId))
+      .map((r) => r.task.kind === 'blocks' ? r.task.transfer ? MANNEQUIN_STAGE : JOINTS
+        : r.target.stageId === MANNEQUIN_STAGE && r.worker.type === 'cli' ? JOINTS : r.target.stageId))
     if (going) running.add(motions.find((m) => m.name === going.name)?.stageId ?? 'new')
     for (const m of list.motions) {
       if (!m.direction || !running.has(m.stageId)) continue
@@ -967,10 +968,16 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const touch = tab('pixel')
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
+    const relevant = motionStage ? stageRuns : runs.filter((r) => {
+      if (place.kind === 'new') return job?.stages.some((s) => s.stageId === r.target.stageId)
+      if (blocks) return r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks')
+      return (current === 'joints' || current === 'pose') && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
+    })
+    const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
     return { tasks: [], goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)
@@ -1017,10 +1024,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       ? { id: 'resume', label: end === 'failed' || end === 'canceled' ? '다시 요청' : `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
         disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why }
       : source?.next ?? { id: 'make', label: '동작 만들기', run: () => undefined, disabledWhy: list.pick?.why ?? '이 몸에 맞는 동작 없음' })
-    const aiPick = <select className="ws-input ms-ai" aria-label="컷을 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
-      const tool = runChoice.tools.find((x) => x === e.target.value)
-      if (tool) runChoice.setTool(tool)
-    }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}</option>)}</select>
     slots = {
       crumbMenus, ...navigation(),
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
@@ -1049,7 +1052,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
             onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>
         </>}
-        {aiPick}
         {draftMotion && <button type="button" className="ws-btn" disabled={!!discardWhy} title={discardWhy ?? undefined} onClick={() => void discardDraft()}>초안 버리기</button>}
       </div>,
       timeline: left || !source ? null : source.timeline,
@@ -1254,10 +1256,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
           </div>}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
-        <select className="ws-input" aria-label="다시 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
-          const tool = runChoice.tools.find((x) => x === e.target.value)
-          if (tool) runChoice.setTool(tool)
-        }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{RUN_TOOL_LABELS[tool]}</option>)}</select>
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>
         {cleanupButton}
@@ -1312,7 +1310,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         id: 'stop', label: mapWords.stop, disabledWhy: motionRun.stopping ? mapWords.stopping : busy,
         run: () => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))
       } : plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
-        : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words })
+        : { id: 'review', label: '검토 요청', ai: reviewChoice, aiTask: 'check', run: () => undefined, disabledWhy: words })
       slots.state = motionRun.task.kind === 'redo' && motionRun.task.fillFrom ? words : reconnectingWords(motionRun) ?? plan.state ?? words
     } else if (waitingRun) {
       slots.next = { id: 'take', label: '받기', run: () => void take(), disabledWhy: takeWhy }
@@ -1367,7 +1365,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       slots.note = runEndWhy(ended.run)
       slots.noteKey = `${ended.run.runId}:${ended.end}`
     } else if (needsFrames && shownView) {
-      slots.next = { id: 'build', label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
+      slots.next = { id: 'build', ...(shownView.plan.kind !== 'hold' && !shownView.model?.template && { ai: runChoice, aiTask: 'stage' as const }), label: upstream ? '새 기준으로 만들기' : '동작 만들기', disabledWhy: buildWhy ?? (shownView.plan.kind === 'hold' ? null : runChoice.why),
         run: () => void motionAct('만들기 보내는 중', () => startStage(shownView)) }
       slots.state = !upstream ? '컷 만들기 필요' : !keptHand.length ? '새 기준 컷 만들기 전'
         : `새 기준 컷 만들기 전 · 손질한 컷 ${cutWords(keptHand)} ${rebaseHand ? '덮어 그림' : '그대로 둠'}`
@@ -1388,7 +1386,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         run: () => void motionAct('이어서 만드는 중', () => startStage(shownView, retryCuts)) }
       slots.state = `빈 컷 ${retryCuts.length}`
     } else if (why && /검토/.test(why)) {
-      slots.next = { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => void review(), disabledWhy: busy }
+      slots.next = { id: 'review', label: '검토 요청', ai: reviewChoice, aiTask: 'check', run: () => void review(), disabledWhy: busy ?? reviewChoice.why }
       slots.state = lastFailure ? `그림 검토 실패 · ${lastFailure}` : why
     } else if (why && fresh?.draftHash && !fresh.confirmedSame) {
       // Something stops 「○○ 확정」: picture notes can be left on record; anything else is found in the check list.
@@ -1397,6 +1395,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (fresh?.confirmedSame && fresh.version !== null) {
       slots.state = `${fresh.name} ${fresh.version}판 확정`
     }
+  }
+  if (slots.next && ['make', 'replan', 'resume', 'ask', 'draw', 'plan-again', 'rereview', 'retry'].includes(slots.next.id)) {
+    const aiTask = slots.next.aiTask ?? (slots.next.id === 'ask' ? 'redo' : slots.next.id === 'plan-again' ? 'motionPlan' : 'stage')
+    const generations = aiTask === 'redo' || aiTask === 'stage' ? plan.generationLimit : undefined
+    slots.next = { ...slots.next, ai: runChoice, aiTask, generations }
   }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text

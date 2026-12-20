@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { tallCopy } from './w81AssetFixture'
+
+test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그림 받기', async () => {
+  test.setTimeout(150_000)
+  const { fixture, open, assetId } = await tallCopy('W100 AI 대기')
+  const root = fixture.library.root
+  const bin = join(dirname(root), 'bin')
+  const mock = join(bin, 'codex')
+  const gate = join(bin, 'continue')
+  try {
+    const script = await readFile(mock, 'utf8')
+    const sheet = (command: string) => writeFile(mock, script.replace('  node ', `${command}\n  node `))
+    const pause = 'while [ ! -f "$(dirname "$0")/continue" ]; do sleep 0.2; done'
+    await open(async (page) => {
+      await page.setViewportSize({ width: 1280, height: 760 })
+      const capture = async (name: string) => {
+        if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, name + '.png') })
+      }
+      const button = (name: string) => page.getByRole('button', { name, exact: true }).first()
+      const next = page.locator('.ws-next')
+      const state = page.locator('.ws-todo .ws-state')
+      const top = page.locator('.top-runs')
+      const clock = /^AI 그리는 중 · \d+:\d\d/
+      await button('톨').click()
+      await expect(next).toHaveText('계획 요청 · AI')
+      await button('AI와 모델 고르기').click()
+      const choice = page.getByRole('combobox', { name: '실행할 AI' })
+      await choice.selectOption('codex')
+      await capture('menu')
+      await page.keyboard.press('Escape')
+      await next.click()
+      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 30_000 })
+      await button('AI와 모델 고르기').click()
+      await expect(page.locator('.run-options:popover-open')).toContainText('그림 생성 1번')
+      await page.keyboard.press('Escape')
+      await sheet(pause)
+      await next.click()
+      await expect(state).toHaveText(clock)
+      await button('멈추기').click()
+      await expect(next).toHaveText('그림 만들기 · AI', { timeout: 15_000 })
+      await sheet(`echo '{"type":"turn.failed","error":{"message":"not logged in"}}'; exit 1`)
+      await next.click()
+      await button('로그인 도움').click()
+      await expect(page.getByLabel('로그인 안내').first()).toContainText('다시 로그인 필요')
+      await capture('login')
+      await page.keyboard.press('Escape')
+      const event = (id: string) => `echo '{"type":"item.completed","item":{"id":"${id}","type":"tool_call","tool":"image_generation"}}'`
+      await sheet([event('one'), event('one'), pause, event('two')].join('\n'))
+      await next.click()
+      await expect(state).toHaveText(clock)
+      await expect(page.locator('.ws-map .ws-spin')).toBeVisible()
+      await expect(top).toContainText(/↻ .*그리는 중 · \d+:\d\d/)
+      await button('라이브러리').click()
+      await button('녹 병정').click()
+      await expect(top).toContainText('그리는 중')
+      await button('라이브러리').click()
+      await button('톨').click()
+      await expect(page.locator('.ws-map .ws-spin')).toBeVisible()
+      await expect(state).toHaveText(clock)
+      await expect(top).toContainText('↻ 걷기 그리는 중')
+      await capture('waiting')
+      await writeFile(gate, '')
+      await expect(top).toContainText('받을 결과 1', { timeout: 45_000 })
+      await expect(page.locator('.ws-todo')).toContainText('규칙 위반 · 그림을 2번 생성함')
+      await expect(next).toHaveText('받기')
+      await capture('result')
+      await button('라이브러리').click()
+      await button('녹 병정').click()
+      await expect(top).toContainText('받을 결과 1')
+      await button('라이브러리').click()
+      await button('톨').click()
+      await expect(top).toContainText('받을 결과 1')
+      await expect(next).toHaveText('받기', { timeout: 30_000 })
+      const history = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root, assetId })
+      expect(history[0].progress.generation).toEqual({ count: 2, limit: 1 })
+      expect(history.map((r) => r.state)).toEqual(expect.arrayContaining(['failed', 'canceled', 'done']))
+      await next.click()
+      await expect(top).not.toContainText('받을 결과', { timeout: 30_000 })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

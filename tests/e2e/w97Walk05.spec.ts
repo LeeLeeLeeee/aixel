@@ -242,7 +242,7 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         await expectNewMotion(page)
         await button(page, '✓자동 정리').click()
         // W99 k4: 기본 버튼은 「계획 요청」. 방향을 이어 만드는 걷기는 아직 예전 방식(동작 메뉴)으로 만든다.
-        await expect(page.locator('.ws-next')).toHaveText('계획 요청')
+        await expect(page.locator('.ws-next')).toHaveText('계획 요청 · AI')
         await makeFromModel(page)
         await expectMotion(page, '걷기', 120_000)
       })

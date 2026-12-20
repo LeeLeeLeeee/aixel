@@ -177,6 +177,8 @@ export type RunState = 'queued' | 'running' | 'done' | 'failed' | 'canceled'
 export type RunDecision = 'waiting' | 'accepted' | 'discarded'
 
 export interface RunProgress {
+  /** Successful image calls confirmed by the CLI and the sheet rule when the request started. */
+  generation?: { count: number; limit: number }
   /** e.g. 3 of 8 frames, 2 of 3 candidates; null when the run cannot count. */
   done: number | null
   total: number | null
@@ -539,6 +541,7 @@ export interface RunQueueView {
   waiting: AnyRunView[]
   /** Ended runs, newest first, capped. */
   recent: AnyRunView[]
+  pending: RunView[]
 }
 
 export interface RunLogLine {

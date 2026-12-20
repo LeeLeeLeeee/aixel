@@ -7,6 +7,7 @@ import type { RunCodexIssue } from '../../shared/runs'
 type CodexLimit = Exclude<RunCodexIssue, 'reconnectTimeout'>
 
 export interface LineEvent {
+  generationId?: string
   reconnecting?: string
   resumed?: true
   codexLimit?: CodexLimit
@@ -86,7 +87,7 @@ function codexLimit(message: string): CodexLimit | undefined {
 export type StreamFormat = 'claude' | 'codex' | 'agy'
 
 /** One reader per run (Claude refusals refer back to the tool call by id). */
-export function createLineReader(format: StreamFormat): (line: string) => LineEvent[] {
+export function createLineReader(format: StreamFormat, generationCommand?: string[]): (line: string) => LineEvent[] {
   const tools = new Map<string, string>()
   const reads = new Map<string, string>()
   const denied = new Set<string>()
@@ -98,6 +99,7 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
     return [{ activity: `권한 없음: ${description}`, denied: description }]
   }
 
+  const imageCalls = new Set<string>()
   const claude = (e: Json): LineEvent[] => {
     if (e.type === 'system' && e.subtype === 'init') return [{ activity: `시작했습니다${text(e.model) ? ` · ${text(e.model)}` : ''}` }]
     const content = isObject(e.message) && Array.isArray(e.message.content) ? e.message.content.filter(isObject) : []
@@ -106,6 +108,10 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
         if (block.type === 'text' && text(block.text).trim()) return [{ activity: `AI: ${oneLine(plainText(text(block.text)))}` }]
         if (block.type !== 'tool_use') return []
         const name = text(block.name)
+        if (name === 'Bash' && generationCommand && isObject(block.input) &&
+            text(block.input.command).trim() === `"${generationCommand[0]}" "${generationCommand[1]}" ${generationCommand[2]}`) {
+          imageCalls.add(text(block.id))
+        }
         tools.set(text(block.id), deniedTool(name, block.input))
         if (name === 'Read' && isObject(block.input)) reads.set(text(block.id), text(block.input.file_path))
         return [{ activity: toolActivity(name) }]
@@ -116,6 +122,7 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
         if (block.type !== 'tool_result') return []
         const id = text(block.tool_use_id)
         if (block.is_error !== true) {
+          if (id && imageCalls.has(id)) return [{ generationId: id }]
           const path = reads.get(id)
           return path ? [{ opened: path }] : []
         }
@@ -161,6 +168,8 @@ export function createLineReader(format: StreamFormat): (line: string) => LineEv
     if (e.type === 'item.started' && item.type === 'mcp_tool_call') return [{ resumed: true, activity: toolActivity(`${text(item.server)}.${text(item.tool)}`) }]
     if ((e.type === 'item.updated' || e.type === 'item.completed') && item.type === 'reasoning') return [{ resumed: true }]
     if (e.type !== 'item.completed') return []
+    if (item.type === 'tool_call' && item.tool === 'image_generation' && text(item.id) &&
+        !item.error && (item.status === undefined || item.status === 'completed')) return [{ generationId: text(item.id), resumed: true }]
     if (item.type === 'agent_message' && text(item.text).trim()) {
       lastMessage = text(item.text).trim()
       return [{ resumed: true, activity: `AI: ${oneLine(plainText(lastMessage))}` }]

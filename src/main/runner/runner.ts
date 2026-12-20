@@ -1285,7 +1285,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         void finishProcess(l, choice.tool, stageCli?.repeatOnce && first === undefined ? startProcess : undefined,
           groupReviews ? JSON.stringify(answers) : first, groupReviews?.length)
       }
-      const read = createLineReader(choice.tool)
+      const limit = stageCli?.generationLimit
+      const generations = new Set<string>()
+      const read = createLineReader(choice.tool, limit ? stageCli?.command : undefined)
       const effort = runEffort(choice)
       const what = [choice.account && `계정 ${choice.account}`, choice.model && `모델 ${choice.model}`, effort && `깊이 ${effort}`].filter(Boolean).join(' · ')
       note(l, `${RUN_TOOL_LABELS[choice.tool]}를 시작합니다.${what ? ` (${what})` : ''}`)
@@ -1297,6 +1299,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         if (spec.design && !output.imageModeration && events.some(({ error, end }) => error !== undefined || end?.ok === false) &&
             imageModerationBlocked(line)) output.imageModeration = line
         for (const e of events) {
+          if (limit && e.generationId && !generations.has(e.generationId)) {
+            generations.add(e.generationId)
+            l.record.view.progress.generation = { count: generations.size, limit }
+            changed = true
+          }
           if (e.session) agy?.sessions.add(e.session)
           if (e.end && !output.end?.forced) {
             output.end = e.end
@@ -1855,6 +1862,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         .filter((l) => l.record.view.state === 'queued')
         .sort(startOrder)
         .map((l) => l.record.view),
+      pending: mine.map((l) => l.record.view).filter(isAssetRun)
+        .filter((run) => run.state === 'done' && run.decision === 'waiting' && run.worker.type === 'cli')
+        .sort((a, b) => b.number - a.number),
       recent: mine
         .filter((l) => ended(l.record.view.state))
         .sort(byNumber)

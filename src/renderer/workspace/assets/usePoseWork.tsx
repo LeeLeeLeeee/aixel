@@ -10,7 +10,7 @@ import { bodyPlan, rigForPlan } from '../../../shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { BodyPlanItem } from '../../../shared/mannequinLibrary'
 import type { MotionList } from '../../../shared/motions'
-import { RUN_TOOL_LABELS, type RunView } from '../../../shared/runs'
+import type { RunView } from '../../../shared/runs'
 import { OpacityControl } from '../../common/OpacityControl'
 import type { useRunChoice } from '../../common/RunChoice'
 import { calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../stage/tasks/PoseFirst'
@@ -215,11 +215,6 @@ export function usePoseWork(p: {
 
   const calcFailed = calc?.state === 'failed' && calc.key === draftKey ? calc.text : null
   const recut = pose?.recut ? recutWords(pose.recut) : null
-  const tool = <select className="ws-input" aria-label="맞출 AI" value={runChoice.choice.tool} onChange={(e) => {
-    const next = runChoice.tools.find((x) => x === e.target.value)
-    if (next) runChoice.setTool(next)
-  }}>{runChoice.tools.map((t) => <option key={t} value={t}>{RUN_TOOL_LABELS[t]}</option>)}</select>
-
   let bar: ReactNode
   let next: WorkspaceCommand | null = null
   let state: string | null = null
@@ -229,10 +224,9 @@ export function usePoseWork(p: {
       <span className="wa-bar-text">AI 모형 맞추기</span>
       <input className="ws-input wa-ask" aria-label="맞출 곳" placeholder="맞출 곳(비우면 검사에 걸린 곳)" maxLength={300} autoFocus value={fitAsk.words}
         onChange={(e) => setFitAsk({ words: e.target.value })} />
-      {tool}
       <button type="button" className="ws-btn" onClick={() => setFitAsk(null)}>그만두기</button>
     </>
-    next = { id: 'fit', label: '모형 맞추기 요청', run: () => void sendFit(), disabledWhy: busy ?? runChoice.why }
+    next = { id: 'fit', ai: runChoice, aiTask: 'redo', label: '모형 맞추기 요청', run: () => void sendFit(), disabledWhy: busy ?? runChoice.why }
     state = failed ?? '모형 맞추기 요청'
   } else if (waiting) {
     bar = <>
@@ -269,7 +263,11 @@ export function usePoseWork(p: {
     </>
     if (modelRun) {
       state = modelRun.state === 'queued' ? 'AI 대기 중' : 'AI가 모형 맞추는 중'
-      next = { id: 'take', label: '받기', run: () => undefined, disabledWhy: state }
+      next = { id: 'stop', label: '멈추기', disabledWhy: busy, run: () => void job('멈추는 중', async () => {
+        const result = await window.aixelRuns.cancelRun(modelRun.runId)
+        if (!result.ok) throw new Error(result.error)
+        return result.message
+      }, '멈추기 실패') }
     } else if (runFailed) {
       state = `모형 맞추기 실패 · ${runFailed.failure?.reason ?? 'AI가 결과 없이 멈춤'}`
       next = { id: 'fit', label: '다시 요청', disabledWhy: busy, run: () => { setSeenFailure(runFailed.runId); setFitAsk({ words: '' }) } }

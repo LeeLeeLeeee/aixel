@@ -71,11 +71,11 @@ export async function makeFromModel(page: Page): Promise<void> {
 /** W99 k4: 「계획 요청」 → the plan as it came → 「그림 만들기」 → 「받기」: the motion's first drawn cuts. */
 export async function planAndDraw(page: Page, name: string): Promise<void> {
   const next = page.locator('.ws-next')
-  await expect(next).toHaveText('계획 요청')
+  await expect(next).toHaveText('계획 요청 · AI')
   await next.click()
   await expect(page.locator('.ws-crumb-menu').first()).toContainText(name, { timeout: 60_000 })
   await expect(page.locator('.ws-state')).toHaveText(/^계획 확인 · /, { timeout: 60_000 })
-  await expect(next).toHaveText('그림 만들기')
+  await expect(next).toHaveText('그림 만들기 · AI')
   await next.click()
   await expect(next).toHaveText('받기', { timeout: 90_000 })
   await next.click()
@@ -90,8 +90,8 @@ export async function buildMotionSource(page: Page, clip: string): Promise<void>
   const cleanup = page.getByRole('button', { name: /^✓?자동 정리$/ })
   if (await cleanup.getAttribute('aria-pressed') === 'true') await cleanup.click()
   const next = page.locator('.ws-next')
-  await expect(next).toHaveText(new RegExp(`^(계획 요청|${clip} 만들기)$`))
-  if (await next.innerText() === '계획 요청') await makeFromModel(page)
+  await expect(next).toHaveText(new RegExp(`^(계획 요청|${clip} 만들기) · AI$`))
+  if (await next.innerText() === '계획 요청 · AI') await makeFromModel(page)
   else await next.click()
   await expectMotion(page, clip, 180_000, { timeline: false })
 }
@@ -99,10 +99,10 @@ export async function buildMotionSource(page: Page, clip: string): Promise<void>
 export async function reviewBuiltMotion(page: Page, name: string): Promise<string | null> {
   const next = page.locator('.ws-next')
   // W89 a1: a failed or stopped drawing is said 「실행 실패」/「그만둠」 with 「다시 요청」.
-  await expect(next).toHaveText(/에게 검토 요청$|^동작 만들기$|^이어서 만들기 · |^다시 요청$/, { timeout: 60_000 })
-  if (await next.textContent() === '동작 만들기') {
+  await expect(next).toHaveText(/^검토 요청 · AI$|^동작 만들기( · AI)?$|^이어서 만들기 · |^다시 요청$/, { timeout: 60_000 })
+  if (/^동작 만들기( · AI)?$/.test(await next.innerText())) {
     await next.click()
-    await expect(next).toHaveText(/에게 검토 요청$|^이어서 만들기 · |^다시 요청$/, { timeout: 90_000 })
+    await expect(next).toHaveText(/^검토 요청 · AI$|^이어서 만들기 · |^다시 요청$/, { timeout: 90_000 })
   }
   if (/^(?:이어서 만들기|다시 요청)/.test(await next.innerText())) return page.locator('.ws-state').innerText()
   await expect(page.locator('.ws-timeline')).toBeVisible()

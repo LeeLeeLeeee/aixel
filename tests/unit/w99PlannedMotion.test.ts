@@ -161,7 +161,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 3, rows: 2, painted: [1, 2, 3, 5, 6], cell: 256, color, size: source })
     // The real processing asked where each cut's hand is (faked answer) before its touch-up.
     expect(located.at(-1)).toHaveLength(6)
-    expect(draw.cli).toMatchObject({ write: true })
+    expect(draw.cli).toMatchObject({ write: true, generationLimit: 1 })
     expect(draw.cli?.prompt).toContain('3열 × 2행 시트, 칸 6개.')
     expect(draw.cli?.prompt).not.toContain('자세 그림')
     expect(asked).toHaveLength(1)
