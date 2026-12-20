@@ -458,6 +458,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   // Older runs only reached the pixel phase after the drawing CLI completed successfully.
   const reachedPixelPhase = async (l: Live<P, S>): Promise<boolean> => {
+    if (l.record.view.task.kind === 'redo' && l.record.view.task.fillFrom) return false
     if (!isAssetLive(l) || !isMotionStage(l.record.view.target.stageId) || !await exists(sheetPath(l))) return false
     const log = await readFile(join(l.folder, 'activity.log'), 'utf8').catch(() => '')
     if (!log.split('\n').some((line) => line.split('\t')[1]?.startsWith(PLAN_PIXEL_PHASE))) return false
@@ -671,6 +672,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
+    if (task.kind === 'redo' && task.fillFrom !== undefined &&
+        (!task.fillFrom || worker.type !== 'cli' || !isMotionStage(request.target.stageId) || task.redo.kind !== 'cuts')) return '저장한 시트로 동작의 빈 컷만 채울 수 있습니다.'
     if (task.kind === 'redo' && task.cleanupAi !== undefined) {
       const choice = task.cleanupAi
       if (worker.type !== 'app' || request.target.stageId !== '03-clean') return '정리 다시 요청에서만 AI 판단을 받을 수 있습니다'
@@ -858,6 +861,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) && sameDrawer(o) &&
               sideKind(o.record.view.task) === sideKind(request.task)
           )
+    if (task.kind === 'redo' && task.fillFrom && libraryRuns(root).some((o) => isAssetLive(o) && sameTarget(o.record.view.target, target) &&
+        (!ended(o.record.view.state) || o.record.view.decision === 'waiting'))) {
+      await rm(folder, { recursive: true, force: true })
+      if (aiDraft) await removeAiDraft(prepared.asset, target.stageId, runId)
+      return refuse('이 동작의 실행이나 받기를 먼저 마쳐 주세요.')
+    }
     const waiting = cleaning && request.task.kind === 'redo'
       ? libraryRuns(root).filter((old): old is AssetLive<P, S> =>
           isAssetLive(old) && sameTarget(old.record.view.target, target) && old.record.view.decision === 'waiting')
@@ -1073,6 +1082,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
     const stageCli = prepared ? await opts.bridge.prepareStageCli?.(prepared, l.workDir) : null
     if (l.cancelRequested) return finishCanceled(l)
+    if (view.task.kind === 'redo' && view.task.fillFrom) return completeCli(l, null)
     if (view.sheetRunId) {
       const source = runs.get(view.sheetRunId)
       if (!source) throw new Error('저장한 시트의 원래 실행을 찾지 못했습니다.')
@@ -1653,7 +1663,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done: added.length } }
         return await finishDone(l, answer, 'accepted')
       }
-      if (l.prepared && 'planned' in l.prepared && l.prepared.planned && await exists(sheetPath(l))) {
+      if (!(view.task.kind === 'redo' && view.task.fillFrom) && l.prepared && 'planned' in l.prepared && l.prepared.planned && await exists(sheetPath(l))) {
         l.record.view.sheetRunId = view.runId
         await save(l)
       }

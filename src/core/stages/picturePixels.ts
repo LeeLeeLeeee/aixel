@@ -79,7 +79,8 @@ export async function processPicture(
   await mkdir(folder, { recursive: true })
   const path = await services.picture(signal)
   signal.throwIfAborted()
-  progress?.('큰 그림 · 부위 찾는 중')
+  if (input.editCuts && input.cuts.some((cut) => !cut.regions)) throw new Error('저장한 부위가 없습니다.')
+  progress?.(input.editCuts ? '저장한 부위 읽는 중' : '큰 그림 · 부위 찾는 중')
   const reference = input.aiReference?.path ?? source.path
   const located = input.cuts.some((cut) => !cut.regions) ? await actions.locate(path, reference) : null
   signal.throwIfAborted()
@@ -118,6 +119,7 @@ export async function processPicture(
     const { allowed, featureChecks = [], ...result } = output.cuts[index]
     result.regions = cut.regions
     results.push(result)
+    if (input.editCuts && !input.editCuts.includes(cut.cutId)) continue
     const draft = drafts[index]
     if (!draft || result.clipped) continue
     result.result = result.draft
@@ -136,7 +138,8 @@ export async function processPicture(
       result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
       continue
     }
-    progress?.(`손질 ${index + 1}/${cuts.length}`)
+    const at = input.editCuts?.indexOf(cut.cutId) ?? index
+    progress?.(`손질 ${at + 1}/${input.editCuts?.length ?? cuts.length}`)
     const neighbor = (delta: number) => {
       const n = index + delta
       return output.cuts[input.loop ? (n + cuts.length) % cuts.length : n]?.draft

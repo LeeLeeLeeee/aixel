@@ -199,6 +199,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       drawableGroups(settings, draft.document, short)
       return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs } }
     }
+    if (task.kind === 'redo' && task.fillFrom !== undefined && !isPlanned(settings)) throw new Error('AI 계획 동작에만 저장한 시트를 씁니다.')
     if (isPlanned(settings)) {
       if (!tool && !(worker.type === 'cli' && worker.choice.tool === 'agy')) throw new Error('시트를 그릴 모델을 골라 주세요.')
       const planned = await preparePlannedDraw(snapshot)

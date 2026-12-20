@@ -8,6 +8,7 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
+import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { RunWorker } from '../../shared/runs'
@@ -319,6 +320,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const stale = aiPlan && draft ? planStaleCuts(aiPlan, settings.request.loop) : []
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
   const handCuts = aiPlan && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
+  const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
+  const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
   const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1
@@ -378,7 +381,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
-    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
+    ...(aiPlan && { aiPlan: { state: aiPlan.state, cuts: aiPlan.cuts, stale, reference: aiPlan.reference, handCuts, ...(fill && { fill }), ...(aiPlan.loopText && { loopText: aiPlan.loopText }), ...(aiPlan.plannedBy && { plannedAt: aiPlan.plannedBy.at }), ...(groundGuess && { groundGuess: true as const }) } }),
     ...(aiPlan && draft && { planChecks: plannedChecks }),
     ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),

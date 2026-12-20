@@ -424,7 +424,10 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
         result["fit"] = dict(source=source,
                              result=dict(x=x+int(sx.min()), y=y, width=int(sx.max()-sx.min()+1), height=th))
     elif cut["grounded"] and floor is not None:
-        if foot_y is not None:
+        if cut["cutId"] in spec.get("editCuts", []):
+            # Saved-sheet fills share the visible bottom row of the accepted grounded cuts.
+            y = floor - int(sy.max())
+        elif foot_y is not None:
             y = floor - foot_y
         else:
             result["warnings"].append("지지발 위치를 확인해 주세요.")

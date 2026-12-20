@@ -507,6 +507,7 @@ export interface MotionView extends MotionSummary {
   aiPlan?: Pick<AiMotionPlan, 'state' | 'loopText' | 'reference'> & { cuts: AiPlanCut[]; stale: string[]; plannedAt?: string
     /** Cuts a person painted since a run drew them: 「다시 그리기」 sends them only with 「손질한 컷도」. */
     handCuts: string[]
+    fill?: { runId: string; frameIds: string[]; kept: number } | { reason: string }
     /** The 기준 그림's feet were not found (no 부위 뼈대, no 모형): its lowest row is the floor, for a person to check. */
     groundGuess?: true }
   /** W99 k4: an AI-planned motion's cut checks: `block` (누락, 잘림, 크기, 등록 밖 색, 바뀐 계획) stops confirming. */

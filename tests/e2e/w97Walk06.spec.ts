@@ -3,8 +3,8 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { StageStore } from '../../src/core/stage'
-import { readMotion } from '../../src/core/stages/motions'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { openMotion, readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion } from './w82Tabs'
 
@@ -175,6 +175,81 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         await shot('08-swing-cuts')
       })
     })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('저장한 시트로 빈 컷 채우기 · 받은 컷과 시간 보존', async () => {
+  test.setTimeout(180_000)
+  const { fixture, open, assetId } = await tallCopy('저장한 시트로 빈 컷 채우기')
+  const bin = join(dirname(fixture.library.root), 'bin')
+  const mock = join(bin, 'codex')
+  try {
+    const script = await readFile(mock, 'utf8')
+    const editThird = '*"위의 모든 손질"*\'"cell":3,\'*'
+    await writeFile(mock, script.replace('#!/bin/sh\n', `#!/bin/sh\ncase "$*" in ${editThird}) exit 1;; esac\n`))
+    await open(async (page) => {
+      await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await expectNewMotion(page, 15_000)
+      const next = page.locator('.ws-next')
+      const preview = async () => {
+        await expect(next).toHaveText('받기', { timeout: 60_000 })
+        await expect(page.getByRole('button', { name: '받기', exact: true })).toBeEnabled({ timeout: 60_000 })
+      }
+      await next.click()
+      await expect(next).toHaveText('그림 만들기', { timeout: 30_000 })
+      await next.click()
+      await preview()
+      await next.click()
+      await expect(next).toHaveText('저장한 시트로 빈 컷 채우기 · 1컷', { timeout: 15_000 })
+      await expect(page.getByRole('button', { name: '다시 그리기 · 1컷', exact: true })).toBeVisible()
+      await expect(page.locator('body')).toContainText('3번만 채웁니다. 받은 7컷은 그대로 둡니다.')
+      const asset = await openAsset(fixture.library, assetId)
+      const store = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
+      const before = (await store.readDraft()).document
+      const third = before.frames[2].id
+      const layer = (doc: PixelDocument) => doc.layers.find((l) => l.kind === 'pixel')!
+      expect(layer(before).cels[third]).toBeUndefined()
+      // A second drawing, another region lookup or an edit of any other cell fails the test.
+      await writeFile(mock, script.replace('#!/bin/sh\n', `#!/bin/sh
+case "$*" in
+  ${editThird}) echo 3 >>"$(dirname "$0")/fill-calls";;
+  "mcp list "*) ;;
+  *) echo other >>"$(dirname "$0")/fill-calls"; exit 1;;
+esac
+`))
+      await next.click()
+      await preview()
+      const duplicate = await page.evaluate(async ({ root, assetId, seenDraftHash }) => {
+        const runs = await window.aixelRuns.assetRuns(root, assetId)
+        const { target, task, worker } = runs.find((run) => run.task.kind === 'redo' && run.task.fillFrom)!
+        return window.aixelRuns.startRun({ target, task, worker, seenDraftHash })
+      }, { root: fixture.library.root, assetId, seenDraftHash: documentHash(before) })
+      expect(duplicate).toMatchObject({ ok: false, error: '이 동작의 실행이나 받기를 먼저 마쳐 주세요.' })
+      await next.click()
+      await expect(next).toHaveText(/검토 요청/, { timeout: 15_000 })
+      expect(await readFile(join(bin, 'fill-calls'), 'utf8')).toBe('3\n')
+      const after = (await store.readDraft()).document
+      expect(after.frames).toEqual(before.frames)
+      expect(layer(after).cels[third]).toBeTruthy()
+      delete layer(after).cels[third]
+      expect(after).toEqual(before)
+    })
+    const asset = await openAsset(fixture.library, assetId)
+    const stageId = 'motion-' + asset.meta.motions['걷기']
+    const store = new StageStore<PixelDocument>(asset, stageId)
+    const fill = async () => (await openMotion({ root: fixture.library.root, assetId, stageId })).aiPlan?.fill
+    expect(await fill()).toBeUndefined()
+    await store.undo()
+    const draft = await store.readDraft()
+    expect(await fill()).toMatchObject({ frameIds: [draft.document.frames[2].id], kept: 7 })
+    const sheet = join(asset.dir, 'runs', draft.origin!.runId!, 'work/out/candidate-1.png')
+    await writeFile(sheet, Buffer.concat([await readFile(sheet), Buffer.from('changed')]))
+    expect(await fill()).toMatchObject({ reason: '저장한 시트의 원본을 확인할 수 없습니다.' })
+    await rm(sheet)
+    expect(await fill()).toHaveProperty('reason')
   } finally {
     await fixture.dispose()
   }

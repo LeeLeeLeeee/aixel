@@ -42,6 +42,8 @@ export interface PicturePixelsInput {
   columns: number
   loop: boolean
   cuts: PictureCut[]
+  /** Restore the full sheet, but only touch up these empty cuts. */
+  editCuts?: string[]
   previousScale?: { step: number; cellStep: number }
   featureColors?: Record<string, number[]>
   rulesVersion?: string
