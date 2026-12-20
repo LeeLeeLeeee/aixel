@@ -599,6 +599,9 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
         await expectMotion(page, made)
         await leave()
         await asset.click()
+        // 동작을 다시 읽는 동안에는 메뉴가 먼저 보인다. 멈춘 작업의 상태와 다음 단추가 돌아온 뒤 연다.
+        await expect(state).toHaveText('그만둠')
+        await expect(next).toHaveText('다시 요청')
       }
       await pickMenu(page, made)
       await expectMotion(page, made)

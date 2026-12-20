@@ -17,6 +17,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { editWords } from '../../src/shared/mannequinHandles'
 import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinModel'
+import { confirmTestStage, runTestRigStage } from '../fixtures/rigCharacter'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
 import { toStageScreen } from './stageScreen'
 
@@ -85,7 +86,15 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await cp(join(dirname(dirname(source)), 'profiles'), join(lib.root, 'profiles'), { recursive: true })
       await cp(source, join(lib.root, 'assets', basename(source)), { recursive: true })
       biped = basename(source)
-    } else biped = await withTouch(lib, '두발 시험', 'biped', false, figure())
+    } else {
+      biped = await withTouch(lib, '두발 시험', 'biped', false, figure())
+      // 옛 두발 리그를 옮기면 픽셀 원본과 모형 없이 손질·관절·부위가 함께 확정돼 있다.
+      for (const stageId of ['05-joints', '06-parts']) {
+        const target = { root: lib.root, assetId: biped, stageId }
+        await runTestRigStage(target, process.env.AIXEL_TEST_PYTHON, '스크립트')
+        await confirmTestStage(target)
+      }
+    }
     const quad = await withTouch(lib, '생쥐 그림 네발', 'quadruped', true, await readFile(MOUSE))
     const quarter = await openAsset(lib, quad)
     quarter.meta.directionSet = 'quarter'
@@ -122,7 +131,11 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
 
       // 모형 만들기: a biped without the stage takes it from 04.
       await button(bipedName).click()
-      await toStageScreen(page, '손질')
+      await expect(page.locator('.ed-canvas-area')).toBeVisible()
+      await button('보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+      await page.locator('.strip-box[title="손질"]').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('손질')
       await button('모형 단계 더하기').click()
       await expect(page.locator('.strip-box[title="모형"]')).toBeVisible()
       await toStageScreen(page, '모형')
@@ -293,8 +306,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       const next = page.getByRole('group', { name: '모형 확정 다음 단계' })
-      await expect(next.getByRole('button', { name: '관절' })).toBeVisible()
-      await expect(next.getByRole('button', { name: '부위' })).toBeVisible()
+      // 옮긴 리그는 부위가 이미 확정돼 동작을 고를 수 있다.
+      await expect(next.getByRole('button', { name: '동작 고르기', exact: true })).toBeVisible()
       await shot(page, '08-confirmed')
       await savePngs('biped')
       await button('단계 화면으로').click()
@@ -385,6 +398,9 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      // 부위가 없는 두발은 관절과 부위로 이어진다.
+      await expect(next.getByRole('button', { name: '관절' })).toBeVisible()
+      await expect(next.getByRole('button', { name: '부위' })).toBeVisible()
       const before = await savedFit(lib, side)
 
       // 04 v2 (the figure 4 cells to the right): 다시 시작 says what really happens and keeps the fitted values.

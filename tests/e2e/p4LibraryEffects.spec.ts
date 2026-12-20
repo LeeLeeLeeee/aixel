@@ -11,6 +11,7 @@
 // 라이브러리와 앱 사용자 폴더는 임시 폴더.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { writeTestSettings } from './taskFixture'
+import { currentStage, openStage } from './w82Tabs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -78,6 +79,7 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     // The new-asset form points at the 몸 틀 tab and opens it.
     await tab(page, /^에셋/).click()
     await openNewAsset(page)
+    await side.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
     await side.getByRole('button', { name: '그림으로 새 몸 틀' }).click()
     await expect(page.locator('.lib-main').getByRole('form', { name: '몸 그림 요청' })).toBeVisible()
     await expect(page.getByLabel('몸 틀 이름')).toBeFocused()
@@ -210,7 +212,8 @@ test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록�
   }, async (page) => {
     // 4-10: the flowing layer's four buttons, 이음새 보기 last, stay inside the right panel.
     await button(page, '바위 폭포').click()
-    await page.locator('.strip-box[title="레이어 편집"]').click()
+    await openStage(page, /^레이어 편집$/)
+    await expect(page.getByTestId('layer-editor')).toBeVisible()
     await page.getByTestId('layer-row-stream').locator('.layer-pick').click()
     await expect(page.locator('.side-buttons').getByRole('button', { name: '이음새 보기' })).toBeVisible()
     expect(await outside(page, '.side-buttons .btn')).toEqual([])
@@ -218,6 +221,8 @@ test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록�
     // 4-11: the compare row's two sliders stay inside the stage panel.
     await button(page, '라이브러리').click()
     await button(page, '불기둥 마법진').click()
+    await button(page, '보기').click()
+    await page.getByRole('menuitem', { name: '단계 화면으로 열기', exact: true }).click()
     await expect(page.getByTestId('layer-editor')).toBeVisible()
     await expect(page.getByRole('slider', { name: '투명도' })).toBeVisible()
     expect(await outside(page, '.fxs-compare-row input[type=range], .fxs-compare-row .fxs-field')).toEqual([])
@@ -238,7 +243,7 @@ test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록�
   })
 })
 
-test('4-6: 타일 시트 16장을 두 줄로 보고 그 자리에서 타일을 고른다', async () => {
+test('4-6: 타일 시트 16장을 네 줄로 보고 그 자리에서 타일을 고른다', async () => {
   await withApp('tileset', async (lib) => {
     const { asset } = await createKindAsset({
       root: lib.root, name: '돌섬', request: '돌바닥이 물을 둘러싼 섬', gameId: null,
@@ -263,15 +268,20 @@ test('4-6: 타일 시트 16장을 두 줄로 보고 그 자리에서 타일을 �
     await new StageStore(asset, '05-tileset').replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, null)
   }, async (page) => {
     await button(page, '돌섬').click()
-    const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
-    await expect(card).toContainText('타일 시트 · 16장')
-    await expect(card.locator('.tile-grid button')).toHaveCount(16)
-    await expect(card.getByRole('button', { name: '타일 시트', exact: true })).toHaveCount(0)
-    // All 16 on screen together, two rows of eight.
-    const tops = new Set(await card.locator('.tile-grid button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top))))
-    expect(tops.size).toBe(2)
-    const cut = card.getByRole('button', { name: '타일 5', exact: true })
-    const rotate = card.getByRole('button', { name: '시계 방향 90°', exact: true })
+    if (!(await currentStage(page).innerText()).includes('마무리')) await openStage(page, /^마무리/)
+    const grid = page.getByRole('group', { name: '조각 격자' })
+    const pieces = grid.getByRole('button')
+    await expect(page.locator('.tw-piece-grid')).toContainText('조각 16 · 4 × 4')
+    await expect(pieces).toHaveCount(16)
+    await expect(button(page, '타일 시트')).toHaveCount(0)
+    const cells = await pieces.evaluateAll((els) => els.map((el) => {
+      const { x, y } = el.getBoundingClientRect()
+      return [x, y]
+    }))
+    expect(new Set(cells.map(([x]) => x)).size).toBe(4)
+    expect(new Set(cells.map(([, y]) => y)).size).toBe(4)
+    const cut = grid.getByRole('button', { name: '조각 5', exact: true })
+    const rotate = button(page, '시계 방향 90°')
     await expect(rotate).toBeDisabled()
     await expect(cut).toHaveAttribute('aria-pressed', 'false')
     await cut.click()
