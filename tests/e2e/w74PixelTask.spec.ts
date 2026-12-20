@@ -559,7 +559,10 @@ test('B10 이미 실행한 03 정리 결과를 손질에서 열고 선택한 칸
       const next = touchWorkspace(page).locator('.ws-next')
       await expect(next).toHaveText('게임에 보내기')
       await next.click()
-      await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
+      const plan = page.getByRole('region', { name: '보낼 것', exact: true })
+      const base = plan.getByRole('button', { name: '기준 그림 · 1판 · 1컷', exact: true })
+      await expect(base).toBeVisible()
+      await expect(base).toHaveAttribute('aria-pressed', 'true')
     } finally {
       await app.close()
     }
