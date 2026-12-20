@@ -58,7 +58,7 @@ def contacts(cuts, cells):
     """An edge between visible pixels in the two regions is enough in any cut."""
     pairs = set()
     for cut, cell in zip(cuts, cells):
-        regions = cut.get("regions", [])
+        regions = [r for r in cut.get("regions", []) if r["part"] != "feature"]
         opaque = cell[..., 3] >= pixel.ALPHA
         for i, a in enumerate(regions):
             y, x = box_slice(a["box"], cell.shape)
@@ -187,6 +187,8 @@ def apply_regions(image, mapped, cut, palette, rules):
     rgb = pixel.rgbs(colors)
     owner = np.zeros(image.shape[:2], np.int8)
     for region in cut.get("regions", []):
+        if region["part"] == "feature":
+            continue
         box, key, part = region["box"], region["id"], region["part"]
         area = box_slice(box, image.shape)
         label = {"face": 1, "hand": 1, "foot": 2, "color": -1}[part]
@@ -253,7 +255,78 @@ def support_row(coverage, draft, unobstructed):
     return result
 
 
-def render(spec, cell, cut, step, pitch, palette, folder, result):
+def shades(rgb, rules):
+    """Return one narrow range of tones, darkest first, or no safe match."""
+    unique, counts = np.unique(rgb, axis=0, return_counts=True)
+    lab = pixel.oklab(unique)
+    if np.ptp(lab[:, 0]) > rules["maxLightnessSpread"]:
+        return None
+    if np.linalg.norm(np.ptp(lab[:, 1:], axis=0)) > rules["maxChromaDistance"]:
+        return None
+    order = np.argsort(lab[:, 0])
+    return unique[order], counts[order]
+
+
+def motion_features(spec, regions, reference, draft, colors, coverage, shape, offset, result):
+    """Compare after resampling. These masks never participate in edit or foot ownership."""
+    masks = []
+    used = np.zeros(draft.shape[:2], np.int32)
+    for region in regions:
+        if region["part"] != "feature" or region["visibility"] == "hidden":
+            continue
+        if region["visibility"] == "uncertain":
+            result["warnings"].append("가림과 위치를 확인해 주세요 · " + region["name"])
+            continue
+        mask = coverage(inside_outline(region["outline"], np.s_[0:shape[0], 0:shape[1]], shape)) == 255
+        masks.append((region, mask))
+        used += mask
+    if not masks:
+        return
+
+    rules = spec["rules"]["motionFeatures"]
+    x, y = offset
+    registered = {c.lower() for c in colors}
+    opaque = draft[..., 3] == 255
+    padded = np.pad(opaque, 1)
+    inner = opaque & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
+    for region, mask in masks:
+        name, mode = region["name"], region["mode"]
+        sample = reference[box_slice(region["sample"], reference.shape)]
+        warning = "기준 그림과 대조해 주세요 · " + name
+        if (not sample.size or sample.size > reference.size * rules["maxSampleShare"]
+                or not (sample[..., 3] == 255).all() or mask.mean() > rules["maxRegionShare"]
+                or (used[mask] != 1).any()):
+            result["warnings"].append(warning)
+            continue
+        tones = shades(sample[..., :3].reshape(-1, 3), rules)
+        mask &= inner if mode == "tone" else opaque
+        if not tones or not mask.any() or (mode == "detail" and len(tones[0]) != 1):
+            result["warnings"].append(warning)
+            continue
+        target, counts = tones
+        expected = ["#%02x%02x%02x" % tuple(c) for c in target]
+        if not registered.issuperset(expected):
+            result["warnings"].append(warning)
+            continue
+        rows, cols = np.nonzero(mask)
+        cells = ((rows + y) * spec["width"] + cols + x).tolist()
+        result.setdefault("featureChecks", []).append(dict(name=name, mode=mode, colors=expected, cells=cells))
+        if mode == "detail":
+            continue
+        current = draft[mask, :3]
+        actual = shades(current, rules)
+        if not actual or len(actual[0]) > len(target):
+            continue  # Mixed material or too few reference shades. Leave the difference for review.
+        source = actual[0]
+        if all((target == c).all(axis=1).any() for c in source):
+            continue
+        ranks = np.rint(np.linspace(0, len(target)-1, len(source))).astype(int) if len(source) > 1 else [counts.argmax()]
+        for old, rank in zip(source, ranks):
+            select = (current == old).all(axis=1)
+            draft[rows[select], cols[select], :3] = target[rank]
+
+
+def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
     rules = spec["rules"]
     image, grid = recover(cell, pitch, rules["gridContrast"])
     if grid["method"] == "grid" and not stage.source_body(image):
@@ -329,6 +402,9 @@ def render(spec, cell, cut, step, pitch, palette, folder, result):
         x, y = fit(x, sx, width), fit(y, sy, height)
     dx, dy = sx+x, sy+y
     inside = (dx >= 0) & (dy >= 0) & (dx < width) & (dy < height)
+    if not character and inside.all():
+        motion_features(spec, cut.get("regions", []), reference, draft, colors,
+                        coverage, mapped.shape, (x, y), result)
     canvas = np.zeros((height, width, 4), np.uint8)
     canvas[dy[inside], dx[inside]] = draft[sy[inside], sx[inside]]
     allowed = inside & (coverage(owner == 1)[sy, sx] == 255)
@@ -373,7 +449,7 @@ def process(spec, source, picture, folder):
         result["touches"] = x == 0 or y == 0 or x+bw == cell.shape[1] or y+bh == cell.shape[0]
         result["warnings"].extend("색 구분 어려움 · " + key for key in palette[3])
         aligned = sizes and all(abs(s/pitch - 1) <= spec["rules"]["gridTolerance"] for s in sizes)
-        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result)
+        render(spec, cell, cut, step, pitch if aligned else 1, palette, folder, result, source)
     return dict(palette=palette[0], featureColors=palette[2], cuts=results, step=step, cellStep=cell_step)
 
 

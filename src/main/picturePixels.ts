@@ -52,7 +52,7 @@ export async function pixelizationPrompt(
   const read = (name: string) => readFile(join(resourceRoot, 'resources', 'stages', name), 'utf8').then((text) => text.trim())
   const [config, template, edits, featureTemplate] = await Promise.all([
     read('pixelize.json'), read(motion ? 'pixelize-motion.md' : target.kind ? 'pixelize-rules.md' : 'pixelize-character.md'),
-    read('pixelize-edits.md'), features.length ? read('pixelize-features.md') : ''
+    read('pixelize-edits.md'), features.length && !motion ? read('pixelize-features.md') : ''
   ])
   const rules = pixelizationRules(config)
   const { timeoutSeconds } = rules
@@ -69,7 +69,7 @@ export async function pixelizationPrompt(
     characterHeight: String(target.characterHeight),
     palette: palette.join(', '),
     style: pixelStyleRules(rules.style, style, target.kind !== 'effect'),
-    features: fillRules(featureTemplate, { featureList: features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`).join('\n') }),
+    features: fillRules(motion ? '{{featureList}}' : featureTemplate, { featureList: features.map(({ name, note }) => `- ${name}${note ? ` — ${note}` : ''}`).join('\n') }),
     kindRules: fillRules(kindRules, { longSide: target.kind === 'item' ? String(target.longSide) : '' }),
     silhouette,
     edits
@@ -149,20 +149,21 @@ export function runPicturePixels(
   const { folder, resourceRoot } = services
   const { width, height, characterHeight, features = [], style, kind } = input
   const read = (name: string) => readFile(join(resourceRoot, 'resources/stages', name), 'utf8')
+  const reference = kind === 'motion' ? { width, height, scale: input.aiReference?.scale ?? 1 } : undefined
   return processPicture(input, services, signal, {
-    async locate(picture) {
+    async locate(picture, referencePath) {
       const { rows, columns } = input
       const cuts = input.cuts.map(({ cutId, cell, poseText, supportFoot }) => ({ cutId, cell, poseText, supportFoot }))
-      const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features })
+      const prompt = await read('picture-regions.md') + JSON.stringify({ rows, columns, cuts, features, reference })
       const { timeoutSeconds } = pixelizationRules(await read('pixelize.json'))
-      const images = [input.source.path, picture]
+      const images = [referencePath, picture]
       const review = (dir: string, files: string[]) => runPictureReview(choice, dir, signal, timeoutSeconds)({ prompt, images: files })
       const text = await (choice.tool === 'agy' ? withReferences(folder, images, review) : review(folder, images))
       return parseRegionAnswer(text, cuts)
     },
-    async edit(cut, draft, palette, images, allowed) {
+    async edit(cut, draft, palette, images, allowed, differences) {
       const request = await pixelizationPrompt(resourceRoot, { width, height, characterHeight }, palette, style, features, kind === 'motion')
-      request.prompt += '\n\n' + await read('pixelize-parts.md') + JSON.stringify({ cell: cut.cell, pose: cut.poseText, allowed })
+      request.prompt += '\n\n' + await read('pixelize-parts.md') + JSON.stringify({ cell: cut.cell, pose: cut.poseText, allowed, reference, ...(reference && { differences }) })
       const tool = { ...choice, effort: choice.tool === 'agy' ? null : 'high' }
       if (kind !== 'motion' || tool.tool !== 'agy') {
         return editPixels(asset, stageId, tool, folder, signal, draft, palette, images, request, startAi)

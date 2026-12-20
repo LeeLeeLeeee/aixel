@@ -9,12 +9,21 @@ import { decodePng, encodePng, pixelAt, type Rgba } from '../png'
 import { isBox } from './designRedraw'
 import { validatePixelization } from './pixelization'
 
+function isOutline(value: unknown): boolean {
+  return Array.isArray(value) && value.length >= 3 && value.every((p: unknown) =>
+    Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1))
+}
+
 export function parsePictureRegions(value: unknown): PictureRegion[] {
   if (!Array.isArray(value)) return []
-  return value.filter((r): r is PictureRegion => !!r && typeof r.id === 'string' && !!r.id &&
-    ['face', 'hand', 'color', 'foot'].includes(r.part) && isBox(r.box) &&
-    (r.outline === undefined || (Array.isArray(r.outline) && r.outline.length >= 3 && r.outline.every((p: unknown) =>
-      Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)))))
+  return value.filter((r): r is PictureRegion => {
+    if (!r || typeof r.id !== 'string' || !r.id) return false
+    if (r.part !== 'feature') return ['face', 'hand', 'color', 'foot'].includes(r.part) && isBox(r.box) &&
+      (r.outline === undefined || isOutline(r.outline))
+    if (typeof r.name !== 'string' || !r.name.trim()) return false
+    if (r.visibility === 'hidden' || r.visibility === 'uncertain') return true
+    return r.visibility === 'visible' && ['tone', 'detail'].includes(r.mode) && isBox(r.sample) && isOutline(r.outline)
+  })
 }
 
 export function mergePictureEdit(draft: Rgba, edit: Rgba, allowed: number[], palette: string[]) {
@@ -39,9 +48,18 @@ export function mergePictureEdit(draft: Rgba, edit: Rgba, allowed: number[], pal
   return { image, changed, reverted }
 }
 
+interface FeatureCheck { name: string; mode: 'tone' | 'detail'; colors: string[]; cells: number[] }
+
+function featureDifferences(image: Rgba, checks: FeatureCheck[]) {
+  return checks.filter(({ mode, colors, cells }) => {
+    const matches = (i: number) => colors.includes(pixelAt(image, i % image.width, Math.floor(i / image.width)) ?? '')
+    return mode === 'detail' ? !cells.some(matches) : !cells.every(matches)
+  })
+}
+
 interface PictureActions {
-  locate: (picture: string) => Promise<Map<string, PictureRegion[]>>
-  edit: (cut: PictureCut, image: Rgba, colors: string[], images: string[], allowed: number[]) => Promise<Rgba>
+  locate: (picture: string, reference: string) => Promise<Map<string, PictureRegion[]>>
+  edit: (cut: PictureCut, image: Rgba, colors: string[], images: string[], allowed: number[], differences: FeatureCheck[]) => Promise<Rgba>
 }
 
 export async function processPicture(
@@ -60,12 +78,13 @@ export async function processPicture(
   const path = await services.picture(signal)
   signal.throwIfAborted()
   progress?.('큰 그림 · 부위 찾는 중')
-  const located = input.cuts.some((cut) => !cut.regions) ? await actions.locate(path) : null
+  const reference = input.aiReference?.path ?? source.path
+  const located = input.cuts.some((cut) => !cut.regions) ? await actions.locate(path, reference) : null
   signal.throwIfAborted()
   const cuts = input.cuts.map((cut) => ({ ...cut, regions: parsePictureRegions(cut.regions ?? located?.get(cut.cutId)) }))
   const picture = { path, hash: sha256(await readFile(path)) }
   const rules = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
-  const inputHash = hashJson({ ...input, source: source.hash, picture: picture.hash, cuts, rules })
+  const inputHash = hashJson({ ...input, aiReference: input.aiReference?.scale, source: source.hash, picture: picture.hash, cuts, rules })
   await writeFile(join(folder, 'picture-input.json'), JSON.stringify({ ...input, cuts, picture: path, rules }))
   progress?.('격자 복원 중')
   try {
@@ -80,7 +99,7 @@ export async function processPicture(
     const detail = (error as { stderr?: string }).stderr?.trim()
     throw new Error(detail || '픽셀화 스크립트를 실행하지 못했습니다.', { cause: error })
   }
-  const output: Omit<PicturePixelsResult, 'cuts'> & { cuts: (PictureCutResult & { allowed: number[] })[] } =
+  const output: Omit<PicturePixelsResult, 'cuts'> & { cuts: (PictureCutResult & { allowed: number[]; featureChecks?: FeatureCheck[] })[] } =
     JSON.parse(await readFile(join(folder, 'picture-output.json'), 'utf8'))
   const results: PictureCutResult[] = []
   let edited = false
@@ -94,13 +113,21 @@ export async function processPicture(
   }))
   for (const [index, cut] of cuts.entries()) {
     signal.throwIfAborted()
-    const { allowed, ...result } = output.cuts[index]
+    const { allowed, featureChecks = [], ...result } = output.cuts[index]
     result.regions = cut.regions
     results.push(result)
     const draft = drafts[index]
     if (!draft || result.clipped) continue
     result.result = result.draft
+    if (input.aiReference && !cut.regions.some((r) => r.part === 'feature')) {
+      result.warnings.push('기준 그림과 대조할 특징을 찾지 못했습니다.')
+    }
+    const differences = featureDifferences(draft, featureChecks)
+    const warn = (missing: FeatureCheck[]) => {
+      for (const { name } of missing) result.warnings.push(`기준 그림과 다른 특징을 확인해 주세요 · ${name}`)
+    }
     if (!allowed.length) {
+      warn(differences)
       result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
       continue
     }
@@ -109,13 +136,14 @@ export async function processPicture(
       const n = index + delta
       return output.cuts[input.loop ? (n + cuts.length) % cuts.length : n]?.draft
     }
-    const images = [...new Set([source.path, path, cut.before ?? neighbor(-1), cut.after ?? neighbor(1)]
+    const images = [...new Set([reference, path, cut.before ?? neighbor(-1), cut.after ?? neighbor(1)]
       .filter((p): p is string => !!p && p !== result.draft))]
     try {
-      const edit = await actions.edit(cut, draft, output.palette, images, allowed)
+      const edit = await actions.edit(cut, draft, output.palette, images, allowed, differences)
       signal.throwIfAborted()
       const { image, changed, reverted } = mergePictureEdit(draft, edit, allowed, output.palette)
       validate(image)
+      warn(featureDifferences(image, featureChecks))
       result.changed = changed
       result.reverted = reverted
       if (reverted) result.warnings.push(`허용 범위를 벗어난 ${reverted}칸을 되돌렸습니다.`)

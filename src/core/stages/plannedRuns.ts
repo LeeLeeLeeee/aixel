@@ -17,9 +17,11 @@ import { sha256 } from '../hash'
 import type { JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { resize } from '../methods/paint/runPixels'
 import { encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile } from '../stage'
 import { agyDrawSteps } from './agyDraw'
+import { pinnedMotionFeatures } from './designRedraw'
 import {
   drawnTool, motionReference, motionReferenceImage, producerPath, readMotion, sameSource, type MotionSettings
 } from './motions'
@@ -37,7 +39,7 @@ export type RunPicturePixels = (asset: AssetHandle, stageId: string, choice: Run
  * 「새 기준으로 만들기」 — the cuts drawn again from the new 기준 그림, the draft started over on it (a cut a person
  * painted is kept as it is unless 「손질한 컷도」 was asked).
  */
-export interface PlannedRun { send: string[]; previousScale?: { step: number; cellStep: number }; rebase?: true }
+export interface PlannedRun { send: string[]; features?: PicturePixelsInput['features']; previousScale?: { step: number; cellStep: number }; rebase?: true }
 
 interface PlannedPrepared {
   asset: AssetHandle
@@ -80,10 +82,11 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     const where = (id: string | null) => id ? `${plan.cuts.findIndex(({ cutId }) => cutId === id) + 1}번 컷 · ` : ''
     throw new Error(`계획을 고친 뒤 그림을 만듭니다: ${problems.map((p) => `${where(p.cutId)}${p.text}`).join(' / ')}`)
   }
+  const features = await pinnedMotionFeatures(prepared.asset, prepared.inputs)
   const previousScale = await exists(scalePath(stage)) ? await readJson(scalePath(stage)) as { step: number; cellStep: number } : undefined
   if (task.kind === 'stage') {
     const all = plan.cuts.map(({ cutId }) => cutId)
-    if (!draft) return { send: all }
+    if (!draft) return { send: all, features }
     if (!draft.origin?.inputs[0] || sameSource(draft.origin.inputs[0], settings.source)) throw new Error('이미 그린 동작입니다. 바뀐 컷은 「다시 그리기」로 보냅니다.')
     // The draft was drawn on an older 기준 그림 and the new one was picked (「새 기준 고르기」): one new sheet. A cut a
     // person painted is painted over only when they asked (「손질한 컷도」); else it stays as it is.
@@ -91,7 +94,7 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     const send = all.filter((id) => !hand.includes(id))
     if (!send.length) throw new Error('모든 컷을 손질했습니다. 「손질한 컷도」를 켜야 새 기준으로 다시 그립니다.')
     if (hand.length) await checkKeptCuts(prepared.asset, draft.document, (await readPinned(prepared.asset, settings.source)).document, hand)
-    return { send, rebase: true }
+    return { send, features, rebase: true }
   }
   if (task.kind !== 'redo' || task.redo.kind !== 'cuts' || !draft) throw new Error('다시 그릴 컷을 골라 주세요.')
   const { frameIds } = task.redo
@@ -102,7 +105,7 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     const hand = await handEditedCuts(stage, draft, frameIds)
     if (hand.length) throw new Error(`손질한 컷 ${hand.map((id) => `${plan.cuts.findIndex(({ cutId }) => cutId === id) + 1}번`).join(', ')}이 들어 있습니다. 「손질한 컷도」를 켜야 덮어씁니다.`)
   }
-  return { send: frameIds, ...(previousScale && { previousScale }) }
+  return { send: frameIds, features, ...(previousScale && { previousScale }) }
 }
 
 /** The character's confirmed 모형 as a picture, or null without one. */
@@ -119,7 +122,15 @@ async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDo
   return { document, image, png: encodePng(image) }
 }
 
-/** The plan run's request (base picture attached) and the drawing run's (base, neighbours read only, the sheet table). */
+// Rebuild on a resumed pixel step too. Older runs stored the small original at this path.
+async function writeMotionReference(resourceRoot: string, folder: string, image: Rgba) {
+  const { motionReferenceMinSide } = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
+  const scale = Math.max(1, Math.ceil(motionReferenceMinSide / Math.max(image.width, image.height)))
+  const path = join(folder, 'reference-01.png')
+  await writeFile(path, encodePng(resize(image, image.width * scale, image.height * scale, true)))
+  return { path, scale }
+}
+
 /** The CLI request a planned run makes (the runner's `prepareStageCli` answer). */
 export interface PlannedCli { prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; draws?: number; repeatOnce?: boolean; withMcp?: boolean }
 
@@ -138,8 +149,8 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     return { images: [join(folder, 'base.png'), ...(model ? [join(folder, 'model.png')] : [])], imagesOnly: true, prompt }
   }
   const run = prepared.planned!
-  await writeFile(join(folder, 'reference-01.png'), base.png)
-  const references = [join(folder, 'reference-01.png')]
+  const reference = await writeMotionReference(prepared.resourceRoot, folder, base.image)
+  const references = [reference.path]
   const ids = plan.cuts.map(({ cutId }) => cutId)
   const render = async (id: string, name: string): Promise<string | null> => {
     if (!prepared.draft || !celKey(prepared.draft.document, id)) return null
@@ -162,6 +173,9 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   const names = (files: string[]): string => files.map((file) => file.split('/').at(-1)).join(', ')
   const prompt = [
     guide.trim(), '',
+    `확정한 기준 그림 ${base.image.width}×${base.image.height} · 첨부 ${reference.scale}배 확대`,
+    `등록 색 ${base.document.palette.join(', ')}`,
+    run.features?.length ? `남길 특징(참고) ${JSON.stringify(run.features)}` : '',
     `동작: 「${request.name}」 · 반복 ${request.loop ? '예' : '아니요'}${plan.loopText && request.loop ? ` · 끝에서 처음으로: ${plan.loopText}` : ''}`,
     await heldArmLine(prepared.asset) ?? '',
     sheetTable(plan, run.send),
@@ -201,7 +215,8 @@ export async function completePlannedCli(
   if (!(await exists(sheet))) throw new Error('그린 시트(out/candidate-1.png)가 없습니다.')
   const run = prepared.planned!
   const base = await baseImage(prepared)
-  const reference = join(folder, 'reference-01.png')
+  const reference = join(folder, 'base.png')
+  await writeFile(reference, base.png)
   // Each sent cut's real neighbours: one sent with it is the step's own result; another is its picture now, or none.
   const ids = prepared.settings.aiPlan!.cuts.map(({ cutId }) => cutId)
   const picture = async (id: string | null | 'sent'): Promise<string | undefined> => {
@@ -220,6 +235,8 @@ export async function completePlannedCli(
     base: base.image, ground: await planGround(prepared.asset, base.document, base.image, prepared.settings.dir), palette: base.document.palette, near,
     ...(run.previousScale && { previousScale: run.previousScale })
   })
+  input.aiReference = await writeMotionReference(prepared.resourceRoot, folder, base.image)
+  if (run.features?.length) input.features = run.features
   const result = await pixels(prepared.asset, prepared.stage.stageId, prepared.worker.choice, input, {
     folder: join(folder, 'pixels'), resourceRoot: prepared.resourceRoot, pythonPath: prepared.pythonPath,
     // The sheet is drawn already: the step reads it, it never asks for another (pxdesign 「실행」).

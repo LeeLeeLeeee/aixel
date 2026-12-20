@@ -3,7 +3,14 @@ import type { PixelizationDraftMethod, StylePixelization } from './styles'
 // All PNG paths are absolute, local to this run. Boxes are fractions of one
 // source picture (or one uncropped sheet cell), measured from its top left.
 export interface PictureBox { x: number; y: number; width: number; height: number }
-export interface PictureRegion {
+export type PictureRegion = {
+  id: string
+  part: 'feature'
+  name: string
+} & (
+  | { visibility: 'hidden' | 'uncertain' }
+  | { visibility: 'visible'; mode: 'tone' | 'detail'; sample: PictureBox; outline: [number, number][] }
+) | {
   id: string
   box: PictureBox
   outline?: [number, number][] // inner contour in the same coordinates as box, required for editing
@@ -22,6 +29,7 @@ export interface PictureCut {
 export interface PicturePixelsInput {
   kind: 'character' | 'motion'
   source: { path: string; hash: string }
+  aiReference?: { path: string; scale: number }
   style?: StylePixelization
   features?: { id: string; name: string; note: string; sample?: PictureBox & { erase?: PictureBox[] } }[]
   width: number
