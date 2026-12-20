@@ -1,9 +1,10 @@
+import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
 import { RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { characterGoal, characterSteps, nextAfterBasis, usesCharacterMap } from '../../../shared/characterSteps'
+import { characterGoal, characterSteps, nextAfterBasis, standingMotion, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { isEnded, mapWords } from '../../stage/words'
@@ -36,7 +37,7 @@ import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressR
 import { usePlanWork } from './usePlanWork'
 import { MotionPolishWork } from './MotionPolishWork'
 import { MotionPoseWork } from './MotionPoseWork'
-import type { PoseSession } from '../../../shared/motionPose'
+import { noIdleTemplate, type PoseSession } from '../../../shared/motionPose'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
 import { useBlockSaveRevision } from './blocks/useBlocks'
@@ -50,7 +51,7 @@ const FIRST = ['걷기', '대기', '뛰기', '공격']
 /** Where the character's work screen is: the pose, a motion's cuts, or making a new motion over the pose. */
 export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string }
   /** `resume`: the stopped (or going) press of that name goes on here; without it a source of that name is picked. */
-  | { kind: 'new'; name: string; resume?: boolean; stageId?: string }
+  | { kind: 'new'; name: string; resume?: boolean; stageId?: string; standing?: boolean }
 
 /** What the screen was asked to open (App); a null motion stage opens the first motion with cuts. */
 export type CharacterWant = { kind: 'stage'; stageId: string } | { kind: 'blocks'; fromModel?: true } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
@@ -734,7 +735,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   const poseConfirmedNow = read?.tasks.pose?.status === 'confirmed'
   const goingNow = read?.list.pick?.jobs.find((j) => j.running) ?? null
   const source = useMotionSource({
-    sheet, onBlocks: toBlocks, onPose: (session, details) => setPoses({ session, details }),
+    sheet, standing: place?.kind === 'new' && !!place.standing, onBlocks: toBlocks, onPose: (session, details) => setPoses({ session, details }),
     root, assetId, list: read?.list ?? null, motions: read?.list.motions ?? [], seed: place?.kind === 'new' ? place.name : '걷기', dir, cleanup,
     busy, buildingName: place?.kind === 'new' && place.name === (building?.name ?? goingNow?.name) ? place.name : null, setBusy, setNote: (text) => setNote(text),
     makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
@@ -767,7 +768,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       setDir(null)
       setPlace({ kind: 'motion', stageId })
     },
-    here: place?.kind === 'new' && !place.resume && !sendOpen, making,
+    here: place?.kind === 'new' && !place.resume && !sendOpen && !poses, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
   const [shorter, setShorter] = useState<{ key: string; keep: string[] } | null>(null)
@@ -837,6 +838,26 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     setDir(list.motions.find((m) => m.stageId === stageId)?.direction?.dir ?? null)
     setPlace(motionPlace(list, stageId))
   }
+  const standing = standingMotion(motions)
+  const standingBody = [MANNEQUIN_STAGE, JOINTS, PARTS].every(id => tasks.stages.some(stage => stage.def.id === id && stage.versions.length))
+  const standingFit = source?.context?.fit ?? fit
+  const standWhy = busy ?? (standing || !standingBody ? null
+    : !standingFit ? '모형 읽는 중' : templatesFor(standingFit).some(t => isGameMotionName(t.name, 'idle')) ? null : noIdleTemplate)
+  const openStanding = (): void => {
+    if (standWhy) return
+    if (standing) return openMotion(standing.stageId)
+    setSendOpen(false)
+    if (!standingBody) {
+      setNote('서 있기는 모형 자세로 그립니다. 모형, 관절, 부위를 먼저 확정해 주세요.', 'blocks')
+      setPlace({ kind: 'blocks' })
+      return
+    }
+    setDir(null)
+    setSheet(false)
+    source?.prepareStanding?.()
+    setPlace({ kind: 'new', name: '서 있기', standing: true })
+  }
+  const standCommand: WorkspaceCommand = { id: 'stand', label: '서 있기 만들기', run: openStanding, disabledWhy: standWhy }
   const template = (name: string): MotionTemplate | null => templates.find((t) => t.name === name) ?? null
   const newNames = FIRST.filter((name) => template(name) && !motions.some((m) => m.name === name))
 
@@ -1066,12 +1087,12 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
       ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
-      ['stand', { disabledWhy: mapWords.stand }],
+      ['stand', tasks.initialPose === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
-    const standing = actions.get(map.find((step) => step.kind === 'stand')?.id ?? 'stand')
+    if (standing) actions.set(standing.stageId, { open: openStanding })
     const basisCommands: Record<string, WorkspaceCommand> = {
-      stand: { id: 'stand', label: '서 있기 만들기', run: () => standing?.open?.(), disabledWhy: standing?.disabledWhy, pending: !standing?.open },
+      stand: standCommand,
       blocks: { id: 'blocks', label: '모형 맞추기', run: () => setPlace({ kind: 'blocks' }) },
       new: { id: 'new', label: '동작 추가', run: () => actions.get('new')?.open?.(), disabledWhy: actions.get('new')?.disabledWhy },
       send: { id: 'send', label: '게임에 보내기', run: () => onSendDetails(false) }
@@ -1176,7 +1197,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const end = job?.running ? null : pressEnd(left, runs)
     const stoppedRun = left?.stop?.runId ? runs.find(({ runId }) => runId === left.stop?.runId) : null
     const blocked = left?.steps?.filter((step) => step.loop?.length === 2) ?? []
-    const boundary = blocked.find((step) => step.stageId === (place.stageId ?? left?.stop?.stageId)) ?? blocked[0]
+    const loop = blocked.find((step) => step.stageId === (place.stageId ?? left?.stop?.stageId)) ?? blocked[0]
+    const boundary = loop?.replan?.cuts.length === 1 ? undefined : loop
     const replan = boundary?.replan
     const cuts = replan?.cuts ?? []
     const cutKey = `${boundary?.stageId}:${replan?.hash}`
@@ -1218,6 +1240,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
         {/* 리뷰 6: 「이어서 만들기」 goes on with the setting the press started with: shown, not changed here. */}
         {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="처음 만들 때의 설정 그대로">
           {left.skipCutCleanup ? '' : '✓'}자동 정리</button> : <>
+          {mapped && !sheet && <button type="button" className="ws-btn" aria-pressed={!!place.standing}
+            disabled={!!standWhy} title={standWhy ?? undefined} onClick={openStanding}>서 있기</button>}
           {source?.values}
           {sheet && <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
             onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>}
@@ -1236,6 +1260,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const done: WorkspaceCommand = joints ? { id: 'pose', label: mapped ? '부위로' : '자세 확인으로', run: () => setPlace({ kind: 'pose' }),
       disabledWhy: legacyRig && !posePrepared ? '저장된 부위 없음' : busy ?? (poseReading || editorAhead ? '자세 읽는 중' : null) }
       // W89 a1: the pose confirmed and the other directions not drawn yet: 방향 그림 (07) is the next work.
+      : mapped && poseConfirmed && tasks.initialPose === 't' && !standing?.version ? standCommand
       : poseConfirmed && directionsToDraw(tasks) ? { id: 'directions', label: '방향 그림', run: () => onOld(DIRECTIONS_STAGE) }
       : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
         : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }

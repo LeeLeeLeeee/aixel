@@ -5,8 +5,9 @@
  * (`tryCut`: its pose picture and check notices, in that cut's place). The template's 보폭 · 빠르기 · 컷 수 and its
  * handles change only a 기본 동작.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { sameBody } from '../../../shared/bodyPlan'
+import { isGameMotionName, normalizeMotionName } from '../../../shared/gameMotionNames'
 import { motionForBody, motionGround, motionPose } from '../../../shared/bodyMotion'
 import { posedModel } from '../../../shared/mannequinModel'
 import { motionLength, type MotionDoc } from '../../../shared/mannequinMotion'
@@ -15,7 +16,7 @@ import {
 } from '../../../shared/motionTemplates'
 import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, type HeldArm } from '../../../shared/heldArm'
 import { MODEL_FIRST, type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
-import { poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
+import { hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
 import type { RunWorker } from '../../../shared/runs'
 import { libraryCardLine, pickedName, pickGroups, twinWords } from '../../stage/pickCards'
@@ -67,6 +68,7 @@ export interface MotionMaking {
 
 export interface MotionSourceArgs {
   sheet: boolean
+  standing: boolean
   onPose: (session: PoseSession, details: boolean) => void
   onBlocks: () => void
   root: string
@@ -104,6 +106,7 @@ export interface MotionSourceArgs {
 
 export interface MotionSource {
   context?: PoseSession | null
+  prepareStanding?: () => void
   /** The 원본 list for the path's 「동작 ▾」 menu, and the held arm's choices (a body with arms). */
   items: WorkspaceCommand[]
   heldItems: WorkspaceCommand[]
@@ -152,6 +155,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const fit = a.sheet ? pick?.fit : context?.fit
   const weapon = a.sheet ? !!pick?.weapon : context?.weapon ?? false
   const [request, setRequest] = useState('')
+  const [standingCuts, setStandingCuts] = useState(1)
+  const wasStanding = useRef(false)
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
   const [choice, setChoice] = useState<Choice | null>(a.making?.choice ?? null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>(a.making?.values ?? {})
@@ -164,6 +169,16 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const [lastTry, setLastTry] = useState<(PickTry & { key: string; cut: number; label: string }) | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [grabNote, setGrabNote] = useState<string | null>(null)
+
+  const prepareStanding = (): void => {
+    setNameOverride(null)
+    setRequest('')
+    setStandingCuts(1)
+  }
+  useLayoutEffect(() => {
+    if (wasStanding.current && !a.standing) prepareStanding()
+    wasStanding.current = a.standing
+  }, [a.standing])
 
   const cards: SourceCard[] = useMemo(() => {
     if (!fit) return []
@@ -183,7 +198,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     ]
   }, [fit, pick, templates, values, weapon])
   const groups = pickGroups(cards)
-  const card = cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
+  const card = a.standing ? cards.find(c => c.template && isGameMotionName(c.template.name, 'idle'))
+    : cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
     ?? (a.sheet ? cards.find((c) => c.template?.name === a.seed) ?? groups.templates[0] ?? groups.fits[0] : null)
   const doc = card?.doc ?? null
   const adapted = useMemo(() => fit && doc && !card?.problem ? motionForBody(doc, fit) : null, [fit, doc, card?.problem])
@@ -202,7 +218,21 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const play = useTimelinePlayback({ startMs: 0, endMs: total, selectedMs: spans[sel]?.startMs ?? 0, playing, setPlaying, repeat, setRepeat })
   const shown = playing ? Math.max(0, timelineFrameIndex(spans, play.sceneMs)) : sel
   const asked = card?.choice.kind === 'library' ? pick?.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
-  const name = a.buildingName ?? nameOverride ?? (!a.sheet ? card?.doc.name ?? a.seed : card ? pickedName(asked ?? card.doc.name, a.motions) : '')
+  const name = a.buildingName ?? nameOverride ?? (!a.sheet ? a.standing ? a.seed : card?.doc.name ?? a.seed : card ? pickedName(asked ?? card.doc.name, a.motions) : '')
+
+  const copy = !a.sheet ? context?.copies.find(c => normalizeMotionName(c.name) === normalizeMotionName(name)) : undefined
+  const poseTemplate = card?.template ?? (!a.standing ? templates.find(t => t.name === name.trim()) : undefined)
+  const idleCuts = poseTemplate && isGameMotionName(poseTemplate.name, 'idle') ? poseTemplate.values.find(v => v.id === 'cuts') : undefined
+  const idleCopyId = a.here && idleCuts ? copy?.id : undefined
+  const [copyView, setCopyView] = useState<PoseSession['view']>()
+  useEffect(() => {
+    let active = true
+    setCopyView(undefined)
+    if (idleCopyId) void window.aixelMotions.pose({ root, assetId }, { type: 'open', id: idleCopyId }).then(
+      data => { if (active) setCopyView(data.view) },
+      error => { if (active) setWhy(messageOf(error)) })
+    return () => { active = false }
+  }, [root, assetId, idleCopyId, list])
 
   useEffect(() => {
     if (!tryRun) return
@@ -228,7 +258,9 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     if (a.busy) return
     a.setBusy('자세 여는 중')
     try {
-      a.onPose(await window.aixelMotions.pose({ root, assetId }, action), details)
+      const data = await window.aixelMotions.pose({ root, assetId }, action)
+      setContext(data)
+      a.onPose(data, details)
     } catch (e) {
       a.setNote(messageOf(e))
     } finally {
@@ -272,10 +304,34 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   })) : []
 
   if (!a.sheet) {
-    const copy = context?.copies.find(c => c.name === name.trim())
-    const template = card?.template ?? templates.find(t => t.name === name.trim())
+    const template = poseTemplate
+    const currentValues = template && (a.standing ? { ...defaultValues(template, weapon), cuts: standingCuts }
+      : values[template.id] ?? defaultValues(template, weapon))
+    const saved = copyView?.id === copy?.id ? copyView : undefined
+    const savedDoc = saved?.document.kind === 'motion' ? saved.document : undefined
+    const cutsWhy = copy && (!savedDoc ? why || '사본 읽는 중'
+      : hasWorkedPoseCuts(copy, savedDoc) ? idleCutsLocked
+      : savedDoc.from?.template !== template?.id ? '다른 원본에서 시작한 사본입니다' : null)
+    const cutsInUse = savedDoc?.cuts.length ?? (copy ? undefined : currentValues?.cuts ?? idleCuts?.value)
+    const chooseCuts = async (cuts: number) => {
+      if (!copy) {
+        if (a.standing) setStandingCuts(cuts)
+        else if (template) setValues({ ...values, [template.id]: { ...currentValues, cuts } })
+        return
+      }
+      if (!saved || cutsWhy || a.busy) return
+      a.setBusy('컷 수 바꾸는 중')
+      try {
+        const data = await window.aixelMotions.pose({ root, assetId }, { type: 'resizeIdle', id: copy.id, hash: saved.hash, cuts })
+        setCopyView(data.view)
+      } catch (error) {
+        a.setNote(messageOf(error))
+      } finally {
+        a.setBusy(null)
+      }
+    }
     const input: Extract<PoseAction, { type: 'create' }> = {
-      type: 'create', name, request, template: template?.id, values: template && (values[template.id] ?? defaultValues(template, weapon)),
+      type: 'create', name, request, template: template?.id, values: currentValues,
       source: card?.version ? { id: card.choice.id, version: card.version } : undefined,
       preset: card?.choice.kind === 'default' ? card.choice.id : undefined
     }
@@ -286,21 +342,30 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     }
     const next: WorkspaceCommand = context ? {
       id: 'open-pose', label: copy ? '자세 열기' : '자세 만들기',
-      disabledWhy: a.busy ?? (!name.trim() ? '이름을 입력하세요' : card?.problem),
+      disabledWhy: a.busy ?? (a.standing && !card?.template ? noIdleTemplate : !name.trim() ? '이름을 입력하세요' : card?.problem),
       run: () => void start(false)
     } : { id: 'blocks', label: '모형 맞추기', run: a.onBlocks, disabledWhy: a.busy }
-    return { context, items, heldItems, name, next, words: template ? ` · ${template.label}` : '',
+    return { context, items, heldItems, name, next, prepareStanding, words: template ? ` · ${template.label}` : '',
       timeline: null, checks: [], trying: false, overlay: undefined, buildModel: null,
       state: context ? copy ? '저장된 사본' : template || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
       values: <>
         <input className="ws-input" aria-label="동작 이름" value={name} onChange={e => setNameOverride(e.target.value)} />
         <input className="ws-input" aria-label="자세 요청" placeholder="AI에게 부탁할 자세 (선택)" value={request} onChange={e => setRequest(e.target.value)} />
+        {template && idleCuts && <details><summary>틀 ▾</summary>
+          <label>컷 수 <select value={cutsInUse ?? ''} disabled={!!(a.busy || cutsWhy)} title={cutsWhy || undefined}
+            onChange={e => void chooseCuts(Number(e.target.value))}>
+            {cutsInUse === undefined && <option value="">{why || '사본 읽는 중'}</option>}
+            {cutsInUse !== undefined && !idleCuts.choices?.includes(cutsInUse) && <option value={cutsInUse}>{cutsInUse}컷</option>}
+            {idleCuts.choices?.map(cuts => <option key={cuts} value={cuts}>{cuts}컷</option>)}
+          </select></label>
+          {savedDoc && cutsWhy && <span>{cutsWhy}</span>}
+        </details>}
         {context && <button className="ws-btn" type="button" title="동작 편집기에서 열기"
           disabled={!!next.disabledWhy} onClick={() => void start(true)}>더 보기</button>}
       </>
     }
   }
-  if (pick?.planOnly && !fit) return planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride)
+  if (pick?.planOnly && !fit) return { ...planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride), prepareStanding }
   if (!pick || !fit || !canvas || !direction) return null
 
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
@@ -534,7 +599,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     : !grabNote && !trying && !tried && card?.version !== undefined && !card.problem && !card.otherBody
       ? `${card.aiDraft ? 'AI 초안' : '내 동작'} ${card.version}판 · ${count}컷 · ${seconds(total)}` : state
   return {
-    items, heldItems, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
+    items, heldItems, prepareStanding, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
       : { id: 'make', aiTask: plans ? 'motionPlan' : 'stage', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: plans ? planWhyNow : buildWhy },
