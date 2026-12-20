@@ -15,7 +15,8 @@ import { usualTime } from '../../runWaitWords'
 import { RunButton, useRunChoice } from '../../../common/RunChoice'
 import { useAssetRuns } from '../../../common/TopBar'
 import { recutWords } from '../../../stage/tasks/PoseTask'
-import type { WorkspaceCheck, WorkspaceCommand, CharacterNavigation } from '../../contract'
+import type { WorkspaceCheck, WorkspaceCommand, CharacterNavigation, WorkspaceCrumbMenu } from '../../contract'
+import type { CanvasAt } from '../types'
 import { assetViewOf } from '../../place'
 import { WorkspaceFrame } from '../../WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../../WorkspaceTools'
@@ -34,6 +35,7 @@ const SHAPE_WORDS: Record<BlockShape['kind'], string> = { rect: '사각형', cir
 const STATE_WORDS: Record<BlockDirection['state'], string> = {
   base: '기준', waiting: '옮기기 전', transferred: '옮김 · 확인 전', edited: '직접 고침', stale: '기준 바뀜 · 확인 필요', mirror: '뒤집음'
 }
+const BRUSH_SIZES = [1, 2, 3, 4, 6]
 const RUNNING_WHY = '요청 중에는 고칠 수 없음'
 const CANDIDATE_WHY = '후보를 받거나 「덩어리 고치기」 먼저'
 const OUTSIDE_JOINTS = '덩어리 밖 관절'
@@ -46,7 +48,7 @@ const elapsed = (from: string | null, now: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, hint }: {
+export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, hint, model }: {
   hint?: string
   root: string
   assetId: string
@@ -57,6 +59,17 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   onAccepted: (recut: boolean) => void
   /** 리뷰 9: the 「보내기」 box opened from the tabs, shown beside the blocks with its own next action. */
   send?: { side: ReactNode; next: WorkspaceCommand } | null
+  model?: {
+    methods: ReactNode
+    menu: WorkspaceCommand[]
+    next: WorkspaceCommand | null
+    secondary?: NonNullable<CharacterNavigation['todo']>['secondary']
+    state: string | null
+    bar: ReactNode
+    dialog: ReactNode
+    overlay?: (at: CanvasAt) => ReactNode
+    picture?: string | null
+  }
 }): React.JSX.Element {
   const [note, setNoteText] = useState<string | null>(hint ?? null)
   const [assetName, setAssetName] = useState('')
@@ -83,6 +96,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   const [brush, setBrush] = useState(2)
   const [colors, setColors] = useState(true)
   const [opacity, setOpacity] = useState(60)
+  const [basisOpacity, setBasisOpacity] = useState(100)
+  const [showModel, setShowModel] = useState(false)
   const [only, setOnly] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [shapeId, setShapeId] = useState<string | null>(null)
@@ -90,6 +105,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   const [pointer, setPointer] = useState<Pixel | null>(null)
   const canvas = useRef<CanvasRef>(null)
   /** 덩어리 확인: the check is shown until the next change (「검사 전」 again). */
+  const [paintingBlocks, setPaintingBlocks] = useState(false)
   const [checked, setChecked] = useState(false)
   const [emptyAt, setEmptyAt] = useState(0)
   const [adding, setAdding] = useState<{ name: string; parent: string } | null>(null)
@@ -313,6 +329,17 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     if (mod && e.key.toLowerCase() === 'd' && shape && !editWhy) { e.preventDefault(); copyShape(); return }
     if (mod || e.altKey) return
     if ((e.key === 'Backspace' || e.key === 'Delete') && shape && !editWhy) { e.preventDefault(); dropShape(); return }
+    if (model && !editWhy && (e.key === '[' || e.key === ']')) {
+      e.preventDefault()
+      setBrush(BRUSH_SIZES[Math.min(BRUSH_SIZES.length - 1, Math.max(0, BRUSH_SIZES.indexOf(brush) + (e.key === '[' ? -1 : 1)))])
+      return
+    }
+    if (model && sheet && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault()
+      const at = sheet.items.findIndex((item) => item.id === pickedBlock?.id)
+      setSelected(sheet.items[at + (e.key === 'ArrowUp' ? -1 : 1)]?.id ?? pickedBlock?.id ?? null)
+      return
+    }
     const pick = toolList.find((x) => x.keyHint?.toLowerCase() === e.key.toLowerCase())
     if (pick && !pick.disabledWhy) { e.preventDefault(); pick.run() }
   }
@@ -343,6 +370,8 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
   const isBase = d.direction === view.base
   const mirror = d.state === 'mirror'
   const stage: BlocksStage = (running && !transferring) || candidate || recut ? 'joints' : 'blocks'
+  const navigation = tasks(stage)
+  const modelMode = stage === 'blocks' && !running ? model : undefined
   const dirWords = (x: BlockDirection): string => x.state === 'mirror' && x.mirrorOf ? `뒤집음 · ${DIRECTION_WORDS[x.mirrorOf]}`
     : x.state === 'base' ? `기준 · ${x.check.empty.length || !x.ink.length ? '칠하는 중' : '칠함'}` : STATE_WORDS[x.state]
   const shapeMode = tool === 'rect' || tool === 'circle' || tool === 'capsule' || tool === 'move'
@@ -408,11 +437,24 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
       : busy ?? runChoice.why ?? (data.saving ? '저장 중' : null)
     next = { id: 'request', ai: runChoice, aiTask: 'blocks', label: failed && askedRun?.task.kind === 'blocks' ? '다시 요청' : '관절·부위 요청', run: () => void request(), disabledWhy: why }
   }
+  if (modelMode && !empty.length && !running && !failed && !data.conflict && !data.saveError && !busy) {
+    const complete = sheet.items.filter((item) => check.counts[item.id] > 0).length
+    state = `덩어리 ${complete}/${sheet.items.length} · 빈 곳 0`
+    if (next?.id === 'request') next = { ...next, label: '관절로',
+      disabledWhy: complete < sheet.items.length ? '모든 덩어리를 먼저 칠하기' : next.disabledWhy }
+  }
+  if (modelMode?.next && !data.conflict && !data.saveError && !failed &&
+    (modelMode.next.id !== 'joints' || (!paintingBlocks && !d.touched))) {
+    next = modelMode.next
+    state = modelMode.state ?? state
+  }
   if (failed && !running && !candidate && !data.saveError) state = failed.state === 'canceled' ? '그만둠 · 덩어리 그대로' : `요청 실패 · ${failed.failure?.reason ?? '이유 없음'}`
 
   // ── 둘째 줄 ──
   const aiOptions = { pick: runChoice, className: 'ws-btn', usual: usualTime(runs, 'blocks', MANNEQUIN_STAGE), generations: 0 }
   const transferWhy = editWhy ?? data.saveError ?? (view.directions[0].check.empty.length ? '기준 방향의 빈 곳 먼저' : runChoice.why)
+  const transferAgain = d.state === 'stale' || (d.state === 'transferred' && d.touched)
+  const transferAvailable = transferAgain || d.state === 'waiting'
   let bar: React.ReactNode
   if (running) {
     bar = <>
@@ -446,7 +488,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     bar = <>
       {tool === 'brush' || tool === 'eraser' ? (
         <select className="ws-input bk-brush" aria-label="붓 크기" value={brush} onChange={(e) => setBrush(Number(e.target.value))} disabled={!!editWhy}>
-          {[1, 2, 3, 4, 6].map((n) => <option key={n} value={n}>붓 {n} px</option>)}
+          {BRUSH_SIZES.map((n) => <option key={n} value={n}>붓 {n} px</option>)}
         </select>
       ) : <span className="bk-tool-name" aria-label="지금 도구">{shapeMode && tool !== 'move' ? SHAPE_WORDS[tool as BlockShape['kind']] : toolName(tool)}</span>}
       <IconButton icon="blocks" label="덩어리 색 보기" tip="below" toggle={colors} onClick={() => setColors(!colors)} />
@@ -455,20 +497,25 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
         <span className="bk-num">{opacity}%</span></label>
       <IconButton icon="eye_off" label="고른 덩어리만 보기" tip="below" toggle={only} onClick={() => setOnly(!only)} />
       {checked && empty.length ? <IconButton icon="zoom_in" label="빈 곳으로 확대" tip="below" onClick={() => showEmpty(emptyAt)} /> : null}
-      {d.state === 'stale' || (d.state === 'transferred' && d.touched) ? (
+      {!modelMode && (transferAgain ? (
         <button type="button" className="ws-btn" disabled={!!transferWhy} title={transferWhy ?? undefined} onClick={() => setOverwrite(true)}>다시 옮기기</button>
       ) : d.state === 'waiting' ? (
         <RunButton {...aiOptions} label="이 방향에 옮기기" disabled={!!transferWhy} title={transferWhy ?? undefined} onClick={() => void transfer(false)} />
-      ) : null}
+      ) : null)}
     </>
   }
 
   // ── 오른쪽 ──
   const pickedIndex = pickedBlock ? sheet.items.findIndex((i) => i.id === pickedBlock.id) : -1
+  const orderButtons = <div className="bk-order">
+      <IconButton icon="up" label={`${pickedBlock?.name ?? ''} 목록에서 위로 · 겹친 곳을 가짐`} tip="below" disabledWhy={listWhy ?? (pickedIndex <= 0 ? '맨 위' : null)} onClick={() => reorder(-1)} />
+      <IconButton icon="down" label={`${pickedBlock?.name ?? ''} 목록에서 아래로`} tip="below" disabledWhy={listWhy ?? (pickedIndex >= sheet.items.length - 1 ? '맨 아래' : null)} onClick={() => reorder(1)} />
+      <span className="bk-small">순서 {pickedIndex + 1} / {sheet.items.length}</span>
+    </div>
   const firstOverlap = check.overlaps[0]
   const owner = firstOverlap ? sheet.items.find((i) => i.id === firstOverlap.ids[0])?.name : null
   const list = (
-    <section className="bk-side" aria-label="덩어리">
+    <section className={model ? "bk-side bk-list-below" : "bk-side"} aria-label="덩어리">
       <div className="bk-side-title">덩어리</div>
       <div className="bk-rows" role="group" aria-label="덩어리 목록">
         {sheet.items.map((item) => (
@@ -481,6 +528,14 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
           </button>
         ))}
       </div>
+      {modelMode && <div className="bk-methods" role="group" aria-label="만드는 방법">
+        <button type="button" className="ws-btn" aria-pressed={paintingBlocks} disabled={!!editWhy} onClick={() => { setPaintingBlocks(true); setTool('brush') }}>덩어리로 칠하기</button>
+        {modelMode.methods}
+        <label className="bk-opacity"><span>기준 그림</span>
+          <input type="range" min={0} max={100} value={basisOpacity} aria-label="기준 그림 투명도" onChange={(e) => setBasisOpacity(e.currentTarget.valueAsNumber)} />
+          <span className="bk-num">{basisOpacity}%</span>
+        </label>
+      </div>}
       {candidate ? (
         <div className="bk-sec bk-sec-grow">
           <div className="bk-line"><span>{OUTSIDE_JOINTS}</span><b className={outsideCount ? 'bk-bad' : 'bk-ok'}>{outsideCount}</b></div>
@@ -495,11 +550,10 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
           <div className="bk-small">실패해도 칠한 덩어리는 그대로</div>
         </div>
       ) : <>
-        <div className="bk-order">
-          <IconButton icon="up" label={`${pickedBlock?.name ?? ''} 목록에서 위로 · 겹친 곳을 가짐`} tip="below" disabledWhy={listWhy ?? (pickedIndex <= 0 ? '맨 위' : null)} onClick={() => reorder(-1)} />
-          <IconButton icon="down" label={`${pickedBlock?.name ?? ''} 목록에서 아래로`} tip="below" disabledWhy={listWhy ?? (pickedIndex >= sheet.items.length - 1 ? '맨 아래' : null)} onClick={() => reorder(1)} />
-          <span className="bk-small">순서 {pickedIndex + 1} / {sheet.items.length}</span>
-        </div>
+        {modelMode ? <details className="bk-order-menu">
+          <summary>{pickedBlock?.name} ▾</summary>
+          {orderButtons}
+        </details> : orderButtons}
         <button type="button" className="ws-btn ws-btn-quiet bk-wide bk-add" disabled={!!listWhy} title={listWhy ?? '덩어리 더하기 · 무기, 꼬리, 망토'}
           aria-expanded={!!adding} onClick={() => setAdding(adding ? null : { name: '', parent: pickedBlock?.id ?? sheet.items[0].id })}>
           <span aria-hidden="true">＋</span> 덩어리 더하기
@@ -552,13 +606,28 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
     <WorkspaceFrame
       root={root}
       crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName }]}
-      crumbMenus={view.directions.length > 1 ? [{
-        id: 'dir', label: DIRECTION_WORDS[d.direction], menuLabel: '방향',
-        disabledWhy: running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : null,
-        items: view.directions.map((x) => ({ id: x.direction, label: `${DIRECTION_WORDS[x.direction]} · ${dirWords(x)}`, on: x.direction === d.direction, run: () => setDir(x.direction) }))
-      }] : undefined}
-      {...tasks(stage)}
-      bar={bar}
+      crumbMenus={[
+        ...(modelMode ? [{ id: 'model', label: '모형', menuLabel: '모형', items: [
+          ...modelMode.menu,
+          ...(transferAvailable && !candidate ? [{
+            id: 'transfer', label: transferAgain ? '다시 옮기기' : '이 방향에 옮기기 · AI',
+            disabledWhy: transferWhy, run: transferAgain ? () => setOverwrite(true) : () => void transfer(false)
+          }] : [])
+        ] }] : []),
+        ...(view.directions.length > 1 ? [{
+          id: 'dir', label: DIRECTION_WORDS[d.direction], menuLabel: '방향',
+          disabledWhy: running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : null,
+          items: view.directions.map((x) => ({ id: x.direction, label: `${DIRECTION_WORDS[x.direction]} · ${dirWords(x)}`, on: x.direction === d.direction, run: () => setDir(x.direction) }))
+        } satisfies WorkspaceCrumbMenu] : [])
+      ]}
+      {...navigation}
+      todo={navigation.todo && { ...navigation.todo, secondary: modelMode?.secondary }}
+      bar={model ? modelMode?.bar : bar}
+      canvasBar={model ? {
+        controls: bar,
+        preview: modelMode && <button type="button" className="ws-btn" aria-pressed={showModel} disabled={!modelMode.picture}
+          onClick={() => setShowModel(!showModel)}>모형 결과</button>
+      } : undefined}
       state={state}
       next={send ? send.next : next}
       side={send?.side}
@@ -568,11 +637,17 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
         </>}
       </>}
       canvas={<>
-        <BlocksCanvas ref={canvas} width={d.width} height={d.height} pictureUrl={d.pictureUrl} sheet={sheet} check={check}
+        <BlocksCanvas ref={canvas} width={d.width} height={d.height} pictureUrl={d.pictureUrl} pictureOpacity={basisOpacity / 100} sheet={sheet} check={check}
           colors={colors || running} opacity={opacity} only={only && pickedBlock ? pickedBlock.id : null}
           marks={checked && !candidate && !running} focus={checked ? empty[emptyAt] ?? null : null}
           showShapes={shapeMode && !candidate && !running} selectedShape={shapeId} preview={preview} tool={tool} editable={!editWhy} brush={brush}
           candidate={candidate} candidateView={candidateView} startZoom={lastZoom} onZoom={setZoom} onPointer={setPointer} handlers={handlers} />
+        {modelMode?.overlay?.({ frameId: '', width: d.width, height: d.height, zoom, flip: false })}
+        {modelMode?.dialog}
+        {modelMode?.picture && showModel && <div className="bk-pop bk-model-preview" role="dialog" aria-label="모형 결과">
+          <button type="button" className="ws-btn" onClick={() => setShowModel(false)}>닫기</button>
+          <img src={modelMode.picture} alt="맞춘 모형" />
+        </div>}
         {running ? <span className="bk-flag">관절 · 부위 {transferring ? '옮기는 중' : '요청 중'} · {elapsed(run?.startedAt ?? null, now)}</span>
           : candidate ? <span className="bk-flag">후보 · 관절 {candidate.joints.length} · 부위 {candidate.parts.length}</span> : null}
         {adding ? (
@@ -604,8 +679,9 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, 
           </div>
         ) : null}
       </>}
-      palette={list}
-      right={candidate ? 'wide' : 'list'}
+      palette={model ? null : list}
+      timeline={model ? list : undefined}
+      right={model ? undefined : candidate ? 'wide' : 'list'}
       checks={[...candidateChecks, ...checks]}
       checked={checked || !!candidate}
       onCheck={(c) => {

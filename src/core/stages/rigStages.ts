@@ -163,7 +163,8 @@ export function modelJointsCheck(skeleton: RigSkeleton, fit: MannequinFit): Stag
   return {
     ...rigCheck('modelJoints', gaps.length === 0, gaps.length === 0 ? `모든 관절 · 모형과 ${MODEL_JOINT_GAP}픽셀 이내`
       : `모형과 ${MODEL_JOINT_GAP}픽셀 넘게 다른 관절 ${gaps.length}개: ${shown}${gaps.length > 6 ? ' …' : ''} · 그림 우선`),
-    amount: `${gaps.length}개`
+    amount: `${gaps.length}개`,
+    joints: gaps.map(({ id }) => id)
   }
 }
 

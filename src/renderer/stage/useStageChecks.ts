@@ -58,7 +58,7 @@ export interface StageChecks {
   zoomable: boolean
 }
 
-export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy, once, setMessage, overlaps, cleanup }: {
+export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy, once, setMessage, overlaps, cleanup, initialSelected = null }: {
   stage: StageView
   traits: StageTraits
   firstRun: boolean
@@ -71,8 +71,9 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   /** The waiting result's 겹친 칸: the first one is zoomed into while no row is picked. */
   overlaps: OverlapCell[]
   cleanup: CleanRule[]
+  initialSelected?: string | null
 }): StageChecks {
-  const [selected, select] = useState<string | null>(null)
+  const [selected, select] = useState<string | null>(initialSelected)
 
   // ── 검사 표시 ──
   const numbered = numberChecks(stage.checks)

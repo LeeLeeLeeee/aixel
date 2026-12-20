@@ -5,8 +5,8 @@ import { parsePartGuides } from '../../shared/partGuides'
 import { checkBlocks, mirrorSheet, type BlockAnswer, type BlockDirection, type BlockItem, type BlockPaint, type BlockRequests,
   type BlockSheet, type BlockTarget, type BlockView } from '../../shared/blocks'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
-import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { DIRECTIONS, DIRECTIONS_STAGE, DIRECTION_SETS, directionPartsStage, type Direction } from '../../shared/rig'
+import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { DIRECTIONS, DIRECTIONS_STAGE, directionPartsStage, type Direction } from '../../shared/rig'
 import type { RunActResult, RunStartRequest, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -17,7 +17,7 @@ import { refuseHeld } from '../migrationHold'
 import { blankImage, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import { StageStore, type InputRef } from '../stage'
 import { withStageLocks } from '../stageLock'
-import { stageAsset, stageContextOf } from './character'
+import { directionDefaults, stageAsset, stageContextOf } from './character'
 import { directionPartsInputs, drawnPicture } from './directionParts'
 import { body, pixelDocument, pngUrl } from './pictures'
 import { stageGraph } from './kinds'
@@ -146,7 +146,7 @@ async function load(asset: AssetHandle) {
   const book: Book = await exists(file) ? await readJson(file) as Book : { items: initialItems(asset), sheets: {} }
   const dirs = await store(asset, DIRECTIONS_STAGE).latestVersion()
   const set = dirs?.document.directions
-  const base = set?.base ?? doc.directions?.base ?? (asset.meta.directionSet ? DIRECTION_SETS[asset.meta.directionSet].bases[0] : 'e')
+  const base = set?.base ?? doc.directions?.base ?? characterViewpoint(await directionDefaults(asset), asset.meta).base
   const directions: BlockDirection[] = []
   function add(direction: Direction, source: InputRef, frameId: string, picture: Rgba, mirror?: BlockDirection) {
     const { width, height } = picture

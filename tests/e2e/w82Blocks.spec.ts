@@ -159,22 +159,23 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       // 지도에서 모형을 연다.
       await expect(page.locator('.ws-map [data-tab=blocks] .ws-tab-name')).toHaveText('모형')
       await openStage(page, '모형')
+      await page.getByRole('button', { name: '덩어리로 칠하기' }).click()
       await expect(currentStage(page)).toHaveText('모형')
       await page.keyboard.press('c')
       await expect(tool(page, '원 덩어리')).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.getByRole('toolbar', { name: '그림 도구' })).toHaveCount(0)
+      await expect(page.getByRole('toolbar', { name: '그림 도구' })).toBeVisible()
       await expect(next).toHaveText('덩어리 확인')
       await expect(status).toHaveText('검사 전')
       await expect(row(page, '머리')).toContainText('도형 없음')
       expect(await frameFaults(page)).toEqual([])
-      expect((await page.locator('.ws-palette').boundingBox())!.width).toBe(176)
+      await expect(page.locator('.bk-list-below')).toBeVisible()
 
       // 도형: 사각형 여섯, 하나씩 되돌리기 한 번.
       let view = await open(page, target)
       await paintSix(page, view)
       await expect(row(page, '왼다리')).toContainText('사각형 1')
       // 자리 밀림 0: 도구를 바꿔도 둘째 줄 값의 자리는 그대로.
-      const slider = async () => (await page.locator('.bk-opacity').boundingBox())!.x
+      const slider = async () => (await page.getByLabel('덩어리 투명도').boundingBox())!.x
       const at = await slider()
 
       // 도형 고르기 → 돌리기 손잡이 · 복제 · 지우기, 하나마다 되돌리기 한 번.
@@ -244,13 +245,13 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(next).toHaveText('덩어리 확인')
       await next.click()
       await expect(status).toContainText('막힘 0')
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText(/^(관절로|관절·부위 요청) · AI/)
       // A change after the check: 「검사 전」 again.
       await tool(page, '덩어리 칠하기 · 덮어 칠함').click()
       await dragPixels(page, { x: torso % 64, y: Math.floor(torso / 64) }, { x: torso % 64, y: Math.floor(torso / 64) }, 64)
       await expect(status).toHaveText('검사 전')
       await next.click()
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText(/^(관절로|관절·부위 요청) · AI/)
 
       // 요청 중에는 관절 탭에 경과 시간과 「멈추기」가 보이고 칠을 고칠 수 없다. 멈추면 칠은 그대로.
       await expect(next).toBeEnabled()
@@ -279,19 +280,22 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       expect(JSON.stringify((await open(page, target)).directions[0].sheet)).toBe(painted)
       await shot(page, '4-failed')
 
-      // 후보: 관절 · 부위 전환, 오른쪽 192, 덩어리별 수, 「덩어리 고치기」.
+      // 후보: 관절 · 부위 전환, 아래 덩어리 줄, 덩어리별 수, 「덩어리 고치기」.
       await ai.mode('ok')
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(state).toHaveText('후보 · 받기 전')
       await expect(page.locator('.top-runs')).toContainText('받을 결과 1')
       await expect(currentStage(page)).toHaveText('관절')
-      expect((await page.locator('.ws-palette').boundingBox())!.width).toBe(192)
+      const list = page.getByRole('region', { name: '덩어리' })
+      await expect(page.locator('.ws-timeline').getByRole('region', { name: '덩어리' })).toBeVisible()
+      expect((await list.boundingBox())!.y).toBeGreaterThan((await page.getByRole('region', { name: '그림', exact: true }).boundingBox())!.y)
+      await expect(page.locator('.ws-palette')).toHaveCount(0)
       await expect(row(page, '머리')).toContainText(/관절 \d+ · 부위 \d+/)
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('덩어리 밖 관절0')
       await shot(page, '5-candidate')
-      await page.locator('.ws-bar').getByRole('button', { name: '부위', exact: true }).click()
-      await expect(page.locator('.ws-bar').getByRole('button', { name: '부위', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('toolbar', { name: '그림 도구' }).getByRole('button', { name: '부위', exact: true }).click()
+      await expect(page.getByRole('toolbar', { name: '그림 도구' }).getByRole('button', { name: '부위', exact: true })).toHaveAttribute('aria-pressed', 'true')
       expect(await frameFaults(page)).toEqual([])
       const calls = await ai.calls()
       expect(calls).toContain('model_reasoning_effort="medium"')
@@ -323,7 +327,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(state).toContainText('처음 자른 부위를 찾지 못함', { timeout: 120_000 })
       await expect(next).toHaveText('새로 자르기')
       await shot(page, '6-recut')
-      await page.locator('.ws-bar').getByRole('button', { name: '취소', exact: true }).click()
+      await page.getByRole('toolbar', { name: '그림 도구' }).getByRole('button', { name: '취소', exact: true }).click()
       await expect(page.locator('.ws-note')).toHaveText('받지 않음 · 이전 작업본 그대로', { timeout: 60_000 })
       await expect(page.locator('.bk-picture')).toHaveCount(1)
       await next.click()
@@ -360,10 +364,11 @@ test('W100 관절·부위 후보를 받을 결과로 세고 버리면 뺀다', a
       const top = page.locator('.top-runs')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await openStage(page, '모형')
+      await page.getByRole('button', { name: '덩어리로 칠하기' }).click()
       await expect(next).toHaveText('덩어리 확인')
       await paintSix(page, await open(page, { root, assetId: copy.assetId }))
       await next.click()
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText(/^(관절로|관절·부위 요청) · AI/)
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 90_000 })
       await expect(top).toContainText('받을 결과 1')
@@ -393,16 +398,17 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       const target = { root, assetId: copy.assetId }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await openStage(page, '모형')
+      await page.getByRole('button', { name: '덩어리로 칠하기' }).click()
       await expect(next).toHaveText('덩어리 확인')
       await paintSix(page, await open(page, target))
       await next.click()
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText(/^(관절로|관절·부위 요청) · AI/)
       await ai.mode('outside')
       await next.click()
       await expect(next).toHaveText('막힌 곳 보기', { timeout: 20_000 })
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('덩어리 밖 관절1')
       await expect(status).toContainText('막힘 1')
-      await page.locator('.ws-bar').getByRole('button', { name: '부위', exact: true }).click()
+      await page.getByRole('toolbar', { name: '그림 도구' }).getByRole('button', { name: '부위', exact: true }).click()
       const picture = page.locator('.bk-picture')
       const width = (await picture.boundingBox())!.width
       const candidate = (await open(page, target)).candidate
@@ -411,11 +417,11 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       await expect(checks).toBeVisible()
       expect(await open(page, target)).toMatchObject({ candidate: { runId: candidate!.runId }, accepted: false })
       await outside.click()
-      await expect(page.locator('.ws-bar').getByRole('button', { name: '관절', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('toolbar', { name: '그림 도구' }).getByRole('button', { name: '관절', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(width)
 
       await page.getByRole('button', { name: '덩어리 고치기' }).click()
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText(/^(관절로|관절·부위 요청) · AI/)
       await expect(status).toContainText('막힘 0')
       await ai.mode('ok')
       await next.click()
@@ -459,7 +465,7 @@ test('W82 I5: 방향 · 옮기기, 손댄 방향 보호와 다시 옮기기, 뒤
         await page.getByRole('button', { name: '가까운 덩어리로 채우기' }).click()
         await next.click()
       }
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText(/^(관절로|관절·부위 요청) · AI/)
 
       // 경로 「방향 ▾」에 방향별 상태 글자.
       await dirs.click()

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { tallCopy } from './w81AssetFixture'
-import { openStage } from './w82Tabs'
+import { currentStage, openStage } from './w82Tabs'
 import { StageStore, documentHash } from '../../src/core/stage'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -13,36 +13,43 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
       await page.setViewportSize({ width: 1280, height: 760 })
       const stage = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), '06-parts')
       const hash = async () => documentHash((await stage.readDraft()).document)
-      const shot = async (name: string, jointTimeline = false) => {
-        await expect(page.locator('.ws-timeline')).toHaveCount(jointTimeline ? 1 : 0)
+      const shot = async (name: string, below: 'timeline' | 'parts' | 'none' = 'none') => {
+        const timeline = page.locator('.ws-timeline')
+        await expect(timeline, name).toHaveCount(below === 'none' ? 0 : 1)
+        if (below === 'parts') await expect(timeline.getByRole('group', { name: '부위 품질 검사' })).toBeVisible()
         expect(await page.locator('.ws-bar-tools, .ws-palette, .ws-tools').evaluateAll(nodes =>
           nodes.filter(n => n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth).map(n => n.className))).toEqual([])
         if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, name + '.png') })
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(page.locator('.wa-body-lines')).toBeVisible()
-      await page.getByRole('button', { name: '몸 틀 겹치기' }).click()
+      const toolbar = page.getByRole('toolbar', { name: '그림 도구' })
+      await toolbar.getByRole('button', { name: '부위 경계', exact: true }).click()
       await expect(page.locator('.wa-body-lines')).toHaveCount(0)
-      await page.getByRole('button', { name: '도는 점 나누기' }).click()
-      await expect(page.getByRole('button', { name: '도는 점 합치기' })).toBeVisible()
-      await page.getByRole('button', { name: '붙는 점', exact: true }).click()
-      await expect(page.getByRole('button', { name: '붙는 점', exact: true })).toHaveAttribute('aria-pressed', 'true')
-      await shot('NewMotion')
+      await shot('NewMotion', 'timeline')
       await openStage(page, /^관절/)
       const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await expect(page.locator('.ed-point').first()).toBeVisible()
       await button('보기').click()
-      await page.getByRole('menu', { name: '보기' }).getByText('화면에 맞추기', { exact: true }).click()
+      await expect(button('보기')).toHaveAttribute('aria-expanded', 'true')
+      await page.getByRole('menu', { name: '보기' }).getByRole('menuitem', { name: '화면에 맞추기', exact: true }).click()
       const picked = page.locator('.wa-pick-row[data-picked=true] b')
       const pickedJoint = page.locator('.ws-timeline .ws-row[aria-selected="true"]').getByRole('rowheader').locator('.wt-row-name')
       const point = await page.locator('.ed-point').first().boundingBox()
       await page.mouse.click(point!.x + point!.width / 2, point!.y + point!.height / 2)
-      await shot('JointPick', true)
+      await shot('JointPick', 'timeline')
       await expect(pickedJoint).toHaveText('오른 고관절')
       const foot = await page.locator('.ed-point').evaluateAll(nodes =>
         nodes.map(n => n.getBoundingClientRect()).sort((a, b) => b.y - a.y)[0])
       await page.mouse.click(foot.x + foot.width / 2, foot.y + foot.height / 2)
       await expect(pickedJoint).toHaveText('오른발 끝')
-      await button('부위').click()
+      await page.getByRole('group', { name: '관절과 부위' }).getByRole('button', { name: '부위', exact: true }).click()
+      const pivots = button('붙는 점 보기')
+      await expect(pivots).toHaveAttribute('aria-pressed', 'true')
+      await pivots.click()
+      await expect(pivots).toHaveAttribute('aria-pressed', 'false')
+      await pivots.click()
+      await expect(pivots).toHaveAttribute('aria-pressed', 'true')
       const canvas = page.locator('.ws-canvas-area canvas').first()
       await expect(page.locator('.wa-picks strong').first()).toContainText('부위')
       const box = (await canvas.boundingBox())!
@@ -153,10 +160,15 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
       await expect(picked).toHaveText('오른 아래팔')
       await expect(page.locator('.ed-guide-handle').first()).toBeVisible()
       await button('울타리 닫기').click()
-      await page.locator('.ws-next').click()
+      await button('부위로').click()
+      await expect(currentStage(page)).toHaveText('부위')
+      const body = toolbar.getByRole('button', { name: '부위 경계', exact: true })
+      if (await body.getAttribute('aria-pressed') === 'false') await body.click()
       await expect(page.locator('.wa-body-lines')).toBeVisible()
       await expect(page.locator('.ws-info')).toContainText('지금 부위: 오른 아래팔')
-      await shot('Pose')
+      await shot('Pose', 'parts')
+      await button('도는 점 나누기').click()
+      await expect(button('도는 점 합치기')).toBeVisible()
       const pose = (await canvas.boundingBox())!
       await page.mouse.click(pose.x + 27.5 * pose.width / 64, pose.y + 19.5 * pose.height / 64)
       await expect(page.locator('.ws-info')).not.toContainText('지금 부위: 머리')
@@ -171,13 +183,13 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
       await page.mouse.move(pose.x + 30.5 * pose.width / 64, pose.y + 23.5 * pose.height / 64)
       await page.mouse.up()
       await expect(page.locator('.ed-sel')).toBeVisible()
-      await shot('PoseSelect')
+      await shot('PoseSelect', 'parts')
       await page.keyboard.press('Escape')
       await page.keyboard.press('b')
       await expect(button('연필')).toHaveAttribute('aria-pressed', 'true')
       await button('지우개').click()
       await expect(button('지우개')).toHaveAttribute('aria-pressed', 'true')
-      await shot('PosePaint')
+      await shot('PosePaint', 'parts')
 
       await openStage(page, /^관절/)
       await expect(page.locator('.ed-point').first()).toBeVisible()

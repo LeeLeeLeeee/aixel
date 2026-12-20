@@ -1633,3 +1633,23 @@
 .ed-ws-game-scales figure > div { display: grid; place-items: center; background: #292929; overflow: auto; }
 .ed-ws-game-scales img { display: block; max-width: none; }
 .ed-ws-game-scales figcaption { font-size: 11px; }
+
+.ed-point-joint { background: #7dd3fc; }
+.ed-point-problem { background: #facc15; }
+.ed-body-rail { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; }
+.ed-body-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ed-body-checks { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-body-checks summary { cursor: pointer; }
+.ed-body-actions { max-height: 68vh; width: min(560px, 75vw); overflow: auto; text-align: start; }
+
+.ed-body-rail { height: 100%; overflow: auto; }
+.ed-body-row {
+  min-height: 36px; display: flex; align-items: center; gap: 6px; padding: 3px 8px;
+  overflow-x: auto; white-space: nowrap;
+}
+.ed-body-row > * { flex: none; }
+.ed-body-guide { position: relative; }
+.ed-body-guide .ws-pop {
+  top: calc(100% + 4px); bottom: auto; max-height: 50vh; overflow: auto; padding: 8px;
+}
+.ed-body-pop { top: 8px; left: 8px; bottom: auto; padding: 8px; overflow: auto; width: min(500px, calc(100% - 16px)); }

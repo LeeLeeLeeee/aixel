@@ -11,6 +11,8 @@ import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { BodyPlanItem } from '../../../shared/mannequinLibrary'
 import type { MotionList } from '../../../shared/motions'
 import type { RunView } from '../../../shared/runs'
+import { RunButton } from '../../common/RunChoice'
+import { BasisRefit } from '../../stage/tasks/BasisRefit'
 import { OpacityControl } from '../../common/OpacityControl'
 import type { useRunChoice } from '../../common/RunChoice'
 import { calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../stage/tasks/PoseFirst'
@@ -33,6 +35,15 @@ export interface PoseWork {
   live: boolean
   overlay?: (at: CanvasAt) => ReactNode
   checks: WorkspaceCheck[]
+  modelMenu: WorkspaceCommand[]
+  modelMethods: ReactNode
+  dialog: ReactNode
+  reasonField: ReactNode
+  refit?: WorkspaceCommand
+  recutActions: WorkspaceCommand[]
+  recutGuides: (hash: string | null) => void
+  stopCut?: WorkspaceCommand
+  newCut: () => void
 }
 
 /** The 모형 candidate (the result picture with the model drawn over it) laid over the canvas at its size. */
@@ -66,6 +77,10 @@ export function usePoseWork(p: {
   /** Read the character again; `editor`: the stage drafts changed under the open editor, which opens them again. */
   reload: (editor: boolean) => Promise<unknown>
   reading: boolean
+  mapped: boolean
+  onModel: () => void
+  onBody: (id: string) => void
+  onJoints: () => void
   confirm: (note?: { reason: string; checks: string[] }) => Promise<void>
 }): PoseWork {
   const { root, assetId, tasks, active, busy, setBusy, setNote, runChoice } = p
@@ -128,14 +143,18 @@ export function usePoseWork(p: {
   }, [calc, draftKey])
   const guideStuck = pose?.guidesChanged || pose?.guideStatus === '멈춤' || pose?.guideStatus === '자르지 못함'
   const needCalc = pose?.status === 'calculate' && !pose.recut && !pose.upstream?.asking && !guideStuck && !modelRun && !waiting && !blocksHold
-  const calculate = async (decision?: PoseRecutDecision): Promise<void> => {
+  const calculate = async (decision?: PoseRecutDecision, request?: { guideHash?: string | null; newCut?: true }): Promise<void> => {
+    if (busy || calc?.state === 'running') return
     setCalc({ key: null, state: 'running' })
     // Changed under it (an edit meanwhile): worked out again on the new drafts, not a failure.
     let after: Calc | null = { key: null, state: decision?.kind === 'cancel' ? 'kept' : 'done' }
     try {
-      const r = await window.aixelStages.preparePose(target, { kind: 'calculate', ...(decision && { decision }) })
+      const r = await window.aixelStages.preparePose(target, { kind: 'calculate', ...request, ...(decision && { decision }) })
       if (!r.ok) after = CHANGED.test(r.error) ? null : { key: null, state: 'failed', text: r.error }
-      else if (r.message) setNote(r.message)
+      else {
+        if (r.message) setNote(r.message)
+        if (p.mapped && !decision && !request) p.onJoints()
+      }
     } catch (e) {
       after = { key: null, state: 'failed', text: messageOf(e) }
     }
@@ -146,7 +165,7 @@ export function usePoseWork(p: {
     if (!active || !p.autoCalc || !needCalc || busy || p.reading || calc?.state === 'running' || calc?.key === null || calc?.key === draftKey) return
     const timer = setTimeout(() => { void calculate() }, 400)
     return () => clearTimeout(timer)
-  }, [active, needCalc, busy, p.reading, calc, draftKey])
+  }, [active, p.autoCalc, needCalc, busy, p.reading, calc, draftKey])
 
   // A failed request, take or 몸 틀 판 (the state, over the 요청 and 후보 lines that hide the note), until the next try.
   const [failed, setFailed] = useState<string | null>(null)
@@ -205,6 +224,41 @@ export function usePoseWork(p: {
 
   // ── 확정 ──
   const [reason, setReason] = useState('')
+  const [reasonFor, setReasonFor] = useState<string | null>(null)
+  const [refitSource, setRefitSource] = useState<string | null>(null)
+  const reasonOpen = reasonFor !== null && reasonFor === poseTask?.confirmHash
+  const reasonField = <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
+    autoFocus={p.mapped} value={reason} onChange={(e) => setReason(e.target.value)} />
+  const refit: WorkspaceCommand | undefined = p.mapped && pose?.upstream?.asking ? {
+    id: 'body-refit', label: '몸 다시 맞추기', disabledWhy: busy, run: () => setRefitSource(pose.upstream!.sourceHash)
+  } : undefined
+  const asIs: WorkspaceCommand = { id: 'as-is', label: '처음 모형 그대로 쓰기', disabledWhy: busy ?? (pose?.status !== 'fit' ? '모형을 이미 맞춤' : null),
+    run: () => void job('관절과 부위 계산 중', async () => {
+      const r = await calculateWithInitialModel({ root, assetId })
+      if (!r.ok) throw new Error(r.error)
+      await p.reload(true)
+      if (p.mapped) p.onJoints()
+      return r.message ?? '처음 모형으로 관절과 부위를 계산함'
+    }) }
+  const fitButton = () => { setFailed(null); setFitAsk({ words: '' }) }
+  const modelWhy = busy ?? (modelRun || waiting ? '모형 맞추기 결과 먼저 확인' : blocksHold ? '덩어리 결과 먼저 확인' : null)
+  const fitMethods = <>
+    <button type="button" className="ws-btn" disabled={!!modelWhy} title={modelWhy ?? undefined}
+      onClick={() => void job('모형 여는 중', async () => {
+        const result = await prepareModelDraft({ root, assetId })
+        if (!result.ok) throw new Error(result.error)
+        p.onModel()
+        return null
+      }, '모형 열기 실패')}>모형 맞추기</button>
+    <RunButton pick={runChoice} className="ws-btn" label="AI로 모형 맞추기" disabled={!!modelWhy}
+      title={modelWhy ?? undefined} onClick={fitButton} />
+  </>
+  const modelMenu: WorkspaceCommand[] = [
+    { ...asIs, disabledWhy: modelWhy ?? asIs.disabledWhy },
+    ...(planLabel ? [{ id: 'body-plan', label: planLabel, run: () => undefined, disabledWhy: '모형에서 쓰는 몸 틀' }] : []),
+    ...(newer ? [{ id: 'take-plan', label: `새 판 받기 · ${newer}판`, disabledWhy: modelWhy, run: () => void takePlan() }] : []),
+    ...(shownPlan ? [{ id: 'open-plan', label: '몸 틀 열기', run: () => p.onBody(shownPlan.id) }] : [])
+  ]
   const askReason = !!pose?.confirmReason
   const canConfirm = !!poseTask?.confirmHash && !poseTask.confirmWhy
   const confirmed = pose?.status === 'confirmed'
@@ -215,18 +269,33 @@ export function usePoseWork(p: {
 
   const calcFailed = calc?.state === 'failed' && calc.key === draftKey ? calc.text : null
   const recut = pose?.recut ? recutWords(pose.recut) : null
+  const recutActions: WorkspaceCommand[] = recut?.buttons.slice(1).map(({ kind, label }) => ({
+    id: `recut-${kind}`, label, disabledWhy: busy ?? (calc?.state === 'running' ? '관절과 부위 다시 계산 중' : null), run: () => decide(kind)
+  })) ?? []
+  const fitFields = <input className="ws-input wa-ask" aria-label="맞출 곳" placeholder="맞출 곳(비우면 검사에 걸린 곳)" maxLength={300}
+    autoFocus value={fitAsk?.words ?? ''} onChange={(e) => setFitAsk({ words: e.target.value })} />
+  const dialog = p.mapped && fitAsk ? <div className="bk-pop" role="dialog" aria-label="AI 모형 맞추기">
+    <div className="bk-sec-title">AI 모형 맞추기</div>
+    {fitFields}
+    <p className="hint">6분 이상 · 모형 후보를 겹쳐 보고 받을 수 있습니다.</p>
+    {failed && <p role="alert">{failed}</p>}
+    <div className="bk-pop-foot">
+      <button type="button" className="ws-btn" disabled={!!busy} onClick={() => setFitAsk(null)}>그만두기</button>
+      <RunButton pick={runChoice} label="모형 맞추기 요청" disabled={!!(busy ?? runChoice.why)} onClick={() => void sendFit()} />
+    </div>
+  </div> : p.mapped && refitSource ? <BasisRefit root={root} assetId={assetId} sourceHash={refitSource}
+    close={() => setRefitSource(null)} allowPrevious onAccepted={() => { setRefitSource(null); void p.reload(true) }} /> : null
   let bar: ReactNode
   let next: WorkspaceCommand | null = null
   let state: string | null = null
   let live = true
   if (fitAsk) {
-    bar = <>
+    bar = p.mapped ? null : <>
       <span className="wa-bar-text">AI 모형 맞추기</span>
-      <input className="ws-input wa-ask" aria-label="맞출 곳" placeholder="맞출 곳(비우면 검사에 걸린 곳)" maxLength={300} autoFocus value={fitAsk.words}
-        onChange={(e) => setFitAsk({ words: e.target.value })} />
+      {fitFields}
       <button type="button" className="ws-btn" onClick={() => setFitAsk(null)}>그만두기</button>
     </>
-    next = { id: 'fit', ai: runChoice, aiTask: 'redo', label: '모형 맞추기 요청', run: () => void sendFit(), disabledWhy: busy ?? runChoice.why }
+    next = p.mapped ? { id: 'fit', label: '모형 맞추기 요청', run: () => undefined, disabledWhy: '요청 창에서 확인', pending: true } : { id: 'fit', ai: runChoice, aiTask: 'redo', label: '모형 맞추기 요청', run: () => void sendFit(), disabledWhy: busy ?? runChoice.why }
     state = failed ?? '모형 맞추기 요청'
   } else if (waiting) {
     bar = <>
@@ -238,28 +307,27 @@ export function usePoseWork(p: {
     state = failed ?? (candidate.error ? `후보 읽기 실패 · ${candidate.error}` : '모형 후보 겹쳐 봄')
   } else {
     bar = <>
-      {p.tools && planLabel ? <select className="ws-input wa-mannequin" aria-label="마네킹" value={shownPlan!.id} onChange={() => undefined}>
+      {!p.mapped && p.tools && planLabel ? <select className="ws-input wa-mannequin" aria-label="마네킹" value={shownPlan!.id} onChange={() => undefined}>
         {/* The plans this rig reads; another plan would cut other parts, so only the 모형's own is picked. */}
         {[{ id: shownPlan!.id, label: planLabel }, ...fitting.filter(({ id }) => id !== shownPlan!.id).map(({ id, confirmed, label }) => ({ id, label: confirmed?.label ?? label }))]
           .map((item) => <option key={item.id} value={item.id} disabled={item.id !== shownPlan!.id}>마네킹 · {item.label}</option>)}
       </select> : null}
-      {p.tools && newer ? <button type="button" className="ws-btn" disabled={!!busy || !!modelRun} onClick={() => void takePlan()}>새 판 받기 · {newer}판</button> : null}
-      {p.tools ? <button type="button" className="ws-btn" disabled={!!modelRun} onClick={() => { setFailed(null); setFitAsk({ words: '' }) }}>AI로 모형 맞추기</button> : null}
+      {!p.mapped && p.tools && newer ? <button type="button" className="ws-btn" disabled={!!busy || !!modelRun} onClick={() => void takePlan()}>새 판 받기 · {newer}판</button> : null}
+      {!p.mapped && p.tools ? <button type="button" className="ws-btn" disabled={!!modelRun} onClick={() => { setFailed(null); setFitAsk({ words: '' }) }}>AI로 모형 맞추기</button> : null}
       {runFailed && !modelRun ? <button type="button" className="ws-btn" onClick={() => setSeenFailure(runFailed.runId)}>실패 닫기</button> : null}
-      {recut ? <>
+      {!p.mapped && recut ? <>
         <span className="wa-sep" aria-hidden="true" />
         <span className="wa-bar-text">{recut.title}</span>
         {recut.buttons.map(({ kind, label }) => <button key={kind} type="button" className="ws-btn" disabled={!!busy || calc?.state === 'running'} onClick={() => decide(kind)}>{label}</button>)}
       </> : null}
-      {pose?.upstream?.asking ? <>
+      {pose?.upstream?.asking ? !p.mapped && <>
         <span className="wa-sep" aria-hidden="true" />
         <span className="wa-bar-text">새 손질 {pose.upstream.latest.version}판</span>
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('keep')}>새 판 쓰기 · 편집 유지</button>
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('previous')}>이전 판 그대로</button>
         <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void upstream('fresh')}>처음부터 다시</button>
       </> : pose?.upstream ? <span className="wa-bar-text">픽셀 손질 {pose.upstream.used.version}판 기준 · 최신 아님</span> : null}
-      {askReason && canConfirm ? <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
-        value={reason} onChange={(e) => setReason(e.target.value)} /> : null}
+      {!p.mapped && askReason && canConfirm ? reasonField : null}
     </>
     if (modelRun) {
       state = modelRun.state === 'queued' ? 'AI 대기 중' : 'AI가 모형 맞추는 중'
@@ -286,7 +354,10 @@ export function usePoseWork(p: {
       state = `새 손질 ${pose.upstream.latest.version}판 · 쓸 방법 고르기`
     } else if (guideStuck) {
       state = pose?.guideError ? `부위 자르지 못함 · ${pose.guideError}` : `울타리 · ${pose?.guideStatus ?? '바뀜'}`
-      next = { id: 'calc', label: '다시 계산', run: () => void calculate(), disabledWhy: busy }
+      next = p.mapped && pose
+        ? { id: 'recut-guides', label: '울타리로 다시 자르기',
+          run: () => void calculate(undefined, { guideHash: pose.guideHash ?? null }), disabledWhy: busy }
+        : { id: 'calc', label: '다시 계산', run: () => void calculate(), disabledWhy: busy }
     } else if (needCalc && calc?.state === 'kept' && calc.key === draftKey) {
       state = '부위 그대로 둠 · 관절과 맞지 않음'
       next = { id: 'calc', label: '다시 계산', run: () => void calculate(), disabledWhy: busy }
@@ -299,17 +370,15 @@ export function usePoseWork(p: {
     } else if (pose?.status === 'fit') {
       // 첫 맞춤: the 모형 the app first put down, fitted by the AI (above) or used as it is.
       state = '모형 맞추기 전'
-      next = { id: 'as-is', label: '처음 모형 그대로 쓰기', disabledWhy: busy, run: () => void job('관절과 부위 계산 중', async () => {
-        const r = await calculateWithInitialModel({ root, assetId })
-        if (!r.ok) throw new Error(r.error)
-        await p.reload(true)
-        return r.message ?? '처음 모형으로 관절과 부위를 계산함'
-      }) }
+      next = asIs
     } else if (canConfirm) {
       live = false
-      state = `자세 확정 전 · 관절과 부위 계산됨`
-      next = { id: 'confirm', label: '자세 확정', disabledWhy: busy ?? (p.reading ? '자세 읽는 중' : askReason && !reason.trim() ? '확정 까닭 먼저' : null),
-        run: () => void p.confirm(askReason ? { reason: reason.trim(), checks: pose!.confirmReason!.checks } : undefined).then(() => setReason('')) }
+      state = p.mapped ? '관절과 부위 계산됨' : '자세 확정 전 · 관절과 부위 계산됨'
+      next = { id: 'confirm', label: '자세 확정', disabledWhy: busy ?? (p.reading ? '자세 읽는 중' : askReason && (!p.mapped || reasonOpen) && !reason.trim() ? '확정 까닭 먼저' : null),
+        run: () => {
+          if (p.mapped && askReason && !reasonOpen) { setReason(''); setReasonFor(poseTask?.confirmHash ?? null); return }
+          void p.confirm(askReason ? { reason: reason.trim(), checks: pose!.confirmReason!.checks } : undefined)
+        } }
     } else if (confirmed) {
       // The motions on the old 관절 stay said over the last note.
       live = stale.length > 0
@@ -326,5 +395,10 @@ export function usePoseWork(p: {
     live = true
   }
   const overlay = waiting && result?.afterPreview ? (at: CanvasAt) => <ModelCandidate src={result.afterPreview!} at={at} opacity={opacity} /> : undefined
-  return { bar, next, state, live, overlay, checks }
+  return { bar, next, state, live, overlay, checks, modelMenu, modelMethods: fitMethods, dialog, refit, recutActions,
+    reasonField: reasonOpen && askReason && canConfirm ? reasonField : null,
+    recutGuides: (guideHash) => void calculate(undefined, { guideHash }),
+    stopCut: calc?.state === 'running' ? { id: 'stop-cut', label: '자르기 그만두기',
+      run: () => void window.aixelStages.cancelPoseCut(target).catch((error) => setNote(messageOf(error))) } : undefined,
+    newCut: () => void calculate(undefined, { newCut: true }) }
 }

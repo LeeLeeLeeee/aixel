@@ -28,16 +28,16 @@ import { hashJson } from '../core/hash'
 import type { JsonValue } from '../core/json'
 import { pngUrl, preview } from '../core/stages/pictures'
 import { graphLock, readPinned, versionRef } from '../core/stages/state'
-import { JOINTS } from '../core/stages/character'
+import { directionDefaults, JOINTS } from '../core/stages/character'
 import { readRecordedInput, traceInputs } from '../core/stages/characterTasks'
 import { stageGraph } from '../core/stages/kinds'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
 import { addRigWeaponChanges } from '../core/stages/rigWeapon'
 import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../shared/bodyPlan'
 import { bodyPartNames, stageBody } from '../shared/bodyWords'
-import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
+import { characterViewpoint, MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
-import { DIRECTION_SETS, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
+import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { resize } from '../core/methods/paint/runPixels'
@@ -596,8 +596,8 @@ export class EditorSession {
     const touch = origin?.pose?.touch ?? origin?.inputs.find(({ stageId }) => stageId === DEFAULT_STAGE)
       ?? (origin && (await partsSource(this.asset, origin.inputs)).touch)
     if (!touch) return
-    const directionSet = this.asset.meta.directionSet
-    const direction = doc.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e')
+    const direction = doc.directions?.base ?? (await readPinned(this.asset, touch)).document.directions?.base
+      ?? characterViewpoint(await directionDefaults(this.asset), this.asset.meta).base
     return { touch, width: doc.width, height: doc.height, bodyPlan: assetBodyPlan(this.asset.meta), direction }
   }
 
@@ -995,6 +995,8 @@ export class EditorSession {
         return { changes: deleteShape(doc, layer.id, action.shapeId), reason: `모양 ${action.shapeId} 지움` }
       case 'rigJoint': {
         const edit = { [action.name]: { before: action.before, after: action.after } }
+        const mirror = action.mirror
+        if (mirror && mirror.name !== action.name) edit[mirror.name] = { before: mirror.before, after: mirror.after }
         const edits = action.kind === 'pivot' ? { pivots: edit } : action.kind === 'end' ? { ends: edit } : { tips: edit }
         return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${eul(partLabel(action.name, planNames))} (${action.after.x}, ${action.after.y})로 옮김` }
       }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { roundHalfEven } from '../../core/methods/pixel/rigSolve'
+import { rightName } from '../../shared/bodyPlan'
 import type { Point } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorRigJoint, EditorRigPart, EditorView } from '../../shared/editor'
 import { cellInGuideSpans, guideSpans, type GuideChoice, type GuideGroup, type GuideShape } from '../../shared/partGuides'
@@ -9,7 +10,7 @@ import type { PixelGeometry } from './pixelCanvas'
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint' | 'guide'
 
-export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId, hiddenParts }: {
+export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId, hiddenParts, symmetric = false }: {
   view: EditorView | null
   zoom: number
   flip: boolean
@@ -19,6 +20,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
   initialJointId?: string
   /** W81 F2b: parts hidden from view in the work screen. */
   hiddenParts?: ReadonlySet<string>
+  symmetric?: boolean
 }) {
   const [partId, setPartId] = useState<string | null>(initialPartId ?? null)
   const [boneId, setBoneId] = useState<string | null>(null)
@@ -53,6 +55,24 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
     })
     if (p.anchor.x === p.pivot.x && p.anchor.y === p.pivot.y) return
     act({ type: 'rigPoint', partId: p.id, which: 'pivot', before: p.pivot, after: p.anchor, join: true })
+  }
+
+  const moveJoint = (joint: EditorRigJoint, cell: Point): void => {
+    if (!view || !rig) return
+    const bounded = (p: Point): Point => ({
+      x: Math.min(view.width - 1, Math.max(0, p.x)), y: Math.min(view.height - 1, Math.max(0, p.y))
+    })
+    const before = { x: joint.x, y: joint.y }
+    const after = bounded(cell)
+    if (before.x === after.x && before.y === after.y) return
+    const right = rightName(joint.name)
+    const other = right === joint.name ? joint.name.replace(/_r(?=_|$)/, '_l') : right
+    const twin = symmetric && other !== joint.name ? rig.joints.find((item) => item.kind === joint.kind && item.name === other) : undefined
+    const mirror = twin ? {
+      name: twin.name, before: { x: twin.x, y: twin.y },
+      after: bounded({ x: twin.x - (after.x - before.x), y: twin.y + (after.y - before.y) })
+    } : undefined
+    act({ type: 'rigJoint', kind: joint.kind, name: joint.name, before, after, mirror })
   }
 
   const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, tool: Exclude<RigTool, 'guide'>, pixels: PixelGeometry | null): void => {
@@ -101,13 +121,12 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
     if (kind === 'move') return setJointDrag({ ...jointDrag, x: cell.x, y: cell.y })
     const before = rig.joints.find((j) => j.kind === jointDrag.kind && j.name === jointDrag.name)
     setJointDrag(null)
-    if (!before || (before.x === cell.x && before.y === cell.y)) return
-    act({ type: 'rigJoint', kind: jointDrag.kind, name: jointDrag.name, before: { x: before.x, y: before.y }, after: cell })
+    if (before) moveJoint(before, cell)
   }
 
   return {
     rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell, moveJoint
   }
 }
 
