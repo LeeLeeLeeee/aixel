@@ -15,7 +15,7 @@ import { pickInfo } from '../../src/core/stages/motionPick'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
 import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
-import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import type { AiPlanCut } from '../../src/shared/motionPlan'
@@ -230,8 +230,15 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const first = draft.document.frames[0].id
     const index = draft.document.layers.findIndex((layer) => layer.kind === 'pixel' && layer.visible)
     const cel = (draft.document.layers[index] as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels[first]
-    const painted = { ...cel, x: cel.x + 1 }
+    const warnings = async () => (await openMotion({ ...target(), stageId })).planChecks?.filter(({ cutId }) => cutId === first).map(({ text }) => text).join()
+    expect(await warnings()).toContain('대조할 특징')
+    const changed = decodePng(await asset.blobs.get(cel.image))
+    setPixel(changed, 30, 30, source.palette[0])
+    const painted = { ...cel, image: await asset.blobs.put(encodePng(changed), 'png') }
     await stage.saveEdit({ author: 'human', reason: '손질', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', index, 'cels', first], before: cel as never, after: painted as never }] })
+    expect(await warnings()).toContain('특징 미확인')
+    await recordPlannedNotes(asset, stage, readPlanRules(options.resourceRoot))
+    expect(await warnings()).toContain('특징 미확인')
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first] } })).rejects.toThrow('손질한 컷 1번')
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first], overwriteHand: true } }, '',
       { columns: 1, rows: 1, painted: [1], cell: 128, color: source.palette[1], size: source })).resolves.toBeTruthy()

@@ -48,12 +48,14 @@ export function mergePictureEdit(draft: Rgba, edit: Rgba, allowed: number[], pal
   return { image, changed, reverted }
 }
 
-interface FeatureCheck { name: string; mode: 'tone' | 'detail'; colors: string[]; cells: number[] }
+type FeatureCheck =
+  | { name: string; mode: 'tone' | 'detail'; colors: string[]; cells: number[] }
+  | { name: string; id: string; status: 'unverified'; cells: [] }
 
 function featureDifferences(image: Rgba, checks: FeatureCheck[]) {
-  return checks.filter(({ mode, colors, cells }) => {
-    const matches = (i: number) => colors.includes(pixelAt(image, i % image.width, Math.floor(i / image.width)) ?? '')
-    return mode === 'detail' ? !cells.some(matches) : !cells.every(matches)
+  return checks.filter((check) => {
+    if ('status' in check) return true
+    return !check.cells.every((i) => check.colors.includes(pixelAt(image, i % image.width, Math.floor(i / image.width)) ?? ''))
   })
 }
 
@@ -119,12 +121,15 @@ export async function processPicture(
     const draft = drafts[index]
     if (!draft || result.clipped) continue
     result.result = result.draft
-    if (input.aiReference && !cut.regions.some((r) => r.part === 'feature')) {
-      result.warnings.push('기준 그림과 대조할 특징을 찾지 못했습니다.')
+    if (input.aiReference && !input.features?.length && !cut.regions.some((r) => r.part === 'feature')) {
+      result.warnings.push('특징 미확인 · 기준 그림과 대조할 특징을 찾지 못했습니다.')
     }
     const differences = featureDifferences(draft, featureChecks)
     const warn = (missing: FeatureCheck[]) => {
-      for (const { name } of missing) result.warnings.push(`기준 그림과 다른 특징을 확인해 주세요 · ${name}`)
+      for (const check of missing) {
+        const message = 'status' in check ? '특징 미확인' : '기준 그림과 다른 특징을 확인해 주세요'
+        result.warnings.push(`${message} · ${check.name}`)
+      }
     }
     if (!allowed.length) {
       warn(differences)

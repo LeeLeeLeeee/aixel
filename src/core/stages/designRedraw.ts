@@ -770,10 +770,8 @@ export async function pinnedMotionFeatures(asset: AssetHandle, inputs: Parameter
   const used = file?.versions?.[design.version]
   const record = file?.candidates[design.candidateId]
   if (used?.candidateId !== design.candidateId || !Array.isArray(record?.features)) return []
-  const saved = record.pixelization
-  const matches = [saved?.received, saved?.previous].some((p) =>
-    p && p.runId === used.runId && p.result?.hash && p.result.hash === used.fitted?.hash)
-  if (!matches) return []
+  const received = record.pixelization?.received
+  if (!received || received.runId !== used.runId || !received.result?.hash || received.result.hash !== used.fitted?.hash) return []
   return cleanFeatures(record.features).map(({ id, name, note }) => ({ id, name, note }))
 }
 

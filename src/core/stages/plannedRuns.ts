@@ -26,7 +26,7 @@ import {
   drawnTool, motionReference, motionReferenceImage, producerPath, readMotion, sameSource, type MotionSettings
 } from './motions'
 import {
-  celKey, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
+  celKey, currentPlanItems, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
 import { graphLock, readPinned, versionRef } from './state'
@@ -396,7 +396,7 @@ async function plannedNotes(asset: AssetHandle, settings: MotionSettings, docume
     // The cut's foot row as the shared step found it, while the cut is still that picture.
     const footY = same ? saved[cut.cutId].footY : undefined
     const own = cutPictureChecks(image, cut, document.palette, base, ground, rules, footY).filter(({ level }) => level === 'note')
-    const earlier = same ? saved[cut.cutId].items.filter((item) => !own.some((o) => o.text === item.text)) : []
+    const earlier = currentPlanItems(saved[cut.cutId], cut.cutId, key).filter((item) => !own.some((o) => o.text === item.text))
     notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY }) }
   }
   return notes

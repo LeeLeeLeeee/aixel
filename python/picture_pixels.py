@@ -1,4 +1,5 @@
 """One scale and palette per picture, one grid phase per cut."""
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -267,15 +268,40 @@ def shades(rgb, rules):
     return unique[order], counts[order]
 
 
+def material_interior(rgb, mask, rules):
+    # Every cell needs a solid 2x2 patch in the outline, even for a low-contrast stroke.
+    square = mask[:-1, :-1] & mask[1:, :-1] & mask[:-1, 1:] & mask[1:, 1:]
+    p = np.pad(square, 1)
+    supported = p[:-1, :-1] | p[1:, :-1] | p[:-1, 1:] | p[1:, 1:]
+    if not supported[mask].all():
+        return False
+    # Wider strokes can be opaque too. Check the surrounding material before recoloring.
+    p = np.pad(mask, 1)
+    neighbors = p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+    return shades(rgb[mask | neighbors], rules) is not None
+
+
 def motion_features(spec, regions, reference, draft, colors, coverage, shape, offset, result):
     """Compare after resampling. These masks never participate in edit or foot ownership."""
+    def unverified(feature):
+        name = feature.get("name", feature["id"])
+        result.setdefault("featureChecks", []).append(dict(id=feature["id"], name=name, status="unverified", cells=[]))
+
+    features = [r for r in regions if r["part"] == "feature"]
+    ids = Counter(r["id"] for r in features)
+    for feature in spec.get("features", []):
+        if feature["id"] not in ids:
+            unverified(feature)
+
     masks = []
     used = np.zeros(draft.shape[:2], np.int32)
-    for region in regions:
-        if region["part"] != "feature" or region["visibility"] == "hidden":
+    for region in features:
+        if ids[region["id"]] > 1 or region["visibility"] == "uncertain":
+            warning = "특징 미확인 · " + region["name"]
+            if warning not in result["warnings"]:
+                result["warnings"].append(warning)
             continue
-        if region["visibility"] == "uncertain":
-            result["warnings"].append("가림과 위치를 확인해 주세요 · " + region["name"])
+        if region["visibility"] == "hidden":
             continue
         mask = coverage(inside_outline(region["outline"], np.s_[0:shape[0], 0:shape[1]], shape)) == 255
         masks.append((region, mask))
@@ -286,13 +312,17 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
     rules = spec["rules"]["motionFeatures"]
     x, y = offset
     registered = {c.lower() for c in colors}
+    original = draft[..., :3].copy()
     opaque = draft[..., 3] == 255
     padded = np.pad(opaque, 1)
     inner = opaque & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
     for region, mask in masks:
         name, mode = region["name"], region["mode"]
         sample = reference[box_slice(region["sample"], reference.shape)]
-        warning = "기준 그림과 대조해 주세요 · " + name
+        warning = "특징 미확인 · " + name
+        if mode == "detail" and (mask.sum() != 1 or not opaque[mask].all()):
+            unverified(region)
+            continue
         if (not sample.size or sample.size > reference.size * rules["maxSampleShare"]
                 or not (sample[..., 3] == 255).all() or mask.mean() > rules["maxRegionShare"]
                 or (used[mask] != 1).any()):
@@ -308,17 +338,22 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
         if not registered.issuperset(expected):
             result["warnings"].append(warning)
             continue
+        remap = False
+        if mode == "tone":
+            current = original[mask]
+            actual = shades(current, rules)
+            if not actual or len(actual[0]) > len(target):
+                result["warnings"].append(warning)
+                continue
+            source = actual[0]
+            remap = any(not (target == c).all(axis=1).any() for c in source)
+        if remap and not material_interior(original, mask, rules):
+            result["warnings"].append(warning)
+            continue
         rows, cols = np.nonzero(mask)
         cells = ((rows + y) * spec["width"] + cols + x).tolist()
         result.setdefault("featureChecks", []).append(dict(name=name, mode=mode, colors=expected, cells=cells))
-        if mode == "detail":
-            continue
-        current = draft[mask, :3]
-        actual = shades(current, rules)
-        if not actual or len(actual[0]) > len(target):
-            continue  # Mixed material or too few reference shades. Leave the difference for review.
-        source = actual[0]
-        if all((target == c).all(axis=1).any() for c in source):
+        if not remap:
             continue
         ranks = np.rint(np.linspace(0, len(target)-1, len(source))).astype(int) if len(source) > 1 else [counts.argmax()]
         for old, rank in zip(source, ranks):
