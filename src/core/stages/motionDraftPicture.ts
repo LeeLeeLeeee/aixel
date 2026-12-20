@@ -7,7 +7,7 @@ import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
 import { projectMotion, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
 import type { AssetHandle } from '../asset'
-import { blankImage, decodePng, encodePng, paste } from '../png'
+import { blankImage, decodePng, encodePng, paste, pixelAt } from '../png'
 import { applyDepthShade, depthShade, limbRoles } from '../methods/pixel/depthShade'
 import type { PixelDocument } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
@@ -15,12 +15,13 @@ import { rigDrawOrder } from '../methods/pixel/render'
 import { draftModelPlan, probeDocument } from './modelMotion'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { rigLayer } from './rigStages'
-import type { PlacedPart } from './motionLayers'
+import { motionAllowed, type PlacedPart } from './motionLayers'
 
 export interface DraftPlacement {
   frames: ReturnType<typeof projectMotion>
   document: PixelDocument
   placements: Map<string, PlacedPart[]>
+  allowed: Record<string, string[]>
   dy: number
 }
 
@@ -53,12 +54,14 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const { width, height } = document
     const checks: VisibleCut[] = []
     const { legs, hands } = limbRoles(frames[0].model)
-    const pictures: string[] = []
+    const used = new Map<string, Set<string>>()
+    const previews = []
     const captured = new Map<string, PlacedPart[]>()
     for (const [i, frame] of frames.entries()) {
       const rear = depthShade(fit, frame.model)
       const flat = blankImage(width, height)
       const owners: string[] = []
+      const layers: string[] = []
       const coverage = new Map<string, Set<number>>()
       const visible: Record<string, number> = {}
       const placements = rigDrawOrder([...parts.keys()], layer.frames[doc.cuts[i].id])
@@ -80,19 +83,23 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           x = Math.floor(foot.screen.x) - sole[Math.floor(sole.length / 2)] % image.width
           y = Math.floor(foot.screen.y) - row
         }
-        if (capture) placed.push({ ...place, x, y, bone: part, image })
+        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot: shape.pivot })
         paste(flat, image, x, y, place.swap)
+        const colors = used.get(place.partId) ?? new Set<string>()
+        used.set(place.partId, colors)
         const opaque = coverage.get(part) ?? new Set<number>()
         coverage.set(part, opaque)
         for (const j of cells) {
           const a = x + j % image.width
           const b = y + Math.floor(j / image.width)
           if (a < 0 || a >= width || b < 0 || b >= height) continue
+          colors.add(pixelAt(flat, a, b)!)
+          layers[b * width + a] = place.partId
           opaque.add(b * width + a)
           owners[b * width + a] = part
         }
       }
-      applyDepthShade(flat, rear, owners, coverage, setup.ramps ?? [], setup.palette)
+      previews.push({ flat, rear, owners, coverage, layers })
       let legBottom: number | null = null
       owners.forEach((part, j) => {
         visible[part]++
@@ -101,10 +108,14 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       const feet = Object.keys(frame.feet)
       checks.push({ visible, feet, support: frame.support, hands: [...hands],
         legBottom, soleBottom: feet.length ? Math.max(...feet.map(id => Math.floor(frame.feet[id].screen.y))) : null })
-      pictures.push(`data:image/png;base64,${encodePng(flat).toString('base64')}`)
     }
+    const allowed = motionAllowed(document, used)
+    const pictures = previews.map(({ flat, rear, owners, coverage, layers }) => {
+      applyDepthShade(flat, rear, owners, coverage, document.ramps ?? [], i => allowed[layers[i]])
+      return `data:image/png;base64,${encodePng(flat).toString('base64')}`
+    })
     visibleChecks(checks, doc.loop).forEach((issues, i) => warnings[i].push(...issues))
-    capture?.({ document, frames, placements: captured, dy })
+    capture?.({ document, frames, placements: captured, allowed, dy })
     return { warnings, pictures }
   } finally {
     await rm(folder, { recursive: true, force: true })

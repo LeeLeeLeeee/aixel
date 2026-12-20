@@ -37,7 +37,7 @@ async function setup(n: number) {
     const folder = join(asset.dir, 'runs', runId, 'work')
     await mkdir(folder, { recursive: true })
     return { asset, keys, folder, runId, stageId: '04-touch', resourceRoot: process.cwd(), edit,
-      signal: new AbortController().signal, progress: () => {}, shade: async (doc: PixelDocument) => doc }
+      signal: new AbortController().signal, progress: () => {}, shade: async () => 7 }
   }
   return { asset, plan, raw, keys, job, options }
 }
@@ -64,7 +64,8 @@ it('키 컷이 완성된 뒤 양옆 그림을 보내고, 중단 후에는 남은
   const resume = { ...job, resume: 'first' }
   const second = await options('second', first.edit)
   await expect(runMotionPolish(plan, raw, { ...resume, reason: '다른 요청' }, second)).rejects.toThrow('기준')
-  const { result } = await runMotionPolish(plan, raw, resume, second)
+  const { result, shadeSkipped } = await runMotionPolish(plan, raw, resume, second)
+  expect(shadeSkipped).toEqual(Object.fromEntries(job.cuts.map(id => [id, 7])))
   expect(calls[2]).toBe('f3')
   expect(calls.slice(3).sort()).toEqual(['f2', 'f4'])
   expect(tokens.some(t => keys.isLive(t))).toBe(false)

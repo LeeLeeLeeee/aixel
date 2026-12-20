@@ -170,6 +170,7 @@ export function MotionPolishWork(props: Props) {
       </div>
       <section>
         <strong>{i + 1}번 · {failures(frame).length ? '확정 전 확인' : '✓ 5검사'}</strong>
+        {shade && frame.shadeSkipped !== undefined && <span>더 어두운 허용색이 없어 원색 유지 {frame.shadeSkipped}칸</span>}
         <span>{problems(frame).join(' · ')}</span>
         <details><summary>검사 목록 · {issues.length}컷 (N)</summary>
           {frames.map((f,n) => problems(f).length ? <button key={f.id} onClick={() => { move(n); overlap(!!f.notices.length) }}>

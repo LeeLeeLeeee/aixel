@@ -13,6 +13,7 @@ export interface PolishState {
   raw: PixelDocument
   shaded: PixelDocument
   received: Record<string, string>
+  shadeSkipped?: Record<string, number>
   tool?: 'claude' | 'codex'
 }
 
@@ -51,13 +52,15 @@ export function reframePolish(previous: PolishState | null, plan: PolishPlan): P
   const raw = structuredClone(plan.raw)
   const shaded = structuredClone(plan.shaded)
   const received: PolishState['received'] = {}
+  const shadeSkipped: Record<string, number> = {}
   for (const { id } of plan.cuts) {
     if (!previous?.received[id]) continue
     copyMotionCut(raw, previous.raw, id)
     copyMotionCut(shaded, previous.shaded, id)
     received[id] = previous.received[id]
+    if (previous.shadeSkipped?.[id] !== undefined) shadeSkipped[id] = previous.shadeSkipped[id]
   }
-  return { plan, raw, shaded, received, tool: previous?.tool }
+  return { plan, raw, shaded, received, shadeSkipped, tool: previous?.tool }
 }
 
 // The pose step has already set the new frame IDs and removed obsolete cels.
@@ -86,9 +89,10 @@ export async function syncPolishCuts(stage: StageStore<PixelDocument>, previous:
   })
 }
 
-export function recordPolish(previous: PolishState | null, plan: PolishPlan, selected: string[], raw: PixelDocument, shaded: PixelDocument, tool: PolishState['tool']): PolishState {
+export function recordPolish(previous: PolishState | null, plan: PolishPlan, selected: string[], raw: PixelDocument, shaded: PixelDocument, tool: PolishState['tool'], shadeSkipped: Record<string, number> = {}): PolishState {
   const state = reframePolish(previous, plan)
   state.tool = tool
+  state.shadeSkipped = { ...state.shadeSkipped, ...shadeSkipped }
   for (const [i, cut] of plan.cuts.entries()) {
     if (!selected.includes(cut.id)) continue
     copyMotionCut(state.raw, raw, cut.id)

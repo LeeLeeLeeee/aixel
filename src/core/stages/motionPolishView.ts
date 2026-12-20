@@ -39,7 +39,9 @@ export async function polishView(stage: StageStore<PixelDocument>, state: Polish
     const { checks, hiddenContacts, hiddenProps, visibleSoles } = measurements[i]
     const notices = [...alerts[i], ...hiddenContacts.map(bone => '디딤 접점 가림 · ' + bone),
       ...hiddenProps.map(id => '소품 가림 · ' + id), ...visibleSoles.map(s => '보이는 밑창 ' + s.difference + 'px · ' + s.id)]
-    return { id, key, checks, notices, received: !!received[id], hand: hand.includes(id), stale: outdated.includes(id),
+    if (measurements[i].projectionMismatch) notices.push('골반이 3D 투영 위치와 다름')
+    const shadeSkipped = received[id] ? state.shadeSkipped?.[id] : plan.cuts[i].shadeSkipped
+    return { id, key, checks, notices, shadeSkipped, received: !!received[id], hand: hand.includes(id), stale: outdated.includes(id),
       before: picture(before), draft: picture(draft), raw: picture(raw), after: picture(after), changed: picture(changed), hidden: picture(hidden) }
   }))
   const shadow = picture(await layerFrameImage(plan.raw, stage.asset, SHADOW, plan.cuts[0].id))

@@ -411,7 +411,7 @@ describe('runner: one run, one AI draft', () => {
           action: '걷기', direction: 'se', loop: true, reference: pose, raw, shaded: raw,
           cuts: [{ id: 'f1', key: true, poseHash: 'test', pose, anchors: [], feet: {}, support: [], rear: [] }],
           info: { body: { bone: 'pelvis' } }, allowed: { body: [RED, DARK] }
-        }, raw, { cuts: ['f1'] }, { ...live, asset: prepared.asset, stageId: '04-touch', resourceRoot: process.cwd(), shade: async doc => doc })
+        }, raw, { cuts: ['f1'] }, { ...live, asset: prepared.asset, stageId: '04-touch', resourceRoot: process.cwd(), shade: async () => 0 })
         return result
       } } })
       process.env.FAKE_PLAN = JSON.stringify({ polish: { cells: [{ x: 0, y: 0, before: null, after: RED }] } })

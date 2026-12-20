@@ -38,22 +38,48 @@ export function depthShade(fit: MannequinFit, model: PosedModel): Set<string> {
   return rear
 }
 
-/** Only the rear side of an overlap gets an edge. Never draw into a transparent cell. */
-export function applyDepthShade(image: Rgba, rear: Set<string>, owners: string[], coverage: Map<string, Set<number>>, ramps: Ramp[], palette: string[] = []) {
+function hue(color: string) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16))
+  const max = Math.max(r, g, b)
+  const range = max - Math.min(r, g, b)
+  if (!range || range / max < rules.neutralSaturation) return null
+  const h = max === r ? (g - b) / range : max === g ? 2 + (b - r) / range : 4 + (r - g) / range
+  return (h * 60 + 360) % 360
+}
+
+function darker(color: string, allowed: string[], ramps: Ramp[]) {
+  const light = (c: string) => parseInt(c.slice(1, 3), 16) + 2 * parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5, 7), 16)
+  const source = hue(color)
+  const ramp = ramps.find(r => r.colors.includes(color))?.colors
+  const candidates = ramp ? ramp.slice(0, ramp.indexOf(color)).filter(c => allowed.includes(c)) : [...allowed].sort((a, b) => light(a) - light(b))
+  return candidates.filter(c => {
+    if (light(c) >= light(color)) return false
+    const target = hue(c)
+    if (source === null || target === null) return source === target
+    const delta = Math.abs(source - target)
+    return Math.min(delta, 360 - delta) <= rules.maxHueDegrees
+  })
+}
+
+/** Only the rear side of an overlap gets an edge. Count cells without a safe darker colour. */
+export function applyDepthShade(image: Rgba, rear: Set<string>, owners: string[], coverage: Map<string, Set<number>>, ramps: Ramp[],
+  allowedAt: (index: number) => string[]) {
   const { width } = image
-  const light = (color: string) => parseInt(color.slice(1, 3), 16) + 2 * parseInt(color.slice(3, 5), 16) + parseInt(color.slice(5, 7), 16)
-  const fallback = [...palette].sort((a, b) => light(a) - light(b))
+  let skipped = 0
   owners.forEach((part, i) => {
     if (!rear.has(part)) return
     const x = i % width
     const y = Math.floor(i / width)
     const color = pixelAt(image, x, y)
     if (!color) return
-    const ramp = ramps.find(r => r.colors.includes(color))?.colors ?? fallback
-    const step = ramp.indexOf(color)
-    if (step < 0) return
+    const choices = darker(color, allowedAt(i), ramps)
+    if (!choices.length) {
+      skipped++
+      return
+    }
     const edge = rules.edgePx === 1 && [i - 1, i + 1, i - width, i + width].some(j =>
       Math.abs(j % width - x) + Math.abs(Math.floor(j / width) - y) === 1 && owners[j] && owners[j] !== part && coverage.get(part)?.has(j))
-    setPixel(image, x, y, ramp[edge ? 0 : Math.max(0, step - rules.steps)])
+    setPixel(image, x, y, choices[edge ? 0 : Math.max(0, choices.length - rules.steps)])
   })
+  return skipped
 }

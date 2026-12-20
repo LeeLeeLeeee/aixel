@@ -481,6 +481,7 @@ export interface PolishView {
     key: boolean
     checks: Record<string, number>
     notices: string[]
+    shadeSkipped?: number
     received: boolean
     hand: boolean
     stale: boolean

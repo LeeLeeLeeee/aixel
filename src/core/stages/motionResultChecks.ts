@@ -1,10 +1,12 @@
 import type { Point } from '../methods/pixel/document'
-import { pixelAt, type Rgba } from '../png'
+import { blankImage, paste, pixelAt, type Rgba } from '../png'
 import { opaque, type MotionPart } from './motionLocks'
 
 export interface MotionTargets {
   feet: Record<string, Point>
   support: string[]
+  anchors?: Point[]
+  projected?: Point
 }
 
 function holes(owner: string[], width: number, height: number) {
@@ -111,12 +113,23 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
   const summary = { visible, feet, support, hands: Object.keys(visible).filter(id => id.startsWith('hand_')), legBottom,
     soleBottom: feet.length ? Math.max(...feet.map(id => target.feet[id].y)) : null }
   const center = parts.find(p => p.center || p.bone === 'pelvis')
+  const aligned = !!center && centered(pelvis, center.image)
+  const placed = target.anchors?.[0]
+  const projected = target.projected
+  let projectionMismatch = false
+  if (placed && projected) {
+    const dx = projected.x - placed.x
+    const dy = projected.y - placed.y
+    const expected = dx || dy ? blankImage(width, height) : pelvis
+    if (dx || dy) paste(expected, pelvis, dx, dy)
+    projectionMismatch = dx || dy ? !center || !centered(expected, center.image) : !aligned
+  }
   const checks = {
     빈칸: holes(owners, width, height),
-    중심: center && centered(pelvis, center.image) ? 0 : 1,
+    중심: aligned ? 0 : 1,
     바닥: feet.filter(id => sole[id]?.y !== target.feet[id].y).length,
     디딤: support.filter(id => !sole[id] || sole[id].x !== target.feet[id].x || sole[id].y !== target.feet[id].y).length,
     '팔레트 밖 색': foreign
   }
-  return { checks, hiddenContacts, hiddenProps, visibleSoles, summary }
+  return { checks, projectionMismatch, hiddenContacts, hiddenProps, visibleSoles, summary }
 }

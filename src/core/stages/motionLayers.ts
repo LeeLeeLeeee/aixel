@@ -4,7 +4,7 @@ import { layerFrameImage } from '../ai/view'
 import type { MethodContext } from '../method'
 import type { FxLayer, PixelDocument, PixelLayer, RigPartLayer, RigPlacement } from '../methods/pixel/document'
 import { celDrawOrder, compareDrawOrder } from '../methods/pixel/render'
-import { blankImage, encodePng, paste, pixelAt, setPixel, type Rgba } from '../png'
+import { blankImage, encodePng, paste, setPixel, type Rgba } from '../png'
 import type { MotionPart } from './motionLocks'
 
 export const SHADOW = 'fx.그림자'
@@ -63,22 +63,30 @@ export function copyMotionCut(to: PixelDocument, from: PixelDocument, frame: str
 }
 
 export interface PlacedPart extends RigPlacement {
+  pivot?: { x: number; y: number }
   image: Rgba
   bone: string
+}
+
+export function motionAllowed({ palette, ramps }: PixelDocument, used: Map<string, Set<string>>) {
+  const allowed: Record<string, string[]> = {}
+  for (const [id, colors] of used) {
+    const steps = ramps?.filter(r => r.colors.some(c => colors.has(c))).flatMap(r => r.colors) ?? []
+    allowed[id] = palette.filter(c => colors.has(c) || steps.includes(c))
+  }
+  return allowed
 }
 
 /** Keep cut-local z, including when the character turns. Clip exactly as the pose preview does. */
 export async function motionLayerDraft(ctx: MethodContext, document: PixelDocument, fit: MannequinFit, rig: RigPartLayer,
   placements: Map<string, PlacedPart[]>) {
-  const { width, height, palette, ramps } = document
-  const allowed: Record<string, string[]> = {}
+  const { width, height } = document
   const info: Record<string, PartInfo> = {}
   const layers: PixelLayer[] = []
   for (const part of rig.parts) {
     if (part.role === 'fx') continue
     const { id, name } = part
     const layer: PixelLayer = { kind: 'pixel', id, name, visible: true, cels: {} }
-    const colors = new Set<string>()
     for (const [cut, places] of placements) {
       const p = places.find(place => place.partId === id)
       if (!p) continue
@@ -87,14 +95,8 @@ export async function motionLayerDraft(ctx: MethodContext, document: PixelDocume
       const image = await ctx.blobs.put(encodePng(canvas), 'png')
       layer.cels[cut] = { x: 0, y: 0, z: p.z, image }
       info[id] = { bone: p.bone, prop: part.role === 'equip', center: part.bones?.includes('pelvis') || p.bone === 'pelvis' }
-      for (let i = 0; i < width * height; i++) {
-        const color = pixelAt(canvas, i % width, Math.floor(i / width))
-        if (color) colors.add(color)
-      }
     }
     if (!info[id]) continue
-    const steps = ramps?.filter(r => r.colors.some(c => colors.has(c))).flatMap(r => r.colors) ?? []
-    allowed[id] = palette.filter(c => colors.has(c) || steps.includes(c))
     layers.push(layer)
   }
   if (!Object.values(info).some(p => p.center)) {
@@ -103,5 +105,5 @@ export async function motionLayerDraft(ctx: MethodContext, document: PixelDocume
   }
   const shadow = await motionShadow(ctx, document, fit)
   const raw = { ...document, layers: [shadow, ...layers, motionRigReference(rig)] }
-  return { raw, info, allowed }
+  return { raw, info }
 }

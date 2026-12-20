@@ -93,7 +93,7 @@ describe('캐릭터용 동작 사본', () => {
     const image = blankImage(4, 1)
     for (let i = 0; i < 4; i++) setPixel(image, i, 0, '#ffffff')
     applyDepthShade(image, new Set(['leg']), ['leg', 'leg', 'body', 'leg'],
-      new Map([['leg', new Set([0, 1, 2, 3])]]), [], ['#000000', '#777777', '#ffffff'])
+      new Map([['leg', new Set([0, 1, 2, 3])]]), [], () => ['#000000', '#777777', '#ffffff'])
     expect([0, 1, 2, 3].map(x => pixelAt(image, x, 0))).toEqual(['#777777', '#000000', '#ffffff', '#000000'])
   })
   it('같은 자세를 뒤에서 보면 먼 팔다리가 바뀐다', () => {

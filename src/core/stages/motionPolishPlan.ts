@@ -9,7 +9,7 @@ import { applyDepthShade, depthShade } from '../methods/pixel/depthShade'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, encodePng, paste } from '../png'
 import { draftPictures, type DraftPlacement } from './motionDraftPicture'
-import { motionLayerDraft, motionParts, type PartInfo } from './motionLayers'
+import { motionLayerDraft, motionParts, type PartInfo, type PlacedPart } from './motionLayers'
 import { opaque } from './motionLocks'
 import type { PolishCut, PolishPlan } from './motionPolish'
 import { isPoseCopy, poseContext } from './motionPose'
@@ -19,7 +19,7 @@ import { rigLayer } from './rigStages'
 import { readPinned } from './state'
 
 /** Apply the preview's depth rule to the exposed cells only. Keep hidden artwork intact. */
-export async function shadeMotionCut(asset: AssetHandle, info: Record<string, PartInfo>, doc: PixelDocument, cut: PolishCut) {
+export async function shadeMotionCut(asset: AssetHandle, info: Record<string, PartInfo>, doc: PixelDocument, cut: PolishCut, allowed: PolishPlan['allowed']) {
   const { width, height } = doc
   const parts = await motionParts(asset, doc, cut.id, info)
   const flat = blankImage(width, height)
@@ -38,7 +38,7 @@ export async function shadeMotionCut(asset: AssetHandle, info: Record<string, Pa
     }
   }
   const rear = new Set(cut.rear)
-  applyDepthShade(flat, rear, owners, coverage, doc.ramps ?? [], doc.palette)
+  const skipped = applyDepthShade(flat, rear, owners, coverage, doc.ramps ?? [], i => allowed[top.get(i)!.id] ?? [])
   for (const [j, part] of top) {
     if (rear.has(part.bone)) part.image.data.set(flat.data.subarray(j * 4, j * 4 + 4), j * 4)
   }
@@ -49,7 +49,17 @@ export async function shadeMotionCut(asset: AssetHandle, info: Record<string, Pa
     const image = await asset.blobs.put(encodePng(part.image), 'png')
     layer.cels[cut.id] = { ...layer.cels[cut.id], x: 0, y: 0, image }
   }
-  return doc
+  return skipped
+}
+
+/** Only shoes move to fit the floor. Keep the drawn root and the independent 3D projection. */
+export function motionAnchors(joints: ReturnType<typeof projectJoints>, root: string, support: string[], dy: number, center?: PlacedPart) {
+  const joint = joints.find(j => j.kind === 'joint' && j.part === root)!
+  const projected = { x: joint.x, y: joint.y }
+  const placed = center?.pivot ? { x: center.x + center.pivot.x, y: center.y + center.pivot.y } : projected
+  const ankles = joints.filter(j => j.kind === 'joint' && support.includes(j.part) && j.part !== root)
+    .map(j => ({ x: j.x, y: j.y + dy }))
+  return { anchors: [placed, ...ankles], projected }
 }
 
 // Screen y is shifted during placement. Compare world contacts so merely reopening
@@ -87,9 +97,9 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
   let draft: DraftPlacement | undefined
   await draftPictures(asset, setup, fit, doc, direction.amount, options, result => { draft = result })
   if (!draft) throw new Error('부위 배치를 만들 수 없습니다.')
-  const { frames, document, placements, dy } = draft
+  const { frames, document, placements, allowed, dy } = draft
   const { width, height } = document
-  const { raw, info, allowed } = await motionLayerDraft(asset, document, fit, rigLayer(setup)!, placements)
+  const { raw, info } = await motionLayerDraft(asset, document, fit, rigLayer(setup)!, placements)
   raw.tags = [{ name: settings.request.name, from: raw.frames[0].id, to: raw.frames.at(-1)!.id, direction: 'forward', repeat: doc.loop ? 0 : 1 }]
   const shaded = structuredClone(raw)
   const cuts: PolishCut[] = []
@@ -98,12 +108,12 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
     const data = cutRgba(fit, frame.pose, width, height, true, motionGround(doc), frame.model)
     const pose = await asset.blobs.put(encodePng({ width, height, data }), 'png')
     const root = frame.model.template.parts.find(p => !p.parent)!.id
-    const anchors = projectJoints(fit, frame.model).filter(j => j.kind === 'joint' && (j.part === root || frame.support.includes(j.part)))
-      .map(j => ({ x: j.x, y: j.y + dy }))
+    const center = placements.get(id)?.find(p => info[p.partId]?.center)
+    const targets = motionAnchors(projectJoints(fit, frame.model), root, frame.support, dy, center)
     const feet = Object.fromEntries(Object.entries(frame.feet).map(([bone, f]) => [bone, { x: Math.floor(f.screen.x), y: Math.floor(f.screen.y) }]))
-    const cut = { id, key: !!doc.keys[id], pose, poseHash: poseHash(frame), rear: [...depthShade(fit, frame.model)], anchors, feet, support: frame.support }
+    const cut: PolishCut = { id, key: !!doc.keys[id], pose, poseHash: poseHash(frame), rear: [...depthShade(fit, frame.model)], ...targets, feet, support: frame.support }
     cuts.push(cut)
-    await shadeMotionCut(asset, info, shaded, cut)
+    cut.shadeSkipped = await shadeMotionCut(asset, info, shaded, cut, allowed)
   }
   const reference = await asset.blobs.put(encodePng(await body(asset, setup)), 'png')
   return { action: settings.request.name, direction: direction.dir, loop: doc.loop, cuts, reference, raw, shaded, info, allowed }

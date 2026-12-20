@@ -754,10 +754,10 @@ async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
 export async function polishMotion(prepared: PreparedMotionRun, options: Pick<PolishOptions, 'keys' | 'runId' | 'folder' | 'signal' | 'progress' | 'edit'>) {
   const { asset, stage, task, polish, draft, resourceRoot, worker } = prepared
   if (!polish || !draft || task.kind !== 'stage' || !task.polish) throw new Error('다듬을 동작을 다시 열어 주세요.')
-  const { raw, result } = await runMotionPolish(polish, draft.document, task.polish, {
-    ...options, asset, resourceRoot, stageId: stage.stageId, shade: (doc, cut) => shadeMotionCut(asset, polish.info, doc, cut)
+  const { raw, result, shadeSkipped } = await runMotionPolish(polish, draft.document, task.polish, {
+    ...options, asset, resourceRoot, stageId: stage.stageId, shade: (doc, cut) => shadeMotionCut(asset, polish.info, doc, cut, polish.allowed)
   })
-  const state = recordPolish(await readPolish(stage), polish, task.polish.cuts, raw, result, workerTool(worker) ?? undefined)
+  const state = recordPolish(await readPolish(stage), polish, task.polish.cuts, raw, result, workerTool(worker) ?? undefined, shadeSkipped)
   await writeJsonAtomic(join(options.folder, 'polish-result.json'), state)
   return result
 }

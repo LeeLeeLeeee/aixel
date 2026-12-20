@@ -10,7 +10,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/p
 import { StageStore } from '../../src/core/stage'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { motionLayerDraft, motionParts, motionRigReference, motionShadow } from '../../src/core/stages/motionLayers'
+import { motionAllowed, motionLayerDraft, motionParts, motionRigReference, motionShadow } from '../../src/core/stages/motionLayers'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -114,11 +114,12 @@ it('몸통에 묶인 골반을 찾고 컷마다 가린 층과 그 부위의 색�
   }
   const pivot = { x: 11, y: 9 }
   const torso = part('torso', DARK, 0)
-  const { raw, info, allowed } = await motionLayerDraft(asset, doc, fit, {
+  const { raw, info } = await motionLayerDraft(asset, doc, fit, {
     kind: 'rig-part', id: 'rig', name: '부위', visible: true, shapes: [], frames: {},
     parts: [{ id: 'torso', name: '몸통', parent: null, anchor: pivot, pivot, bones: ['pelvis'] },
       { id: 'bag', name: '가방', parent: 'torso', anchor: pivot, pivot, role: 'equip' }]
   }, new Map([['f1', [torso, part('bag', RED, 0)]], ['f2', [part('bag', RED, -2), torso]]]))
+  const allowed = motionAllowed(doc, new Map([['torso', new Set([DARK])], ['bag', new Set([RED])]]))
   expect(allowed).toEqual({ torso: [DARK], bag: [RED] })
   expect(info.torso.center).toBe(true)
   const first = await motionParts(asset, raw, 'f1', info)
@@ -138,7 +139,8 @@ it('5차 정면 걷기 3번과 7번의 뒷다리가 서로 바뀐다', () => {
     expect([...rear].filter(id => id.startsWith('foot_'))).toEqual(['foot_' + side])
     const legs = blankImage(2, 1)
     for (const x of [0, 1]) setPixel(legs, x, 0, RED)
-    applyDepthShade(legs, rear, ['leg_l_up', 'leg_r_up'], new Map(), [], [DARK, RED])
-    expect([pixelAt(legs, 0, 0), pixelAt(legs, 1, 0)]).toEqual(side === 'r' ? [RED, DARK] : [DARK, RED])
+    const darkRed = '#853919'
+    applyDepthShade(legs, rear, ['leg_l_up', 'leg_r_up'], new Map(), [], () => [darkRed, RED])
+    expect([pixelAt(legs, 0, 0), pixelAt(legs, 1, 0)]).toEqual(side === 'r' ? [RED, darkRed] : [darkRed, RED])
   }
 })

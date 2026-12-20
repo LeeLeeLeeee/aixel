@@ -23,6 +23,7 @@ export interface PolishCut extends MotionTargets {
   poseHash: string
   anchors: Point[]
   rear: string[]
+  shadeSkipped?: number
 }
 
 export interface PolishPlan {
@@ -46,7 +47,7 @@ export interface PolishOptions {
   keys: KeyRing
   signal: AbortSignal
   edit: (request: { token: string; cwd: string; prompt: string; images: string[] }) => Promise<void>
-  shade: (doc: PixelDocument, cut: PolishCut) => Promise<PixelDocument>
+  shade: (doc: PixelDocument, cut: PolishCut) => Promise<number>
   progress: (done: number, total: number) => void
 }
 
@@ -124,13 +125,16 @@ async function editCut(plan: PolishPlan, i: number, neighbors: PixelDocument[], 
     }
     signal.throwIfAborted()
     const raw = (await store.readDraft()).document
-    return { raw, shaded: await options.shade(structuredClone(raw), cut) }
+    const shaded = structuredClone(raw)
+    const shadeSkipped = await options.shade(shaded, cut)
+    return { raw, shaded, shadeSkipped }
   } finally {
     await removeAiDraft(asset, stageId, privateId)
   }
 }
 
 interface Receipt {
+  shadeSkipped: number
   raw: PixelDocument
   shaded: PixelDocument
 }
@@ -166,7 +170,7 @@ export async function runMotionPolish(plan: PolishPlan, current: PixelDocument, 
     const previous = join(old, `complete-${i + 1}.json`)
     if (!await exists(previous)) continue
     const saved = await readJson(previous) as Receipt
-    await save(i, { raw: parsePixelDocument(saved.raw), shaded: parsePixelDocument(saved.shaded) })
+    await save(i, { shadeSkipped: saved.shadeSkipped, raw: parsePixelDocument(saved.raw), shaded: parsePixelDocument(saved.shaded) })
   }
   for (const key of [true, false]) {
     await Promise.all(selected.filter(c => c.key === key && !completed.has(c.id)).map(async cut => {
@@ -185,5 +189,6 @@ export async function runMotionPolish(plan: PolishPlan, current: PixelDocument, 
     signal.throwIfAborted()
   }
   if (errors.length) throw new Error(`${completed.size}/${selected.length}컷 다듬음. ${errors.join('\n')}`)
-  return { result, raw }
+  const shadeSkipped = Object.fromEntries([...completed].map(([id, receipt]) => [id, receipt.shadeSkipped]))
+  return { result, raw, shadeSkipped }
 }
