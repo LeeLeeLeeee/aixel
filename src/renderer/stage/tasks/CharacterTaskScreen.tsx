@@ -276,7 +276,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     : null
   // B7 (States 「자세 확인을 확정한 뒤」): after the last task, 게임에 보내기 first and 동작 만들기 beside it.
   const finished = kind === 'done' && !nextTask ? laterWords(view, labels) : null
-  const nextStage = finished && taskId === 'pixel' && p.onClassic
+  const nextStage = !mapped && finished && taskId === 'pixel' && p.onClassic
     ? view.stages.find(({ def, state }) => def.branch !== 'base' && state !== 'confirmed') : null
   const makeMotions = !!finished && finishedMakesMotions(view, finished)
   const actionShown = (bodyText: string | null, doneText: string | null) => canceledAction(kind, {
@@ -314,7 +314,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         p.onTodo(todo, !here)
       }} />
       {taskId === 'design' && view.graph.method === 'pixel' ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={taskBusy} setBusy={setBusy} /> : null}
-      <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
+      {!mapped && <InnerStages task={task} labels={labels} onClassic={p.onClassic} />}
     </>
   )
   if (taskId === 'design' && representative && !viewingOld && !recordPicture) {

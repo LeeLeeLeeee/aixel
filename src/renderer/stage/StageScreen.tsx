@@ -2250,7 +2250,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}
         bar={<>
-          {!inspect && <details className="ws-internal-stages">
+          {!inspect && !directionsWorkspace && <details className="ws-internal-stages">
             <summary className="ws-btn">{mapWords.internal}</summary>
             <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
           </details>}
