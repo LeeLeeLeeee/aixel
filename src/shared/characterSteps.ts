@@ -49,6 +49,13 @@ export function usesCharacterMap({ graph, stages }: CharacterTasksView): boolean
   return started(pixel) || !started(touch)
 }
 
+export function improveStatus(record: DesignCandidateRedraw | null | undefined, skipped = false): StepStatus {
+  const px = record?.pixelization
+  const pixelizing = px?.running || px?.last?.state === 'ready' || px?.received
+  const improving = record?.running || record?.last?.state === 'improved' || record?.last?.state === 'ready'
+  return improving ? '지금' : skipped ? '선택' : record?.improved ? '끝' : pixelizing ? '선택' : '추천'
+}
+
 /** Graph and base motions are the renderer views of meta. Use confirmed inputs even when the draft was restarted. */
 export function characterSteps(view: CharacterTasksView, motions: MotionSummary[], running: ReadonlySet<string> = new Set(),
   improvement: { record?: DesignCandidateRedraw; skipped?: boolean } = {}): CharacterStep[] {
@@ -77,12 +84,14 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   stage('drawing', 'design', design, '필요', false)
   const { record, skipped } = improvement
   const px = record?.pixelization
-  const pixelizing = px?.running || px?.last?.state === 'ready' || px?.received
-  const improving = record?.running || record?.last?.state === 'improved' || record?.last?.state === 'ready'
   steps.push({ id: 'features', kind: 'features', group: 'drawing', status: record?.features ? '끝' : '추천' })
   steps.push({ id: 'improve', kind: 'improve', group: 'drawing', running: !!record?.running,
-    status: improving ? '지금' : skipped ? '선택' : record?.improved ? '끝' : pixelizing ? '선택' : '추천' })
+    status: improveStatus(record, skipped) })
   stage('drawing', 'pixelize', pixel, '필요', false)
+  // 받은 시안은 손질 작업본(02-pixel)이 남아 있어도 픽셀화가 끝났다.
+  const pixelStep = steps.at(-1)!
+  if (px?.running || px?.last?.state === 'ready') pixelStep.status = '지금'
+  else if (px?.received && !pixelStep.running) pixelStep.status = '끝'
   stage('drawing', 'touch', touch, '필요')
   const hand = steps.at(-1)!
   hand.needsChoice ||= stages.get(clean)?.state === 'upstream-changed' || !!view.pixelUpstream

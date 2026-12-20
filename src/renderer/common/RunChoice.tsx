@@ -42,7 +42,7 @@ type CharacterChoice = { root: string; assetId: string; exclude?: RunTool | null
  */
 export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = null, scope?: CharacterChoice) {
   const key = scope ? `${KEY}:${scope.root}|${scope.assetId}` : null
-  const saved = useSyncExternalStore(subscribeChoice, () => key && localStorage.getItem(key))
+  const saved = useSyncExternalStore(subscribeChoice, () => key && localStorage.getItem(key), () => null)
   const preference: { tool: RunTool; overrides: ChoiceOverrides } | null = saved ? JSON.parse(saved) : null
   const { settings, error } = useStageSettings()
   const [toolPick, setTool] = useState<RunTool | null>(() => {

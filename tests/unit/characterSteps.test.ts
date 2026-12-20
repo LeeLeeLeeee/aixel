@@ -141,6 +141,24 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(status(true)).toEqual(['끝', '선택'])
   })
 
+  it('손질 작업본이 있어도 받은 픽셀화는 끝이고 새 결과를 받기 전에는 지금이다', () => {
+    const pixel = stage('02-pixel')
+    pixel.state = 'working'
+    const targetSize = { width: 64, height: 64, characterHeight: 56 }
+    const received = { runId: 'p', at: '', targetSize, source: 'a', sourceHash: 'h', draft: 'b', result: 'c', resultHash: 'i' }
+    const record: DesignCandidateRedraw = {
+      pose: 'free', style: null, styleUnreadable: false, features: null, removed: [], running: null,
+      last: null, received: null, improved: null, pixelization: { running: null, last: null, received }, use: 'redraw'
+    }
+    const status = () => characterSteps(character([pixel]), [], undefined, { record }).find(s => s.kind === 'pixelize')?.status
+    expect(status()).toBe('끝')
+    record.pixelization.running = { phase: 'draft', phaseAt: '', startedAt: '', runId: 'q', targetSize }
+    expect(status()).toBe('지금')
+    record.pixelization.running = null
+    record.pixelization.last = { ...received, runId: 'q', state: 'ready' }
+    expect(status()).toBe('지금')
+  })
+
   it('앞 판을 고르기 전에는 작업본과 경고를 함께 표시한다', () => {
     const model = stage('mannequin')
     model.state = 'upstream-changed'
