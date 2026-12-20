@@ -36,6 +36,20 @@ def cut(name):
     return rig, names, images, top
 
 
+class BodyEdgeTest(unittest.TestCase):
+    def test_vote_cannot_take_a_connected_body_edge_past_the_arm_reach(self):
+        skeleton = {"bones": [{"name": "head", "side": "centre"}, {"name": "arm", "side": "near"}]}
+        slots = [{"bone": "head"}, {"bone": "arm"}]
+        model = np.array([[-1] * 10 + [1]])
+        found = np.array([[0] * 10 + [1]])
+        owner = np.array([[1] * 7 + [0, 1, 0, 1]])
+        before = owner.copy()
+        before[0, 0] = 0
+        segment.restore_body_edges(owner, before, model, found, skeleton, slots)
+        # The separate arm cell at x=8 and the model itself stay with the arm.
+        self.assertEqual(owner.tolist(), [[0] * 8 + [1, 0, 1]])
+
+
 class SealFlipperTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
