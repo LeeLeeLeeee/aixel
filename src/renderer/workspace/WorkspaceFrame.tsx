@@ -104,7 +104,6 @@ export function WorkspaceFrame(props: CharacterNavigation & {
     checkDetail: <><CharacterChecks asset={asset} shared={props.characterCheckSettings} />{props.checkDetail}</> } : props
   const [finished, showFinish] = useFinishShown()
   const viewMenu = asset ? [...props.viewMenu ?? []] : props.viewMenu
-  if (asset?.onDetail && !viewMenu?.some(item => item.id === 'stage')) viewMenu?.push({ id: 'stage', label: mapWords.stage, run: asset.onDetail })
   if (asset?.view.graph.finish?.settings) viewMenu?.push({ id: 'finish', label: mapWords.finish, on: finished, run: () => showFinish(!finished) })
   const [open, setOpen] = useState<'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
   const [allChecks, setAllChecks] = useState(false)

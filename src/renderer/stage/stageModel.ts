@@ -10,7 +10,7 @@ import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa, wordRo } from '../../shared/korean'
 import { cleanAiNote } from './AiNote'
-import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, stageRun, workerLabel } from './words'
+import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, stageRun, stageRuns, workerLabel } from './words'
 
 // The stage screen's judgement without React: what kind of stage this is, where its runs stand, and the words and
 // next step that follow. StageScreen gathers the values with hooks and draws; the order of every `if` here is the
@@ -141,10 +141,13 @@ export interface StageSituation {
   laterConfirmed: string[]
 }
 
-export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>): StageSituation {
+export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>, todoRunId?: string): StageSituation {
   const traits = stageTraits(graph, stage.def)
   const batch = stage.def.candidates ? designBatch(stage, runs) : []
-  const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
+  const failed = todoRunId ? runs.find(item => item.runId === todoRunId && item.target.stageId === stage.def.id && item.state === 'failed') : undefined
+  const newer = failed && stageRuns(stage, runs).some((item) => item.number > failed.number)
+  const pinned = failed && !newer ? failed : null
+  const run = pinned ? null : batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
   const latest = stage.versions.at(-1) ?? null
@@ -158,7 +161,7 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
   return {
     stage, traits, labels, batch, run, going, waiting,
     scriptWaiting: waiting && run.worker.type === 'app',
-    stopped: run || batch.length ? null : lastStoppedRun(stage, runs),
+    stopped: pinned ?? (run || batch.length ? null : lastStoppedRun(stage, runs)),
     sideRun,
     firstRun: !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)),
     latest,

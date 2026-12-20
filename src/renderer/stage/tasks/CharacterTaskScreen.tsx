@@ -146,7 +146,8 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
 
 function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string>; styleLine: React.ReactNode; dialogs: React.ReactNode }): React.JSX.Element {
   const { root, assetId, view, taskId, task, frame, runs, labels } = p
-  const mapped = !!useContext(CharacterStageContext)?.map
+  const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
   const [message, setMessage] = useState<string | null>(p.note)
   useEffect(() => setMessage(p.note), [p.note])
   const [viewed, setViewed] = useState<number | null>(null)
@@ -276,7 +277,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     : null
   // B7 (States 「자세 확인을 확정한 뒤」): after the last task, 게임에 보내기 first and 동작 만들기 beside it.
   const finished = kind === 'done' && !nextTask ? laterWords(view, labels) : null
-  const nextStage = finished && taskId === 'pixel' && p.onClassic
+  const nextStage = !mapped && finished && taskId === 'pixel' && p.onClassic
     ? view.stages.find(({ def, state }) => def.branch !== 'base' && state !== 'confirmed') : null
   const makeMotions = !!finished && finishedMakesMotions(view, finished)
   const actionShown = (bodyText: string | null, doneText: string | null) => canceledAction(kind, {
@@ -294,7 +295,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           {cancelButton}
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
           {nextStage ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(nextStage.def.id)}>다음 단계로 · {nextStage.def.label}</button> : null}
-          {finished && (!nextStage || !finished.send.lockedWhy) ? <button type="button" className={nextStage ? 'btn' : 'btn btn-primary'} disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
+          {finished && (mapped || !nextStage || !finished.send.lockedWhy) ? <button type="button" className={nextStage ? 'btn' : 'btn btn-primary'} disabled={!mapped && finished.send.lockedWhy !== null} title={mapped ? undefined : finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
           {makeMotions ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
           {bodyButtons}
         </>
@@ -308,13 +309,14 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         const start = todoEditorStart(todo.focus)
         if (start) return p.onEditor(todo.stageId, undefined, undefined, start, true)
         // 「다시 검사」: the task screen runs its own stage's check; another stage's check runs on its stage screen.
+        if (mapped && navigation?.asset && (todo.stageId !== checkStage.def.id || todo.focus.kind !== 'check' || !todo.focus.recheck)) return navigation.asset.onTodo(todo)
         if (todo.focus.kind !== 'check' || !todo.focus.recheck) return p.onTodo(todo)
         const here = todo.stageId === checkStage.def.id
         if (here && checks.recheckReady) return checks.runCheck()
         p.onTodo(todo, !here)
       }} />
       {taskId === 'design' && view.graph.method === 'pixel' ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={taskBusy} setBusy={setBusy} /> : null}
-      <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
+      {!mapped && <InnerStages task={task} labels={labels} onClassic={p.onClassic} />}
     </>
   )
   if (taskId === 'design' && representative && !viewingOld && !recordPicture) {

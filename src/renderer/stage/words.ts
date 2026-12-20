@@ -35,6 +35,11 @@ const chip = (tone: ChipTone): Chip => ({ text: CHIP_WORDS[tone], tone })
 
 export const isEnded = (run: RunView): boolean => run.state === 'done' || run.state === 'failed' || run.state === 'canceled'
 
+export function stageRuns(stage: StageView, runs: RunView[]): RunView[] {
+  return runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
+    .sort((a, b) => b.number - a.number)
+}
+
 /** The run that belongs on a stage now: going, or done with a result that waits. Newest first. */
 export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
   if (stage.activeRunId) {
@@ -42,7 +47,7 @@ export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
     if (active) return active
   }
   // W55b: an AI 초안 on the 모형 belongs to the motion screen, not to the 모형 stage.
-  const mine = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)
+  const mine = stageRuns(stage, runs)
   return mine.find((run) => !isEnded(run) || (run.state === 'done' && run.decision === 'waiting')) ?? null
 }
 
@@ -51,7 +56,7 @@ export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
  * with it. Empty when the newest request asked one AI.
  */
 export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
-  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)[0]
+  const newest = stageRuns(stage, runs)[0]
   if (!newest) return []
   // A 둘 다 request: the first run and every run started with it or retried from it; a retried AI shows its newest run.
   const root = newest.companionOf ?? newest.runId
@@ -68,7 +73,7 @@ export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
 
 /** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
 export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
-  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)[0]
+  const newest = stageRuns(stage, runs)[0]
   if (!newest || (newest.state !== 'failed' && newest.state !== 'canceled')) return null
   if (resolvedCodexFailure(newest, stage.versions.at(-1)?.committedAt)) return null
   return newest

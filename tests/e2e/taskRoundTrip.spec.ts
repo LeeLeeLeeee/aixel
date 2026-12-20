@@ -2,12 +2,18 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { saveAssetMeta } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createCharacter } from '../../src/core/stages'
+import { TOUCH } from '../../src/core/stages/character'
+import { blankImage, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { seedTouch } from '../fixtures/rigCharacter'
+import { toTaskScreen } from './stageScreen'
 
-test('W74 B7: 작업에서 단계 화면을 열고 단계를 옮긴 뒤 원래 작업으로 돌아온다', async () => {
+test('B16b: 지도 시안과 보내기를 오가고 좁은 화면에서 설정 알림을 읽는다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-task-round-'))
   try {
@@ -51,16 +57,59 @@ test('W74 B7: 작업에서 단계 화면을 열고 단계를 옮긴 뒤 원래 �
       await settings.getByRole('button', { name: '닫기' }).click()
       await page.setViewportSize({ width: 1440, height: 900 })
       await button('보기').click()
-      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
-      const back = page.getByRole('button', { name: '디자인 고르기로 돌아가기', exact: true })
-      await expect(back).toBeVisible()
-      // 리뷰 6: the way back is a task screen's button, 36px tall.
-      expect((await back.boundingBox())?.height).toBe(36)
-      await page.locator('.strip-row .strip-box').nth(3).click()
-      await expect(page.locator('.strip-row .strip-box').nth(3)).toHaveAttribute('aria-current', 'step')
-      await back.click()
+      await expect(page.getByRole('menuitem', { name: '단계 화면', exact: true })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      const map = page.locator('.ws-map')
+      await map.locator('[data-tab=send]').click()
+      await expect(page.getByRole('region', { name: '게임에 보내기', exact: true })).toBeVisible()
+      await map.locator('[data-tab=design]').click()
       await expect(design).toBeVisible()
-      await expect(back).toHaveCount(0)
+      await expect(map.locator('[data-tab=design]')).toHaveAttribute('aria-current', 'step')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('B16b: 픽셀 원본 없는 캐릭터는 손질 상세에서 기존 손질로 돌아온다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-legacy-round-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '옛 손질 왕복')
+    const { asset } = await createCharacter(lib.root, {
+      name: '옛 쿼터 두발', request: '기사', gameId: null, partRig: 'biped', mannequin: true
+    })
+    asset.meta.directionSet = 'quarter'
+    asset.meta.directionParts = ['ne']
+    await saveAssetMeta(asset)
+    const picture = blankImage(48, 48)
+    setPixel(picture, 24, 40, '#ecb572')
+    await seedTouch(asset, picture, ['#ecb572'])
+    const store = new StageStore(asset, TOUCH)
+    const before = await store.latestVersion()
+    expect(before?.version).toBe(1)
+
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${join(temp, 'user')}`],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('옛 쿼터 두발').click()
+      await toTaskScreen(page, '픽셀 손질')
+      await expect(page.locator('.ws-map')).toHaveCount(0)
+      await button('손질 단계 화면에서 이어 하기').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('손질')
+      await expect(page.locator('.strip-box[title="손질"]')).toContainText('1판 확정')
+      const back = button('픽셀 손질로 돌아가기')
+      await expect(back).toHaveCSS('height', '36px')
+      await back.click()
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+      await expect(page.locator('.ws-map')).toHaveCount(0)
+      expect(await store.latestVersion()).toEqual(before)
     } finally {
       await app.close()
     }

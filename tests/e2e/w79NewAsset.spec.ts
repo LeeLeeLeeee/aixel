@@ -15,7 +15,7 @@ import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
 import { STYLE_IPC, type StyleEdit } from '../../src/shared/styles'
 import { openNewAsset } from './newAsset'
-import { toStageScreen, toTaskScreen, waitForTaskScreen } from './stageScreen'
+import { toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, lnFixture, tab } from './w74LnFixture'
 import { currentStage } from './w82Tabs'
 
@@ -424,7 +424,7 @@ test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는
       await button(page, '그만두기').click()
 
       await button(page, input.name).click()
-      await toStageScreen(page, '디자인')
+      await page.locator('[data-workspace-design] .ic-btn[aria-label=설정]').click()
       const posture = page.getByLabel('마네킹 자세 참고')
       await expect(posture).toBeChecked()
       await posture.click()
@@ -435,7 +435,7 @@ test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는
       await expect(posture).not.toBeChecked()
       await backToLibrary(page)
       await button(page, input.name).click()
-      await toStageScreen(page, '디자인')
+      await page.locator('[data-workspace-design] .ic-btn[aria-label=설정]').click()
       await expect(posture).toBeEnabled()
       await expect(posture).not.toBeChecked()
     })

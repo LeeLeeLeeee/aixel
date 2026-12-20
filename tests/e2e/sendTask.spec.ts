@@ -688,7 +688,6 @@ for (const screen of ['기존 에셋', '새 에셋'] as const) {
         return
       }
       await page.getByRole('button', { name: '고블린', exact: true }).click()
-      await toStageScreen(page, '디자인')
       const name = page.getByRole('button', { name: '고블린', exact: true })
       const profileChange = page.getByRole('img', { name: '프로필 또는 팔레트 변경' })
       await expect(profileChange).toBeVisible()

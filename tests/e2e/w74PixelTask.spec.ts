@@ -1,5 +1,5 @@
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
@@ -14,13 +14,13 @@ import { setGoal } from '../../src/core/stages/motionPick'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import type { AixelRunsApi, RunView } from '../../src/shared/runs'
+import type { AixelRunsApi, RunStartRequest, RunView } from '../../src/shared/runs'
 import { RIG_STAGES } from '../../src/shared/rig'
 import { PIXEL_CHARACTER_BASE, type StageCheck } from '../../src/shared/stages'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
-import { toStageScreen, toTaskScreen } from './stageScreen'
+import { toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, shot, spirit, spiritImage, touchSplit, touchWorkspace, workDir } from './w74Tasks'
 
@@ -78,7 +78,12 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
   const fixture = await prepareTaskFixture('fix13-palette')
   try {
     const { asset, target } = await spirit(fixture.library.root)
-    const { document } = await new StageStore<PixelDocument>(asset, PIXEL).readDraft()
+    const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+    const draft = await pixel.readDraft()
+    const { document } = draft
+    await pixel.replaceDraft({ ...document, palette: [...document.palette, '#ffffff'] }, 'human', draft.origin, draft)
+    await pixel.commitVersion('human')
+    await pixel.replaceDraft(document, 'human', draft.origin, await pixel.readDraft())
     const pairs = [
       { from: '#c1602e', to: RED, cells: [{ x: 14, y: 19 }, { x: 14, y: 20 }] },
       { from: '#c0602f', to: RED, cells: [{ x: 15, y: 19 }] },
@@ -100,9 +105,9 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
     try {
       const page = await openPage(app)
       const todos = page.getByRole('region', { name: '할 일', exact: true })
-      const summary = todos.locator('summary').filter({ hasText: /^팔레트 맞춤/ })
       const checkRows = page.locator('.check-row .check-label').filter({ hasText: /^팔레트 맞춤$/ })
-      const checkTodo = async () => {
+      const checkTodo = async (detail = false) => {
+        const summary = todos.locator('summary').filter({ hasText: /^팔레트 맞춤/ })
         await expect(summary).toHaveCount(1)
         await expect(summary).toHaveText('팔레트 맞춤 · 많이 바뀐 색 3쌍')
         await expect(todos.getByText(pairText(pairs[0]), { exact: true })).toBeHidden()
@@ -112,7 +117,8 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
           await expect(row).toBeVisible()
           const [{ x, y }] = pair.cells
           await row.getByRole('button', { name: `칸 (${x}, ${y}) 보기`, exact: true }).click()
-          await expect(page.getByText(new RegExp(`^고른 곳 확대 · \\d+ 팔레트 맞춤 \\(${x}, ${y}\\)$`))).toBeVisible()
+          const zoom = `팔레트 맞춤 (${x}, ${y})`
+          await expect(page.getByText(detail ? new RegExp(String.raw`^고른 곳 확대 · \d+ ${zoom.replace(/[()]/g, '\\$&')}$`) : `고른 곳 확대 · ${zoom}`, { exact: true })).toBeVisible()
         }
       }
 
@@ -147,13 +153,16 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
       await page.keyboard.press('n')
       await page.locator('.ws-checks-btn').click()
       await expect(firstNotice).toHaveAttribute('aria-pressed', 'true')
+      await checkTodo()
+      await expect(checks.locator('.ws-check').filter({ hasText: '팔레트 맞춤' })).toHaveCount(3)
       await checks.getByRole('button', { name: '검사 설정', exact: true }).click()
       await expect(checkRows).toHaveCount(3)
       await page.getByRole('dialog', { name: '검사 설정' }).getByRole('button', { name: '닫기', exact: true }).click()
-      await toStageScreen(page, '픽셀')
-      await checkTodo()
-      await page.locator('.checks-folded').getByRole('button', { name: '펼치기', exact: true }).click()
-      await expect(checkRows).toHaveCount(3)
+      await button(page, '픽셀 다시 계산').click()
+      await expect(page.locator('.stage-inspect .stage-title h1')).toHaveText('픽셀')
+      await page.locator('.ws-checks-btn').click()
+      await checkTodo(true)
+      await expect(checks.locator('.ws-check').filter({ hasText: '팔레트 맞춤' })).toHaveCount(3)
     } finally {
       await app.close()
     }
@@ -254,11 +263,25 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
       const crop = page.locator('.pic-area .pic-crop')
       const upperImage = page.locator('.pic-area .pic-upper img')
       await button(page, '기사').click()
-      await toStageScreen(page, '픽셀')
-      await button(page, '실행').click()
-      await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
-      await button(page, '받기').click()
-      await expect(button(page, '받기')).toHaveCount(0)
+      await toTaskScreen(page, '픽셀 손질')
+      await button(page, '디자인 1판으로 픽셀 원본 만들기').click()
+      const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+      await expect.poll(() => pixel.hasDraft(), { timeout: 60_000 }).toBe(true)
+      await pixel.commitVersion('human')
+      const map = page.locator('.ws-map')
+      const openPixel = async () => {
+        await map.locator('[data-tab=design]').click()
+        await map.locator('[data-tab=touch]').click()
+        await button(page, '픽셀 다시 계산').click()
+      }
+      const useDesign = async () => {
+        await button(page, /^견줄 그림 ·/).click()
+        const comparisons = page.getByRole('group', { name: '견줄 그림', exact: true })
+        await expect(comparisons.getByRole('button', { name: '디자인 1판', exact: true })).toBeVisible()
+        await comparisons.getByRole('button', { name: '디자인 1판', exact: true }).click()
+      }
+      await openPixel()
+      await useDesign()
       await button(page, '밀어 보기').click()
       await expect(left).toHaveText('디자인 1판')
       await expect(crop).toBeVisible()
@@ -266,7 +289,6 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
       const firstSrc = await upperImage.getAttribute('src')
 
       // The person moves the whole body 3 cells to the right.
-      const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
       const doc = (await pixel.readDraft()).document
       const image = await body(asset, doc)
       const layer = doc.layers.find((l) => l.kind === 'pixel')
@@ -279,8 +301,8 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
       }
       const moved: CellsChange = { type: 'cells', layerId: layer.id, frameId: doc.frames[0].id, cells }
       await pixel.saveEdit({ author: 'human', reason: '몸을 오른쪽으로', baseHash: documentHash(doc), changes: [moved] })
-      await toStageScreen(page, '디자인')
-      await toStageScreen(page, '픽셀')
+      await openPixel()
+      await useDesign()
       await button(page, '밀어 보기').click()
       await expect.poll(() => upperImage.getAttribute('src')).not.toBe(firstSrc)
       await expect(left).toHaveText('디자인 1판')
@@ -294,7 +316,7 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
       await expect(left).toHaveText('지금 작업본')
       await expect(crop).toHaveCount(0)
-      await page.locator('.ver-card', { hasText: '이 작업본이 시작한 판' }).click()
+      await useDesign()
       await expect(left).toHaveText('디자인 1판')
       await expect(crop).toBeVisible()
     } finally {
@@ -624,11 +646,12 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
       await expect(checksCard).toContainText('픽셀 검사')
       await expect(checksCard).not.toContainText('아직 검사 없음')
       await expect(checksCard).toContainText(/떨어진 점\s*3칸/)
-      await toStageScreen(page, '손질')
-      const todos = page.getByRole('region', { name: '할 일', exact: true })
+      await page.getByRole('dialog', { name: '검사 설정' }).getByRole('button', { name: '검사 목록', exact: true }).click()
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      const todos = checks.getByRole('region', { name: '할 일', exact: true })
       await expect(todos).toContainText('확정해도 되지만 보면 좋은 것 1개')
       await expect(todos).toContainText('떨어진 점')
-      await button(page, '픽셀 손질로 돌아가기').click()
+      await checks.getByRole('button', { name: '닫기', exact: true }).click()
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 1)
       expect(await cleanCells(asset, [...DOTS, [27, 30]])).toEqual([null, null, null, null])
@@ -1055,11 +1078,13 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       // 1판 keeps both dots, 2판 removes dot 1, and the draft after it removes dot 2 as well.
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 1)
+      await expect(status).toBeHidden()
       await pixelReady(page)
       await fixDot(page, 1)
       await expect(status).toHaveText('1개 후보 고침 · 바뀐 픽셀 1개')
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 2)
+      await expect(status).toBeHidden()
       await pixelReady(page)
       await fixDot(page, 2)
       await expect(status).toHaveText('2개 후보 고침 · 바뀐 픽셀 2개')
@@ -1093,7 +1118,6 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       await button(page, '라이브러리').click()
       await button(page, '정령').click()
       await toTaskScreen(page, '픽셀 손질')
-      await pixelReady(page)
       await pixelReady(page)
       await expect(button(page, '픽셀 손질 확정')).toBeEnabled()
       await expect(status).toHaveText('2개 후보 고침 · 바뀐 픽셀 2개')
@@ -1329,6 +1353,92 @@ test('fix9 손질 실행 중 후보를 못 찾아도 직접 칠하기로 있는 
   })
 })
 
+test('B16b 실패한 픽셀 요청에서 다시 계산하고 취소한 뒤 결과를 받는다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the retry uses the pixel script')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('B16b 픽셀 다시 요청')
+  try {
+    const { root } = fixture.library
+    const { asset, target } = await spirit(root)
+    const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+    const confirmed = await pixel.commitVersion('human')
+    const request: RunStartRequest = { target: target(PIXEL), task: { kind: 'stage' }, seenDraftHash: confirmed.documentHash,
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } }
+    const now = new Date().toISOString()
+    const view: RunView = { runId: 'pixel-failed', number: 1, target: request.target, task: request.task, worker: request.worker,
+      state: 'failed', stopping: false, ahead: null, queuedAt: now, startedAt: now, endedAt: now, message: null,
+      progress: { done: null, total: null, lastLine: '', lastLineAt: null }, failure: { reason: '픽셀 요청 시험 실패', detail: null },
+      cancelReason: null, decision: null, baseHash: confirmed.documentHash, refused: [], lateResultRefused: false }
+    const runDir = join(asset.dir, 'runs', view.runId)
+    await mkdir(runDir, { recursive: true })
+    await writeFile(join(runDir, 'run.json'), JSON.stringify({
+      version: 1, view, request, aiDraft: null, fresh: false, candidateIds: [], owner: null
+    }))
+    await writeFile(join(root, 'runs.json'), JSON.stringify({ last: view.number }))
+
+    const python = join(fixture.userData, 'gated-python')
+    const release = join(fixture.userData, 'continue-pixel')
+    const ai = await prepareFakeAi(workDir(fixture))
+    await mkdir(fixture.userData, { recursive: true })
+    await writeFile(join(fixture.userData, 'real-python'), pythonPath!)
+    await writeFile(python, [
+      '#!/bin/sh',
+      'dir="$(dirname "$0")"',
+      'if [ "$#" -eq 3 ] && [ "$(basename "$2")" = stage.py ] && grep -q \'^  "stageId": "02-pixel",\' "$3/input.json"; then',
+      '  while [ ! -f "$dir/continue-pixel" ]; do sleep 0.1; done',
+      'fi',
+      'exec "$(cat "$dir/real-python")" "$@"'
+    ].join('\n') + '\n', { mode: 0o755 })
+
+    const app = await launchTaskApp(fixture.userData, root, ai.env, { pythonPath: python })
+    try {
+      const page = await openPage(app)
+      await button(page, '정령').click()
+      await toTaskScreen(page, '픽셀 손질')
+      await page.locator('.ws-checks-btn').click()
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      const failure = checks.locator('.todo-group').filter({ hasText: '픽셀 요청 시험 실패' })
+      const other = checks.locator('.todo-other > summary')
+      await expect(checks.getByText('할 일 읽는 중')).toHaveCount(0)
+      await expect(failure).toHaveCount(1)
+      if (!await failure.isVisible()) await other.click()
+      await failure.getByRole('button', { name: /원인을 확인한 뒤 다시 하기/ }).click()
+      const detail = page.locator('.stage-inspect')
+      const heading = detail.locator('.stage-title h1')
+      const retry = async () => {
+        await detail.getByRole('tab', { name: '처음부터 다시' }).click()
+        await detail.getByRole('button', { name: '픽셀 다시 계산', exact: true }).click()
+      }
+      const run = async (number: number) => (await assetRuns(page, root, asset.meta.assetId)).find((item) => item.number === number)
+
+      await expect(heading).toHaveText('픽셀')
+      await expect(detail.getByText('픽셀 요청 시험 실패', { exact: false }).first()).toBeVisible()
+      await retry()
+      await expect.poll(async () => (await run(2))?.progress.lastLine).toBe('픽셀 스크립트를 실행합니다')
+      await expect(heading).toHaveText('픽셀')
+      await expect(detail.getByText('픽셀 요청 시험 실패', { exact: false })).toHaveCount(0)
+      await expect(page.locator('.ws-state')).toContainText('작업 중')
+      await button(page, '멈추기').click()
+      await expect.poll(async () => (await run(2))?.state).toBe('canceled')
+      await expect(heading).toHaveText('픽셀')
+
+      await retry()
+      await writeFile(release, '')
+      await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
+      await expect(heading).toHaveText('픽셀')
+      await button(page, '받기').click()
+      await expect.poll(async () => (await run(3))?.decision).toBe('accepted')
+      await expect(heading).toHaveText('픽셀')
+      expect(await pixel.latestVersion()).toMatchObject({ version: confirmed.version, documentHash: confirmed.documentHash })
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 // fix9 리뷰 5: no 손질 작업본 yet, and a 픽셀 run's result waits: 직접 칠하기 is off and says why until the result is
 // taken or thrown away (making the 작업본 then would be refused).
 test('fix9 손질 작업본 없이 픽셀 실행 결과가 기다리면 직접 칠하기가 꺼지고 까닭', async () => {
@@ -1338,13 +1448,14 @@ test('fix9 손질 작업본 없이 픽셀 실행 결과가 기다리면 직접 �
   const fixture = await prepareTaskFixture('fix9-waiting')
   try {
     const { asset } = await spirit(fixture.library.root)
+    await new StageStore<PixelDocument>(asset, PIXEL).commitVersion('human')
     const app = await launchTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       await button(page, '정령').click()
-      await pixelReady(page)
+      await toTaskScreen(page, '픽셀 손질')
       expect(await new StageStore<PixelDocument>(asset, TOUCH).hasDraft()).toBe(false)
-      await toStageScreen(page, '픽셀')
+      await button(page, '픽셀 다시 계산').click()
       await page.getByRole('tab', { name: '처음부터 다시' }).click()
       await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|\S+ 다시 계산)$/ }).click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })

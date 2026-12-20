@@ -571,7 +571,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           }, erasingSave || locked ? '작업 중' : null)] : undefined
         }}
         showCanvasBackground={step !== '픽셀화'}
-        viewMenu={[action('단계 화면', () => { if (leaveEraser()) p.onClassic() }), ...navigation && !mapped ? versions.map(v => action(v.label, v.open)) : []]}
+        viewMenu={!mapped ? [action('단계 화면', () => { if (leaveEraser()) p.onClassic() }), ...navigation ? versions.map(v => action(v.label, v.open)) : []] : undefined}
         side={renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
           <DesignRenderPicker target={{ root: p.root, assetId: p.assetId, stageId: stage.def.id }} disabled={locked}

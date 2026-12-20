@@ -52,7 +52,9 @@ for (const [goal, action] of [['move', '모형 맞추기'], ['stand', '게임에
           await expect(page.locator('[data-tab=blocks][aria-current=step]')).toBeVisible()
         } else {
           await next.click()
-          await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
+          const send = page.getByRole('region', { name: '게임에 보내기', exact: true })
+          const items = send.getByRole('region', { name: '보낼 것', exact: true })
+          await expect(items.getByRole('button', { name: '기준 그림 · 1판 · 1컷', exact: true })).toBeVisible()
         }
       } finally {
         await app.close()

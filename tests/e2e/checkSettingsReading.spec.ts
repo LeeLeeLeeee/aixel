@@ -282,6 +282,7 @@ test('W100 B12 · 방향 그림과 위치 검사, 정확한 부위, 보내기를
       const directionTab = map.locator('[data-tab=directions]')
       await directionTab.click()
       await expect(directionTab).toHaveAttribute('aria-current', 'step')
+      await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
       await expect(page.locator('.dir-strip-row figure')).toHaveCount(4)
       await expect(page.locator('.dir-strip-row figure').first()).toHaveAttribute('data-direction', 'se')
       await expect(page.locator('.dir-strip-row [data-direction=nw]')).toContainText('오른쪽 위 반전')
@@ -344,11 +345,12 @@ test('W100 B12 · 방향 그림과 위치 검사, 정확한 부위, 보내기를
       await parts.getByRole('button', { name: /오른쪽 위/ }).click()
       await expect(page.locator('.stage-title h1')).toHaveText('부위(오른쪽 위)')
       await expect(directionTab).toHaveAttribute('aria-current', 'step')
+      await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
       await expect(todo.locator('.ws-next')).toHaveText('부위 만들기')
       await button(page, '방향 그림 열기').click()
       await todo.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(map.locator('[data-tab=send]')).toHaveAttribute('aria-current', 'step')
-      await expect(page.getByRole('region', { name: '보낼 판' })).toBeVisible()
+      await expect(page.getByRole('region', { name: '게임에 보내기' })).toBeVisible()
     } finally { await app.close() }
   } finally { await rm(temp, { recursive: true, force: true }) }
 })

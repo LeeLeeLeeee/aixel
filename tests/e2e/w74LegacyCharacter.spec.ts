@@ -3,15 +3,17 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
 import { createAsset, openAsset, saveAssetMeta } from '../../src/core/asset'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { setJoints } from '../../src/core/methods/pixel/rigChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
-import { CLEAN, JOINTS, PIXEL, TOUCH, readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
+import { CLEAN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec } from '../../src/core/stages/character'
 import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
-import { versionRef } from '../../src/core/stages/state'
-import { seedTouch } from '../fixtures/rigCharacter'
+import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
+import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
 import { backToTaskScreen, openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
@@ -32,6 +34,49 @@ async function seedQuarter(f: Awaited<ReturnType<typeof lnFixture>>) {
   await seedTouch(asset, picture, ['#ecb572', blue])
   return asset
 }
+
+test('B16b 관절 작업본만 있는 옛 리그를 보기 메뉴에서 검사하고 확정한다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: prepare and check the joint draft')
+  const f = await lnFixture('관절 작업본만 있는 옛 리그')
+  try {
+    await f.settings({ pythonPath })
+    const { asset } = await createCharacter(f.library.root, { name: '옛 두발 리그', request: '두발 캐릭터',
+      gameId: null, partRig: 'biped', mannequin: false })
+    const picture = blankImage(32, 32)
+    for (let y = 8; y < 27; y++) for (let x = 11; x < 22; x++) setPixel(picture, x, y, blue)
+    await seedTouch(asset, picture, [blue])
+    const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+    const touch = await new StageStore<PixelDocument>(asset, TOUCH).readDraft()
+    await pixel.createDraft(touch.document, 'human', { inputs: [], startedFrom: null })
+    await pixel.commitVersion('human')
+    const target = { root: f.library.root, assetId: asset.meta.assetId, stageId: JOINTS }
+    await runTestRigStage(target, pythonPath, '스크립트')
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    const { document } = await joints.readDraft()
+    await saveStageArtifacts(await stageContext(target), document, { checks: [], proposals: [] })
+    expect(await joints.latestVersion()).toBeNull()
+    expect(await parts.hasDraft()).toBe(false)
+    await f.run(async (page) => {
+      await button(page, '옛 두발 리그').click()
+      await page.locator('button[data-tab=joints]').click()
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '부위 검사와 확정' }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('관절')
+      await expect(page.getByText(/필수 검사 [1-9][0-9]*개 통과/)).toBeVisible()
+      await expect(page.getByText('알림 0개')).toBeVisible()
+      await button(page, '펼치기').click()
+      await expect(page.getByText('알림 통과 · 떨어진 점 0칸')).toBeVisible()
+      const confirm = button(page, '1판으로 확정')
+      await expect(confirm).toBeEnabled({ timeout: 20_000 })
+      await confirm.click()
+      await expect.poll(async () => (await joints.latestVersion())?.documentHash).toBe(documentHash(document))
+      expect(await parts.latestVersion()).toBeNull()
+    })
+  } finally {
+    await f.dispose()
+  }
+})
 
 test('W100 B3 · 지도에서 부위 리그 메뉴를 열고 모형과 방향을 더한다', async () => {
   const f = await lnFixture('단계 더하기')
@@ -88,7 +133,7 @@ test('W100 B3 · 2D 그림과 PNG 한 장으로 시작한 캐릭터는 단계 �
   }
 })
 
-test('W100 B3 · 이름과 검사 설정, 내부 단계, 방향, 보내기를 한 틀에서 연다', async () => {
+test('W100 B3 · 이름과 검사 설정, 손질, 방향, 보내기를 한 틀에서 연다', async () => {
   const f = await lnFixture('지도 메뉴', onboarding)
   try {
     await f.settings()
@@ -109,28 +154,28 @@ test('W100 B3 · 이름과 검사 설정, 내부 단계, 방향, 보내기를 �
       await expect(page.getByRole('dialog', { name: '캐릭터 정보' })).toContainText('캐릭터 · 픽셀')
       await page.keyboard.press('Escape')
       await map.locator('[data-tab=pose]').click()
-      await toStageScreen(page, '부위')
-      const detail = page.locator('.ws-stage-content')
-      await detail.getByRole('button', { name: '검사 설정', exact: true }).click()
+      await expect(button(page, '부위 검토 · AI ▾')).toBeVisible()
+      await page.locator('.ws-status .ws-checks-btn').click()
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      await checks.getByRole('button', { name: '검사 설정', exact: true }).press('Enter')
       const settings = page.getByRole('dialog', { name: '검사 설정' })
       await expect(settings).toContainText('외곽선')
-      await page.keyboard.press('Escape')
-      await page.locator('.ws-status .ws-checks-btn').click()
-      await page.getByRole('dialog', { name: '검사 목록' }).getByRole('button', { name: '검사 설정' }).click()
       await settings.locator('.asset-checks > summary').click()
       const review = settings.getByRole('button', { name: /다른 모델의 검토 모두/ })
       await expect(review).toHaveAccessibleName('다른 모델의 검토 모두 끄기')
-      await review.click()
+      await review.press('Space')
       await expect(review).toHaveAccessibleName('다른 모델의 검토 모두 켜기')
-      await expect(detail.locator('.stage-review-status')).toContainText('꺼 둠')
       await settings.getByRole('button', { name: '검사 목록', exact: true }).click()
       const row = page.getByRole('dialog', { name: '검사 목록' }).locator('.ws-check').first()
       await row.click()
       await expect(row).toHaveAttribute('aria-pressed', 'true')
       await page.keyboard.press('Escape')
+      await button(page, '부위 검토 · AI ▾').click()
+      await expect(page.getByRole('dialog', { name: '부위 검토' }).locator('.stage-review-status')).toContainText('꺼 둠')
+      await page.keyboard.press('Escape')
       await map.locator('[data-tab=touch]').click()
-      await toStageScreen(page, '손질')
-      await toStageScreen(page, '픽셀')
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+      await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
       await expect(map).toBeVisible()
       const directions = map.locator('[data-tab=directions]')
       await directions.click()
@@ -139,13 +184,15 @@ test('W100 B3 · 이름과 검사 설정, 내부 단계, 방향, 보내기를 �
       await expect(add.locator('#add-directions-why')).toContainText('옆모습 게임')
       await add.getByRole('button', { name: '닫기' }).click()
       await map.locator('[data-tab=send]').click()
-      await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
+      const send = page.getByRole('region', { name: '게임에 보내기' })
+      await expect(send.getByRole('region', { name: '보낼 것' })).toBeVisible()
       await expect(map).toBeVisible()
       await backToLibrary(page)
       await button(page, '보낼 캐릭터').click()
       await map.locator('[data-tab=send]').click()
-      await page.locator('.ws-next').filter({ hasText: '게임에 보내기' }).click()
-      await expect(page.getByRole('region', { name: 'aixel 보관함' })).toContainText('1번째 묶음')
+      await expect(page.locator('.ws-next')).toHaveText('보내기')
+      await page.locator('.ws-next').click()
+      await expect(send.getByRole('region', { name: '보낸 묶음' })).toContainText('1번째 묶음')
       const bundle = JSON.parse(await readFile(join(f.bundleDir(sendable.meta.assetId), 'export.json'), 'utf8'))
       expect(bundle).toMatchObject({ name: '보낼 캐릭터', exportVersion: 1 })
     })
@@ -163,8 +210,7 @@ test('W100 B3 · 목표 메뉴에서 삭제 키를 막고 떠난 편집기의 �
       await button(page, '톨').click()
       const map = page.locator('.ws-map')
       await map.locator('[data-tab=touch]').click()
-      await toStageScreen(page, '손질')
-      await page.locator('.ws-next').click()
+      await button(page, '직접 칠하기').click()
       const canvas = page.locator('.ed-hit')
       await expect(canvas).toBeVisible()
       await button(page, '사각형 선택').click()
@@ -175,7 +221,7 @@ test('W100 B3 · 목표 메뉴에서 삭제 키를 막고 떠난 편집기의 �
       await page.mouse.up()
       await expect(page.locator('.ed-region')).toBeVisible()
       const before = documentHash((await touch.readDraft()).document)
-      const goal = map.locator('.ws-goal button[aria-haspopup=menu]')
+      const goal = map.getByRole('button', { name: '이 캐릭터의 목표 움직임까지', exact: true })
       await goal.click()
       const goalMenu = map.getByRole('menu')
       await expect(goalMenu).toBeVisible()
@@ -188,7 +234,7 @@ test('W100 B3 · 목표 메뉴에서 삭제 키를 막고 떠난 편집기의 �
       const pending = await pauseIpc(app, 'editor:act', { before: true, error: '편집 저장 충돌 시험' })
       await page.keyboard.press('Delete')
       await pending.wait(3000)
-      await map.locator('[data-tab=design]').click()
+      await map.getByRole('button', { name: '시안 끝', exact: true }).click()
       await expect(page.locator('[data-workspace-design]')).toBeVisible()
       await pending.resume()
       await expect(page.getByRole('status').filter({ hasText: '떠난 화면의 편집 저장 안 됨' })).toContainText('편집 저장 충돌 시험')
@@ -274,8 +320,9 @@ test('W100 B3 · 할 일에서 연 기본·방향별 걷기 편집기는 지도�
       const map = page.locator('.ws-map')
       for (const [stage, issue] of findings) {
         await map.locator('[data-tab=touch]').click()
-        await toStageScreen(page, '손질')
-        const finding = page.getByRole('region', { name: '할 일', exact: true }).locator('.todo-group').filter({ hasText: issue })
+        await page.locator('.ws-status .ws-checks-btn').click()
+        const finding = page.getByRole('dialog', { name: '검사 목록' })
+          .getByRole('region', { name: '할 일', exact: true }).locator('.todo-group').filter({ hasText: issue })
         await expect(finding).toBeAttached()
         const other = finding.locator('xpath=ancestor::details[contains(@class, "todo-other") and not(@open)]/summary')
         if (await other.count()) await other.click()
@@ -414,43 +461,77 @@ test('K01b · 픽셀 원본 없는 쿼터 두발의 손질 2판과 출처', asyn
 test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위에서 복귀', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   test.setTimeout(120_000)
-  const f = await lnFixture('옛 단계 결과 왕복', onboarding)
+  const f = await lnFixture('지도 요청 상세 왕복', onboarding)
   try {
     await f.settings({ pythonPath })
     const asset = await openAsset(f.library, tolId)
     const pixel = new StageStore<PixelDocument>(asset, PIXEL)
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
-    const pixelBefore = await pixel.latestVersion()
+    const pixelBefore = (await pixel.latestVersion())!
     const jointsBefore = await joints.latestVersion()
+    const doc = (await pixel.readDraft()).document
+    const layer = doc.layers.find((entry) => entry.kind === 'pixel')!
+    const grid = await layerGrid(doc, { blobs: asset.blobs }, layer, doc.frames[0].id)
+    const color = grid.cells[0] === null ? doc.palette[0] : null
+    const change: CellsChange = { type: 'cells', layerId: layer.id, frameId: doc.frames[0].id,
+      cells: [{ x: 0, y: 0, before: grid.cells[0], after: color }] }
+    const edited = await pixel.saveEdit({
+      author: 'human', reason: '픽셀 한 칸 고침', baseHash: documentHash(doc), changes: [change]
+    })
+    expect(edited).not.toBeNull()
+    const handHash = documentHash((await pixel.readDraft()).document)
+    expect(handHash).not.toBe(documentHash(doc))
     await f.run(async (page) => {
       await button(page, '톨').click()
       await toTaskScreen(page, '픽셀 손질')
-      await toStageScreen(page, '픽셀')
+      await button(page, '픽셀 다시 계산').click()
+      await expect(page.locator('.ws-map')).toBeVisible()
+      await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
+      await expect(page.locator('.stage-title h1')).toHaveText('픽셀')
+      await expect(page.getByText('같은 규칙으로 다시 계산 · 결과를 받으면 작업본 변경')).toBeVisible()
       await button(page, '픽셀 다시 계산').click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
+      expect(documentHash((await pixel.readDraft()).document)).toBe(handHash)
       await backToTaskScreen(page, '픽셀 손질')
-      await expect(page.getByRole('status', { name: '확인 필요' })).toBeVisible()
-      await button(page, '결과 보기 · 단계 화면').click()
+      await expect(page.locator('.ws-next')).toHaveText('결과 보기')
+      await page.locator('.ws-next').click()
       await expect(page.locator('.stage-title h1')).toHaveText('픽셀')
       await button(page, '받기').click()
       await expect(button(page, '받기')).toHaveCount(0)
       await expect(page.locator('.stage-title h1')).toHaveText('픽셀')
       expect(await pixel.latestVersion()).toEqual(pixelBefore)
+      expect(documentHash((await pixel.readDraft()).document)).not.toBe(handHash)
       await backToTaskScreen(page, '픽셀 손질')
 
-      await toTaskScreen(page, '자세 확인')
-      await toStageScreen(page, '관절')
+      const before = (await joints.readDraft()).document
+      const rig = before.layers.find((entry) => entry.kind === 'rig-part' && entry.skeleton)!
+      if (rig.kind !== 'rig-part' || !rig.skeleton) throw new Error('관절 리그 필요')
+      const bone = rig.skeleton.bones[0]
+      const after = { ...bone.pivot, x: bone.pivot.x === before.width - 1 ? bone.pivot.x - 1 : bone.pivot.x + 1 }
+      expect(await joints.saveEdit({
+        author: 'human', reason: '관절 한 칸 옮김', baseHash: documentHash(before),
+        changes: setJoints(before, rig.id, { pivots: { [bone.id]: { before: bone.pivot, after } } })
+      })).not.toBeNull()
       const initialJointsDraft = await joints.readDraft()
+      expect(documentHash(initialJointsDraft.document)).not.toBe(documentHash(before))
+      await page.locator('.ws-map [data-tab="joints"]').click()
+      await button(page, '관절 다시 계산').click()
+      await expect(page.locator('.ws-map')).toBeVisible()
+      await expect(page.locator('.ws-internal-stages')).toHaveCount(0)
+      await expect(page.locator('.stage-title h1')).toHaveText('관절')
+      await expect(page.getByText('같은 규칙으로 다시 계산 · 결과를 받으면 작업본 변경')).toBeVisible()
       await button(page, '관절 다시 계산').click()
       await expect(button(page, '버리기')).toBeEnabled({ timeout: 60_000 })
+      expect((await joints.readDraft()).document).toEqual(initialJointsDraft.document)
       await button(page, '버리기').click()
       await expect(button(page, '버리기')).toHaveCount(0)
       await expect(page.locator('.stage-title h1')).toHaveText('관절')
       expect(await joints.latestVersion()).toEqual(jointsBefore)
       expect((await joints.readDraft()).document).toEqual(initialJointsDraft.document)
-      await toStageScreen(page, '부위')
-      await expectHitHeight(button(page, '픽셀 손질로 돌아가기'))
-      await backToTaskScreen(page, '픽셀 손질')
+      await page.locator('.ws-map [data-tab="pose"]').click()
+      const touchTab = page.locator('.ws-map [data-tab="touch"]')
+      await expectHitHeight(touchTab)
+      await toTaskScreen(page, '픽셀 손질')
       await toTaskScreen(page, '자세 확인')
       await expect(page.getByRole('banner')).toContainText('톨')
     })
@@ -477,12 +558,14 @@ test('K03 · 톨에서 정리 없이 넘기면 기존 손질 판을 보존하고
     await f.run(async (page) => {
       await button(page, '톨').click()
       await toTaskScreen(page, '픽셀 손질')
-      await toStageScreen(page, '정리')
+      await button(page, '정리 후보').click()
+      await page.getByRole('region', { name: '정리 후보 검토' }).getByRole('button', { name: '정리 다시 계산' }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('정리')
       await button(page, '정리 다시 계산').click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
       await button(page, '정리 없이 넘기기').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('손질')
-      await expect(page.getByText(`정리 ${cleanBefore.version + 1}판 확정`, { exact: true })).toBeVisible()
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+      await expect(page.locator('.ws-map [data-tab="touch"]')).toHaveAttribute('aria-current', 'step')
       const skipped = await clean.readVersion(cleanBefore.version + 1)
       expect(skipped.inputs).toEqual([versionRef(asset, base)])
       expect(skipped.documentHash).toBe(base.documentHash)

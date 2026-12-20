@@ -1769,7 +1769,10 @@ export function Editor({
   }
   const zoomTo = (z: number): void => setManualZoom(Math.max(1, Math.min(48, z)))
   const viewMenu: WorkspaceCommand[] = [
-    ...(character?.legacyRig && partStage && onOpenStage ? [{ id: 'stage', label: '단계 화면', run: () => onOpenStage('06-parts') }] : []),
+    ...(character?.legacyRig && (partStage || character.legacyJointsOnly) && onOpenStage ? [{
+      id: 'stage', label: mapped ? '부위 검사와 확정' : '단계 화면',
+      run: () => onOpenStage(character.legacyJointsOnly ? '05-joints' : '06-parts')
+    }] : []),
     ...([['plain', '그대로'], ['shape', '실루엣'], ['grey', '흑백']] as const).map(([id, label]) => ({ id: `look-${id}`, label, on: look === id, run: () => setLook(id) })),
     { id: 'flip', label: '좌우 뒤집어 보기', on: flip, run: () => setFlip(!flip) },
     { id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) },
@@ -1974,6 +1977,8 @@ export function Editor({
   const canvasBar: CanvasBarProps = {
     controls: bodyWork && poseView === 'joints' ? <>
       {bodyWork.aiJoints && <button type="button" className="ws-btn" onClick={bodyWork.aiJoints}>AI로 관절 놓기</button>}
+      {bodyWork.redoJoints && <button type="button" className="ws-btn" disabled={!!bodyWork.redoJoints.disabledWhy}
+        title={bodyWork.redoJoints.disabledWhy ?? undefined} onClick={bodyWork.redoJoints.run}>{bodyWork.redoJoints.label}</button>}
       <button type="button" className="ws-btn" aria-pressed={jointSymmetry}
       disabled={comparing} onClick={() => setJointSymmetry(!jointSymmetry)}>대칭으로 옮기기</button></>
       : bodyWork && poseView === 'pose' ? <>
