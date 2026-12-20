@@ -14,7 +14,7 @@ export interface PoseCopy {
   confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
   amounts?: Partial<Record<Direction, number>>
 }
-export interface PoseDirection { dir: Direction; flip?: Direction; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+export interface PoseDirection { dir: Direction; flip?: Direction; stageId?: string; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
 export interface PoseSession {
   fit: MannequinFit
   camera: PoseCamera

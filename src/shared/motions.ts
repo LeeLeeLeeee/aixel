@@ -220,6 +220,7 @@ export interface MotionPlan {
 }
 
 export interface MotionSummary {
+  poseId?: string
   stageId: string
   name: string
   version: number | null

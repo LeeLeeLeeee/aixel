@@ -17,6 +17,8 @@ import { graphLock } from './state'
 import { motionForBody } from '../../shared/bodyMotion'
 import { StageStore } from '../stage'
 import type { PixelDocument } from '../methods/pixel/document'
+import { polishPlan } from './motionPolishPlan'
+import { readPolish, syncPolishCuts } from './motionPolishState'
 import { latestReference, motionStageId, readMotion, type MotionSettings } from './motions'
 import { addModelDirections, createModelMotion, modelMotionNameProblem, takeModelVersion, type PoseProjection } from './modelMotion'
 import { planWithDraftTimes } from './plannedMotion'
@@ -54,9 +56,9 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
     const store = new StageStore<PixelDocument>(asset, motionStageId(stage))
     const settings = await readMotion(store)
     if (settings.dir !== dir || !isPoseCopy(settings, copy)) return
-    if (!await exists(join(store.dir, 'polish.json'))) return { registered: true }
+    if (!await exists(join(store.dir, 'polish.json'))) return { registered: true, stageId: store.stageId }
     const polishedIds = (await store.readDraft()).document.frames.map(f => f.id)
-    return { registered: true, polishedStage: store.stageId, polishedIds }
+    return { registered: true, stageId: store.stageId, polishedStage: store.stageId, polishedIds }
   }
   const directions = await Promise.all(dirs.map(async ({ dir, flip }, i) => ({
     dir, flip, ...(!flip && await registration(i ? dir : undefined)),
@@ -196,6 +198,12 @@ export async function poseSession(target: Target, action: PoseAction, options: O
     saved.confirmed = document.cuts.map(({ id, support, held }) => ({ id, support, held }))
     saved.amounts = Object.fromEntries(session.directions.map(d => [d.dir, d.amount]))
     await writeJsonAtomic(path(asset), look)
+    if (action.type !== 'confirmCuts') return
+    for (const stage of registered) {
+      const previous = await readPolish(stage)
+      if (!previous) continue
+      await syncPolishCuts(stage, previous, await polishPlan(asset, await readMotion(stage), options))
+    }
   })
   return poseContext(await stageAsset(target), action.id)
 }

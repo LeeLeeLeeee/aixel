@@ -95,7 +95,7 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
   const cuts: PolishCut[] = []
   for (const [i, frame] of frames.entries()) {
     const id = doc.cuts[i].id
-    const data = cutRgba(fit, frame.pose, width, height, true, motionGround(doc))
+    const data = cutRgba(fit, frame.pose, width, height, true, motionGround(doc), frame.model)
     const pose = await asset.blobs.put(encodePng({ width, height, data }), 'png')
     const root = frame.model.template.parts.find(p => !p.parent)!.id
     const anchors = projectJoints(fit, frame.model).filter(j => j.kind === 'joint' && (j.part === root || frame.support.includes(j.part)))

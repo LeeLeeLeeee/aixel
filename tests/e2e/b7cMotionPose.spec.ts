@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { readPolish } from '../../src/core/stages/motionPolishState'
+import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { readMotion, latestReference } from '../../src/core/stages/motions'
+import { readMotion, openMotion } from '../../src/core/stages/motions'
 import { openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { openAsset } from '../../src/core/asset'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { tallCopy } from './w81AssetFixture'
 
 for (const camera of ['side', 'top-down', 'quarter'] as const) {
-  test(`B7c · ${camera} · AI 없이 걷기 사본 열기`, async () => {
+  test(`B7c · ${camera} · 걷기 사본 열기`, async () => {
     const { fixture, assetId, open } = await tallCopy(`B7c ${camera}`)
     try {
       const asset = await openAsset(fixture.library, assetId)
@@ -36,6 +36,7 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual({})
         await expect(screen.getByText('■ 멈춤')).toBeVisible()
         if (camera !== 'side') return
+        test.slow()
         await screen.locator('.primary').click()
         await expect(screen.getByRole('status')).toContainText('키 확정', { timeout: 30000 })
         const current = await openAsset(fixture.library, assetId)
@@ -57,17 +58,22 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         const original = await readLibraryVersion(fixture.library, 'motion', model.motionId, model.version)
         if (original.kind !== 'motion') throw new Error('동작 판이 없습니다.')
         expect(original.cuts[1]).not.toHaveProperty('support')
-        const setup = (await latestReference(current, 'rig'))!.document
-        const frames = original.cuts.map(c => ({ id: c.id, durationMs: c.ms }))
-        const mark = blankImage(1, 1)
-        setPixel(mark, 0, 0, setup.palette[0])
-        const image = await current.blobs.put(encodePng(mark), 'png')
-        const cels = Object.fromEntries(frames.map((f, i) => [f.id, { x: i, y: i, z: 0, image }]))
-        const tags = [{ name: '걷기', from: frames[0].id, to: frames.at(-1)!.id, direction: 'forward' as const, repeat: 0 }]
-        await stage.createDraft({ ...setup, frames, tags, layers: [{ kind: 'pixel', id: 'paint', name: '손질', visible: true, cels }] }, 'human')
-        const polish = join(stage.dir, 'polish.json')
-        await writeFile(polish, '{"preserve":true}')
+        await screen.getByRole('button', { name: '다듬기 · AI', exact: true }).click()
+        const work = page.locator('.motion-polish')
+        await work.getByRole('button', { name: /컷 받기/ }).click({ timeout: 60000 })
+        await expect(work.getByRole('button', { name: '직접 손질' })).toBeVisible({ timeout: 30000 })
+        const doc = (await stage.readDraft()).document
+        const frames = doc.frames
+        const id = frames[1].id
+        const at = doc.layers.findIndex(l => l.kind === 'pixel' && l.visible && l.cels[id])
+        const layer = doc.layers[at]
+        if (layer?.kind !== 'pixel') throw new Error('손질할 층이 없습니다.')
+        const x = layer.cels[id].x
+        await stage.saveEdit({ author: 'human', reason: '손질', baseHash: documentHash(doc),
+          changes: [{ type: 'value', path: ['layers', at, 'cels', id, 'x'], before: x, after: x + 1 }] })
         const layers = (await stage.readDraft()).document.layers
+        await work.getByRole('button', { name: '자세', exact: true }).click()
+        await cut.locator('button').first().click()
         const time = await cut.locator('.mp-time').boundingBox()
         await page.mouse.move(time!.x + 5, time!.y + 5)
         await page.mouse.down()
@@ -104,15 +110,33 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         await expect(screen.locator('.mp-cuts article')).toHaveCount(frames.length + 1)
         await screen.getByText('▶ 원래 속도').click()
         await screen.getByText('새 구성으로 바뀐 컷만 다시 다듬기').click()
-        await expect(screen).toHaveCount(0, { timeout: 30000 })
+        await expect(work).toBeVisible({ timeout: 90000 })
         const revised = (await stage.readDraft()).document
         expect(revised.frames).toHaveLength(frames.length + 1)
         expect(revised.frames.map(f => f.id)).toEqual((await readMotion(stage)).model!.cutIds)
         expect(revised.frames.slice(3)).toEqual(saved.frames.slice(1, -1))
-        const kept = { ...cels }
-        delete kept[frames.at(-1)!.id]
-        expect(revised.layers).toEqual([{ ...layers[0], cels: kept }])
-        expect(await readFile(polish, 'utf8')).toBe('{"preserve":true}')
+        const kept = revised.layers.find(l => l.id === layer.id)
+        expect(kept?.kind === 'pixel' && kept.cels[id].x).toBe(x + 1)
+        expect(revised.layers.every(l => l.kind !== 'pixel' || !l.cels[frames.at(-1)!.id])).toBe(true)
+        const state = (await readPolish(stage))!
+        expect(state.received[id]).toBeTruthy()
+        const added = revised.frames.slice(1, 3).map(f => f.id)
+        for (const fid of added) {
+          expect(revised.layers.some(l => l.kind === 'pixel' && l.cels[fid])).toBe(true)
+          expect(state.received[fid]).toBeUndefined()
+        }
+        const target = { root: fixture.library.root, assetId, stageId: 'motion-' + current.meta.motions['걷기'] }
+        const result = (await openMotion(target)).polish!.frames
+        const expected = result.filter(f => (f.stale || !f.received) && !f.hand).map(f => f.id)
+        expect(expected).toEqual(expect.arrayContaining(added))
+        expect(expected).not.toContain(id)
+        const receive = work.getByRole('button', { name: `${expected.length}컷 받기` })
+        await expect(receive).toBeEnabled({ timeout: 60000 })
+        const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target)
+        const job = runs.find(r => r.target.stageId === target.stageId)!.task
+        expect(job.kind === 'stage' && job.polish?.cuts).toEqual(expected)
+        await receive.click()
+        await expect(work.locator('.polish-strip')).toContainText('손질')
       })
     } finally {
       await fixture.dispose()
