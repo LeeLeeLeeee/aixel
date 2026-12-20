@@ -6,6 +6,7 @@ import type { GuideProblem, PartGuides } from './partGuides'
 import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, PixelLogicalSize, RunChoice } from './runs'
 import type { CheckReport, InputVersionRef, StageGraph, StageId, StageTarget, StageVersionRow, StageView } from './stages'
 
+export type CharacterGoal = 'stand' | 'move'
 export type CharacterTaskId = 'design' | 'pixel' | 'pose'
 export type CharacterTaskTarget = Omit<StageTarget, 'stageId'> & { taskId: CharacterTaskId }
 
@@ -34,6 +35,7 @@ export interface CharacterTaskView {
 }
 
 export interface CharacterTasksView {
+  goal?: CharacterGoal
   graph: StageGraph
   stages: StageView[]
   /** Empty for assets that use the original stage screens. */

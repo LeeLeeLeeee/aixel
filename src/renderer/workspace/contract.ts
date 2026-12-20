@@ -4,6 +4,7 @@
  * the zones with its own tools, canvas, palette and timeline rows, and gives the frame its commands and state as data.
  */
 
+import type { CharacterGoal } from '../../shared/characterTasks'
 import type { CharacterStep } from '../../shared/characterSteps'
 
 /** Fixed sizes in px for the 1280×720 content of a 1280×760 window (the window's title bar is 40). */
@@ -39,6 +40,11 @@ export const WORKSPACE_SIZE = {
 
 export interface CharacterNavigation {
   tasks: WorkspaceTaskGroup[]
+  /** 목표를 직접 고를 때만 meta.goal을 쓴다. 값이 없으면 모형·관절·부위 중 하나라도 확정했거나
+   * 대기 외 동작을 확정했을 때만 움직임까지다. 작업본·기준그림은 제외한다. 대기 이름은
+   * game-workbench/app/src/shared/motionNames.json의 idle(idle·대기·서 있기·서있기·stand)을 따른다.
+   * 동작 이름과 방향 동작의 원래 이름(of)은 NFC로 맞추고 양끝 공백과 대소문자 차이를 무시한다. */
+  goal?: { value: CharacterGoal; set: (goal: CharacterGoal) => Promise<void> }
   map?: (CharacterStep & { open?: () => void })[]
   todo?: {
     current: string

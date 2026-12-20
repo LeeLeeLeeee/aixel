@@ -7,6 +7,7 @@ import { finishOn, parseFinishSettings, type FinishSettings } from '../shared/fi
 import type { MigrationHold } from '../shared/migration'
 import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
+import type { CharacterGoal } from '../shared/characterTasks'
 import { HELD_ARMS, type HeldArm } from '../shared/heldArm'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
@@ -56,6 +57,7 @@ export interface AssetMeta {
   mannequin?: true
   /** M51 「들고 있는 팔」: the arm the basic motions leave as drawn. Omitted: the app's guess from the request (`heldArmOf`). */
   heldArm?: HeldArm
+  goal?: CharacterGoal
   /**
    * M11b: the body plan (몸 틀) of a `custom` part character, with the version it was made on (design v4 2-9): its
    * 모형 starts from this version, so a later version of the plan never changes it. 사람형 and 네발 keep `partRig`.
@@ -131,6 +133,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...(raw.goal === 'stand' || raw.goal === 'move' ? { goal: raw.goal } : {}),
     ...((HELD_ARMS as readonly unknown[]).includes(raw.heldArm) ? { heldArm: raw.heldArm as HeldArm } : {}),
     ...(raw.partRigAdded === true ? { partRigAdded: true as const } : {}),
     ...(raw.bodyPlan === undefined ? {} : { bodyPlan: parseBodyPlanRef(raw.bodyPlan) }),
@@ -209,7 +212,7 @@ export interface ReservedAsset {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -228,6 +231,7 @@ export async function createAsset(
     ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
+    ...(input.goal && { goal: input.goal }),
     ...(input.mannequin ? { mannequin: true as const } : {}),
     ...(input.bodyPlan ? { bodyPlan: parseBodyPlanRef(input.bodyPlan) } : {})
   }

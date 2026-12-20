@@ -12,6 +12,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { aiDraftStageId, createAiDraft, openAiDraft } from '../../src/core/aiDraft'
+import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { openAsset } from '../../src/core/asset'
 import type { ExportJson } from '../../src/core/exportBundle'
 import { sha256 } from '../../src/core/hash'
@@ -984,6 +985,45 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expectMotion(page, '걷기')
     })
 
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바뀐다', async () => {
+  const { fixture, assetId, open } = await tallCopy('W100 B2 목표')
+  try {
+    const asset = await openAsset(fixture.library, assetId)
+    for (const id of [MANNEQUIN_STAGE, '05-joints', '06-parts']) {
+      await rm(join(asset.dir, 'stages', id), { recursive: true, force: true })
+    }
+    const target = { root: fixture.library.root, assetId }
+    // 몸 판이 없는 톨 사본은 손질 1판을 작업본으로 열고 다시 확정하면 모형 지도로 들어간다.
+    const pixel = (await readCharacterTasks(target)).tasks.find((task) => task.id === 'pixel')!
+    await restoreVersionAsDraft({ ...target, taskId: 'pixel' }, { version: 1, draftHash: pixel.draftHash })
+    await open(async (page) => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await expect(page.getByRole('button', { name: '픽셀 손질 확정', exact: true })).toBeVisible()
+      await page.getByRole('button', { name: '픽셀 손질 확정', exact: true }).click()
+      const button = page.getByRole('button', { name: /^이 캐릭터의 목표/ })
+      const body = page.locator('.ws-map [data-tab=blocks] .ws-tab-word, .ws-map [data-tab=joints] .ws-tab-word')
+      await expect(button).toContainText('서 있기만')
+      await expect(body).toHaveText(['선택', '선택'])
+      await button.click()
+      await page.keyboard.press('ArrowDown')
+      await expect(page.getByRole('menuitemradio', { name: /움직임까지/ })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(button).toBeFocused()
+      expect((await openAsset(fixture.library, assetId)).meta.goal).toBeUndefined()
+      for (const [value, label, status] of [['move', '움직임까지', '추천'], ['stand', '서 있기만', '선택']]) {
+        await button.click()
+        await page.getByRole('menuitemradio', { name: new RegExp(label) }).click()
+        await expect(button).toContainText(label)
+        await expect(body).toHaveText([status, status])
+        await expect(page.locator('.ws-map [data-tab=pose] .ws-tab-word')).toHaveText('선택')
+        expect((await openAsset(fixture.library, assetId)).meta.goal).toBe(value)
+      }
+    })
   } finally {
     await fixture.dispose()
   }

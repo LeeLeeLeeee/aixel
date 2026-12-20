@@ -1,8 +1,14 @@
+import { readFile } from 'node:fs/promises'
+import { assetPaths, createAsset, parseAssetMeta } from '../../src/core/asset'
+import { createCharacter } from '../../src/core/stages/character'
+import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { setGoal } from '../../src/core/stages/motionPick'
+import { tempLibrary } from './helpers'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TodoBar } from '../../src/renderer/workspace/assets/TodoBar'
 import { describe, expect, it } from 'vitest'
-import { characterSteps, usesCharacterMap } from '../../src/shared/characterSteps'
+import { characterGoal, characterSteps, usesCharacterMap } from '../../src/shared/characterSteps'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { MotionSummary } from '../../src/shared/motions'
 import type { DesignCandidateRedraw, StageView } from '../../src/shared/stages'
@@ -27,6 +33,41 @@ const drawing = [stage('01-design', 1), stage('02-pixel', 1, { '01-design': 1 })
 const body = (touch: number) => [stage('mannequin', 1, { '04-touch': touch }),
   stage('05-joints', 1, { '04-touch': touch, mannequin: 1 }), stage('06-parts', 1, { '05-joints': 1 })]
 const walk: MotionSummary = { stageId: 'motion-walk', name: '걷기', version: null, hasDraft: true, upstreamChanged: false, sourceVersion: 1 }
+
+describe('이 캐릭터의 목표', () => {
+  it.each(['idle', 'IDLE', 'stand', ' Stand ', '대기', '서 있기', '서있기', '기준그림'])('%s만 확정하고 걷기는 작업본이면 서 있기만', (name) => {
+    const confirmed = { ...walk, name, version: 1, hasDraft: false }
+    expect(characterGoal(character(drawing), [confirmed, walk])).toBe('stand')
+    expect(characterGoal(character(drawing), [{ ...confirmed, name: name + '-n', direction: { of: name, dir: 'n' } }])).toBe('stand')
+    expect(characterGoal(character(drawing), [confirmed, { ...walk, version: 1 }])).toBe('move')
+  })
+
+  it.each(['mannequin', '05-joints', '06-parts'])('%s 한 단계만 확정해도 움직임까지이고 직접 고른 목표가 우선이다', (id) => {
+    const view = character([stage(id, 1)])
+    expect(characterGoal(view, [])).toBe('move')
+    expect(characterGoal({ ...view, goal: 'stand' }, [{ ...walk, version: 1 }])).toBe('stand')
+    expect(characterSteps({ ...view, goal: 'stand' }, []).find(s => s.version === 1)?.status).toBe('끝')
+  })
+
+  it('몸 종류와 모형 설정만 있어도 기본값을 저장하지 않고 고른 목표만 기록한다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '사람', request: '사람', gameId: null, partRig: 'biped', mannequin: true })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    const read = () => readFile(assetPaths.meta(asset.dir), 'utf8')
+    const before = await read()
+    const tasks = await readCharacterTasks(target)
+    expect(tasks.goal).toBeUndefined()
+    expect(characterGoal(tasks, [])).toBe('stand')
+    expect(await read()).toBe(before)
+    for (const goal of ['move', 'stand'] as const) {
+      await setGoal(target, goal)
+      expect(parseAssetMeta(JSON.parse(await read()))).toEqual({ ...parseAssetMeta(JSON.parse(before)), goal })
+      expect((await readCharacterTasks(target)).goal).toBe(goal)
+    }
+    const made = await createAsset(lib, { kind: 'character', method: 'pixel', name: '새 사람', goal: 'move' })
+    expect(parseAssetMeta(JSON.parse(await readFile(assetPaths.meta(made.dir), 'utf8'))).goal).toBe('move')
+  })
+})
 
 describe('픽셀 캐릭터 단계 지도', () => {
   it('돌쇠는 손질 2판과 몸 1판이 맞고 걷기 작업본이 있다', () => {
@@ -92,7 +133,7 @@ describe('픽셀 캐릭터 단계 지도', () => {
   it('비어 있는 모형은 추천, 그래프에 없으면 선택 · 더하기', () => {
     const model = stage('mannequin')
     model.heldWhy = '손질 확정 전'
-    const steps = characterSteps(character([stage('01-design'), model]), [])
+    const steps = characterSteps({ ...character([stage('01-design'), model]), goal: 'move' }, [])
     expect(steps[0].status).toBe('필요')
     expect(steps.find((s) => s.kind === 'blocks')).toMatchObject({ status: '추천', add: false, lockedWhy: model.heldWhy })
     expect(characterSteps(character(drawing), []).find((s) => s.kind === 'blocks')).toMatchObject({ status: '선택', add: true })

@@ -188,6 +188,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
   const guideJoints = (jointCheck as { guideJoints?: GuideJointFinding[] } | undefined)?.guideJoints ?? []
   const count = pose?.view.guides?.groups.length
   return {
+    ...(asset.meta.goal && { goal: asset.meta.goal }),
     graph, stages, tasks, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
     pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null
   }

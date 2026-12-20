@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
-import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
+import { keyEditDraft, setGoal, setHeldArm, tryCut } from '../core/stages/motionPick'
 import { createPlannedDirection, createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import type { AiPlanCut } from '../shared/motionPlan'
 import { readLibraryVersion } from '../core/mannequinLibrary'
@@ -10,6 +10,7 @@ import { findRigLayer } from '../core/methods/pixel/rigChanges'
 import { readPinned } from '../core/stages/state'
 import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { knownPartLabel } from '../shared/partNames'
+import type { CharacterGoal } from '../shared/characterTasks'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
 import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickReplan, type PickRequest, type PlanMotionRequest } from '../shared/motions'
@@ -108,6 +109,7 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
     tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, defaultId?: string) => keyEditDraft(target, doc, defaultId))
+  ipcMain.handle(MOTIONS_IPC.setGoal, (_event, target: Omit<StageTarget, 'stageId'>, goal: CharacterGoal) => setGoal(target, goal))
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
   ipcMain.handle(MOTIONS_IPC.rigPlanBones, async (_event, ...[target, sourceVersion]: Parameters<AixelMotionsApi['rigPlanBones']>) => {

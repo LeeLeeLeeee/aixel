@@ -1,4 +1,4 @@
-import type { CharacterTasksView } from './characterTasks'
+import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
 import { DIRECTIONS_STAGE, RIG_STAGES } from './rig'
@@ -25,6 +25,22 @@ export interface CharacterStep {
 
 const [design, pixel, clean, touch] = PIXEL_CHARACTER_BASE
 const [joints, parts] = RIG_STAGES
+
+// game-workbench/app/src/shared/motionNames.json의 idle. 방향별 동작은 원래 이름도 확인한다.
+const idleNames = ['idle', '대기', '서 있기', '서있기', 'stand']
+function standingName(name: string): boolean {
+  const normalized = name.normalize('NFC').trim().toLowerCase()
+  return normalized === '기준그림' || idleNames.includes(normalized)
+}
+
+/** 목표가 없는 옛 캐릭터는 몸 확정 판 또는 대기 외 동작의 확정 판이 있을 때만 움직임까지로 본다. */
+export function characterGoal(view: CharacterTasksView, motions: MotionSummary[]): CharacterGoal {
+  if (view.goal) return view.goal
+  if (view.stages.some(({ def, versions }) => versions.length && [MANNEQUIN_STAGE, joints, parts].includes(def.id))) return 'move'
+  const moving = motions.some(({ version, direction, name }) =>
+    version && !standingName(name) && !(direction && standingName(direction.of)))
+  return moving ? 'move' : 'stand'
+}
 
 /** Same exception as startedAtTouch, including imports that later got a pose task. */
 export function usesCharacterMap({ graph, stages }: CharacterTasksView): boolean {
@@ -76,8 +92,9 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     hand.status = '지금'
     hand.version = undefined
   }
-  stage('body', 'blocks', MANNEQUIN_STAGE, '추천')
-  stage('body', 'joints', joints, '추천')
+  const body = characterGoal(view, motions) === 'move' ? '추천' : '선택'
+  stage('body', 'blocks', MANNEQUIN_STAGE, body)
+  stage('body', 'joints', joints, body)
   stage('body', 'pose', parts, '선택')
   const standing = motions.find((m) => m.name === '서 있기')
   if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', status: '해당 없음' })
