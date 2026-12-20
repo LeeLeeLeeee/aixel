@@ -11,17 +11,18 @@ import { characterView } from '../partsToBody'
 import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
+import type { PixelDocument } from '../methods/pixel/document'
 import { type GameProfile } from '../profile'
 import { wordJosa } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
-import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
+import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type Direction, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import { boardForHeight, characterSizeProblem, type CharacterSize, type LibraryDesignPick } from '../../shared/stageSetup'
 import { readLibraryDesign } from './libraryDesigns'
 import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
-import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
+import { characterViewpoint, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
 import { assetBodyPlan, bodyPlan, bodyPlanFor, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
 import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
 import type { MannequinTemplate } from '../../shared/mannequin'
@@ -115,6 +116,16 @@ export async function directionDefaults(asset: AssetHandle, spec?: CharacterSpec
   if (gameId === null) return defaults
   const camera = await readProfile(asset.lib, gameId).then((profile) => profile.camera, () => undefined)
   return camera === undefined ? defaults : { view: defaults.view, camera }
+}
+
+/** The facing of the 04 picture used for the model, its rig, and part guides. */
+export async function bodyBaseDirection(asset: AssetHandle, touch?: PixelDocument, confirmedDirections?: PixelDocument | null): Promise<Direction> {
+  const base = touch?.directions?.base
+  if (base) return base
+  const directions = confirmedDirections === undefined
+    ? (await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion())?.document
+    : confirmedDirections
+  return directions?.directions?.base ?? characterViewpoint(await directionDefaults(asset), asset.meta).base
 }
 
 /**

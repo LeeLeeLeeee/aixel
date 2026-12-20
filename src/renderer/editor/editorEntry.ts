@@ -1,3 +1,4 @@
+import type { PixelConfirmNext } from '../../shared/characterTasks'
 import type { CharacterTaskId } from '../../shared/characterTasks'
 import type { TodoFocus } from '../../shared/characterTodos'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -44,6 +45,7 @@ export type StageOrigin = {
   fromTask?: string
   /** B7: 게임에 보내기 of a character with tasks, opened from its 일 줄. */
   send?: boolean
+  afterTouch?: PixelConfirmNext
 }
 
 export type MotionOrigin = {

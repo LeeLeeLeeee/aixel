@@ -2,10 +2,10 @@ import { expect, test, type ElectronApplication, type Locator, type Page } from 
 import { existsSync } from 'node:fs'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { PARTS, TOUCH } from '../../src/core/stages/character'
+import { DESIGN, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult, type PosePrepareRequest, type PoseTaskView } from '../../src/shared/characterTasks'
 import { toTaskScreen } from './stageScreen'
@@ -14,26 +14,38 @@ import { button, lnFixture, onboarding } from './w74LnFixture'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const soldierId = 'b5a4151c-9944-4dde-be3b-ee7cdc84c614'
 
-async function prepareSoldier(page: Page): Promise<void> {
+async function prepareSoldier(page: Page, asset: AssetHandle): Promise<void> {
   await button(page, '녹 병정').click()
   await toTaskScreen(page, '디자인 고르기')
-  await button(page, '이 시안 고르기').first().click()
-  const design = button(page, /^시안 \d+(로|으로) 확정 · 게임 크기 미리보기$/)
+  await button(page, '시안 1').click()
+  const design = button(page, '시안 1로 확정')
   await expect(design).toBeEnabled({ timeout: 60_000 })
   await design.click()
-  await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 2판')
+  await button(page, '건너뛰기').click()
+  await button(page, '픽셀화 요청 · AI').click()
+  await button(page, '받기 · 손질로').click({ timeout: 60_000 })
+  await expect.poll(async () => (await new StageStore<PixelDocument>(asset, DESIGN).latestVersion())?.version).toBe(2)
   await toTaskScreen(page, '픽셀 손질')
   const touch = button(page, '픽셀 손질 확정')
   await expect(touch).toBeEnabled({ timeout: 60_000 })
   await touch.click()
-  await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
-  await toTaskScreen(page, '자세 확인')
-  await button(page, '처음 모형 그대로 쓰기').click()
-  await expect(button(page, '자세 확인 확정')).toBeVisible({ timeout: 90_000 })
+  await expect.poll(async () => (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())?.version).toBe(1)
+  await page.locator('.ws-map [data-tab=blocks]').click()
+  await page.locator('.ws-crumb-menu').filter({ hasText: '모형' }).click()
+  await page.getByRole('menuitem', { name: '처음 모형 그대로 쓰기' }).click()
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText('부위로', { timeout: 90_000 })
+  await next.click()
+  await expect(next).toHaveText('몸 확인하고 확정', { timeout: 90_000 })
+}
+
+async function openGuideDetails(page: Page): Promise<void> {
+  await page.locator('summary').filter({ hasText: '울타리' }).click()
+  await button(page, '울타리 비교와 자르기 기록').click()
 }
 
 function poseControls(page: Page) {
-  const task = page.getByRole('region', { name: '지금 할 일' })
+  const task = page.locator('section.task-action[aria-label="지금 할 일"]')
   return {
     task,
     action: (name: string) => task.getByRole('button', { name, exact: true }),
@@ -92,6 +104,7 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   test.setTimeout(180_000)
   const f = await lnFixture('녹 병정 울타리', onboarding)
+  await f.ai.setPlan({ style: { pixelize: {} } })
   try {
     const wrapper = join(f.dir, 'python')
     const hold = join(f.dir, 'hold-cut')
@@ -129,7 +142,8 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
       const guideToggle = page.getByRole('button', { name: /^울타리 · (켬|끔)$/ })
       const returnNormally = button(page, '자세 확인으로 돌아가기')
 
-      await prepareSoldier(page)
+      await prepareSoldier(page, asset)
+      await openGuideDetails(page)
       await expect(list).toHaveCount(0)
       await expect(guideToggle).toHaveCount(0)
       const confirmSlot = await slot(confirm)
@@ -374,23 +388,28 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
   }
 })
 
-test('walkfix · 옛 규칙 안내와 보내기·동작 단추가 1440×900에서 한 카드에 들어간다', async () => {
+test('walkfix · 옛 규칙 안내와 단계 지도의 보내기·동작이 1440×900에서 보인다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   const f = await lnFixture('녹 병정 옛 자르기 안내', onboarding)
+  await f.ai.setPlan({ style: { pixelize: {} } })
   try {
     await f.settings({ pythonPath })
+    const asset = await openAsset(f.library, soldierId)
     await f.run(async (page, app) => {
-      await prepareSoldier(page)
+      await prepareSoldier(page, asset)
       const { task, action } = poseControls(page)
+      await openGuideDetails(page)
       const reason = page.getByPlaceholder('까닭', { exact: true })
       if (await reason.count()) await reason.fill('시험 그림의 자세를 확인했습니다.')
       await action('자세 확인 확정').click()
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+      await expect(page.locator('.ws-map [data-tab=pose]')).toContainText('끝 · 1판')
+      await expect.poll(async () => (await new StageStore<PixelDocument>(asset, PARTS).latestVersion())?.version).toBe(1)
       const mock = await guideReplies(app)
       await mock.show({ cutRule: { edited: true } })
       await button(page, '라이브러리').click()
       await button(page, '녹 병정').click()
-      await toTaskScreen(page, '자세 확인')
+      await page.locator('.ws-map [data-tab=pose]').click()
+      await openGuideDetails(page)
 
       await expect(action('새 규칙으로 다시 자르기')).toBeVisible()
       const text = task.getByText(/확정한 판/)
@@ -402,17 +421,20 @@ test('walkfix · 옛 규칙 안내와 보내기·동작 단추가 1440×900에�
         return new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size
       })
       expect.soft(lineCount).toBe(1)
-      const cardBox = (await task.boundingBox())!
-      const model = page.getByRole('region', { name: '모형', exact: true })
-      const modelBox = (await model.boundingBox())!
-      for (const name of ['게임에 보내기', '동작 만들기']) {
-        const control = action(name)
-        await expect(control).toBeVisible()
+      const map = page.getByRole('navigation', { name: '단계 지도' })
+      const send = map.locator('[data-tab=send]')
+      const motion = map.locator('[data-tab=new]')
+      const mapBox = (await map.boundingBox())!
+      for (const control of [send, motion]) {
+        await expect(control).toBeInViewport()
         const box = (await control.boundingBox())!
-        expect.soft(box.height).toBe(36)
-        expect.soft(box.y + box.height).toBeLessThan(cardBox.y + cardBox.height)
-        expect.soft(box.y + box.height).toBeLessThan(modelBox.y)
+        expect(box.y).toBeGreaterThanOrEqual(mapBox.y)
+        expect(box.y + box.height).toBeLessThanOrEqual(mapBox.y + mapBox.height)
       }
+      await send.click()
+      await expect(map.locator('[data-tab=send]')).toHaveAttribute('aria-current', 'step')
+      await motion.click()
+      await expect(page.getByRole('textbox', { name: '동작 이름', exact: true })).toBeVisible()
     })
   } finally {
     await f.dispose()

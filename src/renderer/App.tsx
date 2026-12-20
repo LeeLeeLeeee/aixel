@@ -66,13 +66,13 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { sendBack?: Screen; confirmOld?: boolean; old?: boolean; fromLibrary?: boolean; afterTouch?: PixelConfirmNext; runVisit?: number; errorArrival?: ErrorArrival; errorVersionId?: string })
+  | (StageOrigin & { sendBack?: Screen; confirmOld?: boolean; old?: boolean; fromLibrary?: boolean; runVisit?: number; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
   | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string; making?: MotionMaking } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
-  | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string } }
+  | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string; afterTouch?: PixelConfirmNext } }
   /** M26 「라이브러리 › 팔레트 › 이름」. */
   | { kind: 'palette'; id: string }
   /** M33e 경로 그리기. `back`: 연 화면(붙이거나 「돌아가기」를 누르면 그리로). */
@@ -385,6 +385,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || back?.kind === 'stage', fromTask })}
       onTask={back?.kind === 'stage' ? returnToOrigin : undefined}
+      taskLabel={back?.kind === 'stage' && back.afterTouch === 'blocks' ? '모형 칸으로' : undefined}
       // 리뷰 6: from the 모형 stage screen or the motion screen, the 모형's own stage opens the 자세 확인 task screen.
       onPoseTask={() => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: null })}
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null,
@@ -463,6 +464,16 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     }} keyboardTarget={keyboardTarget} key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
+      onModel={() => {
+        stageVisit.current++
+        setScreen(editorFrom({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, afterTouch: 'blocks', fromBatch }, MANNEQUIN_STAGE))
+      }}
+      onBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId: PARTS_STAGE, afterTouch: stageId === PARTS_STAGE ? 'pose' : 'blocks' } })}
+      onEditBody={(stageId, method, note, start) => {
+        stageVisit.current++
+        setScreen(editorFrom({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, afterTouch: 'pose', fromBatch },
+          stageId, { method, note, start }))
+      }}
       onSendDetails={(confirmOld) => {
         stageVisit.current++
         setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, send: true, sendBack: screen, confirmOld, fromBatch })
@@ -488,7 +499,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         setScreen({ kind: 'stage', assetId, stageId: '06-parts', note: null, old: true, fromBatch })
       }}>{children}</CharacterWork>
   }
-  if (want && want.kind !== 'stage') return <>{retainedLibrary}{work(want)}</>
+  if (want && want.kind !== 'stage' && !(want.kind === 'blocks' && want.fromModel)) return <>{retainedLibrary}{work(want)}</>
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
   const sendDetails = screen.kind === 'stage' ? screen : null
   if (library && origin?.kind === 'stage') {
@@ -570,6 +581,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.afterTouch === 'pose') return { kind: 'pose', resume: false }
   if (screen.fromBatch) return stage
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
+  if (screen.stageId === MANNEQUIN_STAGE) return { kind: 'blocks', fromModel: true }
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
   return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : stage
 }

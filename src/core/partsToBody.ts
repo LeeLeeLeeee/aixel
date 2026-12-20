@@ -21,7 +21,7 @@ import { findRigLayer } from './methods/pixel/rigChanges'
 import { partLabel } from './methods/pixel/rigNames'
 import { decodePng, type Rgba } from './png'
 import { StageStore, type InputRef } from './stage'
-import { directionDefaults, JOINTS, PARTS, readCharacterSpec, TOUCH } from './stages/character'
+import { bodyBaseDirection, directionDefaults, JOINTS, PARTS, readCharacterSpec, TOUCH } from './stages/character'
 import type { BodyGameSize } from '../shared/bodySize'
 import { body } from './stages/pictures'
 import { readPinned, versionRef } from './stages/state'
@@ -80,9 +80,10 @@ export async function characterView(asset: AssetHandle): Promise<MannequinFit['v
   return initialCharacterView(asset)
 }
 
-export async function initialCharacterView(asset: AssetHandle): Promise<MannequinFit['view']> {
-  const { camera, base } = characterViewpoint(await directionDefaults(asset), asset.meta)
-  const view = defaultView(camera, base)
+export async function initialCharacterView(asset: AssetHandle, touch?: PixelDocument): Promise<MannequinFit['view']> {
+  const { camera } = characterViewpoint(await directionDefaults(asset), asset.meta)
+  const picture = touch ?? (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())?.document
+  const view = defaultView(camera, await bodyBaseDirection(asset, picture))
   const gameId = asset.meta.profile?.gameId
   const picked = gameId ? await readCharacterElevation(asset.lib, gameId) : null
   return picked === null ? view : { ...view, elevation: picked }

@@ -568,7 +568,7 @@ async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<
   // M11b: the plan and version the asset names (design v4 2-9), so a later version never changes a new draft.
   const template = assetBodyPlan(ctx.asset.meta)
   if (!template) throw new Error('몸 틀이 있는 부위 캐릭터만 모형을 씁니다')
-  const fit = drawPoseFit(template, await initialCharacterView(ctx.asset), await body(ctx.asset, touch), ctx.asset.meta.initialPose === 't')
+  const fit = drawPoseFit(template, await initialCharacterView(ctx.asset, touch), await body(ctx.asset, touch), ctx.asset.meta.initialPose === 't')
   const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
   return { ...touch, layers: [...touch.layers, layer] }
 }

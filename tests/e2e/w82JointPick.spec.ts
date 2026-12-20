@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { tallCopy } from './w81AssetFixture'
-import { openStage } from './w82Tabs'
+import { currentStage, openStage } from './w82Tabs'
 import { StageStore, documentHash } from '../../src/core/stage'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { jointSnapshot } from '../../src/core/methods/pixel/rigOverlay'
 import { join } from 'node:path'
 
 test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async () => {
@@ -13,36 +14,53 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
       await page.setViewportSize({ width: 1280, height: 760 })
       const stage = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), '06-parts')
       const hash = async () => documentHash((await stage.readDraft()).document)
-      const shot = async (name: string, jointTimeline = false) => {
-        await expect(page.locator('.ws-timeline')).toHaveCount(jointTimeline ? 1 : 0)
+      const shot = async (name: string, below: 'timeline' | 'parts' | 'none' = 'none') => {
+        const timeline = page.locator('.ws-timeline')
+        await expect(timeline, name).toHaveCount(below === 'none' ? 0 : 1)
+        if (below === 'parts') await expect(timeline.getByRole('group', { name: '부위 품질 검사' })).toBeVisible()
         expect(await page.locator('.ws-bar-tools, .ws-palette, .ws-tools').evaluateAll(nodes =>
           nodes.filter(n => n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth).map(n => n.className))).toEqual([])
         if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, name + '.png') })
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(page.locator('.wa-body-lines')).toBeVisible()
-      await page.getByRole('button', { name: '몸 틀 겹치기' }).click()
+      const toolbar = page.getByRole('toolbar', { name: '그림 도구' })
+      await toolbar.getByRole('button', { name: '부위 경계', exact: true }).click()
       await expect(page.locator('.wa-body-lines')).toHaveCount(0)
-      await page.getByRole('button', { name: '도는 점 나누기' }).click()
-      await expect(page.getByRole('button', { name: '도는 점 합치기' })).toBeVisible()
-      await page.getByRole('button', { name: '붙는 점', exact: true }).click()
-      await expect(page.getByRole('button', { name: '붙는 점', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('textbox', { name: '동작 이름', exact: true })).toBeVisible()
       await shot('NewMotion')
+      const split = page.getByRole('button', { name: '도는 점 나누기', exact: true })
+      await expect(split).toBeVisible()
+      await split.click()
+      const merge = page.getByRole('button', { name: '도는 점 합치기', exact: true })
+      await expect(merge).toBeVisible()
+      const anchor = page.getByRole('navigation', { name: '도구', exact: true }).getByRole('button', { name: '붙는 점', exact: true })
+      await anchor.click()
+      await expect(anchor).toHaveAttribute('aria-pressed', 'true')
+      await merge.click()
       await openStage(page, /^관절/)
       const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await expect(page.locator('.ed-point').first()).toBeVisible()
       await button('보기').click()
-      await page.getByRole('menu', { name: '보기' }).getByText('화면에 맞추기', { exact: true }).click()
+      await expect(button('보기')).toHaveAttribute('aria-expanded', 'true')
+      await page.getByRole('menu', { name: '보기' }).getByRole('menuitem', { name: '화면에 맞추기', exact: true }).click()
       const picked = page.locator('.wa-pick-row[data-picked=true] b')
       const pickedJoint = page.locator('.ws-timeline .ws-row[aria-selected="true"]').getByRole('rowheader').locator('.wt-row-name')
       const point = await page.locator('.ed-point').first().boundingBox()
       await page.mouse.click(point!.x + point!.width / 2, point!.y + point!.height / 2)
-      await shot('JointPick', true)
+      await shot('JointPick', 'timeline')
       await expect(pickedJoint).toHaveText('오른 고관절')
       const foot = await page.locator('.ed-point').evaluateAll(nodes =>
         nodes.map(n => n.getBoundingClientRect()).sort((a, b) => b.y - a.y)[0])
       await page.mouse.click(foot.x + foot.width / 2, foot.y + foot.height / 2)
       await expect(pickedJoint).toHaveText('오른발 끝')
-      await button('부위').click()
+      await page.getByRole('group', { name: '관절과 부위' }).getByRole('button', { name: '부위', exact: true }).click()
+      const pivots = button('붙는 점 보기')
+      await expect(pivots).toHaveAttribute('aria-pressed', 'true')
+      await pivots.click()
+      await expect(pivots).toHaveAttribute('aria-pressed', 'false')
+      await pivots.click()
+      await expect(pivots).toHaveAttribute('aria-pressed', 'true')
       const canvas = page.locator('.ws-canvas-area canvas').first()
       await expect(page.locator('.wa-picks strong').first()).toContainText('부위')
       const box = (await canvas.boundingBox())!
@@ -153,10 +171,15 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
       await expect(picked).toHaveText('오른 아래팔')
       await expect(page.locator('.ed-guide-handle').first()).toBeVisible()
       await button('울타리 닫기').click()
-      await page.locator('.ws-next').click()
+      await button('부위로').click()
+      await expect(currentStage(page)).toHaveText('부위')
+      const body = toolbar.getByRole('button', { name: '부위 경계', exact: true })
+      if (await body.getAttribute('aria-pressed') === 'false') await body.click()
       await expect(page.locator('.wa-body-lines')).toBeVisible()
       await expect(page.locator('.ws-info')).toContainText('지금 부위: 오른 아래팔')
-      await shot('Pose')
+      await shot('Pose', 'parts')
+      await button('도는 점 나누기').click()
+      await expect(button('도는 점 합치기')).toBeVisible()
       const pose = (await canvas.boundingBox())!
       await page.mouse.click(pose.x + 27.5 * pose.width / 64, pose.y + 19.5 * pose.height / 64)
       await expect(page.locator('.ws-info')).not.toContainText('지금 부위: 머리')
@@ -171,26 +194,43 @@ test('W82 I6 관절과 부위 고르기 · 울타리 충돌과 자르기', async
       await page.mouse.move(pose.x + 30.5 * pose.width / 64, pose.y + 23.5 * pose.height / 64)
       await page.mouse.up()
       await expect(page.locator('.ed-sel')).toBeVisible()
-      await shot('PoseSelect')
+      await shot('PoseSelect', 'parts')
       await page.keyboard.press('Escape')
       await page.keyboard.press('b')
       await expect(button('연필')).toHaveAttribute('aria-pressed', 'true')
       await button('지우개').click()
       await expect(button('지우개')).toHaveAttribute('aria-pressed', 'true')
-      await shot('PosePaint')
+      await shot('PosePaint', 'parts')
 
       await openStage(page, /^관절/)
       await expect(page.locator('.ed-point').first()).toBeVisible()
       const joints = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), '05-joints')
-      const jointHash = async () => documentHash((await joints.readDraft()).document)
-      const original = await jointHash()
-      await page.mouse.move(point!.x + point!.width / 2, point!.y + point!.height / 2)
+      const readJoints = async () => jointSnapshot((await joints.readDraft()).document)!
+      const original = await readJoints()
+      const rightHip = (rig: typeof original) => rig.bones.find(({ id }) => id === 'leg_r_up')!.pivot
+      const toe = original.tips.foot_r
+      const onPicture = async ({ x, y }: { x: number; y: number }) => {
+        const bounds = (await page.locator('.ed-hit').boundingBox())!
+        return { x: bounds.x + (x + .5) * bounds.width / original.width, y: bounds.y + (y + .5) * bounds.height / original.height }
+      }
+      const start = await onPicture(rightHip(original))
+      const end = await onPicture(toe)
+      await page.mouse.move(start.x, start.y)
       await page.mouse.down()
-      await page.mouse.move(foot.x + foot.width / 2, foot.y + foot.height / 2, { steps: 3 })
+      await page.mouse.move(end.x, end.y, { steps: 3 })
       await page.mouse.up()
-      await expect.poll(jointHash).not.toBe(original)
+      await expect.poll(async () => rightHip(await readJoints())).toEqual(toe)
       await expect(pickedJoint).toHaveText('오른 고관절')
-      await page.mouse.click(foot.x + foot.width / 2, foot.y + foot.height / 2)
+      const moved = page.locator('.ed-point-strong')
+      await expect.poll(async () => {
+        const dot = await moved.boundingBox()
+        if (!dot) return Infinity
+        const target = await onPicture(toe)
+        return Math.hypot(dot.x + dot.width / 2 - target.x, dot.y + dot.height / 2 - target.y)
+      }).toBeLessThan(1)
+      // The moved hip and the toe now overlap. Clicking their cell keeps the selected hip.
+      const target = await onPicture(toe)
+      await page.mouse.click(target.x, target.y)
       await expect(pickedJoint).toHaveText('오른 고관절')
     })
   } finally {

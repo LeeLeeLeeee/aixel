@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { assetPaths, createAsset, openAsset, parseAssetMeta, saveAssetMeta } from '../../src/core/asset'
 import { writeHold } from '../../src/core/migrationHold'
 import { addDirections, createCharacter } from '../../src/core/stages/character'
+import { rigCheck } from '../../src/core/stages/rigStages'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { setGoal } from '../../src/core/stages/motionPick'
 import { tempLibrary } from './helpers'
@@ -104,6 +105,19 @@ describe('이 캐릭터의 목표', () => {
 })
 
 describe('픽셀 캐릭터 단계 지도', () => {
+  it.each(['modelOverlap', 'modelJoints'])('%s가 실패한 관절 작업본에는 끝을 표시하지 않는다', (failed) => {
+    const joints = stage('05-joints')
+    joints.state = 'review'
+    joints.checks = { subject: { kind: 'draft' }, documentHash: 'draft', checkedAt: '',
+      checks: ['modelOverlap', 'modelJoints'].map(id => rigCheck(id, id !== failed, id)) }
+    const view = character([...drawing, body(1)[0], joints])
+    view.pose = { status: 'review', recut: null, upstream: null, confirmReason: null }
+    const jointStep = () => characterSteps(view, []).find(s => s.kind === 'joints')
+    expect(jointStep()?.status).toBe('지금')
+    joints.checks.checks.find(check => check.id === failed)!.ok = true
+    expect(jointStep()?.status).toBe('끝')
+  })
+
   it('돌쇠는 손질 2판과 몸 1판이 맞고 걷기 작업본이 있다', () => {
     const steps = characterSteps(character([...drawing, ...body(2)]), [walk])
     expect(steps.filter((s) => s.stale)).toEqual([])

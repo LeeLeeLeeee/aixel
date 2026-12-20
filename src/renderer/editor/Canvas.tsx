@@ -50,7 +50,7 @@ interface Props {
   /** The visible part on the cell under the pointer. */
   pointerTag?: string | null
   /** M5 rig: dots on cells (anchors, joints); a strong one is orange and labelled. */
-  points?: { x: number; y: number; label: string | null; strong: boolean }[]
+  points?: { id?: string; x: number; y: number; label: string | null; strong: boolean; tone?: 'joint' | 'problem' }[]
   /** View-only images behind the drawing. */
   behind?: React.ReactNode
   /** Interaction layers live above the drawing hit area and stay within the picture. */
@@ -483,8 +483,8 @@ export function Canvas(props: Props): React.JSX.Element {
             const { x, y } = at(p.x + 0.5, p.y + 0.5)
             const s = p.strong ? 12 : 8
             return (
-              <span key={`${p.x},${p.y},${p.label ?? ''}`} aria-hidden="true">
-                <span className={p.strong ? 'ed-point ed-point-strong' : 'ed-point'} style={{ left: x - s / 2, top: y - s / 2, width: s, height: s }} />
+              <span key={p.id ?? `${p.x},${p.y},${p.label ?? ''}`} aria-hidden="true">
+                <span className={['ed-point', p.strong && 'ed-point-strong', p.tone && 'ed-point-' + p.tone].filter(Boolean).join(' ')} style={{ left: x - s / 2, top: y - s / 2, width: s, height: s }} />
                 {p.label ? (
                   <span className="ed-mark-label" style={{ left: x + 10, top: y - 22 }}>
                     {p.label}

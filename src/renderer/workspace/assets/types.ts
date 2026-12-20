@@ -1,6 +1,8 @@
 import type { StageVersionRow, StageView } from '../../../shared/stages'
 import type { RunView } from '../../../shared/runs'
-import type { ReactNode } from 'react'
+import type { PoseParts } from '../../stage/tasks/PoseParts'
+import type { PoseTaskView } from '../../../shared/characterTasks'
+import type { ComponentProps, ReactNode } from 'react'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, CharacterNavigation } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 
@@ -32,6 +34,19 @@ export interface CharacterSlots extends CharacterNavigation {
     runs: RunView[]
     rigPreview?: string | null
     motion: boolean
+  }
+  body?: boolean
+  bodyDialog?: ReactNode
+  bodyWork?: {
+    pose: PoseTaskView | null
+    recut: (hash: string | null) => void
+    guideDetails: () => void
+    stopCut?: WorkspaceCommand
+    newCut: WorkspaceCommand
+    aiJoints?: () => void
+    model: () => void
+    motion: (stageId: string) => void
+    parts?: Omit<ComponentProps<typeof PoseParts>, 'rig' | 'picked' | 'onPick' | 'onHover' | 'setMessage' | 'display' | 'initialFinding'>
   }
   poseView?: 'joints' | 'parts' | 'pose'
   legacyRig?: boolean
@@ -80,8 +95,6 @@ export interface CharacterSlots extends CharacterNavigation {
   timelineRows?: (rows: TimelineRow[], frames: { id: string; tags: string[] }[]) => TimelineRow[]
   /** A row the editor does not own was shown or hidden (몸 틀). */
   onRowVisible?: (rowId: string, visible: boolean) => void
-  /** 「몸 틀」 lines over a motion cut. */
-  body?: boolean
   /** 「고른 컷만 다시 요청」 from the edit menu: the picked cuts, or the shown cut when none is picked. */
   onRedoCuts?: (frameIds: string[], current: boolean) => void
   onRedoSelection?: (frameIds: string[], current: boolean) => void

@@ -2,7 +2,7 @@ import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
 import { DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES } from './rig'
-import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw } from './stages'
+import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } from './stages'
 
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
 export type StepGroup = 'drawing' | 'body' | 'motions' | 'other' | 'game'
@@ -25,6 +25,10 @@ export interface CharacterStep {
 
 const [design, pixel, clean, touch] = PIXEL_CHARACTER_BASE
 const [joints, parts] = RIG_STAGES
+
+export function isJointModelCheck({ id }: Pick<StageCheck, 'id'>): boolean {
+  return id === 'modelJoints' || id === 'modelOverlap'
+}
 
 // game-workbench/app/src/shared/motionNames.json의 idle. 방향별 동작은 원래 이름도 확인한다.
 const idleNames = ['idle', '대기', '서 있기', '서있기', 'stand']
@@ -74,8 +78,14 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
       && !view.graph.stages.some((s) => s.id === id)
     const needsChoice = row?.state === 'upstream-changed' || (kind === 'pose' && !!view.pose?.upstream?.asking)
     const changedDraft = row?.draft && (group === 'drawing' || !row.draft.matchesLatest)
-    const active = (needsChoice && changedDraft) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft')
-    const status = add ? '선택' : active ? '지금' : version ? '끝' : initial
+    const calculated = view.pose?.status === 'review' || view.pose?.status === 'confirmed'
+    const ready = !needsChoice && !running.has(id) && !row?.heldWhy && (
+      kind === 'blocks' && (view.blocks === 'accepted' || calculated || view.pose?.status === 'calculate') ||
+      kind === 'joints' && calculated && !row?.checks?.checks.some(({ id, ok }) => isJointModelCheck({ id }) && !ok)
+    )
+    const confirmed = group === 'body' && version && view.pose?.status === 'confirmed' && !running.has(id)
+    const active = !ready && !confirmed && ((needsChoice && changedDraft && !(group === 'body' && version)) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft'))
+    const status = add ? '선택' : active ? '지금' : version || ready ? '끝' : initial
     steps.push({ id: kind, kind, group, status, add, running: running.has(id), lockedWhy: row?.heldWhy ?? view.tasks.find((t) => t.representativeStageId === id)?.lockedWhy,
       version: numbered && status === '끝' ? version : undefined, stale: group === 'body' || kind === 'directions' ? staleConfirmed.has(id) : needsChoice || changed.has(id), needsChoice })
   }
@@ -131,5 +141,5 @@ export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterSte
   const active = steps.find((step) => (step.group === 'body' || step.group === 'motions') && step.status === '지금')
   if (active) return active.id
   if (goal === 'stand') return 'send'
-  return steps.some((step) => (step.group === 'body' || step.kind === 'motion') && (step.status === '끝' || step.stale)) ? 'new' : 'blocks'
+  return steps.some((step) => (step.group === 'body' || step.kind === 'motion') && (step.status === '끝' && (step.version !== undefined || step.kind === 'pose') || step.stale)) ? 'new' : 'blocks'
 }

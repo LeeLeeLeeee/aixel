@@ -81,7 +81,7 @@ function registerPlans(view: MannequinEditorView): void {
   if (plans.length) registerBodyPlans(plans)
 }
 
-export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note, onTask, onPoseTask }: MethodEditorProps & {
+export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note, onTask, onPoseTask, taskLabel }: MethodEditorProps & {
   onNextStage: (stageId: string) => void; onMotions: () => void
   /** M11f: open a library body plan (the character's own copy), and read the library's plans again after one is made. */
   onOpenBody?: (id: string) => void; onPlansChanged?: () => void
@@ -92,6 +92,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
    * task, which confirms 모형, 관절 and 부위 together, so this model is not confirmed alone here.
    */
   onTask?: () => void
+  taskLabel?: string
   /** 리뷰 6: opened any other way, the 자세 확인 task screen (shown when the draft is the task's to confirm). */
   onPoseTask?: () => void
 }): React.JSX.Element {
@@ -672,7 +673,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const depth = (def: PartDef): number => def.parent && template ? 1 + depth(template.parts.find((p) => p.id === def.parent) ?? { ...def, parent: null }) : 1
 
   const actions = <>
-        {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
+        {onStage && !taskLabel && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
         <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">손질 그림에 맞추기</button>
         <MoreMenu>
           <section className="mq-more-sec">
@@ -702,7 +703,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         </MoreMenu>
         {onTask ? <>
           <span className="ed-state">{taskWhy ?? '작업본 저장됨'}</span>
-          <button type="button" className="ed-commit" disabled={taskWhy !== null} onClick={leave(onTask)}>자세 확인으로 돌아가기</button>
+          <button type="button" className="ed-commit" disabled={taskWhy !== null} onClick={leave(onTask)}>{taskLabel ?? '자세 확인으로 돌아가기'}</button>
         </> : <>
           {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} onAddParts={onStage ? leave(onStage) : undefined} />}
           <span className="ed-state">{confirmWhy ?? versionWords}</span>

@@ -37,6 +37,7 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
   width: number
   height: number
   pictureUrl: string
+  pictureOpacity?: number
   sheet: BlockSheet
   check: BlockCheck
   /** 덩어리 색 보기 */
@@ -65,7 +66,7 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
 }>(function BlocksCanvas(p, ref) {
   const scroll = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState({ w: 0, h: 0 })
-  const [zoom, setZoom] = useState<number | null>(null)
+  const [zoom, setZoom] = useState<number | null>(p.startZoom || null)
   const fitZoom = area.w ? Math.max(1, Math.floor(Math.min((area.w - PAD * 2) / p.width, (area.h - PAD * 2) / p.height))) : 1
   const z = zoom ?? fitZoom
   const picW = p.width * z, picH = p.height * z
@@ -81,7 +82,6 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
     watch.observe(box)
     return () => watch.disconnect()
   }, [])
-  useEffect(() => { if (area.w && zoom === null && p.startZoom) setZoom(p.startZoom) }, [area.w])
   const onZoom = p.onZoom
   useEffect(() => { if (area.w) onZoom(z) }, [z, area.w, onZoom])
 
@@ -241,7 +241,7 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
         <div ref={picture} className="bk-picture" style={{ left, top, width: picW, height: picH, cursor }}
           onPointerDown={(e) => down(e)} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
           <div className="bk-checker" />
-          <img src={p.pictureUrl} alt="픽셀 손질 그림" draggable={false} className="bk-img" style={p.candidate ? { opacity: 0.55 } : undefined} />
+          <img src={p.pictureUrl} alt="픽셀 손질 그림" draggable={false} className="bk-img" style={{ opacity: (p.candidate ? 0.55 : 1) * (p.pictureOpacity ?? 1) }} />
           <canvas ref={owners} width={p.width} height={p.height} className="bk-owners" aria-hidden="true"
             style={{ opacity: p.candidate ? (p.candidateView === 'parts' ? 0.85 : p.opacity / 100 * 0.6) : p.opacity / 100 }} />
           <canvas ref={marks} width={picW} height={picH} className="bk-marks" aria-hidden="true" />

@@ -37,6 +37,9 @@ exports[`M22 R3 단계 검사 기록 > 모형과 관절: 모형은 제 검사만
       "cells": [],
       "frameId": null,
       "id": "modelJoints",
+      "joints": [
+        "neck",
+      ],
       "label": "모형과 다른 관절",
       "level": "notice",
       "ok": false,
@@ -929,6 +932,9 @@ exports[`M22 R3 단계 검사 기록 > 모형과 관절: 모형은 제 검사만
       "cells": [],
       "frameId": null,
       "id": "modelJoints",
+      "joints": [
+        "neck",
+      ],
       "label": "모형과 다른 관절",
       "level": "notice",
       "ok": false,

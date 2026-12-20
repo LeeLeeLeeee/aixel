@@ -43,7 +43,7 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
               const canAdd = step.add && graph && (step.kind === 'directions' || (step.kind === 'blocks' ? graph.mannequinAddable : graph.partRigAddable))
               const info = asset?.game.info
               const warning = step.kind === 'design' && (info?.profile?.changed || info?.palette)
-              const word = step.kind === 'send' && info?.exported ? sendCount(info.exported.exportVersion) : canAdd ? step.status + ' · ' + mapWords.add : step.version ? step.status + ' · ' + step.version + '판' : step.status
+              const word = step.kind === 'send' && info?.exported ? sendCount(info.exported.exportVersion) : canAdd ? step.status + ' · ' + mapWords.add : step.version && step.kind !== 'blocks' && step.kind !== 'joints' ? step.status + ' · ' + step.version + '판' : step.status
               return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
                 data-locked={!canAdd && !!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
                 onClick={(event) => {

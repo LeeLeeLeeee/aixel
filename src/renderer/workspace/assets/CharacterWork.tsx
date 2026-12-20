@@ -1,4 +1,5 @@
 import { useGameInfo } from '../../stage/StageScreen'
+import { RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -51,7 +52,7 @@ export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'block
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string }
 
 /** What the screen was asked to open (App); a null motion stage opens the first motion with cuts. */
-export type CharacterWant = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
+export type CharacterWant = { kind: 'stage'; stageId: string } | { kind: 'blocks'; fromModel?: true } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -167,7 +168,7 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails }: {
+export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
   root: string
   assetId: string
   want: CharacterWant
@@ -178,6 +179,9 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   onWorkPlace: (current: { assetId: string; stageId: string } | null) => void
   onLibrary: () => void
   onSendDetails: (confirmOld: boolean) => void
+  onModel: () => void
+  onBody: (id: string, stageId?: string) => void
+  onEditBody: React.ComponentProps<typeof import('../../stage/tasks/PoseParts').PoseParts>['onEditor']
   /** A task the work screen does not draw yet (디자인, 픽셀): its own screen. */
   onOld: (stageId: string, detailOf?: string) => void
   /** The 울타리 changed: the pose task cuts the parts again (its choices and comparison). */
@@ -500,24 +504,24 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
 
   const placeNow = place ? placeKey(place) : ''
   const setNote = (text: string, at = placeNow): void => setNoteAt({ text, at })
-  const loadSeq = useRef(0)
-  const load = useCallback(async (): Promise<Read | null> => {
-    const seq = ++loadSeq.current
-    try {
-      const [tasks, list] = await Promise.all([
-        window.aixelStages.readCharacterTasks({ root, assetId }),
-        window.aixelMotions.list({ root, assetId })
-      ])
-      if (seq !== loadSeq.current) return null
+  const latestLoad = useRef<Promise<Read | null> | null>(null)
+  const load = useCallback((): Promise<Read | null> => {
+    const reading = Promise.all([
+      window.aixelStages.readCharacterTasks({ root, assetId }),
+      window.aixelMotions.list({ root, assetId })
+    ]).then(([tasks, list]) => {
+      if (reading !== latestLoad.current) return null
       if (!tasks.ok) throw new Error(tasks.error)
       const next = { tasks: tasks.view, list }
       setRead(next)
       setError(null)
       return next
-    } catch (e) {
-      if (seq === loadSeq.current) setError(messageOf(e))
+    }).catch((e: unknown) => {
+      if (reading === latestLoad.current) setError(messageOf(e))
       return null
-    }
+    })
+    latestLoad.current = reading
+    return reading
   }, [root, assetId])
   // One notification per asset change, including meta.json. onStageChanged fires once per stage.
   useEffect(() => window.aixelStages.onCharacterTodosChanged((target) => {
@@ -669,7 +673,13 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   const poseDraftNow = useRef<string | null>(null)
   poseDraftNow.current = poseDraft
   const reloadPose = async (editor: boolean): Promise<void> => {
-    const next = await load()
+    let reading = load()
+    let next = await reading
+    // A watcher read can supersede the explicit reload after a part review changes the confirmation hash.
+    while (latestLoad.current && latestLoad.current !== reading) {
+      reading = latestLoad.current
+      next = await reading
+    }
     if (!editor || !next) return
     // The stage under the open editor changed by the work (not by the editor): it opens again on the new draft.
     const hash = next.tasks.stages.find(({ def }) => def.id === editorStage)?.draft?.documentHash ?? null
@@ -686,10 +696,26 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       if (place.kind === 'pose') setPlace({ kind: 'joints' })
     }
   }, [firstFit, place?.kind])
+  const mapped = !!read && usesCharacterMap(read.tasks)
+  const bodyPlace = mapped && (place?.kind === 'joints' || place?.kind === 'pose')
+  const chainKey = read?.tasks.stages.map(({ versions }) => versions.at(-1)?.version ?? 0).join(':') ?? ''
+  const chainBehind = useRigChainBehind(root, assetId, bodyPlace, chainKey)
+  const openChainStage = (id: string, note?: string) => {
+    const kind = id === JOINTS ? 'joints' : id === PARTS ? 'pose' : 'blocks'
+    setPlace({ kind })
+    if (note) setNote(note, placeKey({ kind }))
+    void reloadPose(false)
+  }
+  const chain = useRigChain({
+    root, assetId, busy: !!busy, setBusy: (running) => setBusy(running ? '뒤 단계 이어서 만드는 중' : null),
+    onStage: openChainStage
+  })
   const poseWork = usePoseWork({
-    root, assetId, active: !legacyRig && (place?.kind === 'joints' || place?.kind === 'pose'), autoCalc: (place?.kind === 'joints' && !pickParts) || firstFit, tools: (place?.kind === 'joints' && !pickParts) || firstFit,
+    root, assetId, active: !legacyRig && (place?.kind === 'joints' || place?.kind === 'pose' || (mapped && place?.kind === 'blocks')), autoCalc: (place?.kind === 'joints' && !pickParts) || (!mapped && firstFit), tools: (place?.kind === 'joints' && !pickParts) || firstFit,
     tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
     setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
+    mapped, onModel, onBody,
+    onJoints: () => setPlace((current) => current?.kind === 'blocks' ? { kind: 'joints' } : current),
     confirm: (note) => confirmPose(note)
   })
 
@@ -758,11 +784,11 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   })
   planSaves.current = plan.saves
 
-  const mapped = !!read && usesCharacterMap(read.tasks)
   const game = useGameInfo(root, assetId, read?.tasks.stages.flatMap((s) => s.versions.map(v => v.exportVersion)).join(',') ?? '')
   const picked = mapped && read.tasks.stages.find(s => s.design)?.design?.pickedId
   const redraw = useDesignRedrawView(root, assetId, !!picked)
-  if (want.kind === 'stage' && (read ? !mapped : error)) return <>{children}</>
+  const legacyStage = want.kind === 'stage' || (want.kind === 'blocks' && want.fromModel)
+  if (legacyStage && (read ? !mapped : error)) return <>{children}</>
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
   const { tasks, list } = read
@@ -817,7 +843,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'pose' }, { confirmHash: poseTask.confirmHash, ...(note && { note }) })
       setNote(r.ok ? r.message ?? '자세를 확정함' : r.error)
       const next = await load()
-      if (r.ok && next && baseMotions(next.list).length === 0 && !directionsToDraw(next.tasks)) {
+      if (r.ok && next && !mapped && baseMotions(next.list).length === 0 && !directionsToDraw(next.tasks)) {
         setPlace({ kind: 'new', name: '걷기' })
         setNote('자세 확정', 'new:걷기')
       }
@@ -853,7 +879,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     return task.versions.length ? `끝 · ${task.versions.length}판` : task.hasDraft ? '작업본' : '남음'
   }
   const firstStage = (id: 'design' | 'pixel'): string | null => tasks.tasks.find((t) => t.id === id)?.representativeStageId ?? null
-  const poseStartsFromBlocks = place.kind === 'blocks' && hasMannequin && firstFit
+  const poseStartsFromBlocks = !mapped && place.kind === 'blocks' && hasMannequin && firstFit
   const taskRows: WorkspaceTask[] = [
     ...(['design', 'pixel'] as const).flatMap((id) => {
       const stageId = mapped ? id === 'design' ? '01-design' : '04-touch' : firstStage(id)
@@ -861,7 +887,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     }),
     { id: 'joints', label: '관절', status: poseConfirmed ? taskStatus('pose') : place.kind === 'joints' ? '지금' : '', current: place.kind === 'joints' && !sendOpen,
       open: () => { setSendOpen(false); setPlace({ kind: 'joints' }) }, disabledWhy: jointsPrepared ? null : '모형 맞추기 먼저' },
-    { id: 'pose', label: '자세 확인', status: poseConfirmed ? taskStatus('pose') : '지금', current: place.kind === 'pose' && !sendOpen,
+    { id: 'pose', label: mapped ? '부위' : '자세 확인', status: poseConfirmed ? taskStatus('pose') : '지금', current: place.kind === 'pose' && !sendOpen,
       open: () => {
         if (poseStartsFromBlocks) return onOld(PARTS)
         setSendOpen(false)
@@ -1050,7 +1076,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const nextAction = actions.get(nextBasis)
     const nextCommand = basisCommands[nextBasis] ?? {
       id: nextBasis,
-      label: `${nextStep?.name ?? (nextBasis === 'joints' ? '관절' : '자세 확인')} 이어 하기`,
+      label: `${nextStep?.name ?? (nextBasis === 'joints' ? '관절' : '부위')} 이어 하기`,
       run: () => nextAction?.open?.(),
       disabledWhy: nextAction?.disabledWhy,
       pending: !nextAction?.open
@@ -1068,8 +1094,10 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const relevant = motionStage ? stageRuns : runs.filter((r) => {
       if (directStage) return r.target.stageId === directStage
       if (place.kind === 'new') return r === selectedRun
-      if (blocks) return r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks')
-      return (current === 'joints' || current === 'pose') && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
+      if (blocks) return (r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks'))
+        || (blocks === 'blocks' && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks')
+      return (current === 'joints' || current === 'pose') && (r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
+        || mapped && r.target.stageId === editorStage)
     })
     const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
     const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
@@ -1102,7 +1130,17 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     onBack={() => { setPoses(null); void load() }} />
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
   if (place.kind === 'blocks') {
-    return <BlocksWork hint={note?.at === 'blocks' ? note.text : undefined} root={root} assetId={assetId} onLibrary={onLibrary} tasks={navigation} send={sendBox ? { side: sendBox, next: sendNext } : null}
+    const modelNext = poseWork.refit ?? (poseWork.next && ['take', 'stop', 'fit', 'calc'].includes(poseWork.next.id)
+      ? poseWork.next.id === 'calc' && tasks.pose?.status === 'calculate' ? { ...poseWork.next, label: '관절로' } : poseWork.next
+      : jointsPrepared ? { id: 'joints', label: '관절로', run: () => setPlace({ kind: 'joints' }) } : null)
+    return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={navigation} send={sendBox ? { side: sendBox, next: sendNext } : null}
+      hint={note?.at === 'blocks' ? note.text : undefined}
+      model={mapped ? {
+        methods: hasMannequin ? poseWork.modelMethods : null,
+        menu: poseWork.modelMenu, next: modelNext, state: poseWork.state,
+        bar: poseWork.bar, dialog: poseWork.dialog, overlay: poseWork.overlay,
+        picture: tasks.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)?.model?.guide
+      } : undefined}
       onAccepted={(recut) => {
         void load().then(() => {
           if (recut) setNote('부위 새로 자름 · 관절에서 확인', 'joints')
@@ -1149,8 +1187,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
       next: sendOpen ? sendNext : next,
       onDraft: onPoseDraft,
-      // W87: 새 동작 자리는 그림을 고치지 않는다(모형 안내와 한 컷 시험만).
-      tools: [],
+      // 새 동작의 부위 기준에서 붙는 점과 도는 점을 맞춘다.
+      tools: left || job?.running ? [] : ['anchor', 'pivot'],
       // W89 a1: one group, so a narrow window puts the editor's own buttons on a second line, not under the state.
       bar: <div className="wa-bar-group">
         {canShorten && <div className="wa-replan" role="group" aria-label="남길 컷">
@@ -1179,18 +1217,30 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     // W81 joint: 관절 (05, dragged on the canvas or picked in the rows) and 자세 확인 (06) do the pose's whole work here:
     // the 관절 and 부위 are worked out again as they change, and 「자세 확정」 confirms 모형, 관절 and 부위 together.
     const joints = place.kind === 'joints'
-    const done: WorkspaceCommand = joints ? { id: 'pose', label: '자세 확인으로', run: () => setPlace({ kind: 'pose' }),
+    const done: WorkspaceCommand = joints ? { id: 'pose', label: mapped ? '부위로' : '자세 확인으로', run: () => setPlace({ kind: 'pose' }),
       disabledWhy: legacyRig && !posePrepared ? '저장된 부위 없음' : busy ?? (poseReading || editorAhead ? '자세 읽는 중' : null) }
       // W89 a1: the pose confirmed and the other directions not drawn yet: 방향 그림 (07) is the next work.
       : poseConfirmed && directionsToDraw(tasks) ? { id: 'directions', label: '방향 그림', run: () => onOld(DIRECTIONS_STAGE) }
       : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
         : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }
+    const nav = navigation()
+    const partStage = tasks.stages.find(({ def }) => def.id === PARTS)
+    const jointStage = tasks.stages.find(({ def }) => def.id === JOINTS)
+    const [firstRecut, secondRecut] = poseWork.recutActions
+    const poseNext = mapped && poseWork.next?.id === 'confirm' && !joints
+      ? { ...poseWork.next, label: '몸 확인하고 확정', key: '⌘Enter' } : poseWork.next
+    const chainNext: WorkspaceCommand | null = mapped && chainBehind.length > 0 && !chain.asked ? {
+      id: 'rig-chain', label: '뒤 단계 이어서 만들기', disabledWhy: busy, run: () => void chain.run({})
+    } : null
+    const chainQuestion = mapped && chain.asked
+      ? <RigChainQuestion chain={chain} stageId={joints ? JOINTS : PARTS} busy={!!busy} onStage={openChainStage} /> : null
     slots = {
-      crumbMenus, ...navigation(), task: joints ? '관절' : '자세 확인',
+      crumbMenus, ...nav, task: joints ? '관절' : mapped ? '부위' : '자세 확인',
+      todo: mapped && nav.todo ? { ...nav.todo, secondary: firstRecut ? secondRecut ? [firstRecut, secondRecut] : [firstRecut] : undefined } : nav.todo,
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
       legacyRig,
-      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select'],
-      state: busy ?? (legacyRig ? null : poseWork.state) ?? (poseConfirmed ? directionsToDraw(tasks) ? '자세 확정 · 방향 그림 전' : `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : '자세 확인 중'),
+      tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select', ...(mapped ? ['move', 'guide'] : [])],
+      state: busy ?? (legacyRig ? null : poseWork.state) ?? (poseConfirmed ? directionsToDraw(tasks) ? '자세 확정 · 방향 그림 전' : `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : mapped ? '부위 확인 중' : '자세 확인 중'),
       onDraft: onPoseDraft,
       bar: <>
         {joints ? <div className="wa-seg wa-pick-switch" role="group" aria-label="관절과 부위">
@@ -1199,11 +1249,39 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
             onClick={() => setPickParts(true)}>부위</button>
         </div> : null}
         {legacyRig ? null : poseWork.bar}
+        {mapped && !joints ? poseWork.reasonField : null}
       </>,
       checks: legacyRig ? undefined : poseWork.checks,
       overlay: legacyRig ? undefined : poseWork.overlay,
-      next: sendOpen ? sendNext : legacyRig ? joints ? done : undefined
-        : joints && posePrepared && poseWork.next?.id === 'confirm' && !poseWork.next.disabledWhy ? done : poseWork.next ?? done,
+      bodyDialog: mapped ? poseWork.dialog ?? chainQuestion : undefined,
+      note: mapped ? chain.error ?? (chainNext ? chainBehind.map((id) => {
+        const stage = tasks.stages.find(({ def }) => def.id === id)
+        const version = stage?.versions.at(-1)
+        const basis = version?.inputs.filter((input) => input.assetId === assetId).map((input) =>
+          `${tasks.stages.find(({ def }) => def.id === input.stageId)?.def.label ?? input.stageId} ${input.version}판`)
+        return [stage?.def.label, version ? `${version.version}판` : '확정 판 없음', basis?.length ? `기준 ${basis.join(', ')}` : null].filter(Boolean).join(' · ')
+      }).join(' / ') : undefined) : undefined,
+      bodyWork: mapped ? {
+        pose: tasks.pose ?? null,
+        recut: poseWork.recutGuides,
+        guideDetails: () => onOld(PARTS),
+        stopCut: poseWork.stopCut,
+        newCut: { id: 'new-cut', label: '새 규칙으로 다시 자르기', run: poseWork.newCut,
+          disabledWhy: busy ?? (!tasks.pose?.cutRule ? '이미 새 규칙으로 자름' : null) },
+        aiJoints: tasks.graph.aiJoints ? () => onOld(JOINTS, JOINTS) : undefined,
+        model: () => setPlace({ kind: 'blocks' }), motion: openMotion,
+        parts: !joints && partStage ? {
+          root, assetId, method: tasks.graph.method, graph: tasks.graph, stages: tasks.stages, parts: partStage, joints: jointStage,
+          hiddenParts: tasks.pose?.hiddenParts,
+          guideLocked: !!tasks.pose?.guidesChanged,
+          busy: !!busy, setBusy: (working) => setBusy(working ? '부위 확인 중' : null),
+          reload: () => reloadPose(true), onEditor: onEditBody, onOpenBody: onBody,
+          onClassic: (id) => onOld(id, PARTS)
+        } : undefined
+      } : undefined,
+      next: sendOpen ? sendNext : legacyRig ? chainNext ?? (joints ? done : undefined)
+        : poseWork.refit ?? chainNext ?? (joints && posePrepared && (mapped || (poseNext?.id === 'confirm' && !poseNext.disabledWhy))
+          && (!poseNext || poseNext.id === 'confirm') ? done : poseNext ?? done),
       side: sendBox
     }
     live = !legacyRig && !sendOpen && poseWork.live && !!poseWork.state
@@ -1549,7 +1627,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
     return (
       <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" {...navigation()}
-        bar={poseWork.bar}
+        bar={<>{poseWork.bar}{place.kind === 'joints' && slots.bodyWork?.aiJoints &&
+          <button type="button" className="ws-btn" onClick={slots.bodyWork.aiJoints}>AI로 관절 놓기</button>}</>}
         state={busy ?? (poseWork.live ? poseWork.state : null) ?? (note && note.at === placeKey(place) ? note.text : null) ?? poseWork.state ?? '모형 맞추기 전'}
         next={next} side={sendBox} tools={null} palette={null} checks={null} info=""
         undo={{ id: 'undo', label: '되돌리기', disabledWhy: '편집 전', run: () => undefined }}
@@ -1558,6 +1637,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
           {picture ? <img src={picture} alt="모형과 그림" /> : <p className="hint">그림 읽는 중</p>}
           {model?.model?.guide ? <img src={model.model.guide} alt="" /> : null}
           {poseWork.overlay?.(box)}
+          {poseWork.dialog}
         </div>} />
     )
   }
@@ -1572,7 +1652,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       onStage={null}
       workspace
       start={startFrame || checkedCuts ? { frameId: startFrame, checkedCuts } : undefined}
-      character={{ ...slots, onRecutGuides: onRecut, onLost, planOrder: plan.planned ? plan.order : undefined }}
+      character={{ ...slots, onRecutGuides: mapped ? undefined : onRecut, onLost, planOrder: plan.planned ? plan.order : undefined }}
       onOpenStage={onOld}
       motionCutEditor={motionCutEditor}
     />

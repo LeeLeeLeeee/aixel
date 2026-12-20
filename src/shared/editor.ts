@@ -279,7 +279,8 @@ export type EditorAction =
   | { type: 'rigMoveCells'; to: string; cells: { x: number; y: number; from: string }[] }
   | { type: 'rigDuplicateShape'; shapeId: string; name: string }
   | { type: 'rigDeleteShape'; shapeId: string }
-  | { type: 'rigJoint'; kind: 'pivot' | 'end' | 'tip'; name: string; before: { x: number; y: number }; after: { x: number; y: number } }
+  | { type: 'rigJoint'; kind: 'pivot' | 'end' | 'tip'; name: string; before: { x: number; y: number }; after: { x: number; y: number };
+      mirror?: { name: string; before: { x: number; y: number }; after: { x: number; y: number } } }
   | { type: 'rigAddWeapon'; arm: NonNullable<EditorRigJoint['weaponArm']>; expectedHash: string }
   | { type: 'rigRamp'; name: string; before: string[] | null; after: string[] | null }
   | { type: 'rigPose'; frameId: string; rot: Record<string, number> }

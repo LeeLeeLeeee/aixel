@@ -30,7 +30,7 @@ export interface PosePart {
   point: CellPoint | null
 }
 
-export function posePartList(parts: StageView | undefined, rig: RunRigSnapshot | null, hiddenParts: readonly PoseHiddenPart[] = []): PosePart[] {
+export function posePartList(parts: StageView | undefined, rig: Pick<RunRigSnapshot, 'bones'> | null, hiddenParts: readonly PoseHiddenPart[] = []): PosePart[] {
   const names = bodyPartNames(parts?.body)
   const painted = new Set(hiddenParts.filter(({ spans }) => spans.some((span) => span.painted && span.width > 0)).map(({ id }) => id))
   return (parts?.partIds ?? []).map((id) => {
@@ -276,9 +276,11 @@ export function PoseParts(p: {
   stages: StageView[]
   parts: StageView
   joints: StageView | undefined
-  rig: RunRigSnapshot | null
+  rig: Pick<RunRigSnapshot, 'bones'> | null
   hiddenParts?: readonly PoseHiddenPart[]
   guideLocked?: boolean
+  display?: 'review' | 'tools'
+  initialFinding?: string
   picked: string | null
   /** W76hover: the part under the mouse (a chip or the picture). */
   hovered?: string | null
@@ -287,7 +289,7 @@ export function PoseParts(p: {
   busy: boolean
   setBusy: (busy: boolean) => void
   setMessage: (text: string | null) => void
-  reload: () => void
+  reload: () => void | Promise<void>
   onEditor: (stageId: string, method: string, note?: string, start?: EditorStart) => void
   onClassic?: (stageId: string) => void
   onOpenBody: (id: string, stageId: string) => void
@@ -322,16 +324,16 @@ export function PoseParts(p: {
   const going = partRun !== null && !isEnded(partRun)
   const waiting = partRun?.state === 'done' && partRun.decision === 'waiting'
   const checks = useStageChecks({
-    stage: parts, traits, firstRun: false, sameAsLatest: !!parts.draft?.matchesLatest, runs, target, busy, once, setMessage, overlaps: [], cleanup: []
+    stage: parts, traits, firstRun: false, sameAsLatest: !!parts.draft?.matchesLatest, runs, target, busy, once, setMessage, overlaps: [], cleanup: [], initialSelected: p.initialFinding
   })
-  const applyStage = (result: StageResult): void => {
+  const applyStage = async (result: StageResult): Promise<void> => {
     if (!result.ok) setError(result.error)
     else setMessage(result.message)
-    p.reload()
+    await p.reload()
   }
   const rigActions = useRigActions({
     stage: parts, graph: p.graph, traits, stages: p.stages, runs, target, pickedWorker: pick, once, busy, going, waiting, checks, checkSettings,
-    setMessage, applyStage, onGraphChanged: p.reload, onPartHover: p.onHover, ...poseRigLinks(p),
+    setMessage, applyStage, partDisplay: p.display, onGraphChanged: p.reload, onPartHover: p.onHover, ...poseRigLinks(p),
     onEditor: parts.def.editable ? (hiddenPartId) => p.onEditor(PARTS, p.method, undefined, { partId: hiddenPartId ?? undefined, showHidden: true }) : null
   })
   const busyWhy = rigActions.busyWhy
@@ -373,10 +375,10 @@ export function PoseParts(p: {
 
   return (
     <>
-      <PosePartChips parts={list} picked={p.picked} hovered={p.hovered} onPick={(id) => { p.onPick(id); setRedrawOpen(null) }} onHover={p.onHover}
+      {!p.display ? <PosePartChips parts={list} picked={p.picked} hovered={p.hovered} onPick={(id) => { p.onPick(id); setRedrawOpen(null) }} onHover={p.onHover}
         guideButton={<button type="button" className="btn" disabled={!editable || busy || !!busyWhy} title={editWhy ?? undefined}
-          onClick={() => p.onEditor(PARTS, p.method, undefined, { tool: 'guide', partId: part?.id })}>울타리 그리기</button>} />
-      <section className="card pose-picked" aria-label="고른 부위">
+          onClick={() => p.onEditor(PARTS, p.method, undefined, { tool: 'guide', partId: part?.id })}>울타리 그리기</button>} /> : null}
+      {p.display !== 'review' ? <section className="card pose-picked" aria-label="고른 부위">
         <h2>고른 부위 <span className="hint">· {part ? part.label : '없음'}</span></h2>
         <p className="hint">관절 점 · {part?.point ? `(${part.point.x}, ${part.point.y})` : '없음'}</p>
         <div className="task-action-buttons">
@@ -394,21 +396,21 @@ export function PoseParts(p: {
           <button type="button" className="btn" disabled={pickWhy !== null || guideWhy !== null || busyWhy !== null} title={pickWhy ?? guideWhy ?? busyWhy ?? undefined}
             onClick={() => setRedrawOpen(part?.id ?? null)}>가려진 픽셀 다시 받기…</button>
         )}
-      </section>
+      </section> : null}
       <section className="card pose-review" aria-label={reviewTitle}>
         <h2>{reviewTitle}</h2>
-        <div className="task-action-buttons">
+        {!p.display ? <div className="task-action-buttons">
           <button type="button" className="btn" disabled={editWhy !== null} onClick={() => p.onEditor(PARTS, p.method, undefined, { partId: part?.id })}>편집기에서 관절·부위 고치기</button>
-        </div>
-        {weaponRow ? (
+        </div> : null}
+        {p.display !== 'review' && weaponRow ? (
           <>
             <p className="hint">{weaponRow.text}</p>
             <p className="hint">{weaponRow.ok ? '지우면 손 끝 복원 · 부위의 픽셀 배치 유지' : '만든 뒤 관절 편집기에서 쥐는 곳과 끝 맞추기'}</p>
             <button type="button" className="btn" disabled={weaponWhy !== null} title={weaponWhy ?? undefined} onClick={() => void setWeapon(!weaponRow.ok)}>{weaponRow.ok ? '무기 관절 지우기' : '무기 관절 만들기'}</button>
           </>
         ) : null}
-        <p className="hint">부위 검토 · {!reviewed ? '아직 안 받음' : looks.length ? `지적 ${looks.length}개` : '지적 없음'}</p>
-        {looks.length ? (
+        {p.display !== 'tools' ? <p className="hint">부위 검토 · {!reviewed ? '아직 안 받음' : looks.length ? `지적 ${looks.length}개` : '지적 없음'}</p> : null}
+        {p.display !== 'tools' && looks.length ? (
           <div className="pill-row" role="group" aria-label="검토 지적 고르기">
             {looks.map((check) => (
               <button key={checkKey(check)} type="button" className="pill" aria-pressed={checks.selected === checkKey(check)}

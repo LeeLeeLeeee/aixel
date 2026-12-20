@@ -24,7 +24,7 @@ import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
  */
 export function useRigActions({
   stage, graph, traits, stages, runs, target, pickedWorker, once, busy, going, waiting, checks, checkSettings,
-  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId, mappedDirections = false
+  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId, mappedDirections = false, partDisplay
 }: {
   stage: StageView
   graph: StageGraph
@@ -33,6 +33,7 @@ export function useRigActions({
   runs: RunView[]
   todoRunId?: string
   mappedDirections?: boolean
+  partDisplay?: 'review' | 'tools'
   target: StageTarget
   pickedWorker: ReturnType<typeof useRunChoice>
   once: (job: () => Promise<void>) => Promise<void>
@@ -42,7 +43,7 @@ export function useRigActions({
   checks: StageChecks
   checkSettings: ReturnType<typeof useCheckSettings>
   setMessage: (message: string | null) => void
-  applyStage: (result: StageResult, on: string) => void
+  applyStage: (result: StageResult, on: string) => void | Promise<void>
   onGraphChanged: () => void
   onStage: (stageId: string) => void
   onOpenBody: (id: string, stageId: string) => void
@@ -172,7 +173,7 @@ export function useRigActions({
     const checkId = pickedLook.id
     await once(async () => {
       const result = await window.aixelStages.passRigLook(target, { documentHash, checkId, reason: passReason })
-      applyStage(result, stage.def.id)
+      await applyStage(result, stage.def.id)
       if (result.ok) {
         checks.select(null)
         setPassReason('')
@@ -224,13 +225,13 @@ export function useRigActions({
           ) : null}
         </div>
       ) : null}
-      {!mappedDirections && directionReview}
+      {!mappedDirections && partDisplay !== 'tools' && directionReview}
       {directionStatus && <p className={directionFailure ? "hint hint-warn stage-review-status" : "hint stage-review-status"}
         tabIndex={directionFailure ? 0 : undefined}>{directionStatus}</p>}
-      {(traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
+      {!partDisplay && (traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
         <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => onStage(MANNEQUIN_STAGE)} />
       ) : null}
-      {weaponRow ? (
+      {partDisplay !== 'review' && weaponRow ? (
         <section className="card rig-actions" aria-label="무기">
           <h3>무기</h3>
           <p className="hint">{weaponRow.text.replaceAll('무기 뼈', '무기 관절').replaceAll('무기 더하기', '무기 관절 만들기')}</p>
@@ -243,6 +244,7 @@ export function useRigActions({
       ) : null}
       {traits.parts && stage.draft ? (
         <section className="card rig-actions">
+          {partDisplay !== 'review' && <>
           <div className="field-label" id="hidden-parts">가려진 칸을 그릴 부위</div>
           <div className="pill-row hidden-parts" role="group" aria-labelledby="hidden-parts">
             {(stage.partIds ?? []).map((id) => {
@@ -270,10 +272,11 @@ export function useRigActions({
               편집기에서 가려진 칸 보기
             </button>
           ) : null}
-          {pickedLook ? (
+          </>}
+          {partDisplay !== 'tools' && pickedLook ? (
             <>
               <button type="button" className="btn btn-sm" disabled={fixWhy !== null}
-                aria-pressed={currentRequest?.job === 'fix-look'} onClick={() => chooseRequest('fix-look')}>이 부위만 다시</button>
+                aria-pressed={currentRequest?.job === 'fix-look'} onClick={() => chooseRequest('fix-look')}>{partDisplay === 'review' ? '이 부위만 다시 · AI' : '이 부위만 다시'}</button>
               <p className="hint">{fixWhy ?? `${partLabel(lookPart, names)}만`}</p>
               <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
               <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
@@ -299,7 +302,7 @@ export function useRigActions({
           ) : null}
         </section>
       ) : null}
-      {partsBody ? (
+      {partDisplay !== 'review' && partsBody ? (
         <section className="card rig-actions" aria-label="부위로 몸 틀">
           {/* 06 runs the app's script, so the stage card shows no AI choice: the body run picks its AI here. */}
           <RunChoiceFields pick={pickedWorker} />
