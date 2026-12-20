@@ -25,10 +25,10 @@ for (const { dir, dy, pivot, cuts, arm } of sample.directions) {
       expect(targets.projected).toEqual({ x, y })
       const measure = (projected: typeof targets.projected) => motionResultChecks([part],
         { ...targets, projected, feet: {}, support: [] }, image, ['#643149'])
-      expect(measure(targets.projected).projectionMismatch).toBe(false)
+      expect(measure(targets.projected).checks['골반 투영']).toBe(0)
       const wrong = measure({ x, y: y + dy })
       expect(wrong.checks.중심).toBe(0)
-      expect(wrong.projectionMismatch).toBe(true)
+      expect(wrong.checks['골반 투영']).toBe(1)
     }
   })
   it(`8차 ${dir} · 왼쪽 아래팔의 노랑을 연두로 바꾸지 않는다`, () => {

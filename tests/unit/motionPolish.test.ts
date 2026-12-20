@@ -73,7 +73,7 @@ describe('다듬은 부위 층과 합성 결과', () => {
     setPixel(cover, 2, 3, DARK)
     const parts = [{ id: 'p', bone: 'pelvis', image: moved }, { id: 's', bone: 'shoe', image: shoe }, { id: 'c', bone: 'coat', image: cover }]
     const target = { feet: { shoe: { x: 2, y: 4 } }, support: ['shoe'] }
-    expect(motionResultChecks(parts, target, base, [DARK]).checks).toEqual({ 빈칸: 0, 중심: 1, 바닥: 1, 디딤: 1, '팔레트 밖 색': 1 })
+    expect(motionResultChecks(parts, target, base, [DARK])).toMatchObject({ checks: { 빈칸: 0, 중심: 1, 바닥: 1, 디딤: 1, '골반 투영': 0 }, foreign: 2 })
   })
 
   it('저장한 방향 부위 층에 바닥 행이 남고, 그림자를 켜도 몸 그림 해시는 같다', async () => {

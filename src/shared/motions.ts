@@ -480,6 +480,8 @@ export interface PolishView {
     id: string
     key: boolean
     checks: Record<string, number>
+    keysPending: string[]
+    foreign: number
     notices: string[]
     shadeSkipped?: number
     received: boolean
@@ -507,7 +509,7 @@ export interface MotionGroup {
     canConfirm: boolean
     reviewed: boolean
     reviewNo?: string | null
-    producer: MotionView['producer']
+    producers: NonNullable<MotionView['producers']>
   }[]
 }
 
@@ -573,6 +575,7 @@ export interface MotionView extends MotionSummary {
   versions: number[]
   review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[]; issues?: MotionReviewIssue[] } | null
   producer: 'claude' | 'codex' | null
+  producers?: ('claude' | 'codex')[]
   needsSourceChoice: boolean
   canRetryDraw: boolean
   rigFailures?: RigMotionIssue[]
@@ -636,7 +639,7 @@ export const MOTIONS_IPC = {
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   group: 'motions:group', reviewGroup: 'motions:reviewGroup', confirmGroup: 'motions:confirmGroup',
-  keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
+  fixPalette: 'motions:fixPalette', keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
@@ -685,6 +688,7 @@ export interface AixelMotionsApi {
   group(target: StageTarget): Promise<MotionGroup>
   reviewGroup(target: StageTarget, hash: string, worker: RunWorker): Promise<MotionGroupResult>
   confirmGroup(target: StageTarget, hash: string, leaveIssues: boolean, reason: string): Promise<MotionGroupResult>
+  fixPalette(target: StageTarget, hash: string): Promise<MotionView>
   keepCut(target: StageTarget, id: string, hash: string, stamp: string): Promise<MotionView>
   /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>

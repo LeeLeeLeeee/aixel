@@ -47,7 +47,7 @@ async function snapshot(target: StageTarget, runs: Runs) {
     ready.push({
       dir, stageId, name: label, draftHash: view.draftHash, nextVersion: (view.version ?? 0) + 1,
       issues: view.pictureIssueCount, canConfirm: view.canConfirm || view.canConfirmWithIssues,
-      reviewed: !!view.review, reviewNo: view.reviewNo, producer: view.producer
+      reviewed: !!view.review, reviewNo: view.reviewNo, producers: view.producers ?? []
     })
   }
   const hash = hashJson([ready, waiting, entries.map(({ view }) => [view.model?.version, view.polish?.poseStamp, view.review])])
@@ -67,11 +67,14 @@ export async function reviewMotionGroup(target: StageTarget, hash: string, worke
   runs: Runs & { start(request: RunStartRequest): Promise<RunActResult> }): Promise<MotionGroupResult> {
   const group = await motionGroup(target, runs)
   checkGroup(group, hash)
-  if (worker.type !== 'cli' || worker.choice.tool === 'agy' || group.ready.some(d => d.producer === worker.choice.tool)) {
+  if (worker.type !== 'cli' || worker.choice.tool === 'agy') {
     throw new Error('그림을 만든 쪽과 다른 검토 모델을 골라 주세요.')
   }
+  const tool = worker.choice.tool
+  const eligible = group.ready.filter(d => !d.producers.includes(tool))
+  if (!eligible.length) throw new Error('이 모델이 독립 검토할 수 있는 방향이 없습니다.')
   const result: MotionGroupResult = { completed: [], failed: [] }
-  for (const { dir, stageId, draftHash } of group.ready) {
+  for (const { dir, stageId, draftHash } of eligible) {
     const run = await runs.start({ target: { ...target, stageId }, task: { kind: 'check', question: '' }, worker, seenDraftHash: draftHash })
     if (run.ok) result.completed.push(dir)
     else result.failed.push({ dir, error: run.error })

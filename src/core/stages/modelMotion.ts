@@ -9,6 +9,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { polishPlan } from './motionPolishPlan'
+import { readPolish, syncPolishCuts } from './motionPolishState'
 import type { MannequinFit } from '../../shared/mannequin'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
@@ -17,7 +19,7 @@ import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, ty
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
-import { exists, writeJsonAtomic } from '../fsx'
+import { writeJsonAtomic } from '../fsx'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
@@ -547,7 +549,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     // The kept cuts are back on their old poses: what blocks the plan is read again on the plan as it is now, with
     // the new shapes those poses attach (they live in the draft only).
-    const polished = project && draft && await exists(join(stage.dir, 'polish.json'))
+    const polished = project && draft && await readPolish(stage)
     if (!polished && diff.ids.some((id) => model.cutIds.includes(id) && !diff.posed.includes(id))) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-blocks-'))
       try {
@@ -581,6 +583,12 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       const layers = before.layers.filter(l => l.kind !== 'reference' || !l.frameId || newIds.includes(l.frameId))
         .map(l => l.kind !== 'pixel' && l.kind !== 'fx' ? l :
           { ...l, cels: Object.fromEntries(Object.entries(l.cels).filter(([id]) => newIds.includes(id))) })
+      const linked = [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }]
+      if (hashJson(model.cutIds) !== hashJson(newIds)) {
+        const plan = await polishPlan(asset, next, options, settings)
+        const state = syncPolishCuts(layers, polished, plan)
+        linked.push({ name: 'polish.json', after: state as unknown as JsonValue })
+      }
       const after = { frames, tags, layers }
       const changes: EditChange[] = []
       for (const key of ['frames', 'tags', 'layers'] as const) {
@@ -589,8 +597,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       }
       if (!changes.length) await writeJsonAtomic(settingsPath(stage), next)
       else await stage.saveEdit({
-        author: 'human', reason: '자세 컷 구성과 시간', baseHash: documentHash(before), builds: true, changes,
-        linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }]
+        author: 'tool:motion-polish', reason: '자세 컷 구성과 시간', baseHash: documentHash(before), builds: true, changes, linked
       })
       return { conflicts: [], changes: wordsOf(diff) }
     }

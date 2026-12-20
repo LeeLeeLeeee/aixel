@@ -2,11 +2,14 @@ import { expect, test } from '@playwright/test'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../../src/core/stages/motionGroup'
 import { poseSession } from '../../src/core/stages/motionPose'
-import { recordPolish, savePolish } from '../../src/core/stages/motionPolishState'
-import { keepPolishCut, latestReference, motionContext, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import { readPolish, recordPolish, savePolish } from '../../src/core/stages/motionPolishState'
+import { fixPolishPalette, keepPolishCut, latestReference, motionContext, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { KeyRing } from '../../src/core/ai/keys'
+import { callTool } from '../../src/core/ai/tools'
+import { layerFrameImage } from '../../src/core/ai/view'
 import { takeRun } from '../../src/core/aiDraft'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -14,7 +17,7 @@ import { directionPartsStage } from '../../src/shared/rig'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { completeMotionCli, polishMotion, prepareMotionCli, prepareMotionRun, withMotionAcceptance } from '../../src/core/stages/motionRuns'
 import { renderFrame, BODY_KINDS } from '../../src/core/methods/pixel/render'
-import { encodePng } from '../../src/core/png'
+import { decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { readPinned } from '../../src/core/stages/state'
 import { tallCopy } from './w81AssetFixture'
@@ -67,22 +70,70 @@ test('B7a · 키 확정 때 본 그림과 다듬기 초안이 같고 방향 바�
     const runId = 'b7a'
     const folder = join(asset.dir, 'runs', runId, 'work')
     await mkdir(folder, { recursive: true })
+    const keys = new KeyRing()
+    const frameId = plan.cuts[0].id
+    const layerId = Object.keys(plan.allowed).find(id => !plan.cuts[0].rear.includes(plan.info[id].bone) && plan.allowed[id].length)!
+    const after = plan.allowed[layerId][0]
+    const base = prepared.draft!.document
+    const checkPixels = async (doc: PixelDocument) => {
+      const image = await layerFrameImage(doc, asset, layerId, frameId)
+      expect(pixelAt(image, 0, 0)).toBe(after)
+      expect(pixelAt(image, 2, 0)).toBe(after)
+    }
     let calls = 0
     const ai = await polishMotion(prepared, {
-      folder, runId, keys: new KeyRing(), signal: new AbortController().signal,
-      progress: () => {}, edit: async () => { calls++ }
+      folder, runId, keys, signal: new AbortController().signal,
+      progress: () => {}, edit: async ({ token }) => {
+        calls++
+        const key = keys.resolve(token)
+        if (key.cuts![0] !== frameId) return
+        const draft = await new StageStore<PixelDocument>(asset, key.aiDraft!).readDraft()
+        await callTool({ key, isLive: () => keys.isLive(token) }, 'pixel_set_cells', {
+          layer: layerId, frame: frameId, baseHash: documentHash(draft.document), reason: '가짜 편집', cells: [{ x: 0, y: 0, before: null, after }]
+        })
+      }
     })
     expect(calls).toBe(8)
-    const base = prepared.draft!.document
+    expect(pixelAt(await layerFrameImage(ai, asset, layerId, frameId), 0, 0)).toBe(after)
+    // A hand edit during the run leaves a one-cell hole, requiring an explicit reason.
+    const handEdit: CellsChange = {
+      type: 'cells', layerId, frameId, cells: [[2, 0], [1, 1], [3, 1], [2, 2]].map(([x, y]) => ({ x, y, before: null, after }))
+    }
+    await stage.saveEdit({ author: 'human', reason: '손질', baseHash: documentHash(base), changes: [handEdit] })
+    const hand = (await stage.readDraft()).document
     expect((await openMotion(target)).polish!.frames.every(f => !f.received)).toBe(true)
-    await withMotionAcceptance(prepared, () => takeRun({
-      stage, base, ai, ctx: asset, runId, draftHash: documentHash(base), picks: [], reason: '다듬기'
+    await withMotionAcceptance(prepared, linked => takeRun({
+      linked,
+      stage, base, ai, ctx: asset, runId, draftHash: documentHash(hand), picks: [], reason: '다듬기'
     }), undefined, runId)
+    await stage.undo()
+    expect((await stage.readDraft()).document).toEqual(hand)
+    expect((await openMotion(target)).polish!.frames.every(f => !f.received)).toBe(true)
+    await stage.redo()
+    const received = (await stage.readDraft()).document
+    await checkPixels(received)
     const accepted = await openMotion(target)
+    expect(accepted.polish!.frames.find(f => f.id === frameId)!.hand).toBe(true)
     expect(accepted.producer).toBe('codex')
     expect(accepted.polish!.frames.every(f => f.received && !f.stale)).toBe(true)
     expect(rigLayer((await stage.readDraft()).document)?.skeleton?.groundY).toBe(rigLayer(pinned)!.skeleton!.groundY)
     const runs = { assetRuns: async () => [] }
+    const index = received.layers.findIndex(l => l.id === layerId)
+    const layer = received.layers[index]
+    if (layer.kind !== 'pixel') throw new Error()
+    const cel = layer.cels[frameId]
+    const foreign = decodePng(await asset.blobs.get(cel.image))
+    setPixel(foreign, -cel.x, -cel.y, '#123456')
+    await stage.saveEdit({ author: 'human', reason: '팔레트 밖 색', baseHash: documentHash(received), changes: [{
+      type: 'value', path: ['layers', index, 'cels', frameId, 'image'], before: { ...cel.image }, after: { ...await asset.blobs.put(encodePng(foreign), 'png') }
+    }] })
+    const blocked = await motionGroup(target, runs)
+    expect(blocked.ready[0].canConfirm).toBe(false)
+    await expect(confirmMotionGroup(target, blocked.hash, true, '무시', runs)).rejects.toThrow('팔레트 밖 색 1칸')
+    const fixed = await fixPolishPalette(target, blocked.ready[0].draftHash)
+    expect(fixed.polish!.frames.every(f => !f.foreign)).toBe(true)
+    await stage.undo()
+    await stage.undo()
     const group = await motionGroup(target, runs)
     expect(group.waiting).toContain('se')
     expect(group.ready.map(d => d.dir)).toEqual(['ne'])
@@ -96,10 +147,13 @@ test('B7a · 키 확정 때 본 그림과 다듬기 초안이 같고 방향 바�
     } })
     expect(requested).toEqual([target.stageId])
     await expect(confirmMotionGroup(target, 'old', true, '', runs)).rejects.toThrow('바뀌었습니다')
-    const result = await confirmMotionGroup(target, group.hash, true, '', runs)
+    await expect(confirmMotionGroup(target, group.hash, true, ' ', runs)).rejects.toThrow('까닭')
+    const result = await confirmMotionGroup(target, group.hash, true, '손질 유지', runs)
     expect(result).toEqual({ completed: ['ne'], failed: [] })
     const version = await stage.readVersion(1)
     expect(version).toMatchObject({ source: 'model-draft', review: 'skipped', draftHash: documentHash(plan.shaded), poseVersion: settings.model!.version })
+    await checkPixels(version.document)
+    expect(version.confirmNote).toMatchObject({ reason: '손질 유지', checks: expect.arrayContaining(['빈칸']) })
     expect(version.resultChecks).toHaveLength(8)
     expect((await openMotion(target)).versionReview).toBe('검토 안 함')
     await poseSession(input, { type: 'look', id: view!.id, dir: 'ne', amount: 1 }, options)
@@ -134,11 +188,31 @@ test('B7b · 두 번째 방향이 막히면 첫 방향도 보류하고, 쓰기 �
       const prepared = await prepareMotionRun({ target, task: { kind: 'stage', polish: { cuts } }, seenDraftHash: null,
         worker: { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } }, options)
       const plan = prepared.polish!
-      await savePolish(stage, recordPolish(null, plan, cuts, plan.raw, plan.shaded, 'codex'))
+      await savePolish(stage, recordPolish(null, plan, cuts, plan.raw, plan.shaded, stages.length ? 'codex' : 'claude'))
       stages.push({ target, stage, prepared })
     }
     const [first, last] = stages
     const runs = { assetRuns: async () => [] }
+    const both = await motionGroup(first.target, runs)
+    for (const tool of ['claude', 'codex'] as const) {
+      const requested: string[] = []
+      await reviewMotionGroup(first.target, both.hash, { type: 'cli', choice: { tool, model: null, account: null, effort: null } }, {
+        ...runs, start: async request => {
+          requested.push(request.target.stageId)
+          return { ok: false, error: '가짜 실행', run: null }
+        }
+      })
+      expect(requested).toEqual([tool === 'claude' ? last.target.stageId : first.target.stageId])
+    }
+    const saved = (await readPolish(last.stage))!
+    const plan = last.prepared.polish!
+    await savePolish(last.stage, recordPolish(saved, plan, [plan.cuts[0].id], plan.raw, plan.shaded, 'claude'))
+    for (const tool of ['codex', 'claude'] as const) {
+      await expect(prepareMotionRun({ target: last.target, task: { kind: 'check', question: '' },
+        seenDraftHash: documentHash(last.prepared.draft!.document),
+        worker: { type: 'cli', choice: { tool, model: null, account: null, effort: null } } }, options)).rejects.toThrow('다른 모델')
+    }
+    await savePolish(last.stage, saved)
     const review = await prepareMotionRun({ target: last.target, task: { kind: 'check', question: '' },
       seenDraftHash: documentHash(last.prepared.draft!.document),
       worker: { type: 'cli', choice: { tool: 'claude', model: null, account: null, effort: null } } }, options)
@@ -151,7 +225,7 @@ test('B7b · 두 번째 방향이 막히면 첫 방향도 보류하고, 쓰기 �
     const group = await motionGroup(first.target, runs)
     expect(group.waiting).toEqual(['n'])
     expect(group.ready.map(r => r.dir)).toEqual(['s', 'e'])
-    await expect(confirmMotionGroup(first.target, group.hash, true, '', runs)).rejects.toThrow(/오른쪽 방향.*까닭/)
+    await expect(confirmMotionGroup(first.target, group.hash, true, '', runs)).rejects.toThrow(/방향.*까닭/)
     expect(await first.stage.listVersions()).toEqual([])
     expect(await last.stage.listVersions()).toEqual([])
     const publish = StageStore.prototype.publishVersionInLock
@@ -197,6 +271,13 @@ for (const camera of ['quarter', 'top-down'] as const) {
 case "$*" in
   *"ne 방향 1번 컷"*) while [ -d "$(dirname "$0")" ] && [ ! -f "$(dirname "$0")/continue" ]; do sleep 0.2; done ;;
 esac`))
+      } else {
+        const cli = join(bin, 'codex')
+        const script = await readFile(cli, 'utf8')
+        await writeFile(cli, script.replace('"edits":[]', '"edits":[],"polish":{"mark":true}').replace('#!/bin/sh', `#!/bin/sh
+case "$*" in
+  *"s 방향 1번 컷"*) if [ ! -f "$(dirname "$0")/continue" ]; then touch "$(dirname "$0")/continue"; exit 1; fi ;;
+esac`))
       }
       await sample.open(async page => {
         page.setDefaultTimeout(60000)
@@ -226,6 +307,10 @@ esac`))
           await writeFile(release, '')
           await expect(group).toContainText('그림 검토', { timeout: 90000 })
         } else {
+          const resume = work.getByRole('button', { name: /^이어서 다듬기 · 1컷 · AI$/ })
+          await expect(resume).toBeEnabled({ timeout: 90000 })
+          await expect(work.getByRole('button', { name: /^다듬기 ·|다시 다듬기/ })).toHaveCount(0)
+          await resume.click()
           await receive('s')
           await work.locator('nav button').filter({ hasText: /^e ·/ }).click()
           await receive('e')
@@ -233,6 +318,10 @@ esac`))
           await expect(group).toContainText('걷기 1판 · 걷기-e 1판')
           await expect(group).toContainText('검토 없이 확정')
         }
+        const why = group.getByLabel('확정 까닭')
+        await expect(why).toBeVisible({ timeout: 30000 })
+        await expect(group.locator('button.primary')).toBeDisabled()
+        await why.fill('자세 유지')
         await group.locator('button.primary').click()
         await expect(work.locator('header')).toContainText(camera === 'quarter' ? '1판 확정 · 검토함' : '1판 확정 · 검토 안 함', { timeout: 60000 })
         const asset = await openAsset(fixture.library, assetId)
@@ -240,6 +329,13 @@ esac`))
           const view = await openMotion({ root: fixture.library.root, assetId, stageId: motionStageId(asset.meta.motions[name]) })
           expect(view.version).toBe(1)
           expect(view.confirmedSame).toBe(true)
+          if (camera === 'top-down') {
+            const stage = new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[name]))
+            const doc = (await stage.readVersion(1)).document
+            for (const frame of doc.frames) {
+              expect(pixelAt(await renderFrame(doc, asset, frame.id, BODY_KINDS), 0, 0)).toBeTruthy()
+            }
+          }
         }
         if (camera === 'top-down') expect(asset.meta.motions['걷기-n']).toBeUndefined()
       })

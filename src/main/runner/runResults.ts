@@ -588,7 +588,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const taken = await bridge.withStageAcceptance(
       prepared,
       view.runId,
-      () => takeRun({
+      linked => takeRun({
+        linked,
         stage: new StageStore<PixelDocument>(asset, view.target.stageId),
         base,
         ai: aiDraft.document,

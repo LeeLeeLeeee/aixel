@@ -115,7 +115,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    */
   acceptFreshDocument?(prepared: P, document: PixelDocument, runId: string, guard?: () => void): Promise<void | SkippedCuts>
   /** Wraps taking a CLI result in: input version check, the runner's own accept, and the stage's records. */
-  withStageAcceptance<T>(prepared: P, runId: string, accept: () => Promise<T>, guard?: () => void): Promise<T>
+  withStageAcceptance<T>(prepared: P, runId: string, accept: (linked?: import('../../core/aiDraft').TakeRunInput['linked']) => Promise<T>, guard?: () => void): Promise<T>
   /** A run of this stage changed state (the stage screen reloads). */
   notifyStageChanged?(target: RunTarget): void
 }

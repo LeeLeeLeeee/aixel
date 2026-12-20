@@ -44,6 +44,8 @@ export interface PolishOptions {
   runId: string
   folder: string
   resourceRoot: string
+  readyKeys?: string[]
+  tool?: 'claude' | 'codex'
   keys: KeyRing
   signal: AbortSignal
   edit: (request: { token: string; cwd: string; prompt: string; images: string[] }) => Promise<void>
@@ -127,13 +129,14 @@ async function editCut(plan: PolishPlan, i: number, neighbors: PixelDocument[], 
     const raw = (await store.readDraft()).document
     const shaded = structuredClone(raw)
     const shadeSkipped = await options.shade(shaded, cut)
-    return { raw, shaded, shadeSkipped }
+    return { raw, shaded, shadeSkipped, tool: options.tool }
   } finally {
     await removeAiDraft(asset, stageId, privateId)
   }
 }
 
 interface Receipt {
+  tool?: PolishOptions['tool']
   shadeSkipped: number
   raw: PixelDocument
   shaded: PixelDocument
@@ -145,6 +148,12 @@ export async function runMotionPolish(plan: PolishPlan, current: PixelDocument, 
   const guide = await readFile(join(options.resourceRoot, 'resources/stages/motion-pixel-draw.md'), 'utf8')
   const selected = plan.cuts.filter(c => job.cuts.includes(c.id))
   if (!selected.length || selected.length !== job.cuts.length) throw new Error('다듬을 컷을 다시 골라 주세요.')
+  for (const cut of selected) {
+    const keys = adjacentKeys(plan, plan.cuts.indexOf(cut))
+    if (keys.some(key => !selected.includes(key) && !options.readyKeys?.includes(key.id))) {
+      throw new Error('사이 컷에 필요한 주요 컷을 먼저 다듬고 받아 주세요.')
+    }
+  }
   const fingerprint = hashJson({ plan, current, reason: job.reason, cuts: job.cuts, guide })
   const completed = new Map<string, Receipt>()
   const result = structuredClone(current)
@@ -170,7 +179,7 @@ export async function runMotionPolish(plan: PolishPlan, current: PixelDocument, 
     const previous = join(old, `complete-${i + 1}.json`)
     if (!await exists(previous)) continue
     const saved = await readJson(previous) as Receipt
-    await save(i, { shadeSkipped: saved.shadeSkipped, raw: parsePixelDocument(saved.raw), shaded: parsePixelDocument(saved.shaded) })
+    await save(i, { tool: saved.tool, shadeSkipped: saved.shadeSkipped, raw: parsePixelDocument(saved.raw), shaded: parsePixelDocument(saved.shaded) })
   }
   for (const key of [true, false]) {
     await Promise.all(selected.filter(c => c.key === key && !completed.has(c.id)).map(async cut => {
@@ -190,5 +199,6 @@ export async function runMotionPolish(plan: PolishPlan, current: PixelDocument, 
   }
   if (errors.length) throw new Error(`${completed.size}/${selected.length}컷 다듬음. ${errors.join('\n')}`)
   const shadeSkipped = Object.fromEntries([...completed].map(([id, receipt]) => [id, receipt.shadeSkipped]))
-  return { result, raw, shadeSkipped }
+  const producers = Object.fromEntries([...completed].flatMap(([id, receipt]) => receipt.tool ? [[id, receipt.tool]] : []))
+  return { result, raw, shadeSkipped, producers }
 }

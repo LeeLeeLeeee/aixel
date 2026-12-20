@@ -5,7 +5,7 @@ import type { PolishJob, RunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
 import { RunButton, useRunChoice } from '../../common/RunChoice'
 import type { RunReview } from '../../stage/useRunReview'
-import { pendingCuts, startPolish } from './startPolish'
+import { partialPolish, pendingCuts, startPolish } from './startPolish'
 import './motionPolish.css'
 
 interface Props {
@@ -32,7 +32,7 @@ interface Props {
 
 type Frame = PolishView['frames'][number]
 const failures = (f: Frame) => Object.entries(f.checks).filter(([, n]) => n > 0).map(([name, n]) => name + ' ' + n)
-const problems = (f: Frame) => [...failures(f), ...f.notices]
+const problems = (f: Frame) => [...failures(f), ...(f.foreign ? [`팔레트 밖 색 ${f.foreign}칸`] : []), ...f.notices]
 const active = (run: RunView) => run.state === 'running' || run.state === 'queued'
 const progress = (run: RunView) => run.state === 'queued' ? 'AI 대기 중' : run.task.kind === 'check' ? '검토 중'
   : run.progress.total ? `↻ ${run.progress.done ?? 0}/${run.progress.total}` : '다듬는 중'
@@ -58,7 +58,7 @@ export function MotionPolishWork(props: Props) {
   const pending = here.find(waiting)
   const last = here[0]
   const stopped = last?.state === 'failed' || last?.state === 'canceled'
-  const retry = stopped && last.task.kind === 'stage' ? last.task.polish : undefined
+  const retry = partialPolish(here, stageId, view)
   const data = pending ? candidate.result?.polish : view?.polish
   const frames = data?.frames ?? []
   const i = Math.min(index, frames.length - 1)
@@ -95,6 +95,7 @@ export function MotionPolishWork(props: Props) {
   const locked = !!busy || !!pick.why || !view
   const directions = session?.directions.filter(d => !d.flip) ?? []
   const count = directions.filter(d => runs.some(r => r.target.stageId === d.stageId && waiting(r))).length
+  const foreign = frames.reduce((n, f) => n + f.foreign, 0)
   const issues = frames.filter(f => problems(f).length)
   const refresh = () => act('다시 검사 중', () => window.aixelMotions.open(target), '다시 검사함')
   return <main className="motion-polish" aria-busy={!!busy}>
@@ -132,16 +133,23 @@ export function MotionPolishWork(props: Props) {
       <button className="primary" disabled={!!busy || !data || candidate.reading || !candidate.picks} onClick={props.take}>
         {dir} {pending.task.kind === 'stage' && pending.task.polish?.cuts.length}컷 받기</button>
     </section>}
+    {!pending && !live && foreign > 0 && view?.draftHash && <section role="alert">
+      팔레트 밖 색 {foreign}칸
+      <button disabled={!!busy} onClick={() => act('팔레트 색으로 바꾸는 중',
+        () => window.aixelMotions.fixPalette(target, view.draftHash!))}>가장 가까운 팔레트 색으로 바꾸기</button>
+      <button disabled={!!busy} onClick={() => props.edit(frames.find(f => f.foreign)!.id)}>손질 열기</button>
+    </section>}
     {!pending && !live && <section>
-      {retry && <RunButton pick={pick} label={`이어서 다듬기 · ${retry.cuts.length - (last.progress.done ?? 0)}컷`}
-        disabled={locked} onClick={() => run({ ...retry, resume: last.runId })} />}
-      {!!cuts.length && <RunButton pick={pick} label={`${frames.some(f => f.received) ? '바뀐 컷 다시 다듬기' : '다듬기'} · ${cuts.length}컷`}
+      {retry && <RunButton pick={pick} label={`이어서 다듬기 · ${retry.remaining}컷`}
+        disabled={locked} onClick={() => run(retry.job)} />}
+      {!retry && !!cuts.length && <RunButton pick={pick} label={`${frames.some(f => f.received) ? '바뀐 컷 다시 다듬기' : '다듬기'} · ${cuts.length}컷`}
         disabled={locked} onClick={() => run({ cuts, overwriteHand, reason })} />}
-      {frame && <>
+      {!retry && frame && <>
         <input aria-label="고칠 곳과 이유" placeholder="고칠 곳과 이유 (선택)" value={reason} onChange={e => write(e.target.value)} />
         {frames.some(f => f.hand) && <label><input type="checkbox" checked={overwriteHand} onChange={e => overwrite(e.target.checked)} />손질한 컷도</label>}
         <RunButton pick={pick} label={frame.stale ? '이 컷 다시 다듬기' : `컷 ${i + 1} 다시 다듬기`}
-          disabled={locked || (frame.hand && !overwriteHand)} onClick={() => run({ cuts: [frame.id], reason, overwriteHand })} />
+          disabled={locked || !!frame.keysPending.length || (frame.hand && !overwriteHand)} onClick={() => run({ cuts: [frame.id], reason, overwriteHand })} />
+        {!!frame.keysPending.length && <span>양옆 주요 컷을 먼저 다듬고 받아 주세요. 손질한 컷은 그대로 둘 수도 있습니다.</span>}
         {frame.stale && view?.draftHash && data && <button disabled={!!busy} onClick={() => act('기준 갱신 중',
           () => window.aixelMotions.keepCut(target, frame.id, view.draftHash!, data.poseStamp), '그림을 그대로 둠')}>그대로 두기</button>}
         <button disabled={!!busy} onClick={refresh}>다시 검사</button>
@@ -179,7 +187,7 @@ export function MotionPolishWork(props: Props) {
       </section>
       <div className="polish-strip">{frames.map((f,n) => <button key={f.id} aria-pressed={i === n} onClick={() => move(n)}>
         <img src={shade ? f.after : f.raw} alt="" />{n + 1}{f.key && ' ◆'}{f.stale ? ' · 자세 바뀜' : !f.received && ' · 초안'}
-        {f.hand && ' · 손질'}{failures(f).length ? ' · 확인' : !!f.notices.length && ' · 알림'}
+        {f.hand && ' · 손질'}{failures(f).length || f.foreign ? ' · 확인' : !!f.notices.length && ' · 알림'}
       </button>)}</div>
     </>}
   </main>
@@ -201,12 +209,15 @@ function MotionReview({ target, view, runs, busy, act }: Pick<Props, 'target' | 
     return () => { current = false }
   }, [root, assetId, stageId, view, runState])
   const ready = group?.ready ?? []
-  const pick = useRunChoice('none', null, { root, assetId, exclude: ready.find(d => d.producer)?.producer })
-  const conflict = ready.some(d => d.producer === pick.choice.tool)
+  const single = new Set(ready.filter(d => d.producers.length === 1).map(d => d.producers[0]))
+  const pick = useRunChoice('none', null, { root, assetId, exclude: single.size === 1 ? [...single][0] : undefined })
+  const eligible = ready.filter(d => !d.producers.some(t => t === pick.choice.tool))
+  const mixed = ready.filter(d => d.producers.length > 1)
   const issues = ready.reduce((n, d) => n + d.issues, 0)
   const skip = ready.some(d => !d.reviewed)
   const blocked = ready.filter(d => !d.canConfirm)
   const refused = ready.filter(d => d.reviewNo)
+  const needsReason = issues > 0 || refused.length > 0
   const submit = (review: boolean) => group && act(review ? '검토 요청 중' : '방향별 판 확정 중', async () => {
     tell('')
     const result = review
@@ -224,14 +235,15 @@ function MotionReview({ target, view, runs, busy, act }: Pick<Props, 'target' | 
     {!!group?.waiting.length && <span>{group.waiting.join(' · ')} 방향 기다림</span>}
     {!!ready.length && <>
       <span>{ready.map(d => `${d.name} ${d.nextVersion}판`).join(' · ')}</span>
-      <RunButton pick={pick} label="검토 요청" title="그림만 보고 동작이 읽히는지 봅니다"
-        disabled={!!busy || !!pick.why || conflict} onClick={() => submit(true)} />
-      {conflict && <span>그림을 만든 쪽과 다른 모델로만 검토할 수 있습니다.</span>}
+      {!!eligible.length && <RunButton pick={pick} label={single.size > 1 ? eligible.map(d => d.dir).join(' · ') + ' 검토 요청' : '검토 요청'}
+        title="그림만 보고 동작이 읽히는지 봅니다" disabled={!!busy || !!pick.why} onClick={() => submit(true)} />}
+      {single.size > 1 && <span>검토 모델을 바꾸면 다른 방향을 검토할 수 있습니다.</span>}
+      {mixed.map(d => <span key={d.dir}>{d.dir} · 독립 검토 불가 · 두 모델이 모두 그려서 검토 없이 확정할 수 있습니다.</span>)}
       {blocked.map(d => <span key={d.dir} role="alert">{d.dir} 방향의 자세와 결과를 확인해 주세요.</span>)}
       {refused.map(d => <span key={d.dir}>{d.dir} · {d.reviewNo}</span>)}
-      {!!refused.length && <input aria-label="확정 까닭" placeholder="확정 까닭" value={reason} onChange={e => explain(e.target.value)} />}
+      {needsReason && <input aria-label="확정 까닭" placeholder="확정 까닭" value={reason} onChange={e => explain(e.target.value)} />}
       {issues > 0 && <span>지적 {issues}건{skip && ' · 검토 없이 확정'}</span>}
-      <button className="primary" disabled={!!busy || !!blocked.length || (!!refused.length && !reason.trim())} onClick={() => submit(false)}>
+      <button className="primary" disabled={!!busy || !!blocked.length || (needsReason && !reason.trim())} onClick={() => submit(false)}>
         {issues ? '지적 남긴 채 확정' : skip ? '검토 없이 확정' : '확정'}
       </button>
     </>}

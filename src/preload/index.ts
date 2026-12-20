@@ -282,6 +282,7 @@ const motionsApi: AixelMotionsApi = {
   group: target => ipcRenderer.invoke(MOTIONS_IPC.group, target),
   reviewGroup: (target, hash, worker) => ipcRenderer.invoke(MOTIONS_IPC.reviewGroup, target, hash, worker),
   confirmGroup: (target, hash, leaveIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirmGroup, target, hash, leaveIssues, reason),
+  fixPalette: (target, hash) => ipcRenderer.invoke(MOTIONS_IPC.fixPalette, target, hash),
   keepCut: (target, id, hash, stamp) => ipcRenderer.invoke(MOTIONS_IPC.keepCut, target, id, hash, stamp),
   confirm: (target, hash, leavePictureIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues, reason),
   pose: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.pose, target, action),

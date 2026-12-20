@@ -269,6 +269,10 @@ if (prompt?.includes('번 컷을 부위 층별로 다듬으세요.')) {
   deepStrictEqual(exposed.tools.map(t => t.name).sort(), ['pixel_checks', 'pixel_preview', 'pixel_read', 'pixel_set_cells'])
   const text = await call('pixel_read', { frame, layer, scale: 1 })
   const baseHash = /baseHash\): (\w+)/.exec(text)[1]
+  if (plan.polish?.mark) {
+    const allowed = JSON.parse(/층별 허용색은 (.+)입니다\./.exec(prompt)[1])
+    plan.polish.cells = [{ x: 0, y: 0, before: null, after: allowed[layer][0] }]
+  }
   if (plan.polish?.cells) {
     const applied = await call('pixel_set_cells', { frame, layer, baseHash, cells: plan.polish.cells, reason: '부위 손질' })
     match(applied, /고쳤습니다/)

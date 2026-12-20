@@ -84,12 +84,12 @@ export async function currentPoses(asset: AssetHandle, settings: MotionSettings,
   })) }
 }
 
-export async function polishPlan(asset: AssetHandle, settings: MotionSettings, options: {resourceRoot: string; pythonPath?: string}): Promise<PolishPlan> {
+export async function polishPlan(asset: AssetHandle, settings: MotionSettings, options: {resourceRoot: string; pythonPath?: string}, registered = settings): Promise<PolishPlan> {
   const session = await poseContext(asset, settings.model?.motionId)
   const doc = session.view?.document
   const direction = session.directions.find(d => d.dir === (settings.dir ?? session.directions[0].dir))
   if (!session.view?.confirmWhy || session.view.version !== settings.model?.version ||
-    !doc || doc.kind !== 'motion' || !direction || direction.flip || !session.copies.some(c => isPoseCopy(settings, c))) {
+    !doc || doc.kind !== 'motion' || !direction || direction.flip || !session.copies.some(c => isPoseCopy(registered, c))) {
     throw new Error('이 방향의 키를 먼저 확정해 주세요.')
   }
   const fit = fitFacing(session.fit, session.directions[0].dir, direction.dir)

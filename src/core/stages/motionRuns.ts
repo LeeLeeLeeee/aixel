@@ -48,7 +48,7 @@ import {
 import { checkMotionCuts } from './motionCheck'
 import { polishPlan, shadeMotionCut } from './motionPolishPlan'
 import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
-import { measurePolish, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
+import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
 import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
@@ -204,7 +204,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
         return snapshot
       }
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
-      if ((polished?.tool ?? await motionProducer(stage, draft)) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
+      if (polished ? polishProducers(polished).includes(tool) : await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
       const missing = isDrawn(settings) ? missingCuts(draft.document, await readDrawn(stage)) : []
       if (missing.length) throw new Error(`아직 안 그린 컷 ${missing.map((n) => `${n}번`).join(', ')}이 있습니다. 컷을 그린 뒤 검토합니다.`)
       return snapshot
@@ -754,15 +754,19 @@ async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
 export async function polishMotion(prepared: PreparedMotionRun, options: Pick<PolishOptions, 'keys' | 'runId' | 'folder' | 'signal' | 'progress' | 'edit'>) {
   const { asset, stage, task, polish, draft, resourceRoot, worker } = prepared
   if (!polish || !draft || task.kind !== 'stage' || !task.polish) throw new Error('다듬을 동작을 다시 열어 주세요.')
-  const { raw, result, shadeSkipped } = await runMotionPolish(polish, draft.document, task.polish, {
-    ...options, asset, resourceRoot, stageId: stage.stageId, shade: (doc, cut) => shadeMotionCut(asset, polish.info, doc, cut, polish.allowed)
+  const previous = await readPolish(stage)
+  const stale = previous ? outdatedCuts(previous, polish, draft.document) : []
+  const readyKeys = polish.cuts.filter(c => c.key && previous?.received[c.id] && !stale.includes(c.id)).map(c => c.id)
+  const tool = workerTool(worker) ?? undefined
+  const { raw, result, shadeSkipped, producers } = await runMotionPolish(polish, draft.document, task.polish, {
+    ...options, readyKeys, tool, asset, resourceRoot, stageId: stage.stageId, shade: (doc, cut) => shadeMotionCut(asset, polish.info, doc, cut, polish.allowed)
   })
-  const state = recordPolish(await readPolish(stage), polish, task.polish.cuts, raw, result, workerTool(worker) ?? undefined, shadeSkipped)
+  const state = recordPolish(previous, polish, task.polish.cuts, raw, result, tool, shadeSkipped, producers)
   await writeJsonAtomic(join(options.folder, 'polish-result.json'), state)
   return result
 }
 
-export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: () => Promise<T>, guard?: () => void, runId?: string): Promise<T> {
+export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: (linked?: import('../aiDraft').TakeRunInput['linked']) => Promise<T>, guard?: () => void, runId?: string): Promise<T> {
   if (prepared.aiDraft?.from !== 'draft') throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
   return graphLock(prepared.asset, async () => {
     guard?.()
@@ -773,10 +777,11 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
     }
     if (prepared.polish && runId && prepared.task.kind === 'stage' && prepared.task.polish) {
       const state = await readJson(join(prepared.asset.dir, 'runs', runId, 'work', 'polish-result.json')) as PolishState
-      const result = await accept()
-      await writeJsonAtomic(producerPath(prepared.stage, runId), { tool: state.tool, taken: prepared.task.polish.cuts })
-      await savePolish(prepared.stage, state)
-      return result
+      // Keep protection for hand edits made while the worker held its own copy.
+      const touched = current && prepared.draft ? changedCuts(prepared.draft.document, current.document).changed : []
+      const taken = prepared.task.polish.cuts.filter(id => !touched.includes(id))
+      await writeJsonAtomic(producerPath(prepared.stage, runId), { tool: workerTool(prepared.worker), taken })
+      return accept([{ name: 'polish.json', after: state as unknown as JsonValue }])
     }
     // The draft's original generator still owns the cut plan and review provenance after a cell edit.
     return accept()

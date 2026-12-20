@@ -4,7 +4,7 @@ import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, discardMotionDraft, fixPolishPalette, keepMotionSource, keepPolishCut, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setGoal, setHeldArm, tryCut } from '../core/stages/motionPick'
 import { createPlannedDirection, createPlannedMotion, readPlanRules, savePlannedCuts } from '../core/stages/plannedMotion'
 import type { AiPlanCut } from '../shared/motionPlan'
@@ -156,6 +156,8 @@ export function registerMotionsIpc(): void {
     reviewMotionGroup(target, hash, worker, runService()))
   ipcMain.handle(MOTIONS_IPC.confirmGroup, (_event, target: StageTarget, hash: string, leaveIssues: boolean, reason: string) =>
     withMotionActions(confirmMotionGroup(target, hash, leaveIssues === true, reason, runService())))
+  ipcMain.handle(MOTIONS_IPC.fixPalette, (_event, target: StageTarget, hash: string) =>
+    withMotionActions(fixPolishPalette(target, hash)))
   ipcMain.handle(MOTIONS_IPC.keepCut, async (_event, target: StageTarget, id: string, hash: string, stamp: string) =>
     withMotionActions(keepPolishCut(target, id, hash, stamp, await python())))
   ipcMain.handle(MOTIONS_IPC.keep, (_event, target: StageTarget) => keepMotionSource(target))

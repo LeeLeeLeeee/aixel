@@ -9,6 +9,18 @@ export interface MotionTargets {
   projected?: Point
 }
 
+export function foreignCells(image: Rgba, allowed: Set<string>) {
+  const cells = []
+  for (let i = 0; i < image.width * image.height; i++) {
+    if (!image.data[i * 4 + 3]) continue
+    const x = i % image.width
+    const y = Math.floor(i / image.width)
+    const before = pixelAt(image, x, y)!
+    if (!allowed.has(before)) cells.push({ x, y, before })
+  }
+  return cells
+}
+
 function holes(owner: string[], width: number, height: number) {
   const outside = new Set<number>()
   const visit = (i: number) => {
@@ -80,6 +92,7 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
   const allowed = new Set(palette)
   let foreign = 0
   for (const { bone, image } of parts) {
+    foreign += foreignCells(image, allowed).length
     const bottom: number[] = []
     visible[bone] = 0
     for (let i = 0; i < owners.length; i++) {
@@ -87,7 +100,6 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
       owners[i] = bone
       const x = i % width
       const y = Math.floor(i / width)
-      if (!allowed.has(pixelAt(image, x, y)!.slice(0, 7))) foreign++
       if (!target.feet[bone]) continue
       if (sole[bone]?.y !== y) bottom.length = 0
       bottom.push(x)
@@ -129,7 +141,7 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
     중심: aligned ? 0 : 1,
     바닥: feet.filter(id => sole[id]?.y !== target.feet[id].y).length,
     디딤: support.filter(id => !sole[id] || sole[id].x !== target.feet[id].x || sole[id].y !== target.feet[id].y).length,
-    '팔레트 밖 색': foreign
+    '골반 투영': Number(projectionMismatch)
   }
-  return { checks, projectionMismatch, hiddenContacts, hiddenProps, visibleSoles, summary }
+  return { checks, foreign, hiddenContacts, hiddenProps, visibleSoles, summary }
 }

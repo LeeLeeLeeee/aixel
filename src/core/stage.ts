@@ -92,7 +92,7 @@ function modelDraftFields(raw: Record<string, unknown>): Partial<ModelDraftVersi
       const frame = asRecord(row, 'resultChecks[]')
       const checks = asRecord(frame.checks, 'checks')
       return { id: asString(frame.id, 'id'), checks: Object.fromEntries(
-        ['빈칸', '중심', '바닥', '디딤', '팔레트 밖 색'].map(key => [key, asInt(checks[key], key, 0)])) }
+        ['빈칸', '중심', '바닥', '디딤', '골반 투영' in checks ? '골반 투영' : '팔레트 밖 색'].map(key => [key, asInt(checks[key], key, 0)])) }
     })
   }
 }

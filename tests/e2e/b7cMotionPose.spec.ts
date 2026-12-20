@@ -127,16 +127,36 @@ for (const camera of ['side', 'top-down', 'quarter'] as const) {
         }
         const target = { root: fixture.library.root, assetId, stageId: 'motion-' + current.meta.motions['걷기'] }
         const result = (await openMotion(target)).polish!.frames
-        const expected = result.filter(f => (f.stale || !f.received) && !f.hand).map(f => f.id)
-        expect(expected).toEqual(expect.arrayContaining(added))
+        // The two inserted cuts depend on the hand-edited key. Only the other keys can run yet.
+        const expected = result.filter(f => f.key && f.stale && !f.hand).map(f => f.id)
+        for (const fid of added) expect(result.find(f => f.id === fid)!.keysPending).toContain(id)
         expect(expected).not.toContain(id)
         const receive = work.getByRole('button', { name: `${expected.length}컷 받기` })
         await expect(receive).toBeEnabled({ timeout: 60000 })
         const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target)
         const job = runs.find(r => r.target.stageId === target.stageId)!.task
         expect(job.kind === 'stage' && job.polish?.cuts).toEqual(expected)
+        await stage.undo()
+        expect((await stage.readDraft()).document).toEqual(saved)
+        expect((await readPolish(stage))!.plan.cuts.map(c => c.id)).toEqual(saved.frames.map(f => f.id))
+        expect((await readMotion(stage)).model!.cutIds).toEqual(saved.frames.map(f => f.id))
+        await stage.redo()
+        expect((await stage.readDraft()).document).toEqual(revised)
+        expect(await readPolish(stage)).toEqual(state)
         await receive.click()
-        await expect(work.locator('.polish-strip')).toContainText('손질')
+        const polished = work.locator('.polish-strip')
+        await expect(polished).toContainText('손질')
+        await polished.getByRole('button', { name: /손질/ }).click()
+        await work.getByRole('button', { name: '그대로 두기' }).click()
+        const remaining = work.getByRole('button', { name: '바뀐 컷 다시 다듬기 · 2컷 · AI' })
+        await expect(remaining).toBeEnabled({ timeout: 30000 })
+        await remaining.click()
+        await work.getByRole('button', { name: '2컷 받기' }).click({ timeout: 60000 })
+        await expect(work.getByRole('region', { name: '검토와 확정' })).toBeVisible({ timeout: 30000 })
+        const accepted = (await readPolish(stage))!
+        for (const fid of added) expect(accepted.received[fid]).toBeTruthy()
+        const final = (await stage.readDraft()).document.layers[at]
+        expect(final.kind === 'pixel' && final.cels[id].x).toBe(x + 1)
       })
     } finally {
       await fixture.dispose()
