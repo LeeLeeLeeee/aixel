@@ -461,7 +461,7 @@ export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLef
   return (
     <section className="lib-notice" aria-label="한꺼번에 만든 결과">
       <div className="lib-notice-head">
-        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄 · 줄마다 시안 3장 · 동시 실행 ${limit}개`}
+        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄 · 줄마다 시안 ${notice.count ?? 3}장 · 동시 실행 ${limit}개`}
           {summary ? <span className="hint">{` · ${summary}`}</span> : null}</p>
         {counts.unread ? <button type="button" className="btn btn-sm" onClick={readAgain}>시안 상태 다시 읽기</button> : null}
         <button type="button" className="btn btn-sm" onClick={onClose}>닫기</button>

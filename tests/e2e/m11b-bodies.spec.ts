@@ -145,31 +145,36 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       // 새 캐릭터: 「몸 구조」 lists the plans; a plan puts the 모형 stage in, 직접 구성 takes it out.
       await openNewAsset(page)
       const structure = page.getByRole('group', { name: '몸 틀 모양' })
-      const choice = (name: string) => structure.getByRole('button', { name, exact: true })
+      const choice = (name: string) => page.getByRole('group', { name: /^몸 틀 (모양|선택)$/ }).getByRole('button', { name, exact: true })
       await expect(choice('물고기')).toBeVisible()
-      await expect(choice('용 1판 (라이브러리)')).toBeVisible()
-      const modelBox = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
+      const goal = page.getByLabel('이 캐릭터의 목표')
       // 리뷰 6: no 몸 구조 moves the fields below it, in a wide and a narrow window.
       for (const width of [1440, 900]) {
         await page.setViewportSize({ width, height: 900 })
-        const ys = new Set<number>()
-        for (const button of await structure.getByRole('button').all()) {
-          await button.click()
-          await expect(button).toHaveAttribute('aria-pressed', 'true')
-          ys.add((await page.locator('#new-request').boundingBox())!.y)
+        for (const group of [structure, page.getByRole('group', { name: '몸 틀 선택' })]) {
+          const ys = new Set<number>()
+          for (const button of await group.getByRole('button').all()) {
+            await button.click()
+            await expect(button).toHaveAttribute('aria-pressed', 'true')
+            if (await button.innerText() === '직접 설명') continue
+            ys.add(await page.locator('#new-request').evaluate((node: HTMLElement) => node.offsetTop))
+          }
+          expect([...ys], `${width} 창`).toHaveLength(1)
         }
-        expect([...ys], `${width} 창`).toHaveLength(1)
+        await expect(choice('용 1판 (라이브러리)')).toBeVisible()
       }
       await page.setViewportSize({ width: 1440, height: 900 })
       await choice('물고기').focus()
       await choice('물고기').press('Space')
-      await expect(modelBox).toBeChecked()
-      await modelBox.uncheck()
-      await expect(modelBox).not.toBeChecked()
+      await expect(goal).toHaveValue('move')
+      await goal.selectOption('stand')
+      await expect(page.getByText('모형 단계를 뺍니다.')).toBeVisible()
+      await goal.selectOption('move')
+      await choice('직접 설명').first().click()
       await choice('직접 구성 (모형 없음)').press('Enter')
-      await expect(modelBox).toBeDisabled()
+      await expect(page.getByText(/모형 단계에는 몸 틀이 필요/)).toBeVisible()
       await choice('용 1판 (라이브러리)').click()
-      await expect(modelBox).toBeChecked()
+      await expect(page.getByText('모형 단계를 넣습니다.')).toBeVisible()
       await shot(page, '02-new-character')
       await button('그만두기').click()
 
@@ -292,7 +297,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(flight).toBeDisabled()
       await expect(flight).toHaveAttribute('title', /날개 사슬/)
       await sources.getByRole('menuitemcheckbox', { name: /^(새 동작|내 동작) · 굴러가기(?: · |$)/ }).first().click()
-      await expect(page.locator('.ws-next')).toHaveText(/^(계획 요청|굴러가기 만들기)$/)
+      await expect(page.locator('.ws-next')).toHaveText(/^(계획 요청|굴러가기 만들기) · AI$/)
       await expect(page.locator('.ws-next')).toBeEnabled()
       await shot(page, 'vehicle-motion-sources')
       await button('라이브러리').click()

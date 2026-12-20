@@ -214,7 +214,7 @@
         "fromCandidate": null,
         "mannequinReference": false
       },
-      "prompt": "82cd5b5f35e2"
+      "prompt": "502acdf610a4"
     },
     "한 장 이펙트: AI 새로": {
       "refused": "앞 단계를 먼저 확정해 주세요"
@@ -241,7 +241,7 @@
         "fromCandidate": null,
         "mannequinReference": false
       },
-      "prompt": "82cd5b5f35e2"
+      "prompt": "502acdf610a4"
     },
     "시안: 10장": {
       "refused": "새 시안은 한 번에 1장부터 9장까지 요청할 수 있습니다"
@@ -271,7 +271,7 @@
         "fromCandidate": null,
         "mannequinReference": false
       },
-      "prompt": "55b6d2187278"
+      "prompt": "8b62353c9a21"
     },
     "시안: 검사 작업본 없음": {
       "refused": "확인할 작업본이나 시안을 골라 주세요"

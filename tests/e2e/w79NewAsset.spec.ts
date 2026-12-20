@@ -23,7 +23,7 @@ const drawings = [1, 2, 3].map((i) => resolve(`tests/fixtures/m2-design/cand${i}
 const styleButton = (page: Page) => page.locator('#new-style')
 const nameField = (page: Page) => page.locator('#new-name')
 const requestField = (page: Page) => page.locator('#new-request')
-const make = (page: Page) => button(page, /^에셋 만들기/)
+const make = (page: Page) => button(page, /^(에셋 만들기|시안 요청 · AI$)/)
 const outcome = (page: Page, name: string) => page.getByRole('region', { name: '한꺼번에 만든 결과' }).getByRole('listitem').filter({ hasText: name })
 
 async function setupStyles(lib: Library) {
@@ -100,13 +100,13 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(latestStyle.getByAltText('최근 시험 그림')).toHaveAttribute('src', pngUrl(await readFile(drawings[2])))
       await defaultStyle.click()
       const posture = page.getByLabel('마네킹 자세 참고')
-      const model = page.getByLabel(/모형 단계 넣기/)
+      const model = button(page, '움직임까지')
       await expect(posture).not.toBeChecked()
       await button(page, '사람형 (두발)').click()
-      await expect(model).toBeChecked()
-      await model.uncheck()
+      await expect(model).toHaveAttribute('aria-pressed', 'true')
+      await button(page, '서 있기만').click()
       await posture.check()
-      await expect(model).not.toBeChecked()
+      await expect(model).toHaveAttribute('aria-pressed', 'false')
 
       await page.locator('#new-palette').selectOption('none')
       await expect(page.getByText('어울리는 팔레트 먹선 전용 팔레트 1판 · 지금 팔레트와 다름')).toBeVisible()
@@ -136,6 +136,8 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await expect(pasted.getByRole('button', { name: '시안 1', exact: true })).toBeEnabled()
       const character = await assetNamed(fixture.library, '붙여넣은 경비병')
       const spec = await readCharacterSpec(character)
+      expect(character.meta.initialPose).toBeUndefined()
+      expect(character.meta.goal).toBe('stand')
       expect(character.meta.mannequin).toBeFalsy()
       expect(spec).toMatchObject({ styleRef: ref, mannequinReference: true })
       expect(await readCandidates(character)).toMatchObject([{ tool: 'asset' }])
@@ -186,7 +188,7 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await button(page, '사람형 (두발)').click()
-      await page.getByLabel(/모형 단계 넣기/).uncheck()
+      await button(page, '서 있기만').click()
       await page.getByLabel('마네킹 자세 참고').check()
       await nameField(page).fill('자세 시안 경비병')
       await requestField(page).fill('길을 지키는 경비병')
@@ -328,7 +330,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
   }
 })
 
-test('한꺼번에 만든 캐릭터의 손질을 확정하면 덩어리로 이동하고 같은 결과로 돌아감', async () => {
+test('한꺼번에 만든 캐릭터의 손질을 확정하면 모형으로 이동하고 같은 결과로 돌아감', async () => {
   const fixture = await lnFixture('한꺼번에 만든 캐릭터 손질')
   try {
     await fixture.settings({ pythonPath: process.env.AIXEL_TEST_PYTHON })
@@ -337,7 +339,7 @@ test('한꺼번에 만든 캐릭터의 손질을 확정하면 덩어리로 이�
       await openNewAsset(page)
       await button(page, '여러 개 한꺼번에').click()
       await button(page, '사람형 (두발)').click()
-      await expect(page.getByRole('checkbox', { name: /모형 단계 넣기/ })).toBeChecked()
+      await expect(button(page, '움직임까지')).toHaveAttribute('aria-pressed', 'true')
       const names = ['첫 손질 병정', '기다리는 병정']
       for (const [index, name] of names.entries()) {
         await page.getByLabel(`${index + 1}번째 이름`).fill(name)
@@ -355,7 +357,7 @@ test('한꺼번에 만든 캐릭터의 손질을 확정하면 덩어리로 이�
       const asset = await assetNamed(fixture.library, names[0])
       const touch = new StageStore(asset, '04-touch')
       await expect.poll(() => touch.listVersions()).toEqual([1])
-      await expect(currentStage(page)).toHaveText('덩어리')
+      await expect(currentStage(page)).toHaveText('모형')
       await page.evaluate(async (target) => {
         const opened = await window.aixelBlocks.open(target)
         if (!opened.ok) throw new Error(opened.error)
@@ -403,6 +405,7 @@ test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는
 
     await fixture.run(async (page) => {
       await openNewAsset(page)
+      await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
       await requestField(page).fill(input.request)
       await page.getByLabel('마네킹 자세 참고').check()
       await expect(make(page)).toBeDisabled()

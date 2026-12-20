@@ -211,6 +211,7 @@ export function keepForm(root: string, form: { drafts: PickDrafts; batches: Batc
  * and the kind they were made as.
  */
 export interface MadeNotice {
+  count?: number
   kindLabel: string
   /** W66g 리뷰 2: the kind, effect way and 그림 방식 the lines were made as; 「남은 줄 고치기」 opens that table. */
   from: MadeFrom

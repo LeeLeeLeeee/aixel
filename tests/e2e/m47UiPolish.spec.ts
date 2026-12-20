@@ -124,12 +124,13 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 test('M47 5: 몸 틀을 고를 때와 몸 틀 카드에 틀마다 작은 그림', async () => {
   await withApp('body', async () => {}, async (page) => {
     await openNewAsset(page)
-    const thumbs = page.getByRole('group', { name: '몸 틀 모양' })
-    // W75motion (ee6f5c14): the six plans and the four example bodies 용, 고릴라, 고래, 물개.
-    await expect(thumbs.getByRole('button')).toHaveCount(10)
+    const primary = page.getByRole('group', { name: '몸 틀 모양' })
+    await expect(primary.getByRole('button')).toHaveCount(5)
+    await primary.getByRole('button', { name: '직접 설명' }).click()
+    const thumbs = page.getByRole('group', { name: '몸 틀 선택' })
+    await expect(thumbs.getByRole('button')).toHaveCount(6)
     for (const name of ['용', '고릴라', '고래', '물개']) await expect(thumbs.getByRole('button', { name: new RegExp(`^${name}.*예시`) })).toHaveCount(1)
-    expect(await painted(page, '.body-thumbs canvas[data-plan="quadruped@latest"]')).toBeGreaterThan(20)
-    const thumb = thumbs.getByRole('button', { name: /네발짐승/ })
+    const thumb = primary.getByRole('button', { name: /네발짐승/ })
     const none = thumbs.getByRole('button', { name: /몸 틀 없음/ })
     await expect(none.getByText('선택됨', { exact: true })).toBeVisible()
     await thumb.focus()
@@ -137,7 +138,7 @@ test('M47 5: 몸 틀을 고를 때와 몸 틀 카드에 틀마다 작은 그림'
     await thumb.press('Space')
     await expect(page.getByRole('combobox', { name: '몸 틀', exact: true })).toHaveCount(0)
     await expect(thumb).toHaveAttribute('aria-pressed', 'true')
-    await expect(thumb.getByText('선택됨', { exact: true })).toBeVisible()
+    expect(await painted(page, '.s01-preview canvas[data-plan="quadruped@latest"]')).toBeGreaterThan(20)
     await expect(none.getByText('선택됨', { exact: true })).toBeHidden()
     expect(await thumb.boundingBox()).toEqual(before)
     await button(page, '그만두기').click()
