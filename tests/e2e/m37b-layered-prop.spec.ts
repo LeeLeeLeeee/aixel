@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { currentStage } from './w82Tabs'
 import { writeTestSettings } from './taskFixture'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -116,8 +117,7 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await page.locator('#new-tool').selectOption('codex')
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
-    await expect(page.locator('.strip-box')).toHaveText([/디자인/, /픽셀/, /정리/, /손질/, /레이어 편집/, /마무리/])
+    await expect(currentStage(page)).toHaveText('시안')
     const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
     expect(made).toHaveLength(1)
     const asset = await openAsset(lib, made[0])
@@ -133,9 +133,11 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     await touch.createDraft(pixelDocument(width, height, [DARK], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
-    await page.locator('.strip-box').filter({ hasText: '레이어 편집' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('레이어 편집')
-    const layers = page.locator('.stage-main')
+    await button('라이브러리').click()
+    await button(asset.meta.name).click()
+    await expect(currentStage(page)).toHaveText('레이어 편집')
+    await expect(page.locator('.ws-tabs .ws-tab-name')).toHaveText(['디자인', '픽셀', '정리', '손질', '레이어 편집', '마무리'])
+    const layers = page.getByTestId('layer-editor')
     for (const name of ['반짝이는 줄', '물안개', '물보라', '아래 거품', '물줄기', '바위']) await expect(layers).toContainText(name)
     await shot(page, 'm37b-3-layers-stage')
   } finally {

@@ -22,6 +22,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { openNewAsset } from './newAsset'
 import { openTaskMotion, toStageScreen } from './stageScreen'
+import { openSheetSource } from './w82Tabs'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -214,6 +215,7 @@ test('M47 4: 새 동작 원본의 그림을 재생하고 한 컷씩 고른다', 
     await openTaskMotion(page)
     await page.locator('.ws-crumb-menu').first().click()
     await page.getByRole('menuitemcheckbox', { name: '새 동작 · 걷기', exact: true }).click()
+    await openSheetSource(page)
     const main = page.locator('canvas.ms-guide-canvas')
     await expect(main).toHaveAttribute('data-cut', '0')
     await button(page, '재생').click()

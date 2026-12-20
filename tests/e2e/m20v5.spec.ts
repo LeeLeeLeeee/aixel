@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { openStage } from './w82Tabs'
 import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -62,7 +63,7 @@ test('a render finish leaves the request being written in the library alone', as
 
       await button('그만두기').click()
       await button(asset.meta.name).click()
-      await page.locator('.strip-box[title="렌더"]').click()
+      await openStage(page, /^렌더$/)
       await expect(button('받기')).toBeEnabled()
     } finally {
       await app.close()

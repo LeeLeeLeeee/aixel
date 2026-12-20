@@ -15,7 +15,7 @@ import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { openNewAsset } from './newAsset'
-import { toStageScreen, waitForTaskScreen } from './stageScreen'
+import { waitForTaskScreen } from './stageScreen'
 
 // M26 P3: the new-asset form's 팔레트 box and the warning an asset made with an older palette version shows.
 // AIXEL_E2E_SHOTS: save screenshots.
@@ -107,9 +107,8 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await side.getByRole('button', { name: '픽셀', exact: true }).click()
     await side.getByRole('button', { name: '그만두기', exact: true }).click()
 
-    // ── 단계 화면 경고 (D6b) ──
+    // ── 에셋 이름 메뉴 경고 (D6b) ──
     await row.locator('.name-link').click()
-    await toStageScreen(page, '디자인')
     await page.locator('.ws-character-name').click()
     await expect(page.locator('.ws-character-info .hint-warn')).toHaveText(warning)
     await page.locator('.ws-character-name').click()

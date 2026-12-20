@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { openStage } from './w82Tabs'
 import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -68,7 +69,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     const state = page.getByTestId('layer-move-state')
 
     await button('바위 폭포').click()
-    await page.locator('.strip-box[title="레이어 편집"]').click()
+    await openStage(page, /^레이어 편집$/)
     await expect(page.getByTestId('layer-editor')).toBeVisible()
     await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
     await expect(page.getByRole('tab', { name: '위치와 크기' })).toHaveAttribute('aria-selected', 'true')
@@ -129,7 +130,9 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     await button('이펙트').click()
     await button('레이어로 만들기').click()
     await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^마법진/ }).click()
-    await page.getByRole('button', { name: '레이어 이펙트 만들기' }).click()
+    await page.getByRole('button', { name: '레이어 이펙트 만들기 · 편집기 열기', exact: true }).click()
+    await page.getByRole('button', { name: '보기', exact: true }).click()
+    await page.getByRole('menuitem', { name: '단계 화면으로 열기', exact: true }).click()
     await expect(page.getByTestId('layer-editor')).toBeVisible()
     await page.getByTestId('layer-row-rune').locator('.layer-pick').click()
     const rune = await position(page)
@@ -143,6 +146,10 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     for (const tab of ['재생', '게임에서', '위치와 크기', '움직임']) {
       await page.getByRole('tab', { name: tab }).click()
       expect(await innerScrollers(page, '[aria-label="고른 레이어"]'), `rune ${tab}`).toEqual([])
+      if (tab === '게임에서') {
+        const panel = page.getByRole('tabpanel', { name: tab, exact: true })
+        await expect(panel.getByRole('group', { name: tab, exact: true })).toBeInViewport({ ratio: 1 })
+      }
     }
 
     // 값 레이어의 「움직임」은 뿜기, 값, 색, 곡선, 자리로 나뉘어, 바뀌는 색과 곡선을 켜도 칸 안 스크롤이 없습니다.
