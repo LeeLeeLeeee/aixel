@@ -1,9 +1,10 @@
 import { Vector3 } from 'three'
 import { cameraFor, type PosedModel } from '../../../shared/mannequinModel'
 import { otherSidePart, type MannequinFit } from '../../../shared/mannequin'
+import type { projectMotion } from '../../../shared/motionPoseChecks'
 import { limbEnd } from '../../../shared/bodyMotion'
 import { pixelAt, setPixel, type Rgba } from '../../png'
-import type { Ramp } from './document'
+import type { Ramp, RigPlacement } from './document'
 import rules from '../../../../resources/rules/motionDepth.json'
 
 export function limbRoles({ template }: PosedModel) {
@@ -21,6 +22,37 @@ export function limbRoles({ template }: PosedModel) {
     } else hands.add(end)
   }
   return { legs, hands, limbs }
+}
+
+type DraftLayer = { part: string; image: Rgba; x: number; y: number; place: Pick<RigPlacement, 'partId' | 'z'> }
+
+/** The sole has already been aligned to the projected contact. Only pass the shin or thigh
+ * actually hiding that cell. A nearer limb or the body can legitimately cover the foot. */
+export function orderPlantedFeet(layers: DraftLayer[], frame: ReturnType<typeof projectMotion>[number], ids: string[]) {
+  const { template } = frame.model
+  const covers = ({ image, x, y }: DraftLayer, foot: string) => {
+    const { screen } = frame.feet[foot]
+    const a = Math.floor(screen.x) - x
+    const b = Math.floor(screen.y) - y
+    return a >= 0 && b >= 0 && a < image.width && b < image.height && image.data[(b * image.width + a) * 4 + 3] > 0
+  }
+  const frontAt = (id: string) => layers.findLastIndex(l => covers(l, id))
+  let changed = false
+  for (const [upper, lower] of Object.values(template.chains)) {
+    const end = limbEnd(template, lower)
+    if (!end || !frame.support.includes(end)) continue
+    const from = layers.findLastIndex(l => l.part === end && covers(l, end))
+    if (from < 0) continue
+    const front = frontAt(end)
+    if (front <= from || (layers[front].part !== upper && layers[front].part !== lower)) continue
+    // Both feet can be planted in the same cut. Do not cover the other contact in the process.
+    if (frame.support.some(id => id !== end && covers(layers[from], id) && frontAt(id) <= front)) continue
+    const [foot] = layers.splice(from, 1)
+    layers.splice(front, 0, foot)
+    changed = true
+  }
+  // A layer rendered again from its placement must match the preview.
+  if (changed) layers.forEach(({ place }, rank) => { place.z = rank - ids.indexOf(place.partId) })
 }
 
 /** Mean of the two segment centres and the end joint, before rounding to cells. */

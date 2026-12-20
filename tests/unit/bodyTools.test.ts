@@ -275,7 +275,7 @@ describe('M13e 몸 틀 버튼: 06 카드와 모형 편집기 중 하나는 켜�
       const walk = defaultMotions(template).find((m) => m.id === `${template}-walk`)!.doc
       expect(motionMatch(walk, copy).same).toBe(true)
       const moved = motionForBody(walk, copy)
-      expect(moved).toEqual({ ...walk, template: id, templateVersion: 1 })
+      expect(moved).toEqual({ ...motionForBody(walk, builtIn), template: id, templateVersion: 1 })
       expect(walk.cuts.some((cut, i) => cutInAir(cut, cutPose(moved, i)))).toBe(false)
       const rigOf = (fit: typeof builtIn) => {
         const skeleton = skeletonFromModel(fit, rigKind, guideImage(fit, fit.rest, 96, 96, { joints: false }))

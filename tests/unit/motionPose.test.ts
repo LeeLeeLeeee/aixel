@@ -8,7 +8,8 @@ import { projectMotion, visibleChecks } from '../../src/shared/motionPoseChecks'
 import { restoreCutOrder } from '../../src/shared/motionPose'
 import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
 import { blankImage, setPixel, pixelAt } from '../../src/core/png'
-import { applyDepthShade, depthShade, limbRoles } from '../../src/core/methods/pixel/depthShade'
+import { rigDrawOrder } from '../../src/core/methods/pixel/render'
+import { applyDepthShade, depthShade, limbRoles, orderPlantedFeet } from '../../src/core/methods/pixel/depthShade'
 
 const fit = { ...previewFit({ template: 'humanoid', templateVersion: 1 }, defaultView('side', 'e')),
   rest: {'leg_l_up.spread': 2, 'leg_r_up.spread': 2, 'arm_l_up.spread': 2, 'arm_r_up.spread': 2, 'arm_l_up.raise': -19, 'arm_l_lo.bend': 77, 'arm_r_up.raise': -19, 'arm_r_lo.bend': 77, 'arm_l_up.twist': -36, 'arm_r_up.twist': -36},
@@ -88,6 +89,37 @@ describe('캐릭터용 동작 사본', () => {
       feet: both, hands: [], support: side[i].support, legBottom: null, soleBottom: null })), true)
     expect(checks.flatMap((c, i) => c.includes('발 가림') ? [i + 1] : [])).toEqual([1, 2, 3, 5, 6, 7, 8])
     expect(checks.flatMap((c, i) => c.includes('디딤발 가림') ? [i + 1] : [])).toEqual([1, 5, 7, 8])
+  })
+  it('디딤점을 가린 같은 다리만 넘고 반대 다리, 골반, 공중의 발은 순서를 유지한다', () => {
+    const frame = side[1]
+    const { x, y } = frame.feet[left].screen
+    const image = blankImage(1, 1)
+    setPixel(image, 0, 0, '#ffffff')
+    const order = (parts: string[], support = frame.support) => {
+      const layers = parts.map(part => ({ part, image, x: Math.floor(x), y: Math.floor(y), place: { partId: part, z: 0 } }))
+      orderPlantedFeet(layers, { ...frame, support }, parts)
+      expect(rigDrawOrder(parts, layers.map(l => l.place)).map(p => p.partId)).toEqual(layers.map(l => l.part))
+      return layers.map(l => l.part)
+    }
+    const own = [left, 'leg_l_lo', 'leg_l_up']
+    expect(order(own)).toEqual(['leg_l_lo', 'leg_l_up', left])
+    for (const front of ['leg_r_up', 'leg_r_lo', right, 'pelvis']) {
+      expect(order([...own, front])).toEqual([...own, front])
+    }
+    expect(order(own, [])).toEqual(own)
+  })
+  it('두 발이 디딘 컷에서 한 발을 올리면 다른 디딤점이 가려질 때는 순서를 지킨다', () => {
+    const frame = side[0]
+    const image = blankImage(2, 1)
+    setPixel(image, 0, 0, '#ffffff')
+    setPixel(image, 1, 0, '#ffffff')
+    const parts = [left, right, 'leg_l_lo']
+    const layers = parts.map((part, i) => ({ part, image, x: [0, 1, -1][i], y: 0, place: { partId: part, z: 0 } }))
+    const feet = Object.fromEntries(both.map((id, x) => [id, {
+      ...frame.feet[id], screen: { ...frame.feet[id].screen, x, y: 0 }
+    }]))
+    orderPlantedFeet(layers, { ...frame, feet }, parts)
+    expect(layers.map(l => l.part)).toEqual(parts)
   })
   it('먼 부위는 한 단계 낮추고 다른 부위와 겹친 경계만 가장 어둡게 한다', () => {
     const image = blankImage(4, 1)

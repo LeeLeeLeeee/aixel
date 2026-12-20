@@ -8,7 +8,7 @@ import type { MotionDoc } from '../../shared/mannequinMotion'
 import { projectMotion, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
 import type { AssetHandle } from '../asset'
 import { blankImage, decodePng, encodePng, paste, pixelAt } from '../png'
-import { applyDepthShade, depthShade, limbRoles } from '../methods/pixel/depthShade'
+import { applyDepthShade, depthShade, limbRoles, orderPlantedFeet } from '../methods/pixel/depthShade'
 import type { PixelDocument } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
 import { rigDrawOrder } from '../methods/pixel/render'
@@ -64,7 +64,9 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       const layers: string[] = []
       const coverage = new Map<string, Set<number>>()
       const visible: Record<string, number> = {}
-      const placements = rigDrawOrder([...parts.keys()], layer.frames[doc.cuts[i].id])
+      const ids = [...parts.keys()]
+      const placements = rigDrawOrder(ids, layer.frames[doc.cuts[i].id])
+      const draws = []
       const placed: PlacedPart[] = []
       if (capture) captured.set(doc.cuts[i].id, placed)
       for (const place of placements) {
@@ -83,7 +85,11 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           x = Math.floor(foot.screen.x) - sole[Math.floor(sole.length / 2)] % image.width
           y = Math.floor(foot.screen.y) - row
         }
-        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot: shape.pivot })
+        draws.push({ place: { ...place }, part, image, x, y, cells, pivot: shape.pivot })
+      }
+      orderPlantedFeet(draws, frame, ids)
+      for (const { place, part, image, x, y, cells, pivot } of draws) {
+        if (capture) placed.push({ ...place, x, y, bone: part, image, pivot })
         paste(flat, image, x, y, place.swap)
         const colors = used.get(place.partId) ?? new Set<string>()
         used.set(place.partId, colors)
