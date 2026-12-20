@@ -490,6 +490,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // M29 리뷰 1: the chosen part a part run's comparison shows, when the run had more than one.
   const [partShown, setPartShown] = useState<string | null>(null)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
+  const [reviewDesignRun, setReviewDesignRun] = useState<string | null>(null)
   const checksPanel = useRef<HTMLDivElement>(null)
   const cleanupRedoCard = useRef<HTMLElement>(null)
   const materialRedoCard = useRef<HTMLElement>(null)
@@ -580,14 +581,17 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const inputStage = stage.def.inputs[0] ? stages.find((s) => s.def.id === stage.def.inputs[0]) ?? null : null
   const input: InputChoice | null = inputStage ? { label: inputStage.def.label, versions: inputStage.versions.map((v) => v.version) } : null
   const startedFrom = stage.draft?.startedFrom ?? null
+  const compareInput = mapped && pixel02 && startedFrom?.stageId === stage.def.id
+    ? latest?.inputs.find(({ stageId }) => stageId === '01-design') ?? startedFrom
+    : startedFrom
   const startedPreview = (() => {
-    if (!startedFrom) return null
-    return inputPreview(stages, stage.def.id, startedFrom.stageId, startedFrom.version)
+    if (!compareInput) return null
+    return inputPreview(stages, stage.def.id, compareInput.stageId, compareInput.version)
   })()
   const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
   const compareVersionRow = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
   const comparePreview = compare?.kind === 'version' ? compareVersionRow?.preview ?? null : startedPreview
-  const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판 · ' : ''}${compare.version}판` : refText(startedFrom, labels) ?? ''
+  const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판 · ' : ''}${compare.version}판` : refText(compareInput, labels) ?? ''
   const compareTargetLabel = `비교: ${stage.draft ? '작업본' : `${latest?.version ?? ''}판`}과 ${compareLabel.replace(/^이전 판 · /, '')}`
   const activeTile = stage.kindPanel?.tileCuts?.find(({ id }) => id === tileCut)
     ?? (stage.kindPanel?.panel === 'material' ? stage.kindPanel.tileCuts?.[0] : undefined)
@@ -1170,6 +1174,16 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const align01 = (sourceStageId: string | undefined, pixel: string | null): string | null => (
     pixel02 && sourceStageId === '01-design' && stage.kindPanel?.panel !== 'tileset' ? pixel : null
   )
+  const reviewInput = scriptWaiting ? run?.inputs?.find((i) => i.stageId === inputStage?.def.id) : undefined
+  const reviewInputPreview = inputStage?.versions.find((v) => v.version === reviewInput?.version)?.preview
+  const reviewDesign = !!reviewInputPreview && !!align01(reviewInput?.stageId, result?.afterPreview ?? null)
+    && (run?.task.kind === 'stage' || (run?.task.kind === 'redo' && run.task.redo.kind === 'restart'))
+  const reviewDesignLabel = refText(reviewInput, labels) ?? '입력 그림'
+  const showReviewDesign = mapped ? reviewDesignRun === run?.runId : compareWith?.kind === 'input'
+  const reviewDraftLabel = '지금 작업본'
+  const reviewTarget = reviewDesign && stage.draft
+    ? (showReviewDesign ? reviewDesignLabel : reviewDraftLabel)
+    : canvasWords.beforeReview
   const renderScene = (workspace?: StageWorkspaceProps): React.JSX.Element => {
     const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => (traits.sceneRender || (workspace && sceneRenderStage)) ? {
       why,
@@ -1210,9 +1224,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       mode: pairWanted && hasPair && !archive ? mode : null, available: hasPair && !archive,
       diff: canMarkDiff ? { count: diff.length, on: showDiff, toggle: () => setShowDiff(!showDiff) } : undefined,
       setMode: currentCompare, splitOnly, shortcut: stage.def.id === '01-design' || stage.def.id === '04-touch',
-      target: inReview ? canvasWords.beforeReview : compare ? compareLabel : canvasWords.noTarget,
-      targets: inReview ? undefined : [
-        ...(startedFrom ? [{ id: 'input', label: refText(startedFrom, labels) ?? '입력 그림',
+      target: inReview ? reviewTarget : compare ? compareLabel : canvasWords.noTarget,
+      targets: inReview ? reviewDesign && stage.draft && run ? [
+        { id: 'draft', label: reviewDraftLabel, on: !showReviewDesign, run: () => { setCompareOff(false); setReviewDesignRun(null) } },
+        { id: 'input', label: reviewDesignLabel, on: showReviewDesign, run: () => { setCompareOff(false); setReviewDesignRun(run.runId) } }
+      ] : undefined : [
+        ...(compareInput ? [{ id: 'input', label: refText(compareInput, labels) ?? '입력 그림',
           on: compare?.kind === 'input', run: () => { setCompareOff(false); setCompareWith({ kind: 'input' }) } }] : []),
         ...[...stage.versions].reverse().map(({ version }) => ({
           id: String(version), label: `${version}판`, on: compare?.kind === 'version' && compare.version === version,
@@ -1310,18 +1327,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         marks: checkMarks, marksAboveCompare: !!chosenCleanup || !!chosen, locations: cleanupLocation })
     }
     if (waiting && result && result.afterPreview && !painting) {
-      const pinned = scriptWaiting ? run?.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
-      const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
-      const designInput = scriptWaiting && !!inputPreview && !!align01(pinned?.stageId, result.afterPreview)
-        && (run?.task.kind === 'stage' || (run?.task.kind === 'redo' && run.task.redo.kind === 'restart'))
       // M26 C 리뷰 1: an existing draft is what accepting replaces, so it is the left picture unless 01 is picked.
-      const draftPreview = designInput && (!stage.draft || compareWith?.kind === 'input') ? null : stage.draft?.preview
-      const before = draftPreview ?? inputPreview ?? result.beforePreview ?? null
-      const beforeLabel = draftPreview ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
+      const draftPreview = reviewDesign && showReviewDesign ? null : stage.draft?.preview
+      const before = draftPreview ?? reviewInputPreview ?? result.beforePreview ?? null
+      const beforeLabel = draftPreview ? reviewDraftLabel : scriptWaiting ? reviewDesignLabel : 'AI가 받은 그림'
       const afterLabel = scriptWaiting ? '스크립트 결과' :
         picksMissing > 0 ? `받으면 · 고르기 전인 픽셀 ${picksMissing}개는 내 것` : '받으면'
       return pair({ before, after: merged, beforeLabel, afterLabel, marks: chosenCleanup ? checkMarks : resultMarks, marksAboveCompare: !!chosenCleanup,
-        pixelPlacement: !draftPreview && inputPreview ? align01(pinned?.stageId, result.afterPreview) : null })
+        pixelPlacement: !draftPreview && reviewInputPreview ? align01(reviewInput?.stageId, result.afterPreview) : null })
     }
     if (upstreamShown && internalUpstream) {
       const c = internalUpstream
@@ -1375,7 +1388,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (ordinaryPair && pairWanted) {
       return pair({ before: beforeDiff, after: afterDiff, beforeLabel: compareLabel,
         afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks, changes: diffMark ?? undefined, marksAboveCompare: !!chosenCleanup || !!diffMark,
-        pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null,
+        pixelPlacement: compare?.kind === 'input' ? align01(compareInput?.stageId,
+          stage.draft?.startPreview ?? (compareInput !== startedFrom ? latest?.preview ?? shownPreview : shownPreview)) : null,
         beforeOverlay: jointsOver(comparedRig, comparedMoves, 'before'), afterOverlay: partOverlay ?? jointsOver(shownRig, comparedMoves) })
     }
     return (
