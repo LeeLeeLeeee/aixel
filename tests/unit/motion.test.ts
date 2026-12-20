@@ -94,6 +94,8 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
     expect(await editorConfirmMotion(target, view.draftHash!)).toEqual({ reasonFor: '「자연스러움 아니요」' })
     expect((await confirmMotion(target, view.draftHash!, undefined, '시험용 움직임이라 그대로 씁니다')).version).toBe(1)
 
+    expect((await openMotion(target)).versionReview).toBe('검토함')
+    expect((await stage.latestVersion())?.review).toBeUndefined()
     expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBeNull()
     // W65: the stage screen and the motion screen read what the last bundle carried, and the motion confirmed since.
     expect((await assetGameState(lib, assetId)).exported).toMatchObject({ exportVersion: 1, parts: [{ label: '기준 그림', version: 1 }], newer: ['걷기'] })
@@ -124,6 +126,9 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
       { type: 'value', path: ['frames', 0, 'durationMs'], before: 120, after: 150 }
     ] })
     const edited = await openMotion(target)
+    expect(edited.review).toBeNull()
+    expect(edited.versionReview).toBe('검토함')
+    expect(edited.canConfirm).toBe(false)
     const checkOld = await prepare({ kind: 'check', question: '' }, cli('claude'), edited.draftHash)
     await prepareMotionCli(checkOld, imageDir)
     await completeMotionCli(checkOld, imageDir, review('둘째 답', 2), noop, review('첫 답', 1))

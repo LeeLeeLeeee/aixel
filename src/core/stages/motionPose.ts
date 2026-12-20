@@ -29,7 +29,7 @@ interface Look {
   exaggeration: Partial<Record<Direction, number>>
 }
 const path = (asset: AssetHandle) => join(asset.dir, 'motion-look.json')
-async function lookOf(asset: AssetHandle): Promise<Look> {
+export async function lookOf(asset: AssetHandle): Promise<Look> {
   const saved = await exists(path(asset)) ? await readJson(path(asset)) as Partial<Look> : {}
   return { copies: [], exaggeration: {}, ...saved }
 }

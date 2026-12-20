@@ -1,3 +1,4 @@
+import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../core/stages/motionGroup'
 import { poseSession } from '../core/stages/motionPose'
 import type { PoseAction } from '../shared/motionPose'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
@@ -150,6 +151,11 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
   ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => withMotionActions(saveMotionPlan(target, plan)))
   ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => withMotionActions(rebaseAnyMotion(target, await python())))
+  ipcMain.handle(MOTIONS_IPC.group, (_event, target: StageTarget) => motionGroup(target, runService()))
+  ipcMain.handle(MOTIONS_IPC.reviewGroup, (_event, target: StageTarget, hash: string, worker: RunWorker) =>
+    reviewMotionGroup(target, hash, worker, runService()))
+  ipcMain.handle(MOTIONS_IPC.confirmGroup, (_event, target: StageTarget, hash: string, leaveIssues: boolean, reason: string) =>
+    withMotionActions(confirmMotionGroup(target, hash, leaveIssues === true, reason, runService())))
   ipcMain.handle(MOTIONS_IPC.keepCut, async (_event, target: StageTarget, id: string, hash: string, stamp: string) =>
     withMotionActions(keepPolishCut(target, id, hash, stamp, await python())))
   ipcMain.handle(MOTIONS_IPC.keep, (_event, target: StageTarget) => keepMotionSource(target))

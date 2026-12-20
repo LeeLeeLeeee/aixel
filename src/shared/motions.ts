@@ -492,7 +492,30 @@ export interface PolishView {
   }[]
 }
 
+export interface MotionGroup {
+  hash: string
+  waiting: Direction[]
+  ready: {
+    dir: Direction
+    stageId: string
+    name: string
+    draftHash: string
+    nextVersion: number
+    issues: number
+    canConfirm: boolean
+    reviewed: boolean
+    reviewNo?: string | null
+    producer: MotionView['producer']
+  }[]
+}
+
+export interface MotionGroupResult {
+  completed: Direction[]
+  failed: { dir: Direction; error: string }[]
+}
+
 export interface MotionView extends MotionSummary {
+  versionReview?: '검토함' | '검토 안 함'
   polish?: PolishView
   outlineRequired?: boolean
   rigRefresh?: RigStageId | 'source'
@@ -610,6 +633,7 @@ export const MOTIONS_IPC = {
   rigPlanBones: 'motions:rig-plan-bones',
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
+  group: 'motions:group', reviewGroup: 'motions:reviewGroup', confirmGroup: 'motions:confirmGroup',
   keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
@@ -656,6 +680,9 @@ export interface AixelMotionsApi {
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
+  group(target: StageTarget): Promise<MotionGroup>
+  reviewGroup(target: StageTarget, hash: string, worker: RunWorker): Promise<MotionGroupResult>
+  confirmGroup(target: StageTarget, hash: string, leaveIssues: boolean, reason: string): Promise<MotionGroupResult>
   keepCut(target: StageTarget, id: string, hash: string, stamp: string): Promise<MotionView>
   /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>

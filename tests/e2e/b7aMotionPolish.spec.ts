@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../../src/core/stages/motionGroup'
 import { poseSession } from '../../src/core/stages/motionPose'
-import { latestReference, motionContext, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
+import { recordPolish, savePolish } from '../../src/core/stages/motionPolishState'
+import { keepPolishCut, latestReference, motionContext, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { KeyRing } from '../../src/core/ai/keys'
@@ -10,27 +12,28 @@ import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/cha
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { directionPartsStage } from '../../src/shared/rig'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { polishMotion, prepareMotionRun, withMotionAcceptance } from '../../src/core/stages/motionRuns'
+import { completeMotionCli, polishMotion, prepareMotionCli, prepareMotionRun, withMotionAcceptance } from '../../src/core/stages/motionRuns'
 import { renderFrame, BODY_KINDS } from '../../src/core/methods/pixel/render'
 import { encodePng } from '../../src/core/png'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { readPinned } from '../../src/core/stages/state'
 import { tallCopy } from './w81AssetFixture'
 
-async function quarterCopy({ fixture, assetId }: Awaited<ReturnType<typeof tallCopy>>) {
+async function directionCopy({ fixture, assetId }: Awaited<ReturnType<typeof tallCopy>>, camera: 'quarter' | 'top-down') {
+  const dir = camera === 'quarter' ? 'ne' : 'e'
   const asset = await openAsset(fixture.library, assetId)
   const spec = await readCharacterSpec(asset)
-  await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, camera: 'quarter', view: 'top' } })
-  asset.meta.directionSet = 'quarter'
-  asset.meta.directionParts = ['ne']
+  await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, camera, view: 'top' } })
+  asset.meta.directionSet = camera
+  asset.meta.directionParts = [dir]
   await saveAssetMeta(asset)
   // Give 08 its own ground row so accidentally copying 06 cannot pass.
   const parts = (await latestReference(asset, 'rig'))!
   const skeleton = rigLayer(parts.document)!.skeleton!
   skeleton.groundY -= 2
-  const ne = new StageStore<PixelDocument>(asset, directionPartsStage('ne'))
-  await ne.createDraft(parts.document, 'human', { inputs: parts.inputs, startedFrom: null })
-  await ne.commitVersion('human')
+  const other = new StageStore<PixelDocument>(asset, directionPartsStage(dir))
+  await other.createDraft(parts.document, 'human', { inputs: parts.inputs, startedFrom: null })
+  await other.commitVersion('human')
   return skeleton.groundY
 }
 
@@ -39,7 +42,7 @@ test('B7a · 키 확정 때 본 그림과 다듬기 초안이 같고 방향 바�
   const sample = await tallCopy('B7a 배치')
   const { fixture, assetId } = sample
   try {
-    const groundY = await quarterCopy(sample)
+    const groundY = await directionCopy(sample, 'quarter')
     const input = { root: fixture.library.root, assetId }
     const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
     const { view } = await poseSession(input, { type: 'create', name: '걷기', request: '', values: { cuts: 8, speed: 760, stride: 0.9, bob: 2, swing: 32 } }, options)
@@ -79,8 +82,97 @@ test('B7a · 키 확정 때 본 그림과 다듬기 초안이 같고 방향 바�
     expect(accepted.producer).toBe('codex')
     expect(accepted.polish!.frames.every(f => f.received && !f.stale)).toBe(true)
     expect(rigLayer((await stage.readDraft()).document)?.skeleton?.groundY).toBe(rigLayer(pinned)!.skeleton!.groundY)
+    const runs = { assetRuns: async () => [] }
+    const group = await motionGroup(target, runs)
+    expect(group.waiting).toContain('se')
+    expect(group.ready.map(d => d.dir)).toEqual(['ne'])
+    expect(group.ready[0].canConfirm).toBe(true)
+    const worker = { type: 'cli', choice: { tool: 'claude', model: null, account: null, effort: null } } as const
+    const requested: string[] = []
+    await reviewMotionGroup(target, group.hash, worker, { ...runs, start: async request => {
+      requested.push(request.target.stageId)
+      expect(request.seenDraftHash).toBe(accepted.draftHash)
+      return { ok: false, error: '가짜 실행', run: null }
+    } })
+    expect(requested).toEqual([target.stageId])
+    await expect(confirmMotionGroup(target, 'old', true, '', runs)).rejects.toThrow('바뀌었습니다')
+    const result = await confirmMotionGroup(target, group.hash, true, '', runs)
+    expect(result).toEqual({ completed: ['ne'], failed: [] })
+    const version = await stage.readVersion(1)
+    expect(version).toMatchObject({ source: 'model-draft', review: 'skipped', draftHash: documentHash(plan.shaded), poseVersion: settings.model!.version })
+    expect(version.resultChecks).toHaveLength(8)
+    expect((await openMotion(target)).versionReview).toBe('검토 안 함')
     await poseSession(input, { type: 'look', id: view!.id, dir: 'ne', amount: 1 }, options)
-    expect((await openMotion(target)).polish!.frames.some(f => f.stale)).toBe(true)
+    const changed = (await openMotion(target)).polish!
+    const id = changed.frames.find(f => f.stale)!.id
+    await expect(keepPolishCut(target, id, accepted.draftHash!, accepted.polish!.poseStamp, options)).rejects.toThrow('바뀌었습니다')
+    const kept = await keepPolishCut(target, id, accepted.draftHash!, changed.poseStamp, options)
+    expect(kept.draftHash).toBe(accepted.draftHash)
+    expect(kept.polish!.frames.find(f => f.id === id)!.stale).toBe(false)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('B7b · 두 번째 방향이 막히면 첫 방향도 보류하고, 쓰기 실패 뒤에는 남은 방향만 다시 확정한다', async () => {
+  test.slow()
+  const sample = await tallCopy('B7b 묶음')
+  const { fixture, assetId } = sample
+  try {
+    await directionCopy(sample, 'top-down')
+    const input = { root: fixture.library.root, assetId }
+    const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
+    const { view } = await poseSession(input, { type: 'create', name: '걷기', request: '', values: { cuts: 8, speed: 760, stride: 0.9, bob: 2, swing: 32 } }, options)
+    await poseSession(input, { type: 'confirm', id: view!.id, hash: view!.hash }, options)
+    const copy = await openAsset(fixture.library, assetId)
+    const stages = []
+    for (const name of ['걷기', '걷기-e']) {
+      const target = { ...input, stageId: motionStageId(copy.meta.motions[name]) }
+      const { stage } = await motionContext(target)
+      const settings = await readMotion(stage)
+      const cuts = settings.model!.cutIds
+      const prepared = await prepareMotionRun({ target, task: { kind: 'stage', polish: { cuts } }, seenDraftHash: null,
+        worker: { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } } }, options)
+      const plan = prepared.polish!
+      await savePolish(stage, recordPolish(null, plan, cuts, plan.raw, plan.shaded, 'codex'))
+      stages.push({ target, stage, prepared })
+    }
+    const [first, last] = stages
+    const runs = { assetRuns: async () => [] }
+    const review = await prepareMotionRun({ target: last.target, task: { kind: 'check', question: '' },
+      seenDraftHash: documentHash(last.prepared.draft!.document),
+      worker: { type: 'cli', choice: { tool: 'claude', model: null, account: null, effort: null } } }, options)
+    const folder = join(copy.dir, 'runs', 'review-e', 'work')
+    await mkdir(folder, { recursive: true })
+    expect((await prepareMotionCli(review, folder))?.prompt).toContain('자세 초안을 픽셀로 다듬기')
+    const report = JSON.stringify({ requested: true, natural: false, summary: '박자가 빠름',
+      issues: [{ kind: 'rhythm', part: '몸통', frame: 1, obvious: true, note: '박자가 빠름' }] })
+    await completeMotionCli(review, folder, report, () => {}, report)
+    const group = await motionGroup(first.target, runs)
+    expect(group.waiting).toEqual(['n'])
+    expect(group.ready.map(r => r.dir)).toEqual(['s', 'e'])
+    await expect(confirmMotionGroup(first.target, group.hash, true, '', runs)).rejects.toThrow('까닭')
+    expect(await first.stage.listVersions()).toEqual([])
+    expect(await last.stage.listVersions()).toEqual([])
+    const publish = StageStore.prototype.publishVersionInLock
+    try {
+      StageStore.prototype.publishVersionInLock = async function (version) {
+        if (this.stageId === last.target.stageId) throw new Error('쓰기 실패')
+        return publish.call(this, version)
+      }
+      const result = await confirmMotionGroup(first.target, group.hash, true, '리듬 유지', runs)
+      expect(result).toEqual({ completed: ['s'], failed: [{ dir: 'e', error: '쓰기 실패' }] })
+    } finally {
+      StageStore.prototype.publishVersionInLock = publish
+    }
+    const retry = await motionGroup(first.target, runs)
+    expect(retry.ready.map(r => r.dir)).toEqual(['e'])
+    await confirmMotionGroup(first.target, retry.hash, true, '리듬 유지', runs)
+    expect(await first.stage.listVersions()).toEqual([1])
+    const lastVersion = await last.stage.readVersion(1)
+    expect(lastVersion.review).toBeTruthy()
+    expect(lastVersion.review).not.toBe('skipped')
+    expect(lastVersion.confirmNote?.reason).toBe('리듬 유지')
   } finally {
     await fixture.dispose()
   }

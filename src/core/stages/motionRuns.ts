@@ -48,11 +48,12 @@ import {
 import { checkMotionCuts } from './motionCheck'
 import { polishPlan, shadeMotionCut } from './motionPolishPlan'
 import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
-import { readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
+import { measurePolish, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
 import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
 interface MotionRunSnapshot {
+  polishReview?: boolean
   polish?: PolishPlan
   motion: true
   settings: MotionSettings
@@ -193,6 +194,9 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       return snapshot
     }
     if (task.kind === 'check') {
+      const polished = draft && settings.model && await readPolish(stage)
+      if (polished && polished.plan.cuts.some(c => !polished.received[c.id])) throw new Error('다듬은 컷을 모두 받은 뒤 검토해 주세요.')
+      if (polished) snapshot.polishReview = true
       if (worker.type === 'app') {
         // W99 k4: an AI-planned motion is checked on its pictures (missing, colors, footing), not by the rig's checks.
         if (draft && isPlanned(settings)) return snapshot
@@ -200,7 +204,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
         return snapshot
       }
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
-      if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
+      if ((polished?.tool ?? await motionProducer(stage, draft)) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
       const missing = isDrawn(settings) ? missingCuts(draft.document, await readDrawn(stage)) : []
       if (missing.length) throw new Error(`아직 안 그린 컷 ${missing.map((n) => `${n}번`).join(', ')}이 있습니다. 컷을 그린 뒤 검토합니다.`)
       return snapshot
@@ -413,6 +417,13 @@ async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Pr
 }
 
 export async function runHoldMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  if (prepared.task.kind === 'check' && prepared.polishReview) {
+    const document = prepared.draft!.document
+    const state = await readPolish(prepared.stage)
+    if (!state) throw new Error('다듬은 작업본을 다시 열어 주세요.')
+    await measurePolish(prepared.stage, state.plan, document)
+    return { document, checks: [], proposals: [] }
+  }
   if (prepared.task.kind === 'check' && isPlanned(prepared.settings)) {
     const { document } = prepared.draft!
     options.progress?.('계획한 컷을 검사하는 중', 0, document.frames.length)
@@ -556,7 +567,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
       repeatOnce: true,
       images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
-방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
+방식: ${prepared.polishReview ? '자세 초안을 픽셀로 다듬기' : prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 컷 재생 시간이나 박자는 rhythm, 두 컷의 자세가 이어지는 방식에만 해당하는 지적은 transition으로 표시하세요.
@@ -670,7 +681,7 @@ export async function completeMotionCli(
   const report = compareReviews(firstReview, secondReview)
   const issues = [...firstReview.issues, ...secondReview.issues]
   const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
-  const rigFailures = prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
+  const rigFailures = !prepared.polishReview && prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
   await graphLock(prepared.asset, async () => {
     guard()
     await assertMotionStart(prepared)
