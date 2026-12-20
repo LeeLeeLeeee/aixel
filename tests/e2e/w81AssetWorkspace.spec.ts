@@ -39,6 +39,7 @@ import { drawnLayer } from '../../src/core/stages/drawnCuts'
 import { notePickStop, readPick } from '../../src/core/stages/motionPick'
 import { recordMotionReview, recordRigMotionChecks } from '../../src/core/stages/motions'
 import { EDITOR_IPC } from '../../src/shared/api'
+import type { EditorAction } from '../../src/shared/editor'
 import { pauseIpc } from './taskFixture'
 import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
@@ -1138,7 +1139,26 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await page.getByRole('button', { name: '편집', exact: true }).click()
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
       await expect(next).toHaveText('막힌 곳 보기')
+      // Opening the list requests cut 1. Pick 2 while its old picture is still on screen.
+      const selections = await app.evaluateHandle(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers
+        const original = handlers.get(channel)!
+        const frames: string[] = []
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, async (event, target: unknown, action: EditorAction) => {
+          const reply = await original(event, target, action)
+          if (action.type === 'selectFrame') frames.push(action.frameId)
+          if (frames.length === 2) {
+            ipcMain.removeHandler(channel)
+            ipcMain.handle(channel, original)
+          }
+          return reply
+        })
+        return frames
+      }, EDITOR_IPC.act)
+      const firstCut = await pauseIpc(app, EDITOR_IPC.act)
       await next.click()
+      await firstCut.wait()
       await expect(page.locator('.ws-todo')).toContainText('손질한 컷만 · 「손질한 컷도」 켜기')
       await expect(page.getByRole('dialog', { name: '검사 목록' })).toBeVisible()
       const list = page.locator('.ws-check')
@@ -1146,6 +1166,12 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await expect(list.nth(1)).toContainText('그림 검사 · 2번: 키가 계획보다')
       await expect(list.nth(1)).toContainText('컷 2')
       await list.nth(1).click()
+      const lastCut = await pauseIpc(app, EDITOR_IPC.act)
+      await firstCut.resume()
+      await lastCut.wait()
+      expect(await selections.jsonValue()).toEqual(['c1', 'c2'])
+      await expect(page.locator('.ws-info')).toContainText('컷 1')
+      await lastCut.resume()
       await expect(page.locator('.wt-cut').nth(1)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ws-info')).toContainText('컷 2')
       await shot(page, '10-motion-checks')
