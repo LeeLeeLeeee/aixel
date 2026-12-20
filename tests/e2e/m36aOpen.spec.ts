@@ -113,15 +113,17 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
     const why = await button.getAttribute('title')
     expect(why).toBeTruthy()
     await expect(openNote).toContainText(why!)
-    await expect(page.locator('.motion-page')).toHaveCount(0)
+    const motion = page.getByRole('button', { name: '동작 없음 · 걷기', exact: true })
+    await expect(motion).toHaveCount(0)
 
     const asset = await openAsset(await openLibrary(root), assetId)
     await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
 
     expect(await handOff(userData, request)).toBe(0)
-    await expect(page.getByRole('main', { name: '첫 맞춤' })).toBeVisible()
+    await expect(motion).toBeVisible()
+    await expect(page.getByRole('textbox', { name: '동작 이름' })).toHaveValue('걷기')
     await expect(openNote).toContainText('「걷기」 동작 없음')
-    await expect(page.getByRole('button', { name: 'AI로 모형 맞추기' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '모형 맞추기', exact: true })).toBeEnabled()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })
