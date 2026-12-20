@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { prepareFakeAi, writeTestSettings } from './taskFixture'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
@@ -18,7 +18,7 @@ import { versionRef } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { withFlips } from '../../src/shared/rig'
-import { button, launchTaskApp, openPage } from './w74Tasks'
+import { button, compareOn, launchTaskApp, openPage, pictureTools } from './w74Tasks'
 
 const MOUSE = resolve('python/tests/fixtures/mouse_2')
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -372,7 +372,7 @@ test('W100 B12 · 탑뷰 아래 기준은 위와 옆을 세 자리로 보여 준
   } finally { await rm(temp, { recursive: true, force: true }) }
 })
 
-test('W100 B12 · 한 방향을 골라 그린 결과를 받는다', async () => {
+test('W100 B12 · 한 방향을 골라 그린 결과를 받아 확정하고 부위를 연다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   const temp = await mkdtemp(join(tmpdir(), 'w100-direction-draw-'))
   try {
@@ -401,6 +401,130 @@ test('W100 B12 · 한 방향을 골라 그린 결과를 받는다', async () => 
         return draft?.document.directions
       }).toMatchObject({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' } })
       await expect(page.locator('.dir-strip-row [data-direction=nw]')).toContainText('오른쪽 위 반전')
+      await todo.locator('.ws-next').filter({ hasText: /확정/ }).click()
+      await expect.poll(async () => {
+        const asset = await openAsset(await openLibrary(root), assetId)
+        return (await new StageStore<PixelDocument>(asset, '07-directions').latestVersion())?.document.directions?.drawn.ne
+      }).toBe('dir-ne')
+      await page.getByRole('region', { name: '방향별 부위' }).getByRole('button', { name: /오른쪽 위/ }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('부위(오른쪽 위)')
+      await expect(todo.locator('.ws-next')).toHaveText('부위 만들기')
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
+
+test('W100 B12 · 04에 새 판이 생기면 08의 지도와 부위 행에 같은 경고가 뜬다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'w100-stale-direction-parts-'))
+  try {
+    const { root, assetId } = await makeLibrary(temp, true, false, true)
+    const library = await openLibrary(root)
+    const asset = await openAsset(library, assetId)
+    const seven = new StageStore<PixelDocument>(asset, '07-directions')
+    const from = (await seven.readDraft()).origin!.inputs
+    const directions = await seven.commitVersion('human', from)
+    const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
+    const base = await new StageStore<PixelDocument>(asset, '06-parts').latestVersion()
+    const eight = new StageStore<PixelDocument>(asset, '08-parts-ne')
+    const inputs = [versionRef(asset, directions), versionRef(asset, model!)]
+    await eight.createDraft(base!.document, 'tool:test', { inputs, startedFrom: null })
+    await eight.commitVersion('human', inputs)
+    const metaFile = join(asset.dir, 'meta.json')
+    await writeFile(metaFile, JSON.stringify({ ...asset.meta, directionParts: ['ne'] }))
+    await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
+    const app = await launchTaskApp(join(temp, 'user'), root)
+    try {
+      const page = await openPage(app, 1280, 760)
+      await button(page, '대상').click()
+      const directionTab = page.locator('.ws-map [data-tab=directions]')
+      await directionTab.click()
+      const parts = page.getByRole('region', { name: '방향별 부위' })
+      const row = parts.getByRole('button', { name: /오른쪽 위/ })
+      const warning = '앞 단계에 새 판이 있다'
+      await expect(row.getByRole('img', { name: warning, exact: true })).toBeVisible()
+      await expect(row).toContainText(warning)
+      await row.click()
+      await expect(page.locator('.stage-title h1')).toHaveText('부위(오른쪽 위)')
+      await expect(directionTab.getByRole('img', { name: warning, exact: true })).toBeVisible()
+      await expect(row.getByRole('img', { name: warning, exact: true })).toBeVisible()
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
+test('W100 B12 · 방향을 지운 작업본을 밀어 봐도 확정 판의 그림이 남는다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'w100-direction-compare-'))
+  try {
+    const { root, assetId } = await makeLibrary(temp, true, false, true)
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const seven = new StageStore<PixelDocument>(asset, '07-directions')
+    const first = await seven.readDraft()
+    const origin = first.origin!
+    await seven.replaceDraft({ ...first.document, directions: { set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' }, flip: {} } },
+      'human', origin, first)
+    await seven.commitVersion('human', origin.inputs)
+    const draft = await seven.readDraft()
+    await seven.replaceDraft({ ...draft.document, directions: { set: 'quarter', base: 'se', drawn: { nw: 'dir-ne' }, flip: {} } },
+      'human', origin, draft)
+    const app = await launchTaskApp(join(temp, 'user'), root)
+    try {
+      const page = await openPage(app, 1280, 760)
+      await button(page, '대상').click()
+      await page.locator('.ws-map [data-tab=directions]').click()
+      const ne = page.locator('.dir-strip-row [data-direction=ne]')
+      await expect(ne).toContainText('아직 그림 없음')
+      await compareOn(page)
+      await expect(ne.locator('img')).toBeVisible()
+      await expect(ne.getByText('위 그림 · 아직 그림 없음')).toBeVisible()
+      const nw = page.locator('.dir-strip-row [data-direction=nw]')
+      await expect(nw.locator('img')).toBeVisible()
+      await expect(nw.getByText('아래 그림 · 아직 그림 없음')).toBeVisible()
+    } finally { await app.close() }
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
+
+test('W100 B12 · 달이의 탑뷰 이전 판을 봐도 현재 부위 연결은 그대로다', async () => {
+  const source = process.env.AIXEL_E2E_DALI_SOURCE ?? join(homedir(), 'agent-lab/_lead/w100p/b11-lib/library')
+  const assetId = '3a9fd426-734e-4bc2-8a48-ec4ed113992f'
+  const temp = await mkdtemp(join(tmpdir(), 'w100-dali-directions-'))
+  try {
+    const root = join(temp, 'lib')
+    try {
+      await cp(source, root, { recursive: true })
+    } catch (error) {
+      if (process.env.AIXEL_E2E_DALI_SOURCE || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      test.skip(true, '달이 시험용 라이브러리 사본을 AIXEL_E2E_DALI_SOURCE로 지정할 수 있습니다.')
+    }
+    registerBuiltinMethods()
+    const asset = await openAsset(await openLibrary(root), assetId)
+    const seven = new StageStore<PixelDocument>(asset, '07-directions')
+    const draft = await seven.readDraft()
+    const current = (await seven.latestVersion())!
+    const origin = { inputs: current.inputs, startedFrom: null }
+    const directions = current.document.directions!
+    await seven.replaceDraft({ ...current.document, directions: { ...directions, base: 'e' } }, 'tool:test', origin, draft)
+    const older = await seven.commitVersion('human', origin.inputs)
+    const drawn = { ...directions.drawn, e: directions.drawn.n }
+    await seven.replaceDraft({ ...current.document, directions: withFlips({ ...directions, drawn }) },
+      'tool:test', origin, await seven.readDraft())
+    await seven.commitVersion('human', origin.inputs)
+    await writeFile(join(asset.dir, 'meta.json'), JSON.stringify({ ...asset.meta, directionParts: ['n', 'e'] }))
+    const app = await launchTaskApp(join(temp, 'user'), root)
+    try {
+      const page = await openPage(app, 1280, 760)
+      await button(page, '달이').click()
+      await button(page, '방향 그림 열기').click()
+      const picture = page.locator('.dir-strip-row figure')
+      const rows = page.getByRole('region', { name: '방향별 부위' })
+      await expect(picture.first()).toHaveAttribute('data-direction', 's')
+      await expect(picture).toHaveCount(3)
+      await expect(rows.getByRole('button', { name: /아래쪽.*기준/ })).toBeVisible()
+      await pictureTools(page).getByRole('button', { name: /^판 ·/ }).click()
+      await pictureTools(page).getByRole('button', { name: `${older.version}판`, exact: true }).click()
+      await expect(picture.first()).toHaveAttribute('data-direction', 'e')
+      await expect(rows.getByRole('button', { name: /아래쪽.*기준/ })).toBeVisible()
+      await expect(rows.getByRole('button', { name: /오른쪽.*기준/ })).toHaveCount(0)
+      await rows.getByRole('button', { name: /오른쪽/ }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('부위(오른쪽)')
     } finally { await app.close() }
   } finally { await rm(temp, { recursive: true, force: true }) }
 })

@@ -575,12 +575,17 @@ export function DirectionStrip({ pictures, label, backdrop, compare = null, mark
           setPreviewDirection(direction)
         }
         const mini = picture ? <Mini src={picture.preview} width={side} height={side} marks={frameMarks} /> : null
+        const empty = <div className="dir-empty" style={{ width: side, height: side }}>아직 그림 없음</div>
+        const onlyOne = marked && overlaid && Boolean(picture) !== Boolean(before)
         return <figure key={direction} className="dir-pic" data-direction={direction}>
-          {picture ? before ? <Slider before={before.preview} after={picture.preview} beforeLabel="" afterLabel=""
+          {onlyOne ? <div className="dir-unpaired">
+            {before ? <Mini src={before.preview} width={side} height={side} /> : mini}
+            <span>{before ? '아래 그림' : '위 그림'}</span>
+            <span className="dir-empty">{before ? '위 그림' : '아래 그림'} · 아직 그림 없음</span>
+          </div> : picture ? before ? <Slider before={before.preview} after={picture.preview} beforeLabel="" afterLabel=""
             backdrop={backdrop} marks={frameMarks ?? []} opacity={opacity} side={side} /> : slots && marked ?
-            <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{mini}</button> : mini :
-            <div className="dir-empty" style={{ width: side, height: side }}>아직 그림 없음</div>}
-          <figcaption>{before && slots ? <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{caption}</button> : caption}
+            <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{mini}</button> : mini : empty}
+          <figcaption>{picture && (before || onlyOne) && slots ? <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{caption}</button> : caption}
             {picture?.kind === 'base' && picture.inputVersion ? ` · ${picture.inputVersion}판` : ''}
             {picture && marked && version && picture.kind === 'drawn' ? ` · ${version}` : ''}
             {source ? ` · 이 그림을 반전해 ${DIRECTION_WORDS[source.direction]}에 사용` : ''}</figcaption>

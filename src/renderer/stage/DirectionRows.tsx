@@ -2,6 +2,7 @@ import type { MotionSummary } from '../../shared/motions'
 import { DIRECTIONS_STAGE, DIRECTION_SETS, DIRECTION_WORDS, directionPartsStage, RIG_STAGES,
   type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
+import { mapWords } from './words'
 
 const PARTS = RIG_STAGES[1]
 const EMPTY_PICTURE = '아직 그림 없음'
@@ -22,14 +23,17 @@ export function DirectionRows(p: {
   pictures: DirectionPicture[]
   version?: number
   parts: StageView[]
+  staleConfirmedStages?: readonly string[]
   motions: MotionSummary[]
   onStage: (id: string) => void
   onMotion?: (id: string) => void
   onMotions: () => void
   motionWhy: string | null
 }): React.JSX.Element {
-  const base = p.pictures.find(({ kind }) => kind === 'base')?.direction ?? p.directions.directionBase
-  const directions = [...p.slots, ...DIRECTION_SETS[p.set].allowed.filter((direction) => !p.slots.includes(direction))]
+  const base = p.directions.versions.at(-1)?.directionPictures?.find(({ kind }) => kind === 'base')?.direction ?? p.directions.directionBase
+  const allowed = DIRECTION_SETS[p.set].allowed
+  const directions = base ? [base, ...allowed.filter((direction) => direction !== base)] : allowed
+  const stale = new Set(p.staleConfirmedStages)
   const byDirection = directions.flatMap((direction) => {
     const id = direction === base ? PARTS : directionPartsStage(direction)
     const part = p.parts.find(({ def }) => def.id === id)
@@ -38,7 +42,7 @@ export function DirectionRows(p: {
   const motions = directions.flatMap((direction) => p.motions.filter((motion) => (motion.direction?.dir ?? base) === direction)
     .map((motion) => ({ direction, motion })))
   const partNeeded = byDirection.filter(({ direction, part }) => direction !== base &&
-    (!part.versions.length || part.state === 'upstream-changed'))
+    (!part.versions.length || part.state === 'upstream-changed' || stale.has(part.def.id)))
   return <div className="stage-direction-rows">
     <section aria-label="방향">
       <h2>방향</h2>
@@ -54,11 +58,15 @@ export function DirectionRows(p: {
     </section>
     <section aria-label="방향별 부위">
       <h2>방향별 부위</h2>
-      {byDirection.map(({ direction, part }) => <button type="button" className="ws-btn" key={part.def.id}
-        aria-current={part.def.id === p.current ? 'step' : undefined} onClick={() => p.onStage(part.def.id)}>
-        {part.state === 'upstream-changed' && <span className="hint-warn" aria-hidden="true">● </span>}
-        {DIRECTION_WORDS[direction]}{direction === base ? ' (기준)' : ''} · {stageState(part)}
-      </button>)}
+      {byDirection.map(({ direction, part }) => {
+        const warning = part.state === 'upstream-changed' ? mapWords.choose : stale.has(part.def.id) ? mapWords.stale : null
+        return <button type="button" className="ws-btn" key={part.def.id} title={warning ?? undefined}
+          aria-current={part.def.id === p.current ? 'step' : undefined} onClick={() => p.onStage(part.def.id)}>
+          {warning && <span className="ws-dot" role="img" aria-label={warning} />}
+          {DIRECTION_WORDS[direction]}{direction === base ? ' (기준)' : ''} · {stageState(part)}
+          {warning && part.state !== 'upstream-changed' && ` · ${warning}`}
+        </button>
+      })}
       {!byDirection.length && <span className="hint">방향별 부위 없음</span>}
     </section>
     <section aria-label="방향 동작">

@@ -1157,6 +1157,13 @@ h3.checks-fold-line > .hint { flex: 1; }
   border: 1px dashed #66758a;
   font-size: 12px;
 }
+.dir-unpaired {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font-size: 12px;
+}
+.dir-unpaired .dir-empty { width: 100%; }
 .dir-request {
   max-width: 100%;
   white-space: normal;
@@ -1186,6 +1193,7 @@ h3.checks-fold-line > .hint { flex: 1; }
   flex-wrap: wrap;
   gap: 4px 8px;
 }
+.stage-direction-rows .ws-dot { position: static; display: inline-block; margin-inline-end: 5px; }
 .stage-direction-rows h2 {
   flex: 0 0 78px;
   margin: 0;

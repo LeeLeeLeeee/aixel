@@ -11,7 +11,7 @@ import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { buildGuideCutInput, cellInGuideSpans } from '../../shared/partGuides'
 import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import type { StageGraph, StageTarget } from '../../shared/stages'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, isDirectionParts, stageAsset, stageContextOf } from './character'
 import { characterTaskIds, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
 import { motionStageId } from './motions'
@@ -196,7 +196,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
   const count = pose?.view.guides?.groups.length
   const confirmedInputs = stages.flatMap(({ def, versions }) => {
     const version = versions.at(-1)
-    return version && [MANNEQUIN_STAGE, JOINTS, PARTS, DIRECTIONS_STAGE].includes(def.id)
+    return version && ([MANNEQUIN_STAGE, JOINTS, PARTS, DIRECTIONS_STAGE].includes(def.id) || isDirectionParts(def.id))
       ? [{ stageId: def.id, inputs: version.inputs }] : []
   })
   const confirmedMotions = await Promise.all(Object.values(asset.meta.motions).map(async (id) => {

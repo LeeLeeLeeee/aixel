@@ -2302,6 +2302,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             set={directionSet} pictures={directionStage ? displayedDirections : directionRow.directionPictures ?? []}
             version={directionStage ? directionVersion : directionRow.state === 'confirmed' ? directionRow.versions.at(-1)?.version : undefined}
             parts={stages.filter(({ def }) => def.id === RIG_STAGES[1] || partsStageDirection(def.id))}
+            staleConfirmedStages={navigation?.asset?.view.staleConfirmedStages}
             motions={motionState.motions} onStage={p.onStage} onMotion={p.onFixOld} onMotions={p.onMotions} motionWhy={motion.why} />}
           <div className="pic-bar" inert={roomShown} style={roomShown ? { opacity: 0 } : undefined}>
             {painting ? (
