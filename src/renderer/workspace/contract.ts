@@ -85,7 +85,7 @@ export interface WorkspaceCommand {
   ai?: ReturnType<typeof useRunChoice>
   generations?: number
   aiTask?: RunView['task']['kind']
-  /** Keep the caption and position while reading or saving. */
+  /** Keep a disabled action's caption and position instead of opening the check list. */
   pending?: boolean
   id: string
   label: string

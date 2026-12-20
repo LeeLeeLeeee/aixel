@@ -111,7 +111,8 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       await expect(sent).toBeDisabled()
       const bundle = join(fixture.bundleDir(asset.meta.assetId), 'export.json')
       expect(JSON.parse(await readFile(bundle, 'utf8'))).toMatchObject({ name: '기사', exportVersion: 2 })
-      await button('기사').click()
+      await button('작업으로 돌아가기').click()
+      await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toHaveCount(0)
       await expect(page.locator('.ws')).toBeVisible()
     } finally {
       await app.close()
@@ -324,6 +325,7 @@ test('S01 첫 묶음의 기준 그림과 걷기를 확인하고 같은 묶음의
     const action = page.getByRole('region', { name: '지금 할 일' })
     const send = action.getByRole('button', { name: '게임에 보내기', exact: true })
     const sent = action.getByRole('button', { name: '보냄', exact: true })
+    await expect(page.getByRole('button', { name: '게임에 보내기', exact: true })).toHaveCount(1)
     const sendBox = await send.boundingBox()
     const color = await send.evaluate((el) => getComputedStyle(el).color)
     await send.hover()
@@ -396,7 +398,7 @@ for (const action of ['취소', '설정 변경'] as const) {
       await expect(warning).toBeVisible()
       if (action === '취소') {
         await warning.getByRole('button', { name: '동작 먼저 고치기' }).click()
-        await expect(currentStage(page)).toHaveText('동작')
+        await expect(currentStage(page)).toHaveText('걷기')
       } else {
         await setAssetFinish({ root: data.lib.root, assetId: data.asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
         await warning.getByRole('button', { name: '그대로 보내기' }).click()
@@ -574,13 +576,16 @@ for (const screen of ['기존 에셋', '새 에셋'] as const) {
       }
       await page.getByRole('button', { name: '고블린', exact: true }).click()
       await toStageScreen(page, '디자인')
-      const line = page.locator('.asset-line')
-      const warning = line.locator('.hint-warn')
+      const name = page.getByRole('button', { name: '고블린', exact: true })
+      const profileChange = page.getByRole('img', { name: '프로필 또는 팔레트 변경' })
+      await expect(profileChange).toBeVisible()
+      await name.click()
+      const info = page.getByRole('dialog', { name: '캐릭터 정보' })
+      const warning = info.locator('.hint-warn')
       await expect(warning).toHaveText('게임 프로필 이름 없는 게임 · game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
-      const [head, status] = await Promise.all([line.boundingBox(), line.locator('.asset-export').boundingBox()])
-      expect(head && status && Math.abs(head.x + head.width - 24 - (status.x + status.width))).toBeLessThan(2)
       await writeJsonAtomic(profile, { ...profiles, version: 3, characters: [{ name: '견본', file: 'sample.png' }] })
       await expect(warning).toHaveCount(0)
+      await expect(profileChange).toHaveCount(0)
     })
   })
 }
