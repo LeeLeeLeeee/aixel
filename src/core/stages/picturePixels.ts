@@ -64,6 +64,10 @@ interface PictureActions {
   edit: (cut: PictureCut, image: Rgba, colors: string[], images: string[], allowed: number[], differences: FeatureCheck[]) => Promise<Rgba>
 }
 
+export function pictureInputHash(input: PicturePixelsInput, sheetHash: string): string {
+  return hashJson({ ...input, aiReference: input.aiReference?.scale, source: input.source.hash, picture: sheetHash })
+}
+
 export async function processPicture(
   input: PicturePixelsInput, services: PicturePixelsServices, signal: AbortSignal, actions: PictureActions
 ): Promise<PicturePixelsResult> {
@@ -79,15 +83,17 @@ export async function processPicture(
   await mkdir(folder, { recursive: true })
   const path = await services.picture(signal)
   signal.throwIfAborted()
-  progress?.('큰 그림 · 부위 찾는 중')
+  if (input.editCuts && input.cuts.some((cut) => !cut.regions)) throw new Error('저장한 부위가 없습니다.')
+  progress?.(input.editCuts ? '저장한 부위 읽는 중' : '큰 그림 · 부위 찾는 중')
   const reference = input.aiReference?.path ?? source.path
   const located = input.cuts.some((cut) => !cut.regions) ? await actions.locate(path, reference) : null
   signal.throwIfAborted()
   const cuts = input.cuts.map((cut) => ({ ...cut, regions: parsePictureRegions(cut.regions ?? located?.get(cut.cutId)) }))
   const picture = { path, hash: sha256(await readFile(path)) }
   const rules = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
-  const inputHash = hashJson({ ...input, aiReference: input.aiReference?.scale, source: source.hash, picture: picture.hash, cuts, rules })
-  await writeFile(join(folder, 'picture-input.json'), JSON.stringify({ ...input, cuts, picture: path, rules }))
+  const saved = { ...input, cuts, picture: path, rules }
+  const inputHash = pictureInputHash(saved, picture.hash)
+  await writeFile(join(folder, 'picture-input.json'), JSON.stringify(saved))
   progress?.('격자 복원 중')
   try {
     const processing = promisify(execFile)(pythonPath, ['-B', join(resourceRoot, 'python/picture_pixels.py'), folder], { signal })
@@ -118,6 +124,7 @@ export async function processPicture(
     const { allowed, featureChecks = [], ...result } = output.cuts[index]
     result.regions = cut.regions
     results.push(result)
+    if (input.editCuts && !input.editCuts.includes(cut.cutId)) continue
     const draft = drafts[index]
     if (!draft || result.clipped) continue
     result.result = result.draft
@@ -136,7 +143,8 @@ export async function processPicture(
       result.warnings.push('손질할 얼굴·손 위치를 확인해 주세요.')
       continue
     }
-    progress?.(`손질 ${index + 1}/${cuts.length}`)
+    const at = input.editCuts?.indexOf(cut.cutId) ?? index
+    progress?.(`손질 ${at + 1}/${input.editCuts?.length ?? cuts.length}`)
     const neighbor = (delta: number) => {
       const n = index + delta
       return output.cuts[input.loop ? (n + cuts.length) % cuts.length : n]?.draft

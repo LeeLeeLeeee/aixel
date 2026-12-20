@@ -427,6 +427,8 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
         if foot_y is not None:
             y = floor - foot_y
         else:
+            if cut["cutId"] in spec.get("editCuts", []):
+                y = floor - int(sy.max())
             result["warnings"].append("지지발 위치를 확인해 주세요.")
     if not character:
         # Stay as close to the requested position as the painted bounds allow.

@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { exists } from '../../src/core/fsx'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
@@ -9,12 +9,13 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
+import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, serializeMotionRun } from '../../src/core/stages/motionRuns'
 import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } from '../../src/core/stages/motions'
 import { pickInfo } from '../../src/core/stages/motionPick'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
 import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import { runRecordPath } from '../../src/core/stages/plannedFill'
 import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
 import { processPicture } from '../../src/core/stages/picturePixels'
@@ -92,7 +93,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
   const draftOf = async (stage: StageStore<PixelDocument>) => await stage.hasDraft() ? (await stage.readDraft()).document : null
 
   /** One run up to its CLI request and result. `sheet` fakes the AI's sheet: which cells it painted. */
-  async function run(stageId: string, stage: StageStore<PixelDocument>, task: RunTask, message: string | null = null, sheet?: { columns: number; rows: number; painted: number[]; cell: number; color: string; size: { width: number; height: number } }) {
+  async function run(stageId: string, stage: StageStore<PixelDocument>, task: RunTask, message: string | null = null, sheet?: { columns: number; rows: number; painted: number[]; cell: number; color: string; size: { width: number; height: number } }, processSheet = pixels) {
     const runId = `k4-${++runs}`
     const draft = await draftOf(stage)
     const prepared = await prepareMotionRun({ target: { ...target(), stageId }, task, worker: codex, seenDraftHash: draft ? documentHash(draft) : null }, options)
@@ -112,7 +113,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       }
       await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(image))
     }
-    const result = await completeMotionCli(prepared, folder, message, noop, undefined, runId, pixels)
+    const result = await completeMotionCli(prepared, folder, message, noop, undefined, runId, processSheet)
     return { runId, prepared, folder, cli, first, result, accept: () => acceptMotion(prepared, result!, runId) }
   }
 
@@ -357,5 +358,113 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     await expect(run(stageId, stage, { kind: 'motionPlan' }, '{"cuts":[{"durationMs":5,"poseText":"웅크림","grounded":true}]}')).rejects.toThrow('1번 컷 · 시간은')
     expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ state: 'planning', cuts: [] })
     await expect(createPlannedMotion(target(), { name: '점프', description: '', loop: false, reference: { name: '없음' } })).rejects.toThrow('같은 이름')
+  }, 60_000)
+
+  async function savedWalk(name: string) {
+    const stageId = await createPlannedMotion(target(), { name, description: '', loop: true, reference: { name: '없음' } })
+    const { stage, asset } = await stageOf(name)
+    const motion = { ...target(), stageId }
+    await run(stageId, stage, { kind: 'motionPlan' }, walkAnswer)
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const sheet = { columns: 3, rows: 3, painted: [1, 2, 3, 4, 5, 6, 7, 8], cell: 128, color: source.palette[1], size: source }
+    const draw = await run(stageId, stage, { kind: 'stage' }, '', sheet, async (...args) => {
+      const result = await pixels(...args)
+      // The feet stop above a prop. Cell 3 fails during touch-up.
+      for (const cut of result.cuts) cut.footY = 54
+      result.cuts[2].drawn = false
+      return result
+    })
+    await draw.accept()
+    const dir = join(asset.dir, 'runs', draw.runId)
+    await cp(draw.folder, join(dir, 'work'), { recursive: true })
+    await writeFile(join(dir, 'prepared.json'), JSON.stringify(serializeMotionRun(draw.prepared)))
+    await writeFile(join(dir, 'run.json'), JSON.stringify({ view: { target: motion, runId: draw.runId, state: 'done', decision: 'accepted' } }))
+    const fill = async () => (await openMotion(motion)).aiPlan?.fill
+    const file = join(dir, 'work/pixels/picture-input.json')
+    const cuts = (await readMotion(stage)).aiPlan!.cuts
+    const task: RunTask = { kind: 'redo', fillFrom: draw.runId, redo: { kind: 'cuts', reason: '', frameIds: [cuts[2].cutId] } }
+    return { stageId, stage, motion, draw, dir, fill, file, cuts, task }
+  }
+
+  it.each(['base.png', 'reference-01.png'])('복사한 실행의 %s 원본만 읽고, 빈 컷 손질에는 확대본을 보낸다', async (name) => {
+    const { stageId, stage, draw, dir, fill, file, task } = await savedWalk('걷기 ' + (name === 'base.png' ? '새 기록' : '옛 기록'))
+    const work = join(dir, 'work')
+    const base = join(work, 'base.png')
+    const ai = join(work, 'reference-01.png')
+    const small = await readFile(base)
+    const large = await readFile(ai)
+    expect([decodePng(small).width, decodePng(large).width]).toEqual([64, 512])
+    if (name === 'reference-01.png') {
+      const input = JSON.parse(await readFile(file, 'utf8'))
+      input.source.path = input.aiReference.path
+      delete input.aiReference
+      await writeFile(file, JSON.stringify(input))
+      const path = runRecordPath(stage, draw.runId)
+      const record = JSON.parse(await readFile(path, 'utf8'))
+      delete record.inputHash
+      await writeFile(path, JSON.stringify(record))
+      await rm(base)
+      await writeFile(ai, small)
+    }
+    expect(await fill()).toMatchObject({ runId: draw.runId, kept: 7 })
+    const calls = located.length
+    const job = await run(stageId, stage, task)
+    const input = asked.at(-1)!
+    expect(located).toHaveLength(calls)
+    expect(input.source.path).toBe(join(job.folder, 'base.png'))
+    expect(input.aiReference).toEqual({ path: join(job.folder, 'reference-01.png'), scale: 8 })
+    expect((await readFile(input.source.path)).equals(small)).toBe(true)
+    expect((await readFile(input.aiReference!.path)).equals(large)).toBe(true)
+
+    // A stale absolute path still points to the intact original outside this copy.
+    await writeFile(join(work, name), large)
+    if (name === 'base.png') await writeFile(ai, small)
+    expect(await fill()).toMatchObject({ reason: '저장한 시트의 기준 그림이 다릅니다.' })
+  }, 60_000)
+
+  it('저장한 부위와 발 위치를 대조하고, 받기 직전 기준 컷 편집과 계획 다시 실행을 보호한다', async () => {
+    const { stageId, stage, motion, draw, fill, file, cuts, task } = await savedWalk('천천히 걷기')
+    const original = await readFile(file, 'utf8')
+    const changed = JSON.parse(original)
+    changed.cuts[2].regions[0].box.x = 0.3
+    await writeFile(file, JSON.stringify(changed))
+    expect(await fill()).toMatchObject({ reason: '저장한 부위 정보가 실행 기록과 다릅니다.' })
+    await writeFile(file, original)
+    const path = runRecordPath(stage, draw.runId)
+    const record = JSON.parse(await readFile(path, 'utf8'))
+    const legacy = { ...record }
+    delete legacy.inputHash
+    await writeFile(path, JSON.stringify(legacy))
+    expect(await fill()).toMatchObject({ unverifiedRegions: true })
+    await writeFile(path, JSON.stringify(record))
+
+    const job = await run(stageId, stage, task)
+    expect(job.prepared.planned!.fill!.floor).toBe(54)
+    const preview = JSON.parse(await readFile(runRecordPath(stage, job.runId), 'utf8'))
+    expect(preview.floorWarnings?.join(' ')).toContain('발 위치')
+    const before = (await stage.readDraft()).document
+    const index = before.layers.findIndex((item) => item.kind === 'pixel')
+    const layer = before.layers[index]
+    if (layer.kind !== 'pixel') throw new Error('그림 레이어 없음')
+    const changes = Object.entries(layer.cels).map(([id, cel]) => ({
+      type: 'value' as const, path: ['layers', index, 'cels', id, 'y'], before: cel.y, after: cel.y - 2
+    }))
+    await stage.saveEdit({ author: 'human', reason: '받은 컷 올리기', baseHash: documentHash(before), changes })
+    await expect(job.accept()).rejects.toThrow('받은 컷')
+    await stage.undo()
+
+    const edited = cuts.map((cut, i) => i ? cut : { ...cut, poseText: '바뀐 자세' })
+    await savePlannedCuts(motion, edited, readPlanRules(options.resourceRoot))
+    await stage.undo()
+    const store = job.prepared.stage
+    const save = store.saveEdit.bind(store)
+    vi.spyOn(store, 'saveEdit').mockImplementationOnce(async (input) => {
+      await stage.redo()
+      expect(documentHash((await stage.readDraft()).document)).toBe(documentHash(before))
+      return save(input)
+    })
+    await expect(job.accept()).rejects.toThrow('계획')
+    expect((await readMotion(stage)).aiPlan!.cuts[0].poseText).toBe('바뀐 자세')
+    expect((await stage.readDraft()).document).toEqual(before)
   }, 60_000)
 })

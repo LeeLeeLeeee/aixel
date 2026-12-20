@@ -376,8 +376,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (!answer.ok) setNote(answer.error)
   }
   /** 「고른 컷만 다시 요청」 sent from the second line; its candidate comes back over its cut. */
-  const sendRedo = async (frameIds: string[], hand: boolean, reason: string): Promise<void> => {
-    if (!motionTarget || !motion?.draftHash || !ask || busy) return
+  const sendRedo = async (frameIds: string[], hand: boolean, reason: string, fillFrom?: string): Promise<void> => {
+    if (!motionTarget || !motion?.draftHash || (!ask && !fillFrom) || busy) return
     setBusy('다시 요청 보내는 중')
     try {
       const answer = await plan.order.run(async () => {
@@ -386,11 +386,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         const seenDraftHash = motion.aiPlan ? await plan.order.hash() : await draftForCutRequest(motion, frameIds)
         return window.aixelRuns.startRun({
           target: motionTarget, worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash,
-          task: { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(ask.overwrite && hand && { overwriteHand: true }) },
+          task: { kind: 'redo', ...(fillFrom && { fillFrom }), redo: { kind: 'cuts', frameIds, reason: turned ? '' : reason.trim(), ...(!fillFrom && ask?.overwrite && hand && { overwriteHand: true }) },
             ...(motion.model && { skipCutCleanup: !cleanup }) }
         })
       })
       if (!answer.ok) throw new Error(answer.error)
+      if (fillFrom) return
       clearMotionRedoDraft(askKey(frameIds))
       setAsk(null)
       setNote(`컷 ${motion.frames.flatMap(({ id }, i) => frameIds.includes(id) ? [i + 1] : []).join(', ')} 다시 요청 보냄`)
@@ -1100,13 +1101,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const endedTask = ended?.run.task
     const savedSheet = ended?.run.sheetRunId
     const onCut = (id: string): boolean => !!shownView?.frames.some((f) => f.id === id)
-    const redrawCuts = savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
+    const fill = shownView?.aiPlan?.fill
+    const available = fill && 'frameIds' in fill ? fill : null
+    const redrawCuts = available ? plan.redraw : savedSheet && !plan.next && endedTask?.kind === 'redo' && endedTask.redo.kind === 'cuts'
       ? endedTask.redo.frameIds.filter(onCut) : []
     // 리뷰 4–6: a failed AI run is sent again as it was (its cuts, 고른 칸 and layer, 「손질한 컷도」); a stopped one asks
     // the same of its kind: the build, the cuts it drew, or the cut request with its words and 「손질한 컷도」.
     // Once the motion is to be built again (a new 기준), only its build is asked again; cut requests on the old draft are moot.
     const moot = needsFrames && !(endedTask?.kind === 'stage' && !endedTask.drawCuts)
-    const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot ? null
+    const again: WorkspaceCommand | null = !ended || !shownView || !endedTask || moot || (endedTask.kind === 'redo' && endedTask.fillFrom) ? null
       : (ended.end === 'failed' || savedSheet) && ended.run.worker.type === 'cli' ? { id: 'again', label: savedSheet ? '저장한 시트로 다시 처리' : '다시 요청', disabledWhy: rescueWhy,
         run: () => void motionAct('다시 요청 보내는 중', async () => {
           const answer = await window.aixelRuns.retryRun(ended.run.runId)
@@ -1246,15 +1249,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       if (redoRules && 'error' in redoRules) slots.note = redoRules.error
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
-        : motionRun.task.kind === 'redo' ? '컷 그리는 중' : 'AI 실행 중')
+        : motionRun.task.kind === 'redo' ? motionRun.task.fillFrom ? '빈 컷 채우는 중' : '컷 그리는 중' : 'AI 실행 중')
       slots.next = plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
         : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words })
-      slots.state = reconnectingWords(motionRun) ?? plan.state ?? words
+      slots.state = motionRun.task.kind === 'redo' && motionRun.task.fillFrom ? words : reconnectingWords(motionRun) ?? plan.state ?? words
     } else if (waitingRun) {
       slots.next = { id: 'take', label: '받기', run: () => void take(), disabledWhy: takeWhy }
       const fitWarnings = result?.drawnFitWarnings ?? []
       slots.state = RUN_END_WORDS[fitWarnings.length ? 'checkStopped' : 'waiting']
-      slots.note = fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
+      slots.note = result?.floorWarnings?.length ? result.floorWarnings.join(' / ') : fitWarnings.length ? fitWarnings.join(' / ') : result?.overlaps.length ? `겹친 픽셀 ${result.overlaps.length}` : resultWords ? `후보 · 컷 ${resultWords} 겹쳐 봄` : null
       const readError = candidate.error || localStorage.getItem(readErrorKey)
       const receiveError = readError || localStorage.getItem(receiveKey)
       if (receiveError) {
@@ -1310,9 +1313,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (noCuts) {
       slots.next = { id: 'build', label: '동작 만들기', run: () => undefined, disabledWhy: '동작 읽는 중' }
     } else if (plan.redraw.length && shownView) {
-      slots.next = { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+      const failed = endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' ? ended.run.failure?.detail : null
+      if (fill && 'reason' in fill) slots.note = fill.reason
+      if (available) slots.note = [failed, available.unverifiedRegions && '이전 기록이라 부위 변경 여부를 확인할 수 없습니다.',
+        `${cutWords(available.frameIds)}번만 채웁니다. 받은 ${available.kept}컷은 그대로 둡니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
+      slots.next = available ? { id: 'fill', label: `저장한 시트로 빈 컷 채우기 · ${available.frameIds.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
+        run: () => void sendRedo(available.frameIds, false, '', available.runId) }
+        : { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
         run: () => setAsk({ frameIds: plan.redraw, overwrite: false }) }
-      slots.state = plan.state
+      slots.state = available ? `빈 컷 ${cutWords(available.frameIds)}번` : plan.state
     } else if (retryCuts.length && shownView) {
       slots.next = { id: 'retry', label: `이어서 만들기 · ${retryCuts.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
         run: () => void motionAct('이어서 만드는 중', () => startStage(shownView, retryCuts)) }

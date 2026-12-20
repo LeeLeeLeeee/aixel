@@ -30,6 +30,7 @@ import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview, sheetSize } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
+import { runRecordPath, type RunRecord } from '../../core/stages/plannedFill'
 import { exists, readJson, writeJsonAtomic } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
 import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
@@ -491,6 +492,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : null
     const motion = isMotionStage(view.target.stageId)
     const drawn = motion && drawnJob(view.task)
+    const floorWarnings = view.task.kind === 'redo' && view.task.fillFrom ? (await readJson(runRecordPath(stage, runId)) as RunRecord).floorWarnings : undefined
     const fitWarnings = drawn ? await bridge.motionFitWarnings?.(stage, runId) : undefined
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
@@ -498,6 +500,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ...await readEffectDrawing(l, input, empty.draftHash, aiDraft.document, cmp.aiCells),
       ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
+      ...(floorWarnings && { floorWarnings }),
       aiHash: documentHash(aiDraft.document),
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,

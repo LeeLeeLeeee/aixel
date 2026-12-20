@@ -111,7 +111,7 @@ export type RunTask =
   | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; effectWorkspaceFinish?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
+  | { kind: 'redo'; redo: RedoRequest; fillFrom?: string; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
   | { kind: 'body' }
@@ -355,6 +355,7 @@ export interface RunResult {
   effectPreviews?: Record<string, string>
   effectDrawing?: { view?: import('./effectStage').EffectFramesView; blockedWhy?: string; initial?: boolean }
   drawnFitWarnings?: string[]
+  floorWarnings?: string[]
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }
   /**
