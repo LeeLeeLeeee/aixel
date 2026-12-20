@@ -222,7 +222,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   const [historyTop, setHistoryTop] = useState<string | null>(null)
   const motionStage = place?.kind === 'motion' ? place.stageId : null
   const [handStage, handEdit] = useState<string | null>(null)
-  const polishStage = read?.list.motions.find(m => m.stageId === motionStage && m.poseId)
+  const selectedMotion = read?.list.motions.find(({ stageId }) => stageId === motionStage)
+  const polishStage = selectedMotion?.poseId ? selectedMotion : undefined
   useEffect(() => { handEdit(null) }, [motionStage])
   const stageRuns = motionStage ? runs.filter((run) => run.target.stageId === motionStage) : []
   const motionRun = stageRuns.find((run) => run.state === 'queued' || run.state === 'running') ?? null
@@ -660,8 +661,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   // One target object per stage: the editor opens its session again when the target changes.
   const [pickParts, setPickParts] = useState(false)
   useEffect(() => { if (place?.kind !== 'joints') setPickParts(false) }, [place?.kind])
-  // A motion with no cuts yet (its 자세 검토 refused at the first build) is settled over the 부위 picture.
-  const noCuts = place?.kind === 'motion' && noCutsYet(read?.list.motions.find(({ stageId }) => stageId === place.stageId))
+  // A new plan can open before the refreshed list arrives. Only open the motion editor for a known picture.
+  const noCuts = place?.kind === 'motion' && (!selectedMotion || noCutsYet(selectedMotion))
   const editorStage = place?.kind === 'motion' && !noCuts ? place.stageId : place?.kind === 'joints' && !pickParts ? JOINTS
     : !posePrepared && (noCuts || place?.kind === 'new') ? '04-touch' : PARTS
   const workStage = motionStage ?? (place?.kind === 'joints' || place?.kind === 'pose' ? editorStage : null)
@@ -799,7 +800,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   const motions = baseMotions(list)
   const poseConfirmed = tasks.pose?.status === 'confirmed'
   const canPlan = !!source?.context || poseConfirmed || !!list.pick?.planOnly
-  const current = place.kind === 'motion' ? list.motions.find(({ stageId }) => stageId === place.stageId) ?? null : null
+  const current = selectedMotion ?? null
   const currentBase = current?.direction ? motionIn(list, current.direction.of, null) : current
   const directions = list.pick?.directions.length ? list.pick.directions : [{ dir: null, label: '기준 방향' }]
   const shownDir = current?.direction?.dir ?? (place.kind === 'new' ? dir : null)

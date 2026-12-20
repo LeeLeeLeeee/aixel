@@ -1653,10 +1653,12 @@ export function Editor({
           />
   )
   const frame = view.frames[cutAt]
-  const nextStep: WorkspaceCommand | null = layerPaint && onStage
+  const nextStep: WorkspaceCommand | null = confirmingDraft
+    ? { id: 'confirming', label: '확정 중', pending: true, disabledWhy: '확정 중', run: () => undefined }
+    : layerPaint && onStage
     ? { id: 'put-layer', label: putLabel, run: () => void finishLayer(true), disabledWhy: putting ? '넣는 중' : comparing ? '비교 끄기 먼저' : null }
     : reasonFor
-    ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), disabledWhy: confirmingDraft ? '확정 중' : !reason.trim() ? '확정 까닭 먼저' : null }
+    ? { id: 'commit-reason', label: '까닭 적고 확정', run: () => commit(reason), pending: !reason.trim(), disabledWhy: !reason.trim() ? '확정 까닭 먼저' : null }
     : fence.kind && part ? { id: 'fence', label: '울타리로 다시 자르기',
       disabledWhy: cutting ? '자르는 중' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : !fence.shapes.length ? '울타리 그리기 먼저' : null,
       run: () => {
@@ -1682,8 +1684,9 @@ export function Editor({
         ? { id: 'recut-guides', label: '돌아가서 다시 자르기', run: () => returnFromGuides(true) }
       : onStage ? { id: 'back', label: returnLabel, run: () => rig?.guidesEditable ? returnFromGuides() : onStage() }
         : view.commitWhy && character?.afterCommit ? character.afterCommit
-          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: confirmingDraft ? '확정 중' : view.commitWhy }
-  const stateText = layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
+          : { id: 'commit', label: character?.commitLabel ?? '판 확정', run: () => commit(), disabledWhy: view.commitWhy }
+  const stateText = confirmingDraft ? (reasonFor ? '확정 중' : '확인 창에서 「판 확정」 또는 「그만두기」를 선택하세요')
+    : layerPaint ? `${tilePaint ? '움직임' : '레이어'}에 넣기 전` : fence.kind ? '울타리 ' + fence.shapes.length + (cutting ? ' · 자르는 중' : ' · 자르기 전') : reasonFor ? `그림 검토 · ${reasonFor}` : character?.state ?? (onStage ? view.stateText : view.commitWhy ?? view.stateText)
   // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
   const partStage = rig?.stage === 'parts'
   const partList = (partStage && !character) || poseView === 'parts'
