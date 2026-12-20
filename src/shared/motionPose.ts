@@ -28,8 +28,16 @@ export type PoseAction =
   | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }
   | { type: 'migrate'; name: string }
   | { type: 'open' | 'preview' | 'discard'; id: string }
+  | { type: 'resizeIdle'; id: string; hash: string; cuts: number }
   | { type: 'look'; id: string; dir: Direction; amount: number }
   | { type: 'confirm' | 'confirmCuts' | 'restoreCuts'; id: string; hash: string }
+
+export const idleCutsLocked = '그린 컷이 있어 자세 화면에서 바꿉니다'
+export const noIdleTemplate = '이 몸에는 대기 틀이 없습니다'
+
+export function hasWorkedPoseCuts(copy: PoseCopy, doc: MotionDoc): boolean {
+  return !!copy.version || doc.cuts.some(c => !!c.held)
+}
 
 export function changedCutOrder(directions: PoseDirection[], cuts: MotionCut[]) {
   return directions.some(({ polishedIds: ids }) => ids && (ids.length !== cuts.length || ids.some((id, i) => cuts[i].id !== id)))

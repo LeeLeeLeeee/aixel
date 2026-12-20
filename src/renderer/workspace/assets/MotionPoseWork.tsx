@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motionGround } from '../../../shared/bodyMotion'
+import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { lockFeet, screenDrag } from '../../../shared/footLock'
 import { MANNEQUIN_STAGE, fitFacing, partDef, type MannequinPose } from '../../../shared/mannequin'
 import { ringValue, rootMove } from '../../../shared/mannequinHandles'
@@ -241,7 +242,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         onPointerUp={e => e.currentTarget.blur()} /> {source.amount}</label>
       {template && <details><summary>틀 ▾</summary><section>
         {templateValues(template, session.weapon).map(v => <label key={v.id}>{v.label}
-          {template.name === '대기' && v.id === 'cuts' ? <select value={values[v.id] ?? v.value}
+          {isGameMotionName(template.name, 'idle') && v.id === 'cuts' ? <select value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })}>
             {v.choices?.map(cuts => <option key={cuts} value={cuts}>{cuts}컷</option>)}
           </select> : <><input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}

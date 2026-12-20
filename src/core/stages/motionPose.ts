@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import { defaultMotions, type MotionDoc } from '../../shared/mannequinMotion'
 import { motionFileNameBad } from '../../shared/motions'
+import { isGameMotionName } from '../../shared/gameMotionNames'
 import { bodyPlanFor } from '../../shared/bodyPlan'
 import { projectMotion } from '../../shared/motionPoseChecks'
-import { changedCutOrder, changedCutsMessage, restoreCutOrder, poseOrigin, poseDirections, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, hasWorkedPoseCuts, idleCutsLocked, noIdleTemplate, restoreCutOrder, poseOrigin, poseDirections, type PoseCopy, type PoseSession, type PoseAction } from '../../shared/motionPose'
 import { basisOf, defaultValues, templateMotion, templatesFor } from '../../shared/motionTemplates'
 import { characterViewpoint, defaultView, fitFacing } from '../../shared/mannequin'
 import type { Direction } from '../../shared/rig'
@@ -156,6 +157,18 @@ export async function poseSession(target: Target, action: PoseAction, options: O
       await writeJsonAtomic(path(asset), look)
     })
     return poseContext(asset)
+  }
+  if (action.type === 'resizeIdle') {
+    if (action.hash !== view.hash) throw new Error('사본이 바뀌었습니다. 다시 열어 주세요.')
+    if (hasWorkedPoseCuts(copy, document)) throw new Error(idleCutsLocked)
+    const from = document.from
+    const template = templatesFor(session.fit).find(t => t.id === from?.template && isGameMotionName(t.name, 'idle'))
+    if (!from || !template) throw new Error(noIdleTemplate)
+    if (!template.values.find(v => v.id === 'cuts')?.choices?.includes(action.cuts)) throw new Error('이 틀에서 쓸 수 없는 컷 수입니다.')
+    const resized = templateMotion(template, { ...from.values, cuts: action.cuts }, basisOf(session.fit), true)
+    await actLibraryDoc(asset.lib, 'motion', copy.id, { type: 'edit', hash: action.hash, reason: '대기 컷 수',
+      document: { ...resized, name: document.name } })
+    return poseContext(asset, copy.id)
   }
   if (action.type === 'restoreCuts' && copy.version) {
     const old = await readLibraryVersion(asset.lib, 'motion', copy.id, copy.version)

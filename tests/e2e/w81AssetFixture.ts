@@ -30,6 +30,7 @@ if [ -f "$dir/prompt.txt" ] && grep -q '동작 시트 그리기' "$dir/prompt.tx
   exit 0
 fi
 if [ -f "$dir/base.png" ] && [ -f "$(dirname "$0")/plan-answer.json" ]; then
+  printf '%s\\n' "$dir" >> "$(dirname "$0")/plan-calls.log" || exit 1
   cp "$dir/base.png" "$(dirname "$0")/mock-source.png" || exit 1
   FAKE_PLAN="$(cat "$(dirname "$0")/plan-answer.json")" exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
 fi`
@@ -68,6 +69,8 @@ export async function tallCopy(name: string, { keepMotions = false } = {}) {
   const pose = JSON.stringify({ message: JSON.stringify(answer), edits: [] })
   // W99 k4: the plan a 「계획 요청」 gets (a walk of 8 cuts; the cut row edits it).
   await writeFile(join(bin, 'plan-answer.json'), JSON.stringify({ edits: [], message: JSON.stringify(WALK_PLAN) }))
+  const planLog = join(bin, 'plan-calls.log')
+  await writeFile(planLog, '')
   // Every AI the app may call is a stand-in, with its own empty account folder.
   for (const tool of ['codex', 'claude', 'agy']) {
     await writeFile(join(bin, tool), `#!/bin/sh\n${drawPoseSheet}\nFAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)
@@ -90,7 +93,8 @@ export async function tallCopy(name: string, { keepMotions = false } = {}) {
   }
   /** The plan the next 「계획 요청」 gets. */
   const setPlan = (plan: typeof WALK_PLAN) => writeFile(join(bin, 'plan-answer.json'), JSON.stringify({ edits: [], message: JSON.stringify(plan) }))
-  return { fixture, assetId, open, setPlan }
+  const planCalls = async () => (await readFile(planLog, 'utf8')).trim().split('\n').filter(Boolean)
+  return { fixture, assetId, open, setPlan, planCalls }
 }
 
 /** W99 k4: the walk planned as the walkthrough keeps it (its first 6 cuts). */

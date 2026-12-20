@@ -1,3 +1,4 @@
+import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
 import { RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
 import type { CharacterTodo } from '../../../shared/characterTodos'
@@ -36,7 +37,7 @@ import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressR
 import { usePlanWork } from './usePlanWork'
 import { MotionPolishWork } from './MotionPolishWork'
 import { MotionPoseWork } from './MotionPoseWork'
-import type { PoseSession } from '../../../shared/motionPose'
+import { noIdleTemplate, type PoseSession } from '../../../shared/motionPose'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
 import { useBlockSaveRevision } from './blocks/useBlocks'
@@ -767,7 +768,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       setDir(null)
       setPlace({ kind: 'motion', stageId })
     },
-    here: place?.kind === 'new' && !place.resume && !sendOpen, making,
+    here: place?.kind === 'new' && !place.resume && !sendOpen && !poses, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
   const [shorter, setShorter] = useState<{ key: string; keep: string[] } | null>(null)
@@ -838,10 +839,15 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     setPlace(motionPlace(list, stageId))
   }
   const standing = standingMotion(motions)
+  const standingBody = [MANNEQUIN_STAGE, JOINTS, PARTS].every(id => tasks.stages.some(stage => stage.def.id === id && stage.versions.length))
+  const standingFit = source?.context?.fit ?? fit
+  const standWhy = busy ?? (standing || !standingBody ? null
+    : !standingFit ? '모형 읽는 중' : templatesFor(standingFit).some(t => isGameMotionName(t.name, 'idle')) ? null : noIdleTemplate)
   const openStanding = (): void => {
+    if (standWhy) return
     if (standing) return openMotion(standing.stageId)
     setSendOpen(false)
-    if (![MANNEQUIN_STAGE, JOINTS, PARTS].every(id => tasks.stages.some(stage => stage.def.id === id && stage.versions.length))) {
+    if (!standingBody) {
       setNote('서 있기는 모형 자세로 그립니다. 모형, 관절, 부위를 먼저 확정해 주세요.', 'blocks')
       setPlace({ kind: 'blocks' })
       return
@@ -851,7 +857,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     source?.prepareStanding?.()
     setPlace({ kind: 'new', name: '서 있기', standing: true })
   }
-  const standCommand: WorkspaceCommand = { id: 'stand', label: '서 있기 만들기', run: openStanding, disabledWhy: busy }
+  const standCommand: WorkspaceCommand = { id: 'stand', label: '서 있기 만들기', run: openStanding, disabledWhy: standWhy }
   const template = (name: string): MotionTemplate | null => templates.find((t) => t.name === name) ?? null
   const newNames = FIRST.filter((name) => template(name) && !motions.some((m) => m.name === name))
 
@@ -1081,7 +1087,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
       ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
-      ['stand', tasks.initialPose === 't' ? { open: openStanding } : { disabledWhy: mapWords.stand }],
+      ['stand', tasks.initialPose === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
     if (standing) actions.set(standing.stageId, { open: openStanding })
@@ -1235,7 +1241,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
         {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="처음 만들 때의 설정 그대로">
           {left.skipCutCleanup ? '' : '✓'}자동 정리</button> : <>
           {mapped && !sheet && <button type="button" className="ws-btn" aria-pressed={!!place.standing}
-            disabled={!!busy} onClick={openStanding}>서 있기</button>}
+            disabled={!!standWhy} title={standWhy ?? undefined} onClick={openStanding}>서 있기</button>}
           {source?.values}
           {sheet && <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
             onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>}
