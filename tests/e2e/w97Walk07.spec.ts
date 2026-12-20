@@ -194,7 +194,9 @@ exec "$(cat "$dir/python-path")" "$@"
         await expect(page.locator('.lib-main')).toBeVisible()
         return
       }
-      await expect(currentStage(page)).toHaveText('자세')
+      await expect(currentStage(page)).toHaveText('손질')
+      await openStage(page, /^관절$/)
+      await expect(currentStage(page)).toHaveText('관절')
       for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) await expect(button(page, label)).toBeEnabled()
       await shot(page, testInfo, '01-touch-confirmed')
     })
@@ -753,7 +755,7 @@ test('7-4. 다시 요청 분류 규칙이 없으면 이유를 보이고 고칠 �
       await expect(reason).toHaveValue('')
       await reason.fill('머리 위 튀어나온 픽셀 정리')
       await expect(problem).toBeVisible()
-      await expect(button(page, '다시 요청 · 1컷')).toBeEnabled()
+      await expect(button(page, '다시 요청 · 1컷 · AI')).toBeEnabled()
       await shot(page, testInfo, '04-missing-redo-rules')
     }, cwd)
   } finally {

@@ -343,38 +343,31 @@ test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, te
     await fixture.run(async (page) => {
       await page.getByRole('button', { name: '그림만 만든 캐릭터', exact: true }).click()
       await openTaskSend(page)
-      const back = page.getByRole('button', { name: /^손질로 돌아가기/ })
+      const back = page.getByRole('button', { name: '작업으로 돌아가기', exact: true })
       await expect(back).toBeEnabled()
       await page.screenshot({ path: output ? join(output, '09-bodyless-send.png') : testInfo.outputPath('09-bodyless-send.png') })
       await back.click()
       await expect(currentStage(page)).toHaveText('손질')
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible()
       await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeVisible()
     }, 1280)
-    for (const exit of ['단계 메뉴', '돌아가기 버튼']) {
-      await test.step('첫 맞춤에서 ' + exit + '으로 픽셀 손질 열기', async () => {
-        const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env,
-          AIXEL_OPEN: JSON.stringify({ library: root, assetId: asset.meta.assetId, screen: 'motions' }) } })
-        try {
-          const page = await app.firstWindow()
-          await page.setViewportSize({ width: 1280, height: 900 })
-          const task = page.locator('.ws-task')
-          await expect(page.locator('.wa-pose-first-picture')).toBeVisible()
-          await expect(task).toBeEnabled()
-          await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeEnabled()
-          if (exit === '단계 메뉴') {
-            await task.click()
-            const filename = '09-first-fit-menu.png'
-            await page.screenshot({ path: output ? join(output, filename) : testInfo.outputPath(filename) })
-            await page.getByRole('menu', { name: '단계' }).getByRole('menuitem', { name: /^손질(?:\s|$)/ }).click()
-          } else {
-            await page.getByRole('button', { name: '손질로 돌아가기', exact: true }).click()
-          }
-          await expect(currentStage(page)).toHaveText('손질')
-        } finally {
-          await app.close()
-        }
-      })
-    }
+    await test.step('몸 틀 없는 동작 계획에서 단계 지도로 손질 열기', async () => {
+      const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env,
+        AIXEL_OPEN: JSON.stringify({ library: root, assetId: asset.meta.assetId, screen: 'motions' }) } })
+      try {
+        const page = await app.firstWindow()
+        await page.setViewportSize({ width: 1280, height: 900 })
+        await expect(page.locator('.ws-state')).toHaveText('모형 없이 AI 계획으로 · 걷기')
+        await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeEnabled()
+        const filename = '09-bodyless-motion-map.png'
+        await page.screenshot({ path: output ? join(output, filename) : testInfo.outputPath(filename) })
+        await openStage(page, /^손질$/)
+        await expect(currentStage(page)).toHaveText('손질')
+        await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+      } finally {
+        await app.close()
+      }
+    })
   } finally {
     await fixture.dispose()
   }
