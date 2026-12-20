@@ -10,7 +10,7 @@ import { formatDay, versionSource } from './TaskPieces'
  * their drafts before the first 확정. A row's 「이 그림 보기」 shows that picture; picking an older representative
  * version shows it read-only (옛 판 열람).
  */
-export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView, onViewVersion }: {
+export function TaskRecords({ task, stages, runs, labels, shown, viewing, pictureVersions, onView, onViewVersion }: {
   task: CharacterTaskView
   stages: readonly StageView[]
   runs: readonly RunView[]
@@ -18,10 +18,12 @@ export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView
   /** The version the rows describe: the viewed old one, else the newest; null before the first 확정. */
   shown: CharacterTaskVersion | null
   viewing: number | null
+  /** Select the exact picture even for the latest version, separate from the live draft. */
+  pictureVersions?: boolean
   onView: (stageId: string, version: number | null, preview: string | null) => void
   onViewVersion: (version: number | null) => void
 }): React.JSX.Element {
-  const old = viewing !== null && viewing !== task.versions.at(-1)?.representative.version
+  const old = viewing !== null && (pictureVersions || viewing !== task.versions.at(-1)?.representative.version)
   const rows = taskRecordRows(task, stages, shown, !old)
   const name = TASK_NAMES[task.id]
   const summary = shown ? `${name} ${shown.representative.version}판` : rows.some(({ version }) => version !== null) ? `${name} 확정 전 · 확정한 내부 판 있음` : '확정 전 · 모두 작업본'
@@ -55,11 +57,12 @@ export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView
       {versions.length ? (
         <div className="task-records-versions" role="group" aria-label={`${name} 판`}>
           <span className="hint">확정한 판</span>
-          {versions.map(({ representative: { version } }) => {
+          {versions.map(({ representative: { version, preview } }) => {
             const latest = version === task.versions.at(-1)?.representative.version
-            const on = latest ? viewing === null || viewing === version : viewing === version
+            const on = viewing === version || (!pictureVersions && latest && viewing === null)
             return (
-              <button key={version} type="button" className="btn btn-sm" aria-pressed={on} onClick={() => onViewVersion(latest ? null : version)}>
+              <button key={version} type="button" className="btn btn-sm" disabled={pictureVersions && !preview} aria-pressed={on}
+                onClick={() => onViewVersion(!pictureVersions && latest ? null : version)}>
                 {version}판{latest ? ' · 최신' : ''}{on ? ' · 보는 중' : ''}
               </button>
             )

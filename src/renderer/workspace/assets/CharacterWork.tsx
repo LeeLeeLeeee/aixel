@@ -1,13 +1,14 @@
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
-import { RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
+import { rigChainInfo, RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { characterGoal, characterSteps, nextAfterBasis, standingMotion, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
-import { isEnded, mapWords } from '../../stage/words'
+import { taskStopped } from '../../stage/stageModel'
+import { isEnded, mapWords, runFailureWords, stageRun } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -171,11 +172,12 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
+export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onInspect, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
   root: string
   assetId: string
   want: CharacterWant
   assetName: string
+  checkFocus?: Extract<TodoFocus, { kind: 'check' }>
   onTodo: (todo: CharacterTodo) => void
   children?: React.ReactNode
   keyboardTarget: { current: string | null }
@@ -186,6 +188,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   onBody: (id: string, stageId?: string) => void
   onEditBody: React.ComponentProps<typeof import('../../stage/tasks/PoseParts').PoseParts>['onEditor']
   /** A task the work screen does not draw yet (디자인, 픽셀): its own screen. */
+  onInspect: (stageId: string, fromTask: string) => void
   onOld: (stageId: string, detailOf?: string) => void
   /** The 울타리 changed: the pose task cuts the parts again (its choices and comparison). */
   onRecut: () => void
@@ -335,7 +338,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   useEffect(() => { setHandAt(0); setHandNew({}) }, [motionStage, motion?.draftHash])
   const todoFocus = want.kind === 'motion' && want.stageId === motionStage ? want.todoFocus : undefined
   const todoFrame = todoFocus?.kind === 'plan' && todoFocus.cut ? motion?.frames[todoFocus.cut - 1]?.id
-    : todoFocus?.kind === 'check' ? todoFocus.frameId : undefined
+    : todoFocus?.kind === 'check' ? todoFocus.cell?.frameId ?? todoFocus.frameId : undefined
   useEffect(() => {
     if (todoFocus?.kind === 'check' || todoFocus?.kind === 'plan' || todoFocus?.kind === 'shape') {
       setChecksSeq((seq) => seq + 1)
@@ -1134,7 +1137,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
     const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
-    return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
+    return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, checkFocus, onTodo, onStage: onOld, inspect: onInspect,
       stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
       onDetail: !sendOpen && (place.kind === 'pose' || place.kind === 'joints') ? () => onOld(editorStage, editorStage) : undefined,
       reload: () => { void load(); game.reload() }
@@ -1293,6 +1296,22 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const poseNext = mapped && poseWork.next?.id === 'confirm' && !joints
       ? { ...poseWork.next, label: '몸 확인하고 확정', key: '⌘Enter' } : poseWork.next
     // The confirmed stages stay behind while the newly calculated body is being reviewed.
+    const bodyStage = joints ? jointStage : partStage
+    const bodyRun = mapped && bodyStage ? stageRun(bodyStage, runs) : null
+    const stoppedBody = mapped && bodyStage && !bodyRun && !tasks.pose?.upstream?.asking
+      ? taskStopped({ stageIds: [bodyStage.def.id] }, tasks.stages, runs) : null
+    const retryBody = stoppedBody?.state === 'failed' && !firstRecut ? stoppedBody : null
+    const bodyAction = ((): WorkspaceCommand | null => {
+      if (!mapped || !bodyStage) return null
+      if (bodyRun && !isEnded(bodyRun)) return { id: 'stop', label: mapWords.stop, run: () => void cancel(bodyRun.runId),
+        disabledWhy: bodyRun.stopping ? mapWords.stopping : null }
+      const open = () => onInspect(bodyStage.def.id, editorStage)
+      if (bodyRun?.decision === 'waiting') return { id: 'review', label: '결과 보기', run: open, disabledWhy: busy }
+      if (bodyStage.state === 'upstream-changed' && bodyStage.upstream.some(item => !item.asset) && !tasks.pose?.upstream?.asking && tasks.pose?.status !== 'review')
+        return { id: 'upstream', label: '앞 판 바뀜', run: open, disabledWhy: busy }
+      return null
+    })()
+    const chainInfo = rigChainInfo(chainBehind, tasks.stages, assetId)
     const chainNext: WorkspaceCommand | null = mapped && tasks.pose?.status !== 'review' && chainBehind.length > 0 && !chain.asked ? {
       id: 'rig-chain', label: '뒤 단계 이어서 만들기', disabledWhy: busy, run: () => void chain.run({})
     } : null
@@ -1300,7 +1319,9 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ? <RigChainQuestion chain={chain} stageId={joints ? JOINTS : PARTS} busy={!!busy} onStage={openChainStage} /> : null
     slots = {
       crumbMenus, ...nav, task: joints ? '관절' : mapped ? '부위' : '자세 확인',
-      todo: mapped && nav.todo ? { ...nav.todo, secondary: firstRecut ? secondRecut ? [firstRecut, secondRecut] : [firstRecut] : undefined } : nav.todo,
+      todo: mapped && nav.todo ? { ...nav.todo, secondary: retryBody && !bodyAction
+        ? [{ id: 'retry', label: '다시 요청', disabledWhy: busy, run: () => onInspect(retryBody.target.stageId, editorStage) }]
+        : firstRecut ? secondRecut ? [firstRecut, secondRecut] : [firstRecut] : undefined } : nav.todo,
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
       legacyRig,
       tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select', ...(mapped ? ['move', 'guide'] : [])],
@@ -1318,21 +1339,16 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       checks: legacyRig ? undefined : poseWork.checks,
       overlay: legacyRig ? undefined : poseWork.overlay,
       bodyDialog: mapped ? poseWork.dialog ?? chainQuestion : undefined,
-      note: mapped ? chain.error ?? (chainNext ? chainBehind.map((id) => {
-        const stage = tasks.stages.find(({ def }) => def.id === id)
-        const version = stage?.versions.at(-1)
-        const basis = version?.inputs.filter((input) => input.assetId === assetId).map((input) =>
-          `${tasks.stages.find(({ def }) => def.id === input.stageId)?.def.label ?? input.stageId} ${input.version}판`)
-        return [stage?.def.label, version ? `${version.version}판` : '확정 판 없음', basis?.length ? `기준 ${basis.join(', ')}` : null].filter(Boolean).join(' · ')
-      }).join(' / ') : undefined) : undefined,
+      note: mapped ? chain.error ?? (retryBody && !bodyAction ? runFailureWords(retryBody).reason : chainNext ? [chainInfo.effects, ...chainInfo.inputs].join(' / ') : undefined) : undefined,
       bodyWork: mapped ? {
         pose: tasks.pose ?? null,
         recut: poseWork.recutGuides,
-        guideDetails: () => onOld(PARTS),
+        onReason: !joints ? poseWork.onReason : undefined,
+        guideDetails: poseWork.guideDetails,
         stopCut: poseWork.stopCut,
         newCut: { id: 'new-cut', label: '새 규칙으로 다시 자르기', run: poseWork.newCut,
           disabledWhy: busy ?? (!tasks.pose?.cutRule ? '이미 새 규칙으로 자름' : null) },
-        aiJoints: tasks.graph.aiJoints ? () => onOld(JOINTS, JOINTS) : undefined,
+        aiJoints: tasks.graph.aiJoints ? () => onInspect(JOINTS, JOINTS) : undefined,
         model: () => setPlace({ kind: 'blocks' }), motion: openMotion,
         parts: !joints && partStage ? {
           root, assetId, method: tasks.graph.method, graph: tasks.graph, stages: tasks.stages, parts: partStage, joints: jointStage,
@@ -1340,12 +1356,12 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
           guideLocked: !!tasks.pose?.guidesChanged,
           busy: !!busy, setBusy: (working) => setBusy(working ? '부위 확인 중' : null),
           reload: () => reloadPose(true), onEditor: onEditBody, onOpenBody: onBody,
-          onClassic: (id) => onOld(id, PARTS)
+          onClassic: (id) => onInspect(id, PARTS)
         } : undefined
       } : undefined,
-      next: sendOpen ? sendNext : legacyRig ? chainNext ?? (joints ? done : undefined)
+      next: sendOpen ? sendNext : bodyAction ?? (legacyRig ? chainNext ?? (joints ? done : undefined)
         : poseWork.refit ?? chainNext ?? (joints && posePrepared && (mapped || (poseNext?.id === 'confirm' && !poseNext.disabledWhy))
-          && (!poseNext || poseNext.id === 'confirm') ? done : poseNext ?? done),
+          && (!poseNext || poseNext.id === 'confirm') ? done : poseNext ?? done)),
       side: sendBox
     }
     live = !legacyRig && !sendOpen && poseWork.live && !!poseWork.state
@@ -1694,7 +1710,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const touch = tasks.stages.find(({ def }) => def.id === '04-touch')
     const picture = model?.model?.picture ?? touch?.versions.at(-1)?.preview ?? null
     const hasBody = tasks.graph.stages.some(({ id }) => id === PARTS)
-    const next = sendOpen ? sendNext : hasBody ? poseWork.next : { id: 'touch', label: '손질로 돌아가기', run: () => onOld(firstStage('pixel') ?? '04-touch') }
+    const active = slots.next && ['stop', 'review', 'upstream'].includes(slots.next.id) ? slots.next : poseWork.next
+    const next = sendOpen ? sendNext : hasBody ? active : { id: 'touch', label: '손질로 돌아가기', run: () => onOld(firstStage('pixel') ?? '04-touch') }
     const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
     return (
       <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" {...navigation()}
@@ -1722,7 +1739,9 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       onBack={onLibrary}
       onStage={null}
       workspace
-      start={startFrame || checkedCuts ? { frameId: startFrame, checkedCuts } : undefined}
+      start={startFrame || checkedCuts ? {
+        frameId: startFrame, checkedCuts, issueCell: todoFocus?.kind === 'check' ? todoFocus.cell : undefined
+      } : undefined}
       character={{ ...slots, onRecutGuides: mapped ? undefined : onRecut, onLost, planOrder: plan.planned ? plan.order : undefined }}
       onOpenStage={onOld}
       motionCutEditor={motionCutEditor}

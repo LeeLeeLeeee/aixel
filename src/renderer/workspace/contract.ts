@@ -53,8 +53,10 @@ export interface CharacterAsset {
   stageId: string
   runs: RunView[]
   game: { info: AssetGameInfo | null; error: string | null; reload: () => void }
+  checkFocus?: Extract<CharacterTodo['focus'], { kind: 'check' }>
   onTodo: (todo: CharacterTodo) => void
   onDetail?: () => void
+  inspect?: (stageId: string, fromTask: string) => void
   onStage: (id: string) => void
   reload: () => void
 }
@@ -228,6 +230,7 @@ export interface WorkspaceCrumbMenu {
   label: string
   /** The menu's accessible name (「동작」, 「방향」). */
   menuLabel: string
+  note?: string
   items: WorkspaceCommand[]
   disabledWhy?: string | null
 }

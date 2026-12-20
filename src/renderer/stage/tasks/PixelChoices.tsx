@@ -108,8 +108,9 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
       </p>
       <div className="run-actions">
         <button type="button" className="btn" style={controlSize} disabled={blocked} onClick={() => select(keepCleanup(plan))}>
-          모두 그대로 두기 · 정리 없이 넘기기
+          모두 그대로 두기
         </button>
+        <span className="hint">후보 선택만 초기화합니다.</span>
       </div>
       {canAsk ? (
         <details key={adviceOpen} open={adviceOpen ? true : undefined}>

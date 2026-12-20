@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { skipCleanResult } from '../../src/renderer/stage/skipClean'
 import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
@@ -230,6 +231,27 @@ describe('안에 남은 기록', () => {
   })
 })
 
+describe('정리 없이 넘기기', () => {
+  const target = { root: '/test', assetId: 'a1', stageId: '03-clean' }
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('대기 결과를 버리지 못하면 정리 판을 만들지 않는다', async () => {
+    const discardRun = vi.fn().mockResolvedValue({ ok: false, error: '결과가 바뀌었습니다.' })
+    const skipClean = vi.fn()
+    vi.stubGlobal('window', { aixelRuns: { discardRun }, aixelStages: { skipClean } })
+    await expect(skipCleanResult(target, 'run1')).resolves.toEqual({ ok: false, stage: null, error: '결과가 바뀌었습니다.' })
+    expect(discardRun).toHaveBeenCalledWith('run1')
+    expect(skipClean).not.toHaveBeenCalled()
+  })
+
+  it('대기 결과가 없으면 해당 정리 단계에서 바로 넘긴다', async () => {
+    const skipClean = vi.fn().mockResolvedValue({ ok: true, stage: stage('03-clean', 'confirmed') })
+    vi.stubGlobal('window', { aixelStages: { skipClean } })
+    await expect(skipCleanResult(target)).resolves.toMatchObject({ ok: true })
+    expect(skipClean).toHaveBeenCalledWith(target)
+  })
+})
+
 describe('task comparison row', () => {
   it('turns the comparison off when the mode that is on is pressed again', () => {
     expect(nextCompareMode('wipe', 'wipe')).toBeNull()
@@ -240,7 +262,7 @@ describe('task comparison row', () => {
     expect(compareSides('overlay')).toEqual(['아래', '위'])
     expect(compareSides('wipe')).toEqual(['왼쪽', '오른쪽'])
     expect(compareLine('wipe', '원본', '최종 작업본', 8)).toBe('비교: 원본 ↔ 최종 작업본 · 다른 칸 8개 · 가운데 선을 끌어 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.')
-    expect(compareLine(null, '원본', '최종 작업본', 8)).toBe('비교가 꺼져 있습니다. 최종 작업본만 보입니다. 「다른 칸 보기」도 함께 꺼집니다.')
+    expect(compareLine(null, '원본', '최종 작업본', 8)).toBe('비교가 꺼져 있습니다. 최종 작업본만 보입니다. 「바뀐 칸만」도 함께 꺼집니다.')
     expect(compareLine('overlay', '원본', '최종 작업본', null)).toBe('비교: 원본 ↔ 최종 작업본 · 최종 작업본을 위에 겹쳤습니다. 줄 끝의 투명도 막대로 조절합니다.')
   })
 })

@@ -50,10 +50,15 @@ export function CharacterChecks({ asset, shared }: { asset: CharacterAsset; shar
   </div>
 }
 
-export function CharacterNotices({ asset }: { asset: CharacterAsset }): React.JSX.Element {
+export function CharacterNotices({ asset, onLook }: { asset: CharacterAsset; onLook: (key: string) => boolean }): React.JSX.Element {
   const { root, assetId, stageId, runs, onTodo } = asset
   const todos = useCharacterTodos({ root, assetId, current: stageId, runs })
-  return <CharacterTodos todos={todos} runs={runs} onOpen={onTodo} />
+  return <CharacterTodos todos={todos} runs={runs} onOpen={onTodo} lookAcrossStages onLook={row => {
+    const { focus } = row
+    if (focus.kind !== 'check') return
+    if (row.stageId === stageId && focus.checkKey && onLook(focus.checkKey)) return
+    onTodo({ ...row, focus: { ...focus, editor: false } })
+  }} />
 }
 
 export function CharacterAdd({ asset, step, close }: { asset: CharacterAsset; step: string; close: () => void }): React.JSX.Element {

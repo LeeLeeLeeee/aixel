@@ -26,7 +26,7 @@ import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { partLabel } from '../../src/shared/partNames'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
-import { openTaskMotion, toStageScreen } from './stageScreen'
+import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
@@ -108,7 +108,7 @@ async function createPaintProp(lib: Library) {
   }, 'human', { inputs: [fitSource], startedFrom: fitSource })
 }
 
-async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '비교' | '부위 검토' | '관절 비교') {
+async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '비교' | '부위 검토' | '관절 비교' | '동작 이동') {
   const motionOnly = check === '설정' || check === '알림'
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m19c-'))
@@ -138,7 +138,8 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
     const { source } = await readMotion(motion)
     let doc = { ...partDoc, frames: [partDoc.frames[0]] }
     await motion.createDraft(doc, 'human', { inputs: [source], startedFrom: source })
-    if (check === '알림') {
+    const secondCut = check === '알림' || check === '동작 이동'
+    if (secondCut) {
       for (let index = 1; index < 6; index++) {
         await motion.saveEdit({
           author: 'human', baseHash: documentHash(doc),
@@ -147,7 +148,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         doc = (await motion.readDraft()).document
       }
     }
-    const cell = check === '알림' ? { frameId: doc.frames[1].id, x: 1, y: 1, partId: null } : undefined
+    const cell = secondCut ? { frameId: doc.frames[1].id, x: 1, y: 1, partId: null } : undefined
     await recordRigMotionChecks(motion, doc, source, [{
       text: `${cell ? '2' : '1'}번: ${PLAN_PROBLEM}`, check: 'plan', rule: 'weight', notice: true,
       ...(cell && { cell, frameId: cell.frameId })
@@ -184,6 +185,22 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         await summary.click()
       }
 
+      if (check === '동작 이동') {
+        const touch = await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)
+        await new StageStore<PixelDocument>(asset, '02-pixel').createDraft(touch.document, 'human')
+        await btn(CHARACTER_NAME).click()
+        await toTaskScreen(page, '픽셀 손질')
+        await page.locator('.ws-checks-btn').click()
+        const other = page.locator('.todo-other')
+        await expect(page.getByRole('dialog', { name: '검사 목록' })).toContainText('다른 동작과 단계')
+        await other.locator('summary').first().click()
+        const row = other.locator('.todo-group').filter({ hasText: PLAN_PROBLEM })
+        await row.locator('summary').first().click()
+        await row.getByRole('button', { name: '컷 2 그림에서 보기' }).click()
+        await expect(page.locator('.wt-cut').nth(1)).toHaveAttribute('aria-pressed', 'true')
+        await expect(page.locator('.ed-mark-label')).toHaveText('검사 픽셀 (1, 1)')
+        return
+      }
       if (motionOnly) {
         await btn(CHARACTER_NAME).click()
         await toStageScreen(page)
@@ -232,53 +249,65 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         }
         await setAssetFinish(assetTarget, { ...FINISH_OFF, outline: { neighbors: 4, color: document.palette.at(-1)! } })
         await btn(CHARACTER_NAME).click()
-        const show = btn('다른 픽셀 보기')
+        const show = btn('바뀐 칸만')
         const marks = page.locator('canvas.pic-cell-marks')
         await toStageScreen(page, '픽셀')
-        await expect(show).toBeDisabled()
+        const bar = page.getByRole('toolbar', { name: '그림 도구' })
+        const choose = bar.getByRole('button', { name: /^견줄 그림 ·/ })
+        const pick = async (name: string) => {
+          await choose.click()
+          await bar.getByRole('button', { name, exact: true }).click()
+          if (await choose.getAttribute('aria-expanded') === 'true') await choose.click()
+        }
+        const finish = async (before: boolean) => {
+          await btn('보기').click()
+          const toggle = page.getByRole('menuitemcheckbox', { name: '마무리 보기' })
+          await expect(toggle).toHaveAttribute('aria-checked', String(before))
+          await toggle.click()
+        }
+        await expect(show).toHaveCount(0)
         const toolbar = page.locator('.pic-summary').locator('..')
+        const background = btn('밝음')
         const backgroundLeft = async () => {
-          const [bar, background] = await Promise.all([toolbar.boundingBox(), btn('밝음').boundingBox()])
-          return background!.x - bar!.x
+          const [box, light] = await Promise.all([toolbar.boundingBox(), background.boundingBox()])
+          return light!.x - box!.x
         }
         const unavailable = await backgroundLeft()
-        const first = page.getByRole('button', { name: /^1판 처음 판/ })
-        await expect(first).toHaveCount(0)
-        await page.locator('.versions-more > summary').click()
-        await first.click()
-        await compareMore.click()
-        await btn('1배 나란히').click()
+        await expect(bar.getByRole('button', { name: '1판', exact: true })).toHaveCount(0)
+        await pick('1판')
+        await pick('1배로 보기')
+        await choose.click()
+        await expect(bar.getByRole('button', { name: '1배로 보기' })).toHaveAttribute('aria-pressed', 'true')
+        await choose.click()
         await expect(show).toBeEnabled()
         await show.click()
         await expect(marks).toHaveCount(2)
-        await compareMore.click()
-        await expect(btn('1배 나란히')).toHaveAttribute('aria-pressed', 'true')
-        await btn('1배 나란히').click()
-        await expect(show).toBeDisabled()
+        await expect(page.locator('.pic-summary')).toContainText('다른 칸')
+        await btn('끔').click()
+        await expect(show).toHaveCount(0)
+        await expect(marks).toHaveCount(0)
         expect(await backgroundLeft()).toBe(unavailable)
 
-        await page.locator('button.strip-box[title="손질"]').click()
-        await btn('외곽선 입히기 전').click()
-        await expect(show).toBeDisabled()
+        await toStageScreen(page, '손질')
+        await finish(true)
+        await btn('끔').click()
+        await expect(show).toHaveCount(0)
         const before = await backgroundLeft()
-        await compareMore.click()
-        await btn('나란히').click()
+        await pick('나란히')
         await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
         expect(await backgroundLeft()).toBe(before)
-        const background = btn('밝음')
         const target = toolbar.getByText(/^비교:/)
-        const targetControls = [btn('밀어 보기'), compareMore, show, background]
+        const targetControls = [btn('밀어 보기'), btn('겹쳐 보기'), choose, show, background]
         const previousLayout = await Promise.all(targetControls.map((control) => control.boundingBox()))
-        const inputVersion = page.getByRole('button', { name: /^픽셀 1판.*앞 단계의 판/ })
-        await inputVersion.click()
+        await pick('픽셀 1판')
         await expect(target).toHaveText('비교: 작업본과 픽셀 1판')
         expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
-        await page.getByRole('button', { name: /^1판 처음 판/ }).click()
+        await pick('1판')
         await expect(target).toHaveText('비교: 작업본과 1판')
         expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
         await show.click()
         await expect(marks).toHaveCount(2)
-        await btn('외곽선 입힌 뒤').click()
+        await finish(false)
         await expect(page.locator('.pic-summary')).toContainText('다른 칸 3개')
         await btn('겹쳐 보기').click()
         await expect(show).toHaveAttribute('aria-pressed', 'true')
@@ -513,6 +542,8 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
 }
 
 test('M13 몸 중심 알림을 끄면 확정한 동작 판에 기준과 검사 설정이 남는다', () => checkSettingsCase('설정'))
+
+test('B16a 손질의 다른 동작 지적에서 둘째 컷 검사 픽셀로 간다', () => checkSettingsCase('동작 이동'))
 
 test('M07 알림이 가리킨 둘째 컷을 확대해도 여섯 컷을 1판으로 확정할 수 있다', () => checkSettingsCase('알림'))
 

@@ -1,3 +1,4 @@
+import { skipCleanResult } from './skipClean'
 import { canvasWords } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
@@ -35,7 +36,7 @@ import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '.
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  checkKey, ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, RigQualityCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type CompareMode, type Mark } from './Picture'
@@ -133,6 +134,7 @@ export interface StageScreenProps {
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
   /** W74: open the stage screen even where a character task screen would show (「단계 화면으로 열기」, 1차 sending). */
+  inspect?: boolean
   classic?: boolean
   onClassic?: (stageId: string) => void
   onWorkspace?: (stageId: string, note?: string) => void
@@ -200,7 +202,7 @@ export function useGameInfo(root: string, assetId: string, key: string): { info:
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
   const { taskBack, ...stageProps } = props
   const tasks = useCharacterTasks(props.root, props.assetId, !props.classic || !!taskBack)
-  if (props.classic) {
+  if (props.classic || props.inspect) {
     const task = taskBack && tasks.read.state === 'read' ? taskScreenFor(tasks.read.view, taskBack.stageId) : null
     return <StagesScreen {...stageProps} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
   }
@@ -399,6 +401,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const motion = motionButtonFor(stages, labels)
   const navigation = useContext(CharacterStageContext)
   const mapped = !!navigation?.map
+  const inspect = mapped && p.inspect
   const directionsWorkspace = mapped && (directionStage || traits.directionParts)
   const motionState = useHasMotion(root, assetId, directionsWorkspace || (characterExtras && traits.exportStage && !situation.following), latest?.version)
   const hasMotion = motionState.has
@@ -441,6 +444,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // M20 16: a stage the app's script runs (픽셀, 정리) changes nothing on a reason alone, so 다시 요청 starts at 처음부터 다시.
   const baseKind: RedoForm['kind'] = stage.def.runner === 'script' ? 'restart' : 'reason'
   const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind })
+  const failedRedo = (inspect || directionsWorkspace) && stopped?.state === 'failed' && stopped.task.kind === 'redo'
+    ? stopped.task.redo : null
+  useEffect(() => {
+    if (!failedRedo || failedRedo.kind === 'cuts' || going || waiting) return
+    setForm(current => ({ ...current, kind: failedRedo.kind, reason: failedRedo.reason ?? '',
+      painted: failedRedo.kind === 'painted' ? failedRedo.cells : [] }))
+  }, [stopped?.runId])
   const [cleanupAi, setCleanupAi] = useState(false)
   const [cleanupModel, setCleanupModel] = useState('')
   const [confirmReason, setConfirmReason] = useState('')
@@ -904,11 +914,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const skipClean = async (): Promise<void> => {
     if (p.busy || going) return
     await once(async () => {
-      if (run && waiting) {
-        const dropped = await window.aixelRuns.discardRun(run.runId)
-        if (!dropped.ok) return p.setMessage(dropped.error)
-      }
-      const r = await window.aixelStages.skipClean(target)
+      const r = await skipCleanResult(target, waiting ? run?.runId : undefined)
       p.applyStage(r, stage.def.id)
       if (!r.ok) return
       // W74 wfix 25: 정리 is done, so the screen goes on to 손질 and says what happened.
@@ -925,13 +931,17 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </>
   ) : null
   // W66 리뷰 1: on the other 할 일 steps (실행 중, 취소나 실패 뒤, 앞 단계가 바뀜, 확정함) the button sits under them.
-  const skipCleanRow = (kind: string | undefined): React.ReactNode => skippable && kind !== 'review' && kind !== 'confirm' ? (
+  const skipCleanRow = (kind?: string): React.ReactNode => skippable && kind !== 'review' && kind !== 'confirm' ? (
     <>
       <div className="todo-next-buttons">{skipCleanButton}</div>
-      {going ? <p className="hint">정리 실행 중</p> : null}
+      {going ? <p className="hint">정리 실행 중</p> : inspect && <p className="hint">
+        최신 픽셀 {pixelConfirmed}판을 정리 판으로 확정합니다.{waiting && ' 기다리는 정리 결과는 버립니다.'}
+      </p>}
     </>
   ) : null
+  const inlineQuality = mapped && traits.directionParts
   const rig = useRigActions({
+    inlineQuality,
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
     todoRunId: mapped ? navigation?.todo?.run?.runId : undefined, mappedDirections: mapped && directionStage,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
@@ -1129,9 +1139,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     <img className="px pic-model-guide" src={singleModel.guide} alt="" draggable={false} style={{ opacity: modelOpacity / 100 }} />
   ) : shownOverlay
   const singleSource = singleModel?.picture ?? finishedShown
+  // 마무리 미리보기만 바꾸면 같은 두 판의 다른 칸을 다시 표시한다.
+  useEffect(() => setShowDiff(false), [comparePreview, shownPreview, pairWanted, compareLabel, stage.def.id])
   const canMarkDiff = ordinaryPair && !sameDraft && !inReview && !upstreamShown && !splitOnly &&
-    !stage.partGuide && !!diff?.length && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
-  const diffMark: Mark | null = canMarkDiff && pairWanted && showDiff ? {
+    !stage.partGuide && !!diff && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
+  const diffMark: Mark | null = canMarkDiff && diff.length && pairWanted && showDiff ? {
     key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans: diffSpans, outline: true
   } : null
   const pickMode = (next: CompareMode): void => {
@@ -1187,11 +1199,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
     && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))
   const canvasBar: CanvasBarProps = {
-    controls: directionsWorkspace && onEditor ? <button className="ws-btn" type="button"
+    controls: (directionsWorkspace || inspect && going) && onEditor ? <button className="ws-btn" type="button"
       disabled={!!archive || p.busy || editWhy !== null} title={archive ? '작업본으로 돌아가기 먼저' : editWhy ?? undefined}
       onClick={onEditor}>{editLabel}</button> : undefined,
     comparison: {
       mode: pairWanted && hasPair && !archive ? mode : null, available: hasPair && !archive,
+      diff: canMarkDiff ? { count: diff.length, on: showDiff, toggle: () => setShowDiff(!showDiff) } : undefined,
       setMode: currentCompare, splitOnly, shortcut: stage.def.id === '01-design' || stage.def.id === '04-touch',
       target: inReview ? canvasWords.beforeReview : compare ? compareLabel : canvasWords.noTarget,
       targets: inReview ? undefined : [
@@ -1202,8 +1215,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           run: () => { setCompareOff(false); setCompareWith({ kind: 'version', version }) }
         }))
       ],
-      options: <><button className="ws-btn" type="button" disabled={!hasPair || !!archive} onClick={() => currentCompare('split')}>나란히</button>
-        {pixel02 && <button className="ws-btn" type="button" disabled={!hasPair || !!archive} onClick={() => currentCompare('1x')}>1배로 보기</button>}
+      options: <><button className="ws-btn" type="button" disabled={!hasPair || !!archive} aria-pressed={pairWanted && mode === 'split'} onClick={() => currentCompare('split')}>나란히</button>
+        {pixel02 && <button className="ws-btn" type="button" disabled={!hasPair || !!archive} aria-pressed={pairWanted && mode === '1x'} onClick={() => currentCompare('1x')}>1배로 보기</button>}
         <OpacityControl value={opacity} onChange={setOpacity} visible={pairWanted && mode === 'overlay'} /></>
     },
     versions: {
@@ -1481,6 +1494,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     id: 'directions-request', label: firstRun ? '방향 그리기' : '방향 다시 그리기',
     disabledWhy: directionDrawWhy, run: () => openDirectionRequest()
   }
+  const reasonBox = stage.confirmReason ? (
+    <section className="card">
+      <label htmlFor="confirm-reason">검사 결과를 보고 확정하는 까닭</label>
+      <p className="hint">{stage.confirmReason.text}</p>
+      <textarea id="confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT} value={confirmReason}
+        onChange={(event) => setConfirmReason(event.target.value)} />
+    </section>
+  ) : null
   const directionConfirmWhy = stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)
   const directionReview = rig.directionReviewCommand
   const exportBase = stages.find(({ def }) => def.id === graph.exportStage)
@@ -1491,16 +1512,22 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     secondary: NonNullable<CharacterNavigation['todo']>['secondary']
   } => {
     const secondary: [WorkspaceCommand] | [] = directionReview ? [directionReview] : []
-    if (runningDirection) return { next: { id: 'stop', label: mapWords.stop,
+    if (inspect && going && run) return { next: { id: 'stop', label: mapWords.stop,
+      disabledWhy: run.stopping ? '멈추는 중…' : null, run: () => void cancel() }, secondary: [] }
+    if (!inspect && runningDirection) return { next: { id: 'stop', label: mapWords.stop,
       disabledWhy: activeDirectionRun.stopping ? '멈추는 중…' : null,
       run: () => void window.aixelRuns.cancelRun(activeDirectionRun.runId).then((r) => { if (!r.ok) p.setMessage(r.error) }) }, secondary: [] }
     if (archive) return { next: { id: 'back', label: '작업본으로 돌아가기', run: () => setCanvasVersion(null) }, secondary: [] }
+    const reject: WorkspaceCommand = { id: 'discard-direction', label: '버리기',
+      disabledWhy: p.busy ? '처리 중' : null, run: () => void discard() }
     if (waiting && run) return { next: {
-      id: 'take-direction', label: takeBlocked ? '픽셀만 받기' : '받기', pending: !result && !resultError || p.busy,
+      id: 'take-direction', label: takeBlocked ? '픽셀만 받기' : '받기', pending: !result && !resultError || p.busy || picksMissing > 0,
       disabledWhy: resultError ? '결과 읽기 실패' : !result ? '결과 읽는 중' : takeBlocked && !result.aiCells.length && !result.overlaps.length
         ? '받을 픽셀 없음 · 버리기 → 다시 실행' : picksMissing ? `겹친 픽셀 ${picksMissing}개 선택 필요` : null,
       run: () => void accept(!!takeBlocked)
-    }, secondary: [{ id: 'discard-direction', label: '버리기', disabledWhy: p.busy ? '처리 중' : null, run: () => void discard() }] }
+    }, secondary: step?.kind === 'review' && step.plain && result?.canTakeUnderlay ? [{
+      id: 'underlay', label: '밑바탕으로 받기', disabledWhy: p.busy ? '처리 중' : null, run: () => void takeUnderlay()
+    }, reject] : [reject] }
     if (upstreamShown) return { next: null, secondary: [] }
     if (stage.draft && !sameAsLatest && (step?.kind === 'confirm' || stage.blocked > 0 || stage.confirmReason)) return {
       next: { id: 'confirm-direction', label: confirmLabel(stage, next), pending: p.busy,
@@ -1519,7 +1546,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       disabledWhy: p.busy ? '처리 중' : sendWhy, run: () => void send() }, secondary }
     return { next: null, secondary }
   }
-  const directionTodo = directionsWorkspace ? directionCommands() : null
+  const inPlace = inspect || directionsWorkspace && (waiting || going || upstreamShown || stopped?.state === 'failed')
+  const directionTodo = directionsWorkspace || inspect && (going || waiting || archive) ? directionCommands() : null
   const purpose = stagePurpose(traits, stage.def.id, step?.kind === 'underlay')
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
@@ -2171,6 +2199,32 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </>
   }
 
+  const cleanupChoices = cleanupReview && result ? (
+    <CleanupReviewCard key={result.runId} review={cleanupReview} groups={candidateGroups} gaps={manualGaps} focus={cleanupFocus}
+      busy={p.busy || painting} error={previewError?.runId === result.runId ? previewError.reason : null}
+      onFocus={(focus) => { checks.select(null); setFocusedCleanup({ runId: result.runId, focus }) }}
+      onOpenRedo={() => cleanupRedoCard.current?.focus()}
+      onPreview={(overrides) => void previewCleanup(overrides)} />
+  ) : null
+  const cleanupRequest = cleanupStage ? (
+    <RedoCard stage={stage} worker={worker} form={form} setForm={setForm} input={runInput} scope={cleanupScope} pick={null}
+      why={cleanupWhy} onSend={recalculateCleanup} cardRef={cleanupRedoCard} cleanup={{
+        status: cleanupStatus, aiStatus: cleanupAiStatus, waiting,
+        off: (checkSettings.view?.off ?? []).filter((key) => CLEANUP_SETTINGS.includes(key)).map((key) => settingByKey(key)?.label ?? key),
+        ai: cleanupAi, model: cleanupModel, setAi: setCleanupAi, setModel: setCleanupModel
+      }} />
+  ) : null
+  const jointRequest = aiJoints && !going && !waiting && (!inspect || !upstreamShown) ? (
+    <section className="card rig-actions" aria-label="AI로 관절 놓기">
+      <RunChoiceFields pick={pickedWorker} />
+      <div>
+        <button type="button" className="btn btn-sm" disabled={jointsWhy !== null} onClick={() => void runJoints()}>
+          {inspect && stage.draft ? 'AI로 다시 놓기' : 'AI로 관절 놓기'}
+        </button>
+      </div>
+      <p className="hint" role="status">{jointsWhy}</p>
+    </section>
+  ) : null
   const selectCheck = (id: string): void => {
     setFocusedCleanup(null)
     checks.select(checks.selected === id ? null : id)
@@ -2192,25 +2246,28 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
       <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
-        navigation={navigation && directionsWorkspace && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label } } : undefined}
+        navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label } } : undefined}
         secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}
         bar={<>
-          <details className="ws-internal-stages">
+          {!inspect && <details className="ws-internal-stages">
             <summary className="ws-btn">{mapWords.internal}</summary>
             <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
-          </details>
+          </details>}
           {stage.def.id === '01-design' && <DesignMannequinReference root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} />}
           {p.taskBack && <button type="button" className="ws-btn task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? '작업 화면으로 돌아가기'}</button>}
         </>}
         openCheckSettings={openCheckSettings} characterCheckSettings={{ settings: checkSettings, onSaved: checksChanged }}
+        report={stage.checks} recheck={recheck}
+        checkZoom={checks.chosen && <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null}
+          title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} emptyWithoutCell />}
         checks={(stage.checks?.checks ?? []).flatMap((check) => check.ok ? [] : [{
           id: checkKey(check), label: check.label, level: check.level === 'block' ? 'block' : 'warn', where: check.text,
           spot: { frameId: check.frameId ?? undefined, cells: check.cells }
         }])}
         selectedCheck={checks.selected} onCheck={({ id }) => selectCheck(id)}
         next={directionTodo ? directionTodo.next
-          : onEditor ? { id: 'editor', label: editLabel, disabledWhy: archive ? '작업본으로 돌아가기 먼저' : p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
+          : inspect ? null : onEditor ? { id: 'editor', label: editLabel, disabledWhy: archive ? '작업본으로 돌아가기 먼저' : p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
@@ -2269,7 +2326,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       </>}>
-      <div className="stage-body">
+      <div className={inPlace ? "stage-body stage-inspect" : "stage-body"}>
         <main className="stage-main">
           {stage.kindPanel?.layered ? <>
           <div className="stage-title">
@@ -2297,6 +2354,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 : <div className="tw-preview"><img src={doorRoom.image} alt={doorRoom.label} /></div>
               : picture}
           </div>
+          {inlineQuality && stage.draft && <details className="stage-direction-quality" open={!!stage.confirmReason}>
+            <summary>부위 품질</summary>
+            <RigQualityCard stage={stage} model={stages.some(({ def }) => def.id === MANNEQUIN_STAGE)} onModel={() => p.onStage(MANNEQUIN_STAGE)} />
+            {reasonBox}
+          </details>}
           {directionsWorkspace && directionRow && <DirectionRows current={stage.def.id} directions={directionRow}
             slots={directionSlots ?? (directionRow.directionBase ? directionPictureOrder(directionSet, directionRow.directionBase, directionRow.directionPictures ?? []) : [])}
             set={directionSet} pictures={directionStage ? displayedDirections : directionRow.directionPictures ?? []}
@@ -2335,8 +2397,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 </span>
                 {!mapped && <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
                   hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />}
-                <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
-                  onClick={() => setShowDiff((on) => !on)}>다른 픽셀 보기</button>
+                {!mapped && <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !diff.length || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
+                  onClick={() => setShowDiff((on) => !on)}>바뀐 칸만</button>}
                 <span className="hint">배경</span>
                 <CompareBackground value={backdrop} />
                 <OpacityControl label={singleModel ? '모형' : undefined} value={singleModel ? modelOpacity : opacity}
@@ -2346,7 +2408,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                   <label className="hint">
                     견줄 부위{' '}
                     <select value={partRun.part} onChange={(e) => setPartShown(e.target.value)}>
-                      {partResult.pictures.map(({ part, cells }) => <option key={part} value={part}>{partLabel(part, bodyNames)} · 바뀐 픽셀 {cells.length}개</option>)}
+                      {partResult.pictures.map(({ part, cells }) => <option key={part} value={part}>{partLabel(part, bodyNames)} · 바뀐 칸 {cells.length}개</option>)}
                     </select>
                   </label>
                 ) : null}
@@ -2354,7 +2416,19 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             )}
             <span className="pic-summary">{summary}</span>
           </div>
-          <VersionStrip
+          {inPlace ? <div className="stage-inspect-actions" inert={!!archive}>
+            {inspect && going && editWhy && <p className="hint">{editWhy}</p>}
+            {joints && <p className="hint">주황 관절 · 빈 점은 옮기기 전 위치</p>}
+            {inspect && (step?.kind === 'underlay' || step?.kind === 'first-run' && !aiJoints ||
+              step?.kind === 'confirm' && missingRequestedWeapon(stage)) && nextNode}
+            {inspect && !inlineQuality && reasonBox}
+            {skipCleanRow()}
+            {!upstreamShown && cleanupRequest}
+            {cleanupChoices}
+            {jointRequest}
+            {aiJoints && !upstreamShown && !waiting && stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
+            {(!aiJoints || waiting || upstreamShown) && !going && action}
+          </div> : <VersionStrip
             confirmedAs={isLatest ? latest?.version ?? null : null}
             stage={stage}
             labels={p.labels}
@@ -2366,22 +2440,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             countCells={!scene && !traits.mannequin}
             draftWords={pictureSet ? pictureSetWords(stage) : null}
             draftChanges={draftChanges}
-          />
+          />}
           {/* 리뷰 4: under the 확정 판 list, so picking a 시안 moves nothing above. */}
           </>}
         </main>
         {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
-        <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
+        {!inPlace && <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {/* M52 (4-9): the cards scroll in their own box, so the 확정 card below sits beside them, never over their buttons. */}
           <div className="stage-side-cards" inert={directionsWorkspace && !!archive}>
-          {cleanupStage ? (
-            <RedoCard stage={stage} worker={worker} form={form} setForm={setForm} input={runInput} scope={cleanupScope} pick={null}
-              why={cleanupWhy} onSend={recalculateCleanup} cardRef={cleanupRedoCard} cleanup={{
-                status: cleanupStatus, aiStatus: cleanupAiStatus, waiting,
-                off: (checkSettings.view?.off ?? []).filter((key) => CLEANUP_SETTINGS.includes(key)).map((key) => settingByKey(key)?.label ?? key),
-                ai: cleanupAi, model: cleanupModel, setAi: setCleanupAi, setModel: setCleanupModel
-              }} />
-          ) : null}
+          {cleanupRequest}
           {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={(todo) => {
               // W66 L1: 「다시 검사」 on this stage's row runs the check here, as the button under the checks does.
               if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
@@ -2429,22 +2496,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               onFound={(variants) => void send({ kind: 'stage', material: { variants } })} />
           ) : stage.kindPanel && stage.kindPanel.panel !== 'layers' ? <KindCard view={stage.kindPanel} edit={finishEditing} /> : null}
           {rig.cards}
-          {aiJoints && !step?.edit && !going && !waiting ? (
-            <section className="card rig-actions" aria-label="AI로 관절 놓기">
-              <RunChoiceFields pick={pickedWorker} />
-              <div>
-                <button type="button" className="btn btn-sm" disabled={jointsWhy !== null} onClick={() => void runJoints()}>AI로 관절 놓기</button>
-              </div>
-              <p className="hint" role="status">{jointsWhy}</p>
-            </section>
-          ) : null}
-          {cleanupReview && result ? (
-            <CleanupReviewCard key={result.runId} review={cleanupReview} groups={candidateGroups} gaps={manualGaps} focus={cleanupFocus}
-              busy={p.busy || painting} error={previewError?.runId === result.runId ? previewError.reason : null}
-              onFocus={(focus) => { checks.select(null); setFocusedCleanup({ runId: result.runId, focus }) }}
-              onOpenRedo={() => cleanupRedoCard.current?.focus()}
-              onPreview={(overrides) => void previewCleanup(overrides)} />
-          ) : null}
+          {!step?.edit && jointRequest}
+          {cleanupChoices}
           {reserveCleanCards || cleanup.length ? (
             <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={(key) => { setFocusedCleanup(null); checks.select(key) }}
               waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} onSettings={showCheckSettings} />
@@ -2471,14 +2524,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint">{traits.sceneMotion ? '보관용 동작 · ' : ''}{SCENE_SEND_WHY}</p>
             </section>
           ) : null}
-          {stage.confirmReason ? (
-            <section className="card">
-              <label htmlFor="confirm-reason">검사 결과를 보고 확정하는 까닭</label>
-              <p className="hint">{stage.confirmReason.text}</p>
-              <textarea id="confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT} value={confirmReason}
-                onChange={(event) => setConfirmReason(event.target.value)} />
-            </section>
-          ) : null}
+          {!inlineQuality && reasonBox}
           {traits.mannequin && sameAsLatest ? (
             <section className="card">
               <ModelNextActions rigged={stages.some(({ def }) => def.id === RIG_STAGES[0])} parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}
@@ -2529,7 +2575,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               editWhy={editWhy}
             />
           )}
-        </aside>
+        </aside>}
       </div>
       </CharacterStageFrame>
     </div>

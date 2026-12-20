@@ -1,7 +1,7 @@
 import type { StageVersionRow, StageView } from '../../../shared/stages'
 import type { RunView } from '../../../shared/runs'
 import type { PoseParts } from '../../stage/tasks/PoseParts'
-import type { PoseTaskView } from '../../../shared/characterTasks'
+import type { CharacterTasksView, PoseTaskView } from '../../../shared/characterTasks'
 import type { ComponentProps, ReactNode } from 'react'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, CharacterNavigation } from '../contract'
 import type { TimelineRow } from '../timeline/types'
@@ -39,7 +39,8 @@ export interface CharacterSlots extends CharacterNavigation {
   bodyDialog?: ReactNode
   bodyWork?: {
     pose: PoseTaskView | null
-    recut: (hash: string | null) => void
+    recut: (source: CharacterTasksView) => void
+    onReason?: () => void
     guideDetails: () => void
     stopCut?: WorkspaceCommand
     newCut: WorkspaceCommand

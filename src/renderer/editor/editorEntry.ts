@@ -39,6 +39,8 @@ export type StageOrigin = {
   fromSet?: string
   /** Keep the batch results open behind the work screen. */
   fromBatch?: boolean
+  /** Keep the map while inspecting a request or a changed input. */
+  inspect?: boolean
   /** Show the stage even where a character task screen would normally open. */
   classic?: boolean
   /** B7: the originating task's stage, kept across stage moves. */

@@ -340,7 +340,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     const shown = canceledAction(kind, { chip: words.chip, text: failed ?? message }, canceled)
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-        <PixelTask workspace={{
+        <PixelTask stopped={stopped} workspace={{
           assetName: p.assetName, onLibrary: p.onLibrary, state: shown.chip.text, note: shown.text, sendWhy: laterWords(view, labels).send.lockedWhy,
           tasks: [
             ...view.tasks.map((other) => ({
@@ -357,7 +357,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
             : nextStage ? { id: nextStage.def.id, label: nextStage.def.label, run: () => p.onClassic?.(nextStage.def.id) }
               : finished ? { id: 'send', label: '게임에 보내기', run: p.onSend, disabledWhy: finished.send.lockedWhy } : null
         }} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} runs={runs} compare={compare}
-          checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setPixelStartedAt={setPixelStartedAt} setFailed={setFailed} reload={p.reload}
+          taskChecks={checks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setPixelStartedAt={setPixelStartedAt} setFailed={setFailed} reload={p.reload}
           // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
           onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
           onConfirmed={p.onPixelConfirmed} checks={checks.node} records={mapped ? undefined : records} versions={versions} />

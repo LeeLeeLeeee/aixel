@@ -60,8 +60,9 @@ import { PastRuns } from '../stage/tasks/TaskPieces'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { POSE_VIEW_NAMES } from '../stage/tasks/PoseFirst'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
-import { checkKey } from '../stage/Cards'
+import { checkKey, flexSheetHint, QualityFinding, qualityRows } from '../stage/Cards'
 import { isJointModelCheck } from '../../shared/characterSteps'
+import { cutRuleText, guideStopLines } from '../stage/tasks/PoseTask'
 import { PoseParts } from '../stage/tasks/PoseParts'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
@@ -76,7 +77,7 @@ import '../workspace/assets/assets.css'
 import type { StageCheck, StageView } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import type { RunView } from '../../shared/runs'
-import { EditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
+import { EditorComparison, useEditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
 import './editor.css'
 
@@ -196,7 +197,6 @@ export interface MotionCutEditor {
 const JOINT_ARROWS: Record<string, { x: number; y: number }> = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }
 }
-const BODY_QUALITY_CHECKS = new Set(['brokenParts', 'partReach', 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex'])
 
 export function Editor({
   target,
@@ -231,7 +231,7 @@ export function Editor({
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
-  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
+  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells: initialProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
     character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
@@ -327,6 +327,7 @@ export function Editor({
   const [wsProposalOpen, setWsProposalOpen] = useState(false)
   const [jointSymmetry, setJointSymmetry] = useState(false)
   const [jointOpacity, setJointOpacity] = useState(45)
+  const [qualityKey, setQualityKey] = useState<string | null>(null)
   const [bodyPopup, setBodyPopup] = useState<{ kind: 'review' | 'tools'; finding?: string } | null>(null)
   const [jointModel, setJointModel] = useState(false)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
@@ -616,7 +617,13 @@ export function Editor({
     orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, moveJoint, onRigCell } = useRigTools({ view: rigView, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts, symmetric: mapped && jointSymmetry })
   const poseView = character?.poseView ?? (rig?.stage === 'joints' ? 'joints' : undefined)
   const bodyWork = character?.bodyWork
-  const bodyChecks = sources?.stages.find(({ def }) => def.id === target.stageId)?.checks?.checks ?? []
+  const guideWork = poseView === 'pose' ? bodyWork?.pose : null
+  const stoppedGuide = guideWork?.guideStatus === '멈춤'
+  const guideProblemCells = stoppedGuide
+    ? guideWork.guideProblems?.filter(problem => problem.kind === 'no-owner').flatMap(problem => problem.cells)
+    : initialProblemCells
+  const bodyStage = sources?.stages.find(({ def }) => def.id === target.stageId)
+  const bodyChecks = bodyStage?.checks?.checks ?? []
   const flaggedJoints = new Set(bodyChecks.find(({ id }) => id === 'modelJoints')?.joints ?? [])
   const attention = rig?.joints.filter(({ kind, name }) => kind === 'pivot' && flaggedJoints.has(name)) ?? []
   const picked = jointDrag ?? rig?.joints.find((j) => j.name === pickedJoint?.name && j.kind === pickedJoint.kind) ?? null
@@ -639,7 +646,7 @@ export function Editor({
   const guidesChanged = rig?.guidesChanged === true
   const guideTool = tool === 'guide' && rig?.guidesEditable === true
   const guideEnabled = guideTool && !comparing && !playing
-  const guides = useGuideTools({ view, zoom, flip, enabled: guideEnabled, act, partId: initialPartId, groupId: guideGroupId })
+  const guides = useGuideTools({ view, zoom, flip, enabled: guideEnabled, act, partId: initialPartId, groupId: guideGroupId ?? guideWork?.guideProblems?.find(problem => problem.group)?.group })
   useEffect(() => {
     if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) setTool('guide')
     if (guidesChanged) closeEffects()
@@ -663,6 +670,11 @@ export function Editor({
 
   const layers = useMemo(() => new Map((view?.layers ?? []).map((l) => [l.id, l])), [view])
   const composite = useMemo(() => (view ? compositeCells(view, layers) : []), [view, layers])
+  const confirmedCompare = compare && view?.compare
+    ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
+    : null
+  const previewComparison = otherCompare ?? confirmedCompare
+  const comparison = useEditorComparison(view, composite, previewComparison, !!character?.map && wsCompareTarget !== 'design')
   const shownFrameId = view?.frameId
   const underlayDiff = useMemo(() => {
     const underlay = highlightedUnderlay && highlightedUnderlay.frameId === shownFrameId ? layers.get(highlightedUnderlay.layerId) : null
@@ -681,7 +693,7 @@ export function Editor({
     return null
   }, [view, composite])
   const checks = numbered(touch)
-  const chosen = checks.find((c) => c.check.id === checkId) ?? null
+  const chosen = checks.find((c) => c.check.id === checkId || checkKey(c.check) === checkId) ?? null
   const played = wsPlaying ? view?.frames.find((frame) => frame.id === (wsPlayFrame ?? view.frameId)) ?? null : null
   // Moving to another cut (‹ ›, the timeline) stops the play.
   const editingCut = view?.frameId
@@ -1073,15 +1085,25 @@ export function Editor({
     const suggested = touch?.proposals.find((p) => p.id === check.proposalId)
     if (suggested?.cells.length) return { frameId: suggested.frameId, cells: suggested.cells }
   }
+  const checkFocus = character?.asset?.checkFocus
+  const appliedFocus = useRef<typeof checkFocus>(undefined)
+  useEffect(() => {
+    if (!view || !touch || !checkFocus || appliedFocus.current === checkFocus) return
+    appliedFocus.current = checkFocus
+    if (checkFocus.recheck) {
+      if (recheck && !recheck.why) recheck.onRun()
+      return
+    }
+    if (checkFocus.checkKey) showCell(checkFocus.checkKey)
+  }, [checkFocus, touch, view, recheck])
   const showCell = (id: string): void => {
-    const found = checks.find((c) => c.check.id === id)?.check
+    const found = checks.find((c) => c.check.id === id || checkKey(c.check) === id)?.check
     if (!view || !found) return
     const location = checkSpot(found)
-    if (!location?.cells?.length) return
     setCheckId(id)
     setProposalId(found.proposalId ?? null)
     setSkipped(new Set())
-    showArea(id, location.frameId, location.cells)
+    if (location?.cells?.length) showArea(id, location.frameId, location.cells)
   }
   const selectCut = (frameId: string): void => {
     stopPlayback()
@@ -1720,18 +1742,18 @@ export function Editor({
     const spot = checkSpot(check)
     const frameId = spot?.frameId ?? check.frameId
     return {
-      id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
-      text: character?.legacyRig ? check.text : undefined,
+      id: mapped ? checkKey(check) : check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
+      text: mapped || character?.legacyRig ? check.text : undefined,
       where: [frameId ? `컷 ${view.frames.findIndex((f) => f.id === frameId) + 1}` : null, check.amount].filter(Boolean).join(' · '),
       spot
     }
   }) : null
   // A motion supplies its own check list. The joint editor also shows the stage’s pixel proposals.
-  const useOwnChecks = character?.checks === undefined || poseView === 'joints'
+  const useOwnChecks = character?.checks === undefined || poseView === 'joints' || poseView === 'pose' || poseView === 'parts'
   const wsChecks = useOwnChecks && ownChecks ? [...ownChecks, ...(character?.checks ?? []).filter((c) => !ownChecks.some(({ id }) => id === c.id))]
     : character?.checks ?? ownChecks
   const onWsCheck = (c: WorkspaceCheck): void => {
-    const own = useOwnChecks ? checks.find(({ check }) => check.id === c.id)?.check : undefined
+    const own = useOwnChecks ? checks.find(({ check }) => check.id === c.id || checkKey(check) === c.id)?.check : undefined
     if (own) {
       setWsSpotMark(null)
       showCell(c.id)
@@ -1870,10 +1892,6 @@ export function Editor({
     setFocusPart(null)
     setPartPopup(partPopup === which ? null : which)
   }
-  const confirmedCompare = compare && view.compare
-    ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
-    : null
-  const previewComparison = otherCompare ?? confirmedCompare
   const rigPreview = poseView === 'joints' ? canvasWords.jointPreview : canvasWords.flex
   const targets = [
     ...baseTargets.map(({ id, name }) => ({ id, label: name })),
@@ -1935,10 +1953,9 @@ export function Editor({
     void queue.current.then(async () => {
       const result = await window.aixelStages.readCharacterTasks(target)
       if (!result.ok) throw new Error(result.error)
-      if (mounted.current) bodyWork.recut(result.view.pose?.guideHash ?? null)
+      if (mounted.current) bodyWork.recut(result.view)
     }).catch((error: unknown) => { if (mounted.current) setNote({ text: error instanceof Error ? error.message : String(error), refused: true }) })
   }
-  const guideWork = bodyWork?.pose
   const showHiddenTools = (): void => {
     selectTool('pencil')
     setShowHidden(true)
@@ -1962,24 +1979,28 @@ export function Editor({
       : bodyWork && poseView === 'pose' ? <>
         <details className="ed-body-guide" data-ws-menu>
           <summary className="ws-btn">울타리 ▾</summary>
-          <div className="ws-pop">
+          <div className="ws-pop" onClick={event => {
+            if (event.target instanceof HTMLButtonElement) event.currentTarget.closest('details')?.removeAttribute('open')
+          }}>
             <button type="button" className="ws-btn" disabled={comparing || !rig?.guidesEditable}
               onClick={() => selectTool('guide')}>{guideWork?.guides?.groups.length ? '울타리 고치기' : '울타리 그리기'}</button>
-            <button type="button" className="ws-btn" disabled={comparing || !!bodyWork.stopCut || !!guideWork?.recut || !guideWork?.guideAction}
-              onClick={recutGuides}>울타리로 다시 자르기</button>
+            {stoppedGuide && guideStopLines(guideWork, bodyWork.parts?.parts.body).map((line, i) => <div role="status" key={i}>{line}</div>)}
+            {(!stoppedGuide || guideTool) && <button type="button" className="ws-btn"
+              disabled={comparing || !!bodyWork.stopCut || !!guideWork?.recut || !!guideWork?.upstream?.asking || !guideWork?.guideAction}
+              onClick={recutGuides}>{stoppedGuide ? '고친 울타리로 다시 자르기' : '울타리로 다시 자르기'}</button>}
             <button type="button" className="ws-btn" onClick={bodyWork.guideDetails}>울타리 비교와 자르기 기록</button>
             {bodyWork.stopCut ? <button type="button" className="ws-btn" onClick={bodyWork.stopCut.run}>자르기 그만두기</button> : null}
             {guideWork?.guideCounts?.map(({ id, order, losingPixels, hiddenArea }) => <p key={id}>울타리 {order} · 빠질 픽셀 {losingPixels} · 가려진 범위 {hiddenArea}
               {guideWork.guideJoints?.some((joint) => joint.group === id) ? ' · 관절 밖' : ''}</p>)}
             {guideWork?.guideLoss ? <p>{guideWork.guideLoss}</p> : null}
-            {guideWork?.guideProblems?.map((problem, i) => <p key={i}>{problem.kind === 'no-owner' ? `받을 부위 없는 픽셀 ${problem.cells.length}` : `비는 부위 · ${problem.group}`}</p>)}
+            {guideWork?.guideError && <p role="alert">{guideWork.guideError}</p>}
           </div>
         </details>
       </> : undefined,
     comparison: {
       mode: previewComparison || pictureTarget ? compareMode : null, setMode: setCanvasMode,
       target: targets.find(({ id }) => id === selectedTarget)?.label ?? canvasWords.noTarget,
-      available: !!selectedTarget,
+      available: !!selectedTarget, diff: comparison.diff,
       shortcut: sources?.motion || target.stageId === '04-touch' && !poseView,
       targets: targets.map((item) => ({ ...item, on: selectedTarget === item.id, run: () => chosenTarget(item.id) })),
       options: <><button type="button" className="ws-btn" disabled={!selectedTarget} onClick={() => setCanvasMode('split')}>나란히</button>
@@ -2008,18 +2029,20 @@ export function Editor({
         if (choice !== 'game' && choice !== 'design' && choice !== 'base' && choice !== 'rig' && choice !== 'none') return
         if (choice === 'design' && !reference.layout.open) reference.setLayout({ ...reference.layout, open: true })
         if (choice !== 'game') stopPlayback()
+        setQualityKey(null)
         setPreviewChoice(choice)
       }}>
       <option value="game">{canvasWords.game}</option>
       <option value="design">{canvasWords.design}</option>
       <option value="base" disabled={!base}>{base ? canvasWords.base(base.version) : canvasWords.basePicture}</option>
-      {poseView && <option value="rig">{rigPreview}</option>}
+      {poseView && (poseView !== 'joints' || sources?.rigPreview) && <option value="rig">{rigPreview}</option>}
       <option value="none">{'미리 보기 닫기'}</option>
     </select>
   }
   const jointTimeline = poseView === 'joints' && rig ? <JointTimeline joints={rig.joints} picked={picked}
     frameId={view.frameId} docHash={view.docHash} onPick={pickJoint} /> : null
-  const partChecks = bodyChecks.filter(({ id }) => BODY_QUALITY_CHECKS.has(id))
+  const partChecks = qualityRows(bodyStage)
+  const finding = partChecks.find(check => checkKey(check) === qualityKey) ?? partChecks.find(({ id }) => id === (poseView === 'joints' ? 'modelOverlap' : 'flex'))
   const recomposed = bodyChecks.find(({ id }) => id === 'recompose')
   const jointChecks = bodyChecks.filter(isJointModelCheck)
   const jointAttention = attention.length + jointChecks.filter(({ id, ok }) =>
@@ -2031,7 +2054,7 @@ export function Editor({
       <strong>확인할 점 {jointAttention}</strong>
       {attention.map((joint) => <button className="ws-btn" type="button" key={joint.name} onClick={() => pickJoint(joint)}>{joint.label}</button>)}
       {jointChecks.map((check) => <button className="ws-btn" type="button" key={check.id} title={check.text}
-        onClick={() => setPreviewChoice('rig')}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
+        onClick={() => { setQualityKey(checkKey(check)); setPreviewChoice('rig') }}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
       {weaponMissing && <button className="ws-btn" type="button" disabled={comparing} onClick={() => {
         const hand = rig.joints.find((joint) => joint.weaponArm)
         if (!hand?.weaponArm) return
@@ -2059,14 +2082,16 @@ export function Editor({
       {part?.hiddenText && <span>{part.hiddenText}</span>}
     </div>
     <div className="ed-body-row" role="group" aria-label="부위 품질 검사">
-      <strong>검사 7</strong>
+      <strong>검사 {partChecks.length}</strong>
       {partChecks.map((check) => <button className="ws-btn" type="button" key={check.id} title={check.text}
-        onClick={() => check.id === 'flex' ? setPreviewChoice('rig') : onWsCheck({
-          id: check.id, label: check.label, where: check.amount, level: check.level === 'block' ? 'block' : 'warn', spot: { frameId: view.frameId, cells: check.cells }
-        })}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
+        onClick={() => {
+          setQualityKey(checkKey(check))
+          setPreviewChoice('rig')
+          if (check.cells.length) showArea(checkKey(check), check.frameId ?? view.frameId, check.cells)
+        }}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
     </div>
     <div className="ed-body-row">
-      {partChecks.some(({ id, ok }) => (id === 'brokenParts' || id === 'partReach') && !ok) &&
+      {sources?.stages.some(({ def }) => def.id === 'mannequin') && partChecks.some(({ id, ok }) => (id === 'brokenParts' || id === 'partReach') && !ok) &&
         <button className="ws-btn" type="button" onClick={bodyWork.model}>모형 칸 열기</button>}
       {findings.map((check) => <button className="ws-btn" type="button" key={checkKey(check)}
         onClick={() => setBodyPopup({ kind: 'review', finding: checkKey(check) })}>
@@ -2083,7 +2108,8 @@ export function Editor({
       crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,
         disabledWhy: putting ? '처리하는 중' : null },
         ...(layerPaint ? [{ label: view.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? view.stageLabel }] : [])]}
-      crumbMenus={bodyCommands.length ? [...character?.crumbMenus ?? [], { id: 'parts', label: '부위', menuLabel: '부위', items: bodyCommands }] : character?.crumbMenus}
+      crumbMenus={bodyCommands.length ? [...character?.crumbMenus ?? [], { id: 'parts', label: '부위', menuLabel: '부위', items: bodyCommands,
+        note: guideWork?.cutRule ? cutRuleText(guideWork.cutRule.edited, false, guideWork.status === 'confirmed') : undefined }] : character?.crumbMenus}
       side={character?.side}
       editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
       editMenuNote={rig?.structureWhy}
@@ -2108,7 +2134,7 @@ export function Editor({
         </> : character?.bar}
         {nextStep?.id === 'recut-guides' ? <button type="button" className="ws-btn"
           disabled={comparing} onClick={() => returnFromGuides()}>{returnLabel}</button> : null}
-        {guideProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
+        {initialProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {initialProblemCells.length}</span> : null}
         {character?.legacyRig ? <button type="button" className="ws-btn" disabled={comparing}
           onClick={fixRig}>직접 고치기</button> : null}
         {poseView === 'joints' && weaponArm ? <button type="button" className="ws-btn" disabled={comparing}
@@ -2231,7 +2257,7 @@ export function Editor({
       })()}
       canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
         {oldPicture ? <img className="ed-ws-archived px" src={oldPicture} alt={`${canvasVersion}판`} />
-          : previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
+          : previewComparison && comparison.images ? <EditorComparison view={view} {...comparison.images} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
           : zoom > 0 ? canvasOf() : null}
         {!mapped && wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
         {mapped && previewChoice === 'game' ? (oldPicture
@@ -2244,6 +2270,11 @@ export function Editor({
           {(previewChoice === 'rig' ? sources?.rigPreview : previewChoice === 'design' ? reference.picture?.src : base && base.preview)
             ? <img className="px" src={(previewChoice === 'rig' ? sources?.rigPreview : previewChoice === 'design' ? reference.picture?.src : base && base.preview) || undefined} alt="" />
             : <span className="hint">미리 볼 그림 없음</span>}
+          {previewChoice === 'rig' && finding && <div className="ed-quality">
+            {sources?.rigPreview && poseView !== 'joints' && <p>{flexSheetHint(bodyStage?.body)}</p>}
+            <QualityFinding check={finding} onReason={bodyWork?.onReason} />
+            {!finding.ok && !bodyWork?.onReason && bodyStage?.confirmWhy && <p>{bodyStage.confirmWhy}</p>}
+          </div>}
         </aside> : null}
         {character?.bodyDialog}
         {bodyPopup && bodyWork?.parts ? <section className="ws-pop ed-body-pop" role="dialog"
@@ -2256,6 +2287,7 @@ export function Editor({
         </section> : null}
         {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
         {guideTool && !fence.kind && (!character || bodyWork) && !comparing ? <div className="ed-ws-guide ws-pop">
+          {guideProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
           <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} />
         </div> : null}
         {wsChecksOpen && wsProposalOpen ? <div className="ws-pop ws-pop-history ed-ws-proposal" role="dialog" aria-label="픽셀 정리 제안" data-ws-menu>
@@ -2291,9 +2323,10 @@ export function Editor({
       onChecksOpen={setChecksOpen}
       openChecks={character?.openChecks}
       checkDetail={touch && useOwnChecks ? checkPanel() : undefined}
-      onCheck={onWsCheck}
+      selectedCheck={chosen ? checkId : wsSpotMark?.id} onCheck={onWsCheck}
       onFixCheck={character?.legacyRig && !comparing ? fixRig : undefined}
-      checkActions={character?.checkActions ?? (recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
+      report={mapped && useOwnChecks ? report : null} recheck={recheck}
+      checkActions={character?.checkActions ?? (!mapped && recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' }}
       history={<HistoryPanel rows={view.history} />}

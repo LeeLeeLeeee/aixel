@@ -13,6 +13,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { setGoal } from '../../src/core/stages/motionPick'
 import { prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, spirit, touchWorkspace } from './w74Tasks'
+import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
 
@@ -102,7 +103,8 @@ test('S07b 이전 기준의 다섯 픽셀을 표시하고 몸 미리보기를 �
       await expect(page.locator('.ws-state')).toHaveText('확정 2판 · 1판보다 5픽셀 바뀜')
       await expect(page.locator('.ws-next')).toHaveText('동작 추가')
       const blocks = page.locator('.ws-map [data-tab=blocks]')
-      await expect(blocks).toContainText('끝 · 1판')
+      await expect(blocks).toHaveAttribute('data-status', '끝')
+      await expect(blocks).toHaveText('모형끝')
       await expect(blocks.getByRole('img')).toBeVisible()
       const tools = pictureTools(page)
       await expect(tools.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -130,10 +132,12 @@ test('S07b 이전 기준의 다섯 픽셀을 표시하고 몸 미리보기를 �
 })
 
 test('S07c 새 손질을 확정한 뒤 몸 화면에서 이전 판을 선택할 수 있다', async () => {
+  test.setTimeout(120_000)
   const { fixture, assetId, open } = await tallCopy('B5 몸 선택')
   try {
     const asset = await openAsset(fixture.library, assetId)
     const target = { root: fixture.library.root, assetId, taskId: 'pose' } as const
+    await prepareRefitCopy(target)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const latest = await touch.latestVersion()
     if (!latest) throw new Error('톨의 손질 확정판이 없습니다')
@@ -148,6 +152,7 @@ test('S07c 새 손질을 확정한 뒤 몸 화면에서 이전 판을 선택할 
       await button(page, '톨').first().click()
       await openStage(page, /^관절$/)
       await expect(currentStage(page)).toHaveText('관절')
+      await button(page, '몸 다시 맞추기').click()
       for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) {
         await expect(button(page, label).first()).toBeVisible()
       }

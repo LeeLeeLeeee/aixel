@@ -4,7 +4,7 @@
  * candidate over the canvas, the 관절 and 부위 worked out again whenever the 모형 or the 관절 change, the 다시 자르기 and
  * 새 손질 판 questions, 「자세 확정」, and after it the motions still built on the old 관절.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CharacterTasksView, PoseRecutDecision } from '../../../shared/characterTasks'
 import { bodyPlan, rigForPlan } from '../../../shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
@@ -16,7 +16,8 @@ import { BasisRefit } from '../../stage/tasks/BasisRefit'
 import { OpacityControl } from '../../common/OpacityControl'
 import type { useRunChoice } from '../../common/RunChoice'
 import { calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../stage/tasks/PoseFirst'
-import { recutWords } from '../../stage/tasks/PoseTask'
+import { GuideReview } from './GuideReview'
+import { guideResult, recutWords, type GuideComparison } from '../../stage/tasks/PoseTask'
 import { useRunReview } from '../../stage/useRunReview'
 import type { WorkspaceCheck, WorkspaceCommand } from '../contract'
 import { useBlocksHold } from './blocks/useBlocks'
@@ -39,9 +40,11 @@ export interface PoseWork {
   modelMethods: ReactNode
   dialog: ReactNode
   reasonField: ReactNode
+  onReason?: () => void
   refit?: WorkspaceCommand
   recutActions: WorkspaceCommand[]
-  recutGuides: (hash: string | null) => void
+  guideDetails: () => void
+  recutGuides: (source: CharacterTasksView) => void
   stopCut?: WorkspaceCommand
   newCut: () => void
 }
@@ -141,18 +144,26 @@ export function usePoseWork(p: {
   useEffect(() => {
     if (calc && calc.state !== 'running' && calc.key === null) setCalc({ ...calc, key: draftKey })
   }, [calc, draftKey])
+  const [guideOpen, setGuideOpen] = useState(false)
+  useEffect(() => { if (!active) setGuideOpen(false) }, [active])
+  const [lastCut, setLastCut] = useState<GuideComparison | null>(null)
   const guideStuck = pose?.guidesChanged || pose?.guideStatus === '멈춤' || pose?.guideStatus === '자르지 못함'
   const needCalc = pose?.status === 'calculate' && !pose.recut && !pose.upstream?.asking && !guideStuck && !modelRun && !waiting && !blocksHold
-  const calculate = async (decision?: PoseRecutDecision, request?: { guideHash?: string | null; newCut?: true }): Promise<void> => {
+  const calculate = async (decision?: PoseRecutDecision, request?: { guideHash?: string | null; newCut?: true }, source = tasks): Promise<void> => {
     if (busy || calc?.state === 'running') return
     setCalc({ key: null, state: 'running' })
     // Changed under it (an edit meanwhile): worked out again on the new drafts, not a failure.
+    let showResult = false
     let after: Calc | null = { key: null, state: decision?.kind === 'cancel' ? 'kept' : 'done' }
     try {
       const r = await window.aixelStages.preparePose(target, { kind: 'calculate', ...request, ...(decision && { decision }) })
       if (!r.ok) after = CHANGED.test(r.error) ? null : { key: null, state: 'failed', text: r.error }
       else {
         if (r.message) setNote(r.message)
+        if (p.mapped && source && request?.guideHash !== undefined && decision?.kind !== 'cancel') {
+          setLastCut(guideResult(source, r.view))
+          showResult = true
+        }
         if (p.mapped && !decision && !request) p.onJoints()
       }
     } catch (e) {
@@ -160,6 +171,7 @@ export function usePoseWork(p: {
     }
     await p.reload(true).catch(() => undefined)
     setCalc(after)
+    if (showResult) setGuideOpen(true)
   }
   useEffect(() => {
     if (!active || !p.autoCalc || !needCalc || busy || p.reading || calc?.state === 'running' || calc?.key === null || calc?.key === draftKey) return
@@ -212,7 +224,8 @@ export function usePoseWork(p: {
   }, '버리기 실패')
   const decide = (kind: PoseRecutDecision['kind']) => {
     if (!pose?.recut || busy) return
-    void calculate({ kind, sourceHash: pose.recut.sourceHash })
+    setGuideOpen(false)
+    void calculate({ kind, sourceHash: pose.recut.sourceHash }, guideStuck ? { guideHash: pose.guideHash } : undefined)
   }
   const upstream = (choice: 'keep' | 'previous' | 'fresh') => job('새 손질 판 쓰는 중', async () => {
     if (!pose?.upstream) return null
@@ -227,7 +240,13 @@ export function usePoseWork(p: {
   const [reasonFor, setReasonFor] = useState<string | null>(null)
   const [refitSource, setRefitSource] = useState<string | null>(null)
   const reasonOpen = reasonFor !== null && reasonFor === poseTask?.confirmHash
-  const reasonField = <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
+  const reasonInput = useRef<HTMLInputElement>(null)
+  const openReason = (): void => {
+    if (reasonOpen) return reasonInput.current?.focus()
+    setReason('')
+    setReasonFor(poseTask?.confirmHash ?? null)
+  }
+  const reasonField = <input ref={reasonInput} className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
     autoFocus={p.mapped} value={reason} onChange={(e) => setReason(e.target.value)} />
   const refit: WorkspaceCommand | undefined = p.mapped && pose?.upstream?.asking ? {
     id: 'body-refit', label: '몸 다시 맞추기', disabledWhy: busy, run: () => setRefitSource(pose.upstream!.sourceHash)
@@ -274,7 +293,10 @@ export function usePoseWork(p: {
   })) ?? []
   const fitFields = <input className="ws-input wa-ask" aria-label="맞출 곳" placeholder="맞출 곳(비우면 검사에 걸린 곳)" maxLength={300}
     autoFocus value={fitAsk?.words ?? ''} onChange={(e) => setFitAsk({ words: e.target.value })} />
-  const dialog = p.mapped && fitAsk ? <div className="bk-pop" role="dialog" aria-label="AI 모형 맞추기">
+  const dialog = p.mapped && active && guideOpen && tasks && poseTask && pose
+    ? <GuideReview view={tasks} task={poseTask} pose={pose} runs={p.runs} last={lastCut} busy={!!busy || calc?.state === 'running'}
+        decide={decide} close={() => setGuideOpen(false)} />
+    : p.mapped && fitAsk ? <div className="bk-pop" role="dialog" aria-label="AI 모형 맞추기">
     <div className="bk-sec-title">AI 모형 맞추기</div>
     {fitFields}
     <p className="hint">6분 이상 · 모형 후보를 겹쳐 보고 받을 수 있습니다.</p>
@@ -342,7 +364,7 @@ export function usePoseWork(p: {
     } else if (calc?.state === 'running') {
       state = '관절과 부위 다시 계산 중'
       next = { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: state }
-    } else if (calcFailed) {
+    } else if (calcFailed && !guideStuck) {
       state = `다시 계산 실패 · ${calcFailed}`
       next = { id: 'calc', label: '다시 계산', run: () => void calculate(), disabledWhy: busy }
     } else if (recut && pose?.recut) {
@@ -353,10 +375,11 @@ export function usePoseWork(p: {
     } else if (pose?.upstream?.asking) {
       state = `새 손질 ${pose.upstream.latest.version}판 · 쓸 방법 고르기`
     } else if (guideStuck) {
-      state = pose?.guideError ? `부위 자르지 못함 · ${pose.guideError}` : `울타리 · ${pose?.guideStatus ?? '바뀜'}`
+      state = calcFailed ?? (pose?.guideError ? `부위 자르지 못함 · ${pose.guideError}` : `울타리 · ${pose?.guideStatus ?? '바뀜'}`)
       next = p.mapped && pose
         ? { id: 'recut-guides', label: '울타리로 다시 자르기',
-          run: () => void calculate(undefined, { guideHash: pose.guideHash ?? null }), disabledWhy: busy }
+          run: () => void calculate(undefined, { guideHash: pose.guideHash ?? null }),
+          disabledWhy: busy ?? (pose.guideStatus === '멈춤' ? '울타리 고치기 먼저' : null) }
         : { id: 'calc', label: '다시 계산', run: () => void calculate(), disabledWhy: busy }
     } else if (needCalc && calc?.state === 'kept' && calc.key === draftKey) {
       state = '부위 그대로 둠 · 관절과 맞지 않음'
@@ -376,7 +399,7 @@ export function usePoseWork(p: {
       state = p.mapped ? '관절과 부위 계산됨' : '자세 확정 전 · 관절과 부위 계산됨'
       next = { id: 'confirm', label: '자세 확정', disabledWhy: busy ?? (p.reading ? '자세 읽는 중' : askReason && (!p.mapped || reasonOpen) && !reason.trim() ? '확정 까닭 먼저' : null),
         run: () => {
-          if (p.mapped && askReason && !reasonOpen) { setReason(''); setReasonFor(poseTask?.confirmHash ?? null); return }
+          if (p.mapped && askReason && !reasonOpen) return openReason()
           void p.confirm(askReason ? { reason: reason.trim(), checks: pose!.confirmReason!.checks } : undefined)
         } }
     } else if (confirmed) {
@@ -396,8 +419,10 @@ export function usePoseWork(p: {
   }
   const overlay = waiting && result?.afterPreview ? (at: CanvasAt) => <ModelCandidate src={result.afterPreview!} at={at} opacity={opacity} /> : undefined
   return { bar, next, state, live, overlay, checks, modelMenu, modelMethods: fitMethods, dialog, refit, recutActions,
+    onReason: askReason && canConfirm && !busy ? openReason : undefined,
     reasonField: reasonOpen && askReason && canConfirm ? reasonField : null,
-    recutGuides: (guideHash) => void calculate(undefined, { guideHash }),
+    guideDetails: () => setGuideOpen(true),
+    recutGuides: (source) => void calculate(undefined, { guideHash: source.pose?.guideHash ?? null }, source),
     stopCut: calc?.state === 'running' ? { id: 'stop-cut', label: '자르기 그만두기',
       run: () => void window.aixelStages.cancelPoseCut(target).catch((error) => setNote(messageOf(error))) } : undefined,
     newCut: () => void calculate(undefined, { newCut: true }) }

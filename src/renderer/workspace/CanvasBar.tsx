@@ -9,6 +9,7 @@ export type CanvasComparison = {
   target: string
   targets?: WorkspaceCommand[]
   available: boolean
+  diff?: { count: number; on: boolean; toggle: () => void }
   splitOnly?: boolean
   overlayDisabled?: boolean
   shortcut?: boolean
@@ -60,7 +61,7 @@ export function CanvasBar({ comparison, versions, displays, preview, controls }:
     className="ws-btn" aria-pressed={item.on} disabled={!!item.disabledWhy} title={item.disabledWhy ?? undefined}
     onClick={() => { if (allowAction?.() === false) return; if (closeMenu) close(); item.run() }}>{item.label}</button>)
   const menu = (id: 'target' | 'version', label: string, value: string, contents: ReactNode): ReactNode => (
-    <div className="ws-canvas-menu" data-ws-menu>
+    <div className="ws-canvas-menu" data-ws-menu={id}>
       <button type="button" className="ws-btn" aria-expanded={open === id} onClick={(event) => {
         trigger.current = event.currentTarget
         setOpen(open === id ? null : id)
@@ -76,6 +77,9 @@ export function CanvasBar({ comparison, versions, displays, preview, controls }:
           disabled={mode !== null && (!comparison.available || mode === 'wipe' && comparison.splitOnly || mode === 'overlay' && comparison.overlayDisabled)}
           onClick={() => comparison.setMode(mode)}>{label}</button>)}
       </div>
+      {comparison.mode && comparison.diff && (comparison.diff.count
+        ? <button type="button" className="ws-btn" aria-pressed={comparison.diff.on} onClick={comparison.diff.toggle}>바뀐 칸만</button>
+        : <span className="hint">바뀐 칸 없음</span>)}
       {menu('target', canvasWords.target, comparison.target, <>
         {commands(comparison.targets ?? [])}
         {comparison.options}

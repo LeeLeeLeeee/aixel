@@ -597,6 +597,7 @@
 .ws-canvas-bar .wa-seg > span { padding: 0 8px; align-self: center; color: #a3a3a3; font-size: 12px; }
 .ws-canvas-displays { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-left: auto; min-width: 0; }
 .ws-canvas-menu { position: relative; }
+.ws-canvas-menu[data-ws-menu="target"] > .ws-btn { min-width: 13em; }
 .ws-canvas-pop {
   position: absolute;
   top: calc(100% + 5px);

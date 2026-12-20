@@ -1559,7 +1559,7 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.ed-ws-comparison-scroll > img { flex: none; margin: auto; }
+.ed-ws-comparison-scroll > .pic-frame { flex: none; margin: auto; }
 .ed-ws-comparison-split .pic-tag { max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .ed-ws-compare-modes { flex: none; }
 .ed-ws-compare-select { flex: none; width: 175px; }
@@ -1626,7 +1626,8 @@
 .ws-dialog.ed-part-palette { width: min(390px, calc(100% - 16px)); }
 
 .ed-ws-archived { align-self: center; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
-.ed-ws-preview-picture { max-width: min(280px, 65%); }
+.ed-ws-preview-picture { max-width: min(280px, 65%); max-height: 90%; overflow: auto; }
+.ed-quality { font-size: 12px; line-height: 1.5; }
 .ed-ws-preview-picture > img { display: block; max-width: 100%; max-height: 200px; margin: 4px auto 0; }
 .ed-ws-game-scales { display: flex; gap: 6px; }
 .ed-ws-game-scales figure { margin: 3px 0 0; }
@@ -1653,3 +1654,7 @@
   top: calc(100% + 4px); bottom: auto; max-height: 50vh; overflow: auto; padding: 8px;
 }
 .ed-body-pop { top: 8px; left: 8px; bottom: auto; padding: 8px; overflow: auto; width: min(500px, calc(100% - 16px)); }
+.ws-pop.ed-guide-review { inset: 8px; width: auto; }
+.ed-guide-review .ws-pop-foot { flex-wrap: wrap; align-items: center; }
+.ed-guide-review .task-picture { min-height: 320px; }
+.ed-guide-review img[alt="기록 그림"] { width: min(100%, 400px); }

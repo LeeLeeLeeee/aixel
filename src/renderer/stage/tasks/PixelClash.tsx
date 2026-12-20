@@ -54,10 +54,11 @@ function CellColor({ color, empty = '지움' }: { color: string | null; empty?: 
 type PixelClashProps = Pick<ReturnType<typeof usePixelClash>, 'choices' | 'focus' | 'onLocate' | 'onKeep'> & {
   clash: PixelClashView
   busy: boolean
+  explicit?: boolean
   labelFor?: (cell: OverlapCell) => string | null
 }
 
-export function PixelClash({ clash, busy, labelFor, choices, focus, onLocate, onKeep }: PixelClashProps): React.JSX.Element {
+export function PixelClash({ clash, busy, explicit, labelFor, choices, focus, onLocate, onKeep }: PixelClashProps): React.JSX.Element {
   const focusedKey = focus ? overlapCellKey(focus) : null
   return (
     <section className="card" aria-label="겹친 칸">
@@ -68,7 +69,7 @@ export function PixelClash({ clash, busy, labelFor, choices, focus, onLocate, on
           <ul className="overlap-list">
             {clash.overlaps.map((cell) => {
               const key = overlapCellKey(cell)
-              const keep = choices.get(key) ?? 'mine'
+              const keep = choices.get(key) ?? (explicit ? null : 'mine')
               const label = labelFor?.(cell)
               return (
                 <li key={key}>
@@ -80,7 +81,7 @@ export function PixelClash({ clash, busy, labelFor, choices, focus, onLocate, on
                     <button type="button" className="btn" disabled={busy || !!clash.blockedWhy} aria-pressed={keep === 'mine'} onClick={() => onKeep(cell, 'mine')}>내 칠 유지</button>
                     <button type="button" className="btn" disabled={busy || !!clash.blockedWhy} aria-pressed={keep === 'ai'} onClick={() => onKeep(cell, 'ai')}>받은 결과로</button>
                   </div>
-                  <p className="hint">선택 · {keep === 'mine' ? '내 칠 유지' : '받은 결과로'}</p>
+                  <p className="hint">선택 · {!keep ? '선택 필요' : keep === 'mine' ? '내 칠 유지' : '받은 결과로'}</p>
                 </li>
               )
             })}

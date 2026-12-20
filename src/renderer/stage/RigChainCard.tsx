@@ -151,6 +151,19 @@ export function RigChainCard({ root, assetId, stageId, behind, stages, busy, set
   const { run, error } = chain
   const question = RigChainQuestion({ chain, stageId, busy, onStage })
   if (question) return question
+  const { effects, inputs } = rigChainInfo(behind, stages, assetId)
+  return (
+    <NextAction title="뒤 단계 다시 만들기" text={effects}>
+      {inputs.map((input, index) => <p className="hint" key={behind[index]}>{input}</p>)}
+      <div className="todo-next-buttons">
+        <button type="button" className="btn-primary" disabled={busy} onClick={() => void run({})}>{busy ? '이어서 만드는 중' : '뒤 단계 이어서 만들기'}</button>
+      </div>
+      {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
+    </NextAction>
+  )
+}
+
+export function rigChainInfo(behind: RigChainStage[], stages: StageView[], assetId: string) {
   const inputs = behind.map((id) => {
     const current = stages.find(({ def }) => def.id === id)?.versions.at(-1)
     if (!current) return `${NAMES[id]} 확정 판 없음`
@@ -169,13 +182,5 @@ export function RigChainCard({ root, assetId, stageId, behind, stages, busy, set
     '부위 확인 후 확정',
     '손수정이 있으면 선택'
   ].filter(Boolean).join(' · ')
-  return (
-    <NextAction title="뒤 단계 다시 만들기" text={effects}>
-      {inputs.map((input, index) => <p className="hint" key={behind[index]}>{input}</p>)}
-      <div className="todo-next-buttons">
-        <button type="button" className="btn-primary" disabled={busy} onClick={() => void run({})}>{busy ? '이어서 만드는 중' : '뒤 단계 이어서 만들기'}</button>
-      </div>
-      {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
-    </NextAction>
-  )
+  return { effects, inputs }
 }
