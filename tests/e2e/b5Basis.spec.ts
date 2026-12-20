@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openAsset } from '../../src/core/asset'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { actPixelTask, confirmPixelTask } from '../../src/core/stages/taskCleanup'
 import { preparePose } from '../../src/core/stages/poseTaskWork'
@@ -12,6 +13,8 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { setGoal } from '../../src/core/stages/motionPick'
 import { prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, spirit, touchWorkspace } from './w74Tasks'
+import { tallCopy } from './w81AssetFixture'
+import { currentStage, openStage } from './w82Tabs'
 
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON is required for pixel cleanup')
 
@@ -120,6 +123,38 @@ test('S07b 이전 기준의 다섯 픽셀을 표시하고 몸 미리보기를 �
     } finally {
       await app.close()
     }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('S07c 새 손질을 확정한 뒤 몸 화면에서 이전 판을 선택할 수 있다', async () => {
+  const { fixture, assetId, open } = await tallCopy('B5 몸 선택')
+  try {
+    const asset = await openAsset(fixture.library, assetId)
+    const target = { root: fixture.library.root, assetId, taskId: 'pose' } as const
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const latest = await touch.latestVersion()
+    if (!latest) throw new Error('톨의 손질 확정판이 없습니다')
+    const ref = versionRef(asset, latest)
+    const before = await touch.readDraft()
+    const document = { ...before.document, palette: [...before.document.palette, '#123456'] }
+    await touch.replaceDraft(document, 'human', before.origin ?? { inputs: [ref], startedFrom: ref }, before)
+    await touch.commitVersion('human')
+    expect((await readCharacterTasks(target)).pose?.upstream?.asking).toBe(true)
+
+    await open(async (page) => {
+      await button(page, '톨').first().click()
+      await openStage(page, /^관절$/)
+      await expect(currentStage(page)).toHaveText('관절')
+      for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) {
+        await expect(button(page, label).first()).toBeVisible()
+      }
+      await button(page, '이전 판 그대로').first().click()
+      await expect(button(page, '새 판 쓰기 · 편집 유지').first()).toBeHidden()
+      await expect(page.getByText(`픽셀 손질 ${ref.version}판 기준 · 최신 아님`, { exact: true }).first()).toBeVisible()
+      expect((await readCharacterTasks(target)).pose?.upstream).toMatchObject({ used: ref, asking: false })
+    })
   } finally {
     await fixture.dispose()
   }

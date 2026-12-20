@@ -470,7 +470,10 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(CHARACTER_TASK_IPC.previewPoseKeep, async (_event, target: CharacterTaskTarget, sourceHash: string) => {
     try {
-      return { ok: true, view: await previewPoseKeep(target, sourceHash, () => poseIdle(target)) }
+      return { ok: true, view: await previewPoseKeep(target, sourceHash, await getStageRunOptions(), () => {
+        if (cutting.has(poseCutKey(target))) throw new Error('자르는 중입니다.')
+        poseIdle(target)
+      }) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

@@ -1016,15 +1016,24 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ['import', { disabledWhy: mapWords.import }]
     ])
     const standing = actions.get(map.find((step) => step.kind === 'stand')?.id ?? 'stand')
-    const basisCommands = {
+    const basisCommands: Record<string, WorkspaceCommand> = {
       stand: { id: 'stand', label: '서 있기 만들기', run: () => standing?.open?.(), disabledWhy: standing?.disabledWhy, pending: !standing?.open },
       blocks: { id: 'blocks', label: '모형 맞추기', run: () => setPlace({ kind: 'blocks' }) },
       new: { id: 'new', label: '동작 추가', run: () => actions.get('new')?.open?.(), disabledWhy: actions.get('new')?.disabledWhy },
       send: { id: 'send', label: '게임에 보내기', run: () => onSendDetails(false) }
     }
     const nextBasis = nextAfterBasis(goal, map)
+    const nextStep = map.find(({ id }) => id === nextBasis)
+    const nextAction = actions.get(nextBasis)
+    const nextCommand = basisCommands[nextBasis] ?? {
+      id: nextBasis,
+      label: `${nextStep?.name ?? (nextBasis === 'joints' ? '관절' : '자세 확인')} 이어 하기`,
+      run: () => nextAction?.open?.(),
+      disabledWhy: nextAction?.disabledWhy,
+      pending: !nextAction?.open
+    }
     const basis = directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' ? {
-      next: basisCommands[nextBasis],
+      next: nextCommand,
       plan: { ...basisCommands.new, label: '모형 없이 동작 추가', disabledWhy: list.pick?.planOnly ? null : basisCommands.new.disabledWhy ?? MODEL_FIRST },
       send: basisCommands.send,
       refit: () => setPlace({ kind: 'blocks' })

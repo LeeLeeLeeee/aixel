@@ -109,7 +109,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     const busy = running.has(m.stageId)
     const state = stages.get(m.stageId)?.state
     const needsChoice = m.upstreamChanged || state === 'upstream-changed'
-    const active = busy || state === 'review' || state === 'working' || (needsChoice && (m.draftChanged ?? m.hasDraft))
+    const active = busy || state === 'review' || state === 'working' || (m.draftChanged ?? (needsChoice && m.hasDraft))
     const status = m.version && !active ? '끝' : m === standing && improvement.initialStandRequired && !m.version ? '필요' : '지금'
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
@@ -124,8 +124,10 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
 }
 
 /** The next explicit action on a confirmed basis. An initial standing picture gates both goals. */
-export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterStep[]): 'stand' | 'blocks' | 'new' | 'send' {
+export function nextAfterBasis(goal: CharacterGoal, steps: readonly CharacterStep[]): string {
   if (steps.some((step) => step.kind === 'stand' && step.status === '필요')) return 'stand'
+  const active = steps.find((step) => (step.group === 'body' || step.group === 'motions') && step.status === '지금')
+  if (active) return active.id
   if (goal === 'stand') return 'send'
   return steps.some((step) => (step.group === 'body' || step.kind === 'motion') && (step.status === '끝' || step.stale)) ? 'new' : 'blocks'
 }

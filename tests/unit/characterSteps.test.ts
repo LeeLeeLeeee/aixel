@@ -130,7 +130,18 @@ describe('픽셀 캐릭터 단계 지도', () => {
   it('손질 확정 뒤 목표에 따라 모형이나 보내기를 추천하고 몸을 만들었으면 동작 추가를 추천한다', () => {
     expect(nextAfterBasis('move', characterSteps(character(drawing), []))).toBe('blocks')
     expect(nextAfterBasis('stand', characterSteps(character(drawing), []))).toBe('send')
-    expect(nextAfterBasis('move', characterSteps(character([...drawing, ...body(1)]), [walk]))).toBe('new')
+    expect(nextAfterBasis('move', characterSteps(character([...drawing, ...body(1)]), [{ ...walk, version: 1 }]))).toBe('new')
+  })
+
+  it('확정한 몸이나 동작이 있어도 작업 중인 관절과 동작을 먼저 연다', () => {
+    const inProgress = stage('05-joints')
+    inProgress.state = 'working'
+    const withJoints = character([...drawing, body(1)[0], inProgress])
+    expect(nextAfterBasis('move', characterSteps(withJoints, [{ ...walk, version: 1 }]))).toBe('joints')
+
+    const withBody = character([...drawing, ...body(1)])
+    expect(nextAfterBasis('move', characterSteps(withBody, [walk]))).toBe(walk.stageId)
+    expect(nextAfterBasis('move', characterSteps(withBody, [{ ...walk, version: 1, draftChanged: true }]))).toBe(walk.stageId)
   })
 
   it.each(['move', 'stand'] as const)('목표가 %s여도 필요한 첫 서 있기를 먼저 고르고, 확정하면 목표로 돌아간다', (goal) => {
@@ -141,7 +152,7 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(nextAfterBasis(goal, characterSteps(view, [], undefined, first))).toBe('stand')
     expect(nextAfterBasis(goal, characterSteps(view, [standing], active, first))).toBe('stand')
     const expected = goal === 'move' ? 'blocks' : 'send'
-    expect(nextAfterBasis(goal, characterSteps(view, [standing], active))).toBe(expected)
+    expect(nextAfterBasis(goal, characterSteps(view, [standing], active))).toBe(standing.stageId)
     expect(nextAfterBasis(goal, characterSteps(view, [{ ...standing, version: 1 }], undefined, first))).toBe(expected)
   })
 

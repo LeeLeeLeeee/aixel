@@ -1,4 +1,4 @@
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
@@ -850,7 +850,7 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect(await modelStage.listVersions()).toEqual([1, 2])
   })
 
-  it('B5 몸 다시 맞추기 미리보기는 이전 손질을 계속 쓰고 받기 전에는 작업본과 판을 저장하지 않는다', async () => {
+  it('B5 몸 다시 맞추기 미리보기는 기존 세 선택지를 남기고 받기 전에는 저장하지 않는다', async () => {
     const { asset, target, touch, modelStage, joints, parts, ref, confirm, newerTouch } = await preparedPose()
     await new StageStore<PixelDocument>(asset, PIXEL).createDraft(touch, 'human')
     await confirm()
@@ -861,9 +861,11 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     const next = await newerTouch()
     const tasks = await readCharacterTasks(target)
     const upstream = tasks.pose!.upstream!
-    expect(upstream).toMatchObject({ used: ref, asking: false, latest: { version: 2 } })
+    expect(upstream).toMatchObject({ used: ref, asking: true, latest: { version: 2 } })
     expect(tasks.pose?.status).toBe('confirmed')
-    expect(await previewPoseKeep(target, upstream.sourceHash)).toMatchObject({ picture: expect.stringMatching(/^data:image\/png;base64,/) })
+    const blobs = await readdir(asset.blobs.dir)
+    expect(await previewPoseKeep(target, upstream.sourceHash, options)).toMatchObject({ picture: expect.stringMatching(/^data:image\/png;base64,/) })
+    expect(await readdir(asset.blobs.dir)).toEqual(blobs)
     expect(await saved()).toEqual(before)
     await expect(access(choices)).rejects.toMatchObject({ code: 'ENOENT' })
     expect((await readCharacterTasks(target)).pose?.upstream).toEqual(upstream)
@@ -874,6 +876,59 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect(await joints.readDraft()).toEqual(before[1].draft)
     expect(await parts.readDraft()).toEqual(before[2].draft)
     await expect(previewPoseKeep(target, upstream.sourceHash)).rejects.toThrow('바뀌었습니다')
+  })
+
+  it('B5 미리보기 중 04를 다시 확정하면 그 미리보기로 받을 수 없다', async () => {
+    const { asset, target, touch, modelStage, joints, parts, confirm, newerTouch } = await preparedPose()
+    await confirm()
+    await newerTouch()
+    const before = await Promise.all([modelStage, joints, parts].map((stage) => stage.readDraft()))
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    expect(await previewPoseKeep(target, upstream.sourceHash, options)).toHaveProperty('picture')
+    const source = new StageStore<PixelDocument>(asset, TOUCH)
+    const second = await source.readDraft()
+    await source.replaceDraft({ ...touch, palette: [...touch.palette, '#008000'] }, 'human', second.origin!, second)
+    expect((await source.commitVersion('human')).version).toBe(3)
+    await expect(preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)).rejects.toThrow('바뀌었습니다')
+    expect(await Promise.all([modelStage, joints, parts].map((stage) => stage.readDraft()))).toEqual(before)
+    expect((await readCharacterTasks(target)).pose!.upstream?.latest.version).toBe(3)
+  })
+
+  it('B5 새 팔레트에 없는 손수정 칠을 받기 전에 알리고 처음부터 맞출 수 있다', async () => {
+    const { asset, target, parts, modelStage, confirm, newerTouch, checkRun } = await preparedPose()
+    const draft = await parts.readDraft()
+    const [spot] = await coveredPaint(draft.document, asset.blobs)
+    expect(spot).toBeDefined()
+    const edits = await paintShape(draft.document, { blobs: asset.blobs }, rigLayer(draft.document)!.id, spot.place.shapeId,
+      [{ x: spot.x, y: spot.y, before: spot.before, after: '#ff00ff' }], { mode: 'setup' })
+    const document = edits.filter(isValueChange).reduce((doc, edit) => applyValueChange(doc, edit, 'forward'), draft.document)
+    const painted = await parts.replaceDraft(document, 'human', draft.origin!, draft)
+    await runPixelStage(await checkRun(parts), await tempDir())
+    await confirm()
+    const confirmed = await parts.readVersion(1)
+    const latest = await newerTouch()
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    const model = await modelStage.readDraft()
+    expect(await previewPoseKeep(target, upstream.sourceHash, options)).toEqual({ blockedWhy: '손수정 칠을 새 손질에 옮길 수 없습니다.' })
+    expect(await modelStage.readDraft()).toEqual(model)
+    expect((await parts.readDraft()).document).toEqual(painted.document)
+    await preparePose(target, { kind: 'upstream', choice: 'fresh', sourceHash: upstream.sourceHash }, options)
+    expect((await modelStage.readDraft()).origin?.pose).toMatchObject({ fresh: true, touch: versionRef(asset, latest) })
+    expect(await parts.readVersion(1)).toEqual(confirmed)
+  })
+
+  it.each(['방향', '몸 틀'])('B5 울타리의 %s이 다르면 미리보기에서 사유를 보여 준다', async (part) => {
+    const { target, parts, ref, confirm, newerTouch } = await preparedPose()
+    await confirm()
+    await setGuides(parts, ref, fullHead)
+    const draft = await parts.readDraft()
+    const layer = rigLayer(draft.document)!
+    const guides = part === '방향' ? { ...layer.guides!, direction: 'n' as const }
+      : { ...layer.guides!, bodyPlan: { template: 'humanoid', templateVersion: 999 } }
+    await parts.replaceDraft(withRig(draft.document, { ...layer, guides }), 'human', draft.origin!, draft)
+    await newerTouch()
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    expect(await previewPoseKeep(target, upstream.sourceHash, options)).toEqual({ blockedWhy: `울타리의 ${part}이 달라 이어 쓸 수 없습니다.` })
   })
 
   it('B5는 크기가 바뀐 손질에 편집한 몸을 옮길 수 없으면 처음부터 맞추는 길을 연다', async () => {
