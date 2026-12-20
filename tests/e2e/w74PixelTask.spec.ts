@@ -80,10 +80,11 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
     const { asset, target } = await spirit(fixture.library.root)
     const pixel = new StageStore<PixelDocument>(asset, PIXEL)
     const draft = await pixel.readDraft()
-    const { document } = draft
-    await pixel.replaceDraft({ ...document, palette: [...document.palette, '#ffffff'] }, 'human', draft.origin, draft)
+    const { document, origin } = draft
+    if (!origin) throw new Error('fix13: 픽셀 작업본에 시작 기록이 필요합니다.')
+    await pixel.replaceDraft({ ...document, palette: [...document.palette, '#ffffff'] }, 'human', origin, draft)
     await pixel.commitVersion('human')
-    await pixel.replaceDraft(document, 'human', draft.origin, await pixel.readDraft())
+    await pixel.replaceDraft(document, 'human', origin, await pixel.readDraft())
     const pairs = [
       { from: '#c1602e', to: RED, cells: [{ x: 14, y: 19 }, { x: 14, y: 20 }] },
       { from: '#c0602f', to: RED, cells: [{ x: 15, y: 19 }] },
