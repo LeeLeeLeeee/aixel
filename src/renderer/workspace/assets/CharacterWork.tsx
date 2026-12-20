@@ -1354,6 +1354,9 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         newCut: { id: 'new-cut', label: '새 규칙으로 다시 자르기', run: poseWork.newCut,
           disabledWhy: busy ?? (!tasks.pose?.cutRule ? '이미 새 규칙으로 자름' : null) },
         aiJoints: tasks.graph.aiJoints ? () => onInspect(JOINTS, JOINTS) : undefined,
+        redoJoints: joints && !bodyAction && jointStage?.versions.at(-1)?.inputs.some(({ stageId }) => stageId === MANNEQUIN_STAGE)
+          ? { id: 'redo-joints', label: '관절 다시 계산', run: () => onInspect(JOINTS, JOINTS), disabledWhy: busy }
+          : undefined,
         model: () => setPlace({ kind: 'blocks' }), motion: openMotion,
         parts: !joints && partStage ? {
           root, assetId, method: tasks.graph.method, graph: tasks.graph, stages: tasks.stages, parts: partStage, joints: jointStage,

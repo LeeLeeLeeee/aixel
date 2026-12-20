@@ -209,10 +209,11 @@ export function PixelTask(p: {
 
   // ── 겹친 칸: a local change (후보, AI 추천) from the view, or a waiting AI run on 손질 from its result ──
   const touchRun = run && run.target.stageId === TOUCH && run.state === 'done' && run.decision === 'waiting' ? run : null
+  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
   const review = useRunReview(touchRun?.runId ?? null, pixel?.finalHash ?? '')
   const aiClash = touchRun ? runClash(review.result, pixel?.finalPreview ?? null) : null
   // 앞 판 선택 comes first: the 겹친 칸 were worked out on the old pixel picture.
-  const clash = upstream ? null : pixel?.clash ?? aiClash
+  const clash = upstream || (mapped && waitingRun?.target.stageId === PIXEL) ? null : pixel?.clash ?? aiClash
   const clashPick = usePixelClash(clash, touchRun?.runId)
   // fix11 리뷰 2: a 손질 run's result picture is the 작업본 as accepting would leave it, the 겹친 칸 as picked (내 칠 유지
   // until one is changed).
@@ -252,7 +253,6 @@ export function PixelTask(p: {
   }
 
   const pick = usePixelUpstream(upstream, busy, (choice, sourceHash) => void act({ kind: 'upstream', choice, sourceHash }))
-  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
   const cleanRun = mapped && waitingRun?.target.stageId === CLEAN ? waitingRun : null
   const pastClean = mapped ? p.runs.filter((entry) => entry.target.stageId === CLEAN &&
     entry.worker.type === 'app' && entry.state === 'done' && entry.decision === 'accepted') : []
@@ -612,8 +612,11 @@ export function PixelTask(p: {
         viewMenu={!mapped && p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
         canvasBar={{ controls: retry && inspect
           ? <button className="ws-btn" type="button" disabled={busy} onClick={() => inspect(retry.target.stageId, TOUCH)}>다시 요청</button>
-          : inspect && !upstream && !clash && !changedInput && !viewingClean && !runOpen && (touchDraft || !!touchVersions?.length)
-          ? <button className="ws-btn" type="button" disabled={busy} onClick={() => inspect(TOUCH, TOUCH)}>손질 다시 요청</button> : undefined,
+          : inspect && !upstream && !clash && !changedInput && !viewingClean && !runOpen
+          ? <>
+            {mapped && pixelStage?.versions.length ? <button className="ws-btn" type="button" disabled={busy} onClick={() => inspect(PIXEL, TOUCH)}>픽셀 다시 계산</button> : null}
+            {touchDraft || touchVersions?.length ? <button className="ws-btn" type="button" disabled={busy} onClick={() => inspect(TOUCH, TOUCH)}>손질 다시 요청</button> : null}
+          </> : undefined,
           versions: p.versions && { ...p.versions, items: [
           ...p.versions.items,
           ...(cleanRun ? [cleanRun, ...pastClean] : pastClean).map((entry) =>

@@ -1974,6 +1974,8 @@ export function Editor({
   const canvasBar: CanvasBarProps = {
     controls: bodyWork && poseView === 'joints' ? <>
       {bodyWork.aiJoints && <button type="button" className="ws-btn" onClick={bodyWork.aiJoints}>AI로 관절 놓기</button>}
+      {bodyWork.redoJoints && <button type="button" className="ws-btn" disabled={!!bodyWork.redoJoints.disabledWhy}
+        title={bodyWork.redoJoints.disabledWhy ?? undefined} onClick={bodyWork.redoJoints.run}>{bodyWork.redoJoints.label}</button>}
       <button type="button" className="ws-btn" aria-pressed={jointSymmetry}
       disabled={comparing} onClick={() => setJointSymmetry(!jointSymmetry)}>대칭으로 옮기기</button></>
       : bodyWork && poseView === 'pose' ? <>

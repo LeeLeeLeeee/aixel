@@ -45,6 +45,7 @@ export interface CharacterSlots extends CharacterNavigation {
     stopCut?: WorkspaceCommand
     newCut: WorkspaceCommand
     aiJoints?: () => void
+    redoJoints?: WorkspaceCommand
     model: () => void
     motion: (stageId: string) => void
     parts?: Omit<ComponentProps<typeof PoseParts>, 'rig' | 'picked' | 'onPick' | 'onHover' | 'setMessage' | 'display' | 'initialFinding'>
