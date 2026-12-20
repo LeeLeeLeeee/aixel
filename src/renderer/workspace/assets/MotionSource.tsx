@@ -67,6 +67,7 @@ export interface MotionMaking {
 
 export interface MotionSourceArgs {
   sheet: boolean
+  standing: boolean
   onPose: (session: PoseSession, details: boolean) => void
   onBlocks: () => void
   root: string
@@ -104,6 +105,7 @@ export interface MotionSourceArgs {
 
 export interface MotionSource {
   context?: PoseSession | null
+  prepareStanding?: () => void
   /** The 원본 list for the path's 「동작 ▾」 menu, and the held arm's choices (a body with arms). */
   items: WorkspaceCommand[]
   heldItems: WorkspaceCommand[]
@@ -152,6 +154,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const fit = a.sheet ? pick?.fit : context?.fit
   const weapon = a.sheet ? !!pick?.weapon : context?.weapon ?? false
   const [request, setRequest] = useState('')
+  const [standingCuts, setStandingCuts] = useState(1)
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
   const [choice, setChoice] = useState<Choice | null>(a.making?.choice ?? null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>(a.making?.values ?? {})
@@ -183,7 +186,8 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     ]
   }, [fit, pick, templates, values, weapon])
   const groups = pickGroups(cards)
-  const card = cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
+  const card = a.standing ? cards.find(c => c.template?.name === '대기')
+    : cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
     ?? (a.sheet ? cards.find((c) => c.template?.name === a.seed) ?? groups.templates[0] ?? groups.fits[0] : null)
   const doc = card?.doc ?? null
   const adapted = useMemo(() => fit && doc && !card?.problem ? motionForBody(doc, fit) : null, [fit, doc, card?.problem])
@@ -202,7 +206,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const play = useTimelinePlayback({ startMs: 0, endMs: total, selectedMs: spans[sel]?.startMs ?? 0, playing, setPlaying, repeat, setRepeat })
   const shown = playing ? Math.max(0, timelineFrameIndex(spans, play.sceneMs)) : sel
   const asked = card?.choice.kind === 'library' ? pick?.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
-  const name = a.buildingName ?? nameOverride ?? (!a.sheet ? card?.doc.name ?? a.seed : card ? pickedName(asked ?? card.doc.name, a.motions) : '')
+  const name = a.buildingName ?? nameOverride ?? (!a.sheet ? a.standing ? a.seed : card?.doc.name ?? a.seed : card ? pickedName(asked ?? card.doc.name, a.motions) : '')
 
   useEffect(() => {
     if (!tryRun) return
@@ -271,11 +275,19 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     id: `held-${arm}`, label: `잡는 팔 · ${HELD_ARM_WORDS[arm]}`, on: pick.held!.arm === arm, disabledWhy: a.busy, run: () => void setHeld(arm)
   })) : []
 
+  const prepareStanding = (): void => {
+    setNameOverride(null)
+    setRequest('')
+    setStandingCuts(1)
+  }
   if (!a.sheet) {
     const copy = context?.copies.find(c => c.name === name.trim())
     const template = card?.template ?? templates.find(t => t.name === name.trim())
+    const currentValues = template && (a.standing ? { ...defaultValues(template, weapon), cuts: standingCuts }
+      : values[template.id] ?? defaultValues(template, weapon))
+    const idleCuts = template?.name === '대기' ? template.values.find(v => v.id === 'cuts') : undefined
     const input: Extract<PoseAction, { type: 'create' }> = {
-      type: 'create', name, request, template: template?.id, values: template && (values[template.id] ?? defaultValues(template, weapon)),
+      type: 'create', name, request, template: template?.id, values: currentValues,
       source: card?.version ? { id: card.choice.id, version: card.version } : undefined,
       preset: card?.choice.kind === 'default' ? card.choice.id : undefined
     }
@@ -289,18 +301,28 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       disabledWhy: a.busy ?? (!name.trim() ? '이름을 입력하세요' : card?.problem),
       run: () => void start(false)
     } : { id: 'blocks', label: '모형 맞추기', run: a.onBlocks, disabledWhy: a.busy }
-    return { context, items, heldItems, name, next, words: template ? ` · ${template.label}` : '',
+    return { context, items, heldItems, name, next, prepareStanding, words: template ? ` · ${template.label}` : '',
       timeline: null, checks: [], trying: false, overlay: undefined, buildModel: null,
       state: context ? copy ? '저장된 사본' : template || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
       values: <>
         <input className="ws-input" aria-label="동작 이름" value={name} onChange={e => setNameOverride(e.target.value)} />
         <input className="ws-input" aria-label="자세 요청" placeholder="AI에게 부탁할 자세 (선택)" value={request} onChange={e => setRequest(e.target.value)} />
+        {template && idleCuts && <details><summary>틀 ▾</summary>
+          <label>컷 수 <select value={currentValues?.cuts ?? idleCuts.value} disabled={!!a.busy}
+            onChange={e => {
+              const cuts = Number(e.target.value)
+              if (a.standing) setStandingCuts(cuts)
+              else setValues({ ...values, [template.id]: { ...currentValues, cuts } })
+            }}>
+            {idleCuts.choices?.map(cuts => <option key={cuts} value={cuts}>{cuts}컷</option>)}
+          </select></label>
+        </details>}
         {context && <button className="ws-btn" type="button" title="동작 편집기에서 열기"
           disabled={!!next.disabledWhy} onClick={() => void start(true)}>더 보기</button>}
       </>
     }
   }
-  if (pick?.planOnly && !fit) return planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride)
+  if (pick?.planOnly && !fit) return { ...planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride), prepareStanding }
   if (!pick || !fit || !canvas || !direction) return null
 
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
@@ -534,7 +556,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
     : !grabNote && !trying && !tried && card?.version !== undefined && !card.problem && !card.otherBody
       ? `${card.aiDraft ? 'AI 초안' : '내 동작'} ${card.version}판 · ${count}컷 · ${seconds(total)}` : state
   return {
-    items, heldItems, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
+    items, heldItems, prepareStanding, values: valuesBar, timeline, overlay, checks, state: shortState, stateDetail: state, name, trying: !!tryRun,
     words: card ? ` · ${count}컷${card.doc.loop === false ? '' : ' · 반복'}` : '',
     next: openDraft ? { id: 'open-draft', label: `「${openDraft.name}」 초안 열기`, run: () => a.onOpenDraft(openDraft.stageId), disabledWhy: a.busy }
       : { id: 'make', aiTask: plans ? 'motionPlan' : 'stage', label: plans ? '계획 요청' : `${name || '동작'} 만들기`, run: () => void build(), disabledWhy: plans ? planWhyNow : buildWhy },

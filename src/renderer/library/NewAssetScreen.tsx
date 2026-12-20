@@ -1364,7 +1364,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   {choice === 'custom' ? <textarea aria-label="자세 설명" className="input textarea" disabled={busy} value={description}
                     placeholder={guide.instruction} onChange={(e) => setDescription(e.target.value)} /> : <p>{guide.instruction}</p>}
                   <p className="hint">{guide.visible}</p>
-                  {choice === 't' && <p className="hint">팔을 벌리면 부위를 나누기 쉽습니다. 게임에서 팔을 내리고 서 있을 한 컷이 더 필요합니다.</p>}
+                  {choice === 't' && <p className="hint">팔을 벌리면 부위를 나누기 쉽습니다. 게임에서 팔을 내리고 서 있을 한 컷은 모형 자세로 그립니다. 모형, 관절, 부위 단계가 필요합니다.</p>}
                 </>}
                 <label className="check-line body-check">
                   <input type="checkbox" checked={mannequinReference} disabled={busy}
