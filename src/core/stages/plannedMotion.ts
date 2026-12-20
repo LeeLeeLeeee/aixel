@@ -466,7 +466,7 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   const frames = []
   const out: PlanCheck[] = []
   for (const cut of plan.cuts) {
-    const image = await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS).catch(() => null)
+    const image = await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS, walking).catch(() => null)
     const mask = walking && image ? walkMask(cut.cutId, image) : null
     if (mask) frames.push(mask)
     const blocks = image ? cutPictureBlocks(image, cut, draft.document.palette) : []

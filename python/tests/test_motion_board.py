@@ -37,6 +37,23 @@ class MotionBoardTest(unittest.TestCase):
             self.assertIsNone(cut.getchannel('A').point(lambda a: 255 - a).getbbox())
         self.assertEqual(detail(self.image, bounds, rules['regions'][1], []).getpixel((0, 14))[1], 59)
 
+    def test_long_prop_extends_far_to_the_right_of_the_head(self):
+        image = Image.new('RGBA', (64, 64))
+        image.paste('red', (1, 4, 6, 60))
+        image.paste('blue', (6, 40, 63, 42))
+        result = board(image, [], [], rules)
+        head = result.crop((16, 48, 368, 304))
+        colors = {color for _, color in head.getcolors()}
+        self.assertIn((255, 0, 0), colors)
+        self.assertNotIn((0, 0, 255), colors)
+
+    def test_empty_waist_band_names_the_unfilled_slot(self):
+        image = Image.new('RGBA', (64, 64))
+        image.paste('red', (26, 4, 38, 10))
+        image.paste('blue', (26, 54, 38, 60))
+        with self.assertRaisesRegex(ValueError, '허리 주머니'):
+            board(image, [], [{'name': '허리 주머니', 'note': ''}], rules)
+
     def test_nearest_pixels_and_canvas_margin_independence(self):
         result = board(self.image, [], [], rules)
         self.assertEqual(result.size, (768, 640))

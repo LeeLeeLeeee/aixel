@@ -23,16 +23,16 @@ it('밑창 기준으로 짧은 쪽을 비교하며 반복일 때만 마지막과
   expect(walkNotes(frames, true)).toEqual([{ cutId: '0', level: 'note', text: expect.stringContaining('67%') }])
 })
 
-const images = process.env.AIXEL_WALK_IMAGES
-it.skipIf(!images).each([
+const images = join(__dirname, '../fixtures/w100-walk')
+it.each([
   ['A', 7, 4, 25, []],
   ['B', 8, 4, 29, []],
   ['A2', 8, 1, 48, ['위아래 흔들림', '다리 모양 변화']],
   ['B2', 8, 5, 46, ['다리 모양 변화']]
 ] as const)('%s 실제 최종 컷의 걷기 검사', (name, count, bounce, change, notes) => {
   const frames = Array.from({ length: 8 }, (_, i) => {
-    const path = join(images!, `${name}-final-${i + 1}.png`)
-    return walkMask(String(i + 1), decodePng(readFileSync(path)))
+    const image = name === 'A' && i === 2 ? blankImage(64, 64) : decodePng(readFileSync(join(images, `${name}-final-${i + 1}.png`)))
+    return walkMask(String(i + 1), image)
   }).filter(frame => frame !== null)
   expect(frames).toHaveLength(count)
   expect(walkMetrics(frames, true)).toEqual({ bounce, change })

@@ -31,10 +31,10 @@ def detail(image, bounds, region, parts):
     if height < 1:
         raise ValueError('부분 그림을 자를 수 있도록 기준 그림의 높이를 확인해 주세요.')
 
-    def crop(x, y):
-        x = max(left, min(right - width, round(x - width / 2)))
+    def crop(x, y, span=width):
+        x = max(left, min(right - span, round(x - span / 2)))
         y = max(top, min(bottom - height, round(y - height / 2)))
-        return image.crop((x, y, x + width, y + height))
+        return image.crop((x, y, x + span, y + height))
 
     anchors = [p['anchor'] for p in parts if re.search(region['part'], p['id'])]
     if anchors:
@@ -43,7 +43,13 @@ def detail(image, bounds, region, parts):
         if cut.getbbox():
             return cut
     cx, cy = region['center']
-    return crop(left + w * cx, top + h * cy)
+    x, y = left + w * cx, top + h * cy
+    cut = crop(x, y)
+    if 'emptyWidth' in region and not cut.getbbox():
+        cut = crop(x, y, round(w * region['emptyWidth']))
+    if not cut.getbbox():
+        raise ValueError(f"부분 그림판의 「{region['label']}」 칸이 비었습니다. 기준 그림과 부위 위치를 확인해 주세요.")
+    return cut
 
 
 def board(image, parts, features, rules):
@@ -79,4 +85,7 @@ def board(image, parts, features, rules):
 if __name__ == '__main__':
     data = json.load(sys.stdin.buffer)
     source = Image.open(io.BytesIO(base64.b64decode(data['png']))).convert('RGBA')
-    board(source, data['parts'], data['features'], data['rules']).save(sys.argv[1])
+    try:
+        board(source, data['parts'], data['features'], data['rules']).save(sys.argv[1])
+    except ValueError as error:
+        sys.exit(str(error))

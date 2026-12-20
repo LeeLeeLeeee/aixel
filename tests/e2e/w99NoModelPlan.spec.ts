@@ -18,7 +18,7 @@ test('W99 k4: 모형이 없는 캐릭터도 계획을 받아 그림까지 만든
   const { mannequin: _dropped, ...meta } = JSON.parse(await readFile(metaPath, 'utf8')) as Record<string, unknown>
   await writeFile(metaPath, JSON.stringify(meta, null, 2))
 
-  await open(async (page) => {
+  await open(async (page, app) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const next = page.locator('.ws-next')
     const state = page.locator('.ws-state')
@@ -57,10 +57,25 @@ test('W99 k4: 모형이 없는 캐릭터도 계획을 받아 그림까지 만든
     await expect(page.locator('.wt-cut')).toHaveCount(8)
     await shot('02-drawn')
     const asset = await openAsset(fixture.library, assetId)
-    const draft = (await new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기']).readDraft()).document
+    const stage = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
+    const draft = (await stage.readDraft()).document
     const cels = (draft.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
     expect(draft.frames).toHaveLength(8)
     expect(draft.frames.every(({ id }) => !!cels[id])).toBe(true)
+
+    await next.click()
+    await expect(next).toHaveText('걷기 확정', { timeout: 60_000 })
+    const summary = page.locator('.ws-checks-btn')
+    await summary.click()
+    const checks = page.getByRole('dialog', { name: '검사 목록' })
+    await expect(checks.locator('.ws-check').filter({ hasText: '걷기 전체 · 몸의 위아래 흔들림' })).toHaveCount(1)
+    await expect(checks.locator('.ws-check-block')).toHaveCount(0)
+    await expect(summary).toHaveText(`막힘 0 · 알림 ${await checks.locator('.ws-check-warn').count()}`)
+    await page.keyboard.press('Escape')
+    await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
+    await next.click()
+    await expect(next).toHaveText('게임에 보내기', { timeout: 30_000 })
+    expect((await stage.latestVersion())?.version).toBe(1)
   })
 })
 

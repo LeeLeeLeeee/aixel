@@ -17,7 +17,7 @@
   "columns": 2, "cell": [384, 320], "padding": 16, "header": 48, "fontSize": 22,
   "regions": [
     { "label": "머리·얼굴", "en": "Head / face", "words": "머리|얼굴|상투|눈|코|입술|모자|귀|뿔|수염|head|face|eye|hair",
-      "part": "^head", "offsetY": -0.1, "center": [0.5, 0.22], "size": [0.76, 0.46] },
+      "part": "^head", "offsetY": -0.1, "center": [0.5, 0.22], "size": [0.76, 0.46], "emptyWidth": 1 },
     { "label": "신발·종아리", "en": "Feet / shins", "words": "신발|장화|구두|버선|종아리|다리|발|정강이|shoe|boot|foot|feet",
       "part": "^foot", "offsetY": -0.02, "center": [0.5, 0.85], "size": [1, 0.30] },
     { "label": "허리", "en": "Waist", "words": "허리|주머니|벨트|바지|치마|골반|belt|waist|pouch",

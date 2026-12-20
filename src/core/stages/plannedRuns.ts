@@ -188,7 +188,15 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   // Feed the source through stdin so only the detail board is available to the sheet worker.
   const drawing = promisify(execFile)(prepared.pythonPath, ['-B', join(prepared.resourceRoot, 'python/motion_board.py'), board])
   const input = JSON.stringify({ png: base.png.toString('base64'), parts, features: run.features ?? [], rules })
-  await Promise.all([drawing, pipeline([input], drawing.child.stdin!)])
+  try {
+    await Promise.all([drawing, pipeline([input], drawing.child.stdin!)])
+  } catch (error) {
+    // Show the empty slot's name without execFile's command and local paths.
+    if (error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' && error.stderr.trim()) {
+      throw new Error(error.stderr.trim(), { cause: error })
+    }
+    throw error
+  }
   const references = [board, ...targets, ...neighbours]
   const { request } = settings
   const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')

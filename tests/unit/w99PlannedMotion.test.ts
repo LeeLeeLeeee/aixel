@@ -14,7 +14,7 @@ import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } f
 import { pickInfo } from '../../src/core/stages/motionPick'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
-import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import { createPlannedMotion, planChecks, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import { runRecordPath } from '../../src/core/stages/plannedFill'
 import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
@@ -278,6 +278,24 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ stale: [], handCuts: [] })
   }, 120_000)
 
+  it('부분 그림판을 채울 수 없으면 빈 칸 이름을 알리고 시트 요청을 멈춘다', async () => {
+    const { asset } = await createCharacter(lib.root, { name: '허리가 빈 사람', request: '서 있는 사람', gameId: null })
+    const picture = blankImage(64, 64)
+    setPixel(picture, 32, 4, '#c0602e')
+    setPixel(picture, 32, 59, '#c0602e')
+    await seedTouch(asset, picture)
+    const own = assetId
+    assetId = asset.meta.assetId
+    try {
+      const stageId = await createPlannedMotion(target(), { name: '걷기', description: '', loop: true, reference: { name: '걷기' } })
+      const { stage } = await stageOf('걷기')
+      await run(stageId, stage, { kind: 'motionPlan' }, walkAnswer)
+      await expect(run(stageId, stage, { kind: 'stage' })).rejects.toThrow(/^부분 그림판의 「허리」 칸이 비었습니다/)
+    } finally {
+      assetId = own
+    }
+  })
+
   it('모형이 없는 캐릭터도 확정한 손질 그림으로 계획을 받고 한 시트로 그린다', async () => {
     // A character with only a confirmed 손질 판: no 몸 구조, no 모형, no 부위.
     const { asset: bare } = await createCharacter(lib.root, { name: '모형 없는 사람', request: '서 있는 사람', gameId: null })
@@ -308,10 +326,23 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 3, rows: 3, painted: [1, 2, 3, 4, 5, 6, 7, 8], cell: 256, color: '#c0602e', size: source })
       expect(draw.cli?.prompt).toContain('3열 × 3행 시트, 칸 8개.')
       await draw.accept()
-      const drawn = (await draftOf(stage))!
+      const draft = await stage.readDraft()
+      const drawn = draft.document
       expect(drawn.frames.map(({ id }) => id)).toEqual(cuts.map(({ cutId }) => cutId))
       const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
       expect(cuts.every(({ cutId }) => !!cels[cutId])).toBe(true)
+
+      // One pixel above the first head only changes the rendered height at alpha >= 128.
+      const settings = await readMotion(stage)
+      const image = await asset.blobs.put(encodePng(picture), 'png')
+      for (const { cutId } of cuts) cels[cutId] = { ...cels[cutId], image, x: 0, y: 0 }
+      setPixel(picture, 30, 0, '#c0602e')
+      for (const alpha of [127, 128]) {
+        picture.data[30 * 4 + 3] = alpha
+        cels[cuts[0].cutId].image = await asset.blobs.put(encodePng(picture), 'png')
+        const checks = await planChecks(asset, stage, settings, draft, [])
+        expect(checks.some(({ text }) => text.includes('키 차이 0px'))).toBe(alpha === 127)
+      }
     } finally {
       assetId = own
     }
