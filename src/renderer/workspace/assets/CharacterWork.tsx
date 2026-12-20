@@ -960,7 +960,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
   }, [{ title: '동작', tasks: motionRows }])
   const navigation = (blocks?: BlocksStage): CharacterNavigation => {
-    if (!mapped) return { tasks: legacyTabs(blocks) }
+    if (!mapped) return {
+      tasks: legacyTabs(blocks),
+      todo: !sendOpen && selectedRun ? { current: 'new', keyboardTarget, run: selectedRun } : undefined
+    }
     const running = new Set(runs.filter((r) => r.state === 'running' || r.state === 'queued')
       .map((r) => r.task.kind === 'blocks' ? r.task.transfer ? MANNEQUIN_STAGE : JOINTS
         : r.target.stageId === MANNEQUIN_STAGE && r.worker.type === 'cli' ? JOINTS : r.target.stageId))

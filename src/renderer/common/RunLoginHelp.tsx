@@ -1,8 +1,15 @@
 import { useState } from 'react'
-import type { RunView } from '../../shared/runs'
+import { runNeedsLogin, type RunView } from '../../shared/runs'
+import { waitWords } from '../workspace/runWaitWords'
+import { RunPopover } from './RunChoice'
 import { runLoginDetails, runLoginText } from './runLogin'
 import { useStageSettings } from './StageSettings'
 import './runLoginHelp.css'
+
+export function RunLoginButton({ run }: { run?: RunView }): React.JSX.Element | null {
+  if (!run || !runNeedsLogin(run)) return null
+  return <RunPopover label={waitWords.login} className="ws-btn"><RunLoginHelp run={run} /></RunPopover>
+}
 
 export function RunLoginDetails({ run }: { run: RunView }): React.JSX.Element | null {
   const details = runLoginDetails(run)

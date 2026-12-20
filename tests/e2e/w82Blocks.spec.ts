@@ -368,7 +368,7 @@ test('W100 관절·부위 후보를 받을 결과로 세고 버리면 뺀다', a
       await top.getByRole('listitem').filter({ hasText: '결과 받기 전' }).getByRole('button', { name: '그 화면으로', exact: true }).click()
       await expect(next).toHaveText('받기')
       await page.getByRole('button', { name: '덩어리 고치기' }).click()
-      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(next).toHaveText('덩어리 확인')
       await expect(top).not.toContainText('받을 결과')
     })
   } finally {

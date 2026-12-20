@@ -1,9 +1,9 @@
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { useEffect, useState } from 'react'
-import { runNeedsLogin, type RunView } from '../../../shared/runs'
-import { RunButton, RunPopover } from '../../common/RunChoice'
-import { RunLoginHelp } from '../../common/RunLoginHelp'
-import { aiRun, generationWarning, usualTime, waitText, waitWords } from '../runWaitWords'
+import type { RunView } from '../../../shared/runs'
+import { RunButton } from '../../common/RunChoice'
+import { RunLoginButton } from '../../common/RunLoginHelp'
+import { aiRun, generationWarning, usualTime, waitText } from '../runWaitWords'
 import type { CharacterStep } from '../../../shared/characterSteps'
 import { mapWords, stepWords } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
@@ -56,7 +56,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
     <span className="ws-state" data-tone={warning ? 'warn' : blocked && !waiting ? 'block' : undefined} role="status" title={p.detail ?? p.state}>
       {live ? <RunClock key={run.runId} run={run} history={history} /> : p.state}
     </span>
-    {run && runNeedsLogin(run) && <RunPopover label={waitWords.login} className="ws-btn"><RunLoginHelp run={run} /></RunPopover>}
+    <RunLoginButton run={run} />
     {secondary?.map((cmd) => <button key={cmd.id} type="button" className="ws-btn" disabled={!!cmd.disabledWhy}
       title={cmd.disabledWhy ?? undefined} onClick={cmd.run}>{cmd.id === 'stop' ? mapWords.stop : cmd.label}</button>)}
     {!waiting && next && (next.ai

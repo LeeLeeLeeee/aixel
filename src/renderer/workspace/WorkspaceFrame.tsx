@@ -1,4 +1,5 @@
 import { RunButton } from '../common/RunChoice'
+import { RunLoginButton } from '../common/RunLoginHelp'
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
@@ -141,6 +142,7 @@ export function WorkspaceFrame(p: CharacterNavigation & {
           open={open === 'task'} toggle={() => toggle('task')} done={() => setOpen(null)} />
         <div className="ws-bar-tools">{p.bar}</div>
         <span className="ws-state" role="status" title={p.stateDetail ?? p.state}>{p.state}</span>
+        <RunLoginButton run={p.todo?.run} />
         {p.next?.ai ? <RunButton pick={p.next.ai} className="ws-next" label={p.next.label} disabled={!!p.next.disabledWhy} onClick={p.next.run} /> : p.next ? (
           <button type="button" className="ws-next" disabled={!!p.next.disabledWhy} title={p.next.disabledWhy ?? undefined} onClick={p.next.run}>
             {p.next.label}
