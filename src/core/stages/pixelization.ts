@@ -13,11 +13,8 @@ export function parsePixelizationSize(raw: unknown): PixelizationSize {
   return { width, height, characterHeight }
 }
 
-export function validatePixelization(image: Rgba, size: PixelizationTargetSize, palette: string[], motion = false): PixelBox {
+export function inspectPixelization(image: Rgba, palette: string[], kind?: PixelizationTargetSize['kind']) {
   const { width, height } = image
-  if (width !== size.width || height !== size.height) {
-    throw new Error(`캔버스는 ${size.width}×${size.height}칸이어야 합니다. 그림은 ${width}×${height}칸입니다.`)
-  }
   const allowed = new Set(palette.map((color) => color.toLowerCase()))
   const outside = new Set<string>()
   let left = width
@@ -36,11 +33,20 @@ export function validatePixelization(image: Rgba, size: PixelizationTargetSize, 
       right = Math.max(right, x)
       first = Math.min(first, y)
       last = y
-      if (x === 0 || x === width - 1 || y === 0 || (size.kind !== 'prop' && y === height - 1)) edge = true
+      if (x === 0 || x === width - 1 || y === 0 || (kind !== 'prop' && y === height - 1)) edge = true
     }
   }
   const actual = last < 0 ? 0 : last - first + 1
   const bodyWidth = right - left + 1
+  return { left, first, right, last, actual, bodyWidth, outside: outside.size, edge, partial }
+}
+
+export function validatePixelization(image: Rgba, size: PixelizationTargetSize, palette: string[], motion = false): PixelBox {
+  const { width, height } = image
+  if (width !== size.width || height !== size.height) {
+    throw new Error(`캔버스는 ${size.width}×${size.height}칸이어야 합니다. 그림은 ${width}×${height}칸입니다.`)
+  }
+  const { left, first, right, last, actual, bodyWidth, outside, edge, partial } = inspectPixelization(image, palette, size.kind)
   const longSide = Math.max(bodyWidth, actual)
   const errors = [
     size.kind !== undefined && last < 0 && '그림에 불투명한 칸이 없습니다.',
@@ -50,7 +56,7 @@ export function validatePixelization(image: Rgba, size: PixelizationTargetSize, 
       '아이템을 캔버스 가운데에 놓아야 합니다.',
     size.kind === 'prop' && last !== height - 1 && '소품은 캔버스 맨 아랫줄에 닿아야 합니다.',
     !motion && size.kind === undefined && actual !== size.characterHeight && `키는 ${size.characterHeight}칸이어야 합니다. 그림의 키는 ${actual}칸입니다.`,
-    outside.size > 0 && `팔레트 밖 색이 ${outside.size}개 있습니다.`,
+    outside > 0 && `팔레트 밖 색이 ${outside}개 있습니다.`,
     !motion && edge && (size.kind === 'prop' ? '소품의 위와 양옆을 한 칸씩 비워야 합니다.' : '캔버스 테두리 한 칸을 모두 비워야 합니다.'),
     !motion && size.kind === undefined && last >= 0 && last !== height - 2 && '그림 밑에 투명한 한 줄을 남겨야 합니다.',
     partial && '반투명 칸이 있습니다.'

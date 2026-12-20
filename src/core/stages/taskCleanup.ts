@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { CharacterTaskTarget, CleanupAdviceRequest, ConfirmTaskRequest, PixelTaskAction, PixelTaskView, PixelUpstream } from '../../shared/characterTasks'
 import { comparePixelMerge, overlapCellKey, resolvePixelMerge, type PixelMergeComparison } from '../../shared/pixelMerge'
 import { cleanCellSpans, type CleanupOverrides, type CleanupReview, type OverlapPick } from '../../shared/runs'
+import type { StageTarget } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { readCheckSettings } from '../checkSettings'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -246,10 +247,35 @@ async function updateWork(work: PixelWork, state: CleanupState, choice: CleanupC
     linked: [{ name: stateName, after: next as unknown as JsonValue }],
     guard: async () => {
       if (hashJson(hand) !== hashJson(await work.touchStage.readDraft()) ||
-          hashJson(await readCleanupState(work.asset)) !== hashJson(state)) throw new Error('손질 작업본이 바뀌었습니다. 다시 확인해 주세요.')
+          hashJson(await readCleanupState(work.asset)) !== hashJson(work.previous)) throw new Error('손질 작업본이 바뀌었습니다. 다시 확인해 주세요.')
     }
   })
   if (!saved) await saveSelection(work, next, hand)
+}
+
+/** The runner holds the asset graph lock and has validated the pending script result. */
+export async function acceptTaskCleanupRun(target: StageTarget, review: CleanupReview, base: PixelDocument, guard?: () => void): Promise<void> {
+  const ctx = await stageContext({ ...target, stageId: TOUCH })
+  await refuseHeld(ctx.asset.dir, 'edit')
+  const work = await pixelWork(ctx)
+  const { documentHash: sourceHash, reference } = review.plan.source
+  if (!work || documentHash(work.source.document) !== sourceHash ||
+      (reference && hashJson(reference) !== hashJson(work.design))) {
+    throw new Error('손질에 쓰는 픽셀 원본이 바뀌었습니다. 정리를 다시 실행해 주세요.')
+  }
+  if (work.hand?.origin?.pending) throw new Error('손질 실행 결과를 먼저 처리해 주세요.')
+  if (work.upstream) throw new Error('새 디자인을 어떻게 쓸지 골라 주세요.')
+  if (work.state?.proposal || work.state?.needsRebase) throw new Error('기존 정리 제안을 먼저 처리해 주세요.')
+  const choice = { review, base }
+  const state: CleanupState = work.state ?? {
+    schemaVersion: 1, sourceHash: work.sourceHash, review,
+    base: work.clean?.document ?? work.source.document, proposal: null
+  }
+  const { comparison, blockedWhy } = await compareCleanup(work.asset, state.base, base, finalDocument(work, state))
+  if (blockedWhy) throw new Error(blockedWhy)
+  guard?.()
+  if (comparison.overlaps.length) await saveSelection(work, { ...state, proposal: choice })
+  else await updateWork(work, state, choice, comparison, [])
 }
 
 async function createHand(work: PixelWork, state: CleanupState) {

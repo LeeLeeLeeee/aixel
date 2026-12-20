@@ -105,7 +105,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   parseScriptResult?(raw: unknown): S
   scriptPreview?(prepared: P, result: MethodScriptResult): Promise<Pick<RunResult, 'beforePreview' | 'afterPreview'>>
   /** Takes a script result into the stage draft (checks the input version and the person's draft again). */
-  acceptPixelStage?(prepared: P, result: S, runId: string, guard?: () => void): Promise<void>
+  acceptPixelStage?(prepared: P, result: S, runId: string, guard?: () => void, cleanupToTouch?: true): Promise<void>
   /**
    * Takes a fresh document into the stage draft: the result of a run whose AI draft started from a given
    * document (처음부터 다시). The stage keeps the old draft (its history, a reference layer); no cell merge.

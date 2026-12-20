@@ -3,7 +3,7 @@ import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
 import { resize } from '../methods/paint/runPixels'
 import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
-import { pixelTaskRunHash } from './taskCleanup'
+import { acceptTaskCleanupRun, pixelTaskRunHash } from './taskCleanup'
 import { redrawRunning } from './designRedraw'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
@@ -1518,7 +1518,7 @@ async function cleanupResult(
   return { document, checks, proposals, skipped, ...fields, cleanupReview: review }
 }
 
-export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {
+export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void, cleanupToTouch?: true): Promise<void> {
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
@@ -1529,6 +1529,10 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
     await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared
     if (result.cleanupReview) await assertCleanupInputs(prepared, result.cleanupReview.plan)
+    if (cleanupToTouch) {
+      if (!result.cleanupReview || !isCleanupReviewStage(prepared)) throw new Error('캐릭터 정리 결과만 손질로 받을 수 있습니다.')
+      return acceptTaskCleanupRun(prepared.target, result.cleanupReview, result.document, guard)
+    }
     const document = checkedEffectDrawing(prepared, result.document)
     await saveStageArtifacts(ctx, document, { checks: result.checks, proposals: result.proposals, kind: result.kind, skipped: result.skipped })
     await replaceRunDraft(prepared, document, runId, guard)

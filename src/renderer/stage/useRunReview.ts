@@ -36,15 +36,15 @@ const errorText = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
 
 /** `runId`: the run whose result waits, or null. Picks start again when the result's AI draft or the draft changes. */
-export function useRunReview(runId: string | null, readKey: string): RunReview {
+export function useRunReview(runId: string | null, readKey: string, cleanupHistory = false): RunReview {
   const [read, setRead] = useState<{ key: string; result: RunResult | null; error: string | null } | null>(null)
   const [again, setAgain] = useState(0)
   const [keep, setKeep] = useState<Keep>(new Map())
-  const key = runId ? `${runId}|${readKey}|${again}` : ''
+  const key = runId ? `${runId}|${readKey}|${again}|${cleanupHistory}` : ''
   useEffect(() => {
     if (!runId) return setRead(null)
     let live = true
-    void window.aixelRuns.runResult(runId).then((r) => {
+    void window.aixelRuns.runResult(runId, cleanupHistory).then((r) => {
       if (live) setRead(r.ok ? { key, result: r.result, error: null } : { key, result: null, error: r.error })
     }, (error: unknown) => {
       if (live) setRead({ key, result: null, error: errorText(error) })

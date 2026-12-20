@@ -9,13 +9,14 @@ import type { DesignCandidate, PixelizationFit, StageView } from '../../../share
 import { characterTaskGroups, takeDesignStep, type CharacterTab, type CharacterTabState } from '../../workspace/characterTabs'
 import { useCanvasStillPreview } from '../../workspace/CanvasPreview'
 import type { CanvasBarProps } from '../../workspace/CanvasBar'
-import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
+import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import { RUN_END_WORDS } from '../../workspace/runEndWords'
 import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
-import { canvasWords, isEnded } from '../words'
+import { canvasWords, isEnded, ro } from '../words'
 import { ErrorDetail, SideBySideToggle, styleWord } from './DesignRedraw'
 import type { useDesignImprove } from './DesignImprove'
-import type { StepPicture } from './DesignPixelize'
+import { improveStateWord, pixelizeStateWord, type StepPicture } from './DesignPixelize'
+import { useImprovementFit } from './designComparison'
 import { PixelSizeDialog } from '../../common/PixelSize'
 import { DesignRenderPicker } from './DesignRenderPicker'
 import { DesignEraser, type EraserHandle, type EraserState } from './DesignEraser'
@@ -52,6 +53,7 @@ export interface DesignWorkspaceProps {
     restart: boolean
     setRestart: (restart: boolean) => void
     worker: React.ReactNode
+    scope?: string
     send: () => void
     why: string | null
   }
@@ -83,8 +85,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const picked = candidates.find((c) => c.id === stage.design?.pickedId)
   const key = `aixel.designWorkspace:${p.root}:${p.assetId}`
   const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
   const [showDesign, setShowDesign] = useState(() => sessionStorage.getItem(key) !== 'flow')
   const [makingRequest, setMakingRequest] = useState(false)
+  const [recording, setRecording] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [renderPicker, setRenderPicker] = useState(false)
   const [renderNote, setRenderNote] = useState<string | null>(null)
@@ -121,6 +125,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const navigated = useRef(false)
   const setView = model.setView
   const open = useCallback((next: Step): void => {
+    if (next !== step && erasingNow && (erasingSave || (eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 다른 단계를 열까요?')))) return
     navigated.current = true
     setPrior(null)
     setMakingRequest(false)
@@ -129,7 +134,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     setShowDesign(next === '시안 고르기')
     sessionStorage.setItem(key, next === '시안 고르기' ? 'design' : 'flow')
     if (next !== '시안 고르기') setView(next)
-  }, [key, setView])
+  }, [key, setView, step, erasingNow, erasingSave, eraser.changed])
   useEffect(() => {
     const asked = takeDesignStep(p.root, p.assetId)
     if (asked) setPendingStep(STEPS.find((label) => STEP_TABS[label] === asked) ?? null)
@@ -157,8 +162,11 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   }, [key, resultWoke])
   // W90 토리 ⑤: 밀어 보기 and 겹쳐 보기 line the source up on the result's cells; a result kept without that is shown 나란히.
   const shownFit = step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.fit ?? null : null
-  const unaligned = step === '픽셀화' && !!pixel.shown && !pixel.staleWhy && !shownFit
-  const compare = step === '픽셀화' ? (unaligned && overlays(pixelComparison) ? '나란히' : pixelComparison) : comparison
+  const improveFit = useImprovementFit(mapped && step === '이미지 개선' ? improve.before : null, mapped && step === '이미지 개선' ? improve.after : null)
+  const unaligned = step === '픽셀화' ? !!pixel.shown && !pixel.staleWhy && !shownFit
+    : mapped && step === '이미지 개선' && !!improve.after && !improveFit
+  const preferredCompare = step === '픽셀화' ? pixelComparison : comparison
+  const compare = unaligned && overlays(preferredCompare) ? '나란히' : preferredCompare
   const compareSelect = (disabled = false): React.ReactNode => (
     <select className="ws-btn" aria-label="비교 방식" value={compare} disabled={disabled}
       onChange={(event) => {
@@ -200,6 +208,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   let bar: React.ReactNode
   let canvas: React.ReactNode
   let pixelControls: React.ReactNode = null
+  let canvasControls: React.ReactNode
+  let extra: NonNullable<NonNullable<typeof navigation>['todo']>['secondary']
   let state = model.status ?? ''
   let detail: string | null | undefined = model.error ?? model.referenceNotice
   if (prior !== null && (oldPixel || version)) {
@@ -219,7 +229,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         setRenderNote(result.message)
       }).finally(() => setErasingSave(false))
     }
-    next = action('새 시안으로 저장', save, erasingSave ? '저장 중' : locked ? '작업 중' : !eraser.changed ? '지운 곳 없음' : null)
+    next = { ...action('새 시안으로 저장', save, erasingSave ? '저장 중' : locked ? '작업 중' : !eraser.changed ? '지운 곳 없음' : null),
+      pending: mapped && (locked || erasingSave) }
     state = `시안 ${picked.number} 지우는 중`
     bar = (
       <>
@@ -268,6 +279,36 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         }}>그만두기</button> : null}
       </>
     )
+    if (mapped) {
+      const send = action(requestLabel, showRequest, improve.state.kind === 'running' ? '이미지 개선 중' : locked ? '작업 중' : null)
+      const form = <>
+        <label>{request.first || request.restart ? '요청 글' : '고칠 점'} <textarea aria-label="요청 글"
+          value={request.first || request.restart ? stage.designRequest ?? '' : request.reason} readOnly={request.first || request.restart}
+          onChange={(event) => request.setReason(event.currentTarget.value)} /></label>
+        {!request.first && <label><input type="checkbox" checked={request.restart} disabled={!picked}
+          onChange={(event) => request.setRestart(event.currentTarget.checked)} /> 처음부터 다시</label>}
+        <label>시안 <select className="ws-btn" aria-label="시안 수" value={request.count}
+          onChange={(event) => request.setCount(Number(event.currentTarget.value))}>
+          {Array.from({ length: 9 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}장</option>)}
+        </select></label>
+        {request.worker}
+        {request.scope ? <p className="hint">{request.scope}</p> : null}
+        <button className="ws-btn" type="button" disabled={!!request.why || locked}
+          title={request.why ?? undefined} onClick={(event) => {
+            event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()
+            request.send()
+          }}>시안 요청 보내기</button>
+        {request.why && <span className="hint">{request.why}</span>}
+      </>
+      const requestAction = { ...send, openAiOptions: true, aiOptions: form }
+      if (!running) {
+        next = picked ? action(`시안 ${picked.number}${ro(picked.number)} 확정`, () => open('남길 특징'), send.disabledWhy ?? null)
+          : requestAction
+        if (picked) extra = [requestAction]
+      }
+      bar = running ? <button type="button" className="ws-btn" disabled={active.every((r) => r.stopping)}
+        onClick={() => active.forEach((r) => { if (!r.stopping) void window.aixelRuns.cancelRun(r.runId) })}>그만두기</button> : null
+    }
     canvas = candidates.length ? (comparison === '끔' || comparison === '나란히' || candidates.length === 1
       ? <div className="dw-candidates" aria-label="디자인 시안">
           {candidates.map((candidate) => (
@@ -291,8 +332,20 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         <button type="button" className="ws-btn" disabled={locked} onClick={() => { improve.skip(); open('픽셀화') }}>건너뛰기</button>
       </>
     )
-    canvas = model.featurePicture
-    state = `시안 ${picked?.number} · 특징 ${model.featureCount}개`
+    canvas = mapped ? <>{model.numberedPicture}<details className="dw-feature-list" open>
+      <summary>특징 목록</summary>{model.numberedFeatures}
+    </details></> : model.featurePicture
+    state = `시안 ${picked?.number} · ${mapped && !flow.record?.features ? '특징 기록 전' : `특징 ${model.featureCount}개`}`
+    if (mapped) {
+      next = { ...action('이미지 개선으로', () => {
+        setRecording(true)
+        void model.recordFeatures().then((ok) => { if (ok) open('이미지 개선') }).finally(() => setRecording(false))
+      }, locked || recording ? '특징 작업 중' : !flow.record ? '특징을 읽는 중' : null), pending: recording }
+      extra = [action('건너뛰기', () => { improve.skip(); open('픽셀화') }, locked || recording ? '특징 작업 중' : null)]
+      canvasControls = <SideBySideToggle style={model.candidateStyle} on={model.sideBySide}
+        setOn={model.setSideBySide} unreadable={model.styleUnreadable} />
+      bar = null
+    }
   } else if (step === '이미지 개선') {
     const working = improve.state.kind === 'running'
     const ready = improve.state.kind === 'ready'
@@ -309,7 +362,33 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           onClick={() => void improve.start()}>다시 개선</button> : null}
       </>
     )
-    canvas = pair({ name: `시안 ${picked?.number}`, src: improve.before }, { name: '개선한 시안', src: improve.after })
+    if (mapped) {
+      const label = improve.received ? '다시 개선' : '이미지 개선'
+      const start = action(label, () => void improve.start(), improve.why)
+      const ask = { ...start, aiOptions: <>
+        <button className="ws-btn" type="button" disabled={!!improve.why} onClick={(event) => {
+          event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()
+          start.run()
+        }}>{label} 요청 보내기</button>
+        <button className="ws-btn" type="button" onClick={(event) => {
+          event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover()
+          setShowSettings(true)
+        }}>설정 열기</button>
+      </> }
+      next = working ? { ...next, pending: true }
+        : ready ? action('받기 · 픽셀화로', () => {
+          void improve.decide(true).then((ok) => { if (ok) open('픽셀화') })
+        }, locked ? '작업 중' : null)
+          : improve.received ? action('픽셀화로', () => open('픽셀화')) : ask
+      const skip = action('건너뛰기', () => { improve.skip(); open('픽셀화') }, locked ? '작업 중' : null)
+      extra = working ? [action('그만두기', () => void improve.stop())]
+        : ready ? [action('결과 버리기', () => void improve.decide(false), locked ? '작업 중' : null)]
+          : improve.received ? [skip, ask] : [skip]
+      state = improve.state.kind === 'canceled' ? '그만둠' : improveStateWord(improve.state, improve.received, improve.skipped)
+      bar = null
+    }
+    canvas = pair({ name: `시안 ${picked?.number}`, src: improve.before }, { name: '개선한 시안', src: improve.after }, improveFit)
+    if (mapped && model.showFeatures && model.featureCount) canvas = <>{canvas}<div className="dw-improve-features">{model.numberedPicture}</div></>
     if (improve.state.kind === 'failed') detail = improve.state.error
   } else {
     const working = pixel.state.kind === 'draft' || pixel.state.kind === 'ai'
@@ -357,13 +436,54 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       </>
     )
     const shown = pixel.staleWhy ? null : pixel.shown
-    canvas = pair({ name: shown?.picture ? '큰 그림' : shown ? '요청 당시 원본' : sourceWord, src: shown?.picture ?? shown?.source ?? pixel.sourcePicture },
+    const shownSource = shown?.sourceKind === 'improved' ? '개선한 시안'
+      : shown ? (shown.sourceKind === 'design' ? provenance(picked) : '저장된 원본') : sourceWord
+    if (mapped) {
+      const engine = <label>모델 <select className="ws-btn" aria-label="픽셀화 AI" disabled={locked || sizeOpen || !pixel.defaults}
+        value={selected} onChange={(event) => {
+          const tool = RUN_TOOLS.find((option) => option === event.currentTarget.value)
+          if (tool) pixel.selectTool(tool)
+        }}>{engines.map(({ tool, label }) => <option key={tool} value={tool}>{label}</option>)}</select></label>
+      const ask = { ...action(shown ? '다시 픽셀화' : '픽셀화 요청', () => void pixel.start(),
+        sizeOpen ? '목표 크기 고치는 중' : pixel.why), aiOptions: engine }
+      next = working ? next : ready ? { ...next, id: 'take-pixelization', label: '받기 · 손질로' }
+        : pixel.handed && !pixel.staleWhy && p.handoff ? next : ask
+      extra = working ? [action('그만두기', () => void pixel.stop())]
+        : ready ? [ask, action('결과 버리기', () => pixel.decide(false), locked ? '작업 중' : null)]
+          : next !== ask ? [ask] : undefined
+      canvasControls = <>
+        {pixel.target ? <button type="button" className="ws-btn" disabled={locked} onClick={() => setSizeOpen(true)}>{pixel.words}</button> : <span>{pixel.words}</span>}
+        <span>원본 · {shownSource}</span>
+        <select className="ws-btn dw-pixel-source" aria-label="픽셀화 원본" value={pixel.source} disabled={locked || sizeOpen}
+          onChange={(event) => pixel.selectSource(event.currentTarget.value === 'improved' ? 'improved' : 'design')}>
+          <option value="design">{provenance(picked)}</option>
+          <option value="improved" disabled={!improve.received}>개선한 시안</option>
+        </select>
+        <span>팔레트 · {pixel.paletteName}</span>
+      </>
+      state = working ? model.status ?? pixelizeStateWord(pixel.state, !!pixel.received) : pixelizeStateWord(pixel.state, !!pixel.received)
+      bar = null
+    }
+    canvas = pair({ name: mapped ? `원본 · ${shownSource}` : shown?.picture ? '큰 그림' : shown ? '요청 당시 원본' : sourceWord,
+      src: shown?.picture ?? shown?.source ?? pixel.sourcePicture },
       shown ? { name: showDraft ? '앱 초안' : '픽셀화 결과', src: showDraft ? shown.draft : shown.result, pixel: true } : null, shownFit)
+    const facts = !showDraft && shown?.resultFacts
+    if (mapped && facts) {
+      const labels = [
+        facts.outside === null ? null : `팔레트 밖 색 · ${facts.outside}개`,
+        facts.height === null ? null : `키 · ${facts.height}px`,
+        facts.bottomRow === null ? null : `바닥선 · ${facts.bottomRow}줄`
+      ].filter(Boolean)
+      if (labels.length) canvas = <>{canvas}<p className="dw-result-facts">{labels.join(' · ')}</p></>
+    }
     if (pixel.state.kind === 'failed') detail = pixel.state.error
     else if (!working) detail = pixel.staleWhy ?? pixel.heightWhy ?? (shown?.warnings?.join(' · ') || detail)
   }
+  const improvePicture = prior === null && step === '이미지 개선'
+    ? compare === '번갈아 보기' && !flipped ? improve.before ?? improve.after : improve.after ?? improve.before
+    : null
   const still = useCanvasStillPreview(
-    (oldPixel && 'result' in oldPixel ? oldPixel.result : null) ?? (!pixel.staleWhy ? pixel.shown?.result : null) ?? null,
+    (oldPixel && 'result' in oldPixel ? oldPixel.result : null) ?? (step === '픽셀화' && !pixel.staleWhy ? pixel.shown?.result : null) ?? improvePicture ?? (mapped ? model.preview?.src : null) ?? null,
     shownCandidate?.preview ?? version?.preview ?? null, p.basePicture ?? null)
   const assets = flow.redraw.view
   const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
@@ -387,15 +507,16 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }]),
     ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
   ])
-  const canOpenPrior = (): boolean => !erasingSave &&
-    (!erasingNow || !eraser.changed || window.confirm('지운 곳을 저장하지 않았습니다. 버리고 앞선 판을 볼까요?'))
-  const openPrior = (version: number): void => {
-    if (!canOpenPrior()) return
+  const leaveEraser = (): boolean => {
+    if (erasingSave || (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 다른 그림을 볼까요?'))) return false
     setErasing(null)
-    setPrior(version)
+    return true
+  }
+  const openPrior = (version: number): void => {
+    if (leaveEraser()) setPrior(version)
   }
   const versions = stage.versions.map((item) => ({
-    id: `version-${item.version}`, label: `디자인 ${item.version}판`, status: item.version === stage.versions.at(-1)?.version ? '최근 확정' : '확정',
+    version: item.version, id: `version-${item.version}`, label: `디자인 ${item.version}판`, status: item.version === stage.versions.at(-1)?.version ? '최근 확정' : '확정',
     current: prior === item.version, open: () => openPrior(item.version)
   }))
   const comparable = prior === null && !makingRequest && !erasingNow && (step === '시안 고르기' ? !!picked?.preview && !!secondary?.preview
@@ -403,20 +524,30 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const compareMode = compare === '밀어 보기' ? 'wipe' : compare === '겹쳐 보기' ? 'overlay' : compare === '끔' ? null : 'split'
   return (
     <div className={step === '시안 고르기' ? `dw dw-design${makingRequest && prior === null ? ' dw-asking' : ''}` : 'dw'} data-workspace-design="">
-      <WorkspaceFrame root={p.root} localWork={flow.pixelizing ? '픽셀화 중' : undefined} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
+      <WorkspaceFrame primaryShortcut root={p.root} localWork={flow.pixelizing ? '픽셀화 중' : undefined} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
         tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
         {...navigation && {
-          goal: navigation.goal, todo: navigation.todo && { ...navigation.todo, current: STEP_TABS[step] },
+          goal: navigation.goal, todo: navigation.todo && { ...navigation.todo, current: STEP_TABS[step], secondary: extra ?? navigation.todo.secondary },
           map: navigation.map?.map((item) => {
             const label = STEPS.find((label) => STEP_TABS[label] === item.id)
             const tab = label && tabs[STEP_TABS[label]]
             const status = item.kind === 'improve' ? improveStatus(flow.record, improve.skipped) : item.status
-            return tab ? { ...item, status, open: tab.open, lockedWhy: tab.disabledWhy } : item
+            return tab ? { ...item, status, open: tab.open, lockedWhy: tab.disabledWhy }
+              : item.open ? { ...item, open: () => { if (leaveEraser()) item.open?.() } } : item
           })
         }}
         canvasBar={{
-          versions: p.versions && { ...p.versions, allowAction: canOpenPrior }, preview: still.choice,
+          versions: p.versions && { ...p.versions, label: prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : p.versions.label,
+            allowAction: leaveEraser, items: [
+            ...p.versions.items.map((item) => {
+              if (item.id === 'draft') return { ...item, on: prior === null, run: () => { setPrior(null); item.run() } }
+              const saved = mapped ? versions.find(({ id }) => id === item.id) : null
+              return saved ? { ...item, label: saved.label, on: saved.current, run: () => setPrior(saved.version) } : item
+            }),
+            ...(mapped && version ? [action('지난 판 상세', () => p.versions?.items.find(({ id }) => id === `version-${version.version}`)?.run())] : []),
+            ...(step === '픽셀화' && previous ? [action('이전 결과 열기', () => setPrior('pixel'))] : [])
+          ] }, preview: still.choice, controls: canvasControls,
           comparison: { mode: compareMode, available: comparable, splitOnly: unaligned, overlayDisabled: unaligned, shortcut: true,
             setMode: (mode) => {
               const next = mode === null ? '끔' : mode === 'wipe' ? '밀어 보기' : mode === 'overlay' ? '겹쳐 보기' : '나란히'
@@ -431,23 +562,24 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             })) : undefined,
             options: comparable ? <>{compareSelect()}{compareOptions}</> : undefined
           },
-          displays: step === '남길 특징' && prior === null ? [{
+          displays: prior !== null ? undefined : step === '남길 특징' || step === '이미지 개선' ? [{
             id: 'features', label: canvasWords.features, on: model.showFeatures, run: () => model.setShowFeatures(!model.showFeatures)
-          }] : undefined
+          }] : step === '시안 고르기' && picked?.preview ? [action(erasingNow ? '그만두기' : '지우개', () => {
+            if (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버릴까요?')) return
+            setRenderNote(null)
+            setErasing(erasingNow ? null : picked.id)
+          }, erasingSave || locked ? '작업 중' : null)] : undefined
         }}
         showCanvasBackground={step !== '픽셀화'}
-        viewMenu={[action('단계 화면', p.onClassic), ...navigation ? versions.map(v => action(v.label, v.open)) : []]}
+        viewMenu={[action('단계 화면', () => { if (leaveEraser()) p.onClassic() }), ...navigation && !mapped ? versions.map(v => action(v.label, v.open)) : []]}
         side={renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
           <DesignRenderPicker target={{ root: p.root, assetId: p.assetId, stageId: stage.def.id }} disabled={locked}
             onAdded={(message) => { setRenderPicker(false); setRenderNote(message); open('시안 고르기') }} />
         </section> : showSettings ? <section className="dw-side"><button className="ws-btn" type="button" onClick={() => setShowSettings(false)}>닫기</button>
           {p.settings}{flow.useSeg}</section> : undefined}
-        bar={<>
-          {!pixelControls && confirm}
-          {bar}
-        </>} measureTools={step !== '시안 고르기'} toolWidth={step === '시안 고르기' ? 670 + confirmWidth : undefined}
-        state={state.replace('이미지 개선 그만둠 · 받은 시안 그대로', '이미지 개선 그만둠 · 시안 유지')} stateDetail={state} next={next}
+        bar={mapped ? (erasingNow ? null : bar) : <>{!pixelControls && confirm}{bar}</>} measureTools={step !== '시안 고르기'} toolWidth={step === '시안 고르기' ? 670 + confirmWidth : undefined}
+        state={state} stateDetail={state} next={next}
         tools={<>
           <IconButton icon="gear" label="설정" tip="right" toggle={showSettings} onClick={() => setShowSettings(!showSettings)} />
           {step === '시안 고르기' || step === '픽셀화' ? <IconButton icon="blocks" label="3D 렌더" tip="right" toggle={renderPicker}
@@ -455,11 +587,26 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           {step === '픽셀화' && pixel.shown && !pixel.staleWhy && prior === null ? <IconButton icon="image" label="초안" tip="right"
             toggle={showDraft} onClick={() => setShowDraft(!showDraft)} /> : null}
         </>}
-        canvas={<div className="dw-canvas">
-          {pixelControls && <div className="dw-pixel-view">{confirm}{pixelControls}</div>}
-          {step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
+        canvas={<div className="dw-canvas" tabIndex={mapped && step === '시안 고르기' ? 0 : undefined}
+          aria-label={mapped && step === '시안 고르기' ? '시안 그림 칸' : undefined}
+          onKeyDown={(event) => {
+            if (!mapped || step !== '시안 고르기' || locked || prior !== null || erasingNow || showSettings || renderPicker ||
+              event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || pictureShortcutBlocked(event.nativeEvent)) return
+            const candidate = /^[1-3]$/.test(event.key) ? candidates[Number(event.key) - 1] : null
+            if (candidate) { event.preventDefault(); choose(candidate.id) }
+            else if (event.key.toLowerCase() === 'e' && picked?.preview) {
+              event.preventDefault()
+              setRenderNote(null)
+              setErasing(picked.id)
+            }
+          }}>
+          {!mapped && pixelControls && <div className="dw-pixel-view">{confirm}{pixelControls}</div>}
+          {!mapped && step === '남길 특징' && prior === null && !showSettings && !renderPicker ? flow.features : null}
           {canvas}
-          {navigation?.map && still.picture}
+          {mapped && still.picture}
+          {mapped && prior === null && (step === '시안 고르기' || step === '남길 특징') && model.preview?.failed &&
+            <div className="dw-preview-error"><ErrorDetail text={model.preview.failed} />
+              <button className="ws-btn" type="button" onClick={model.preview.retry}>다시 계산</button></div>}
         </div>} palette={null}
         checks={null} undo={erasingNow ? { ...undo, run: () => eraserRef.current?.undo(), disabledWhy: eraser.canUndo && !erasingSave ? null : '되돌릴 지우개 없음' } : undo}
         redo={redo} note={detail ?? p.note ?? renderNote}

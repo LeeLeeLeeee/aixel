@@ -180,10 +180,11 @@ export function RunButton({ pick, label, className = 'btn btn-sm', disabled, onC
   </span>
 }
 
-export function RunPopover({ label, className, arrow, children }: {
-  label: string; className: string; arrow?: boolean; children: ReactNode
+export function RunPopover({ label, className, arrow, children, popoverId }: {
+  label: string; className: string; arrow?: boolean; children: ReactNode; popoverId?: string
 }): React.JSX.Element {
-  const id = useId()
+  const generatedId = useId()
+  const id = popoverId ?? generatedId
   return <>
     <button type="button" className={arrow ? className.replace('ws-next', 'run-primary') + ' run-arrow' : className} popoverTarget={id} aria-label={label}>{arrow ? '▾' : label}</button>
     <div id={id} popover="auto" className="run-options" aria-label={label}>{children}</div>

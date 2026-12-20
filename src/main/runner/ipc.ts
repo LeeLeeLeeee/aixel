@@ -64,9 +64,9 @@ export function registerRunIpc(): void {
   handleErrorIpc(RUN_IPC.start, '실행 시작', 'ipc-rejected', (_e, request: RunStartRequest) => runs.start(request))
   handleErrorIpc(RUN_IPC.retry, '실행 다시 요청', 'ipc-rejected', (_e, runId: string) => runs.retry(runId), contextOfRun)
   ipcMain.handle(RUN_IPC.cancel, (_e, runId: string) => runs.cancel(runId))
-  handleErrorIpc(RUN_IPC.result, '실행 결과 불러오기', 'read-failed', async (_e, runId: string) => {
+  handleErrorIpc(RUN_IPC.result, '실행 결과 불러오기', 'read-failed', async (_e, runId: string, cleanupHistory?: boolean) => {
     try {
-      return { ok: true, result: await runs.result(runId) }
+      return { ok: true, result: await runs.result(runId, cleanupHistory === true) }
     } catch (error) {
       captureError(error)
       return { ok: false, error: errorText(error) }

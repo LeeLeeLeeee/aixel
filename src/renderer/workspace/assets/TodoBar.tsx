@@ -1,9 +1,9 @@
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { RunView } from '../../../shared/runs'
-import { RunButton } from '../../common/RunChoice'
+import { RunButton, RunPopover } from '../../common/RunChoice'
 import { RunLoginButton } from '../../common/RunLoginHelp'
-import { aiRun, generationWarning, usualTime, waitText } from '../runWaitWords'
+import { aiRun, generationWarning, usualTime, waitText, waitWords } from '../runWaitWords'
 import type { CharacterStep } from '../../../shared/characterSteps'
 import { mapWords, stepWords } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
@@ -29,6 +29,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
   showBlock: () => void
 }): React.JSX.Element {
   const { step, next, run, history = [] } = p
+  const aiOptionsId = useId()
   const [name, why, done] = stepWords[step.kind]
   const waiting = (p.running ?? step.running) || next?.id === 'stop'
   const live = run && aiRun(run) && (run.state === 'running' || run.state === 'queued')
@@ -43,6 +44,18 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
   }
   const task = next?.aiTask
   const usual = task && usualTime(history, task, run?.target.stageId ?? (next.id === 'fit' || task === 'blocks' ? MANNEQUIN_STAGE : 'motion'))
+  const options = (cmd: WorkspaceCommand, primary: boolean, run: () => void, reason?: string | null): React.JSX.Element => {
+    const className = primary ? reason ? 'ws-next ws-blocked' : 'ws-next' : 'ws-btn'
+    const id = aiOptionsId + encodeURIComponent(cmd.id)
+    return <span key={cmd.id} className="run-split">
+      <button type="button" className={className} disabled={primary ? cmd.pending : !!cmd.disabledWhy}
+        title={cmd.disabledWhy ?? undefined} popoverTarget={cmd.openAiOptions && !reason ? id : undefined}
+        onClick={cmd.openAiOptions && !reason ? undefined : run}>
+        {primary && reason ? mapWords.blocked : waitWords.button(cmd.label)}
+      </button>
+      <RunPopover popoverId={id} label={`${cmd.label} · ${waitWords.choose}`} className="ws-btn" arrow>{cmd.aiOptions}</RunPopover>
+    </span>
+  }
   return <section className="ws-todo" aria-label={mapWords.todo}>
     <div className="ws-todo-text">
       <div><strong>{p.name ?? step.name ?? name}</strong>
@@ -57,9 +70,9 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
       {live ? <RunClock key={run.runId} run={run} history={history} /> : p.state}
     </span>
     <RunLoginButton run={run} />
-    {secondary?.map((cmd) => <button key={cmd.id} type="button" className="ws-btn" disabled={!!cmd.disabledWhy}
+    {secondary?.map((cmd) => cmd.aiOptions ? options(cmd, false, cmd.run) : <button key={cmd.id} type="button" className="ws-btn" disabled={!!cmd.disabledWhy}
       title={cmd.disabledWhy ?? undefined} onClick={cmd.run}>{cmd.id === 'stop' ? mapWords.stop : cmd.label}</button>)}
-    {(!waiting || next?.id === 'back') && next && (next.ai
+    {(!waiting || next?.id === 'back') && next && (next.aiOptions ? options(next, true, click, blocked || null) : next.ai
       ? <RunButton pick={next.ai} blocked={!!blocked} disabled={next.pending} title={next.pending ? next.disabledWhy ?? undefined : undefined}
           className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}
           usual={usual} generations={task === 'check' || task === 'motionPlan' || task === 'blocks' || next.id === 'fit' ? 0 : next.generations}

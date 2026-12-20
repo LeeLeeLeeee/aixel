@@ -518,6 +518,8 @@ export interface RunAcceptRequest {
   previewRevision?: number
   /** The tile workspace only takes candidates that pass their tile checks. */
   requireTileChecks?: true
+  /** Take a character cleanup script result into the pixel touch workspace. */
+  cleanupToTouch?: true
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
   /** Keep the AI picture as an editable-document reference instead of merging its cells. */
@@ -570,8 +572,8 @@ export interface AixelRunsApi {
   /** A body sketch run can be retried and canceled here too. */
   retryRun(runId: string): Promise<RunActResult<AnyRunView>>
   cancelRun(runId: string): Promise<RunActResult<AnyRunView>>
-  /** Null result while the run is not `done`. */
-  runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
+  /** Null while the run is unfinished. Cleanup history can show an accepted character result after the draft changes. */
+  runResult(runId: string, cleanupHistory?: boolean): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
   /** The refreshed stage includes the accepted draft's hash for the next request. */
   acceptRun(request: RunAcceptRequest): Promise<RunAcceptResult>
   repairTile(request: RunTileRepairRequest): Promise<RunTileRepairResult>

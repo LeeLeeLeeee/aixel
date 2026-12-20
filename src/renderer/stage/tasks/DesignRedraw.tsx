@@ -96,7 +96,7 @@ export function mapBox(box: Box, from: Box, to: Box): Box {
 }
 
 /** A picture with the feature boxes drawn over it; `draw` turns the pointer into a box maker. */
-export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pending, pixel = false, sampleId }: {
+export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pending, pixel = false, sampleId, numbers = false, selectedId }: {
   src: string | null
   alt: string
   features: { feature: DesignFeature; color: string; box: Box }[]
@@ -106,6 +106,8 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
   sampleId?: string
   pending?: Box | null
   pixel?: boolean
+  numbers?: boolean
+  selectedId?: string | null
 }): React.JSX.Element {
   const img = useRef<HTMLImageElement>(null)
   const [start, setStart] = useState<{ x: number; y: number } | null>(null)
@@ -141,9 +143,10 @@ export function FeaturePicture({ src, alt, features, shown, draw, onDrawn, pendi
           if (box && box.width > 0 && box.height > 0) onDrawn?.(box)
         } : undefined}>
         <img ref={img} src={src} alt={alt} draggable={false} className={pixel ? 'redraw-pixel' : undefined} />
-        {shown && !sampleId ? features.map(({ feature, color, box }) => (
-          <span key={feature.id} className="redraw-box" style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%`, borderColor: color }}>
-            <span className="redraw-box-name" style={{ background: color }}>{feature.name}</span>
+        {shown && !sampleId ? features.map(({ feature, color, box }, index) => (
+          <span key={feature.id} className="redraw-box" data-selected={feature.id === selectedId || undefined} style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%`, borderColor: color }}>
+            <span className={numbers ? 'redraw-box-name redraw-box-number' : 'redraw-box-name'} style={{ background: color }}
+              aria-label={numbers ? feature.name : undefined}>{numbers ? index + 1 : feature.name}</span>
           </span>
         )) : null}
         {shown && !pixel ? features.map(({ feature: { id, name, sample }, color }) => sample && (
@@ -170,7 +173,7 @@ export type FeatureEdit =
   | { kind: 'add'; name: string; box: Box | null }
 
 /** 남길 특징 card (Features, FeatureEdit, FeatureAdd): rows of a fixed height, scrolled inside; one edit at a time. */
-export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, attach, redraw }: {
+export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, attach, redraw, figure }: {
   record: DesignCandidateRedraw | null
   edit: FeatureEdit | null
   setEdit: (edit: FeatureEdit | null) => void
@@ -179,6 +182,7 @@ export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, at
   onSave: (features: DesignFeature[], removed: DesignFeature[]) => void
   attach: string
   redraw?: React.ReactNode
+  figure?: { selectedId: string | null; select: (id: string) => void }
 }): React.JSX.Element {
   const features = record?.features ?? []
   const removed = record?.removed ?? []
@@ -196,15 +200,20 @@ export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, at
     }
     setEdit(null)
   }
+  const add = <button type="button" className="btn" disabled={off} onClick={() => setEdit({ kind: 'add', name: '', box: null })}>특징 더하기</button>
   return (
-    <section className="card redraw-features" aria-label="남길 특징">
+    <section className={figure ? 'card redraw-features redraw-numbered' : 'card redraw-features'} aria-label="남길 특징">
       <h3>남길 특징 <span className="hint">{record ? count : '고른 시안 없음'}</span></h3>
+      {figure && add}
       <div className="redraw-feature-list">
         {features.map((f, i) => {
           const moving = edit?.kind === 'move' && edit.id === f.id
           return (
             <div key={f.id} className="redraw-feature-row">
-              <span className="redraw-dot" style={{ background: FEATURE_COLORS[i % FEATURE_COLORS.length] }} aria-hidden="true" />
+              {figure ? <button type="button" className="redraw-feature-number" aria-label={`${i + 1}번 특징 · ${f.name}`}
+                aria-pressed={figure.selectedId === f.id} style={{ background: FEATURE_COLORS[i % FEATURE_COLORS.length] }}
+                onClick={() => figure.select(f.id)}>{i + 1}</button>
+                : <span className="redraw-dot" style={{ background: FEATURE_COLORS[i % FEATURE_COLORS.length] }} aria-hidden="true" />}
               <span className="strong redraw-feature-name">{f.name}</span>
               <span className="hint redraw-feature-note">{moving ? '옮기는 중' : f.added ? '더함' : f.note}</span>
               {moving ? (
@@ -248,7 +257,7 @@ export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, at
       </div>
       <p className="hint redraw-attach">{attach}</p>
       <div className="redraw-feature-buttons">
-        <button type="button" className="btn" disabled={off} onClick={() => setEdit({ kind: 'add', name: '', box: null })}>특징 더하기</button>
+        {!figure && add}
         {redraw}
       </div>
     </section>
