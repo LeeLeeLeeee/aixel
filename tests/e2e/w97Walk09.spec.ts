@@ -78,7 +78,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await box.getByRole('button', { name: '자세히', exact: true }).click()
         await expect(page.getByRole('heading', { name: '게임에 보내기' })).toBeVisible()
         await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
-        await button('톨').first().click()
+        await button('작업으로 돌아가기').click()
         await expect(box).toHaveCount(0)
         await button('＋ 동작').click()
         for (const motion of ['걷기', '등불 휘두르기']) {
@@ -359,7 +359,11 @@ test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, te
       try {
         const page = await app.firstWindow()
         await page.setViewportSize({ width: 1280, height: 900 })
-        await expect(page.locator('.ws-state')).toHaveText('모형 없이 AI 계획으로 · 걷기')
+        const state = page.locator('.ws-state')
+        await expect(state).toHaveText('모형을 먼저 확정하면 AI 초안을 쓸 수 있습니다')
+        await page.locator('.ws-crumb-menu').first().click()
+        await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '시트 그림으로 만들기', exact: true }).click()
+        await expect(state).toHaveText('모형 없이 AI 계획으로 · 걷기')
         await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeEnabled()
         const filename = '09-bodyless-motion-map.png'
         await page.screenshot({ path: output ? join(output, filename) : testInfo.outputPath(filename) })
