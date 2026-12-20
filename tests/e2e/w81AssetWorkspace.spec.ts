@@ -958,7 +958,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.locator('.ws-todo')).toContainText('몸을 확정하면 열림')
       await expect(page.locator('.ws-todo')).not.toContainText('몸을 확정하면 열림')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
-      await expect(next).toHaveText('자세 확인으로', { timeout: 15_000 })
+      await expect(next).toHaveText('부위로', { timeout: 15_000 })
       await next.click()
       await expect(next).toHaveText('걷기 열기', { timeout: 15_000 })
 
@@ -1057,7 +1057,10 @@ test('W81 F2: 자세 확인 · 부위 행, 붙는 점 · 도는 점, 몸 틀 겹
       await page.setViewportSize({ width: 1280, height: 760 })
       await expect.poll(() => page.locator('.ws-tools').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
       await page.setViewportSize({ width: 1280, height: 720 })
-      await expect(page.locator('.ws-timeline, .ws-palette')).toHaveCount(0)
+      const timeline = page.getByRole('region', { name: '시간표', exact: true })
+      await expect(timeline.getByRole('group', { name: '부위 품질 검사' })).toBeInViewport({ ratio: 1 })
+      await expect(page.locator('.wt-cut, .ws-palette')).toHaveCount(0)
+      await expect.poll(() => page.locator('.ws-tools').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
       await page.getByRole('button', { name: '도는 점', exact: true }).click()
       await expect(page.getByRole('button', { name: '도는 점', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.wa-body-lines')).toBeVisible()
@@ -1293,11 +1296,15 @@ async function fakeModelFit(libraryRoot: string, model: StageStore<PixelDocument
   return raise
 }
 
-/**
- * W81 joint: wait until the pose can be confirmed, answering 「새로 자르기」 on the second line when cutting the 부위 again
- * asks first (the first cut is not found: the pose task asks the same; its first answer, 「취소」, leads). Returns how many
- * times it was asked.
- */
+async function requestModelFit(page: Page, words?: string) {
+  await page.getByRole('group', { name: '만드는 방법' })
+    .getByRole('button', { name: 'AI로 모형 맞추기 · AI', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'AI 모형 맞추기' })
+  if (words) await dialog.getByRole('textbox', { name: '맞출 곳' }).fill(words)
+  await dialog.getByRole('button', { name: '모형 맞추기 요청 · AI', exact: true }).click()
+}
+
+/** Wait for recalculation, answering the recut question if it appears. */
 async function untilConfirm(page: Page, ready: () => Promise<boolean> = async () => true): Promise<number> {
   const next = page.locator('.ws-next')
   const cut = page.getByRole('button', { name: '새로 자르기', exact: true })
@@ -1309,14 +1316,15 @@ async function untilConfirm(page: Page, ready: () => Promise<boolean> = async ()
       asked++
       return false
     }
-    return (await next.textContent()) === '자세 확인으로' && await next.isEnabled() && await ready()
+    const state = await page.locator('.ws-state').textContent()
+    const calculated = state === '관절과 부위 계산됨' || state === '관절과 부위 작업본을 준비했습니다.'
+    return calculated && (await next.textContent()) === '부위로' && await next.isEnabled() && await ready()
   }, { timeout: 180_000, intervals: [500] }).toBe(true)
   return asked
 }
 
-// W81 joint: 관절 자리에서 자세를 끝까지. 마네킹(이 리그의 몸 틀), AI 모형 맞추기(요청 글은 둘째 줄, 후보는 캔버스에 겹쳐
-// 받기), 받은 모형으로 관절과 부위 다시 계산, 관절 끌기(끌기 한 번이 되돌리기 한 단계)와 다시 계산, 자세 확정, 확정 뒤 옛 관절을
-// 쓰는 동작 알림, 확정 판은 고치지 않음(끌면 새 작업본).
+// W81 joint: 모형에서 몸 틀과 AI 후보를 확인하고, 관절을 끌고 되돌린 뒤 부위를 다시 계산한다.
+// 몸 확정 뒤 옛 관절을 쓰는 동작을 알리고, 관절을 다시 고쳐도 확정 판을 보존한다.
 test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다시 계산 · 자세 확정 · 옛 관절 알림', async () => {
   test.setTimeout(600_000)
   const { fixture, assetId, open } = await tallCopy('W81 joint')
@@ -1344,20 +1352,18 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       await expect(page.getByRole('textbox', { name: '만들 동작 이름' })).toHaveCount(0, { timeout: 300_000 })
       await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
 
-      // 관절: the 마네킹 is the 모형's body plan, the only one this rig reads.
-      await menu(/^관절/)
-      await expect(currentStage(page)).toContainText('관절')
-      const mannequin = page.getByRole('combobox', { name: '마네킹' })
-      await expect(mannequin).toBeVisible()
-      await expect(mannequin.locator('option:checked')).toContainText('마네킹 · ')
-      expect(await mannequin.locator('option:not([disabled])').count()).toBe(1)
+      await menu(/^모형$/)
+      await expect(currentStage(page)).toHaveText('모형')
+      await page.locator('.ws-crumb-menu').filter({ hasText: '모형' }).click()
+      const modelMenu = page.getByRole('menu', { name: '모형', exact: true })
+      const plan = modelMenu.getByRole('menuitem').filter({ hasText: / \d+판$/ })
+      await expect(plan).toHaveCount(1)
+      await expect(plan).toBeDisabled()
+      await expect(modelMenu.getByRole('menuitem', { name: '몸 틀 열기', exact: true })).toBeEnabled()
+      await page.keyboard.press('Escape')
 
-      // AI 모형 맞추기: the words on the second line, the candidate over the canvas, then 받기.
       await shot(page, 'j0-model-action')
-      await page.getByRole('button', { name: 'AI로 모형 맞추기' }).click()
-      await page.getByRole('textbox', { name: '맞출 곳' }).fill('왼팔을 그림의 팔에 맞춰 주세요')
-      await expect(next).toHaveText('모형 맞추기 요청 · AI')
-      await next.click()
+      await requestModelFit(page, '왼팔을 그림의 팔에 맞춰 주세요')
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 120_000 })
       await expect(page.locator('.wa-candidate[aria-label="모형 후보"] img')).toBeVisible()
@@ -1368,6 +1374,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       await next.click()
       await expect.poll(async () => mannequinLayer((await (await stageOf(MANNEQUIN_STAGE)).readDraft()).document)?.layer.mannequin.rest['arm_l_up.raise']).toBe(raise + 5)
       // The 관절 and 부위 are worked out again from the new 모형; then the pose can be confirmed.
+      await openTab(page, /^관절$/)
+      await expect(currentStage(page)).toHaveText('관절')
       await untilConfirm(page)
       expect(await draftHash('05-joints')).not.toBeNull()
       const parts1 = await draftHash('06-parts')
@@ -1402,14 +1410,13 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
 
       // 자세 확정: 모형, 관절 and 부위 each a new 판; the walk built on the old ones is said.
       await next.click()
-      await expect(next).toHaveText('자세 확정')
+      await expect(next).toHaveText('몸 확인하고 확정')
       await next.click()
       await expect.poll(() => latest('06-parts'), { timeout: 30_000 }).toBe(v.parts + 1)
       expect([await latest(MANNEQUIN_STAGE), await latest('05-joints')]).toEqual([v.model + 1, v.joints + 1])
       await expect(page.locator('.ws-state')).toContainText('옛 관절 쓰는 동작 1', { timeout: 15_000 })
-      await page.locator('.ws-checks-btn').click()
-      await expect(page.locator('.ws-check').first()).toContainText('옛 관절을 쓰는 동작 · 걷기')
-      await page.keyboard.press('Escape')
+      await expect(page.getByRole('region', { name: '시간표', exact: true })
+        .getByRole('button', { name: '옛 관절을 쓰는 동작 · 걷기', exact: true })).toBeVisible()
       await shot(page, 'j3-confirmed')
 
       // A confirmed 판 is not changed: a drag after it makes a new draft.
@@ -1443,20 +1450,20 @@ test('W81 joint: AI 모형 맞추기와 자세 확정이 모형 · 관절 · 부
     const before = await confirmed(fresh)
     await fakeModelFit(fresh.fixture.library.root, new StageStore<PixelDocument>(await openAsset(fresh.fixture.library, fresh.assetId), MANNEQUIN_STAGE))
 
-    // 새 작업 화면: 관절 → AI로 모형 맞추기 → 받기 → (다시 계산) → 자세 확정.
+    // 모형에서 후보를 받고, 관절과 부위를 다시 계산한 뒤 몸을 확정한다.
     await fresh.open(async (page) => {
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await openTab(page, /^관절/)
-      await page.getByRole('button', { name: 'AI로 모형 맞추기' }).click()
-      await page.getByLabel('맞출 곳').fill('왼팔을 조금 올려 주세요')
-      await next.click()
+      await openTab(page, /^모형$/)
+      await requestModelFit(page, '왼팔을 조금 올려 주세요')
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 120_000 })
       await next.click()
+      await openTab(page, /^관절$/)
+      await expect(currentStage(page)).toHaveText('관절')
       await untilConfirm(page)
       await next.click()
-      await expect(next).toHaveText('자세 확정')
+      await expect(next).toHaveText('몸 확인하고 확정')
       await next.click()
       await expect.poll(async () => (await confirmed(fresh))[2].version, { timeout: 30_000 }).toBe(before[2].version + 1)
     })
@@ -1470,7 +1477,7 @@ test('W81 joint: AI 모형 맞추기와 자세 확정이 모형 · 관절 · 부
 })
 
 // W82 I5 (2차 리뷰 6): 덩어리가 몸의 첫 일이라, 관절 없는 캐릭터는 덩어리 탭으로 열리고 자동 계산은 하지 않는다(W81jointfix의
-// 스스로 계산해 관절 자리로 가던 흐름을 바꿈). AI 모형 맞추기 실패 이유와 다시 요청은 관절이 있는 자리에서 그대로 본다.
+// 스스로 계산해 관절 자리로 가던 흐름을 바꿈). AI 모형 맞추기 실패 이유와 다시 요청은 모형에서 본다.
 test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 계산하지 않음 · AI 실패 이유와 다시 요청', async () => {
   test.setTimeout(300_000)
   const copy = await tallCopy('W81 jointfix 첫 맞춤')
@@ -1503,18 +1510,19 @@ test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 �
       await openTab(page, '관절')
       await expect(currentStage(page)).toContainText('관절', { timeout: 120_000 })
       await expect(jointRow(page, '골반')).toBeVisible({ timeout: 60_000 })
-      await expect(next).toHaveText('자세 확인으로', { timeout: 60_000 })
+      await expect(next).toHaveText('부위로', { timeout: 60_000 })
       await expect(next).toBeEnabled()
       await shot(page, 'jf1-joints')
 
-      // The AI fit stops without a result: its reason is said, with 「다시 요청」; closing it brings 「자세 확인으로」 back.
-      await page.getByRole('button', { name: 'AI로 모형 맞추기' }).click()
-      await next.click()
+      await openTab(page, /^모형$/)
+      await requestModelFit(page)
       await expect(state).toContainText('모형 맞추기 실패', { timeout: 60_000 })
       await expect(next).toHaveText('다시 요청')
       await shot(page, 'jf2-fit-failed')
       await page.getByRole('button', { name: '실패 닫기' }).click()
-      await expect(next).toHaveText('자세 확인으로')
+      await expect(next).toHaveText('관절로')
+      await next.click()
+      await expect(next).toHaveText('부위로')
     })
   } finally {
     await copy.fixture.dispose()

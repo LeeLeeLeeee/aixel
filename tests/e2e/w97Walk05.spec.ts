@@ -225,7 +225,7 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         const savedModel = (await model.latestVersion())!
         expect(saved.inputs.find(({ stageId }) => stageId === '05-joints')?.version).toBe(savedJoints.version)
         expect(savedJoints.inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)?.version).toBe(savedModel.version)
-        await expect(page.locator('.ws-state')).toContainText('자세 확정')
+        await expect(page.locator('.ws-state')).toHaveText(/^(자세를 확정함|자세 확정(?: · .+)?)$/)
         await shot(page, '03-자세-확정')
       })
 
@@ -275,7 +275,7 @@ test('W97 05 관절·부위 고치기와 자세 확정', async () => {
         await ready.click()
         await expectNewMotion(page)
         await expect(direction).toContainText('오른쪽 위')
-        await expect(button(page, '걷기 이어서 만들기')).toBeEnabled()
+        await expect(button(page, '걷기 이어서 만들기 · AI')).toBeEnabled()
       })
     })
 

@@ -317,8 +317,22 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             const name = dir ? `${clip}-${dir}` : clip
             const title = `${body.key}/${name}/2D`
             try {
-              if (!dir) await buildMotionSource(page, clip)
-              else {
+              if (!dir) {
+                await buildMotionSource(page, clip)
+                const next = page.locator('.ws-next')
+                await expect(next).toHaveText(/^검토 요청 · AI$|^동작 만들기( · AI)?$|^받기$|^이어서 만들기 · |^다시 요청$/, { timeout: 90_000 })
+                const direction = page.locator('.ws-crumb-menu').nth(1)
+                if (!(await direction.innerText()).includes('기준 방향')) {
+                  // The press can stop on another direction after building the base.
+                  await expect(next).toHaveText('받기')
+                  await next.click()
+                  await expect(next).toHaveText('검토 요청 · AI', { timeout: 30_000 })
+                  await direction.click()
+                  await page.getByRole('menu', { name: '방향' })
+                    .getByRole('menuitemcheckbox', { name: '기준 방향', exact: true }).click()
+                }
+                await expect(direction).toContainText('기준 방향')
+              } else {
                 await page.locator('.ws-crumb-menu').nth(1).click()
                 const label = DIRECTION_WORDS.ne
                 await page.getByRole('menu', { name: '방향' })
