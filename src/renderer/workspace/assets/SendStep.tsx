@@ -114,7 +114,7 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
   const needsDirection = preview?.blockers.some(reason => reason.startsWith('방향 ') || reason.startsWith('부위 ') && reason.includes('방향 단계'))
   const loading = reading && !preview
   const kind = sendActionKind(preview, attempt)
-  const busy = sending || loading || editing
+  const busy = sending || reading || editing
   const canSend = !busy && kind !== 'blocked' && !!preview
   const error = readError ?? (attempt && (attempt.kind !== 'sent' && (attempt.kind !== 'failed' || recent <= attempt.previousExport)) ? attempt.error : null)
   const name = row ? row.label + (row.kind === 'motion' ? ' · 첫 컷' : '') : '보낼 그림'
