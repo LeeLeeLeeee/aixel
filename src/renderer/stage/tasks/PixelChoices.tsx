@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CleanupAdviceRequest, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
-import { cleanCellSpans, modelProblem, type CleanupOption, type CleanupOverrides } from '../../../shared/runs'
+import { cleanCellSpans, modelProblem, type CleanupOption, type CleanupOverrides, type CleanupReview } from '../../../shared/runs'
 import { loadImage, pixels } from '../../common/images'
 import { CleanRulesCard, CleanupReviewCard } from '../Cards'
 import { useCleanupColorSpans, type Mark } from '../Picture'
@@ -9,9 +9,8 @@ import { cleanupAdviceRequest, cleanupChangedRules, explicitCleanupOverrides, ke
 
 export type PixelCleanupFocus = CleanupFocus | { kind: 'changed'; key: string }
 
-export function usePixelCleanupMarks(pixel: PixelTaskView | null, focus: PixelCleanupFocus | null): Mark[] {
-  const review = pixel?.review
-  const colorSpans = useCleanupColorSpans(pixel?.sourcePreview ?? null, focus?.kind === 'color' ? focus.color : null)
+export function usePixelCleanupMarks(review: CleanupReview | null, source: string | null, focus: PixelCleanupFocus | null): Mark[] {
+  const colorSpans = useCleanupColorSpans(source, focus?.kind === 'color' ? focus.color : null)
   return useMemo(() => {
     if (!review || !focus) return []
     const { plan } = review
@@ -52,7 +51,7 @@ function optionDetail(option: CleanupOption, source: ImageData | null): React.JS
   </p>
 }
 
-export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, adviceBusy, error, adviceError }: {
+export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, adviceBusy, adviceOpen, error, adviceError }: {
   pixel: PixelTaskView
   focus: PixelCleanupFocus | null
   onFocus: (focus: PixelCleanupFocus | null) => void
@@ -60,6 +59,7 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
   onAdvice: (request: CleanupAdviceRequest) => void
   busy: boolean
   adviceBusy: boolean
+  adviceOpen?: number
   error?: string | null
   adviceError?: string | null
 }): React.JSX.Element {
@@ -112,7 +112,7 @@ export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, 
         </button>
       </div>
       {canAsk ? (
-        <details>
+        <details key={adviceOpen} open={adviceOpen ? true : undefined}>
           <summary style={{ lineHeight: '36px' }}>{ai.requested ? 'AI 추천 다시 받기' : 'AI 추천 받기'}</summary>
           <form onSubmit={(event) => {
             event.preventDefault()

@@ -7,7 +7,7 @@ import type { BaseMapFile, BaseMapView } from './tileBaseMap'
 import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
-import type { KindPixelizationSize, PixelizationDisplay, PixelizationDraftMethod, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
+import type { KindPixelizationSize, PixelizationDisplay, PixelizationDraftMethod, PixelizationRequest, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -571,6 +571,9 @@ export interface DesignReference {
   kind: 'design' | 'improved'
   origin?: string | null
   fit?: { source: PixelBox; result: PixelBox }
+  /** The names and mapped boxes on this stage's pinned source. Null means no usable record. */
+  features?: DesignFeature[] | null
+  featuresUnavailable?: string
 }
 
 export type StageResult = { ok: true; stage: StageView; message: string | null } | { ok: false; error: string; stage: StageView | null }
@@ -845,6 +848,8 @@ interface PixelizationPictures {
   picture?: string
   source: string
   sourceHash: string
+  sourceKind?: PixelizationRequest['source']
+  resultFacts?: { outside: number | null; height: number | null; bottomRow: number | null }
   draft: string
   result: string
   resultHash: string

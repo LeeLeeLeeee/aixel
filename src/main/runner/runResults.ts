@@ -62,6 +62,7 @@ interface ResultRead {
   runId: string
   view: RunView
   asset: AssetHandle
+  cleanupHistory?: boolean
 }
 
 interface StageAcceptance<P> {
@@ -376,7 +377,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const { empty, ctx, preview, mineDraft, sheet, tilePieces } = await readPixelComparison(l, input)
     const acceptedClean = input.view.decision === 'accepted' && input.view.target.stageId === '03-clean' &&
       mineDraft?.origin?.runId === input.runId
-    if (input.view.decision !== 'waiting' && !acceptedClean) return empty
+    const characterCleanHistory = input.cleanupHistory && input.view.decision === 'accepted' && input.view.target.stageId === '03-clean' &&
+      input.asset.meta.kind === 'character' && input.asset.meta.method === 'pixel'
+    if (input.view.decision !== 'waiting' && !acceptedClean && !characterCleanHistory) return empty
     const tile = isTileKind(input.asset.meta.kind)
     const original = await readScriptResult(l)
     const repair = input.view.decision === 'waiting' && !original.methodScript && tile ? await readRepair(l, original.document) : null
@@ -386,7 +389,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ...readCleanFields('cleaned' in script ? script.cleaned : null, 'cleanedCells' in script ? script.cleanedCells : null),
       ...(review ? { cleanupReview: review } : {})
     }
-    if (acceptedClean) {
+    if (acceptedClean && !characterCleanHistory) {
       const aiHash = documentHash(script.document)
       return aiHash === empty.draftHash ? { ...empty, aiHash, ...cleanup } : empty
     }
@@ -692,10 +695,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   return {
     readScriptResult,
     repairTile,
-    async read(l: L, runId: string): Promise<RunResult> {
+    async read(l: L, runId: string, cleanupHistory = false): Promise<RunResult> {
       const { view } = l.record
       const asset = await openTarget(view.target)
-      return handlersFor(l.record.method, view.worker).read(l, { runId, view, asset })
+      return handlersFor(l.record.method, view.worker).read(l, { runId, view, asset, cleanupHistory })
     },
     async accept(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
       assertCurrentEffectFrameRun(view)

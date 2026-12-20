@@ -356,7 +356,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
             run: () => p.onStage(taskEntryStage(nextTask, view)) }
             : nextStage ? { id: nextStage.def.id, label: nextStage.def.label, run: () => p.onClassic?.(nextStage.def.id) }
               : finished ? { id: 'send', label: '게임에 보내기', run: p.onSend, disabledWhy: finished.send.lockedWhy } : null
-        }} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
+        }} root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} runs={runs} compare={compare}
           checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setPixelStartedAt={setPixelStartedAt} setFailed={setFailed} reload={p.reload}
           // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
           onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}

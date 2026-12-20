@@ -82,6 +82,8 @@ export interface CharacterNavigation {
 /** A thing a person can do from a menu, the status bar or the second line. */
 export interface WorkspaceCommand {
   ai?: ReturnType<typeof useRunChoice>
+  openAiOptions?: boolean
+  aiOptions?: React.ReactNode
   generations?: number
   aiTask?: RunView['task']['kind']
   /** Keep a disabled action's caption and position instead of opening the check list. */

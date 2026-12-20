@@ -100,7 +100,7 @@ export interface Runner {
   valueRuns(root: string, requestId: string): Promise<RunView<ValueRequestRunTarget>[]>
   retry(runId: string, root?: string): Promise<RunActResult<AnyRunView>>
   cancel(runId: string, reason?: string): Promise<RunActResult<AnyRunView>>
-  result(runId: string): Promise<RunResult | null>
+  result(runId: string, cleanupHistory?: boolean): Promise<RunResult | null>
   repairTile(request: RunTileRepairRequest): Promise<RunTileRepairResult>
   previewCleanup(request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult>
   accept(request: RunAcceptRequest): Promise<RunActResult>
@@ -1774,11 +1774,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     openTarget, savedPreparation, preparedOf, assertCurrentEffectFrameRun, decide, refuse
   })
 
-  const result = async (runId: string): Promise<RunResult | null> => {
+  const result = async (runId: string, cleanupHistory = false): Promise<RunResult | null> => {
     const l = runs.get(runId)
     // A body sketch run has no result to take: its pictures are the sketch's candidates.
     if (!l || l.record.view.state !== 'done' || !isAssetLive(l)) return null
-    return results.read(l, runId)
+    return results.read(l, runId, cleanupHistory)
   }
 
   const repairTile = async (request: RunTileRepairRequest): Promise<RunTileRepairResult> => {

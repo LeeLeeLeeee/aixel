@@ -19,9 +19,9 @@ import { decodePng, pixelAt, type Rgba } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore } from '../stage'
 import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
-import { DESIGN, readCharacterSpec, stageAsset, stageContext } from './character'
+import { DESIGN, TOUCH, readCharacterSpec, stageAsset, stageContext } from './character'
 import { pngUrl } from './pictures'
-import { validatePixelization } from './pixelization'
+import { inspectPixelization, validatePixelization } from './pixelization'
 import { readCandidateDesignStyle } from './stylePrompts'
 import { designReferenceOrigin, graphLock, pinnedStage, readCandidates } from './state'
 
@@ -223,7 +223,16 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
 }
 
 async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecord & PixelizationPictures) {
-  const [source, draft, result] = await Promise.all([saved.source, saved.draft, saved.result].map((ref) => blobUrl(asset, ref)))
+  const [source, draft, resultBytes] = await Promise.all([
+    blobUrl(asset, saved.source), blobUrl(asset, saved.draft), asset.blobs.get({ hash: saved.result.hash, ext: 'png' })
+  ])
+  const result = pngUrl(resultBytes)
+  const facts = inspectPixelization(decodePng(resultBytes), saved.palette ?? [], saved.targetSize.kind)
+  const resultFacts = {
+    outside: saved.palette?.length && !facts.partial ? facts.outside : null,
+    height: facts.last >= 0 ? facts.actual : null,
+    bottomRow: facts.last >= 0 ? facts.last + 1 : null
+  }
   const { pictureFit, picture } = saved
   const fit = pictureFit && picture ? { ...pictureFit, sourceSize: { width: picture.width, height: picture.height },
     resultSize: { width: saved.result.width, height: saved.result.height } } : saved.fit && {
@@ -231,7 +240,8 @@ async function pixelizationPictures(asset: AssetHandle, saved: PixelizationRecor
     sourceSize: { width: saved.source.width, height: saved.source.height }, resultSize: { width: saved.result.width, height: saved.result.height }
   }
   return {
-    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result,
+    runId: saved.runId, at: saved.at, targetSize: saved.targetSize, source, sourceHash: saved.source.hash, draft, result, resultFacts,
+    ...(saved.sourceKind && { sourceKind: saved.sourceKind }),
     ...(picture && picture.hash !== saved.source.hash && { picture: await blobUrl(asset, picture) }),
     ...(saved.warnings?.length && { warnings: saved.warnings }),
     resultHash: saved.result.hash, ...(saved.draftMethod && { draftMethod: saved.draftMethod }), ...(fit && { fit })
@@ -573,7 +583,7 @@ export async function designReferenceRecord(asset: AssetHandle, version: number,
   const file = await readFile(asset)
   const record = candidateId ? file.candidates[candidateId] : null
   const improved = (record?.improved ?? record?.received)?.original
-  return { improved: isBlobRef(improved) && improved.ext === 'png' ? improved : undefined, fit: file.referenceFits?.[version] }
+  return { improved: isBlobRef(improved) && improved.ext === 'png' ? improved : undefined, fit: file.referenceFits?.[version], features: record?.features ?? null }
 }
 
 export async function readDesignReference(target: Pick<StageTarget, 'root' | 'assetId'> & { stageId?: string }): Promise<DesignReference | null> {
@@ -632,10 +642,28 @@ export async function readDesignReference(target: Pick<StageTarget, 'root' | 'as
   const dimensions = fit && decodePng(bytes)
   const source = fit && dimensions && normalized(fit.source, dimensions.width, dimensions.height)
   const result = fit && normalized(fit.result, fit.width, fit.height)
+  const matchingFit = source && result && isBox(source) && isBox(result) ? { source, result } : null
+  let features: DesignReference['features']
+  let featuresUnavailable: string | undefined
+  if (target.stageId === TOUCH && pinned) {
+    if (!record.features) featuresUnavailable = '남길 특징 기록 없음'
+    else if (!matchingFit || candidate?.blob !== image.hash) featuresUnavailable = '작업본과 특징을 맞출 값 없음'
+    else features = record.features.flatMap((feature) => {
+      const { source, result } = matchingFit
+      const { box } = feature
+      const x = Math.max(0, result.x + (box.x - source.x) / source.width * result.width)
+      const y = Math.max(0, result.y + (box.y - source.y) / source.height * result.height)
+      const right = Math.min(1, result.x + (box.x + box.width - source.x) / source.width * result.width)
+      const bottom = Math.min(1, result.y + (box.y + box.height - source.y) / source.height * result.height)
+      if (x >= right || y >= bottom) return []
+      return [{ id: feature.id, name: feature.name, note: feature.note, box: { x, y, width: right - x, height: bottom - y } }]
+    })
+  }
   return {
     src: pngUrl(bytes), kind,
     ...(referenceOrigin !== undefined && { origin: referenceOrigin }),
-    ...(source && result && isBox(source) && isBox(result) && { fit: { source, result } })
+    ...(matchingFit && { fit: matchingFit }),
+    ...(features && { features }), ...(featuresUnavailable && { featuresUnavailable })
   }
 }
 

@@ -7,7 +7,8 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { appendDesignCandidates, createCharacter } from '../../src/core/stages'
+import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
+import { readCandidates } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createStyleDraft, pinAssetStyle, publishStyleDraft, putStyleImages, readStyle } from '../../src/core/styles'
 import type { DesignRedrawView } from '../../src/shared/stages'
@@ -120,7 +121,6 @@ async function expectBlocked(page: Page, reason: string) {
   await next(page).click()
   await expect(page.locator('.ws-todo-warn')).toHaveText(reason)
 }
-const confirmDesign = (page: Page) => button(page, '현재 그림으로 디자인 확정')
 const pickFirst = async (page: Page) => {
   const first = page.getByRole('button', { name: '시안 1', exact: true })
   await expect(first).toBeEnabled({ timeout: 60_000 })
@@ -186,9 +186,10 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
       await characterName(page).click()
       await pickFirst(page)
       await next(page).click()
-      await expectBlocked(page, '화풍 찾을 수 없음')
       await expect(button(page, '대표 그림과 나란히 · 끔')).toBeDisabled()
       await expect(page.locator('.redraw-toggle-wrap')).toContainText('찾을 수 없음')
+      await next(page).click()
+      await expectBlocked(page, '화풍 찾을 수 없음')
       await openStage(page, /^픽셀화$/)
       await expectBlocked(page, '화풍 찾을 수 없음')
       await shot(page, 'f03-missing')
@@ -201,9 +202,9 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
       await characterName(page).click()
       await pickFirst(page)
       await next(page).click()
-      await expect(next(page)).toHaveText('이미지 개선')
+      await expect(next(page)).toHaveText('이미지 개선으로')
       await expect(next(page)).toBeEnabled()
-      await expect(features(page).locator('.redraw-attach')).toHaveText('이미지 개선·픽셀화 참고 · 특징 0 · 화풍 없음')
+      await expect(features(page).getByRole('button', { name: '특징 더하기' })).toBeVisible()
       await expect(button(page, '대표 그림과 나란히 · 끔')).toBeDisabled()
       await expect(page.locator('.redraw-toggle-wrap')).toContainText('화풍 없음')
 
@@ -216,8 +217,9 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
       await characterName(page).click()
       await pickFirst(page)
       await next(page).click()
-      await expectBlocked(page, '화풍 사본 읽을 수 없음')
       await expect(page.locator('.redraw-toggle-wrap')).toContainText('화풍 사본 읽을 수 없음')
+      await next(page).click()
+      await expectBlocked(page, '화풍 사본 읽을 수 없음')
     } finally {
       await app.close()
     }
@@ -246,6 +248,10 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     const asset = await character(lib, '초롱', style, undefined, 'quarter')
     await writeFile(profileFile, JSON.stringify({ ...profile, version: 2, tileSize: { width: 32, height: 32 } }))
     await character(lib, '횃불', style)
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const [candidate] = await readCandidates(asset)
+    await pickCandidate(target, candidate.id)
+    await new StageStore<PixelDocument>(asset, '01-design').commitVersion('human')
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ expectedModel: 'opus', style: { pixelize: { waitMs: 1500 } } })
@@ -256,33 +262,29 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       const reopen = async () => {
         await button(page, '라이브러리').click()
         await button(page, '초롱').click()
-        // A confirmed design opens on 픽셀 손질.
-        await waitForTaskScreen(page, '픽셀 손질')
         await toTaskScreen(page, '디자인 고르기')
         await waitForTaskScreen(page, '디자인 고르기')
       }
       await button(page, '초롱').click()
-      await waitForTaskScreen(page, '디자인 고르기')
+      await toTaskScreen(page, '디자인 고르기')
       await pickFirst(page)
-      await expect(confirmDesign(page)).toBeEnabled({ timeout: 60_000 })
-      await confirmDesign(page).click()
-      await expect.poll(() => new StageStore<PixelDocument>(asset, '01-design').latestVersion(), { timeout: 60_000 }).toMatchObject({ version: 1 })
 
       // 리뷰 3·7: the 시안 request waits; the screen left and opened again gets the answer.
       await openStage(page, /^남길 특징$/)
-      await expect(next(page)).toHaveText('이미지 개선')
+      await expect(next(page)).toHaveText('이미지 개선으로')
       await next(page).click()
-      await expect(status(page)).toHaveText(/^이미지 개선 중/)
+      await button(page, '이미지 개선 · AI').click()
+      await expect(status(page)).toHaveText(/^개선 중/)
       await openStage(page, /^시안$/)
-      await button(page, '시안 다시 요청').click()
+      await expect(button(page, '시안 다시 요청 · AI')).toBeDisabled()
       await expectBlocked(page, '이미지 개선 중')
       await reopen()
       await openStage(page, /^이미지 개선$/)
-      await expect(status(page)).toHaveText(/^이미지 개선 중/)
+      await expect(status(page)).toHaveText(/^개선 중/)
       await fake.release({ state: 'improved', original: a })
-      await expect(status(page)).toHaveText('이미지 개선 · 받기 전')
+      await expect(status(page)).toHaveText('받기 전')
       await next(page).click()
-      await expect(status(page)).toHaveText('개선한 시안 받음')
+      await expect(page.getByLabel('픽셀화 원본')).toHaveValue('improved')
 
       // 목표 바꾸기: 48×48px · 키 40px, then 픽셀화 answers at that size.
       await page.locator('header.top').getByRole('button', { name: '설정', exact: true }).click()
@@ -293,13 +295,15 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await expect(settings).toContainText('저장됨')
       await button(page, '닫기').click()
 
-      const openSize = page.locator('.ws-bar-tools').getByRole('button', { name: /×.*px.*키/ })
+      const openSize = pictureTools(page).getByRole('button', { name: /×.*px.*키/ })
       const size = page.getByRole('dialog', { name: '크기' })
-      const engine = page.locator('.ws-bar-tools').getByLabel('픽셀화 AI')
+      const engine = page.getByLabel('픽셀화 AI')
+      await button(page, '픽셀화 요청 · AI와 모델 고르기').click()
       await expect(engine).toBeVisible()
       await engine.selectOption('agy')
       await expect(engine.locator('option:checked')).toHaveText('agy · gemini-4-neon-medium')
       await engine.selectOption('codex')
+      await page.keyboard.press('Escape')
       const tool = size.getByLabel('픽셀화 AI')
       const apply = size.getByRole('button', { name: '크기 적용' })
       await openSize.click()
@@ -328,9 +332,9 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await apply.click()
       await expect(openSize).toHaveText(/48×48px · 키 40px/)
       await next(page).click()
-      await expect(status(page)).toHaveText(/^손질 1\/1/)
+      await expect(status(page)).toHaveText(/^(큰 그림|격자 복원|손질 1\/1)/)
       await expect(openSize).toBeDisabled()
-      await expect(status(page)).toHaveText('픽셀화 · 받기 전', { timeout: 60_000 })
+      await expect(status(page)).toHaveText('받기 전', { timeout: 60_000 })
       expect((await ai.styleCalls()).at(-1)).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'opus' })
       await expect(openSize).toBeEnabled()
       const pictures = page.locator('.dw-pictures')
@@ -338,7 +342,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       const pending = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.last
       expect(pending?.targetSize).toEqual({ width: 48, height: 48, characterHeight: 40 })
 
-      const take = button(page, '받기 · 픽셀 손질로')
+      const take = button(page, '받기 · 손질로')
       const source = page.getByLabel('픽셀화 원본')
       await source.selectOption('design')
       await expect(take).toHaveCount(0)
@@ -379,7 +383,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       const { palette, result } = Object.values(stored.candidates)[0].pixelization.last
       const hash = documentHash(pixelDocument(48, 48, palette, { hash: result.hash, ext: result.ext }))
       const checksFile = join(new StageStore<PixelDocument>(asset, '02-pixel').dir, 'checks', `${hash}.json`)
-      await mkdir(checksFile)
+      await mkdir(checksFile, { recursive: true })
       try {
         await take.click()
         await waitForTaskScreen(page, '디자인 고르기')
@@ -399,9 +403,9 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await assetSettings(page).click()
       const use = page.getByRole('group', { name: '쓸 그림' })
       await use.getByRole('button', { name: /게임 크기 미리보기/ }).click()
-      await expect(confirmDesign(page)).toBeEnabled()
+      await expect(button(page, '현재 그림으로 디자인 확정')).toHaveCount(0)
       await use.getByRole('button', { name: /픽셀화 결과/ }).click()
-      await expect(confirmDesign(page)).toBeDisabled()
+      await expect(button(page, '현재 그림으로 디자인 확정')).toHaveCount(0)
       await assetSettings(page).click()
 
       // 리뷰 4: another 시안 has its own target, and the confirmed 2판 still shows the received pixels.
@@ -411,8 +415,8 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await expect(second).toHaveAttribute('aria-pressed', 'true')
       await openStage(page, /^픽셀화$/)
       await expect(openSize).not.toContainText('48×48px · 키 40px')
-      await button(page, '보기').click()
-      await page.getByRole('menuitem', { name: /^디자인 2판/ }).click()
+      await pictureTools(page).getByRole('button', { name: /^판 ·/ }).click()
+      await page.getByRole('button', { name: /^디자인 2판/ }).click()
       const confirmed = (await redrawView(page, lib.root, asset.meta.assetId)).confirmed['2']
       await expect(pictures.getByRole('img', { name: '디자인 2판' })).toHaveAttribute('src', confirmed.src)
       await next(page).click()
@@ -421,11 +425,11 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
 
       // 리뷰 3: a failure while the screen was left.
       await openStage(page, /^이미지 개선$/)
-      await button(page, '다시 개선').click()
+      await button(page, '다시 개선 · AI').click()
       await reopen()
       await openStage(page, /^이미지 개선$/)
       await fake.release({ state: 'draw-failed', error: 'AI 응답 없음' })
-      await expect(status(page)).toHaveText('이미지 개선하지 못함')
+      await expect(status(page)).toHaveText('개선하지 못함')
 
       await button(page, '라이브러리').click()
       await button(page, '횃불').click()

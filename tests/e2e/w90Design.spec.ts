@@ -111,20 +111,17 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       // Cells not erased keep their exact bytes.
       expect(changed).toBe(0)
 
-      // ④ 다시 요청 줄: 두 줄 아래에서 그림이 시작하고 다섯 입력 칸을 누를 수 있다.
-      await button(page, '시안 다시 요청').click()
+      // ④ 다시 요청의 다섯 입력 칸과 AI 이름표를 누를 수 있다.
+      await button(page, '시안 다시 요청 · AI').click()
       for (const [width, height] of [[1280, 760], [1280, 800], [1440, 960], [1728, 1117], [1920, 1080]]) {
         await page.setViewportSize({ width, height })
-        const bar = (await page.locator('.ws-bar').boundingBox())!
-        const picks = page.locator('.ws-bar .run-pick')
+        const options = page.locator('.run-options:popover-open')
+        const bar = (await options.boundingBox())!
+        const picks = options.locator('.run-pick')
         await expect(picks).toHaveCount(3)
-        const tools = page.locator('.ws-bar-tools')
+        const tools = options
         await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
-        await expect.poll(() => page.locator('.ws-character-picture').evaluate((el) => {
-          const canvas = el.closest('.ws-canvas')!
-          return el.getBoundingClientRect().top - canvas.getBoundingClientRect().top
-        })).toBe(124)
-        const requestFields = tools.locator('.dw-request, [aria-label="시안 수"], .run-pick select, .run-pick input')
+        const requestFields = tools.locator('textarea[aria-label="요청 글"], [aria-label="시안 수"], .run-pick select, .run-pick input')
         await expect(requestFields).toHaveCount(5)
         for (const field of await requestFields.all()) {
           await expect.poll(() => field.evaluate((el) => {
@@ -154,13 +151,14 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       }
       await page.setViewportSize({ width: 1440, height: 960 })
 
+      await page.keyboard.press('Escape')
       // ⑤ 밀어 보기: 원본의 몸 상자가 결과의 몸 상자와 같은 자리에 온다.
       await choose(page)
       await openStage(page, '픽셀화')
       await ai.setPlan({ style: { pixelize: {} } })
-      await expect(next(page)).toHaveText('픽셀화 요청')
+      await expect(next(page)).toHaveText('픽셀화 요청 · AI')
       await next(page).click()
-      await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
+      await expect(next(page)).toHaveText('받기 · 손질로', { timeout: 60_000 })
       await expect(pictureTools(page).getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       const fitBox = page.locator('.dw-fit[data-aligned]')
       await expect(fitBox).toBeVisible()
@@ -179,7 +177,7 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
         const height = img.naturalHeight * scale
         return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height, objectFit }
       })
-      const sourceImg = await drawn('요청 당시 원본')
+      const sourceImg = await drawn('원본 · 시안 1')
       const resultImg = await drawn(await fitBox.locator('img.dw-pixel').getAttribute('alt') ?? '')
       expect(sourceImg.objectFit).toBe('fill')
       const sx = sourceImg.width / fit.sourceSize.width

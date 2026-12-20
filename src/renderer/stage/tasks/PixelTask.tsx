@@ -3,14 +3,15 @@ import type { CanvasBarProps } from '../../workspace/CanvasBar'
 import { useCanvasStillPreview } from '../../workspace/CanvasPreview'
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, CharacterTaskView, PixelConfirmNext, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
-import type { RunView } from '../../../shared/runs'
+import { cleanCellSpans, type CleanupOverrides, type RunResult, type RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
-import { touchOnlyPicture } from '../stageModel'
+import { cleanupGaps, cleanupGroups, touchOnlyPicture } from '../stageModel'
+import { CleanupReviewCard } from '../Cards'
 import { canvasWords, isEnded, mapWords, paintWaitsFor } from '../words'
 import { useRunReview } from '../useRunReview'
 import { onCut, runMergePaints } from '../runMerge'
-import { usePaintedPreview } from '../../common/images'
+import { useImageSize, usePaintedPreview } from '../../common/images'
 import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, pixelClashAction, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
@@ -19,13 +20,15 @@ import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPi
 import { sideBySideWhy, StyleImagesColumn, useDesignRedrawView } from './DesignRedraw'
 
 import { characterTaskGroups, designTabs } from '../../workspace/characterTabs'
-import { WorkspaceFrame } from '../../workspace/WorkspaceFrame'
-import type { WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
+import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
+import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
 import './designWorkspace.css'
+import { useDesignReference } from '../../common/DesignReference'
 import { IconButton } from '../../common/IconButton'
 
 const TOUCH = '04-touch'
 const PIXEL = '02-pixel'
+const CLEAN = '03-clean'
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -100,6 +103,7 @@ export function PixelTask(p: {
   task: CharacterTaskView
   view: CharacterTasksView
   run: RunView | null
+  runs: readonly RunView[]
   compare: ReturnType<typeof useTaskCompare>
   checkMarks: Mark[]
   busy: boolean
@@ -125,7 +129,8 @@ export function PixelTask(p: {
   }
 }): React.JSX.Element {
   const { root, assetId, task, view, run, compare, busy, setBusy, setMessage } = p
-  const mapped = !!useContext(CharacterStageContext)?.map
+  const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
   const target: CharacterTaskTarget = { root, assetId, taskId: 'pixel' }
   const [{ pixel, upstream }, hold] = useHeldPixel(view)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -135,6 +140,12 @@ export function PixelTask(p: {
   const [base, setBase] = useState<'current' | 'request'>('current')
   const [all, setAll] = useState(false)
   const [showCleanup, setShowCleanup] = useState(false)
+  const [cleanRunId, setCleanRunId] = useState<string | null>(null)
+  const [cleanPreview, setCleanPreview] = useState<RunResult | null>(null)
+  const [adviceOpen, setAdviceOpen] = useState(0)
+  const [checkSettings, setCheckSettings] = useState(0)
+  const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
+  const [showFeatures, setShowFeatures] = useState(false)
 
   // ── 준비: the read leaves view.pixel empty until the candidates are worked out for this pixel draft ──
   const pixelStage = view.stages.find(({ def }) => def.id === PIXEL)
@@ -228,16 +239,76 @@ export function PixelTask(p: {
   }
 
   const pick = usePixelUpstream(upstream, busy, (choice, sourceHash) => void act({ kind: 'upstream', choice, sourceHash }))
-  const cleanupMarks = usePixelCleanupMarks(pixel, clash || upstream ? null : focus)
+  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
+  const cleanRun = mapped && waitingRun?.target.stageId === CLEAN ? waitingRun : null
+  const pastClean = mapped ? p.runs.filter((entry) => entry.target.stageId === CLEAN &&
+    entry.worker.type === 'app' && entry.state === 'done' && entry.decision === 'accepted') : []
+  const shownClean = cleanRun?.runId === cleanRunId ? cleanRun : pastClean.find(({ runId }) => runId === cleanRunId)
+  const viewingClean = !!shownClean && !upstream && !clash
+  const cleanDraftHash = view.stages.find(({ def }) => def.id === CLEAN)?.draft?.documentHash ?? ''
+  const cleanReadOnly = shownClean?.decision === 'accepted'
+  const cleanRead = useRunReview(viewingClean ? cleanRunId : null, cleanDraftHash, cleanReadOnly)
+  const readClean = cleanRead.result?.runId === cleanRunId ? cleanRead.result : null
+  const cleanResult = !viewingClean ? null
+    : cleanPreview?.runId === cleanRunId && (cleanPreview.cleanupReview?.previewRevision ?? 0) > (readClean?.cleanupReview?.previewRevision ?? 0)
+      ? cleanPreview : readClean
+  const cleanReview = cleanResult?.cleanupReview
+  const closeClean = (): void => {
+    setCleanRunId(null)
+    setCleanPreview(null)
+    setActionError(null)
+    setFocus(null)
+  }
+  const openClean = (entry: RunView): void => {
+    setShowCleanup(false)
+    setCleanRunId(entry.runId)
+    setFocus(null)
+    setActionError(null)
+  }
+  const updateClean = async (operation: 'accept' | 'discard' | CleanupOverrides): Promise<void> => {
+    if (!cleanRun || cleanRun.runId !== cleanRunId || busy) return
+    if (operation !== 'discard' && (!cleanResult || !cleanReview || cleanRead.reading)) return
+    setBusy(true)
+    setActionError(null)
+    try {
+      if (operation === 'discard') {
+        const r = await window.aixelRuns.discardRun(cleanRun.runId)
+        if (!r.ok) return setActionError(r.error)
+        setMessage(`실행 ${cleanRun.number} 결과를 버렸습니다. 작업본은 그대로입니다.`)
+      } else if (cleanResult && cleanReview) {
+        const { runId, aiHash, draftHash } = cleanResult
+        const { previewRevision } = cleanReview
+        if (operation !== 'accept') {
+          const r = await window.aixelRuns.previewCleanup({ runId, previewRevision, overrides: operation })
+          if (r.ok) setCleanPreview(r.result)
+          else setActionError(r.error)
+          return
+        }
+        const r = await window.aixelRuns.acceptRun({ runId, aiHash, draftHash, picks: [], previewRevision })
+        if (!r.ok) return setActionError(r.error)
+        setMessage(r.message ?? '정리 결과를 작업본에 받았습니다.')
+      }
+      closeClean()
+      p.reload()
+    } catch (error) {
+      setActionError(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const cleanupMarks = usePixelCleanupMarks(cleanReview ?? pixel?.review ?? null,
+    cleanResult?.beforePreview ?? pixel?.sourcePreview ?? null, clash || upstream ? null : focus)
   const sourceName = '원본 · 게임 크기로 바꾼 그대로'
   const touchOnly = upstream || clash ? null : touchOnlyPicture(task, view.stages)
   const requestPicture = aiClash ? review.result?.beforePreview : null
   const currentPicture = runMerge?.picture ?? clash?.beforePreview ?? null
-  const before = base === 'request' && requestPicture ? { name: '요청 당시', src: requestPicture }
+  const before = cleanResult ? { name: '정리 전', src: cleanResult.beforePreview }
+    : base === 'request' && requestPicture ? { name: '요청 당시', src: requestPicture }
     : aiClash ? { name: '지금 작업본', src: currentPicture }
     : upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
-  const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
+  const after = cleanResult ? { name: '정리 결과', src: cleanResult.afterPreview }
+    : upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
     : clash ? { name: aiClash ? (runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
       : touchOnly ?? { name: mapWords.base(), src: pixel?.finalPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
@@ -250,7 +321,13 @@ export function PixelTask(p: {
   const still = useCanvasStillPreview(after.src,
     view.stages.find(({ def }) => def.id === '01-design')?.versions.at(-1)?.preview ?? null,
     view.stages.find(({ def }) => def.id === TOUCH)?.versions.at(-1)?.preview ?? null)
-  const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]
+  const reference = useDesignReference({ root, assetId, stageId: TOUCH }, 'touch-workspace', true)
+  const size = useImageSize(after.src)
+  const featureBoxes: Mark[] = !upstream && !clash && size && reference.picture?.features
+    ? reference.picture.features.map(({ id, box }, index) => ({
+      key: `feature-${id}`, cell: { x: box.x * size.width, y: box.y * size.height },
+      width: box.width * size.width, height: box.height * size.height, label: String(index + 1), strong: true
+    })) : []
 
   const confirm = async (): Promise<void> => {
     if (!task.confirmHash || clash || upstream) return
@@ -282,7 +359,6 @@ export function PixelTask(p: {
   }
 
   // fix5 (W2-01): a confirmed design with no pixel draft yet; the design task cannot hand it over again (같은 시안).
-  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
   const fromDesign = fromDesignButton(task, pixel, upstream, waitingRun !== null)
   const seeResult = waitingRun && p.onClassic
     ? <button type="button" className={fromDesign ? 'btn btn-primary' : 'btn'} onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button>
@@ -341,7 +417,7 @@ export function PixelTask(p: {
   const showStyle = sideBySide && !!workStyle && !workStyle.missing
   const cleanup = pixel && !clash && !upstream ? (
           <PixelChoices pixel={pixel} focus={focus} onFocus={setFocus} busy={busy}
-            onAction={(a) => void act(a)} adviceBusy={adviceBusy} adviceError={adviceError}
+            onAction={(a) => void act(a)} adviceBusy={adviceBusy} adviceOpen={adviceOpen} adviceError={adviceError}
             onAdvice={(request) => {
               setAdviceBusy(true)
               void window.aixelStages.requestCleanupAdvice(target, request).then((r) => {
@@ -367,28 +443,81 @@ export function PixelTask(p: {
       : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
   const confirmCommand = command('픽셀 손질 확정', () => void confirm(),
     busy ? '작업 중' : task.confirmWhy ?? (!task.confirmHash || !pixel ? '확정할 손질 그림 없음' : null))
-  const next = clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
-    : upstream || toTouch || waitingRun ? null
-      : fromDesign ? command('픽셀 원본 만들기', () => void act({ kind: 'fromDesign' }), busy ? '원본 만드는 중' : fromDesign.lockedWhy)
-        : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand)
-  const checks = pixel?.checks?.checks.filter((check) => !check.ok).map((check) => ({
-    id: check.id, level: check.level === 'block' ? 'block' as const : 'warn' as const, label: check.label, where: ''
+  const checks: WorkspaceCheck[] = upstream || clash ? [] : pixel?.checks?.checks.filter((check) => !check.ok).map((check) => ({
+    id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
+    text: check.text, where: check.amount,
+    spot: check.cells.length ? { cells: check.cells, frameId: check.frameId ?? undefined } : undefined
   })) ?? []
+  const selectCheck = (check: WorkspaceCheck): void => {
+    setReviewMarks(true)
+    setSelectedCheck(check.id)
+    setFocus(null)
+  }
+  const located = checks.filter((check) => check.spot)
+  useEffect(() => {
+    if (!mapped || !located.length) return
+    const key = (event: KeyboardEvent): void => {
+      if (event.key.toLowerCase() !== 'n' || event.metaKey || event.ctrlKey || event.altKey || pictureShortcutBlocked(event)) return
+      event.preventDefault()
+      selectCheck(located[(located.findIndex(({ id }) => id === selectedCheck) + 1) % located.length])
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [mapped, located, selectedCheck])
+  const cells = checks.find(({ id }) => id === selectedCheck)?.spot?.cells
+  const checkMarks: Mark[] = cells?.length
+    ? [{ key: 'selected-check', cell: cells[0], label: null, spans: cleanCellSpans(cells), strong: true, location: true }]
+    : p.checkMarks
+  const marks = upstream ? [] : clash ? (reviewMarks || !mapped ? clashPick.marks : [])
+    : [...cleanupMarks, ...(!viewingClean && (!mapped || reviewMarks) ? checkMarks : [])]
+  const block = mapped && checks.find(({ level }) => level === 'block')
+  const next = clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
+    : upstream ? mapped ? pick.primary : null
+      : viewingClean
+        ? cleanReadOnly ? command('손질로 돌아가기', closeClean)
+          : command('받기 · 손질로', () => void updateClean('accept'), cleanReview && !cleanRead.reading ? null : '정리 결과 대기')
+        : cleanRun ? command('정리 결과 보기', () => openClean(cleanRun))
+          : waitingRun && p.onClassic && mapped ? command('결과 보기 · 단계 화면', () => p.onClassic?.(waitingRun.target.stageId))
+        : fromDesign && (mapped || !waitingRun) ? command(`디자인 ${fromDesign.version}판으로 픽셀 원본 만들기`, () => void act({ kind: 'fromDesign' }),
+          busy ? '원본 만드는 중' : fromDesign.lockedWhy)
+          : toTouch || waitingRun ? mapped && toTouch ? command('손질 단계 화면에서 이어 하기', () => p.onClassic?.(TOUCH)) : null
+            : block ? { ...confirmCommand, disabledWhy: block.text ?? block.label }
+              : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand)
+  const openCleanup = (settings: boolean): void => {
+    setShowCleanup(true)
+    if (settings) setAdviceOpen((n) => n + 1)
+  }
+  const cleanupCommand: WorkspaceCommand = {
+    ...command('정리 후보', () => openCleanup(false)),
+    aiOptions: <>
+      <button type="button" className="ws-btn" onClick={(event) => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); openCleanup(false) }}>후보 열기</button>
+      <button type="button" className="ws-btn" onClick={(event) => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); openCleanup(true) }}>AI 추천 설정</button>
+    </>
+  }
+  const secondary: NonNullable<CharacterNavigation['todo']>['secondary'] = upstream ? pick.secondary
+    : cleanRun || viewingClean ? []
+      : cleanup ? [cleanupCommand]
+      : prepare?.error && prepareKey ? [command('다시 찾기', () => runPrepare(prepareKey))] : navigation?.todo?.secondary
   const panel = clash ? <><PixelClash clash={clash} busy={busy || all} {...clashPick} />
     {!runMerge ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} /> : null}</>
-    : upstream || toTouch || waitingRun ? <div className="dw-side">{buttons}{prepareNote}</div>
-      : showCleanup ? <>{prepareNote}{cleanup}</> : null
+    : !mapped && (upstream || toTouch || waitingRun) ? <div className="dw-side">{buttons}{prepareNote}</div>
+      : !mapped && showCleanup ? <>{prepareNote}{cleanup}</> : null
   const pickBase = (value: 'current' | 'request'): void => {
     setBase(value)
     if (compare.mode === null) compare.setMode?.('wipe')
   }
   return (
     <div className="dw" data-workspace-touch="">
-      <WorkspaceFrame root={root} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
+      <WorkspaceFrame root={root} primaryShortcut
+        {...mapped && navigation && { map: navigation.map, goal: navigation.goal, todo: navigation.todo && { ...navigation.todo, secondary } }} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
         task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
         showCanvasBackground
         viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
-        canvasBar={{ versions: p.versions, comparison: {
+        canvasBar={{ versions: p.versions && { ...p.versions, items: [
+          ...p.versions.items,
+          ...(cleanRun ? [cleanRun, ...pastClean] : pastClean).map((entry) =>
+            command(`실행 ${entry.number} 정리 결과 보기`, () => openClean(entry)))
+        ] }, comparison: {
           mode: compare.mode, setMode: (mode) => compare.setMode?.(mode), shortcut: true, available: !!before.src && !!after.src,
           target: requestPicture && base === 'request' ? '요청 당시' : aiClash && before.src ? canvasWords.beforeReview : before.name || canvasWords.noTarget,
           targets: requestPicture ? [command(canvasWords.beforeReview, () => pickBase('current')), command('요청 당시', () => pickBase('request'))] : undefined,
@@ -398,8 +527,11 @@ export function PixelTask(p: {
             }}>
             <option value="">다른 비교 방식</option><option value="split">나란히</option><option value="1x">1배 나란히</option>
           </select> : undefined
-        }, displays: marks.length ? [{ id: 'marks', label: canvasWords.review, on: reviewMarks,
-          run: () => setReviewMarks(!reviewMarks) }] : undefined, preview: still.choice }}
+        }, displays: [...((clash ? clashPick.marks : checkMarks).length && !viewingClean ? [{ id: 'marks', label: canvasWords.review, on: reviewMarks,
+          run: () => setReviewMarks(!reviewMarks) }] : []),
+          ...(mapped ? [{ id: 'features', label: canvasWords.features, on: showFeatures && !!featureBoxes.length,
+            disabledWhy: featureBoxes.length ? null : reference.picture?.featuresUnavailable ?? reference.status ?? '특징 기록 없음',
+            run: () => setShowFeatures(!showFeatures) }] : [])], preview: still.choice }}
         bar={(clash || p.workspace.cancel || !mapped) ? <>
           {!mapped && <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
             onChange={(event) => {
@@ -424,16 +556,41 @@ export function PixelTask(p: {
         </> : undefined}
         tools={<>
           <IconButton icon="brush" label="직접 칠하기" tip="right" disabledWhy={editCommand.disabledWhy} onClick={editCommand.run} />
-          {cleanup ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
+          {cleanup && !mapped ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
           <IconButton icon="side" label="대표 그림과 나란히" tip="right" toggle={sideBySide && !sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)}
             disabledWhy={sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)} onClick={() => setSideBySide(!sideBySide)} />
         </>}
         canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={compare} before={before.src} after={after.src}
-          beforeName={before.name} afterName={after.name} diff={diff} marks={!mapped || reviewMarks ? marks : []} />{mapped && still.picture}</div>}
+          beforeName={before.name} afterName={after.name} diff={diff} marks={[...marks, ...(showFeatures && !viewingClean ? featureBoxes : [])]} />
+          {mapped && still.picture}
+          {mapped && prepareNote}
+          {viewingClean && shownClean ? <section className="dw-cleanup-review" aria-label="정리 결과 검토">
+            <div className="run-actions">
+              <button type="button" className="ws-btn" data-ws-menu onClick={() => setCheckSettings((n) => n + 1)}>검사 설정</button>
+              {!cleanReadOnly && <>
+                <button type="button" className="ws-btn" onClick={closeClean}>손질로 돌아가기</button>
+                <button type="button" className="ws-btn" disabled={busy} onClick={() => void updateClean('discard')}>결과 버리기</button>
+              </>}
+              {p.onClassic && <button type="button" className="ws-btn" onClick={() => p.onClassic?.(CLEAN)}>정리 단계 화면</button>}
+            </div>
+            {cleanReview ? <CleanupReviewCard key={shownClean.runId} review={cleanReview} groups={cleanupGroups(cleanReview.plan)}
+              gaps={cleanupGaps(cleanReview.plan)} focus={focus?.kind === 'changed' ? null : focus}
+              busy={busy || cleanRead.reading || cleanReadOnly} error={actionError} onFocus={setFocus}
+              onPreview={(overrides) => void updateClean(overrides)} />
+              : cleanRead.error ? <button type="button" className="ws-btn" onClick={cleanRead.reload}>결과 다시 읽기</button>
+                : <p className="hint" role="status">{cleanRead.reading ? '정리 결과 읽는 중' : cleanReadOnly ? '이 실행의 정리 후보 기록이 없습니다.' : '정리 단계 화면에서 이 결과를 이어 갈 수 있습니다.'}</p>}
+          </section> : null}
+          {mapped && !viewingClean && showCleanup && cleanup ? <section className="dw-cleanup-review" aria-label="정리 후보 검토">
+            <div className="run-actions">
+              <button type="button" className="ws-btn" data-ws-menu onClick={() => setCheckSettings((n) => n + 1)}>검사 설정</button>
+              <button type="button" className="ws-btn" onClick={() => { setShowCleanup(false); setFocus(null) }}>손질로 돌아가기</button>
+            </div>
+            {cleanup}
+          </section> : null}</div>}
         side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
-        checks={checks} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
+        checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
         undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
-        note={actionError ?? review.error ?? text ?? p.workspace.note}
+        note={actionError ?? cleanRead.error ?? review.error ?? text ?? p.workspace.note}
         info={workStyle?.name ?? ''} />
     </div>
   )

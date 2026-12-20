@@ -63,6 +63,11 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
     await fixture.ai.setPlan({ designFiles: [redraw, alternate] })
 
     await fixture.run(async (page) => {
+      const pixelizationInApp = () => page.evaluate(async ({ target, id }) => {
+        const result = await window.aixelDesignRedraw.read(target)
+        if (!result.ok) throw new Error(result.error)
+        return result.view.candidates[id].pixelization
+      }, { target, id: originalCandidate.id })
       const control = (name: string | RegExp) => button(page, name)
       const candidate = (number: number) => page.locator('.dw-candidates').getByRole('button', { name: `시안 ${number}`, exact: true })
 
@@ -70,9 +75,9 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await control('등불지기 토리').click()
         await expect(currentStage(page)).toHaveText('시안')
         await page.setViewportSize({ width: 1280, height: 900 })
-        const confirm = control('현재 그림으로 디자인 확정')
+        const confirm = control('시안 1로 확정')
         const confirmX = (await confirm.boundingBox())!.x
-        await control('시안 다시 요청').click()
+        await control('시안 다시 요청 · AI').click()
         await page.getByLabel('요청 글').fill('둥근 모자와 손에 든 작은 등불이 잘 보이게 그려 주세요.')
         await page.getByLabel('시안 수').selectOption('2')
         const worker = page.getByRole('combobox', { name: /AI/ }).first()
@@ -175,20 +180,24 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
 
       await test.step('「남길 특징」 → 「이미지 개선」 → 「개선한 시안 받기」 또는 「건너뛰기」', async () => {
         await candidate(1).click()
-        await control('남길 특징으로').click()
+        await control(/^시안 [12](로|으로) 확정$/).click()
         const features = page.getByRole('region', { name: '남길 특징', exact: true })
         await page.setViewportSize({ width: 1280, height: 900 })
-        await expect(page.locator('.dw-canvas > aside')).toHaveCount(0)
+        await expect(page.locator('details.dw-feature-list')).toBeVisible()
         const image = page.getByAltText('시안 1과 남길 특징', { exact: true })
         await expect(image).toBeVisible()
-        const bounds = (await image.boundingBox())!
-        const addFeature = async (name: string, x: number, y: number, w: number, h: number) => {
-          await features.getByRole('button', { name: '특징 더하기' }).click()
-          await features.getByLabel('새 특징 이름').fill(name)
+        const dragPicture = async (x: number, y: number, w: number, h: number) => {
+          await image.scrollIntoViewIfNeeded()
+          const bounds = (await image.boundingBox())!
           await page.mouse.move(bounds.x + bounds.width * x, bounds.y + bounds.height * y)
           await page.mouse.down()
           await page.mouse.move(bounds.x + bounds.width * (x + w), bounds.y + bounds.height * (y + h), { steps: 4 })
           await page.mouse.up()
+        }
+        const addFeature = async (name: string, x: number, y: number, w: number, h: number) => {
+          await features.getByRole('button', { name: '특징 더하기' }).click()
+          await features.getByLabel('새 특징 이름').fill(name)
+          await dragPicture(x, y, w, h)
           await features.getByRole('button', { name: '새 특징 끝' }).click()
           await expect(features.getByText(name, { exact: true })).toBeVisible()
         }
@@ -201,6 +210,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expect(remove).toHaveCount(5)
         await shot(page, '03-five-features')
         for (const button of await remove.all()) {
+          await button.scrollIntoViewIfNeeded()
           await expect(button).toBeInViewport({ ratio: 1 })
           expect(await button.evaluate((element) => {
             const rect = element.getBoundingClientRect()
@@ -212,26 +222,17 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expect(page.locator('.dw-canvas .redraw-picture').first()).toHaveCSS('background-color', 'rgb(0, 0, 0)')
         await expect(page.getByRole('region', { name: '그림', exact: true })).toHaveAttribute('data-canvas-background', 'black')
         await page.getByLabel('색 표본', { exact: true }).selectOption({ label: '둥근 모자' })
-        await page.mouse.move(bounds.x + bounds.width * 0.46, bounds.y + bounds.height * 0.25)
-        await page.mouse.down()
-        await page.mouse.move(bounds.x + bounds.width * 0.54, bounds.y + bounds.height * 0.32, { steps: 4 })
-        await page.mouse.up()
+        await dragPicture(0.46, 0.25, 0.08, 0.07)
         await expect(page.getByLabel('둥근 모자 색 표본')).toBeVisible()
         await page.getByLabel('색 표본', { exact: true }).selectOption({ label: '둥근 모자' })
         await page.getByRole('button', { name: '일부 지우기' }).click()
         await expect(page.locator('.redraw-drawing .redraw-box-name')).toHaveCount(0)
-        await page.mouse.move(bounds.x + bounds.width * 0.48, bounds.y + bounds.height * 0.27)
-        await page.mouse.down()
-        await page.mouse.move(bounds.x + bounds.width * 0.48 + 2, bounds.y + bounds.height * 0.27 + 2)
-        await page.mouse.up()
+        await dragPicture(0.48, 0.27, 0.008, 0.008)
         await expect(page.getByLabel('둥근 모자 표본에서 지운 부분')).toBeVisible()
         await page.getByLabel('색 표본', { exact: true }).selectOption({ label: '둥근 모자' })
         await shot(page, '04-표본-일부-지우기')
         await page.getByLabel('색 표본', { exact: true }).selectOption({ label: '눈' })
-        await page.mouse.move(bounds.x + bounds.width * 0.51, bounds.y + bounds.height * 0.36)
-        await page.mouse.down()
-        await page.mouse.move(bounds.x + bounds.width * 0.51 + 2, bounds.y + bounds.height * 0.36 + 2)
-        await page.mouse.up()
+        await dragPicture(0.51, 0.36, 0.008, 0.008)
         await expect(page.getByLabel('눈 색 표본')).toBeVisible()
         await shot(page, '04-색-표본')
         await openStage(page, /^이미지 개선$/)
@@ -245,8 +246,8 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await shot(page, '04-improve-skipped')
         await openStage(page, /^이미지 개선$/)
         await fixture.ai.setPlan({ style: { redraw: { png: redraw }, pixelize: {} } })
-        await control('이미지 개선').click()
-        const take = control('개선한 시안 받기')
+        await control('이미지 개선 · AI').click()
+        const take = control('받기 · 픽셀화로')
         await expect(take).toBeEnabled({ timeout: 60_000 })
         await expect(page.getByAltText('개선한 시안', { exact: true })).toBeVisible()
         await shot(page, '04-개선-전후')
@@ -256,18 +257,25 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
 
       await test.step('「픽셀화」 → 「픽셀화 원본」 → 「크기」 → 「픽셀화 AI」 → 「픽셀화 요청」 → 「받기 · 픽셀 손질로」', async () => {
         const source = page.getByLabel('픽셀화 원본')
-        const engine = page.locator('.ws-bar-tools').getByLabel('픽셀화 AI')
+        const engine = page.getByLabel('픽셀화 AI')
+        const openEngine = () => control('픽셀화 요청 · AI와 모델 고르기').click()
         await source.selectOption('design')
+        await openEngine()
         await engine.selectOption('claude')
         await expect(engine.locator('option:checked')).toHaveText('Claude · opus · high')
+        await page.keyboard.press('Escape')
         await fixture.ai.setPlan({ style: { redraw: { png: redraw, waitMs: 30_000 }, pixelize: {} } })
-        await control('픽셀화 요청').click()
+        await control('픽셀화 요청 · AI').click()
         await expect(page.locator('.ws-state')).toContainText('큰 그림 준비 중')
+        await expect.poll(async () =>
+          (await pixelizationInApp()).running?.engine?.tool
+        ).toBe('codex')
         await shot(page, '05-큰-그림-준비')
-        await expect(engine.locator('option:checked')).toHaveText('Codex · 기본 모델 · medium')
         await control('그만두기').click()
+        await openEngine()
         await expect(engine.locator('option:checked')).toHaveText('Claude · opus · high')
         await engine.selectOption('codex')
+        await page.keyboard.press('Escape')
         await source.selectOption('improved')
         const size = page.getByRole('button', { name: /\d+\s*[×x]\s*\d+/ }).first()
         await size.click()
@@ -284,9 +292,11 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await dialog.getByLabel('캐릭터 키 (px)', { exact: true }).fill('48')
         await dialog.getByRole('button', { name: '크기 적용' }).click()
         await expect(size).toContainText('72×68')
-        const take = control('받기 · 픽셀 손질로')
+        const take = control('받기 · 손질로')
         await shot(page, '05-픽셀화-요청')
+        await openEngine()
         await expect(engine.locator('option:checked')).toHaveText('Codex · gpt-6.2-sol · high')
+        await page.keyboard.press('Escape')
         await fixture.ai.setPlan({ style: { pixelize: { waitMs: 2000 } } })
         const watch = await page.locator('.ws-state').evaluateHandle((element) => {
           const steps: string[] = []
@@ -294,12 +304,13 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
           observer.observe(element, { subtree: true, childList: true, characterData: true })
           return { observer, steps }
         })
-        await control('픽셀화 요청').click()
-        await expect(page.locator('.ws-next')).toHaveText('픽셀화 중')
+        await control('픽셀화 요청 · AI').click()
+        await expect(control('그만두기')).toBeEnabled()
         await shot(page, '05-픽셀화-진행')
         await expect(page.locator('header.top')).toContainText('픽셀화 중')
         await expect(page.locator('.ws-state')).toContainText('손질 1/1', { timeout: 30_000 })
-        await expect(engine.locator('option:checked')).toHaveText('Codex · gpt-6.2-sol · high')
+        const running = (await pixelizationInApp()).running
+        expect(running?.engine).toMatchObject({ tool: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
         await shot(page, '05-픽셀화-손질')
         const steps = await watch.evaluate(({ observer, steps }) => {
           observer.disconnect()
@@ -318,13 +329,13 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expect(method).toHaveValue('dominant')
         await dialog.getByRole('button', { name: '취소' }).click()
         await expect(take).toHaveCount(0, { timeout: 2500 })
-        await expect(control('픽셀화 요청')).toBeEnabled()
+        await expect(control('픽셀화 요청 · AI')).toBeEnabled()
         await expect(page.getByText('초안 방식이 바뀌었습니다. 다시 픽셀화해 주세요.', { exact: true })).toBeVisible({ timeout: 2500 })
         await shot(page, '05-초안-방식-변경')
 
         await openStage(page, /^시안$/)
         await candidate(2).click()
-        await control('남길 특징으로').click()
+        await control(/^시안 [12](로|으로) 확정$/).click()
         await control('건너뛰기').click()
         await size.click()
         await expect(method).toHaveValue('area', { timeout: 2500 })
@@ -340,7 +351,7 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         const improved = (await readDesignRedraw(target)).candidates[originalCandidate.id].improved
         expect(improved?.hash).toBeTruthy()
         expect(improved?.hash).not.toBe(originalCandidate.blob)
-        await control('픽셀화 요청').click()
+        await control('픽셀화 요청 · AI').click()
         await expect(take).toBeEnabled({ timeout: 90_000 })
         await expect(page.getByAltText('픽셀화 결과', { exact: true })).toBeVisible()
         const dominant = (await readDesignRedraw(target)).candidates[originalCandidate.id].pixelization.last
@@ -367,16 +378,22 @@ test('W97 02 시안에서 토리의 픽셀 그림 받기', async () => {
         await expectStepStatus(page, '픽셀화', '끝')
       })
 
-      await test.step('「현재 그림으로 디자인 확정」', async () => {
+      await test.step('시안은 남길 특징을 열고, 픽셀화 받기에서 디자인 판을 확정한다', async () => {
         await backToLibrary(page)
         await control('토리 · 시안 확정 연습').click()
-        const tools = page.getByRole('toolbar', { name: '도구 값과 보기' })
-        const confirm = tools.getByRole('button', { name: '현재 그림으로 디자인 확정', exact: true })
+        const confirm = control('시안 1로 확정')
         await expect(confirm).toBeEnabled({ timeout: 60_000 })
         await shot(page, '06-디자인-도구')
         await confirm.click()
+        await expect(currentStage(page)).toHaveText('남길 특징')
+        expect(await new StageStore(direct, '01-design').listVersions()).toEqual([])
+        await control('건너뛰기').click()
+        await control('픽셀화 요청 · AI').click()
+        const take = control('받기 · 손질로')
+        await expect(take).toBeEnabled({ timeout: 60_000 })
+        await take.click()
         await expect.poll(() => new StageStore(direct, '01-design').listVersions()).toEqual([1])
-        await expect(page.getByText('디자인 확정 · 픽셀 손질로 이어짐', { exact: true })).toBeVisible()
+        await expect(currentStage(page)).toHaveText('손질')
         await shot(page, '06-디자인-확정')
       })
 

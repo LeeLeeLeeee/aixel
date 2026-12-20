@@ -387,7 +387,7 @@ test('B4 개선 결과가 없는 시안도 보이고, 판을 바꾸기 전에 �
       const undo = page.getByRole('button', { name: '되돌리기', exact: true })
       await expect(undo).toBeEnabled()
       await version(page).click()
-      const old = doc(page).getByRole('button', { name: '1판', exact: true })
+      const old = doc(page).getByRole('button', { name: '디자인 1판', exact: true })
       page.once('dialog', async (dialog) => {
         expect(dialog.message()).toContain('지운 곳을 저장하지 않았습니다')
         await dialog.dismiss()

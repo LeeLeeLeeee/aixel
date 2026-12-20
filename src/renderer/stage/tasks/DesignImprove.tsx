@@ -110,6 +110,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     }
   }
   const [showFeatures, setShowFeatures] = useState(true)
+  const [selectedFeature, setSelectedFeature] = useState<string | null>(null)
   const [sideBySide, setSideBySide] = useState(false)
   const candidateStyle = record?.style ?? null
   const styleUnreadable = record?.styleUnreadable ?? false
@@ -251,17 +252,20 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
 
   const featureCount = record?.features?.length ?? 0
   const attach = ['이미지 개선·픽셀화 참고', `특징 ${featureCount}`, candidateStyle ? styleWord(candidateStyle) : '화풍 없음'].join(' · ')
-  const features = (
+  const featureCard = (numbers = false): React.JSX.Element => (
     <FeatureCard record={record} edit={edit} setEdit={(e) => { setEdit(e); if (e) setShownView('남길 특징') }}
       locked={!!busy || refreshing || redrawing || pixelizing || !!suggestHere?.busy}
       suggest={{ busy: !!suggestHere?.busy, error: suggestHere?.error ?? null, empty: !!suggestHere?.empty, run: () => void askSuggest() }}
       onSave={(f: DesignFeature[], removed: DesignFeature[]) => { if (picked) void act({ kind: 'features', candidateId: picked, features: f, removed }) }}
-      attach={attach} />
+      attach={attach} figure={numbers ? { selectedId: selectedFeature, select: (id) => { setSelectedFeature(id); setShowFeatures(true) } } : undefined} />
   )
-  const decideImprove = (receive: boolean): void => {
-    if (!picked || !improvedReady) return
-    if (receive) setSourcePick(null)
-    void act({ kind: 'decide', candidateId: picked, runId: improvedReady.runId, take: receive })
+  const recordFeatures = async (): Promise<boolean> => !!picked && !!record && (record.features !== null ||
+    await act({ kind: 'features', candidateId: picked, features: [], removed: record.removed }))
+  const decideImprove = async (receive: boolean): Promise<boolean> => {
+    if (!picked || !improvedReady) return false
+    const ok = await act({ kind: 'decide', candidateId: picked, runId: improvedReady.runId, take: receive })
+    if (ok && receive) setSourcePick(null)
+    return ok
   }
   const skipImprove = (): void => {
     setSourcePick('skipped')
@@ -331,7 +335,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     void act({ kind: 'features', candidateId: picked, features, removed: record.removed })
     setEdit(null)
   }
-  const featurePicture = pickedCandidate ? (
+  const featurePicture = (numbers = false, showPreview = true): React.JSX.Element | null => pickedCandidate ? (
         <div className="redraw-row px-row">
           <div className="redraw-col">
             <div className="redraw-col-head">
@@ -356,11 +360,11 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
               {!sampleEdit && <span className="chip chip-wait">{styleWord(candidateStyle)}</span>}
             </div>
             <FeaturePicture src={pickedCandidate.preview} alt={`시안 ${pickedCandidate.number}과 남길 특징`} features={sampleEdit ? onSource.filter(({ feature }) => feature.id === sampleEdit.id) : onSource}
-              sampleId={sampleEdit?.id} shown={showFeatures || edit !== null}
+              sampleId={sampleEdit?.id} shown={showFeatures || edit !== null} numbers={numbers} selectedId={numbers ? selectedFeature : null}
               draw={edit !== null} pending={edit?.box ?? null}
               onDrawn={(box) => sampleEdit ? saveSample(box) : edit && setEdit({ ...edit, box })} />
           </div>
-          <div className="redraw-col">
+          {showPreview && <div className="redraw-col">
             <div className="redraw-col-head"><span className="strong">게임 크기 미리보기</span>
               <span className="hint">{preview?.line ?? '계산 중'}</span></div>
             {preview?.failed ? (
@@ -371,14 +375,14 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
                   <ErrorDetail text={preview.failed} />
                 </div>
               </div>
-            ) : <FeaturePicture src={preview?.src ?? null} alt="게임 크기 미리보기와 남길 특징" features={onPreview} shown={showFeatures} draw={false} pixel />}
-          </div>
+            ) : <FeaturePicture src={preview?.src ?? null} alt="게임 크기 미리보기와 남길 특징" features={onPreview} shown={showFeatures} draw={false} pixel numbers={numbers} selectedId={numbers ? selectedFeature : null} />}
+          </div>}
           <StyleImagesColumn style={candidateStyle} on={sideBySide && !!candidateStyle && !candidateStyle.missing} />
         </div>
   ) : null
   const panel = (() => {
     if (!pickedCandidate) return null
-    if (view === '남길 특징') return featurePicture
+    if (view === '남길 특징') return featurePicture()
     if (view === '이미지 개선') {
       return (
         <StepCompare key={`${picked}|improve|${improvedReady?.runId ?? improved?.runId ?? ''}`} label="이미지 개선 비교"
@@ -462,9 +466,10 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
 
   return {
     redraw, record, redrawing, pixelizing, edit, useRedraw, usedRunId, setRedrawError,
-    work, features, improveCard, pixelizeCard, useSeg, status,
+    work, features: featureCard(), improveCard, pixelizeCard, useSeg, status,
     workspace: {
-      view, setView: setShownView, featurePicture, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
+      view, setView: setShownView, featurePicture: featurePicture(), numberedPicture: featurePicture(true, false),
+      numberedFeatures: featureCard(true), recordFeatures, preview, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
       candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
       improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
         received: improved !== null, skipped, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },

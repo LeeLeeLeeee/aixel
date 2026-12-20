@@ -141,6 +141,8 @@ it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들�
     const draft = await stage.readDraft()
     await stage.replaceDraft(draft.document, 'human', { inputs: [], startedFrom: null }, draft)
     expect((await reopened.result(runId))?.cleanedCells).toBeUndefined()
+    expect(await reopened.result(runId, true)).toMatchObject({ cleaned, cleanedCells, cleanupReview })
+    expect((await reopened.result(runId, true))?.beforePreview).toBeTruthy()
   } finally {
     await Promise.all([runner.stopAll('시험 끝'), reopened.stopAll('시험 끝')])
   }

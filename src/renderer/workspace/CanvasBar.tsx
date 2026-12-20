@@ -20,11 +20,12 @@ export type CanvasBarProps = {
   versions?: { label: string; items: WorkspaceCommand[]; records?: ReactNode; pastRuns?: ReactNode; allowAction?: () => boolean }
   displays?: WorkspaceCommand[]
   preview?: ReactNode
+  controls?: ReactNode
 }
 
 const modes = [[null, canvasWords.off], ['wipe', canvasWords.wipe], ['overlay', canvasWords.overlay]] as const
 
-export function CanvasBar({ comparison, versions, displays, preview }: CanvasBarProps): React.JSX.Element {
+export function CanvasBar({ comparison, versions, displays, preview, controls }: CanvasBarProps): React.JSX.Element {
   const [open, setOpen] = useState<'target' | 'version' | null>(null)
   const bar = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement | null>(null)
@@ -39,7 +40,7 @@ export function CanvasBar({ comparison, versions, displays, preview }: CanvasBar
       }
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
         event.key.toLowerCase() !== 'c' || open || !comparison?.shortcut || !comparison.available ||
-        document.querySelector('[data-ws-popup-open], dialog[open], [role="dialog"]:not([hidden]), [role="menu"]:not([hidden])') ||
+        document.querySelector('[data-ws-popup-open], [popover]:popover-open, dialog[open], [role="dialog"]:not([hidden]), [role="menu"]:not([hidden])') ||
         (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return
       const choices = modes.filter(([mode]) => mode === null || (mode === 'wipe' ? !comparison.splitOnly : !comparison.overlayDisabled))
       if (choices.length === 1) return
@@ -93,6 +94,7 @@ export function CanvasBar({ comparison, versions, displays, preview }: CanvasBar
       }}>{versions.records}</div>}
       {versions.pastRuns}
     </>)}
+    {controls}
     <div className="ws-canvas-displays">{commands(displays ?? [], false)}{preview}</div>
   </div>
 }

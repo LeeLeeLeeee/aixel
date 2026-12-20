@@ -17,6 +17,13 @@ import './workspace.css'
 /** W82: true while the timeline takes its 180 under the tools, so a kind folds its last tool group into one button. */
 export const ToolsFolded = createContext(false)
 
+export function pictureShortcutBlocked(event: KeyboardEvent): boolean {
+  const target = event.target
+  const editing = target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')
+  return event.defaultPrevented || !!editing ||
+    !!document.querySelector('[data-ws-popup-open], .ws-canvas-menu button[aria-expanded="true"], [popover]:popover-open, dialog[open], [role="dialog"]:not([hidden])')
+}
+
 /**
  * W81 공통 작업 화면 틀, W82 고침. Fixed zones (contract.ts WORKSPACE_SIZE): nothing floats over the canvas but short
  * menus, and the check list and edit history open at the canvas's bottom left. The timeline is there only when the
@@ -70,6 +77,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   /** W81 F2b: a new number opens the check list (a kind's 「막힌 곳 보기」). */
   openChecks?: number
   openCheckSettings?: number
+  primaryShortcut?: boolean
   characterCheckSettings?: CharacterCheckSettings
   /** The kind's full check panel (settings, proposals), opened from 「검사 설정」 in the list. */
   checkDetail?: React.ReactNode
@@ -122,6 +130,19 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const issue = useBlocksIssue(p.next?.id === 'retry-blocks' ? null : p.root)
   const character = !!(p.map && p.todo)
   const canvasBar = character ? p.canvasBar : undefined
+  const frame = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!character || !p.primaryShortcut) return
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || !event.metaKey || event.altKey || event.ctrlKey || event.shiftKey || pictureShortcutBlocked(event)) return
+      const primary = frame.current?.querySelector<HTMLButtonElement>('.ws-todo button.ws-next')
+      if (!primary || primary.disabled) return
+      event.preventDefault()
+      primary.click()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [character, p.primaryShortcut])
   const timeline = p.timeline ?? null
   const rightWidth = p.palette === null ? 0 : WORKSPACE_SIZE[p.right === 'list' ? 'list' : p.right === 'wide' ? 'wide' : 'palette']
   const blocks = p.checks?.filter((c) => c.level === 'block').length ?? 0
@@ -133,7 +154,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
     </div>
   ) : null
   return (
-    <div data-ws-popup-open={open ? '' : undefined} className={['ws', character ? 'ws-character' : '', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
+    <div ref={frame} data-ws-popup-open={open ? '' : undefined} className={['ws', character ? 'ws-character' : '', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
       style={{ '--ws-right': `${rightWidth}px` } as React.CSSProperties}>
       <div className="ws-top">
         <TopBar crumbs={asset ? p.crumbs.slice(0, 1) : p.crumbs} root={p.root} localWork={p.localWork} after={asset || p.crumbMenus ? <>{asset && <CharacterName asset={asset} open={open === 'name'} toggle={() => toggle('name')} />}{p.crumbMenus?.map((m) => (

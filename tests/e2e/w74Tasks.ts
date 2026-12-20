@@ -77,10 +77,13 @@ export const touchWorkspace = (page: Page) => page.locator('[data-workspace-touc
 
 /** Open the cleanup panel once the candidates have been computed. */
 export async function pixelReady(page: Page): Promise<void> {
-  const toggle = touchWorkspace(page).getByRole('button', { name: '정리 후보', exact: true })
-  await expect(toggle).toBeVisible({ timeout: 60_000 })
-  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click()
-  await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible()
+  const review = page.getByRole('region', { name: '정리 선택과 AI 추천' })
+  if (!await review.isVisible()) {
+    const open = touchWorkspace(page).getByRole('button', { name: '정리 후보 · AI', exact: true })
+    await expect(open).toBeVisible({ timeout: 60_000 })
+    await open.click()
+  }
+  await expect(review).toBeVisible()
 }
 
 export const pictureTools = (page: Page) => page.getByRole('toolbar', { name: '그림 도구' })

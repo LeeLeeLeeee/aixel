@@ -290,12 +290,13 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     .map((r) => r.worker.type === 'cli' ? r.worker.choice : null)[0] ?? null
   const pickedWorker = useRunChoice('pair', lastChoice)
   const firstRun = candidates.length === 0 && stage.versions.length === 0
-  const runTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const requestForm: RedoForm = !firstRun && !picked ? { ...form, kind: 'restart' } : form
+  const runTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, requestForm)
   const worker = workerFor(stage.def, pickedWorker.choice)
   const scope = scopeText(stage, runTask, null, workerLabel(worker))
   const sendWhy = busy === 'sending' ? '보내는 중입니다…' : refreshing ? '작업본을 읽는 중입니다…'
     : busy ? '작업 중입니다…' : going ? '시안 요청 중' : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중'
-    : (firstRun ? stage.redoWhy : redoBlock(stage, form, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
+    : (firstRun ? stage.redoWhy : redoBlock(stage, requestForm, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const redoCard = useRef<HTMLElement>(null)
   const send = async (): Promise<void> => {
     if (sendWhy) return
@@ -427,7 +428,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pair = designComparePair(stage.design, entries, picked, baseline, keptRedraw)
   const compare = pair ? <DesignCompare pair={pair} /> : null
   return {
-    improve, form, setForm, firstRun, pick, send, sendWhy, choose, confirm, confirmHash, confirmWhy, locked,
+    improve, form, setForm, firstRun, pick, send, sendWhy, scope, choose, confirm, confirmHash, confirmWhy, locked,
     grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text,
     work: improve.work, features: improve.features, improveCard: improve.improveCard, pixelizeCard: improve.pixelizeCard, status: improve.status
   }
@@ -441,9 +442,9 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
   return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
     flow={d.improve} busy={d.locked} onPick={(id) => void d.choose(id)} handoff={p.onPixel}
     request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }), reason: d.form.reason,
-      setReason: (reason) => d.setForm({ ...d.form, reason }), restart: d.form.kind === 'restart',
+      setReason: (reason) => d.setForm({ ...d.form, reason }), restart: d.form.kind === 'restart' || !p.stage.design?.pickedId,
       setRestart: (restart) => d.setForm({ ...d.form, kind: restart ? 'restart' : 'reason' }),
-      worker: d.pick, send: () => void d.send(), why: d.sendWhy }}
+      worker: d.pick, scope: d.scope, send: () => void d.send(), why: d.sendWhy }}
     confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),
       run: () => void d.confirm() }} settings={<>{p.workspace.settings}{d.summary}{p.side}</>} />
 }
