@@ -392,7 +392,10 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         await page.getByLabel('지적을 넘어가는 까닭').fill(reason)
         await btn('까닭 적고 넘기기').click()
         await expect(lookRow).toHaveCount(0)
-        await expect(page.locator('.check-row').filter({ hasText: '넘어간 지적' })).toHaveCount(1)
+        const passedRow = page.getByRole('button', { name: /넘어간 지적.*넘기기 기록/ })
+        await expect(passedRow).toHaveCount(1)
+        await passedRow.click()
+        await expect(page.locator('.zoom-text')).toContainText(reason)
         expect(JSON.parse(await readFile(join(parts.dir, 'look-accepted.json'), 'utf8'))).toEqual([
           { part: partId, kind: '관절 겹침', reason }
         ])

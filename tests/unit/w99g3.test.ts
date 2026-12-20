@@ -50,6 +50,18 @@ describe('W99 g3 B07 알림 수는 실제 지적만 센다', () => {
   it('지적이 있는 알림은 그대로 센다', () => {
     expect(card([block, notice(false)])).toContain('알림 1개')
   })
+  it('넘어간 지적은 선택하는 행으로 남고, 아직 풀리지 않은 지적만 센다', () => {
+    const accepted = { ...notice(true), id: 'passed-look-part', label: '넘어간 지적', amount: '넘기기 기록' }
+    const element = h(ChecksCard, {
+      stage: stage([accepted, notice(true), { ...notice(false), id: 'remaining' }]),
+      selected: null, onSelect: () => {}, recheck: null
+    })
+    const html = renderToStaticMarkup(element)
+    expect(html).toMatch(/<button [^>]*class="check-row"[^>]*>(?:(?!<\/button>).)*넘어간 지적/)
+    expect(html).toContain('알림 1개')
+    expect(html).toContain('알림 통과 · 떨어진 점 0칸')
+    expect(html).not.toContain('알림 통과 · 넘어간 지적')
+  })
   // W99 g3 review 6: the 모형 stage keeps every notice row, but counts only findings, folded or open alike.
   it('모형 단계도 펼침과 접힘의 알림 수가 같다', () => {
     const model = (folded: boolean) => shown(h(ChecksCard, { stage: { ...stage([block, notice(true)]), def: { id: MANNEQUIN_STAGE, label: '모형', candidates: false } } as unknown as StageView,
