@@ -191,7 +191,7 @@ def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=(),
                         limbs({**rig, "thickness": {}}, slots, images).items()}
     write_json(out / "rig.json", rig)
     if request.get("fill", True):
-        complete({**rig, "edits": [*edits, *auto]}, slots, images, line, out / "parts", guides)
+        complete({**rig, "edits": [*edits, *auto]}, slots, images, line, out / "parts", guides, cutting=True)
     return locked
 
 

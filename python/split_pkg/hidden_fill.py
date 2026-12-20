@@ -1,10 +1,11 @@
 """Reconstruct hidden pixels and import hand-drawn fills."""
 from hashlib import sha256
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from rig_io import replace_bytes, write_json
+from rig_io import read_json, replace_bytes, write_json
 from image_ops import label_components as label, N4, N8
 
 from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
@@ -122,7 +123,27 @@ def attached(own, add):
     return add & np.isin(lab, np.unique(lab[own]))
 
 
-def whole(rig, slots, images, guides=None):
+JOINT_OVERLAP = read_json(Path(__file__).resolve().parents[2] / "resources/rules/motionPose.json")["jointOverlapPx"]
+
+
+def fill_limits(rig, slots, shape):
+    """A fresh cut may hide paint inside the part's projection or a small shared joint. Keep unmodelled parts as cut."""
+    limits = {i: mask for i, mask in enumerate(model_silhouettes(rig, slots, shape)) if mask.any()}
+    of = {name: i for i, bones in enumerate(part_bones(slots)) for name in bones}
+    yy, xx = np.ogrid[:shape[0], :shape[1]]
+    for bone in rig["bones"]:
+        pair = of.get(bone["name"]), of.get(bone["parent"])
+        if None in pair or pair[0] == pair[1]:
+            continue
+        x, y = bone["pivot"]
+        joint = (xx - x) ** 2 + (yy - y) ** 2 <= JOINT_OVERLAP ** 2
+        for i in pair:
+            if i in limits:
+                limits[i] |= joint
+    return limits
+
+
+def whole(rig, slots, images, guides=None, *, limits=None):
     """Per part, the cells the whole part should have that parts drawn later hide and it lacks (None: left as cut).
     A drawing cut into parts leaves every part as the piece that showed: the far upper arm a sliver beside the torso,
     a thigh a stub under the hip, the back the shape of the arm over it (2026-11-21 rock golem). Whole shapes:
@@ -162,6 +183,9 @@ def whole(rig, slots, images, guides=None):
                     ends[k].append((b["pivot"], into, pair[1] if k == pair[0] else pair[0]))
     out, front = [None] * len(slots), np.zeros((h, w), bool)
     alone = model_silhouettes(rig, slots, (h, w))
+    # A review must not ask for the same overfill that a fresh cut ruled out.
+    if limits is None:
+        limits = fill_limits(rig, slots, (h, w))
     cleared = cleared_hidden(rig.get("edits", [])) if guides is not None else {}
     for i in reversed(range(len(slots))):
         own = images[i][..., 3] > 0
@@ -203,6 +227,8 @@ def whole(rig, slots, images, guides=None):
                 add = hull(shape & (room | own) & limit) & front & ~own & room
                 add &= opened((own & limit) | add)
                 out[i] = attached(own & limit, add & ~small_pieces(add, HIDDEN_PX))   # alone a few cells show as loose outline dots
+        if i in limits and out[i] is not None and own.any():
+            out[i] = attached(own, out[i] & limits[i])
         if i not in skip:   # nothing is filled under a held part, as the cut's under-fill
             front |= own
     return out
@@ -276,8 +302,7 @@ def continued(img, add, shown, line):
     return np.array(out, np.uint8)
 
 
-
-def complete(rig, slots, images, line, parts_dir, guides=None):
+def complete(rig, slots, images, line, parts_dir, guides=None, *, cutting=False):
     """After every cut and with --fill-hidden: caps() at the joints, then whole() painted into each part: the colours
     of its shown cells carried on (continued(); its plain surface colour when none shows) with the outline colour on
     the part's new edge; the changed parts/<part>.json rewritten. {part: cells taken or added}."""
@@ -285,9 +310,15 @@ def complete(rig, slots, images, line, parts_dir, guides=None):
     cut_images = images
     images = [img.copy() for img in images]
     made = caps(rig, slots, images, locked_cells(rig, slots, images), guides)
+    limits = fill_limits(rig, slots, images[0].shape[:2]) if cutting else {}
+    hidden = hidden_of(images)
+    for i, limit in limits.items():
+        # The initial cut already painted under its neighbours. Never trim a visible cell.
+        images[i][hidden[i] & ~limit] = 0
     # Caps keep the colours of the pixels they copy. Only the original layers supply colour samples for guided fills.
     sources = images if guides is None else cut_images
-    for i, (s, img, add, hid) in enumerate(zip(slots, images, whole(rig, slots, images, guides), hidden_of(images))):
+    additions = whole(rig, slots, images, guides, limits=limits)
+    for i, (s, img, add, hid) in enumerate(zip(slots, images, additions, hidden)):
         if add is None or not add.any():
             continue
         own = img[..., 3] > 0

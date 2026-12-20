@@ -8,6 +8,7 @@ import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks } from 
 import { restoreCutOrder } from '../../src/shared/motionPose'
 import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
 import { blankImage, setPixel, pixelAt } from '../../src/core/png'
+import { exposedFill } from '../../src/core/stages/motionDraftPicture'
 import { rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../../src/core/methods/pixel/depthShade'
 
@@ -83,11 +84,14 @@ describe('캐릭터용 동작 사본', () => {
     expect(both.map(id => Math.floor(frame.feet[id].screen.y))).toEqual([57, 57])
     expect(frame.support).toEqual([left])
   })
-  it('원본에서 실제로 돌린 최소 각도가 상한을 넘은 부위만 다시 그리도록 표시한다', () => {
-    expect(redrawWarning('arm_l_up', null)).toBeUndefined()
-    expect(redrawWarning('arm_l_up', 70)).toBeUndefined()
-    expect(redrawWarning('arm_l_up', 300)).toBeUndefined()
-    expect(redrawWarning('arm_l_up', -71)).toMatch(/그림 다시 필요.*71°/)
+  it('최종 합성에서 드러난 숨은 칸만 회전 전 좌표로 세고 각도는 설명에만 쓴다', () => {
+    // The three cells above the pivot came from the right of the setup pivot.
+    const owners = Array<string>(16).fill('arm')
+    owners[4] = 'leg'
+    expect(exposedFill([0, 4, 8, 12], owners, 'arm', 4, { x: 0, y: 3 }, 90, { x: 0, y: 0 }, new Set([1, 2, 3]))).toBe(2)
+    expect(redrawWarning('arm_l_up', 40, 180)).toBeUndefined()
+    expect(redrawWarning('arm_l_up', 41, null)).toMatch(/그림 다시 필요.*41px.*0°/)
+    expect(redrawWarning('arm_l_up', 41, 300)).toMatch(/그림 다시 필요.*41px.*60°/)
   })
   it('옆에서 모형과 그림 모두 가까운 쪽 손발이 가릴 때만 가림 경고를 뺀다', () => {
     const model = posedModel(fit, {})

@@ -18,7 +18,7 @@ sys.path.insert(0, str(TOOLS))
 import rig2d  # noqa: E402
 from rig_io import read_json, write_json  # noqa: E402
 import split  # noqa: E402
-from split_pkg import segment  # noqa: E402
+from split_pkg import hidden_fill, segment  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -37,6 +37,22 @@ def cut(name):
 
 
 class BodyEdgeTest(unittest.TestCase):
+    def test_only_shared_joints_extend_the_model_outline(self):
+        slots = [{"bone": name} for name in ("body", "arm", "tool")]
+        rig = {"model": {"parts": ["arm", "body"], "silhouettes": {"arm": [[0, 0]], "body": [[0, 1]]}},
+               "bones": [{"name": "body", "parent": None, "pivot": [1, 1]},
+                         {"name": "arm", "parent": "body", "pivot": [4, 4]}]}
+        with mock.patch.object(hidden_fill, "JOINT_OVERLAP", 2):
+            limits = hidden_fill.fill_limits(rig, slots, (8, 8))
+        self.assertEqual(set(limits), {0, 1})
+        self.assertTrue(limits[1][0, 0])
+        for mask in limits.values():
+            self.assertTrue(mask[4, 6])
+            self.assertFalse(mask[5, 6])
+            self.assertFalse(mask[1, 1])
+        del rig["model"]
+        self.assertFalse(hidden_fill.fill_limits(rig, slots, (8, 8)))
+
     def test_vote_cannot_take_a_connected_body_edge_past_the_arm_reach(self):
         skeleton = {"bones": [{"name": "head", "side": "centre"}, {"name": "arm", "side": "near"}]}
         slots = [{"bone": "head"}, {"bone": "arm"}]
@@ -70,6 +86,15 @@ class SealFlipperTest(unittest.TestCase):
             ys, xs = np.nonzero(self.cells(part))
             self.assertGreaterEqual(int(ys.min()), 36, part)
             self.assertLessEqual(int(xs.max()), 130, part)
+
+    def test_hidden_cells_stay_in_the_flipper_or_its_joints(self):
+        slots = [s for s in self.rig["slots"] if s["part"] in self.names]
+        self.assertEqual([s["part"] for s in slots], self.names)
+        limits = hidden_fill.fill_limits(self.rig, slots, self.top.shape)
+        self.assertIn(self.names.index("flip_l_up"), limits)
+        for i, limit in limits.items():
+            hidden = self.cells(self.names[i]) & (self.top != i)
+            self.assertFalse((hidden & ~limit).any(), self.names[i])
 
     def test_the_far_flipper_is_no_longer_half_the_seal(self):
         # 1,943 cells before, with a half thickness of 32 cells.
@@ -126,7 +151,8 @@ def reach_check(name, old_cut=False):
     with tempfile.TemporaryDirectory() as temp:
         out = Path(temp) / "cut"
         out.mkdir()
-        with mock.patch.object(segment, "astray", (lambda owner, *_: owner) if old_cut else segment.astray):
+        with (mock.patch.object(segment, "astray", (lambda owner, *_: owner) if old_cut else segment.astray),
+              mock.patch.object(hidden_fill, "fill_limits", (lambda *_: {}) if old_cut else hidden_fill.fill_limits)):
             split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / name, out)
         shutil.copy(FIXTURES / name / "model.json", out / "model.json")
         (out / "review").mkdir()

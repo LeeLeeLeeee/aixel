@@ -79,10 +79,11 @@ export interface VisibleCut {
   soleBottom: number | null
 }
 
-export function redrawWarning(id: string, angle?: number | null): string | undefined {
+export function redrawWarning(id: string, exposed: number, angle?: number | null): string | undefined {
+  if (exposed <= limits.maxExposedFillPx) return
   const turn = Math.abs(angle ?? 0) % 360
   const degrees = Math.min(turn, 360 - turn)
-  if (degrees > limits.maxTurnDeg) return `그림 다시 필요 · ${partLabel(id)} ${degrees}°`
+  return `그림 다시 필요 · ${partLabel(id)} 숨은 채움 ${exposed}px 노출 (${Math.round(degrees * 10) / 10}°)`
 }
 
 /** Ignore a hidden sprite only when its model projects behind other parts and

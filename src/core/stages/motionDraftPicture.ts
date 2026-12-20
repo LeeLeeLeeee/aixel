@@ -10,7 +10,8 @@ import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks, type V
 import type { AssetHandle } from '../asset'
 import { blankImage, decodePng, encodePng, paste, pixelAt } from '../png'
 import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../methods/pixel/depthShade'
-import type { PixelDocument } from '../methods/pixel/document'
+import { hiddenPartGuides } from '../methods/pixel/rigOverlay'
+import type { PixelDocument, Point } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
 import { rigDrawOrder } from '../methods/pixel/render'
 import { draftModelPlan, probeDocument } from './modelMotion'
@@ -24,6 +25,21 @@ export interface DraftPlacement {
   placements: Map<string, PlacedPart[]>
   allowed: Record<string, string[]>
   dy: number
+}
+
+/** Count final, visible cells. Invert the turn around the same pixel centres as rig2d.draw. */
+export function exposedFill(cells: number[], layers: string[], id: string, width: number,
+  centre: Point, angle: number, origin: Point, hidden: Set<number>): number {
+  const c = Math.cos(angle * Math.PI / 180), s = Math.sin(angle * Math.PI / 180)
+  let count = 0
+  for (const j of cells) {
+    if (layers[j] !== id) continue
+    const dx = j % width - centre.x, dy = Math.floor(j / width) - centre.y
+    const x = Math.round(origin.x + dx * c - dy * s)
+    const y = Math.round(origin.y + dx * s + dy * c)
+    if (x >= 0 && x < width && hidden.has(y * width + x)) count++
+  }
+  return count
 }
 
 export async function draftPictures(asset: AssetHandle, setup: PixelDocument | undefined, fit: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }, capture?: (draft: DraftPlacement) => void) {
@@ -41,7 +57,8 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
   }
   // Keep the same vertical offset for the entire cycle, including airborne cuts.
   const bottom = Math.max(...frames.flatMap(f => Object.values(f.feet).map(foot => Math.floor(foot.screen.y))))
-  const dy = Math.min(0, rigLayer(setup)!.skeleton!.groundY - bottom)
+  const source = rigLayer(setup)!
+  const dy = Math.min(0, source.skeleton!.groundY - bottom)
   for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
   const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
   const document = probeDocument(setup, doc.cuts)
@@ -53,6 +70,16 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const bones = modelBoneMap(skeleton, fit)
     const parts = new Map(layer.parts.map(p => [p.id, bones.get(p.joint ?? p.id) ?? p.id]))
     const { width, height } = document
+    const hidden = new Map<string, Set<number>>()
+    for (const { id, spans } of await hiddenPartGuides(setup, asset)) {
+      const cells = new Set<number>()
+      for (const span of spans) {
+        if (!span.painted) continue
+        for (let x = span.x; x < span.x + span.width; x++) cells.add(span.y * width + x)
+      }
+      if (cells.size) hidden.set(id, cells)
+    }
+    const origins = new Map(source.parts.map(p => [p.id, p.pivot]))
     const aligned = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
     const checks: VisibleCut[] = []
     const { legs, hands } = limbRoles(frames[0].model)
@@ -79,8 +106,6 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         const cells: number[] = []
         for (let j = 0; j < image.width * image.height; j++) if (image.data[j * 4 + 3]) cells.push(j)
         if (!cells.length) continue
-        const warning = !shape.touched && redrawWarning(place.partId, shape.angle)
-        if (warning) warnings[i].push(warning)
         visible[part] = 0
         const foot = frame.feet[part]
         if (foot) {
@@ -99,7 +124,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           opaque.add(b * width + a)
           projected.push(b * width + a)
         }
-        draws.push({ place: { ...place }, part, image, x, y, cells: projected, pivot: shape.pivot })
+        draws.push({ place: { ...place }, part, image, x, y, cells: projected, pivot: shape.pivot, shape })
       }
       const mask = partMask(aligned, frame.model, width, height)
       orderLimbEnds(draws, frame.model, mask, ids)
@@ -113,6 +138,15 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           layers[j] = place.partId
           owners[j] = part
         }
+      }
+      for (const { place, shape, x, y, cells, pivot } of draws) {
+        const fill = hidden.get(place.partId)
+        const origin = origins.get(place.partId)
+        if (!fill || !origin || !pivot || shape.touched || shape.short) continue
+        const centre = { x: x + pivot.x, y: y + pivot.y }
+        const exposed = exposedFill(cells, layers, place.partId, width, centre, shape.angle ?? 0, origin, fill)
+        const warning = redrawWarning(place.partId, exposed, shape.angle)
+        if (warning) warnings[i].push(warning)
       }
       previews.push({ flat, rear, owners, coverage, layers })
       let legBottom: number | null = null

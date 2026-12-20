@@ -325,9 +325,10 @@ export const BROKEN_PARTS_CHECK = 'brokenParts'
 export const PART_REACH_CHECK = 'partReach'
 /**
  * W75: the part cut rule a 자세 확인 parts draft was cut with (python/split_pkg/segment.py). Raise it when the cut
- * changes for the same inputs, so a draft cut by the older rule asks for 「관절과 부위 준비」 again. 2: astray(). 3: restore_body_edges().
+ * changes for the same inputs, so a draft cut by the older rule asks for 「관절과 부위 준비」 again.
+ * 2: astray(). 3: restore_body_edges(). 4: limit hidden fill to silhouettes and shared joints.
  */
-export const PART_CUT_RULE = 3
+export const PART_CUT_RULE = 4
 
 /** The workbench folds a mirrored side into its drawn original for a south-facing top-down base. */
 export function directionPictureOrder(set: DirectionSetName, base: Direction, pictures: readonly DirectionPicture[]): Direction[] {

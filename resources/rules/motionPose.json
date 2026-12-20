@@ -1,1 +1,1 @@
-{ "slipPx": 0.01, "visibleCells": 0, "maxTurnDeg": 70, "growth": 1.5, "legBelowPx": 0 }
+{ "slipPx": 0.01, "visibleCells": 0, "maxExposedFillPx": 40, "jointOverlapPx": 2, "growth": 1.5, "legBelowPx": 0 }
