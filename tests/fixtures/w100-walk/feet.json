@@ -1,0 +1,7 @@
+{
+  "A": {"footY": [62, 62, null, 62, 62, 62, 62, 62], "supportFoot": [null, "left", "left", "left", null, "right", "right", "right"]},
+  "B": {"footY": [62, 62, 62, 62, 62, 62, 62, 62], "supportFoot": [null, "left", "left", "left", null, "right", "right", "right"]},
+  "A2": {"footY": [62, 62, 62, 61, 61, 61, 61, 60], "supportFoot": [null, "left", "left", "left", null, "right", "right", "right"]},
+  "B2": {"footY": [62, 62, 62, 62, 62, 62, 62, 62], "supportFoot": [null, "left", "left", "left", null, "right", "right", "right"]},
+  "A3": {"footY": [62, 62, 62, 59, 62, 62, 59, 62]}
+}

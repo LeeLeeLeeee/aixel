@@ -123,6 +123,7 @@ export interface WorkspaceCheck {
   /** 「컷 4 · 2픽셀」. */
   where: string
   spot?: WorkspaceSpot
+  redraw?: () => void
 }
 
 /**

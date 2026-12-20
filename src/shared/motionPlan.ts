@@ -11,6 +11,8 @@ export interface AiPlanCut {
   supportFoot?: 'left' | 'right'
 }
 
+export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string; redrawReason?: string }
+
 export interface AiPlanLimits {
   /** Most cuts one sheet holds (rules file; not the 3×3 of the W99 trials). */
   maxCuts: number

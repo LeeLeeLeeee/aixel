@@ -148,7 +148,12 @@ export function WorkspaceFrame(p: {
             <ul className="ws-check-list">
               {p.checked === false ? <li className="ws-check-none">검사 중</li> : p.checks.length ? p.checks.map((check) => (
                 <li key={check.id}>
-                  <button type="button" className="ws-check" disabled={!check.spot || !p.onCheck} onClick={() => p.onCheck?.(check)}>
+                  <button type="button" className="ws-check" disabled={!check.spot || !p.onCheck} onClick={() => {
+                    p.onCheck?.(check)
+                    if (!check.redraw) return
+                    setOpen(null)
+                    check.redraw()
+                  }}>
                     <span className={check.level === 'block' ? 'ws-check-block' : 'ws-check-warn'}>{check.level === 'block' ? '막힘' : '알림'}</span>
                     <span className="ws-check-label">{check.label}</span>
                     <span className="ws-check-where">{check.where}</span>

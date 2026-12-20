@@ -50,6 +50,7 @@ export interface PlanWorkArgs {
   onView: (view: MotionView) => void
   /** The draft's frames changed outside the editor (cuts added, deleted, moved, timed): open it again. */
   onFrames: () => void
+  onRedraw?: (cutId: string, reason: string) => void
 }
 
 export interface PlanWork {
@@ -261,8 +262,12 @@ export function usePlanWork(args: PlanWorkArgs): PlanWork {
   const checks: WorkspaceCheck[] = [
     ...problems.map((p, i): WorkspaceCheck => ({ id: `plan-${i}`, level: 'block', label: p.text, where: p.cutId ? `컷 ${cuts.findIndex(({ cutId }) => cutId === p.cutId) + 1}` : '계획' })),
     // What stops confirming is in the motion's own check list (drawnBlocks); the notes are added here.
-    ...(a.view?.planChecks ?? []).filter(({ level }) => level === 'note').map((c, i): WorkspaceCheck => ({ id: `plan-check-${i}`, level: 'warn', label: c.text,
-      where: `컷 ${cuts.findIndex(({ cutId }) => cutId === c.cutId) + 1}` })),
+    ...(a.view?.planChecks ?? []).filter(({ level }) => level === 'note').map(({ cutId, text, redrawReason }, i): WorkspaceCheck => {
+      const index = cuts.findIndex(cut => cut.cutId === cutId)
+      const check: WorkspaceCheck = { id: `plan-check-${i}`, level: 'warn', label: text, where: `컷 ${index + 1}` }
+      if (!redrawReason || !a.onRedraw || queue.pending || index < 0) return check
+      return { ...check, spot: { frameId: cutId }, text: '이 컷 다시 그리기', redraw: () => a.onRedraw?.(cutId, redrawReason) }
+    }),
     // 리뷰 14: the floor sent with the motion was not found from the feet; a person checks it.
     ...(plan?.groundGuess ? [{ id: 'plan-ground', level: 'warn' as const, label: '바닥선 · 발을 찾지 못해 기준 그림 맨 아래 줄로 정함', where: '기준 그림' }] : [])
   ]

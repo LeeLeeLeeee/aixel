@@ -11,7 +11,7 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { MotionPose } from '../../shared/motions'
 import {
   newPlanCutId, parsePlanAnswer, planKeys, PLAN_FOOT_WORDS,
-  type AiMotionPlan, type AiPlanCut, type AiPlanLimits
+  type AiMotionPlan, type AiPlanCut, type AiPlanLimits, type PlanCheck
 } from '../../shared/motionPlan'
 import type { PicturePixelsInput, PicturePixelsResult } from '../../shared/picturePixels'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -29,7 +29,7 @@ import { readRuleFile } from '../ruleFile'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
-import { walkMask, walkName, walkNotes } from './walkChecks'
+import { oppositeSupport, walkMask, walkName, walkNotes } from './walkChecks'
 import { heldArmOf } from './heldArm'
 import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { rigLayer } from './rigStages'
@@ -38,7 +38,7 @@ import { graphLock, readPinned, versionRef } from './state'
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
 /** A plan motion's check of one cut: `block` stops confirming (누락, 잘림, 크기, 등록 밖 색), `note` is for a person to look at. */
-export interface PlanCheck { cutId: string; level: 'block' | 'note'; text: string }
+export type { PlanCheck }
 
 export interface PlanRules extends AiPlanLimits {
   /** How far (cells) a cut's height may differ from the 기준 그림's before it is noted. */
@@ -473,8 +473,18 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     // A missing cut says 누락 only; a drawn one whose plan changed waits on 「다시 그리기」.
     if (stale.includes(cut.cutId) && !blocks.some(({ text }) => text === PLAN_RESULT_TEXT.missing)) out.push({ cutId: cut.cutId, level: 'block', text: '계획이 바뀜 · 다시 그리기 필요' })
     out.push(...blocks)
-    const items = currentPlanItems(saved[cut.cutId], cut.cutId, celKey(draft.document, cut.cutId))
-    out.push(...items.filter((item) => !out.some((other) => other.cutId === item.cutId && other.text === item.text)))
+    const record = saved[cut.cutId]
+    const key = celKey(draft.document, cut.cutId)
+    const items = currentPlanItems(record, cut.cutId, key)
+    const swapped = mask && record?.image === key && !stale.includes(cut.cutId) && oppositeSupport(mask, cut, record.footY, settings.dir)
+    if (swapped && cut.supportFoot) out.push({
+      cutId: cut.cutId, level: 'note', text: '디딤발이 계획과 반대',
+      redrawReason: `계획대로 ${PLAN_FOOT_WORDS[cut.supportFoot]}로 바닥을 딛도록 고쳐 주세요.`
+    })
+    for (const item of items) {
+      if (swapped && item.level === 'note' && /^발 접점 \d+칸 어긋남$/.test(item.text)) continue
+      if (!out.some(other => other.cutId === item.cutId && other.text === item.text)) out.push(item)
+    }
   }
   out.push(...walkNotes(frames, settings.request.loop))
   return out

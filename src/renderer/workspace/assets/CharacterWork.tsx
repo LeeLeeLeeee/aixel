@@ -693,7 +693,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     target: motionTarget, view: motion?.stageId === motionStage ? motion : null, run: motionRun, last: stageRuns[0] ?? null,
     busy, setBusy, setNote: (text) => setNote(text), clearNote: () => setNoteAt(null), workerWhy: runChoice.why,
     worker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
-    onView: takeView, onFrames: () => setOpened((n) => n + 1)
+    onView: takeView, onFrames: () => setOpened((n) => n + 1),
+    onRedraw: busy || motionRun || waitingRun || copy || runChoice.why || motion?.draftHash !== draft ? undefined : (cutId, reason) => {
+      setSendOpen(false)
+      setAsk({ frameIds: [cutId], reason, overwrite: false })
+    }
   })
   planSaves.current = plan.saves
 

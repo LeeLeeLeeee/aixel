@@ -1,6 +1,7 @@
 import rules from '../../../resources/rules/motionWalk.json'
+import type { AiPlanCut, PlanCheck } from '../../shared/motionPlan'
+import type { Direction } from '../../shared/rig'
 import type { Rgba } from '../png'
-import type { PlanCheck } from './plannedMotion'
 
 export const walkName = new RegExp(rules.names, 'i')
 
@@ -13,10 +14,46 @@ export function walkMask(cutId: string, image: Rgba) {
   const top = Math.floor(first / width)
   const bottom = Math.floor(mask.lastIndexOf(1) / width)
   const start = top + Math.floor((bottom - top) * rules.legStart)
-  return { cutId, height: bottom - top + 1, legs: mask.subarray(start * width, (bottom + 1) * width) }
+  return { cutId, width, bottom, height: bottom - top + 1, legs: mask.subarray(start * width, (bottom + 1) * width) }
 }
 
-type Frame = NonNullable<ReturnType<typeof walkMask>>
+type Mask = NonNullable<ReturnType<typeof walkMask>>
+type Frame = Pick<Mask, 'cutId' | 'height' | 'legs'>
+
+function spans({ width, bottom, legs }: Mask, y: number) {
+  const start = legs.length - (bottom - y + 1) * width
+  const runs: { left: number; right: number }[] = []
+  for (let x = 0; x < width; x++) {
+    if (!legs[start + x]) continue
+    const left = x
+    while (x + 1 < width && legs[start + x + 1]) x++
+    runs.push({ left, right: x })
+  }
+  return runs
+}
+
+// The recorded foot row identifies the raised sole. Only call a swap when the other shoe
+// continues alone to the bottom, with no crossing, specks or third shape below the two feet.
+export function oppositeSupport(mask: Mask, cut: Pick<AiPlanCut, 'grounded' | 'supportFoot'>, footY?: number, direction?: Direction): boolean {
+  const { baseDirection, screenLeftFoot, contactTolerancePx, minWidthPx } = rules.support
+  const sides: Record<string, string> = screenLeftFoot
+  const left = sides[direction ?? baseDirection]
+  if (!left || !cut.grounded || !cut.supportFoot || footY === undefined || mask.bottom - footY <= contactTolerancePx) return false
+  const feet = spans(mask, footY)
+  if (feet.length !== 2 || feet.some(run => run.right - run.left + 1 < minWidthPx)) return false
+  const planned = cut.supportFoot === left ? 0 : 1
+  const raised = feet[planned]
+  let standing = feet[1 - planned]
+  for (let y = footY + 1; y <= mask.bottom; y++) {
+    const row = spans(mask, y)
+    if (row.length !== 1) return false
+    const [sole] = row
+    if (sole.right - sole.left + 1 < minWidthPx || sole.right < standing.left || sole.left > standing.right) return false
+    if (sole.left <= raised.right && sole.right >= raised.left) return false
+    standing = sole
+  }
+  return true
+}
 
 // Frames share one canvas width. Compare equal numbers of rows, aligned at the soles.
 function legChange(a: Uint8Array, b: Uint8Array) {
