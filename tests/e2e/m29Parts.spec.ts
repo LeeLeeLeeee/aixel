@@ -215,12 +215,16 @@ test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async (
         { state: 'failed', task: { job: 'fix-look', parts: ['head'] } }
       ])
       await expect(retry).toBeEnabled()
-      await page.locator('#pass-rig-look').fill('머리 끝은 모자로 가려 둡니다')
+      const reason = '머리 끝은 모자로 가려 둡니다'
+      await page.locator('#pass-rig-look').fill(reason)
       await button('까닭 적고 넘기기').click()
       await expect(rows).toHaveCount(1)
-      await expect(page.locator('.check-row').filter({ hasText: '넘어간 지적' })).toHaveCount(1)
+      const passedRow = page.getByRole('button', { name: /넘어간 지적.*넘기기 기록/ })
+      await expect(passedRow).toHaveCount(1)
+      await passedRow.click()
+      await expect(page.locator('.zoom-text')).toContainText(reason)
       expect(JSON.parse(await readFile(join(parts.dir, 'look-accepted.json'), 'utf8'))).toEqual([
-        { part: 'head', kind: '빠진 곳', reason: '머리 끝은 모자로 가려 둡니다' }
+        { part: 'head', kind: '빠진 곳', reason }
       ])
     } finally {
       await app.close()

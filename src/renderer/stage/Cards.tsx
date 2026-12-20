@@ -98,11 +98,10 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       </li>
     )
   }
-  // W99 g3 (B07): a notice that found nothing (떨어진 점 0칸) is not counted as an 알림; it joins the passed line. The
-  // 모형 stage keeps every notice row, each saying its own state.
-  const openNotices = model ? notices : notices.filter(({ check }) => !check.ok)
-  const passedNotices = model ? [] : notices.filter(({ check }) => check.ok).map(({ check }) => check)
-  const noticeRows = groupCuts(openNotices).map((r) => r.kind === 'one' ? row(r.item) : groupRow(r))
+  // Summarize notices that found nothing. Model notices and findings passed by a person keep their selectable details.
+  const isSummaryNotice = ({ check }: NumberedCheck): boolean => !model && check.ok && !check.id.startsWith('passed-look-')
+  const passedNotices = notices.filter(isSummaryNotice).map(({ check }) => check)
+  const noticeRows = groupCuts(notices.filter((notice) => !isSummaryNotice(notice))).map((r) => r.kind === 'one' ? row(r.item) : groupRow(r))
   const off = stage.checksOff ?? []
   const offLine = onSettings ? (
     <div className="checks-off-line">
@@ -164,7 +163,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       ) : null}
       {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
       {notices.length > 0 ? <p className="hint">알림 {noticeFindings}개</p> : null}
-      {openNotices.length > 0 ? <ul className="check-list">{noticeRows}</ul> : null}
+      {noticeRows.length > 0 ? <ul className="check-list">{noticeRows}</ul> : null}
       {passedNotices.length > 0 ? <p className="hint">알림 통과 · {passingText(passedNotices)}</p> : null}
       {offLine}
       {recheckRow}
