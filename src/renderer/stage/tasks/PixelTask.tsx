@@ -12,6 +12,7 @@ import { checkKey, CleanupReviewCard, ZoomCard } from '../Cards'
 import { canvasWords, isEnded, mapWords, paintWaitsFor, runFailureWords } from '../words'
 import { useRunReview } from '../useRunReview'
 import { onCut, runMergePaints } from '../runMerge'
+import { useFinishedPictures } from '../../common/finish'
 import { useImageSize, usePaintedPreview } from '../../common/images'
 import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
@@ -182,7 +183,8 @@ export function PixelTask(p: {
     if (asked.current !== prepareKey) runPrepare(prepareKey)
   }, [prepareKey])
 
-  const touchDraft = view.stages.find(({ def }) => def.id === TOUCH)?.draft ?? null
+  const touchStage = view.stages.find(({ def }) => def.id === TOUCH)
+  const touchDraft = touchStage?.draft ?? null
   const act = async (action: PixelTaskAction): Promise<boolean> => {
     const making = action.kind === 'fromDesign'
     if (making) p.setPixelStartedAt(new Date().toISOString())
@@ -342,7 +344,7 @@ export function PixelTask(p: {
   const touchOnly = upstream || clash ? null : touchOnlyPicture(task, view.stages)
   const requestPicture = aiClash ? review.result?.beforePreview : null
   const currentPicture = runMerge?.picture ?? clash?.beforePreview ?? null
-  const touchVersions = view.stages.find(({ def }) => def.id === TOUCH)?.versions
+  const touchVersions = touchStage?.versions
   const confirmed = mapped && pixelStage?.state !== 'upstream-changed' && !clash && !upstream && !viewingClean && !cleanRun && !showCleanup &&
     (task.confirmWhy === '이미 확정한 판입니다.' || (!touchDraft && !task.hasDraft)) &&
     (!run || (isEnded(run) && !(run.state === 'done' && run.decision === 'waiting')))
@@ -350,20 +352,39 @@ export function PixelTask(p: {
   const basis = confirmed ? navigation?.basis : undefined
   const basisChange = basis && confirmed ? view.basisChange : undefined
   const former = basisChange && touchVersions?.find(({ version }) => version === basisChange.previous)
-  const before = former ? { name: `기준 그림 · ${former.version}판`, src: former.preview }
+  const [comparisonTarget, setComparisonTarget] = useState<string | null>(null)
+  const original = !pixel && touchDraft && pixelStage?.draft
+    ? { name: '픽셀 작업본', src: pixelStage.draft.preview }
+    : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
+  const automatic = former ? { name: `기준 그림 · ${former.version}판`, src: former.preview }
     : cleanResult ? { name: '정리 전', src: cleanResult.beforePreview }
     : base === 'request' && requestPicture ? { name: '요청 당시', src: requestPicture }
     : aiClash ? { name: '지금 작업본', src: currentPicture }
     : upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
-    : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
-  const after = inspectStage ? { name: inspectStage.def.label, src: inspectStage.draft?.preview ?? inspectStage.versions.at(-1)?.preview ?? null }
+    : clash ? { name: '내 작업본', src: clash.beforePreview } : original
+  const current = inspectStage ? { name: inspectStage.def.label, src: inspectStage.draft?.preview ?? inspectStage.versions.at(-1)?.preview ?? null }
     : confirmed ? { name: `기준 그림 · ${confirmed.version}판`, src: confirmed.preview }
     : cleanResult ? { name: '정리 결과', src: cleanResult.afterPreview }
     : upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
     : clash ? { name: aiClash ? (runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
-      : touchOnly ?? { name: mapWords.base(), src: pixel?.finalPreview ?? null }
+      : touchOnly ?? (pixel || touchDraft ? { name: mapWords.base(), src: pixel?.finalPreview ?? touchDraft?.preview ?? null }
+        : { name: '픽셀 작업본', src: pixelStage?.draft?.preview ?? null })
+
+  // A result, a new upstream picture and a changed basis each have their own comparison pair.
+  const targets = mapped && current.src && automatic === original && !inspectStage && !basisChange && !viewingClean
+    ? [
+      original,
+      ...(pixelStage?.versions ?? []).map(v => ({ name: `픽셀 ${v.version}판`, src: v.preview })),
+      ...(touchVersions ?? []).map(v => ({ name: `손질 ${v.version}판`, src: v.preview }))
+    ].filter(picture => picture.src) : []
+  const chosen = targets.find(picture => picture.name === comparisonTarget)
+  const comparisonPicture = chosen ?? automatic
+  const [left, right] = useFinishedPictures([comparisonPicture.src, current.src], compare.mode && chosen ? touchStage?.finish : null)
+  const before = { name: comparisonPicture.name, src: left }
+  const after = { name: current.name, src: right }
   const taskDiff = useTaskDiff(basisChange ? null : before.src, after.src)
   const diff = basisChange?.cells ?? taskDiff
+  const afterName = compare.mode && chosen && diff ? `${after.name} · 다른 칸 ${diff.length.toLocaleString()}개` : after.name
   const compareVersion = former ? confirmed?.version : undefined
   useEffect(() => {
     if (compareVersion !== undefined) compare.setMode?.('wipe')
@@ -625,8 +646,14 @@ export function PixelTask(p: {
           mode: compare.mode, setMode: (mode) => compare.setMode?.(mode), shortcut: true, available: !!before.src && !!after.src,
           diff: diff && !basisChange && !cleanResult && !upstream && !clash
             ? { count: diff.length, on: compare.diff, toggle: compare.toggleDiff } : undefined,
-          target: requestPicture && base === 'request' ? '요청 당시' : aiClash && before.src ? canvasWords.beforeReview : before.name || canvasWords.noTarget,
-          targets: requestPicture ? [command(canvasWords.beforeReview, () => pickBase('current')), command('요청 당시', () => pickBase('request'))] : undefined,
+          target: requestPicture && base === 'request' ? '요청 당시' : aiClash && before.src ? canvasWords.beforeReview : before.src ? before.name : canvasWords.noTarget,
+          targets: requestPicture ? [command(canvasWords.beforeReview, () => pickBase('current')), command('요청 당시', () => pickBase('request'))]
+            : targets.map(({ name }) => ({
+              ...command(name, () => {
+                setComparisonTarget(name === original.name ? null : name)
+                if (compare.mode === null) compare.setMode?.('wipe')
+              }), on: name === before.name
+            })),
           options: before.src && after.src ? <select className="ws-btn" aria-label="다른 비교 방식" value={compare.mode ?? ''}
             onChange={(event) => {
               if (event.target.value === 'split' || event.target.value === '1x') compare.setMode?.(event.target.value)
@@ -669,7 +696,7 @@ export function PixelTask(p: {
             disabledWhy={sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)} onClick={() => setSideBySide(!sideBySide)} />
         </>}
         canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={basisChange ? { ...compare, diff: true } : compare} before={before.src} after={after.src}
-          beforeName={before.name} afterName={after.name} diff={diff} marks={[...marks, ...(showFeatures && !viewingClean ? featureBoxes : [])]} />
+          beforeName={before.name} afterName={afterName} diff={diff} marks={[...marks, ...(showFeatures && !viewingClean ? featureBoxes : [])]} />
           {mapped && still.picture}
           {mapped && prepareNote}
           {runPanel && <section className="dw-cleanup-review" aria-label="손질 결과 검토">{panel}</section>}
