@@ -6,8 +6,10 @@
 .dw .dw-request { flex: 1 1 180px; min-width: 120px; max-width: 380px; }
 /* W90 토리 ④: 「시안 다시 요청」 puts 실행할 AI·계정·모델 with their names above them on the bar; the bar grows to hold
    name and field (18 + 4 + 36), only while the request is open, so the picture keeps its room otherwise. */
-.dw-asking .ws { grid-template-rows: 40px 72px minmax(0, 1fr) 180px 40px; }
-.dw-asking .ws.ws-no-timeline { grid-template-rows: 40px 72px minmax(0, 1fr) 0 40px; }
+.dw-asking .ws:not(.ws-character) { grid-template-rows: 40px 72px minmax(0, 1fr) 180px 40px; }
+.dw-asking .ws.ws-no-timeline:not(.ws-character) { grid-template-rows: 40px 72px minmax(0, 1fr) 0 40px; }
+.dw-asking .ws-character-tools { height: 72px; }
+.dw-asking .ws-character-picture { top: 72px; }
 .dw-asking .ws-bar-tools { align-self: stretch; }
 .dw .ws-bar-tools .run-choice { flex: 0 1 auto; grid-template-columns: minmax(118px, 150px); grid-auto-flow: column; grid-auto-columns: minmax(96px, 150px); }
 @media (max-width: 1368px) {

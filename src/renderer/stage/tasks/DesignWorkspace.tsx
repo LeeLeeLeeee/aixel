@@ -1,6 +1,7 @@
 import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
 import { useContext } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { improveStatus } from '../../../shared/characterSteps'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import { RUN_TOOLS, RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
 import { pixelizationChoice } from '../../../shared/styles'
@@ -399,7 +400,8 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           map: navigation.map?.map((item) => {
             const label = STEPS.find((label) => STEP_TABS[label] === item.id)
             const tab = label && tabs[STEP_TABS[label]]
-            return tab ? { ...item, open: tab.open, lockedWhy: tab.disabledWhy } : item
+            const status = item.kind === 'improve' ? improveStatus(flow.record, improve.skipped) : item.status
+            return tab ? { ...item, status, open: tab.open, lockedWhy: tab.disabledWhy } : item
           })
         }}
         showCanvasBackground={step !== '픽셀화'}

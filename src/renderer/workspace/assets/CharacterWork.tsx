@@ -1000,15 +1000,15 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const directionInput = tasks.graph.stages.find((s) => s.id === DIRECTIONS_STAGE)?.inputs[0]
     const directionReady = tasks.stages.some((s) => s.def.id === directionInput && s.versions.length > 0)
     const stageSteps: Record<string, string> = {
-      '01-design': 'design', '02-pixel': 'pixelize', '03-clean': 'touch', '04-touch': 'touch',
+      '01-design': 'design', '02-pixel': 'touch', '03-clean': 'touch', '04-touch': 'touch',
       [MANNEQUIN_STAGE]: 'blocks', [JOINTS]: 'joints', [PARTS]: 'pose', send: 'send'
     }
     const active = sendOpen ? 'send' : directStage ? (isMotionStage(directStage) ? directStage : stageSteps[directStage] ?? 'directions')
       : blocks ?? (place.kind === 'new' ? 'new' : motionStage ?? place.kind)
     const current = map.some((s) => s.id === active) ? active : 'new'
     const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
-      ...Object.entries(designTabs(tab('design'), root, assetId)),
       ...[...taskRows, ...motionRows, ...sendRows].map((row) => [row.id, row] as const),
+      ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
       ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
       ['stand', { disabledWhy: mapWords.stand }],

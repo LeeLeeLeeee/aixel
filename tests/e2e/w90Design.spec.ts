@@ -55,8 +55,11 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       await button(page, '지우개').click()
       const canvas = page.getByLabel('시안 1 지우개')
       await expect(canvas).toBeVisible()
-      await expect(next(page)).toHaveText('새 시안으로 저장')
-      await expect(next(page)).toBeDisabled()
+      await expect(next(page)).toHaveText('막힌 곳 보기')
+      await next(page).click()
+      await expect(page.locator('.ws-todo-warn')).toHaveText('지운 곳 없음')
+      await expect(canvas).toBeVisible()
+      expect(await readCandidates(asset)).toHaveLength(1)
       const box = (await canvas.boundingBox())!
       for (const y of [0.45, 0.55]) {
         await page.mouse.move(box.x + box.width * 0.1, box.y + box.height * y)
@@ -67,6 +70,7 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       await expect(button(page, '되돌리기')).toBeEnabled()
       await button(page, '되돌리기').click()
       await expect(button(page, '되돌리기')).toBeDisabled()
+      await expect(next(page)).toHaveText('새 시안으로 저장')
       await expect(next(page)).toBeEnabled()
       await next(page).click()
       await expect(page.locator('.dw-candidates').getByRole('button', { name: '시안 2', exact: true })).toBeVisible()
@@ -126,6 +130,7 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
         })
         expect(choiceRoom, `${width} 실행할 AI 전체 이름`).toBeGreaterThanOrEqual(0)
         for (let i = 0; i < 3; i++) {
+          await expect(picks.nth(i).locator('select, input')).toBeInViewport({ ratio: 1 })
           const label = (await picks.nth(i).locator('.hint').boundingBox())!
           const field = (await picks.nth(i).locator('select, input').boundingBox())!
           expect(label.y, `${width} 이름표 ${i}`).toBeGreaterThanOrEqual(bar.y)
