@@ -1122,7 +1122,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ? { id: 'replan', label: '다시 계획하고 만들기',
         run: () => { if (replan) void resumeMaking(place.name, { stageId: boundary.stageId, hash: replan.hash, keep }, boundary.dir) },
         disabledWhy: busy ?? (going ? `「${going.name}」 만드는 중` : !canShorten ? '이 방향에서 줄일 수 있는 컷이 없습니다' :
-          keep.length >= cuts.length || keep.length < 2 ? '남길 컷을 두 개 이상 골라 주세요' : runChoice.why) }
+          keep.length >= cuts.length ? mapWords.removeCut : keep.length < 2 ? mapWords.keepTwoCuts : runChoice.why) }
       : left
       ? { id: 'resume', label: end === 'failed' || end === 'canceled' ? '다시 요청' : `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
         disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why }

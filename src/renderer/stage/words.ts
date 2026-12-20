@@ -687,6 +687,7 @@ export const mapWords = {
   absent: '손질에서 단계를 더하면 열림', stand: '이 캐릭터는 서 있기 한 컷이 필요 없다',
   import: 'game-workbench에서 「aixel에서 가져오기」를 연다', closeSend: '확인 칸 닫기',
   newMotion: (name: string) => '새 동작 · ' + name,
+  removeCut: '줄일 컷을 하나 이상 빼 주세요', keepTwoCuts: '남길 컷을 두 개 이상 골라 주세요',
   recommend: (name: string) => '다음 추천 · ' + name,
   base: (version?: number) => '기준 그림 · ' + (version ? version + '판' : '작업본'),
   reference: '참고 시안', stop: '멈추기', stopping: '멈추는 중'
