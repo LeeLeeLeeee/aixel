@@ -66,7 +66,7 @@ type Screen =
   | LibraryScreen
   /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
   /** `fromLibrary` (W81 F): opened from the library's row, so the character's work screen goes back to where it was left. */
-  | (StageOrigin & { sendBack?: Screen; confirmOld?: boolean; old?: boolean; fromLibrary?: boolean; afterTouch?: PixelConfirmNext; errorArrival?: ErrorArrival; errorVersionId?: string })
+  | (StageOrigin & { sendBack?: Screen; confirmOld?: boolean; old?: boolean; fromLibrary?: boolean; afterTouch?: PixelConfirmNext; runVisit?: number; errorArrival?: ErrorArrival; errorVersionId?: string })
   /** `making` (W87): back from the motion editor to the 새 동작 place it was opened from. */
   | (MotionOrigin & { making?: MotionMaking; runVisit?: number; showResult?: boolean })
   | EditorScreen
@@ -100,9 +100,11 @@ function Screens(): React.JSX.Element {
   const actions = useMotionActions(result?.ok ? result.library.root : null)
   const runNav: RunNav = {
     actions,
-    open: ({ target: { assetId, stageId }, showResult, blockCandidate }) => navigate(() => setScreen((current) => isMotionStage(stageId)
-      ? { kind: 'motion', assetId, stageId, showResult, runVisit: current.kind === 'motion' ? (current.runVisit ?? 0) + 1 : 1 }
-      : { kind: 'stage', assetId, stageId, note: null, afterTouch: blockCandidate ? 'blocks' : undefined })),
+    open: ({ target: { assetId, stageId }, showResult, blockCandidate }) => navigate(() => setScreen((current) => {
+      const runVisit = (current.kind === 'motion' || current.kind === 'stage' ? current.runVisit ?? 0 : 0) + 1
+      if (isMotionStage(stageId)) return { kind: 'motion', assetId, stageId, showResult, runVisit }
+      return { kind: 'stage', assetId, stageId, note: null, ...(blockCandidate && { afterTouch: 'blocks', runVisit }) }
+    })),
     openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
     current: workPlace?.entry === screen ? workPlace.current
@@ -448,7 +450,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
-    const runVisit = screen.kind === 'motion' ? screen.runVisit ?? 0 : 0
+    const runVisit = screen.runVisit ?? 0
     return <>{retainedLibrary}<CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
