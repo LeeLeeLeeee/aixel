@@ -22,7 +22,7 @@ import type { AixelRunsApi, RunTask } from '../../src/shared/runs'
 import type { PropSettings } from '../../src/shared/kinds'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { AixelStagesApi } from '../../src/shared/stages'
-import { backToTaskScreen, openTaskSend, toStageScreen, waitForTaskScreen } from './stageScreen'
+import { openTaskSend, toStageScreen, toTaskScreen, waitForTaskScreen } from './stageScreen'
 import { onboarding, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
@@ -569,24 +569,36 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await button(name).click()
       await toStageScreen(page, stage)
     }
-    await test.step('새 픽셀 일에서 옛 픽셀의 격자 검사로 갔다가 같은 일로 복귀', async () => {
+    await test.step('손질에서 시안의 격자 검사를 열고 같은 손질로 복귀', async () => {
       await button('격자 기사').click()
       await waitForTaskScreen(page, '픽셀 손질')
-      await toStageScreen(page, '픽셀')
+      await toTaskScreen(page, '디자인 고르기')
+      await page.locator('[data-workspace-design]').getByLabel('설정', { exact: true }).click()
+      await page.getByText('격자와 크기 다시 잡기', { exact: false }).click()
       await expect(button('시안 격자 검사')).toBeEnabled()
-      await backToTaskScreen(page, '픽셀 손질')
+      await toTaskScreen(page, '픽셀 손질')
     })
-    await test.step('확정한 픽셀과 정리에서 안내와 다음 단계 확인', async () => {
-      for (const [stage, next, guidance] of [
-        ['픽셀', '손질', '픽셀은 손질에서 직접 고칩니다.'],
-        ['정리', '손질', '정리 없이 넘기기 → 최신 픽셀 판 사용']
-      ]) {
-        await open('픽셀 안내 기사', stage)
-        const todo = page.getByRole('region', { name: '할 일' })
-        await expect(title).toContainText('1판 확정')
-        await expect(todo.getByText(guidance, { exact: false })).toBeVisible()
-        await expect(todo.getByRole('button', { name: `다음 단계로 · ${next}`, exact: true })).toBeEnabled()
-      }
+    await test.step('확정한 픽셀과 정리의 판과 안내를 보고 손질로 돌아가기', async () => {
+      await button('라이브러리').first().click()
+      await button('픽셀 안내 기사').click()
+      await toTaskScreen(page, '픽셀 손질')
+      await button('픽셀 다시 계산').click()
+      await expect(title).toContainText('1판 확정')
+      const back = button('픽셀 손질로 돌아가기')
+      await expect(back).toBeEnabled()
+      await back.click()
+      await waitForTaskScreen(page, '픽셀 손질')
+      await expect(button('직접 칠하기')).toBeEnabled()
+      await button('정리 후보 · AI와 모델 고르기').click()
+      await button('후보 열기').click()
+      await page.getByRole('region', { name: '정리 후보 검토' }).getByRole('button', { name: '정리 다시 계산' }).click()
+      await expect(title).toContainText('1판 확정')
+      const skip = button('정리 없이 넘기기')
+      await expect(skip).toBeEnabled()
+      await expect(skip).toHaveAttribute('title', /최신 픽셀 판을 그대로 정리 판으로 확정/)
+      await expect(back).toBeEnabled()
+      await back.click()
+      await waitForTaskScreen(page, '픽셀 손질')
     })
     await test.step('과도기 캐릭터의 손질 작업본 확정', async () => {
       await open('옛 기사', '손질')
