@@ -60,7 +60,8 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
       ...checks[0], id: 'blocked-cell', label: '기준 칸 다시 확인', level: 'block',
       text: '이 칸을 확인해야 기준 그림을 확정할 수 있습니다.'
     }
-    await saveStageArtifacts(await stageContext(target(PIXEL)), document, { checks: [blocked, ...checks], proposals: [] })
+    const passed = { ...blocked, id: 'passed', label: '여백 검사', ok: true, text: '여백 충분', amount: '0칸', cells: [], cellCount: 0 }
+    await saveStageArtifacts(await stageContext(target(PIXEL)), document, { checks: [blocked, passed, ...checks], proposals: [] })
     const app = await launchTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
@@ -91,10 +92,23 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
       const blockedRow = checks.getByRole('button', { name: /기준 칸 다시 확인/ })
       const firstNotice = checks.getByRole('button', { name: /떨어진 점/ }).first()
       await expect(checks.getByText(blocked.text, { exact: true })).toBeVisible()
+      await expect(checks.getByText('여백 충분')).toHaveCount(0)
+      await checks.getByRole('button', { name: '전체', exact: true }).click()
+      await expect(checks.getByText('여백 충분')).toBeVisible()
+      await expect(checks.getByRole('button', { name: '다시 검사', exact: true })).toBeDisabled()
+      await expect(page.locator('.ws-checks-btn')).toContainText('막힘 1')
+      await checks.getByRole('button', { name: '지적', exact: true }).click()
       await expect(blockedRow).toHaveAttribute('aria-pressed', 'true')
       await page.keyboard.press('n')
       await expect(blockedRow).toHaveAttribute('aria-pressed', 'true')
       expect((await touch.latestVersion())?.version).toBe(versionBefore)
+      await checks.getByRole('button', { name: '닫기', exact: true }).click()
+      await page.keyboard.press('n')
+      await page.locator('.ws-checks-btn').click()
+      await expect(checks.locator('.ws-check').filter({ hasText: '팔레트 맞춤' }).first()).toHaveAttribute('aria-pressed', 'true')
+      await checks.locator('summary').filter({ hasText: /팔레트 맞춤/ }).first().click()
+      await checks.getByRole('button', { name: '칸 (16, 19) 보기', exact: true }).first().click()
+      await expect(checks.locator('.ws-check').filter({ hasText: '팔레트 맞춤' }).last()).toHaveAttribute('aria-pressed', 'true')
       await checks.getByRole('button', { name: '닫기', exact: true }).click()
       await page.keyboard.press('n')
       await page.locator('.ws-checks-btn').click()

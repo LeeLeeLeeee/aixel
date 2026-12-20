@@ -458,10 +458,16 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
     const runVisit = screen.kind === 'motion' || screen.kind === 'stage' ? screen.runVisit ?? 0 : 0
-    return <CharacterWork assetName={nameOf(assetId)} onTodo={(todo) => {
-      stageVisit.current++
-      openTodo(assetId, todo, true, screen.stageId ?? undefined, fromBatch)
-    }} keyboardTarget={keyboardTarget} key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+    return <CharacterWork assetName={nameOf(assetId)}
+      checkFocus={screen.kind === 'stage' && screen.todoFocus?.kind === 'check' ? screen.todoFocus : undefined}
+      onTodo={(todo) => {
+        const go = (): void => {
+          stageVisit.current++
+          openTodo(assetId, todo, todo.focus.kind !== 'check', screen.stageId ?? undefined, fromBatch)
+        }
+        if (layerExitGuard.current) return layerExitGuard.current(go)
+        go()
+      }} keyboardTarget={keyboardTarget} key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
       onModel={() => {

@@ -174,7 +174,7 @@ export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettings
   todoFocus?: TodoFocus
   /** The card's title when it is not plain 「검사」 (W74 wfix 12: 「픽셀 검사」 on 픽셀 손질). */
   title?: string
-}): { marks: Mark[]; node: React.JSX.Element; recheckReady: boolean; runCheck: () => void } {
+}) {
   const target: StageTarget = { root, assetId: stage.assetId, stageId: stage.def.id }
   const [busy, setBusy] = useState(false)
   const once = useSendOnce(setBusy)
@@ -197,15 +197,16 @@ export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettings
     recheckWanted.current = false
     void checks.runCheck()
   }, [recheckReady, todoFocus])
+  const zoom = <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null}
+    title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} emptyWithoutCell />
   const node = (
     <div className="task-checks">
       <ChecksCard stage={stage} title={title} selected={checks.selected} recheck={checks.recheck} inTodo={false} onSettings={() => setSettingsOpen(true)}
         onSelect={(key) => checks.select(checks.selected === key ? null : key)} />
-      <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null} title={checks.zoom.title} text={checks.zoom.text}
-        cell={checks.zoom.cell} emptyWithoutCell />
+      {zoom}
       <CheckSettingsMenu target={target} settings={settings} open={settingsOpen} onOpen={setSettingsOpen} outline={graph.outline !== undefined}
         onSaved={() => { setRevision((n) => n + 1); onSettingsSaved() }} setMessage={setMessage} />
     </div>
   )
-  return { marks: checks.marks, node, recheckReady, runCheck: () => void checks.runCheck() }
+  return { report: stage.checks, recheck: checks.recheck, select: checks.select, selected: checks.selected, zoom: checks.chosen && zoom, marks: checks.marks, node, recheckReady, runCheck: () => void checks.runCheck() }
 }

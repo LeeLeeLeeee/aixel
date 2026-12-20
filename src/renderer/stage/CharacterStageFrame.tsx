@@ -20,6 +20,9 @@ export function CharacterStageFrame(p: {
   openCheckSettings?: number
   characterCheckSettings?: React.ComponentProps<typeof WorkspaceFrame>['characterCheckSettings']
   checks?: WorkspaceCheck[]
+  report?: React.ComponentProps<typeof WorkspaceFrame>['report']
+  recheck?: React.ComponentProps<typeof WorkspaceFrame>['recheck']
+  checkZoom?: ReactNode
   selectedCheck?: string | null
   onCheck?: (check: WorkspaceCheck) => void
   children: ReactNode
@@ -31,6 +34,7 @@ export function CharacterStageFrame(p: {
   const todo = nav.todo && p.secondary ? { ...nav.todo, secondary: p.secondary } : nav.todo
   return <WorkspaceFrame {...nav} map={map} todo={todo} root={p.root} crumbs={[{ label: mapWords.library, onClick: p.onLibrary }]}
     state={p.state} next={p.next ?? null} note={p.note} tools={null} palette={null} bar={p.bar} canvasBar={p.canvasBar}
+    report={p.report} recheck={p.recheck} checkZoom={p.checkZoom}
     checks={p.checks ?? []} selectedCheck={p.selectedCheck} onCheck={p.onCheck} openCheckSettings={p.openCheckSettings}
     characterCheckSettings={p.characterCheckSettings} info="" showCanvasBackground
     undo={{ id: 'undo', label: mapWords.undo, disabledWhy: mapWords.beforeEdit, run: () => undefined }}

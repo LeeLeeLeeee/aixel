@@ -170,11 +170,12 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
+export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails, onModel, onBody, onEditBody }: {
   root: string
   assetId: string
   want: CharacterWant
   assetName: string
+  checkFocus?: Extract<TodoFocus, { kind: 'check' }>
   onTodo: (todo: CharacterTodo) => void
   children?: React.ReactNode
   keyboardTarget: { current: string | null }
@@ -1128,7 +1129,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
     const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
-    return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
+    return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, checkFocus, onTodo, onStage: onOld,
       stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
       onDetail: place.kind === 'pose' || place.kind === 'joints' ? () => onOld(editorStage, editorStage) : undefined,
       reload: () => { void load(); game.reload() }

@@ -53,6 +53,7 @@ export interface CharacterAsset {
   stageId: string
   runs: RunView[]
   game: { info: AssetGameInfo | null; error: string | null; reload: () => void }
+  checkFocus?: Extract<CharacterTodo['focus'], { kind: 'check' }>
   onTodo: (todo: CharacterTodo) => void
   onDetail?: () => void
   onStage: (id: string) => void

@@ -8,7 +8,7 @@ import { cleanCellSpans, type CleanupOverrides, type RunResult, type RunView } f
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
 import { cleanupGaps, cleanupGroups, touchOnlyPicture } from '../stageModel'
-import { CleanupReviewCard } from '../Cards'
+import { checkKey, CleanupReviewCard, ZoomCard } from '../Cards'
 import { canvasWords, isEnded, mapWords, paintWaitsFor } from '../words'
 import { useRunReview } from '../useRunReview'
 import { onCut, runMergePaints } from '../runMerge'
@@ -16,7 +16,7 @@ import { useImageSize, usePaintedPreview } from '../../common/images'
 import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, pixelClashAction, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
-import { TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
+import { TaskPicture, useTaskDiff, type useTaskChecks, type useTaskCompare } from './TaskCompare'
 import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPick } from './PixelUpstream'
 import { sideBySideWhy, StyleImagesColumn, useDesignRedrawView } from './DesignRedraw'
 
@@ -107,7 +107,7 @@ export function PixelTask(p: {
   run: RunView | null
   runs: readonly RunView[]
   compare: ReturnType<typeof useTaskCompare>
-  checkMarks: Mark[]
+  taskChecks: ReturnType<typeof useTaskChecks>
   busy: boolean
   setBusy: (busy: boolean) => void
   setMessage: (text: string | null) => void
@@ -147,7 +147,7 @@ export function PixelTask(p: {
   const [cleanPreview, setCleanPreview] = useState<RunResult | null>(null)
   const [adviceOpen, setAdviceOpen] = useState(0)
   const [checkSettings, setCheckSettings] = useState(0)
-  const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
+  const selectedCheck = p.taskChecks.selected
   const [showFeatures, setShowFeatures] = useState(false)
   const [refit, setRefit] = useState<string | null>(null)
 
@@ -501,14 +501,23 @@ export function PixelTask(p: {
       : basis.next.id === 'send' ? refitCommand ? [refitCommand] : []
         : refitCommand ? [refitCommand, send] : [send]
   const recommendation = basis?.next.id === 'blocks' ? { label: '모형', reason: '동작 그림이 몸 비율과 바닥선을 지킵니다.' } : undefined
-  const checks: WorkspaceCheck[] = upstream || clash ? [] : pixel?.checks?.checks.filter((check) => !check.ok).map((check) => ({
-    id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
+  // Preparation adds final checks and already carries the blocking source rows.
+  const source = pixelStage?.checks?.checks ?? []
+  const finalReport = pixel?.checks
+  const report = upstream || clash ? null : !finalReport ? p.taskChecks.report : {
+    ...finalReport, checks: [
+      ...source.filter(check => !finalReport.checks.some(row => row.id === 'pixel-' + check.id || checkKey(row) === checkKey(check))),
+      ...finalReport.checks
+    ]
+  }
+  const checks: WorkspaceCheck[] = report?.checks.filter((check) => !check.ok).map((check) => ({
+    id: checkKey(check), level: check.level === 'block' ? 'block' : 'warn', label: check.label,
     text: check.text, where: check.amount,
     spot: check.cells.length ? { cells: check.cells, frameId: check.frameId ?? undefined } : undefined
   })) ?? []
   const selectCheck = (check: WorkspaceCheck): void => {
     setReviewMarks(true)
-    setSelectedCheck(check.id)
+    p.taskChecks.select(check.id)
     setFocus(null)
   }
   const located = checks.filter((check) => check.spot)
@@ -522,10 +531,11 @@ export function PixelTask(p: {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [mapped, located, selectedCheck])
-  const cells = checks.find(({ id }) => id === selectedCheck)?.spot?.cells
+  const selected = checks.find(({ id }) => id === selectedCheck)
+  const cells = selected?.spot?.cells
   const checkMarks: Mark[] = cells?.length
     ? [{ key: 'selected-check', cell: cells[0], label: null, spans: cleanCellSpans(cells), strong: true, location: true }]
-    : p.checkMarks
+    : p.taskChecks.marks
   const marks = upstream ? [] : clash ? (reviewMarks || !mapped ? clashPick.marks : [])
     : [...cleanupMarks, ...(!viewingClean && (!mapped || reviewMarks) ? checkMarks : [])]
   const block = mapped && checks.find(({ level }) => level === 'block')
@@ -651,7 +661,10 @@ export function PixelTask(p: {
             {cleanup}
           </section> : null}</div>}
         side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
-        checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
+        checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!report}
+        report={report} recheck={p.taskChecks.recheck} checkZoom={selected && cells?.length
+          ? <ZoomCard title={`${selected.label} (${cells[0].x}, ${cells[0].y})`} text={selected.where} src={after.src} cell={cells[0]} emptyWithoutCell />
+          : p.taskChecks.zoom} checkDetail={p.checks} history={p.records}
         undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
         note={actionError ?? cleanRead.error ?? review.error ?? text ?? p.workspace.note}
         info={workStyle?.name ?? ''}>

@@ -1,3 +1,5 @@
+import type { CheckReport } from '../../shared/stages'
+import type { Recheck } from '../stage/Cards'
 import { RunButton } from '../common/RunChoice'
 import { RunLoginButton } from '../common/RunLoginHelp'
 import { CharacterAdd, CharacterChecks, type CharacterCheckSettings, CharacterName, CharacterNotices } from './assets/CharacterOptions'
@@ -68,6 +70,9 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   checks: WorkspaceCheck[] | null
   /** false: the checks have not run yet; the status bar says 「검사 전」, not 「막힘 0」. */
   checked?: boolean
+  report?: CheckReport | null
+  recheck?: Recheck | null
+  checkZoom?: React.ReactNode
   selectedCheck?: string | null
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
@@ -101,10 +106,12 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   if (asset?.onDetail && !viewMenu?.some(item => item.id === 'stage')) viewMenu?.push({ id: 'stage', label: mapWords.stage, run: asset.onDetail })
   if (asset?.view.graph.finish?.settings) viewMenu?.push({ id: 'finish', label: mapWords.finish, on: finished, run: () => showFinish(!finished) })
   const [open, setOpen] = useState<'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
+  const [allChecks, setAllChecks] = useState(false)
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
-  const openChecks = p.openChecks
+  useEffect(() => { if (!checksOpen) setAllChecks(false) }, [checksOpen])
+  const openChecks = p.openChecks ?? (asset?.checkFocus ? 1 : undefined)
   useEffect(() => { if (openChecks) setOpen('checks') }, [openChecks])
   const openCheckSettings = p.openCheckSettings
   useEffect(() => { if (openCheckSettings) setOpen('checkDetail') }, [openCheckSettings])
@@ -176,6 +183,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         next={p.next} showBlock={() => {
           const first = p.checks?.find((check) => check.level === 'block')
           if (!first) return
+          setAllChecks(false)
           setOpen('checks')
           if (first.spot) p.onCheck?.(first)
         }} /> : <div className={p.measureTools ? 'ws-bar ws-bar-measured' : 'ws-bar'} role="toolbar" aria-label="단계와 도구 값">
@@ -203,10 +211,17 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         </> : p.canvas}
         {open === 'checks' && p.checks ? (
           <div className="ws-pop" role="dialog" aria-label="검사 목록" data-ws-menu>
+            {p.report && <div className="ws-pop-foot">
+              <button type="button" className="ws-btn" aria-pressed={!allChecks} onClick={() => setAllChecks(false)}>지적</button>
+              <button type="button" className="ws-btn" aria-pressed={allChecks} onClick={() => setAllChecks(true)}>전체</button>
+              <button type="button" className="ws-btn" title={p.recheck ? p.recheck.why ?? undefined : '이 단계는 그림을 만들 때 검사합니다'}
+                disabled={!p.recheck || !!p.recheck.why} onClick={p.recheck?.onRun}>다시 검사</button>
+              <span className="hint" role="status">{p.recheck?.note ?? p.recheck?.why}</span>
+            </div>}
             <ul className="ws-check-list">
               {p.checked === false ? <li className="ws-check-none">검사 중</li> : p.checks.length ? p.checks.map((check) => (
                 <li key={check.id}>
-                  <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!check.spot || !p.onCheck} onClick={() => {
+                  <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!p.onCheck || (!check.spot && !p.report)} onClick={() => {
                     p.onCheck?.(check)
                     if (!check.redraw) return
                     setOpen(null)
@@ -219,8 +234,18 @@ export function WorkspaceFrame(props: CharacterNavigation & {
                   {check.text ? <p className="ws-check-text">{check.text}</p> : null}
                 </li>
               )) : <li className="ws-check-none">막힘·알림 없음</li>}
+              {allChecks && p.report?.checks.filter((c) => c.ok).map((check) =>
+                <li key={`pass-${check.id}:${check.frameId ?? ''}`} className="ws-check-none">
+                  통과 · {check.label} {check.amount}{check.text && <p>{check.text}</p>}
+                </li>)}
             </ul>
-            {asset && <div className="ws-pop-body"><CharacterNotices asset={asset} /></div>}
+            {p.checkZoom}
+            {asset && <div className="ws-pop-body"><CharacterNotices asset={asset} onLook={key => {
+              const hit = p.checks?.find(c => c.id === key)
+              if (!hit || !p.onCheck) return false
+              p.onCheck(hit)
+              return true
+            }} /></div>}
             <div className="ws-pop-foot">
               {p.onFixCheck && p.checks.length > 0 ? <button type="button" className="ws-btn" onClick={() => {
                 setOpen(null)

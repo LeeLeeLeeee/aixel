@@ -87,7 +87,7 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '할 일 없음' }: {
+export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, lookAcrossStages, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '할 일 없음' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
@@ -95,6 +95,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
   canOpen?: (todo: CharacterTodo) => boolean
   /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
   onLook?: (todo: CharacterTodo) => void
+  lookAcrossStages?: boolean
   /** W66 U17: what the open stage is for and what to look at before going on, said first. */
   about?: string | null
   /** U2 (3, 27, 30): what to press now on the open stage or motion, above the groups. */
@@ -126,6 +127,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
     const detail = rows.length === 1 && first.problem !== label ? first.problem : null
     const picks = rows.flatMap((row) => {
       const { focus } = row
+      if (!lead && onLook && focus.kind === 'check' && focus.checkKey) return [{ row, text: row.cut ? `컷 ${row.cut} 그림에서 보기` : '그림에서 보기', look: true }]
       if (onLook && focus.kind === 'check' && focus.checkKey && focus.cell) return [{ row, text: `칸 (${focus.cell.x}, ${focus.cell.y}) 보기`, look: true }]
       // A row whose words go on from the group's name (꺾여서 다시 그릴 부위 · 왼 위팔) is named by the rest; others by their cut.
       if (rows.length > 1 && row.problem.startsWith(`${label} · `)) return [{ row, text: row.problem.slice(label.length + 3), look: false }]
@@ -202,7 +204,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
     const mustCuts = new Set(must.flatMap(({ rows }) => rows.flatMap((row) => cutNumbers([row]).map((cut) => `${row.stageId}:${cut}`))))
     const lookCount = look.reduce((sum, { rows }) => sum + rows.length, 0)
     // 「칸 보기」 points at the picture on this screen, so only the open stage's rows have it.
-    const pointer = lead ? onLook : undefined
+    const pointer = lead || lookAcrossStages ? onLook : undefined
     return (
       <>
         {must.length ? (

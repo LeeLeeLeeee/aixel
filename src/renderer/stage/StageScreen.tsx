@@ -2203,6 +2203,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {p.taskBack && <button type="button" className="ws-btn task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? '작업 화면으로 돌아가기'}</button>}
         </>}
         openCheckSettings={openCheckSettings} characterCheckSettings={{ settings: checkSettings, onSaved: checksChanged }}
+        report={stage.checks} recheck={recheck}
+        checkZoom={checks.chosen && <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null}
+          title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} emptyWithoutCell />}
         checks={(stage.checks?.checks ?? []).flatMap((check) => check.ok ? [] : [{
           id: checkKey(check), label: check.label, level: check.level === 'block' ? 'block' : 'warn', where: check.text,
           spot: { frameId: check.frameId ?? undefined, cells: check.cells }

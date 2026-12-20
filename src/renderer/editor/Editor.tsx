@@ -686,7 +686,7 @@ export function Editor({
     return null
   }, [view, composite])
   const checks = numbered(touch)
-  const chosen = checks.find((c) => c.check.id === checkId) ?? null
+  const chosen = checks.find((c) => c.check.id === checkId || checkKey(c.check) === checkId) ?? null
   const played = wsPlaying ? view?.frames.find((frame) => frame.id === (wsPlayFrame ?? view.frameId)) ?? null : null
   // Moving to another cut (‹ ›, the timeline) stops the play.
   const editingCut = view?.frameId
@@ -1078,15 +1078,25 @@ export function Editor({
     const suggested = touch?.proposals.find((p) => p.id === check.proposalId)
     if (suggested?.cells.length) return { frameId: suggested.frameId, cells: suggested.cells }
   }
+  const checkFocus = character?.asset?.checkFocus
+  const appliedFocus = useRef<typeof checkFocus>(undefined)
+  useEffect(() => {
+    if (!view || !touch || !checkFocus || appliedFocus.current === checkFocus) return
+    appliedFocus.current = checkFocus
+    if (checkFocus.recheck) {
+      if (recheck && !recheck.why) recheck.onRun()
+      return
+    }
+    if (checkFocus.checkKey) showCell(checkFocus.checkKey)
+  }, [checkFocus, touch, view, recheck])
   const showCell = (id: string): void => {
-    const found = checks.find((c) => c.check.id === id)?.check
+    const found = checks.find((c) => c.check.id === id || checkKey(c.check) === id)?.check
     if (!view || !found) return
     const location = checkSpot(found)
-    if (!location?.cells?.length) return
     setCheckId(id)
     setProposalId(found.proposalId ?? null)
     setSkipped(new Set())
-    showArea(id, location.frameId, location.cells)
+    if (location?.cells?.length) showArea(id, location.frameId, location.cells)
   }
   /** The cut of `cells` shown, zoomed so they and what is near them are in view. */
   const showArea = (id: string, frameId: string | undefined, cells: { x: number; y: number }[]): void => {
@@ -1722,18 +1732,18 @@ export function Editor({
     const spot = checkSpot(check)
     const frameId = spot?.frameId ?? check.frameId
     return {
-      id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
-      text: character?.legacyRig ? check.text : undefined,
+      id: mapped ? checkKey(check) : check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
+      text: mapped || character?.legacyRig ? check.text : undefined,
       where: [frameId ? `컷 ${view.frames.findIndex((f) => f.id === frameId) + 1}` : null, check.amount].filter(Boolean).join(' · '),
       spot
     }
   }) : null
   // A motion supplies its own check list. The joint editor also shows the stage’s pixel proposals.
-  const useOwnChecks = character?.checks === undefined || poseView === 'joints'
+  const useOwnChecks = character?.checks === undefined || poseView === 'joints' || poseView === 'pose' || poseView === 'parts'
   const wsChecks = useOwnChecks && ownChecks ? [...ownChecks, ...(character?.checks ?? []).filter((c) => !ownChecks.some(({ id }) => id === c.id))]
     : character?.checks ?? ownChecks
   const onWsCheck = (c: WorkspaceCheck): void => {
-    const own = useOwnChecks ? checks.find(({ check }) => check.id === c.id)?.check : undefined
+    const own = useOwnChecks ? checks.find(({ check }) => check.id === c.id || checkKey(check) === c.id)?.check : undefined
     if (own) {
       setWsSpotMark(null)
       showCell(c.id)
@@ -2296,9 +2306,10 @@ export function Editor({
       onChecksOpen={setChecksOpen}
       openChecks={character?.openChecks}
       checkDetail={touch && useOwnChecks ? checkPanel() : undefined}
-      onCheck={onWsCheck}
+      selectedCheck={chosen ? checkId : wsSpotMark?.id} onCheck={onWsCheck}
       onFixCheck={character?.legacyRig && !comparing ? fixRig : undefined}
-      checkActions={character?.checkActions ?? (recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
+      report={mapped && useOwnChecks ? report : null} recheck={recheck}
+      checkActions={character?.checkActions ?? (!mapped && recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
       undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canUndo ? null : '되돌릴 것 없음' }}
       redo={{ id: 'redo', label: '다시 하기', key: '⇧⌘Z', run: redo, disabledWhy: comparing ? '비교 끄기 먼저' : view.canRedo ? null : '다시 할 것 없음' }}
       history={<HistoryPanel rows={view.history} />}
