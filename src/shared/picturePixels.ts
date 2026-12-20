@@ -16,7 +16,14 @@ export type PictureRegion = {
   outline?: [number, number][] // inner contour in the same coordinates as box, required for editing
   part: 'face' | 'hand' | 'color' | 'foot'
 }
+export interface RedrawTarget { height: number; floor?: number }
+export interface RedrawFit extends RedrawTarget {
+  step: number
+  groundY: number | null // actual placement floor, including the fallback on a deferred fit
+  warning?: string
+}
 export interface PictureCut {
+  redrawFit?: RedrawTarget | RedrawFit
   cutId: string
   cell: number // 1-based, row major; independent of the stable cutId
   grounded: boolean
@@ -49,6 +56,7 @@ export interface PicturePixelsInput {
   rulesVersion?: string
 }
 export interface PictureCutResult {
+  redrawFit?: RedrawFit
   cutId: string
   cell: number
   drawn: boolean

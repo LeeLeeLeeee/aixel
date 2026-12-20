@@ -91,6 +91,10 @@ export async function processPicture(
   const cuts = input.cuts.map((cut) => ({ ...cut, regions: parsePictureRegions(cut.regions ?? located?.get(cut.cutId)) }))
   const picture = { path, hash: sha256(await readFile(path)) }
   const rules = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
+  if (cuts.some(cut => cut.redrawFit)) {
+    const { heightTolerance, footTolerance } = JSON.parse(await readFile(join(resourceRoot, 'resources/rules/motionPlan.json'), 'utf8'))
+    Object.assign(rules.redrawFit, { heightTolerance, footTolerance })
+  }
   const saved = { ...input, cuts, picture: path, rules }
   const inputHash = pictureInputHash(saved, picture.hash)
   await writeFile(join(folder, 'picture-input.json'), JSON.stringify(saved))

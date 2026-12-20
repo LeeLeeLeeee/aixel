@@ -14,7 +14,8 @@ import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } f
 import { pickInfo } from '../../src/core/stages/motionPick'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
-import { createPlannedMotion, planChecks, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import { redrawTargets } from '../../src/core/stages/redrawFit'
+import { celKey, createPlannedMotion, planChecks, readPlanChecks, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import { runRecordPath } from '../../src/core/stages/plannedFill'
 import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
@@ -423,6 +424,124 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const task: RunTask = { kind: 'redo', fillFrom: draw.runId, redo: { kind: 'cuts', reason: '', frameIds: [cuts[2].cutId] } }
     return { stageId, stage, motion, draw, dir, fill, file, cuts, task }
   }
+
+  it('반대 발이 더 낮은 이웃은 키만 쓰고 정상 이웃의 발 행에 맞춘다', async () => {
+    const { stage, cuts } = await savedWalk('걷기 반대 접점')
+    const asset = await openAsset(lib, assetId)
+    const settings = await readMotion(stage)
+    const draft = await stage.readDraft()
+    const { document } = draft
+    const layer = document.layers.find(item => item.kind === 'pixel')
+    if (!layer || layer.kind !== 'pixel') throw new Error('그림 레이어 없음')
+    const [left, target, , right] = cuts.map(cut => cut.cutId)
+    const checks = await readPlanChecks(stage)
+    for (const id of [left, right]) {
+      const image = blankImage(64, 64)
+      const floor = id === left ? 59 : 58
+      for (let y = id === left ? 8 : 15; y <= floor; y++) {
+        for (let x = 26; x < 38; x++) {
+          if (y < 40 || x < 31 || (x >= 33 && (id === right || y <= 55))) setPixel(image, x, y, '#223344')
+        }
+      }
+      layer.cels[id] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+      checks[id] = { image: celKey(document, id), items: [], footY: floor, feet: [{ x: 28, y: floor }, { x: 35, y: id === right ? floor : 55 }] }
+    }
+    const targets = (dir: 's' | 'se') => redrawTargets(asset, draft, { ...settings, dir }, checks, [target], readPlanRules(options.resourceRoot).footTolerance)
+    expect((await targets('se'))[target]).toEqual({ height: 48, floor: 59 })
+    expect((await targets('s'))[target]).toEqual({ height: 48, floor: 58 })
+  })
+
+  it.each(['계획', '그림'])('받기 전에 이웃 %s이 바뀌어 목표가 달라지면 해당 컷만 보류한다', async change => {
+    const { stageId, stage, cuts, motion } = await savedWalk('걷기 이웃 ' + change)
+    const asset = await openAsset(lib, assetId)
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const [neighbor, first, , , , second] = cuts.map(cut => cut.cutId)
+    const moveNeighbor = async () => {
+      const doc = (await stage.readDraft()).document
+      const index = doc.layers.findIndex(item => item.kind === 'pixel')
+      const layer = doc.layers[index]
+      if (layer.kind !== 'pixel') throw new Error('그림 레이어 없음')
+      const y = layer.cels[neighbor].y
+      await stage.saveEdit({ author: 'human', reason: '이웃 키 바꾸기', baseHash: documentHash(doc),
+        changes: [{ type: 'value', path: ['layers', index, 'cels', neighbor, 'y'], before: y, after: y + 12 }] })
+    }
+    if (change === '계획') await moveNeighbor()
+    const frameIds = change === '계획' ? [first] : [first, second]
+    const redo = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', frameIds, reason: '' } }, '',
+      { columns: frameIds.length, rows: 1, painted: frameIds.map((_, i) => i + 1), cell: 128, color: source.palette[0], size: source })
+    expect(redo.prepared.planned?.redrawTargets?.[first]?.height).toBe(change === '계획' ? 48 : 52)
+    if (change === '그림') await moveNeighbor()
+    else await savePlannedCuts(motion, cuts.map((c, i) => i ? c : { ...c, poseText: '무릎을 더 높이' }), readPlanRules(options.resourceRoot))
+    const before = (await stage.readDraft()).document
+    expect(await redo.accept()).toEqual({ changed: [2], empty: [] })
+    const after = (await stage.readDraft()).document
+    expect(celKey(after, first)).toEqual(celKey(before, first))
+    expect(celKey(after, neighbor)).toEqual(celKey(before, neighbor))
+    if (frameIds.includes(second)) expect(celKey(after, second)).not.toEqual(celKey(before, second))
+    else expect(after).toEqual(before)
+    const notes = async () => (await openMotion(motion)).planChecks?.filter(item => item.text.includes('이웃 컷이 바뀌어'))
+    expect(await notes()).toEqual([{ cutId: first, level: 'note', text: expect.stringContaining('보정 보류') }])
+    await stage.undoEdit()
+    expect(await notes()).toEqual([])
+    await stage.redo()
+    expect(await notes()).toHaveLength(1)
+  }, 60_000)
+
+  it('일부 다시 그린 시트의 빈 컷은 그때의 배수와 바닥을 재사용하고 바뀐 기록을 거른다', async () => {
+    const { stageId, stage, cuts, fill, dir, draw: first } = await savedWalk('걷기 부분 보정')
+    expect(first.prepared.planned?.redrawTargets).toBeUndefined()
+    const asset = await openAsset(lib, assetId)
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const frameIds = [cuts[1].cutId, cuts[2].cutId]
+    const sheet = { columns: 2, rows: 1, painted: [1, 2], cell: 128, color: source.palette[1], size: source }
+    const draw = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', frameIds: [...frameIds].reverse(), reason: '' } }, '', sheet,
+      async (_asset, _stage, _choice, input, services, signal) => {
+        const path = await services.picture(signal)
+        const small = decodePng(await readFile(path))
+        small.data.fill(0, 0, 4 * small.width * 40)
+        await writeFile(path, encodePng(small))
+        const result = await processPicture(input, services, signal, {
+          locate: async () => new Map(input.cuts.map(c => [c.cutId, [
+            { id: 'sole', part: 'foot', box: { x: .35, y: .8, width: .3, height: .18 } },
+            { id: 'hand', part: 'hand', box: { x: .4, y: .4, width: .2, height: .2 },
+              outline: [[.42, .42], [.58, .42], [.58, .58], [.42, .58]] }
+          ]])),
+          edit: async (cut, image) => {
+            if (cut.cell === 2) throw new Error('손질 중단')
+            return image
+          }
+        })
+        expect(result.cuts[1].redrawFit).toMatchObject({ height: 52, floor: 59, groundY: 59 })
+        expect(result.cuts[1].redrawFit?.step).toBeLessThan(result.step)
+        expect(result.cuts[1].drawn).toBe(false)
+        return result
+      })
+    await draw.accept()
+    const saved = join(dir, '..', draw.runId)
+    await cp(draw.folder, join(saved, 'work'), { recursive: true })
+    await writeFile(join(saved, 'prepared.json'), JSON.stringify(serializeMotionRun(draw.prepared)))
+    await writeFile(join(saved, 'run.json'), JSON.stringify({ view: { target: draw.prepared.target, runId: draw.runId, state: 'done', decision: 'accepted' } }))
+    expect(await fill()).toMatchObject({ runId: draw.runId, kept: 7 })
+    const task: RunTask = { kind: 'redo', fillFrom: draw.runId, redo: { kind: 'cuts', reason: '', frameIds: [frameIds[1]] } }
+    const job = await run(stageId, stage, task)
+    const draft = (folder: string) => readFile(join(folder, 'pixels/draft-2.png'))
+    expect(await draft(job.folder)).toEqual(await draft(draw.folder))
+    const path = join(saved, 'work/pixels/picture-output.json')
+    const original = await readFile(path, 'utf8')
+    const out = JSON.parse(original)
+    out.cuts[1].redrawFit.step *= 2
+    await writeFile(path, JSON.stringify(out))
+    expect(await fill()).toMatchObject({ reason: '저장한 컷의 보정 배수가 다릅니다.' })
+    await writeFile(path, original)
+    await job.accept()
+    expect(await fill()).toBeUndefined()
+    await stage.undoEdit()
+    expect(await fill()).toMatchObject({ runId: draw.runId })
+    await stage.undoEdit()
+    expect(await fill()).toMatchObject({ runId: first.runId })
+    await stage.redo()
+    expect(await fill()).toMatchObject({ runId: draw.runId })
+  }, 60_000)
 
   it.each(['base.png', 'reference-01.png'])('복사한 실행의 %s 원본만 읽고, 빈 컷 손질에는 확대본을 보낸다', async (name) => {
     const { stageId, stage, draw, dir, fill, file, task } = await savedWalk('걷기 ' + (name === 'base.png' ? '새 기록' : '옛 기록'))
