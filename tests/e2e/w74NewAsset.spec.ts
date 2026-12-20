@@ -573,13 +573,13 @@ test('N06 실패 두 건 중 선택한 요청만 다시 보내 세 시안을 받
       await namedRow(page, '다시 그릴 기사').getByRole('button', { name: '다시 그릴 기사', exact: true }).click()
       await waitForTaskScreen(page, '디자인 고르기')
       await fixture.ai.setPlan({ noEnd: true })
-      await button(page, '다시 요청').click()
+      await button(page, '시안 요청 · AI').click()
       await expect(page.getByRole('textbox', { name: '요청 글', exact: true })).toHaveValue('보라 망토')
       await button(page, '시안 요청 보내기').click()
       const failed = page.getByRole('contentinfo').getByRole('status').filter({ hasText: '끝 보고 없이 끝났습니다' })
       await expect(failed).toBeVisible()
       await fixture.ai.setPlan({ designFiles: [1, 2, 3].map((i) => resolve('tests/fixtures/m2-design/cand' + i + '.png')) })
-      await button(page, '다시 요청').click()
+      await button(page, '시안 요청 · AI').click()
       await expect(page.getByRole('textbox', { name: '요청 글', exact: true })).toHaveValue('보라 망토')
       await button(page, '시안 요청 보내기').click()
       await expect(designChoices(page)).toHaveCount(3, { timeout: 20_000 })
@@ -600,7 +600,7 @@ test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', as
     await fixture.ai.setPlan({ designFiles: [1, 2].map((i) => resolve('tests/fixtures/m2-design/cand' + i + '.png')) })
     for (const camera of ['side', 'top-down', 'quarter']) {
       await writeFile(join(libraryPaths.profiles(fixture.library.root), `${camera}.json`), JSON.stringify({
-        schemaVersion: 1, gameId: camera, version: 1, view: camera === 'side' ? 'side' : 'top', camera,
+        schemaVersion: 1, gameId: camera, version: 1, view: camera === 'quarter' ? 'top' : 'side', camera,
         referenceHeight: 48, tileSize: null, palette: null, style: null, characters: [], items: []
       }))
     }
@@ -620,6 +620,10 @@ test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', as
       await profile.selectOption('top-down')
       await directions.selectOption('top-down')
       await expect(preview).toContainText('탑뷰 · 아래쪽')
+      await button(page, '네발짐승 (네발)').click()
+      await expect(preview).toContainText('탑뷰 · 오른쪽')
+      await expect(page.locator('#new-directions-hint')).toContainText('기준 오른쪽')
+      await button(page, '사람형 (두발)').click()
       const posePixels = () => preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
       const armsOut = await posePixels()
       await button(page, '팔 내리기').click()
@@ -655,6 +659,15 @@ test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', as
       await request(page).fill('여행자')
       await request(page).press('Control+Enter')
       await expect(make(page)).toBeEnabled()
+      await button(page, '설정').click()
+      const close = page.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '닫기' })
+      await close.focus()
+      await page.keyboard.press('Meta+Enter')
+      await page.keyboard.press('Control+Enter')
+      await expect(close).toBeFocused()
+      await close.click()
+      await expect(make(page)).toBeEnabled()
+      expect(await listAssetIds(fixture.library)).toHaveLength(0)
       await make(page).focus()
       await page.keyboard.press('Control+Enter')
       await waitForTaskScreen(page, '디자인 고르기')
@@ -668,6 +681,39 @@ test('B8 세 시점, 몸 틀과 자세, 마네킹 우선순위와 단축키', as
         { root: fixture.library.root, assetId: ids[0] })
       expect(tasks).toMatchObject({ ok: true, view: { initialPose: { description: '오른손으로 인사' }, goal: 'move' } })
       await expect.poll(async () => (await readCandidates(asset)).length).toBe(2)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('B8 옛 탑뷰 프로필에서 쿼터뷰와 마네킹 자세 참고를 함께 선택해 생성한다', async () => {
+  const fixture = await lnFixture('쿼터뷰 마네킹')
+  try {
+    await fixture.ai.setPlan({ designFiles: [resolve('tests/fixtures/m2-design/cand1.png')] })
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), 'old.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'old', version: 1, view: 'top', referenceHeight: 48,
+      tileSize: null, palette: null, style: null, characters: [], items: []
+    }))
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await more(page).click()
+      await page.locator('#new-profile').selectOption('old')
+      await page.locator('#new-directions').selectOption('quarter')
+      await more(page).click()
+      await page.getByLabel('마네킹 자세 참고').check()
+      await expect(page.locator('.s01-preview')).toContainText('쿼터뷰 · 오른쪽 아래')
+      await page.getByLabel('시안 수', { exact: true }).selectOption('1')
+      await request(page).fill('여행자')
+      await make(page).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      const ids = await listAssetIds(fixture.library)
+      expect(ids).toHaveLength(1)
+      const asset = await openAsset(fixture.library, ids[0])
+      expect(asset.meta.directionSet).toBe('quarter')
+      expect(asset.meta.initialPose).toBeUndefined()
+      expect((await readCharacterSpec(asset)).mannequinReference).toBe(true)
+      await expect.poll(async () => (await readCandidates(asset)).length).toBe(1)
     })
   } finally {
     await fixture.dispose()

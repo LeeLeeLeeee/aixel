@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { bodyPlan, latestBodyPlan, readBodyPlan, type BodyExample } from '../../shared/bodyPlan'
-import { drawPose } from '../../shared/drawPose'
+import { initialDrawPose } from '../../shared/drawPose'
 import type { PoseChoice } from '../../shared/initialPose'
 import { modelView, resolvePose } from '../../shared/mannequin'
 import { guideRgba, partMask, posedModel } from '../../shared/mannequinModel'
@@ -33,11 +33,7 @@ export function BodyPlanThumb({ id, version, label, example, preview }: {
         : version === null ? latestBodyPlan(id) : bodyPlan(id, version)
       if (!plan) return
       const view = camera ? modelView(camera, rig) : VIEWS.side.view
-      const base = camera ? drawPose(plan, view) : {}
-      const pose = resolvePose(plan, choice === 't' ? {
-        ...base, 'arm_l_up.spread': 90, 'arm_r_up.spread': 90,
-        'arm_l_up.raise': 0, 'arm_r_up.raise': 0, 'arm_l_lo.bend': 0, 'arm_r_lo.bend': 0
-      } : base)
+      const pose = resolvePose(plan, camera ? initialDrawPose(plan, view, choice === 't') : {})
       const placed = guideFit(plan, pose, view)
       const image = new ImageData(SIZE, SIZE)
       image.data.set(guideRgba(partMask(placed, posedModel(placed, pose), SIZE, SIZE), null))

@@ -379,12 +379,22 @@ export function defaultView(camera: 'side' | 'top-down' | 'quarter' | undefined,
   return { azimuth, elevation: camera === 'top-down' ? 50 : camera === 'quarter' ? 30 : 0 }
 }
 
-/**
- * M29 (M25 A08): the direction a character's new model faces. A top-down biped is drawn from the front, so it faces s,
- * the base 07 takes for it without a model; a top-down quadruped is drawn from the side and keeps e (M10f).
- */
-export function modelView(camera: 'side' | 'top-down' | 'quarter' | undefined, partRig: string | undefined): MannequinFit['view'] {
-  return defaultView(camera, camera === 'top-down' && partRig === 'biped' ? 's' : undefined)
+export type CharacterCamera = 'side' | 'top-down' | 'quarter'
+
+/** M29/M10f: a top-down biped faces front. Keep s for legacy characters without a rig. */
+export function characterViewpoint(
+  game: { camera?: CharacterCamera; view?: 'side' | 'top' } | null | undefined,
+  meta: { partRig?: string; directionSet?: 'top-down' | 'quarter' }
+) {
+  const camera = game?.camera ?? (game?.view === 'top' ? meta.directionSet ?? 'top-down' : 'side')
+  if (camera === 'side') return { camera, base: 'e', singleOnly: true } as const
+  if (camera === 'quarter') return { camera, base: 'se', singleOnly: false } as const
+  return { camera, base: !meta.partRig || meta.partRig === 'biped' ? 's' : 'e', singleOnly: false } as const
+}
+
+export function modelView(camera: CharacterCamera | undefined, partRig: string | undefined): MannequinFit['view'] {
+  const point = characterViewpoint({ camera }, { partRig })
+  return defaultView(point.camera, point.base)
 }
 
 /** M9 `SCENE_DIRECTION_AZIMUTH`: the camera azimuth that shows the model facing each direction. */

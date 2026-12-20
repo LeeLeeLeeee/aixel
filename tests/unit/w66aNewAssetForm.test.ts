@@ -12,7 +12,11 @@ import { createAsset } from '../../src/core/asset'
 import { createPalette, listPalettes } from '../../src/core/palette'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
-import { createCharacter, prepareDesignRun, prepareStageRun } from '../../src/core/stages'
+import { assetBodyPlan, bodyPlanFor } from '../../src/shared/bodyPlan'
+import { DIRECTIONS_STAGE } from '../../src/shared/rig'
+import { characterViewpoint } from '../../src/shared/mannequin'
+import { drawPoseGuidePng } from '../../src/core/methods/pixel/mannequin'
+import { createCharacter, openStage, prepareDesignRun, prepareStageRun } from '../../src/core/stages'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageDefaults } from '../../src/shared/stages'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { tempDir, tempLibrary } from './helpers'
@@ -248,6 +252,11 @@ describe('W66a 팔레트 목록: 게임마다 쓰는 에셋 수 (리뷰 4)', () 
 })
 
 describe('B8 시안에 들어가는 초기 자세', () => {
+  it.each(['biped', 'quadruped', 'custom', undefined])('옆뷰는 한 방향, 쿼터뷰는 대각선으로 시작한다 (%s)', (partRig) => {
+    expect(characterViewpoint({ camera: 'side', view: 'top' }, { partRig })).toEqual({ camera: 'side', base: 'e', singleOnly: true })
+    expect(characterViewpoint({ camera: 'quarter', view: 'side' }, { partRig })).toEqual({ camera: 'quarter', base: 'se', singleOnly: false })
+  })
+
   it('목표에 따라 기본값만 바꾸고 직접 선택한 자세는 지킨다', () => {
     expect(poseChoice('biped', 'move')).toBe('t')
     expect(poseChoice('biped', 'stand')).toBe('down')
@@ -278,6 +287,49 @@ describe('B8 시안에 들어가는 초기 자세', () => {
     const guide = poseGuide(initialPose, camera, 'biped')
     expect(guide.view).toBe(view)
     expect(prompt.split(guide.prompt)).toHaveLength(2)
+    expect(prompt.match(/탑뷰|탑다운|옆모습|쿼터뷰|3\/4/g)).toHaveLength(1)
+    if (initialPose === 't') expect(prompt.match(/어깨 높이/g)).toHaveLength(1)
     if (typeof initialPose === 'object') expect(prompt).toContain(initialPose.description)
+  })
+
+  it.each([
+    ['biped', 'side', 's', '아래쪽'], ['quadruped', 'top', 'e', '오른쪽'],
+    ['quadruped', 'side', 'e', '오른쪽'], [undefined, 'side', 's', '아래쪽']
+  ] as const)('탑뷰 %s에서 옛 view가 %s여도 시안과 방향 단계는 %s 기준이다', async (partRig, view, base, facing) => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'old.json'), {
+      schemaVersion: 1, gameId: 'old', version: 1, view, camera: 'top-down',
+      tileSize: null, palette: null, style: null, referenceHeight: 48, characters: [], items: []
+    })
+    const { asset } = await createCharacter(lib.root, {
+      name: '길잡이', request: '길잡이', gameId: 'old', partRig, directionSet: 'top-down',
+      ...(partRig ? { initialPose: { description: '서 있기' } } : {})
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DIRECTIONS_STAGE }
+    expect((await openStage(target)).directionBase).toBe(base)
+    if (!partRig) return
+    const prepared = await prepareStageRun({ target: { ...target, stageId: '01-design' }, worker: codex,
+      task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
+    expect((await prepareDesignRun(prepared, await tempDir())).prompt).toContain(`탑뷰 · ${facing}`)
+  })
+
+  it('옛 탑뷰 프로필의 쿼터 세트를 마네킹 참고 그림과 요청 글, 방향 단계에 적용한다', async () => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'old.json'), {
+      schemaVersion: 1, gameId: 'old', version: 1, view: 'top',
+      tileSize: null, palette: null, style: null, referenceHeight: 48, characters: [], items: []
+    })
+    const { asset } = await createCharacter(lib.root, {
+      name: '여행자', request: '여행자', gameId: 'old', partRig: 'biped', mannequin: true, directionSet: 'quarter'
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
+    const prepared = await prepareStageRun({ target, worker: codex,
+      task: { kind: 'stage', design: { count: 1, mannequinReference: true } }, seenDraftHash: null })
+    const { prompt, images } = await prepareDesignRun(prepared, await tempDir())
+    expect(prompt).toMatch(/^시점 쿼터뷰/m)
+    expect(prompt).not.toContain('초기 자세 ·')
+    const plan = bodyPlanFor(assetBodyPlan(asset.meta)!)
+    expect((await readFile(images[0])).equals(drawPoseGuidePng(plan, { azimuth: 315, elevation: 30 }))).toBe(true)
+    expect((await openStage({ ...target, stageId: DIRECTIONS_STAGE })).directionBase).toBe('se')
   })
 })

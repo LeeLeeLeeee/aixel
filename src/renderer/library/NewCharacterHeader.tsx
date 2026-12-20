@@ -36,7 +36,7 @@ export function NewCharacterHeader({ goal, onGoal, standing, busy, blocked, pick
     const enter = (event: KeyboardEvent): void => {
       if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.repeat || event.isComposing || event.defaultPrevented) return
       if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
-      if (document.querySelector('dialog[open], :popover-open, [role="menu"], [aria-modal="true"]')) return
+      if (document.querySelector('dialog[open], [role="dialog"]:not([hidden]), :popover-open, [role="menu"], [aria-modal="true"]')) return
       event.preventDefault()
       primary.current?.click()
     }

@@ -1,9 +1,9 @@
 import type { CharacterGoal } from './characterTasks'
+import { characterViewpoint, type CharacterCamera } from './mannequin'
 import type { RigBody } from './stageSetup'
 
 export type InitialPose = 't' | 'down' | { description: string }
 export type PoseChoice = 't' | 'down' | 'custom'
-type Camera = 'top-down' | 'side' | 'quarter'
 
 export function readInitialPose(value: unknown): InitialPose | undefined {
   if (value === 't' || value === 'down') return value
@@ -19,10 +19,11 @@ export function poseChoice(rig: RigBody | undefined, goal: CharacterGoal, picked
 }
 
 /** The same instruction appears under the preview and in the first design request. */
-export function poseGuide(pose: InitialPose, camera: Camera, rig?: RigBody, plan?: string) {
+export function poseGuide(pose: InitialPose, camera: CharacterCamera, rig?: RigBody, plan?: string) {
   const human = rig === 'biped'
-  const view = camera === 'quarter' ? '쿼터뷰 · 오른쪽 아래' : camera === 'side' ? '옆모습 · 오른쪽'
-    : human ? '탑뷰 · 아래쪽' : '탑뷰 · 오른쪽'
+  const { base } = characterViewpoint({ camera }, { partRig: rig })
+  const direction = { s: '아래쪽', e: '오른쪽', se: '오른쪽 아래' }[base]
+  const view = `${{ quarter: '쿼터뷰', side: '옆모습', 'top-down': '탑뷰' }[camera]} · ${direction}`
   const features = human ? (camera === 'side' ? '얼굴 옆선 · 손 · 신발 · 옷 옆선' : '얼굴 · 두 손 · 신발 · 옷 앞면')
     : rig === 'quadruped' ? '머리 · 네 발 · 꼬리' : plan === 'fish' ? '눈 · 지느러미 · 꼬리'
     : plan === 'vehicle' ? '차체 · 바퀴 · 진행 방향' : '몸의 윤곽 · 움직일 부분'
@@ -33,5 +34,5 @@ export function poseGuide(pose: InitialPose, camera: Camera, rig?: RigBody, plan
     : pose === 'down' ? '두 팔을 몸 옆으로 자연스럽게 내리고 섭니다.'
     : pose.description.trim() || '요청 글에 맞춰 특징이 잘 드러나는 기본 자세로 그립니다.'
   const visible = `보이게 할 것 · ${features} · ${separation}`
-  return { label, view, visible, instruction, prompt: `초기 자세 · ${label} · ${view}\n${instruction}\n${visible}` }
+  return { label, view, direction, visible, instruction, prompt: `초기 자세 · ${label}\n${instruction}\n${visible}` }
 }

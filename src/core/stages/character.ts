@@ -105,9 +105,10 @@ export function directionChoices(meta: DirectionMeta, defaults: DirectionDefault
  * The view an asset's direction set follows: its request's defaults, and for one made before profiles carried
  * `camera`, the camera of the game's profile as it is now.
  */
-export async function directionDefaults(asset: AssetHandle): Promise<DirectionDefaults> {
-  const { defaults } = await readCharacterSpec(asset)
+export async function directionDefaults(asset: AssetHandle, spec?: CharacterSpec): Promise<DirectionDefaults> {
+  const { defaults, profile } = spec ?? await readCharacterSpec(asset)
   if (defaults.camera !== undefined) return defaults
+  if (profile?.camera) return { view: defaults.view, camera: profile.camera }
   const gameId = defaults.gameId ?? asset.meta.profile?.gameId ?? null
   if (gameId === null) return defaults
   const camera = await readProfile(asset.lib, gameId).then((profile) => profile.camera, () => undefined)

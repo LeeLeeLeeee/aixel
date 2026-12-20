@@ -3,6 +3,7 @@
  * the same shapes, so nothing here imports core or Node. Explained in docs/contracts/m5-rig.md.
  */
 import type { CellPoint } from './stages'
+import { characterViewpoint } from './mannequin'
 
 // ── 단계 ────────────────────────────────────────────────────
 
@@ -170,8 +171,9 @@ const CAMERA_GAME: Record<DirectionSetName, string> = { 'top-down': '탑다운 �
  * `camera` knows only side or top, so a top view may take either set.
  */
 export function directionSetWhy(game: { view: 'side' | 'top'; camera?: 'side' | 'top-down' | 'quarter' }, partRig: boolean, set: DirectionSetName, mannequin = false): string | null {
-  if (game.camera === 'side' || (game.camera === undefined && game.view === 'side')) return '옆모습 게임은 방향 세트를 쓰지 않습니다'
-  if (game.camera !== undefined && game.camera !== set) return `${CAMERA_GAME[game.camera]}은 ${DIRECTION_SET_LABELS[game.camera]} 세트만 씁니다`
+  const { camera, singleOnly } = characterViewpoint(game, { directionSet: set })
+  if (singleOnly) return '옆모습 게임은 방향 세트를 쓰지 않습니다'
+  if (camera !== set) return `${CAMERA_GAME[camera]}은 ${DIRECTION_SET_LABELS[camera]} 세트만 씁니다`
   // M10f (design 6-6): the 모형 gives each diagonal direction its joints, parts and order, so it lifts the block.
   if (set === 'quarter' && partRig && !mannequin) return '쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다'
   return null

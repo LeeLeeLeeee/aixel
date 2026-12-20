@@ -330,7 +330,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
   }
 })
 
-test('한꺼번에 만든 캐릭터의 손질을 확정하면 모형으로 이동하고 같은 결과로 돌아감', async () => {
+test('한꺼번에 만든 캐릭터의 손질을 확정한 뒤 모형을 열고 같은 결과로 돌아감', async () => {
   const fixture = await lnFixture('한꺼번에 만든 캐릭터 손질')
   try {
     await fixture.settings({ pythonPath: process.env.AIXEL_TEST_PYTHON })
@@ -351,12 +351,20 @@ test('한꺼번에 만든 캐릭터의 손질을 확정하면 모형으로 이�
       await result.getByRole('button', { name: '디자인 고르기 열기' }).click()
       await waitForTaskScreen(page, '디자인 고르기')
       await button(page, '시안 1').click()
-      await button(page, '현재 그림으로 디자인 확정').click({ timeout: 60_000 })
+      await button(page, '시안 1로 확정').click()
+      await expect(currentStage(page)).toHaveText('남길 특징')
+      await button(page, '건너뛰기').click()
+      await fixture.ai.setPlan({ style: { pixelize: {} } })
+      await button(page, '픽셀화 요청 · AI').click()
+      await button(page, '받기 · 손질로').click({ timeout: 60_000 })
       await toTaskScreen(page, '픽셀 손질')
       await button(page, '픽셀 손질 확정').click({ timeout: 60_000 })
       const asset = await assetNamed(fixture.library, names[0])
       const touch = new StageStore(asset, '04-touch')
       await expect.poll(() => touch.listVersions()).toEqual([1])
+      await expect(page.locator('.ws-state')).toHaveText('확정 1판')
+      await expect(page.locator('.ws-next')).toHaveText('서 있기 만들기')
+      await page.locator('.ws-map [data-tab=blocks]').click()
       await expect(currentStage(page)).toHaveText('모형')
       await page.evaluate(async (target) => {
         const opened = await window.aixelBlocks.open(target)
@@ -383,7 +391,7 @@ test('한꺼번에 만든 캐릭터의 손질을 확정하면 모형으로 이�
       await button(page, '픽셀 손질로 돌아가기').click()
       await button(page, '픽셀 손질 확정').click({ timeout: 60_000 })
       await expect.poll(() => touch.listVersions()).toEqual([1, 2])
-      await expect(page.getByText('픽셀 손질을 확정했습니다.', { exact: true })).toBeVisible()
+      await expect(page.locator('.ws-state')).toHaveText('확정 2판 · 1판보다 1픽셀 바뀜')
       await expect(currentStage(page)).toHaveText('손질')
     })
   } finally {

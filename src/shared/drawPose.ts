@@ -126,3 +126,13 @@ export function plantChainShares(template: MannequinTemplate, counts: { parts: r
     return { ...chain, cells, share: cells ? Math.round((onPaint / cells) * 100) : 0, partner, hidden: cells < min }
   })
 }
+
+/** Use the same shoulder and elbow angles in the preview and the first model. */
+export function initialDrawPose(plan: MannequinTemplate, view: MannequinFit['view'], armsOut: boolean): MannequinPose {
+  const pose = drawPose(plan, view)
+  if (!armsOut) return pose
+  return {
+    ...pose, 'arm_l_up.spread': 90, 'arm_r_up.spread': 90,
+    'arm_l_up.raise': 0, 'arm_r_up.raise': 0, 'arm_l_lo.bend': 0, 'arm_r_lo.bend': 0
+  }
+}

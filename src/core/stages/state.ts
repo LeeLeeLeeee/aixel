@@ -53,13 +53,14 @@ import { BROKEN_PARTS_CHECK, PART_REACH_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
 import { renderPixelLayers } from '../methods/pixel/render'
-import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
+import { initialCharacterView } from '../partsToBody'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { bodyPartNames, limbWords, stageBody } from '../../shared/bodyWords'
 import { MANNEQUIN_REASON_CHECKS, mannequinCheckLabel, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
-import { readCharacterElevation, saveCharacterElevation } from '../library'
+import { saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 import { readAssetStyleSnapshot } from '../styles'
@@ -567,12 +568,7 @@ async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<
   // M11b: the plan and version the asset names (design v4 2-9), so a later version never changes a new draft.
   const template = assetBodyPlan(ctx.asset.meta)
   if (!template) throw new Error('몸 틀이 있는 부위 캐릭터만 모형을 씁니다')
-  const { camera } = await directionDefaults(ctx.asset)
-  const view = modelView(camera, ctx.asset.meta.partRig)
-  // M10f: the height angle last picked for this game's characters, when there is one (design 6-3).
-  const gameId = ctx.asset.meta.profile?.gameId
-  const picked = gameId ? await readCharacterElevation(ctx.asset.lib, gameId) : null
-  const fit = drawPoseFit(template, picked === null ? view : { ...view, elevation: picked }, await body(ctx.asset, touch))
+  const fit = drawPoseFit(template, await initialCharacterView(ctx.asset), await body(ctx.asset, touch), ctx.asset.meta.initialPose === 't')
   const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
   return { ...touch, layers: [...touch.layers, layer] }
 }
@@ -1056,10 +1052,10 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   let directionInputBases: StageView['directionInputBases']
   if (ctx.id === DIRECTIONS_STAGE) {
     const set = ctx.asset.meta.directionSet
-    const side = (await readCharacterSpec(ctx.asset)).defaults.view === 'side'
+    const game = await directionDefaults(ctx.asset)
     const baseFor = async (ref: InputRef | undefined) => {
       const model = set === 'quarter' ? null : await modelBehind(ctx.asset, ref).catch(() => null)
-      return initialDirectionSet(set, model, side).base
+      return initialDirectionSet(ctx.asset.meta, model, game).base
     }
     const parts = new StageStore<PixelDocument>(ctx.asset, ctx.def.inputs[0])
     const bases: NonNullable<StageView['directionInputBases']> = {}

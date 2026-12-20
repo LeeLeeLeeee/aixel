@@ -9,7 +9,7 @@ import { openLibrary, type Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, guidePng, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
-import { blankImage, encodePng } from '../../src/core/png'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, listStages, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -193,5 +193,22 @@ describe('B8 초기 자세와 몸 틀을 다시 열기', () => {
       expect(view.initialPose).toBeUndefined()
       expect((await openAsset(lib, asset.meta.assetId)).meta.initialPose).toBeUndefined()
     }
+  })
+})
+
+it('B8 팔 벌리기 시안 위의 첫 모형도 양팔을 어깨 높이에 편다', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createCharacter(lib.root, {
+    name: '기사', request: '기사', gameId: null, partRig: 'biped', initialPose: 't', mannequin: true
+  })
+  const pic = blankImage(64, 64)
+  for (let y = 8; y < 56; y++) setPixel(pic, 32, y, '#112233')
+  for (let x = 10; x < 54; x++) setPixel(pic, x, 19, '#112233')
+  await seedTouch(asset, pic)
+  await openStage({ root: lib.root, assetId: asset.meta.assetId, stageId: MANNEQUIN_STAGE })
+  const draft = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readDraft()
+  expect(mannequinLayer(draft.document)!.layer.mannequin!.rest).toMatchObject({
+    'arm_l_up.spread': 90, 'arm_r_up.spread': 90,
+    'arm_l_up.raise': 0, 'arm_r_up.raise': 0, 'arm_l_lo.bend': 0, 'arm_r_lo.bend': 0
   })
 })

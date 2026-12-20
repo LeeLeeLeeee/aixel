@@ -33,6 +33,7 @@ import { setNameFor } from '../effects/EffectSetTemplateFields'
 import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, NewStyleField, type DesignSelection, type StartingPicture } from './InputFields'
+import { characterViewpoint } from '../../shared/mannequin'
 import { poseChoice, poseGuide, type PoseChoice } from '../../shared/initialPose'
 import type { CharacterGoal } from '../../shared/characterTasks'
 import { NewCharacterHeader } from './NewCharacterHeader'
@@ -196,12 +197,6 @@ function choicePlan(choice: BodyChoice): { id: string; version: number | null } 
 }
 
 const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
-const DIRECTION_OPTIONS: Record<DirectionSetName | '', { label: string; hint: string }> = {
-  '': { label: '만들지 않음', hint: '한 방향' },
-  'top-down': { label: DIRECTION_SET_LABELS['top-down'], hint: '4방향 · 기준 아래' },
-  quarter: { label: DIRECTION_SET_LABELS.quarter, hint: '4방향 · 기준 오른쪽 아래' }
-}
-
 const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter: '쿼터뷰', side: '옆모습' }
 
 /** W65: a character's profile line names its height; every other kind the cell size and the view it is drawn for. */
@@ -614,7 +609,6 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     const style = availableStyles.find((option) => styleKey(option) === styleKey(ref))
     return style ? `${style.name} ${style.version}판` : row.styleLabel ?? `${ref.version}판 · 찾을 수 없음`
   }
-  const chosenCamera: SceneView = chosen?.camera ?? (chosen?.view === 'top' ? 'top-down' : 'side')
   const paletteList = paletteRead?.focus === focus ? paletteRead.reply : null
   const palettes = paletteList?.ok ? paletteList.value : []
   const inheritedPalette = design?.propPicture ? propPaletteKey(design.choice.version) : null
@@ -813,10 +807,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const openedSet = SCENE_DIRECTIONS[openedView].slice(0, openedView === 'side' ? 1 : eightDirections ? 8 : 4) as SceneDirectionId[]
   const openedBase = sceneBase && openedSet.includes(sceneBase) ? sceneBase : openedSet[0]
   // A profile's camera takes precedence over its older view field.
-  const topView = chosen ? (chosen.camera === undefined ? chosen.view === 'top' : chosen.camera !== 'side') : false
+  const topView = !characterViewpoint(chosen, {}).singleOnly
   const setWhy = (set: DirectionSetName): string | null => (chosen ? directionSetWhy(chosen, partRig !== '', set, withModel) : null)
   const directions = topView && directionSet && setWhy(directionSet) === null ? directionSet : undefined
-  const camera = chosen?.camera ?? directions ?? chosenCamera
+  const { camera } = characterViewpoint(chosen, { directionSet: directions, partRig: body.partRig })
   const guide = poseGuide(pose, camera, body.partRig, body.bodyPlan?.id)
   const blockedText = topView ? DIRECTION_NAMES.flatMap((set) => {
     const reason = setWhy(set)
@@ -1255,7 +1249,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 </> : <p className="hint">{[
                   profiles.length === 0 ? '연결된 게임 없음' : null,
                   kind === 'character' && !modeling ? heightHint : null,
-                  kind === 'character' && chosen && normal ? VIEW_WORDS[chosenCamera] : null
+                  kind === 'character' && chosen && normal ? VIEW_WORDS[camera] : null
                 ].filter(Boolean).join(' · ')}</p>}
               </div>
               {!pixelCharacter && <div className="new-common-cell">
@@ -1306,12 +1300,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                     <h3><label htmlFor="new-directions">방향 세트</label></h3>
                     <select id="new-directions" className="input" value={directions ?? ''} disabled={!topView} aria-describedby="new-directions-hint"
                       onChange={(e) => { editBody(); setDirectionSet(e.target.value as DirectionSetName | '') }}>
-                      {Object.entries(DIRECTION_OPTIONS).map(([value, { label }]) => (
-                        <option key={value} value={value} disabled={value !== '' && setWhy(value as DirectionSetName) !== null}>{label}</option>
+                      <option value="">만들지 않음</option>
+                      {DIRECTION_NAMES.map((value) => (
+                        <option key={value} value={value} disabled={setWhy(value) !== null}>{DIRECTION_SET_LABELS[value]}</option>
                       ))}
                     </select>
                     <p className="hint" id="new-directions-hint">
-                      {topView ? [DIRECTION_OPTIONS[directions ?? ''].hint, blockedText].filter(Boolean).join(' ') : '방향 세트 없음'}
+                      {topView ? [directions ? `4방향 · 기준 ${guide.direction}` : '한 방향', blockedText].filter(Boolean).join(' ') : '방향 세트 없음'}
                     </p>
                   </div>
                 </div>

@@ -20,7 +20,7 @@ import { promisify } from 'node:util'
 import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LABELS, isBoxWall, isFrontWall, takenPastCheck, tilesetJoinsMaterials, tilesetJoinsShape, type TilesetSettings } from '../../shared/tileKinds'
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
-import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { motionDraftRunPrompt } from './motionDraft'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
@@ -49,7 +49,7 @@ import { BODY_KINDS, currentCutCleanup, cutCleanupSource, PREVIEW_KINDS, renderF
 import type { PixelizationDraftMethod, PixelizationSize } from '../../shared/styles'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
-import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
+import { CLEAN, DESIGN, directionDefaults, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { runTileMotion } from './tileMotion'
@@ -183,6 +183,10 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   if (modelWhy) throw new Error(modelWhy)
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const spec = await readCharacterSpec(ctx.asset)
+  if (ctx.asset.meta.kind === 'character' && (ctx.id === DESIGN || ctx.id === DIRECTIONS_STAGE) && !spec.defaults.camera) {
+    const { camera } = await directionDefaults(ctx.asset, spec)
+    if (camera) spec.defaults = { ...spec.defaults, camera }
+  }
   const { tile, kindRequest } = run
   const tileKind = tile?.settings.kind
   const tileGuide = tileKind === 'material' || tileKind === 'tileset' ? 'tiles' : tileKind
@@ -602,8 +606,7 @@ export function promptSize(defaults: StageDefaults, design: boolean, sideAspect:
 }
 
 function requestCamera(spec: CharacterSpec, meta: StageContext['asset']['meta']) {
-  const selected = meta.initialPose && meta.directionSet
-  return spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : selected ?? 'top-down')
+  return characterViewpoint({ view: spec.defaults.view, camera: spec.defaults.camera ?? spec.profile?.camera }, meta).camera
 }
 
 function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
@@ -612,8 +615,10 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   const { width, height } = spec.defaults.canvas
   const camera = requestCamera(spec, ctx.asset.meta)
   const sized = promptSize(spec.defaults, !!design, spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
+  const { initialPose, partRig } = ctx.asset.meta
+  const view = design && initialPose && !design.mannequinReference ? poseGuide(initialPose, camera, partRig).view : DEFAULTS_VIEW[camera]
   const canvas = design
-    ? tile ? '' : `시점 ${DEFAULTS_VIEW[camera]}${sized.design}`
+    ? tile ? '' : `시점 ${view}${sized.design}`
     : `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]} · ${sized.size}`}`
   const palette = design || (ctx.id === DESIGN && tile?.settings.kind === 'tileset') ? ''
     : spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`
@@ -1779,7 +1784,11 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
     } else {
       const camera = requestCamera(spec, asset.meta)
       const { initialPose, partRig, bodyPlan } = asset.meta
-      rules.push(initialPose ? poseGuide(initialPose, camera, partRig, bodyPlan?.id).prompt : standardDesignPoseRule(camera))
+      // A free-text revision can replace the pose. Do not give it a conflicting preset.
+      if (!initialPose) rules.push(standardDesignPoseRule(camera))
+      else if (prepared.task.kind !== 'redo' || !prepared.task.redo.reason?.trim()) {
+        rules.push(poseGuide(initialPose, camera, partRig, bodyPlan?.id).prompt)
+      }
     }
   }
   // W83 E2: 막힌 조각만 다시 요청 redraws an earlier result's painted cells (the 칠한 곳만 다시 path below), not the island.

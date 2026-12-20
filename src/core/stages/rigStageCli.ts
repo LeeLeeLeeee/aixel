@@ -31,7 +31,7 @@ const directionNames = DIRECTION_WORDS
 function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null): { set: DirectionSet; selected: Direction[] } {
   const picked = prepared.task.kind === 'stage' || prepared.task.kind === 'redo' ? prepared.task.directions : undefined
   const previous = prepared.baseDocument?.directions
-  const set = previous ?? initialDirectionSet(prepared.asset.meta.directionSet, model, prepared.spec.defaults.view === 'side')
+  const set = previous ?? initialDirectionSet(prepared.asset.meta, model, prepared.spec.defaults)
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
   const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
   if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')

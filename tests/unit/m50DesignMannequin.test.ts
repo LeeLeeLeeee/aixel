@@ -51,6 +51,20 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect([png.width, png.height]).toEqual([768, 768])
   })
 
+  it('자세를 바꾸는 재요청에는 저장된 팔 벌리기를 지시하지 않는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, {
+      name: '기사', request: '기사', gameId: null, partRig: 'biped', initialPose: 't'
+    })
+    const restart = async (reason: string | null) => (await (await design(asset, {
+      kind: 'redo', redo: { kind: 'restart', reason }, design: { count: 1, fromCandidate: null }
+    })).run()).prompt
+    const changed = await restart('팔을 내려 주세요')
+    expect(changed).toContain('팔을 내려 주세요')
+    expect(changed).not.toMatch(/팔 벌리기|어깨 높이/)
+    expect(await restart(null)).toContain('초기 자세 · 팔 벌리기')
+  })
+
   it('예전 캐릭터는 표준 자세를 글로 보냅니다', async () => {
     const plain = await character(true, true)
     const { prompt, images } = await (await design(plain)).run()
