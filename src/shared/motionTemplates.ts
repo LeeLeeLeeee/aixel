@@ -211,6 +211,7 @@ export function basisOf(fit: MannequinFit): TemplateBasis {
 
 /** The poses, travel and 타격 of a template's motion before the cut times. */
 interface Made {
+  support?: string[][]
   poses: MannequinPose[]
   travel: number
   hit: MotionDoc['hit']
@@ -273,7 +274,7 @@ function inPlace(id: string, plan: GaitPlan, values: Record<string, number>, bas
  * The motion the template makes from these values on this body. Every cut is a key. The default values on the plan's
  * default body give the default motion's keys (walks: the app's default walk with its own times).
  */
-export function templateMotion(template: MotionTemplate, given: Record<string, number>, basis: TemplateBasis): MotionDoc {
+export function templateMotion(template: MotionTemplate, given: Record<string, number>, basis: TemplateBasis, poseCopy = false): MotionDoc {
   const values = Object.fromEntries(template.values.flatMap((v) =>
     given[v.id] === undefined && v.missing !== undefined ? [] : [[v.id, clampValue(v, given[v.id] ?? v.value)]]))
   const plan = template.plan as GaitPlan
@@ -302,7 +303,7 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
     }
     keys[id] = { pose, ease: 'step' }
     const weapon = made.weapon?.[i] ?? 0
-    return { id, label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ms: Math.max(20, Math.round(ms)), ...(weapon ? { weaponAngle: weapon } : {}) }
+    return { id, ...(poseCopy && made.support ? { support: made.support[i] } : {}), label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ms: Math.max(20, Math.round(ms)), ...(weapon ? { weaponAngle: weapon } : {}) }
   })
   return {
     kind: 'motion', name: template.name, template: plan, templateVersion: PLAN_VERSION, cuts, keys, loop: template.loop,

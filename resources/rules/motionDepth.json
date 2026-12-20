@@ -1,0 +1,6 @@
+{
+  "pairs": [["arm", "hand"], ["leg", "foot"]],
+  "thresholdPx": 0.25,
+  "steps": 1,
+  "edgePx": 1
+}

@@ -43,7 +43,8 @@ for (const [goal, action] of [['move', '모형 맞추기'], ['stand', '게임에
         await expect(pictureTools(page).getByRole('button', { name: '끔', exact: true })).toHaveAttribute('aria-pressed', 'true')
         if (goal === 'move') {
           await button(page, '모형 없이 동작 추가').click()
-          await expect(page.locator('.ws-next')).toContainText('계획 요청')
+          await expect(page.locator('[data-tab=blocks][aria-current=step]')).toBeVisible()
+          await expect(page.getByText('동작 자세를 만들려면 먼저 모형을 맞춰 주세요.')).toBeVisible()
           await page.locator('.ws-map [data-tab=touch]').click()
           await expect(next).toHaveText(action)
           await next.click()

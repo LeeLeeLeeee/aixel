@@ -1,0 +1,89 @@
+import limits from '../../resources/rules/motionPose.json'
+import { bodyPlanFor } from './bodyPlan'
+import { motionForBody, motionGround, motionPose } from './bodyMotion'
+import { footContact } from './footLock'
+import type { MannequinFit } from './mannequin'
+import { cameraFor, posedModel, toScreen } from './mannequinModel'
+import { plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
+import { exaggeratedPose } from './motionExaggerate'
+import { basisOf } from './motionTemplates'
+
+export function supportAt(fit: MannequinFit, doc: MotionDoc, i: number): string[] {
+  const cut = doc.cuts[i]
+  if (cut.support) return cut.support
+  if (cut.air || motionGround(doc) === 'none') return []
+  return plantedParts(fit, motionPose(fit, doc, i))
+}
+
+export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number) {
+  doc = motionForBody(doc, fit)
+  const template = bodyPlanFor(fit)
+  const camera = cameraFor(fit.view)
+  const travel = doc.travel * (doc.from?.basis.leg ? basisOf(fit).leg / doc.from.basis.leg : 1)
+  const delta = { x: camera.r.z * travel * fit.scale, y: -camera.u.z * travel * fit.scale }
+  const series = doc.cuts.map((_, i) => {
+    const support = supportAt(fit, doc, i)
+    const pose = exaggeratedPose(template, motionPose(fit, doc, i), support, amount)
+    const model = posedModel(fit, pose, motionGround(doc))
+    const raw = Object.fromEntries(template.contacts.map(id => [id, footContact(model, id)]))
+    const problem = poseProblem(fit, pose)
+    const warnings = problem ? [problem] : []
+    if (Object.values(raw).some(p => p.y < -1e-9)) warnings.push('바닥 아래 발')
+    return { model, pose, raw, support, warnings }
+  })
+  const frames = series.map((frame, i) => {
+    const feet = Object.fromEntries(template.contacts.map(id => {
+      let start = i
+      if (frame.support.includes(id)) {
+        while (start > (doc.loop ? i - series.length + 1 : 0) && series.at(start - 1)!.support.includes(id)) start--
+        if (start === i - series.length + 1 && series.every(f => f.support.includes(id))) start = 0
+      }
+      const world = series.at(start)!.raw[id].clone()
+      if (frame.support.includes(id)) {
+        world.y = 0
+        world.z -= (i - start) * travel
+      }
+      return [id, { world, screen: toScreen(fit, camera, world), slip: 0 }]
+    }))
+    return { ...frame, feet }
+  })
+  for (const [i, frame] of frames.entries()) {
+    const previous = frames.at(i - 1)!
+    if (!i && !doc.loop) continue
+    for (const id of frame.support) {
+      if (!previous.support.includes(id) || !frame.feet[id]) continue
+      const foot = frame.feet[id]
+      const from = previous.feet[id].screen
+      foot.slip = Math.hypot(foot.screen.x - from.x + delta.x, foot.screen.y - from.y + delta.y)
+      if (foot.slip > limits.slipPx) frame.warnings.push(`디딤 미끄러짐 ${foot.slip.toFixed(2)}px`)
+    }
+  }
+  return frames
+}
+
+export interface VisibleCut {
+  visible: Record<string, number>
+  feet: string[]
+  hands: string[]
+  support: string[]
+  legBottom: number | null
+  soleBottom: number | null
+}
+
+export function visibleChecks(frames: VisibleCut[], loop: boolean): string[][] {
+  return frames.map(({ visible, feet, hands, support, legBottom, soleBottom }, i) => {
+    const issues: string[] = []
+    const hidden = (id: string) => visible[id] <= limits.visibleCells
+    if (feet.some(hidden)) issues.push('발 가림')
+    if (feet.some(id => support.includes(id) && hidden(id))) issues.push('디딤발 가림')
+    if (hands.some(hidden)) issues.push('손 가림')
+    if (legBottom !== null && soleBottom !== null && legBottom - soleBottom > limits.legBelowPx) issues.push(`밑창 아래 다리 ${legBottom - soleBottom}px`)
+    if (!loop && (!i || i === frames.length - 1)) return issues
+    const prev = frames.at(i - 1)!.visible
+    const next = frames[(i + 1) % frames.length].visible
+    for (const [id, size] of Object.entries(visible)) {
+      if (prev[id] && next[id] && size >= limits.growth * Math.max(prev[id], next[id])) issues.push(`부위 커짐 · ${id}`)
+    }
+    return issues
+  })
+}

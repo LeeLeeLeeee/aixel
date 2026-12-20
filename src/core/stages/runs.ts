@@ -21,6 +21,7 @@ import { BOX_WALL_MATERIAL_SLOT, BOX_WALL_VARIANTS, DOOR_FINISH_STAGE, REPEAT_LA
 import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { poseContext } from './motionPose'
 import { motionDraftRunPrompt } from './motionDraft'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
@@ -78,6 +79,7 @@ export { checkPython } from '../pythonSetup'
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
 export interface PreparedStageRun {
+  poseRun?: import('../ai/motionPoseRun').PoseRun
   asset: StageContext['asset']
   target: StageTarget
   ctx: StageContext
@@ -656,10 +658,16 @@ async function prepareBodyRun(request: RunStartRequest, ctx: StageContext, optio
 async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
   const { task } = request
   if (ctx.id !== MANNEQUIN_STAGE || task.kind !== 'motionDraft' || request.worker.type !== 'cli') throw new Error('AI 초안은 캐릭터 모형에서 AI로 받습니다')
-  const prompt = await motionDraftRunPrompt(ctx.asset, task)
+  const resourceRoot = options.resourceRoot ?? process.cwd()
+  const session = task.poseId ? await poseContext(ctx.asset, task.poseId) : undefined
+  if (session?.copies.find(c => c.id === task.poseId)?.version) throw new Error('이미 확정한 동작입니다. 새 사본에서 고쳐 주세요.')
+  const base = session?.view
+  const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [] } : undefined
+  const prompt = poseRun ? await readFile(join(resourceRoot, 'resources/stages/motion-pose.md'), 'utf8') + `\n요청 · ${task.request}`
+    : await motionDraftRunPrompt(ctx.asset, task)
   return {
     asset: ctx.asset, ctx, target: request.target, task, worker: request.worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
-    inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt, resourceRoot: options.resourceRoot ?? process.cwd(),
+    inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt, resourceRoot, poseRun,
     design: null, pythonPath: options.pythonPath
   }
 }

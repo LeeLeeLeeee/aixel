@@ -1,0 +1,317 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motionGround } from '../../../shared/bodyMotion'
+import { lockFeet } from '../../../shared/footLock'
+import { MANNEQUIN_STAGE, fitFacing, partDef, type MannequinPose } from '../../../shared/mannequin'
+import { ringValue, rootMove } from '../../../shared/mannequinHandles'
+import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
+import { posedModel, projectJoints } from '../../../shared/mannequinModel'
+import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
+import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
+import type { PoseAction, PoseSession } from '../../../shared/motionPose'
+import { projectMotion } from '../../../shared/motionPoseChecks'
+import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
+import type { RunWorker } from '../../../shared/runs'
+import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
+import './motionPose.css'
+
+interface Props {
+  root: string
+  assetId: string
+  initial: PoseSession
+  worker: RunWorker
+  workerWhy: string | null
+  onBack: () => void
+}
+
+export function MotionPoseWork({ root, assetId, initial, onBack, worker, workerWhy }: Props) {
+  const [session, update] = useState(initial)
+  const view = session.view!
+  const doc = view.document as MotionDoc
+  const { fit, directions } = session
+  const copy = session.copies.find(c => c.id === view.id)!
+  const [index, select] = useState(0)
+  const i = Math.min(index, doc.cuts.length - 1)
+  const cut = doc.cuts[i]
+  const key = doc.keys[cut.id]
+  const [dir, choose] = useState(directions[0].dir)
+  const chip = directions.find(d => d.dir === dir)!
+  const source = directions.find(d => d.dir === (chip.flip ?? dir))!
+  const [saving, wait] = useState(false)
+  const [prompt, write] = useState(copy.request)
+  const [runId, track] = useState('')
+  const [asked, mark] = useState(false)
+  const busy = saving || !!runId
+  const readOnly = busy || !!copy.version
+  const timing = useRef<{ x: number; ms: number } | null>(null)
+  const [note, tell] = useState('')
+  const [details, more] = useState(false)
+  const [locked, lock] = useState(true)
+  const [parallel, compare] = useState(false)
+  const [playing, play] = useState(false)
+  const [seen, watched] = useState('')
+  const [part, pick] = useState('')
+  const [angleName, axis] = useState('')
+  const [preview, show] = useState<MannequinPose | null>(null)
+  const [pictures, render] = useState(directions)
+  const [values, change] = useState(doc.from?.values ?? {})
+  const template = doc.from && templateById(doc.from.template)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const facing = useMemo(() => fitFacing(fit, directions[0].dir, source.dir), [session, dir])
+  const frames = useMemo(() => projectMotion(facing, doc, source.amount), [facing, doc, source.amount])
+  const ground = motionGround(doc)
+  const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])
+  const pose = preview ?? frames[i].pose
+  const model = posedModel(box.fit, pose, ground)
+  const joints = projectJoints(box.fit, model).filter(j => j.kind === 'joint')
+  const selected = partDef(model.template, part)
+  const angle = selected?.angles.find(a => a.name === angleName)
+  const label = (id: string) => partDef(model.template, id)?.label ?? id
+  const picture = pictures.find(p => p.dir === source.dir)
+  const ready = directions.filter(d => d.ready && !d.registered).map(d => d.dir).join(' · ')
+  const drag = useRef<{ x: number; y: number; id: string; next?: MannequinPose } | null>(null)
+  const move = (index: number) => { play(false); select(index) }
+  const act = async (action: MannequinDocAction) => {
+    const result = await window.aixelMannequinLibrary.act(root, 'motion', view.id, action)
+    if (!result.ok) throw new Error(result.error)
+    return { ...session, view: result.value }
+  }
+  const run = async (job: () => Promise<PoseSession>, message = '') => {
+    if (busy) return
+    play(false)
+    wait(true)
+    tell('')
+    try {
+      const data = await job()
+      update(data)
+      change((data.view!.document as MotionDoc).from?.values ?? {})
+      tell(message)
+    } catch (error) {
+      tell(error instanceof Error ? error.message : String(error))
+    } finally {
+      wait(false)
+    }
+  }
+  const request = (action: PoseAction, message?: string) => run(() => window.aixelMotions.pose({ root, assetId }, action), message)
+  const history = (type: 'undo' | 'redo') => run(() => act({ type, hash: view.hash }))
+  const edit = (document: MotionDoc, reason: string) => run(() => act({ type: 'edit', hash: view.hash, reason, document }))
+  const patch = (changes: Partial<typeof cut>, at = i) => doc.cuts.map((c, n) => n === at ? { ...c, ...changes } : c)
+  const setPose = (pose: MannequinPose, reason: string, ease: Ease = key?.ease ?? 'linear') =>
+    edit({ ...doc, cuts: patch({ held: 'person' }), keys: { ...doc.keys, [cut.id]: { pose, ease } } }, reason)
+  const toggle = () => {
+    if (!key) return setPose(cutPose(doc, i), '키로 고정')
+    if (!i) return
+    const keys = { ...doc.keys }
+    delete keys[cut.id]
+    return edit({ ...doc, keys, cuts: patch({ held: undefined }) }, '사이 컷으로')
+  }
+
+  useEffect(() => {
+    const el = canvas.current
+    const ctx = el?.getContext('2d')
+    if (!ctx || !el) return
+    const { width, height } = box
+    const image = ctx.createImageData(width, height)
+    image.data.set(cutRgba(box.fit, pose, width, height, false, ground))
+    ctx.putImageData(image, 0, 0)
+  }, [box, pose, details])
+  useEffect(() => {
+    let live = true
+    render(directions)
+    const timer = setTimeout(() => {
+      void window.aixelMotions.pose({ root, assetId }, { type: 'preview', id: view.id }).then(
+        data => { if (live && view.hash === data.view?.hash) render(data.directions) },
+        error => { if (live) tell(String(error)) })
+    }, 120)
+    return () => { live = false; clearTimeout(timer) }
+  }, [session])
+  useEffect(() => {
+    if (!playing) return
+    const timer = setTimeout(() => {
+      if (i + 1 < doc.cuts.length) return select(i + 1)
+      watched(view.hash)
+      play(false)
+    }, cut.ms)
+    return () => clearTimeout(timer)
+  }, [playing, cut])
+  useEffect(() => {
+    if (details || busy) return
+    const keydown = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest('input,textarea,select')) return
+      if (e.key === ',') move(Math.max(0, i - 1))
+      if (e.key === '.') move(Math.min(doc.cuts.length - 1, i + 1))
+      if (!readOnly && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey ? view.redoReason : view.undoReason) void history(e.shiftKey ? 'redo' : 'undo')
+      }
+    }
+    window.addEventListener('keydown', keydown)
+    return () => window.removeEventListener('keydown', keydown)
+  })
+
+  const ask = async () => {
+    wait(true)
+    mark(true)
+    play(false)
+    try {
+      const result = await window.aixelRuns.startRun({
+        target: { root, assetId, stageId: MANNEQUIN_STAGE }, worker, seenDraftHash: null,
+        task: { kind: 'motionDraft', name: copy.name, request: prompt || copy.name, cuts: doc.cuts.length, loop: doc.loop, poseId: view.id }
+      })
+      if (!result.ok) throw new Error(result.error)
+      track(result.run.runId)
+      tell('자세 잡기 대기')
+    } catch (error) {
+      tell(`자세 잡기 안 됨 · ${String(error)}`)
+    } finally {
+      wait(false)
+    }
+  }
+  useEffect(() => {
+    if (!runId) return
+    let live = true
+    const timer = setInterval(async () => {
+      const [item] = await window.aixelRuns.batchRuns(root, [runId])
+      if (!live || !item) return
+      if (item.state === 'queued' || item.state === 'running') return tell(item.stopping ? '멈추는 중' : item.state === 'queued' ? '자세 잡기 대기' : '자세 잡는 중')
+      const data = await window.aixelMotions.pose({ root, assetId }, { type: 'open', id: view.id })
+      if (!live) return
+      update(data)
+      change((data.view!.document as MotionDoc).from?.values ?? {})
+      tell(item.state === 'done' ? `자세 잡기 끝 · ${item.message ?? ''}` : `자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
+      track('')
+    }, 600)
+    return () => { live = false; clearInterval(timer) }
+  }, [runId])
+  if (details) return <PoseMotionEditor root={root} kind="motion" id={view.id} previewAssetId={assetId} poseCopy
+    onBack={() => { more(false); void request({ type: 'open', id: view.id }) }} />
+  const opposite = copyToOtherSide(fit, cutPose(doc, i), part)
+  const questions = doc.cuts.filter((_, n) => pictures.some(d => d.warnings?.[n]?.length)).length
+  const confirmed = !!copy.version
+  const status = directions[0].ready ? '키 확정 · 다듬기 대기' : '키 확정 · 부위 판 대기'
+  return <main className="motion-pose" aria-busy={busy}>
+    <header>
+      <button disabled={busy} onClick={onBack}>‹ 동작</button>
+      <strong>{copy.name} / 자세</strong>
+      <span>한 주기 {motionLength(doc.cuts) / 1000}초 · {doc.loop ? '반복' : '한 번'} · {doc.cuts.length}컷
+        {doc.hit && ` · 타격 컷 ${doc.cuts.findIndex(c => c.id === doc.hit!.cutId) + 1}`}</span>
+      <button disabled={readOnly || !view.undoReason} onClick={() => history('undo')}>{view.undoReason === 'AI 편집' ? 'AI 편집 되돌리기' : '되돌리기'}</button>
+      <button disabled={readOnly || !view.redoReason} onClick={() => history('redo')}>다시</button>
+      <button disabled={readOnly} onClick={() => more(true)}>더 보기</button>
+      <button className="primary" disabled={busy || seen !== view.hash || playing || (confirmed && (!ready || !directions[0].ready))}
+        title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
+        onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>
+        {confirmed ? ready ? '방향 등록' : '키 확정' : '키 컷 확정'} · {ready || (directions[0].registered ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
+    </header>
+    <nav>
+      {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
+        {d.dir} · {d.flip ? `${d.flip} 뒤집기` : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
+      <button aria-pressed={parallel} onClick={() => compare(!parallel)}>방향 나란히</button>
+      <label>과장 <input key={source.dir + source.amount} type="range" min="0" max="1" step=".01" defaultValue={source.amount} disabled={busy}
+        onChange={e => tell(`${source.dir} 과장 ${e.target.value}`)}
+        onBlur={e => { if (+e.target.value !== source.amount) void request({ type: 'look', id: view.id, dir: source.dir, amount: +e.target.value }) }}
+        onPointerUp={e => e.currentTarget.blur()} /> {source.amount}</label>
+      {template && <details><summary>틀 ▾</summary><section>
+        {templateValues(template, session.weapon).map(v => <label key={v.id}>{v.label}
+          <input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
+            onChange={e => change({ ...values, [v.id]: +e.target.value })} />{v.unit}</label>)}
+        <button disabled={readOnly || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
+          onClick={() => edit({ ...templateMotion(template, values, basisOf(fit), true), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
+      </section></details>}
+      <input aria-label="자세 요청" placeholder="어떤 자세인가요?" value={prompt} onChange={e => write(e.target.value)} />
+      {runId ? <button onClick={() => window.aixelRuns.cancelRun(runId)}>멈추기</button>
+        : <button disabled={readOnly || !!workerWhy} title={workerWhy ?? undefined} onClick={ask}>{asked ? '다시 잡기' : '자세 잡기'} · AI</button>}
+    </nav>
+    <div role="status">{note || (confirmed ? status : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}</div>
+    <div className="mp-stage">
+      <div className="mp-model" style={{ aspectRatio: box.width / box.height }}>
+        <canvas ref={canvas} width={box.width} height={box.height} style={{ transform: chip.flip ? 'scaleX(-1)' : '' }} />
+        {joints.map(j => <button key={j.part} aria-label={j.label} title={j.label} className="mp-dot" aria-pressed={part === j.part}
+          disabled={readOnly || playing} data-support={frames[i].support.includes(j.part)}
+          style={{ left: `${100 * (chip.flip ? 1 - (j.x + .5) / box.width : (j.x + .5) / box.width)}%`, top: `${100 * (j.y + .5) / box.height}%` }}
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            pick(j.part)
+            axis(partDef(model.template, j.part)?.angles[0]?.name ?? '')
+            drag.current = { id: j.part, x: e.clientX, y: e.clientY }
+          }}
+          onPointerMove={e => {
+            const grab = drag.current
+            if (!grab || grab.id !== j.part) return
+            const dx = (e.clientX - grab.x) * (chip.flip ? -1 : 1)
+            const dy = e.clientY - grab.y
+            const def = partDef(model.template, j.part)
+            const vertical = Math.abs(dy) > Math.abs(dx)
+            const angle = def?.angles[e.shiftKey || vertical || def.angles.length < 2 ? 0 : 1]
+            const start = cutPose(doc, i)
+            const scale = box.height / canvas.current!.clientHeight / box.fit.scale
+            const result = angle && def?.parent ? ringValue({ ...fit, rest: start }, j.part, angle.name,
+              start[`${j.part}.${angle.name}`] ?? 0, vertical ? -dy : dx, false)
+              : rootMove(start, start, { x: 0, y: -dy * scale, z: dx * scale })
+            axis(angle?.name ?? '')
+            tell(result.stopped ?? '')
+            grab.next = locked ? lockFeet(fit, start, result.rest, frames[i].support) : result.rest
+            show(grab.next)
+          }}
+          onPointerCancel={() => { drag.current = null; show(null) }}
+          onPointerUp={() => {
+            if (drag.current?.next) void setPose(drag.current.next, `${j.label} 끌기`)
+            drag.current = null
+            show(null)
+          }} />)}
+        {angle && <output>{selected?.label} {angle.label} {Math.round(pose[`${part}.${angle.name}`] ?? 0)}° · 한계 {angle.min}–{angle.max}°</output>}
+      </div>
+      <div className="mp-images">
+        <strong>픽셀 초안 · {i + 1}번 컷</strong>
+        {(parallel ? directions : [chip]).map(d => {
+          const p = pictures.find(p => p.dir === (d.flip ?? d.dir))!
+          const src = p.pictures?.[i]
+          if (p.models) return <div key={d.dir}>{d.dir} · 부위 판 없음
+            <img src={p.models[i]} alt={`${d.dir} 모형`} style={{ transform: d.flip ? 'scaleX(-1)' : '' }} /></div>
+          return <div key={d.dir}>{d.dir} {src ? [1, 2].map(scale => <span key={scale}>{scale}배 <img src={src} alt={`${d.dir} ${scale}배 초안`}
+            style={{ zoom: scale, transform: d.flip ? 'scaleX(-1)' : '' }} /></span>) : p.error ?? (p.ready ? '초안 그리는 중' : '부위 판 없음 · 모형만 표시')}</div>
+        })}
+        <button onClick={() => { select(0); play(!playing) }}>{playing ? '■ 멈춤' : '▶ 원래 속도'}</button>
+      </div>
+    </div>
+    <fieldset disabled={readOnly || playing}>
+      <details><summary>좌우 대칭 ▾</summary>
+      <button disabled={!opposite} onClick={() => opposite && setPose(opposite, '좌우 대칭')}>좌우 대칭</button>
+      <button onClick={() => setPose(flipPose(fit, cutPose(doc, i)), '좌우 뒤집기')}>좌우 뒤집기</button></details>
+      <button disabled={!i} onClick={() => setPose(cutPose(doc, i - 1), '이전 컷 복사')}>이전 컷 복사</button>
+      <label>사이 컷 채우기 <select disabled={!key} value={key?.ease ?? 'linear'} onChange={e => setPose(key.pose, '사이 컷 채우기', e.target.value as Ease)}>
+        <option value="step">유지</option><option value="linear">직선</option><option value="smooth">부드럽게</option></select></label>
+      <button aria-pressed={locked} onClick={() => lock(!locked)}>디딤 고정 · {locked ? '켬' : '끔'}</button>
+      <details><summary>디딤발 ▾</summary>{model.template.contacts.map(id => <button key={id} aria-pressed={frames[i].support.includes(id)}
+        onClick={() => edit({ ...doc, cuts: patch({ held: 'person', support: frames[i].support.includes(id) ? frames[i].support.filter(x => x !== id) : [...frames[i].support, id] }) }, '디딤발')}>{label(id)}</button>)}</details>
+
+    </fieldset>
+    <div className="mp-cuts" aria-label="컷별 디딤과 물을 것">
+      {doc.cuts.map((c, n) => <article key={c.id} aria-current={n === i}>
+        <button aria-pressed={i === n} onClick={() => move(n)}>{doc.keys[c.id] ? '◆' : '◇'} {n + 1}{c.held ? ' · 잠금' : ''}</button>
+        <button disabled={readOnly || playing} className="mp-time" aria-label={`${n + 1}번 시간 끌기`}
+          onPointerDown={e => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            timing.current = { x: e.clientX, ms: c.ms }
+          }}
+          onPointerMove={e => {
+            if (!timing.current) return
+            timing.current.ms = Math.max(MS_LIMIT.min, Math.min(MS_LIMIT.max, c.ms + Math.round(e.clientX - timing.current.x)))
+            tell(`${n + 1}번 · ${timing.current.ms}ms`)
+          }}
+          onPointerCancel={() => { timing.current = null }}
+          onPointerUp={() => {
+            const ms = timing.current?.ms
+            timing.current = null
+            if (ms && ms !== c.ms) void edit({ ...doc, cuts: patch({ ms, held: 'person' }, n) }, '컷 시간')
+          }}>{c.ms}ms ↔</button>
+        {i === n && <div>
+          <button disabled={!i || readOnly || playing} onClick={toggle}>{key ? '◇ 사이로' : '◆ 키로'}</button>
+          {cut.held && <button disabled={readOnly} onClick={() => edit({ ...doc, cuts: patch({ held: undefined }) }, '잠금 풀기')}>잠금 풀기</button>}
+        </div>}
+        <button onClick={() => move(n)}>{picture?.pictures?.[n] && <img src={picture.pictures[n]} alt="" />}디딤 · {frames[n].support.map(label).join(' ') || '없음'}</button>
+        {pictures.some(d => d.warnings?.[n]?.length) && <strong>물을 것</strong>}
+        {pictures.flatMap(d => d.warnings?.[n]?.map((message, k) => <button className="mp-alert" key={d.dir + k} onClick={() => { choose(d.dir); move(n) }}>{d.dir} {message}</button>) ?? [])}
+      </article>)}
+    </div>
+  </main>
+}

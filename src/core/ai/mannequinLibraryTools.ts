@@ -21,6 +21,10 @@ import {
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import { assertLive, author, baseHashArg, defineTool, png, reasonArg, requireEdit, save, type AiTool, type ToolContext, type ToolImage, type ToolOutput } from './toolBase'
 import { valueNames } from './mannequinTools'
+import { stageAsset } from '../stages/character'
+import { poseContext } from '../stages/motionPose'
+import { basisOf, defaultValues, templateMotion, templatesFor, templateValues } from '../../shared/motionTemplates'
+import { characterPreview, currentPose, stagePose } from './motionPoseRun'
 import { sideBySide } from './view'
 
 const SIDE_VIEW = { azimuth: 270, elevation: 0 }
@@ -37,7 +41,7 @@ async function openDoc(ctx: ToolContext): Promise<Opened> {
   const doc = ctx.key.mannequinDoc
   if (!doc) throw new Error('이 열쇠는 자세 모음이나 동작에 묶여 있지 않습니다')
   const lib = await openLibrary(ctx.key.libraryRoot)
-  return { lib, kind: doc.kind, id: doc.id, view: await openLibraryDoc(lib, doc.kind, doc.id) }
+  return { lib, kind: doc.kind, id: doc.id, view: doc.poseRun ? currentPose(doc.poseRun) : await openLibraryDoc(lib, doc.kind, doc.id) }
 }
 
 function checkBase(view: MannequinDocView, baseHash: string): void {
@@ -80,7 +84,8 @@ async function saveDoc(ctx: ToolContext, opened: Opened, args: { baseHash: strin
   const problem = libraryDocProblem(next)
   if (problem) throw new Error(`아무것도 바꾸지 않았습니다: ${problem}`)
   const before = opened.view.document
-  const saved = await save(ctx, () => actLibraryDocAs(opened.lib, opened.kind, opened.id, author(ctx.key),
+  const run = ctx.key.mannequinDoc?.poseRun
+  const saved = run && next.kind === 'motion' ? stagePose(run, args.baseHash, next, args.reason) : await save(ctx, () => actLibraryDocAs(opened.lib, opened.kind, opened.id, author(ctx.key),
     { type: 'edit', hash: args.baseHash, reason: args.reason, document: next }, () => assertLive(ctx)))
   if (saved.hash === args.baseHash) return { text: `바뀐 것이 없습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
   const images: ToolImage[] = [
@@ -126,6 +131,11 @@ const readTool = defineTool({
   async run(ctx, args) {
     const { view } = await openDoc(ctx)
     const doc = view.document
+    const run = ctx.key.mannequinDoc?.poseRun
+    if (run && doc.kind === 'motion') {
+      const result = await characterPreview(ctx.key.libraryRoot, run, doc, false)
+      return { ...result, text: [...describeDoc(view), ...valueNames(bodyPlanFor(doc)), result.text].join('\n') }
+    }
     return {
       text: [...describeDoc(view), ...valueNames(bodyPlanFor(doc))].join('\n'),
       images: [{ label: doc.kind === 'poses' ? '자세들(왼쪽부터)' : '컷들(왼쪽부터)', png: png(posesPicture(doc, docPoses(doc), args.view)) }]
@@ -240,6 +250,7 @@ const poseSetTool = defineTool({
 const easeArg = z.enum(EASES as [Ease, ...Ease[]])
 
 const cutAction = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('support'), cut: z.string(), before: z.array(z.string()).nullable(), after: z.array(z.string()) }).strict().describe('캐릭터용 사본의 디딤발 id 목록. 자동 판정이면 before는 null'),
   z.object({ op: z.literal('add'), after: z.string().optional().describe('이 컷 id 뒤에. 비우면 맨 뒤'), ms: z.number().int(), label: z.string().optional() }).strict().describe('컷 더하기(계산 컷으로)'),
   z.object({ op: z.literal('remove'), cut: z.string() }).strict().describe('컷 지우기'),
   z.object({ op: z.literal('move'), cut: z.string(), to: z.number().int().min(1).describe('옮긴 뒤 몇 번째(1부터)') }).strict().describe('컷 순서 바꾸기'),
@@ -304,6 +315,11 @@ const cutsTool = defineTool({
           cuts.splice(action.to - 1, 0, cut)
           doc = { ...doc, cuts }
           what.push(`컷 ${i + 1}을 ${action.to}번째로`)
+        } else if (action.op === 'support') {
+          if (!ctx.key.mannequinDoc?.poseRun) throw new Error('디딤발 지정은 캐릭터용 사본만 가능합니다.')
+          if (JSON.stringify(cut.support ?? null) !== JSON.stringify(action.before)) throw new Error('디딤발이 바뀌었습니다.')
+          doc = { ...doc, cuts: doc.cuts.map(c => c.id === cut.id ? { ...c, support: action.after } : c) }
+          what.push(`컷 ${i + 1} 디딤발 ${action.after.join(', ')}`)
         } else if (action.op === 'ms') {
           if (action.before !== cut.ms) throw new Error(`컷 ${i + 1}의 지금 시간은 ${cut.ms}ms입니다`)
           const problem = msProblem(action.after)
@@ -343,10 +359,12 @@ const previewTool = defineTool({
   title: '자세 보기',
   description: '자세 모음의 자세(pose)나 동작의 컷(cut, 계산 컷도 됨)에 values를 얹은 자세를 고른 방향에서 그려 줍니다. 문서는 바뀌지 않습니다.',
   readOnly: true,
-  input: { pose: poseArg, cut: cutArg, values: z.record(z.string(), number).optional().describe('얹을 값 이름 → 값'), view: viewArg },
+  input: { draft: z.boolean().optional(), amount: number.min(0).max(1).optional(), pose: poseArg, cut: cutArg, values: z.record(z.string(), number).optional().describe('얹을 값 이름 → 값'), view: viewArg },
   async run(ctx, args) {
     const { view } = await openDoc(ctx)
     const doc = view.document
+    const run = ctx.key.mannequinDoc?.poseRun
+    if (run && doc.kind === 'motion' && !args.cut && !args.values) return characterPreview(ctx.key.libraryRoot, run, doc, !!args.draft, args.amount)
     const target = pick(doc, args, false)
     const template = bodyPlanFor(doc)
     const refused = Object.entries(args.values ?? {}).flatMap(([key, value]) => {
@@ -355,6 +373,7 @@ const previewTool = defineTool({
     })
     if (refused.length) throw new Error(`범위 밖이거나 없는 값입니다: ${refused.join(' / ')}`)
     const shown = { ...target.pose, ...(args.values ?? {}) }
+    if (run && doc.kind === 'motion') return characterPreview(ctx.key.libraryRoot, run, target.put(shown) as MotionDoc, !!args.draft, args.amount)
     return { text: `${target.label} · 얹은 값 ${Object.keys(args.values ?? {}).length}개 · 값: ${poseText(shown)}`, images: [{ label: target.label, png: png(posesPicture(doc, [shown], args.view)) }] }
   }
 })
@@ -371,7 +390,8 @@ const undoTool = defineTool({
     checkBase(opened.view, args.baseHash)
     const reason = opened.view.undoReason
     if (reason === null) throw new Error('되돌릴 편집이 없습니다')
-    const undone = await save(ctx, () => actLibraryDocAs(opened.lib, opened.kind, opened.id, author(ctx.key), { type: 'undo', hash: args.baseHash }, () => assertLive(ctx)))
+    const run = ctx.key.mannequinDoc?.poseRun
+    const undone = run ? stagePose(run, args.baseHash) : await save(ctx, () => actLibraryDocAs(opened.lib, opened.kind, opened.id, author(ctx.key), { type: 'undo', hash: args.baseHash }, () => assertLive(ctx)))
     return {
       text: [`되돌렸습니다: 「${reason}」`, `새 문서 해시(다음 편집의 baseHash): ${undone.hash}`].join('\n'),
       images: [{ label: '되돌린 뒤', png: png(posesPicture(undone.document, docPoses(undone.document))) }]
@@ -380,6 +400,35 @@ const undoTool = defineTool({
 })
 
 /** The library 모형 tools; `mannequin_cuts` only on a motion. */
-export function mannequinLibraryTools(kind: MannequinDocKind): AiTool[] {
-  return [readTool, poseTool, poseSetTool, ...(kind === 'motion' ? [cutsTool] : []), previewTool, undoTool]
+const templateTool = defineTool({
+  name: 'motion_template', title: '동작 틀', readOnly: false,
+  description: '비워 두면 동작 틀과 시간표를 읽습니다. template, values, baseHash, reason을 주면 사본을 다시 만듭니다.',
+  input: { template: z.string().optional(), values: z.record(z.string(), number).optional(), baseHash: baseHashArg.optional(), reason: reasonArg.optional() },
+  async run(ctx, args) {
+    const opened = await openDoc(ctx)
+    const run = ctx.key.mannequinDoc!.poseRun!
+    const asset = await stageAsset({ root: ctx.key.libraryRoot, assetId: run.assetId })
+    const { fit, weapon } = await poseContext(asset, opened.id)
+    const templates = templatesFor(fit)
+    if (!args.template) {
+      const list = templates.map(t => {
+        const doc = templateMotion(t, defaultValues(t, weapon), basisOf(fit))
+        return { id: t.id, name: t.name, values: templateValues(t, weapon), cuts: doc.cuts, keys: Object.keys(doc.keys), loop: doc.loop, hit: doc.hit }
+      })
+      return { text: JSON.stringify(list), images: [] }
+    }
+    const t = templates.find(t => t.id === args.template)
+    if (!t || !args.baseHash || !args.reason) throw new Error('이 몸의 틀 id와 baseHash, reason이 필요합니다.')
+    const values = { ...defaultValues(t, weapon), ...args.values }
+    for (const [id, value] of Object.entries(values)) {
+      const def = templateValues(t, weapon).find(d => d.id === id)
+      if (!def || value < def.min || value > def.max || def.choices && !def.choices.includes(value)) throw new Error(`${id} 범위 밖 · ${def ? def.choices ?? [def.min, def.max] : '없는 값'}`)
+    }
+    const next = templateMotion(t, values, basisOf(fit), true)
+    return saveDoc(ctx, opened, { baseHash: args.baseHash, reason: args.reason }, { ...next, name: opened.view.document.name }, [t.name])
+  }
+})
+
+export function mannequinLibraryTools(kind: MannequinDocKind, character = false): AiTool[] {
+  return [readTool, ...(character ? [templateTool] : []), poseTool, poseSetTool, ...(kind === 'motion' ? [cutsTool] : []), previewTool, undoTool]
 }

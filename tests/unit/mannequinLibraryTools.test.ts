@@ -18,6 +18,19 @@ async function setup(kind: 'poses' | 'motion', permission: 'read' | 'edit' = 'ed
 }
 
 describe('자세 모음과 동작의 모형 AI 도구 (M10c)', () => {
+  it('동작 사본의 사람 잠금은 AI 쓰기를 거절하고 해시를 보존한다', async () => {
+    const { lib, id, ctx, view } = await setup('motion')
+    const start = await view()
+    const document = start.document as MotionDoc
+    const cut = document.cuts[0]
+    cut.held = 'person'
+    const base = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash: start.hash, reason: '사람', document })
+    ctx.key.mannequinDoc!.poseRun = { base, assetId: 'test', edits: [], resourceRoot: process.cwd() }
+    await expect(callTool(ctx, 'mannequin_pose', { baseHash: base.hash, cut: cut.id, reason: '팔 들기',
+      values: { 'arm_l_up.raise': { before: document.keys[cut.id].pose['arm_l_up.raise'] ?? 0, after: 40 } } })).rejects.toThrow('사람이 고친 컷')
+    expect((await view()).hash).toBe(base.hash)
+    expect(ctx.key.mannequinDoc!.poseRun.edits).toEqual([])
+  })
   it('열쇠는 문서 하나에만 묶이고, 동작에만 컷 도구가 있으며, 입력에 튜플이 없다', async () => {
     const poses = await setup('poses')
     expect(toolsFor(poses.key).map((t) => t.name)).toEqual(['mannequin_read', 'mannequin_pose', 'mannequin_pose_set', 'mannequin_preview', 'pixel_undo'])

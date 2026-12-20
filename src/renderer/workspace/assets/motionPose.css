@@ -1,0 +1,26 @@
+.motion-pose { display:flex; flex-direction:column; flex:1; min-height:0; height:100%; overflow:auto; gap:10px; padding:12px 18px; background:#191c22; color:#eceff3; font-size:13px }
+.motion-pose :is(header,nav,fieldset,label,.mp-images > div) { display:flex; align-items:center; gap:7px; flex-wrap:wrap; border:0 }
+.motion-pose :is(input,button,select,summary) { color:inherit; background:#272c35; border:1px solid #424957; padding:6px 10px; border-radius:5px; font:inherit }
+.motion-pose :is(button,summary) { cursor:pointer }
+.motion-pose button:disabled { opacity:.52; cursor:default }
+.motion-pose button[aria-pressed=true],.motion-pose button:hover:enabled { border-color:#79ddc5; color:#98eedb }
+.motion-pose .primary { margin-left:auto; background:#80dfbd; color:#102721; font-weight:bold }
+.motion-pose details { position:relative }
+.motion-pose details section { position:absolute; z-index:4; background:#20242c; padding:16px; min-width:210px; right:0; border:1px solid #424957 }
+.motion-pose input[type=number] { width:70px }
+.motion-pose [role=status] { color:#b6c2cd }
+.mp-stage { display:flex; flex:1; gap:10%; justify-content:center; align-items:center; min-height:245px; padding:26px; background:radial-gradient(#363c45 1px, transparent 1px) 0 0 / 16px 16px,#14171b }
+.mp-model { position:relative; height:100%; max-width:55% }
+.mp-model canvas { width:100%; height:100%; image-rendering:pixelated }
+.mp-model output { position:absolute; left:0; bottom:-22px; white-space:nowrap }
+.mp-model .mp-dot { position:absolute; width:13px; height:13px; border-radius:50%; padding:0; border:2px solid white; transform:translate(-50%,-50%); touch-action:none; cursor:grab }
+.mp-model .mp-dot[data-support=true] { background:#22b581 }
+.mp-model .mp-dot[aria-pressed=true] { background:#fd9043; border-color:white; z-index:2 }
+.motion-pose img { image-rendering:pixelated; vertical-align:middle }
+.mp-images { display:grid; gap:12px; background:#20252c; padding:14px; max-height:100%; overflow:auto }
+.mp-cuts { display:flex; overflow:auto; max-height:26vh; min-height:135px }
+.mp-cuts article { flex:1; min-width:110px; padding:5px; display:flex; flex-direction:column; gap:3px }
+.mp-cuts article[aria-current=true] { background:#304544 }
+.mp-cuts .mp-alert { color:#fbb776 }
+.mp-cuts img { display:block; margin:auto }
+.mp-time { touch-action:none; cursor:ew-resize }

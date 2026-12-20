@@ -86,7 +86,8 @@ export function fromCharacterLine(name: string): string {
   return `고친 키는 판 확정 뒤 「${name}」에서 다시 만들어야 컷에 들어갑니다.`
 }
 
-export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack }: {
+export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy }: {
+  poseCopy?: boolean
   root: string
   kind: MannequinDocKind
   id: string
@@ -193,6 +194,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   }
   const edit = (next: MotionDoc | PoseSetDoc, reason: string): void => {
     if (!view) return
+    const before = view.document
+    if (poseCopy && next.kind === 'motion' && before.kind === 'motion') {
+      const keys = next.keys
+      next = { ...next, cuts: next.cuts.map(cut => {
+        const old = before.cuts.find(c => c.id === cut.id)
+        if (old?.ms !== cut.ms) return { ...cut, held: 'person' }
+        if (JSON.stringify(keys[cut.id]) === JSON.stringify(before.keys[cut.id])) return cut
+        return { ...cut, held: keys[cut.id] ? 'person' : undefined }
+      }) }
+    }
     act({ type: 'edit', hash: view.hash, reason, document: next })
   }
 
@@ -872,7 +883,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
 
   // ── 머리글 ──
 
-  const confirmWhy = busy ? '저장 중' : !view ? '읽는 중' : angleProblem ? '각도 범위 밖 · Esc'
+  const confirmWhy = poseCopy ? '자세 화면에서 키 컷을 확정하세요' : busy ? '저장 중' : !view ? '읽는 중' : angleProblem ? '각도 범위 밖 · Esc'
     : preview ? '저장 또는 Esc 먼저' : view.confirmWhy
   const undoWhy = busy ? '저장 중' : !view?.undoReason ? '되돌릴 편집 없음' : null
   const redoWhy = busy ? '저장 중' : !view?.redoReason ? '다시 할 편집 없음' : null

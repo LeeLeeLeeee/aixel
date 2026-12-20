@@ -1,0 +1,98 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { MannequinFit } from '../../shared/mannequin'
+import { motionGround } from '../../shared/bodyMotion'
+import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
+import type { MotionDoc } from '../../shared/mannequinMotion'
+import { projectMotion, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
+import type { AssetHandle } from '../asset'
+import { blankImage, decodePng, encodePng, paste } from '../png'
+import { applyDepthShade, depthShade } from '../methods/pixel/depthShade'
+import type { PixelDocument } from '../methods/pixel/document'
+import { modelBoneMap } from '../methods/pixel/modelPose'
+import { rigDrawOrder } from '../methods/pixel/render'
+import { draftModelPlan, probeDocument } from './modelMotion'
+import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
+import { rigLayer } from './rigStages'
+
+export async function draftPictures(asset: AssetHandle, setup: PixelDocument | undefined, fit: MannequinFit, doc: MotionDoc, amount: number, options: { resourceRoot: string; pythonPath?: string }) {
+  const frames = projectMotion(fit, doc, amount)
+  const warnings = frames.map(f => f.warnings)
+  if (!setup) {
+    const ground = motionGround(doc)
+    const box = sheetFrame(fit, frames.map(f => f.pose), null, ground)
+    const { width, height } = box
+    const models = frames.map(f => {
+      const data = cutRgba(box.fit, f.pose, width, height, false, ground)
+      return `data:image/png;base64,${encodePng({ width, height, data }).toString('base64')}`
+    })
+    return { warnings, models }
+  }
+  // Keep the same vertical offset for the entire cycle, including airborne cuts.
+  const bottom = Math.max(...frames.flatMap(f => Object.values(f.feet).map(foot => Math.floor(foot.screen.y))))
+  const dy = Math.min(0, rigLayer(setup)!.skeleton!.groundY - bottom)
+  for (const frame of frames) for (const foot of Object.values(frame.feet)) foot.screen.y += dy
+  const { plan, skeleton } = await draftModelPlan(asset, setup, fit, doc, 0, frames)
+  const document = probeDocument(setup, doc.cuts)
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-pose-'))
+  try {
+    const built = await buildRigMotion({ asset, setup, document, plan, cuts: doc.cuts.map(c => c.id),
+      notices: [...MODEL_MOTION_NOTICES, 'ground'], skipCutCleanup: true }, folder, options)
+    const layer = rigLayer(built.document)!
+    const bones = modelBoneMap(skeleton, fit)
+    const parts = new Map(layer.parts.map(p => [p.id, bones.get(p.joint ?? p.id) ?? p.id]))
+    const { width, height } = document
+    const checks: VisibleCut[] = []
+    const pictures: string[] = []
+    for (const [i, frame] of frames.entries()) {
+      const rear = depthShade(fit, frame.model)
+      const flat = blankImage(width, height)
+      const owners: string[] = []
+      const coverage = new Map<string, Set<number>>()
+      const visible: Record<string, number> = {}
+      const placements = rigDrawOrder([...parts.keys()], layer.frames[doc.cuts[i].id])
+      for (const place of placements) {
+        const part = parts.get(place.partId)!
+        const shape = layer.shapes.find(s => s.id === place.shapeId)!
+        const image = decodePng(await asset.blobs.get(shape.image))
+        let { x, y } = place
+        const cells: number[] = []
+        for (let j = 0; j < image.width * image.height; j++) if (image.data[j * 4 + 3]) cells.push(j)
+        if (!cells.length) continue
+        visible[part] = 0
+        const foot = frame.feet[part]
+        if (foot) {
+          const row = Math.floor(cells.at(-1)! / image.width)
+          const sole = cells.filter(j => Math.floor(j / image.width) === row)
+          x = Math.floor(foot.screen.x) - sole[Math.floor(sole.length / 2)] % image.width
+          y = Math.floor(foot.screen.y) - row
+        }
+        paste(flat, image, x, y, place.swap)
+        const opaque = coverage.get(part) ?? new Set<number>()
+        coverage.set(part, opaque)
+        for (const j of cells) {
+          const a = x + j % image.width
+          const b = y + Math.floor(j / image.width)
+          if (a < 0 || a >= width || b < 0 || b >= height) continue
+          opaque.add(b * width + a)
+          owners[b * width + a] = part
+        }
+      }
+      applyDepthShade(flat, rear, owners, coverage, setup.ramps ?? [], setup.palette)
+      let legBottom: number | null = null
+      owners.forEach((part, j) => {
+        visible[part]++
+        if (part.startsWith('leg_')) legBottom = Math.floor(j / width)
+      })
+      const feet = Object.keys(frame.feet)
+      checks.push({ visible, feet, support: frame.support, hands: Object.keys(visible).filter(id => id.startsWith('hand_')),
+        legBottom, soleBottom: feet.length ? Math.max(...feet.map(id => Math.floor(frame.feet[id].screen.y))) : null })
+      pictures.push(`data:image/png;base64,${encodePng(flat).toString('base64')}`)
+    }
+    visibleChecks(checks, doc.loop).forEach((issues, i) => warnings[i].push(...issues))
+    return { warnings, pictures }
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}

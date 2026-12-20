@@ -85,7 +85,7 @@ export async function templateMade(asset: AssetHandle, model: Pick<ModelSource, 
  * A motion document holding only the rig, for the plan probe (no cut is built). `extra` are shapes only the motion's
  * draft has (the new shapes of 5-5) that kept cuts still attach; the 06 rig itself stays as pinned.
  */
-function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[], extra: RigShape[] = []): PixelDocument {
+export function probeDocument(setup: PixelDocument, cuts: { id: string; ms: number }[], extra: RigShape[] = []): PixelDocument {
   const doc = pixelDocument(setup.width, setup.height, setup.palette)
   doc.frames = cuts.map(({ id, ms }) => ({ id, durationMs: ms }))
   const rig = structuredClone(rigOf(setup))
@@ -129,10 +129,10 @@ const label = (text: string, i: number): string => text.trim().slice(0, 400) || 
  * The rig plan of a model motion on this 06: projected poses, then each ground cut moved so its lowest painted row is
  * the floor row (Python plan checks read the rows, up to three times).
  */
-export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions, cutOffset = 0) {
+export async function draftModelPlan(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, cutOffset = 0, frames?: Parameters<typeof modelPlan>[4]) {
   const layer = rigOf(setup)
   const skeleton = layer.skeleton!
-  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup }, cutOffset)
+  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup }, cutOffset, frames)
   const rows = motion.cuts.map((cut, i) => ({ pose: label(cut.label, i), durationMs: cut.ms, x: 0, y: 0 }))
   const rig: RigMotionPlan = {
     poses: projected.cuts.map((c) => c.pose), cuts: projected.cuts.map((c) => c.cut),
@@ -154,6 +154,11 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
   const weapon = weaponBoneOf(skeleton, layer.parts)
   rig.poses = turnWeapon(rig.poses, weapon, motion.cuts)
   const plan: MotionPlan & { rig: RigMotionPlan } = { kind: 'rig', rows, rig }
+  return { plan, projected, shapes, weapon, layer, skeleton, rig }
+}
+
+export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions, cutOffset = 0) {
+  const { plan, projected, shapes, weapon, layer, skeleton, rig } = await draftModelPlan(asset, setup, fit, motion, cutOffset)
   const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
   try {
     const document = probeDocument(setup, motion.cuts)

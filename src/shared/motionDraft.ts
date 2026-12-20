@@ -18,6 +18,7 @@ export interface MotionDraftAsk {
   cuts: number
   loop: boolean
   reason?: string
+  poseId?: string
   libraryId?: string
 }
 

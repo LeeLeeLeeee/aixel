@@ -85,7 +85,7 @@ function limbEnd(template: MannequinTemplate, lower: string): string | null {
   return (parts.find((p) => template.contacts.includes(p.id)) ?? parts[0])?.id ?? null
 }
 
-function legShape(template: MannequinTemplate, chain: string): LegShape | null {
+export function legShape(template: MannequinTemplate, chain: string): LegShape | null {
   const pair = template.chains[chain]
   if (!pair) return null
   const [upper, lower] = pair
@@ -106,7 +106,7 @@ function legShape(template: MannequinTemplate, chain: string): LegShape | null {
  * with the leg at the angles `from` (its base pose). The knee bends the way its angle's range allows; past reach the
  * leg points there. `turn` is how far the end turned from where `from` held it.
  */
-function solveLeg(
+export function solveLeg(
   model: PosedModel, leg: LegShape, target: { y: number; z: number }, from: { raise: number; bend: number }
 ): { raise: number; bend: number; turn: number } {
   const hip = jointAt(model, leg.upper)
@@ -141,6 +141,7 @@ function solveLeg(
 }
 
 export interface GaitCut {
+  support: string[]
   pose: MannequinPose
   /** No foot on the floor. */
   air: boolean
@@ -206,7 +207,7 @@ export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], d
     const posed = posedModel(fit, pose, 'none')
     const lows = standing.map((s) => partLowest(posed, s.leg.shape.end) ?? 0)
     const gap = lows.length ? Math.max(...lows) - Math.min(...lows) : 0
-    return { pose, air: standing.length === 0, gap }
+    return { pose, support: standing.map(s => s.leg.shape.end), air: standing.length === 0, gap }
   })
 }
 
@@ -231,6 +232,7 @@ const LEGS: Record<GaitPlan, { walk: GaitLeg[]; run: GaitLeg[] }> = {
 }
 
 export interface GaitMotion {
+  support: string[][]
   poses: MannequinPose[]
   air: boolean[]
   /** Forward per cut, 키 단위: what a standing foot goes back by. */
@@ -261,7 +263,7 @@ export function walkPoses(plan: GaitPlan, o: { leg: number; stride: number; cuts
     }
   })
   const cuts = gaitCuts(gaitFit(plan, o.leg), gait, base, drops)
-  return { poses: cuts.map((c) => c.pose), air: cuts.map((c) => c.air), travel: cycle / o.cuts }
+  return { support: cuts.map(c => c.support), poses: cuts.map((c) => c.pose), air: cuts.map((c) => c.air), travel: cycle / o.cuts }
 }
 
 /** A run: 사람형 6 cuts (닿음, 밀어냄, 공중 for each foot), 네발 4 (앞발 닿음, 모아 뜸, 뒷발 닿음, 뻗어 뜸). */
@@ -282,6 +284,7 @@ export function runPoses(plan: GaitPlan, o: { leg: number; stride: number; bounc
   const cuts = gaitCuts(gaitFit(plan, o.leg), gait, base)
   return {
     poses: cuts.map((c) => (c.air && o.bounce ? { ...c.pose, 'root.y': o.bounce } : c.pose)),
+    support: cuts.map(c => c.support),
     air: cuts.map((c) => c.air),
     travel: cycle / count
   }
