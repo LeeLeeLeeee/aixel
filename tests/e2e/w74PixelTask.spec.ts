@@ -210,7 +210,9 @@ test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 
       for (const mode of ['split', '1x'] as const) {
         await touchSplit(page, mode)
         await expect(pic.locator('.pic-half')).toHaveCount(2)
-        const floors = await pic.locator('.pic-half img').evaluateAll((images) =>
+        const pictures = pic.locator('.pic-half img')
+        await expect(pictures).toHaveCount(2)
+        const floors = await pictures.evaluateAll((images) =>
           images.map((image) => Math.round(image.getBoundingClientRect().bottom)))
         expect(floors).toHaveLength(2)
         expect(floors[0]).toBe(floors[1])
