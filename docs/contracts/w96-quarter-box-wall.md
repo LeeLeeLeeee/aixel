@@ -4,7 +4,7 @@
 
 ## 묶음과 크기
 
-새 벽 세트에 `wall.json`과 `walls.png`를 보냅니다. 옛 묶음에는 `shade.png`와 `wall.json`의 `shade`가 있을 수 있습니다. 최신 05 확정 판은 그림자 없이 다시 보낼 수 있습니다. 일반 묶음의 `asset.json`과 파일 목록 규칙은 그대로입니다. `wall.json`은 다음 필드를 씁니다. 완전한 예시는 [시험 세트의 wall](../../tests/fixtures/quarter-box-wall.json)에 있습니다.
+새 벽 세트에 `wall.json`과 `walls.png`를 보냅니다. 옛 묶음에는 `shade.png`와 `wall.json`의 `shade`가 있을 수 있습니다. 최신 05 확정 판은 그림자 없이 다시 보낼 수 있습니다. 일반 묶음의 `asset.json`과 파일 목록 규칙은 그대로입니다. 새 `wall.json`의 필드는 아래 표에 정리했습니다. [시험 자료의 `wall`](../../tests/fixtures/quarter-box-wall.json)은 `shade`가 들어 있는 옛 묶음 예시입니다.
 
 | 필드 | 값 |
 |---|---|
