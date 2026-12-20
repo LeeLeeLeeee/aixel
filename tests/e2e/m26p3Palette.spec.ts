@@ -110,7 +110,9 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     // ── 단계 화면 경고 (D6b) ──
     await row.locator('.name-link').click()
     await toStageScreen(page, '디자인')
-    await expect(page.locator('.asset-line .hint-warn')).toHaveText(warning)
+    await page.locator('.ws-character-name').click()
+    await expect(page.locator('.ws-character-info .hint-warn')).toHaveText(warning)
+    await page.locator('.ws-character-name').click()
     await shot(page, 'p3-stage-warning')
 
     // An unrelated corrupt palette must not prevent saving the current linked palette in the request.
@@ -159,9 +161,11 @@ for (const failure of ['list', 'linked'] as const) {
       const page = await app.firstWindow()
       await openNewAsset(page)
       await page.locator('#new-request').fill('횃불을 든 고블린')
+      await page.getByRole('button', { name: 'AI와 모델 고르기' }).click()
       await page.locator('#new-tool').selectOption('codex')
+      await page.keyboard.press('Escape')
       await expect(page.locator('#new-palette-hint')).toHaveText(failure === 'list' ? '팔레트 목록 읽기 실패' : '게임 팔레트 읽기 실패')
-      await expect(page.getByRole('button', { name: '에셋 만들기 · Codex', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: '시안 요청 · AI', exact: true })).toBeDisabled()
       const side = page.locator('.new-screen')
       await side.locator('details.new-more > summary').click()
       await expect(side.locator('#new-palette')).toBeDisabled()

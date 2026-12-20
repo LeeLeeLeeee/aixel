@@ -43,10 +43,12 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       await openNewAsset(page)
       await page.locator('#new-profile').selectOption('w91')
       const body = (label: string) => page.getByRole('button', { name: label, exact: true })
-      const model = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
+      const goal = page.getByLabel('이 캐릭터의 목표')
       const directions = page.locator('#new-directions')
       const source = page.locator('#new-design-source')
       const kindPill = (name: string) => page.getByRole('button', { name, exact: true })
+      await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
       await expect(body('몸 틀 없음 (나중에 더할 수 있음)')).toHaveAttribute('aria-pressed', 'true')
 
       // 리뷰 4: 소품을 만들 때 고른 캐릭터 시안도 종류를 캐릭터로 바꾸면 그 캐릭터의 몸 틀이 기본값이 된다.
@@ -58,7 +60,7 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
 
       // 몸 틀 있는 캐릭터의 시안: 사람형 · 모형 단계 · 탑다운 4방향이 기본값.
       await expect(body('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
-      await expect(model).toBeChecked()
+      await expect(goal).toHaveValue('move')
       await expect(directions).toHaveValue('top-down')
       await page.locator('details').filter({ has: directions }).locator('summary').click()
       await shot(page, 'w91-04-토리-시안-방향')
@@ -80,6 +82,7 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       const preview = await pauseIpc(app, STAGE_SETUP_IPC.libraryDesignPreview, { before: true })
       await source.selectOption({ label: '토리 · 시안 1' })
       await preview.wait()
+      await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
       await body('직접 구성 (모형 없음)').click()
       await preview.resume()
       await expect(page.getByAltText('시작 그림 · 토리 · 시안 1')).toBeVisible()
@@ -97,7 +100,8 @@ test('④ 라이브러리 시안에서 시작하면 원래 캐릭터의 몸 틀�
       await waitForTaskScreen(page, '디자인 고르기')
       const assets = await Promise.all((await listAssetIds(lib)).map((id) => openAsset(lib, id)))
       const made = assets.find(({ meta }) => meta.name === '토리 새판')!
-      expect(made.meta).toMatchObject({ partRig: 'biped', mannequin: true, directionSet: 'top-down' })
+      expect(made.meta).toMatchObject({ partRig: 'biped', goal: 'move', mannequin: true, directionSet: 'top-down' })
+      expect(made.meta.initialPose).toBeUndefined()
       expect(await fixture.calls()).toHaveLength(0)
     })
   } finally {

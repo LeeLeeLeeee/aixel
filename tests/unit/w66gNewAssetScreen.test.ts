@@ -121,8 +121,20 @@ describe('W66g 만들기 화면의 고정 줄', () => {
   /** The bar: what comes after the scrolling form. */
   const bar = (html: string): string => html.slice(html.indexOf('<div class="new-bar">'))
 
-  it('종류를 바꿔도 아래 줄에 「그만두기」가 왼쪽, 보이는 주 단추가 오른쪽에 그대로 있다', () => {
-    const bars = (['character', 'item', 'prop', 'material', 'tileset', 'wall'] as const).map((kind) => { back(kind); return bar(screen()) })
+  it('픽셀 캐릭터는 지도와 지금 할 일에 목표와 요청을 놓고 아래 줄에 검사 상태를 남긴다', () => {
+    back('character')
+    const html = screen()
+    expect(html).toContain('aria-label="단계 지도"')
+    expect(html).toContain('aria-label="지금 할 일"')
+    expect(html).toContain('시안 요청 · AI')
+    expect(html).toContain('AI와 모델 고르기')
+    expect(html).toContain('data-tab="stand" data-status="필요"')
+    expect(bar(html)).toContain('막힘')
+    expect(bar(html)).toContain('⌘Enter')
+  })
+
+  it('픽셀 캐릭터 외의 종류를 바꿔도 아래 줄에 「그만두기」가 왼쪽, 보이는 주 단추가 오른쪽에 그대로 있다', () => {
+    const bars = (['item', 'prop', 'material', 'tileset', 'wall'] as const).map((kind) => { back(kind); return bar(screen()) })
     bars.push((back('effect', 'values'), bar(screen())), (back('effect', 'set'), bar(screen())), (back('effect', 'layers'), bar(screen())))
     for (const html of bars) {
       expect(html).toMatch(/^<div class="new-bar"><div class="new-bar-in"><button type="button" class="btn">그만두기<\/button><p id="new-asset-why"[^>]*>.*<\/p><button type="button" class="btn-primary new-bar-go"/)
@@ -143,9 +155,9 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     expect(form).not.toContain('이펙트 하나.')
   })
 
-  it('접힌 「더 정하기」 줄에 AI, 계정, 캐릭터 키가 보이고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {
+  it('접힌 「게임 크기」 줄에 AI, 계정, 캐릭터 키가 보이고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {
     back('character')
-    const summary = screen().match(/<summary>더 정하기 <span class="hint" title="([^"]*)"/)?.[1] ?? ''
+    const summary = screen().match(/<summary>게임 크기 <span class="hint" title="([^"]*)"/)?.[1] ?? ''
     expect(summary).toMatch(/ · Codex · 기본 계정 · /)
     expect(summary).toContain('키는 기본 48px')
     const source = readFileSync('src/renderer/library/NewAssetScreen.tsx', 'utf8')

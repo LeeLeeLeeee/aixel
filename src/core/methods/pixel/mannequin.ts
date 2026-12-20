@@ -20,7 +20,7 @@ import { renderPixelLayers } from './render'
 import { MODEL_PART_ON_PICTURE_MIN, partCounts, plantChainFits } from './mannequinRig'
 import { partLabel } from './rigNames'
 import { fitPartNames } from '../../../shared/bodyWords'
-import { drawPose, plantParts } from '../../../shared/drawPose'
+import { drawPose, initialDrawPose, plantParts } from '../../../shared/drawPose'
 import { wordJosa } from '../../../shared/korean'
 
 function finite(value: unknown, what: string): number {
@@ -185,10 +185,10 @@ export function initialFit(ref: BodyPlanRef | MannequinTemplateId, view: Mannequ
  * by `placeOnPicture`. It replaces the old 자동 맞춤 (`initialFit`: 차렷, scaled over the picture's box), which hid the
  * far leg behind the near one from the side.
  */
-export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba): MannequinFit {
+export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba, armsOut = false): MannequinFit {
   const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
   if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
-  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: initialDrawPose(plan, view, armsOut), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
   return { ...fit, ...placeOnPicture(fit, picture) }
 }
 
@@ -214,14 +214,10 @@ export function mannequinDesignRule(file: string): string {
 }
 
 export function standardDesignPoseRule(camera: 'side' | 'top-down' | 'quarter'): string {
-  const view = {
-    side: '지정한 방향의 옆모습을 그립니다. 별도 방향이 없으면 오른쪽을 봅니다.',
-    'top-down': '위에서 내려다본 지정 방향을 따릅니다.',
-    quarter: '지정한 3/4 시점과 방향을 따릅니다.'
-  }[camera]
+  const direction = camera === 'side' ? '별도 방향이 없으면 오른쪽을 봅니다.' : '지정한 방향을 따릅니다.'
   return [
     '표준 자세',
-    `- ${view} 본체가 닿는 바닥 줄을 분명히 합니다.`,
+    `- ${direction} 본체가 닿는 바닥 줄을 분명히 합니다.`,
     '- 두 다리로 서는 캐릭터는 다리를 앞뒤로 조금 벌려 가까운 쪽과 먼 쪽 다리를 알아볼 수 있게 합니다.',
     '- 손에 든 장비는 손잡이를 자연스럽게 쥐고 팔과 장비가 몸통 전체를 가리지 않게 둡니다.'
   ].join('\n')

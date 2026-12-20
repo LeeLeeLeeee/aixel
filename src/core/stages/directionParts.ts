@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { Vector3 } from 'three'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
-import { DIRECTION_AZIMUTH, fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
+import { characterViewpoint, type CharacterCamera, DIRECTION_AZIMUTH, fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { cameraFor, fitToBox, posedModel, screenBounds, toScreen } from '../../shared/mannequinModel'
 import { opaqueBox } from '../../shared/mannequinHandles'
 import { wordJosa } from '../../shared/korean'
@@ -105,10 +105,12 @@ export async function modelBehind(asset: AssetHandle, partsRef: InputRef | undef
   return (await characterModel(asset, await readPinned(asset, partsRef))).fit
 }
 
-export function initialDirectionSet(set: DirectionSet['set'] | undefined, model: MannequinFit | null, side: boolean): DirectionSet {
-  if (set === 'quarter') return { set, base: 'se', drawn: {}, flip: {} }
-  const facing = model ? (Object.keys(DIRECTION_AZIMUTH) as Direction[]).find((name) => DIRECTION_AZIMUTH[name] === model.view.azimuth) : undefined
-  return { set: 'top-down', base: facing === 'e' || facing === 's' ? facing : side ? 'e' : 's', drawn: {}, flip: {} }
+export function initialDirectionSet(meta: AssetHandle['meta'], model: MannequinFit | null, game: { view: 'top' | 'side'; camera?: CharacterCamera }): DirectionSet {
+  const { base } = characterViewpoint(game, meta)
+  const set = meta.directionSet ?? 'top-down'
+  if (!model || set === 'quarter') return { set, base, drawn: {}, flip: {} }
+  const facing = (Object.keys(DIRECTION_AZIMUTH) as Direction[]).find((name) => DIRECTION_AZIMUTH[name] === model.view.azimuth)
+  return { set, base: facing === 'e' || facing === 's' ? facing : base, drawn: {}, flip: {} }
 }
 
 /** The 07 guide of each selected direction (part colours, joints, 4×) and what the projection says about it. */

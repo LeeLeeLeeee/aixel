@@ -47,7 +47,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
     }] })
     await fixture.run(async (page, app) => {
       const control = (name: string | RegExp) => button(page, name)
-      const make = control(/^에셋 만들기/)
+      const make = control(/^(에셋 만들기|시안 요청 · AI)$/)
       const name = page.getByRole('textbox', { name: /^이름/ })
       const request = page.getByLabel('요청 글', { exact: true })
       const directions = page.getByLabel('방향 세트', { exact: true })
@@ -64,7 +64,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         await shot(page, '01-새-에셋')
       })
 
-      await test.step('「게임 프로필」, 「화풍」, 「팔레트」, 「더 정하기」 → 「방향 세트」', async () => {
+      await test.step('「게임 프로필」, 「화풍」, 「팔레트」, 「게임 크기」 → 「방향 세트」', async () => {
         await page.getByLabel('게임 프로필').selectOption('quarter')
         const styleButton = control('화풍')
         await expect(styleButton).toContainText('등불 마을 1판')
@@ -73,7 +73,7 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         const palettes = page.getByLabel('팔레트', { exact: true })
         const paletteName = palettes.getByRole('option', { name: /등불 팔레트 1판/ })
         await palettes.selectOption(await paletteName.getAttribute('value') ?? '')
-        await page.getByText(/^더 정하기/).click()
+        await page.locator('.new-more > summary').click()
         await directions.selectOption({ label: '쿼터뷰 대각 4방향' })
         await expect(directions).toHaveValue('quarter')
         await expect(directions.getByRole('option', { name: /탑다운/ })).toBeDisabled()
@@ -85,7 +85,8 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         const body = control('사람형 (두발)')
         await body.click()
         await expect(body).toHaveAttribute('aria-pressed', 'true')
-        await expect(page.getByLabel(/모형 단계 넣기/)).toBeChecked()
+        await expect(page.getByLabel('이 캐릭터의 목표')).toHaveValue('move')
+        await page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: '직접 설명' }).click()
         await control('그림으로 새 몸 틀').click()
         const sketch = page.getByRole('form', { name: '몸 그림 요청' })
         await sketch.getByRole('button', { name: '그만두기', exact: true }).click()
@@ -112,17 +113,17 @@ test('W97 01 토리의 새 에셋 시작', async () => {
         await expect(directions).toHaveValue('quarter')
       })
 
-      await test.step('「에셋 만들기 · Codex」 또는 이미 쓸 그림이 있을 때 「에셋 만들기」', async () => {
-        await expect(make).toHaveText('에셋 만들기 · Codex')
+      await test.step('「시안 요청 · AI」 또는 이미 쓸 그림이 있을 때 「에셋 만들기」', async () => {
+        await expect(make).toHaveText('시안 요청 · AI')
         await control('네발짐승 (네발)').click()
-        const model = page.getByLabel(/모형 단계 넣기/)
-        await model.uncheck()
+        const goal = page.getByLabel('이 캐릭터의 목표')
+        await goal.selectOption('stand')
         await expect(directions).toHaveValue('')
         const source = page.locator('#new-design-source')
         await source.selectOption({ label: '등불지기 밑그림 · 시안 1' })
         await expect(page.getByAltText('시작 그림 · 등불지기 밑그림 · 시안 1')).toBeVisible()
         await expect(control('사람형 (두발)')).toHaveAttribute('aria-pressed', 'true')
-        await expect(model).toBeChecked()
+        await expect(goal).toHaveValue('move')
         await expect(directions).toHaveValue('quarter')
         await expect(make).toHaveText('에셋 만들기')
         const calls = await fixture.calls()

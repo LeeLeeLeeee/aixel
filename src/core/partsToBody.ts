@@ -2,7 +2,7 @@
  * M12d (design-m12d 2판 1-1, 5절): a character's confirmed 06 rig read for the body-plan rules (`shared/partsToBody`),
  * and the checks a draft plan's model gets over it: 04 위 겹침, 부위별 벗어남, 떨어진 부위, 이어진 뼈와 사슬.
  */
-import { MANNEQUIN_STAGE, modelView, otherSidePart, type MannequinFit, type MannequinTemplate } from '../shared/mannequin'
+import { MANNEQUIN_STAGE, characterViewpoint, defaultView, otherSidePart, type MannequinFit, type MannequinTemplate } from '../shared/mannequin'
 import {
   BEND_WORDS, defaultChains, detachedParts, fitFromParts, lowestParts, measureParts, partDefaults, partTargets, type BodyStart, type PartsInput, type PartsPart
 } from '../shared/partsToBody'
@@ -77,8 +77,12 @@ export async function characterView(asset: AssetHandle): Promise<MannequinFit['v
     const fit = doc && mannequinLayer(doc)?.layer.mannequin
     if (fit) return { ...fit.view }
   }
-  const { camera } = await directionDefaults(asset)
-  const view = modelView(camera, asset.meta.partRig)
+  return initialCharacterView(asset)
+}
+
+export async function initialCharacterView(asset: AssetHandle): Promise<MannequinFit['view']> {
+  const { camera, base } = characterViewpoint(await directionDefaults(asset), asset.meta)
+  const view = defaultView(camera, base)
   const gameId = asset.meta.profile?.gameId
   const picked = gameId ? await readCharacterElevation(asset.lib, gameId) : null
   return picked === null ? view : { ...view, elevation: picked }

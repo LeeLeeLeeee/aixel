@@ -246,16 +246,15 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await shot('4-4-editor')
       await button('확정하고 새 캐릭터 만들기').click()
 
-      const body = page.getByRole('group', { name: '몸 틀 모양' }).getByRole('button', { name: `${editedName} 1판 (라이브러리)` })
+      const body = page.getByRole('group', { name: '몸 틀 선택' }).getByRole('button', { name: `${editedName} 1판 (라이브러리)` })
       await expect(body).toHaveAttribute('aria-pressed', 'true')
       await expect(body.locator('canvas')).toHaveAttribute('data-plan', planId + '@1')
       await expect(page.locator('#new-request')).toHaveValue(request)
-      await expect(page.getByRole('checkbox', { name: /^모형 단계 넣기/ })).toBeChecked()
+      await expect(page.getByLabel('이 캐릭터의 목표')).toHaveValue('move')
       await page.locator('.new-more > summary').click()
       await expect(page.locator('#new-name')).toHaveValue(editedName)
-      // W66 (U6b): the make button names the AI it asks for the first pictures.
       await writeJsonAtomic(planFile, { designFile: resolve('tests/fixtures/m2-design/cand1.png') })
-      await page.getByRole('button', { name: /^에셋 만들기 · / }).click()
+      await page.getByRole('button', { name: '시안 요청 · AI' }).click()
       await waitForTaskScreen(page, '디자인 고르기')
 
       const assets = await listAssetIds(lib)

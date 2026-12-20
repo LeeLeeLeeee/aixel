@@ -220,12 +220,14 @@ test('L04 도구별 계정과 모델은 저장한 값만 다음 요청에 전달
       for (const [i, tool] of (['codex', 'claude'] as const).entries()) {
         await openNewAsset(page)
         await page.locator('.new-screen details.new-more > summary').click()
+        await button(page, 'AI와 모델 고르기').click()
         await page.locator('#new-tool').selectOption(tool)
-        await expect(page.locator('.new-more .run-choice select')).toHaveValue(saved[tool].account)
-        await expect(page.locator('.new-more .run-choice input')).toHaveValue(saved[tool].model)
+        await expect(page.locator('.run-options .run-choice select:not(#new-tool)')).toHaveValue(saved[tool].account)
+        await expect(page.locator('.run-options .run-choice input')).toHaveValue(saved[tool].model)
+        await page.keyboard.press('Escape')
         await page.locator('#new-name').fill(tool + ' 그림')
         await page.getByLabel('요청 글', { exact: true }).fill(tool + ' 기사')
-        await button(page, /^에셋 만들기/).click()
+        await button(page, '시안 요청 · AI').click()
         await expect.poll(fixture.calls).toHaveLength(i + 1)
         const call = (await fixture.calls())[i]
         expect(call).toMatchObject({ account: saved[tool].account, codex: tool === 'codex' })

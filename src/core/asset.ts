@@ -1,3 +1,4 @@
+import { readInitialPose, type InitialPose } from '../shared/initialPose'
 import { recoverBlocks } from './blockRecovery'
 import { randomUUID } from 'node:crypto'
 import { copyLibraryCheckDefaults } from './checkSettings'
@@ -59,6 +60,7 @@ export interface AssetMeta {
   /** M51 「들고 있는 팔」: the arm the basic motions leave as drawn. Omitted: the app's guess from the request (`heldArmOf`). */
   heldArm?: HeldArm
   goal?: CharacterGoal
+  initialPose?: InitialPose
   /**
    * M11b: the body plan (몸 틀) of a `custom` part character, with the version it was made on (design v4 2-9): its
    * 모형 starts from this version, so a later version of the plan never changes it. 사람형 and 네발 keep `partRig`.
@@ -117,6 +119,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
   if (!isAssetKind(raw.kind)) throw new Error(`meta.json: 모르는 종류 ${String(raw.kind)}`)
   const profile = raw.profile === null ? null : asRecord(raw.profile, 'meta.json profile')
   const motions = asRecord(raw.motions, 'meta.json motions')
+  const initialPose = readInitialPose(raw.initialPose)
   return {
     schemaVersion: 1,
     assetId: asString(raw.assetId, 'meta.json assetId'),
@@ -134,6 +137,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...(initialPose && { initialPose }),
     ...(raw.goal === 'stand' || raw.goal === 'move' ? { goal: raw.goal } : {}),
     ...((HELD_ARMS as readonly unknown[]).includes(raw.heldArm) ? { heldArm: raw.heldArm as HeldArm } : {}),
     ...(raw.partRigAdded === true ? { partRigAdded: true as const } : {}),
@@ -213,7 +217,7 @@ export interface ReservedAsset {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; initialPose?: InitialPose; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -232,6 +236,7 @@ export async function createAsset(
     ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
+    ...(input.initialPose && { initialPose: input.initialPose }),
     ...(input.goal && { goal: input.goal }),
     ...(input.mannequin ? { mannequin: true as const } : {}),
     ...(input.bodyPlan ? { bodyPlan: parseBodyPlanRef(input.bodyPlan) } : {})

@@ -216,6 +216,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
   } : undefined
   return {
     ...(asset.meta.goal && { goal: asset.meta.goal }),
+    ...(asset.meta.initialPose && { initialPose: asset.meta.initialPose }),
     graph, stages, tasks, staleConfirmedStages, basisChange, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
     pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null
   }
