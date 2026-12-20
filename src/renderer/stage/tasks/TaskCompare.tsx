@@ -17,7 +17,7 @@ import { useStageChecks } from '../useStageChecks'
 
 /**
  * 비교 on the task screens (계획 3.1 「공통 비교와 검사」). Pressing the mode that is on turns the comparison off, and
- * 「다른 픽셀 보기」 with it; the row keeps its order (배경, 비교, 다른 픽셀 보기, 더 보기, 투명도) and its places.
+ * 「바뀐 칸만」 with it; the row keeps its order (배경, 비교, 바뀐 칸만, 더 보기, 투명도) and its places.
  */
 export interface TaskCompare {
   mode: CompareMode | null
@@ -116,7 +116,7 @@ export function TaskCompareBar({ compare, missing, pixel = true, showBackground 
         </>}
         <div className="seg">
           <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>
-            {diffLabel ?? '다른 픽셀 보기'}<span aria-hidden={diffLabel === undefined}> · {diff ? '켬' : '끔'}</span>
+            {diffLabel ?? '바뀐 칸만'}<span aria-hidden={diffLabel === undefined}> · {diff ? '켬' : '끔'}</span>
           </button>
         </div>
         <details className="compare-more" ref={menu} open={available && open} onToggle={(e) => setOpen(available && e.currentTarget.open)}>
@@ -139,7 +139,7 @@ export const useTaskDiff = useDiffCells
 
 /**
  * The picture of a task with its comparison: `after` is what the task will confirm, `before` what it is compared with.
- * Off (or nothing to compare), only `after` shows. `diff` (useTaskDiff) is marked while 「다른 픽셀 보기」 is on.
+ * Off (or nothing to compare), only `after` shows. `diff` (useTaskDiff) is marked while 「바뀐 칸만」 is on.
  */
 export function TaskPicture({ compare, before, after, beforeName, afterName, diff, marks = [] }: {
   compare: TaskCompare

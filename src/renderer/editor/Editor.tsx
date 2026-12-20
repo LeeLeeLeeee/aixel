@@ -76,7 +76,7 @@ import '../workspace/assets/assets.css'
 import type { StageCheck, StageView } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
 import type { RunView } from '../../shared/runs'
-import { EditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
+import { EditorComparison, useEditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
 import './editor.css'
 
@@ -663,6 +663,11 @@ export function Editor({
 
   const layers = useMemo(() => new Map((view?.layers ?? []).map((l) => [l.id, l])), [view])
   const composite = useMemo(() => (view ? compositeCells(view, layers) : []), [view, layers])
+  const confirmedCompare = compare && view?.compare
+    ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
+    : null
+  const previewComparison = otherCompare ?? confirmedCompare
+  const comparison = useEditorComparison(view, composite, previewComparison, !!character?.map && wsCompareTarget !== 'design')
   const shownFrameId = view?.frameId
   const underlayDiff = useMemo(() => {
     const underlay = highlightedUnderlay && highlightedUnderlay.frameId === shownFrameId ? layers.get(highlightedUnderlay.layerId) : null
@@ -1874,10 +1879,6 @@ export function Editor({
     setFocusPart(null)
     setPartPopup(partPopup === which ? null : which)
   }
-  const confirmedCompare = compare && view.compare
-    ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
-    : null
-  const previewComparison = otherCompare ?? confirmedCompare
   const rigPreview = poseView === 'joints' ? canvasWords.jointPreview : canvasWords.flex
   const targets = [
     ...baseTargets.map(({ id, name }) => ({ id, label: name })),
@@ -1983,7 +1984,7 @@ export function Editor({
     comparison: {
       mode: previewComparison || pictureTarget ? compareMode : null, setMode: setCanvasMode,
       target: targets.find(({ id }) => id === selectedTarget)?.label ?? canvasWords.noTarget,
-      available: !!selectedTarget,
+      available: !!selectedTarget, diff: comparison.diff,
       shortcut: sources?.motion || target.stageId === '04-touch' && !poseView,
       targets: targets.map((item) => ({ ...item, on: selectedTarget === item.id, run: () => chosenTarget(item.id) })),
       options: <><button type="button" className="ws-btn" disabled={!selectedTarget} onClick={() => setCanvasMode('split')}>나란히</button>
@@ -2235,7 +2236,7 @@ export function Editor({
       })()}
       canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
         {oldPicture ? <img className="ed-ws-archived px" src={oldPicture} alt={`${canvasVersion}판`} />
-          : previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
+          : previewComparison && comparison.images ? <EditorComparison view={view} {...comparison.images} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
           : zoom > 0 ? canvasOf() : null}
         {!mapped && wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
         {mapped && previewChoice === 'game' ? (oldPicture

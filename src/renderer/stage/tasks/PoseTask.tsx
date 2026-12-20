@@ -905,7 +905,7 @@ export function PoseTask(p: {
           guide={fences?.groups.some(({ shapes }) => shapes.length > 0) ? {
             on: guideOn && !comparing && !conflict, disabled: comparing || !!conflict, toggle: () => setGuideOn((on) => !on)
           } : undefined} />
-        <TaskCompareBar compare={compare} missing={missing} diffLabel="다른 픽셀 보기" />
+        <TaskCompareBar compare={compare} missing={missing} diffLabel="바뀐 칸만" />
         <p className="hint task-compare-line">{poseCompareLine(compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>
         {p.checks}
         {p.records}

@@ -550,6 +550,8 @@ export function PixelTask(p: {
             command(`실행 ${entry.number} 정리 결과 보기`, () => openClean(entry)))
         ] }, comparison: {
           mode: compare.mode, setMode: (mode) => compare.setMode?.(mode), shortcut: true, available: !!before.src && !!after.src,
+          diff: diff && !basisChange && !cleanResult && !upstream && !clash
+            ? { count: diff.length, on: compare.diff, toggle: compare.toggleDiff } : undefined,
           target: requestPicture && base === 'request' ? '요청 당시' : aiClash && before.src ? canvasWords.beforeReview : before.name || canvasWords.noTarget,
           targets: requestPicture ? [command(canvasWords.beforeReview, () => pickBase('current')), command('요청 당시', () => pickBase('request'))] : undefined,
           options: before.src && after.src ? <select className="ws-btn" aria-label="다른 비교 방식" value={compare.mode ?? ''}

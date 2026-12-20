@@ -1129,6 +1129,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     <img className="px pic-model-guide" src={singleModel.guide} alt="" draggable={false} style={{ opacity: modelOpacity / 100 }} />
   ) : shownOverlay
   const singleSource = singleModel?.picture ?? finishedShown
+  useEffect(() => setShowDiff(false), [beforeDiff, afterDiff, pairWanted])
   const canMarkDiff = ordinaryPair && !sameDraft && !inReview && !upstreamShown && !splitOnly &&
     !stage.partGuide && !!diff?.length && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
   const diffMark: Mark | null = canMarkDiff && pairWanted && showDiff ? {
@@ -1192,6 +1193,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       onClick={onEditor}>{editLabel}</button> : undefined,
     comparison: {
       mode: pairWanted && hasPair && !archive ? mode : null, available: hasPair && !archive,
+      diff: canMarkDiff ? { count: diff.length, on: showDiff, toggle: () => setShowDiff(!showDiff) } : undefined,
       setMode: currentCompare, splitOnly, shortcut: stage.def.id === '01-design' || stage.def.id === '04-touch',
       target: inReview ? canvasWords.beforeReview : compare ? compareLabel : canvasWords.noTarget,
       targets: inReview ? undefined : [
@@ -2336,7 +2338,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 {!mapped && <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
                   hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />}
                 <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
-                  onClick={() => setShowDiff((on) => !on)}>다른 픽셀 보기</button>
+                  onClick={() => setShowDiff((on) => !on)}>바뀐 칸만</button>
                 <span className="hint">배경</span>
                 <CompareBackground value={backdrop} />
                 <OpacityControl label={singleModel ? '모형' : undefined} value={singleModel ? modelOpacity : opacity}

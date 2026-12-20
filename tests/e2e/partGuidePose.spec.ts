@@ -245,7 +245,7 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
       await expect(list).toContainText(/보이는 픽셀 \d+ → \d+/)
       await expect(list).toContainText(/가려진 픽셀 \d+ → \d+/)
       await expect(button(page, '밀어 보기 · 켬')).toBeVisible()
-      await expect(button(page, '다른 픽셀 보기 · 켬')).toBeVisible()
+      await expect(button(page, '바뀐 칸만 · 켬')).toBeVisible()
       await button(page, '겹쳐 보기 · 끔').click()
       await expect(button(page, '겹쳐 보기 · 켬')).toBeVisible()
       await expect(page.getByRole('slider')).toBeVisible()

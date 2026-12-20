@@ -9,6 +9,7 @@ export type CanvasComparison = {
   target: string
   targets?: WorkspaceCommand[]
   available: boolean
+  diff?: { count: number; on: boolean; toggle: () => void }
   splitOnly?: boolean
   overlayDisabled?: boolean
   shortcut?: boolean
@@ -76,6 +77,9 @@ export function CanvasBar({ comparison, versions, displays, preview, controls }:
           disabled={mode !== null && (!comparison.available || mode === 'wipe' && comparison.splitOnly || mode === 'overlay' && comparison.overlayDisabled)}
           onClick={() => comparison.setMode(mode)}>{label}</button>)}
       </div>
+      {comparison.mode && comparison.diff && (comparison.diff.count
+        ? <button type="button" className="ws-btn" aria-pressed={comparison.diff.on} onClick={comparison.diff.toggle}>바뀐 칸만</button>
+        : <span className="hint">바뀐 칸 없음</span>)}
       {menu('target', canvasWords.target, comparison.target, <>
         {commands(comparison.targets ?? [])}
         {comparison.options}

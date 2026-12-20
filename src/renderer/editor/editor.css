@@ -1559,7 +1559,7 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.ed-ws-comparison-scroll > img { flex: none; margin: auto; }
+.ed-ws-comparison-scroll > .pic-frame { flex: none; margin: auto; }
 .ed-ws-comparison-split .pic-tag { max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .ed-ws-compare-modes { flex: none; }
 .ed-ws-compare-select { flex: none; width: 175px; }

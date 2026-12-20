@@ -1,7 +1,9 @@
 import { canvasWords } from '../stage/words'
 import { useEffect, useMemo, useState } from 'react'
 import { IconButton } from '../common/IconButton'
-import { Slider, type CompareMode } from '../stage/Picture'
+import { cleanCellSpans } from '../../shared/runs'
+import { useDiffCells } from '../common/images'
+import { Slider, MarkBox, type Mark, type CompareMode } from '../stage/Picture'
 import type { EditorView } from '../../shared/editor'
 import { OneXPreview } from './Panels'
 import { cellsCanvas } from './paint'
@@ -32,12 +34,29 @@ export function PreviewModes({ mode, setMode, opacity, setOpacity }: {
   </>
 }
 
-export function EditorComparison({ view, cells, target, mode, opacity }: {
-  view: EditorView; cells: (string | null)[]; target: PreviewTarget; mode: CompareMode; opacity: number
+export function useEditorComparison(view: EditorView | null, cells: (string | null)[], target: PreviewTarget | null, canMark: boolean) {
+  const [on, setOn] = useState(false)
+  const width = view?.width
+  const height = view?.height
+  const active = !!target
+  const current = useMemo(() => active && width && height ? cellsCanvas(width, height, cells).toDataURL() : null, [active, width, height, cells])
+  const picture = useMemo(() => target ? target.src ?? cellsCanvas(target.width, target.height, target.cells!).toDataURL() : null,
+    [target?.src, target?.width, target?.height, target?.cells])
+  const diff = useDiffCells(canMark ? current : null, canMark ? picture : null)
+  useEffect(() => setOn(false), [current, picture, view?.frameId])
+  const marks = useMemo<Mark[]>(() => on && diff?.length ? [{
+    key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans: cleanCellSpans(diff), outline: true
+  }] : [], [on, diff])
+  return {
+    images: current && picture ? { current, picture, marks } : null,
+    diff: diff ? { count: diff.length, on, toggle: () => setOn(!on) } : undefined
+  }
+}
+
+export function EditorComparison({ view, current, picture, marks, target, mode, opacity }: {
+  view: EditorView; current: string; picture: string; marks: Mark[]; target: PreviewTarget; mode: CompareMode; opacity: number
 }): React.JSX.Element {
-  const current = useMemo(() => cellsCanvas(view.width, view.height, cells).toDataURL(), [view.width, view.height, cells])
-  const { src, width, height, cells: targetCells } = target
-  const picture = useMemo(() => src ?? cellsCanvas(width, height, targetCells!).toDataURL(), [src, width, height, targetCells])
+  const { width, height } = target
   const name = `${view.assetName} · ${view.width} × ${view.height}`
   const other = `${target.name} · ${target.width} × ${target.height}`
   const heightDifference = view.height - height
@@ -52,12 +71,15 @@ export function EditorComparison({ view, cells, target, mode, opacity }: {
         { src: picture, label: other, width, height }
       ].map(({ src, label, width, height }, side) => <div className="pic-half" key={side}>
         <div className="ed-ws-comparison-scroll" role="region" aria-label={label} tabIndex={0}>
-          <img className="px" src={src} width={width} height={height} alt="" draggable={false} />
+          <div className="pic-frame" style={{ width, height }}>
+            <img className="px" src={src} width={width} height={height} alt="" draggable={false} />
+            {marks.map((mark) => <MarkBox key={mark.key} mark={mark} size={{ width, height }} scale={1} />)}
+          </div>
         </div>
         <span className="pic-tag pic-tag-left">{label}</span>
       </div>)}
     </div>
-      : <Slider before={current} after={picture} beforeLabel={name} afterLabel={other} marks={[]} backdrop="dark"
+      : <Slider before={current} after={picture} beforeLabel={name} afterLabel={other} marks={marks} marksAboveCompare backdrop="dark"
         opacity={mode === 'overlay' ? opacity : undefined} oneToOne />}
   </div>
 }

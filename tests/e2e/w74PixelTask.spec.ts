@@ -125,7 +125,7 @@ async function fixDot(page: Page, n: number): Promise<void> {
 // P02a · t2-04 (회귀 W2-03): the pixel task's comparison. It opens on the one picture (리드 결정, M47: 비교는 고를 때만);
 // 밀어 보기 puts the original on the left without moving the picture;
 // 겹쳐 보기 at 0 and 100%, 나란히 and 1배 나란히 with both pictures on one floor; pressing the mode that is on turns
-// the comparison off and 「다른 픽셀 보기」 with it. The row keeps its places and its 36px controls throughout.
+// the comparison off and 「바뀐 칸만」 with it. The row keeps its places and its 36px controls throughout.
 test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 보기, 나란히, 끄기와 자리 고정', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
   test.setTimeout(180_000)
