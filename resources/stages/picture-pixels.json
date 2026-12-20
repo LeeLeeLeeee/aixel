@@ -1,4 +1,11 @@
 {
+  "motionReferenceMinSide": 512,
+  "motionFeatures": {
+    "maxSampleShare": 0.025,
+    "maxRegionShare": 0.15,
+    "maxLightnessSpread": 0.25,
+    "maxChromaDistance": 0.09
+  },
   "gridContrast": 0.06,
   "gridTolerance": 0.04,
   "featureShare": 0.5,

@@ -433,6 +433,13 @@ export function resultChecks(cut: PicturePixelsResult['cuts'][number]): PlanChec
 /** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
 export type PlanCheckFile = Record<string, { image: string | null; items: PlanCheck[]; footY?: number }>
 
+export function currentPlanItems(record: PlanCheckFile[string] | undefined, cutId: string, image: string | null): PlanCheck[] {
+  if (!record) return []
+  if (record.image === image) return record.items
+  if (!record.image || !image) return []
+  return [{ cutId, level: 'note', text: '손질한 컷의 특징 미확인' }]
+}
+
 export async function readPlanChecks(stage: StageStore<PixelDocument>): Promise<PlanCheckFile> {
   return await exists(planChecksPath(stage)) ? await readJson(planChecksPath(stage)) as PlanCheckFile : {}
 }
@@ -461,10 +468,8 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     // A missing cut says 누락 only; a drawn one whose plan changed waits on 「다시 그리기」.
     if (stale.includes(cut.cutId) && !blocks.some(({ text }) => text === PLAN_RESULT_TEXT.missing)) out.push({ cutId: cut.cutId, level: 'block', text: '계획이 바뀜 · 다시 그리기 필요' })
     out.push(...blocks)
-    const record = saved[cut.cutId]
-    if (record && record.image === celKey(draft.document, cut.cutId)) {
-      out.push(...record.items.filter((item) => !out.some((other) => other.cutId === item.cutId && other.text === item.text)))
-    }
+    const items = currentPlanItems(saved[cut.cutId], cut.cutId, celKey(draft.document, cut.cutId))
+    out.push(...items.filter((item) => !out.some((other) => other.cutId === item.cutId && other.text === item.text)))
   }
   return out
 }

@@ -761,6 +761,20 @@ export async function finishPixelizationTake(asset: AssetHandle, candidateId: st
   await writeJsonAtomic(filePath(asset), file)
 }
 
+/** Keep text only. The design's coordinates belong to a different picture. */
+export async function pinnedMotionFeatures(asset: AssetHandle, inputs: Parameters<typeof pinnedStage>[1]) {
+  // The second input, if present, belongs to the model, not the pixel reference.
+  const design = await pinnedStage(asset, inputs.slice(0, 1), DESIGN)
+  if (!design?.candidateId) return []
+  const file = await readFile(asset).catch(() => null)
+  const used = file?.versions?.[design.version]
+  const record = file?.candidates[design.candidateId]
+  if (used?.candidateId !== design.candidateId || !Array.isArray(record?.features)) return []
+  const received = record.pixelization?.received
+  if (!received || received.runId !== used.runId || !received.result?.hash || received.result.hash !== used.fitted?.hash) return []
+  return cleanFeatures(record.features).map(({ id, name, note }) => ({ id, name, note }))
+}
+
 /** 리뷰 1·2: the 다시 그린 안 a design version handed over, or null when it handed its 게임 크기 미리보기. */
 export async function confirmedRedraw(asset: AssetHandle, version: number): Promise<RedrawPicture | null> {
   const file = await readFile(asset)

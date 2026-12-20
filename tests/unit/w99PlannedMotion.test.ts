@@ -7,7 +7,7 @@ import { exists } from '../../src/core/fsx'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun } from '../../src/core/stages/motionRuns'
 import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } from '../../src/core/stages/motions'
@@ -15,7 +15,7 @@ import { pickInfo } from '../../src/core/stages/motionPick'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
 import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
-import type { RunPicturePixels } from '../../src/core/stages/plannedRuns'
+import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
 import { processPicture } from '../../src/core/stages/picturePixels'
 import type { AiPlanCut } from '../../src/shared/motionPlan'
@@ -61,11 +61,15 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
   const pixels: RunPicturePixels = (_asset, _stageId, _choice, input, services, signal) => {
     asked.push(input)
     return processPicture(input, services, signal, {
-      locate: async () => {
+      locate: async (_, reference) => {
+        expect(reference).toBe(input.aiReference?.path)
         located.push(input.cuts.map(({ cutId }) => cutId))
         return new Map(input.cuts.map(({ cutId }) => [cutId, [{ id: 'hand', part: 'hand' as const, box: { x: 0.4, y: 0.4, width: 0.2, height: 0.2 }, outline: [[0.42, 0.42], [0.58, 0.42], [0.58, 0.58], [0.42, 0.58]] as [number, number][] }]]))
       },
-      edit: async (_cut, draft) => draft
+      edit: async (_cut, draft, _colors, images) => {
+        expect(images[0]).toBe(input.aiReference?.path)
+        return draft
+      }
     })
   }
 
@@ -95,6 +99,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const folder = join(temp, runId)
     await mkdir(folder, { recursive: true })
     const cli = await prepareMotionCli(prepared, folder)
+    const first = sheet && cli?.images?.[0] ? await readFile(cli.images[0]) : null
     if (sheet) {
       const { columns, rows, cell, size } = sheet
       const image = blankImage(columns * cell, rows * cell)
@@ -108,7 +113,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(image))
     }
     const result = await completeMotionCli(prepared, folder, message, noop, undefined, runId, pixels)
-    return { runId, prepared, folder, cli, result, accept: () => acceptMotion(prepared, result!, runId) }
+    return { runId, prepared, folder, cli, first, result, accept: () => acceptMotion(prepared, result!, runId) }
   }
 
   it('계획 요청은 그림을 요청하지 않고, 받은 계획은 고친 대로 남고 한 시트로 그린다', async () => {
@@ -156,6 +161,18 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     expect(draw.cli?.prompt).toContain('3열 × 2행 시트, 칸 6개.')
     expect(draw.cli?.prompt).not.toContain('자세 그림')
     expect(asked).toHaveLength(1)
+    expect(draw.cli?.prompt).toContain(source.palette.join(', '))
+    expect(asked[0].aiReference).toEqual({ path: draw.cli?.images?.[0], scale: 8 })
+    const small = decodePng(await readFile(asked[0].source.path))
+    const large = decodePng(draw.first!)
+    expect(draw.first!.equals(await readFile(asked[0].aiReference!.path))).toBe(true)
+    expect([small.width, small.height, large.width, large.height]).toEqual([64, 64, 512, 512])
+    const nearest = blankImage(512, 512)
+    for (let i = 0; i < 512 * 512; i++) {
+      const at = 4 * (Math.floor(i / (512 * 8)) * 64 + Math.floor((i % 512) / 8))
+      nearest.data.set(small.data.subarray(at, at + 4), i * 4)
+    }
+    expect(Buffer.from(large.data).equals(nearest.data)).toBe(true)
     expect(asked[0].cuts.map(({ cutId, cell }) => [cutId, cell])).toEqual(fixed.map(({ cutId }, i) => [cutId, i + 1]))
     await draw.accept()
     const drawn = (await draftOf(stage))!
@@ -213,8 +230,15 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const first = draft.document.frames[0].id
     const index = draft.document.layers.findIndex((layer) => layer.kind === 'pixel' && layer.visible)
     const cel = (draft.document.layers[index] as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels[first]
-    const painted = { ...cel, x: cel.x + 1 }
+    const warnings = async () => (await openMotion({ ...target(), stageId })).planChecks?.filter(({ cutId }) => cutId === first).map(({ text }) => text).join()
+    expect(await warnings()).toContain('대조할 특징')
+    const changed = decodePng(await asset.blobs.get(cel.image))
+    setPixel(changed, 30, 30, source.palette[0])
+    const painted = { ...cel, image: await asset.blobs.put(encodePng(changed), 'png') }
     await stage.saveEdit({ author: 'human', reason: '손질', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', index, 'cels', first], before: cel as never, after: painted as never }] })
+    expect(await warnings()).toContain('특징 미확인')
+    await recordPlannedNotes(asset, stage, readPlanRules(options.resourceRoot))
+    expect(await warnings()).toContain('특징 미확인')
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first] } })).rejects.toThrow('손질한 컷 1번')
     await expect(run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '', frameIds: [first], overwriteHand: true } }, '',
       { columns: 1, rows: 1, painted: [1], cell: 128, color: source.palette[1], size: source })).resolves.toBeTruthy()
