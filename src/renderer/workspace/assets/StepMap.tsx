@@ -1,14 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { mapWords, stepGroupNames, stepWords } from '../../stage/words'
+import { goalWords, mapWords, stepGroupNames, stepWords } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
 import { TodoBar } from './TodoBar'
 
-export function StepMap({ map, todo, ...bar }: Required<Pick<CharacterNavigation, 'map' | 'todo'>> & {
+export function StepMap({ map, todo, goal, goalOpen, toggleGoal, ...bar }: Required<Pick<CharacterNavigation, 'map' | 'todo'>> & {
+  goal?: CharacterNavigation['goal']
+  goalOpen: boolean
+  toggleGoal: () => void
   state: string
   detail?: string
   next: WorkspaceCommand | null
   showBlock: () => void
 }): React.JSX.Element {
+  const goalButton = useRef<HTMLButtonElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   const [notice, setNotice] = useState<{ text: string } | null>(null)
   useLayoutEffect(() => {
@@ -26,27 +30,57 @@ export function StepMap({ map, todo, ...bar }: Required<Pick<CharacterNavigation
   const explain = (text: string) => setNotice({ text })
   return <>
     <nav className="ws-map" aria-label={mapWords.map}>
-      {Object.entries(stepGroupNames).map(([group, title]) => (
-        <div className="ws-tabs" key={group} role="group" aria-label={title}>
-          <span className="ws-group-label">{title}</span>
-          {map.filter((s) => s.group === group).map((step) => {
-            const name = step.name ?? stepWords[step.kind][0]
-            const word = step.add ? step.status + ' · ' + mapWords.add : step.version ? step.status + ' · ' + step.version + '판' : step.status
-            return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
-              data-locked={!!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
-              onClick={(event) => {
-                if (step.lockedWhy) return explain(name + ' · ' + step.lockedWhy)
-                if (current === step) return
-                todo.keyboardTarget.current = event.detail === 0 ? step.id : null
-                step.open?.()
+      <div className="ws-map-steps">
+        {Object.entries(stepGroupNames).map(([group, title]) => (
+          <div className="ws-tabs" key={group} role="group" aria-label={title}>
+            <span className="ws-group-label">{title}</span>
+            {map.filter((s) => s.group === group).map((step) => {
+              const name = step.name ?? stepWords[step.kind][0]
+              const word = step.add ? step.status + ' · ' + mapWords.add : step.version ? step.status + ' · ' + step.version + '판' : step.status
+              return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
+                data-locked={!!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
+                onClick={(event) => {
+                  if (step.lockedWhy) return explain(name + ' · ' + step.lockedWhy)
+                  if (current === step) return
+                  todo.keyboardTarget.current = event.detail === 0 ? step.id : null
+                  step.open?.()
+                }}>
+                <span className="ws-tab-name">{name}</span>
+                <span className="ws-tab-word">{step.running && <span className="ws-spin">↻</span>}{word}</span>
+                {step.stale && <span className="ws-dot" role="img" aria-label={step.needsChoice ? mapWords.choose : mapWords.stale} />}
+              </button>
+            })}
+          </div>
+        ))}
+      </div>
+      {goal && <div className="ws-goal ws-menu-wrap" data-ws-menu onKeyDown={(e) => {
+        if (e.key === 'Escape') goalButton.current?.focus()
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+        e.preventDefault()
+        if (!goalOpen) return toggleGoal()
+        e.currentTarget.querySelector<HTMLButtonElement>('[role=menuitemradio]:not(:focus)')?.focus()
+      }}>
+        <span>{goalWords.title}</span>
+        <button type="button" ref={goalButton} className="ws-menu-btn" aria-haspopup="menu" aria-expanded={goalOpen}
+          aria-label={goalWords.title + ' ' + goalWords[goal.value].label} onClick={toggleGoal}>
+          {goalWords[goal.value].label} <span aria-hidden="true">▾</span>
+        </button>
+        {goalOpen && <div className="ws-menu" role="menu" aria-label={goalWords.title}>
+          <div className="ws-menu-head">{goalWords.title}</div>
+          {(['stand', 'move'] as const).map((value) => (
+            <button key={value} className="ws-menu-item" type="button" role="menuitemradio" aria-checked={value === goal.value}
+              autoFocus={value === goal.value} onClick={() => {
+                toggleGoal()
+                goalButton.current?.focus()
+                void goal.set(value).catch((error) => explain(error instanceof Error ? error.message : String(error)))
               }}>
-              <span className="ws-tab-name">{name}</span>
-              <span className="ws-tab-word">{step.running && <span className="ws-spin">↻</span>}{word}</span>
-              {step.stale && <span className="ws-dot" role="img" aria-label={step.needsChoice ? mapWords.choose : mapWords.stale} />}
+              <span className="ws-menu-check" aria-hidden="true">{value === goal.value ? '✓' : ''}</span>
+              <span>{goalWords[value].label}</span><span className="ws-key">{goalWords[value].hint}</span>
             </button>
-          })}
-        </div>
-      ))}
+          ))}
+          <div className="ws-menu-note">{goalWords.note}</div>
+        </div>}
+      </div>}
     </nav>
     <TodoBar {...bar} {...todo} step={current} base={map.find((s) => s.kind === 'touch')?.version} notice={notice?.text} explain={explain} />
   </>

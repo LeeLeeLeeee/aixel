@@ -16,7 +16,8 @@ import { followsValues, MOTION_TEMPLATES, templateById, templatesFor } from '../
 import { MODEL_FIRST, type PickInfo, type PickJob, type PickReplan, type PickReplanCut, type PickRequest, type PickStep, type PickTry } from '../../shared/motions'
 import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
-import type { AssetHandle } from '../asset'
+import type { CharacterGoal } from '../../shared/characterTasks'
+import { saveAssetGoal, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersionInfo, libraryVersions, parseLibraryDoc, readLibraryVersion, sameLibraryMotion, withDefaultMotionBuild } from '../mannequinLibrary'
@@ -447,6 +448,13 @@ export async function keyEditDraft(target: AssetTarget, doc: MotionDoc, defaultI
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!template) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
   return keyEditLibraryMotion(asset.lib, template.id, doc)
+}
+
+export async function setGoal(target: AssetTarget, goal: CharacterGoal): Promise<void> {
+  if (goal !== 'stand' && goal !== 'move') throw new Error('알 수 없는 캐릭터 목표입니다.')
+  const first = await stageAsset(target)
+  if (first.meta.kind !== 'character' || first.meta.method !== 'pixel') throw new Error('픽셀 캐릭터만 목표를 고를 수 있습니다.')
+  await graphLock(first, () => saveAssetGoal(first.dir, goal))
 }
 
 /** M51 「들고 있는 팔」: the person's choice, kept on the character for every motion built from now on. */

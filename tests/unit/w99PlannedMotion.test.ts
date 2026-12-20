@@ -12,6 +12,8 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, serializeMotionRun } from '../../src/core/stages/motionRuns'
 import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } from '../../src/core/stages/motions'
 import { pickInfo } from '../../src/core/stages/motionPick'
+import { characterGoal } from '../../src/shared/characterSteps'
+import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
 import { redrawTargets } from '../../src/core/stages/redrawFit'
@@ -363,6 +365,8 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       expect((await listMotions(target(), options)).sourceVersion).toBe(touch.version)
 
       const stageId = await createPlannedMotion(target(), { name: '뛰기', description: '', loop: true, reference: { name: '뛰기' } })
+      const goal = async () => characterGoal(await readCharacterTasks(target()), (await listMotions(target(), options)).motions)
+      expect(await goal()).toBe('stand')
       const { stage, asset } = await stageOf('뛰기')
       expect((await readMotion(stage)).source).toMatchObject({ stageId: '04-touch', version: touch.version })
       await run(stageId, stage, { kind: 'motionPlan' }, JSON.stringify({ cuts: [
@@ -379,6 +383,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       await recordMotionReview(stage, view.draftHash!, (await readMotion(stage)).source, 'codex', '그림 검토', [])
       expect((await openMotion({ ...target(), stageId })).drawnBlocks ?? []).toEqual([])
       await confirmMotion({ ...target(), stageId }, view.draftHash!)
+      expect(await goal()).toBe('move')
 
       // 보내기: 04 판에서 나가고, 새 계획 동작은 그린 판의 바닥선만 싣는다(손·부위 좌표는 확인된 것이 없어 싣지 않음).
       const written = await writeExportBundle(await openLibrary(lib.root), assetId, options)

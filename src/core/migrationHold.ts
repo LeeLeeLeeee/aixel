@@ -1,3 +1,4 @@
+import { withMetaLock } from './stageLock'
 import { join } from 'node:path'
 import type { MigrationHold, MigrationPreparedHead } from '../shared/migration'
 import { exists, readJson, writeJsonAtomic } from './fsx'
@@ -60,6 +61,8 @@ export async function refuseHeld(assetDir: string, action: HeldAction): Promise<
 
 /** Writes or removes the hold on disk, keeping every other field as it is there. Only the migration entry points call this. */
 export async function writeHold(assetDir: string, hold: MigrationHold | null): Promise<void> {
-  const { migration: _old, ...rest } = asRecord(await readJson(metaPath(assetDir)), 'meta.json')
-  await writeJsonAtomic(metaPath(assetDir), hold ? { ...rest, migration: hold } : rest)
+  await withMetaLock(assetDir, async () => {
+    const { migration: _old, ...rest } = asRecord(await readJson(metaPath(assetDir)), 'meta.json')
+    await writeJsonAtomic(metaPath(assetDir), hold ? { ...rest, migration: hold } : rest)
+  })
 }

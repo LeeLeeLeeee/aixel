@@ -73,7 +73,7 @@ export function WorkspaceFrame(p: CharacterNavigation & {
   /** Dialogs of the kind (shortcuts and the like), drawn over the frame. */
   children?: React.ReactNode
 }): React.JSX.Element {
-  const [open, setOpen] = useState<'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
+  const [open, setOpen] = useState<'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
@@ -128,7 +128,8 @@ export function WorkspaceFrame(p: CharacterNavigation & {
           {menu('view', '보기', p.viewMenu, canvasBackground)}
         </TopBar>
       </div>
-      {p.map && p.todo ? <StepMap map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
+      {p.map && p.todo ? <StepMap goal={p.goal} goalOpen={open === 'goal'} toggleGoal={() => toggle('goal')}
+        map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
         next={p.next} showBlock={() => {
           const first = p.checks?.find((check) => check.level === 'block')
           if (!first) return

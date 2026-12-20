@@ -7,12 +7,14 @@ import { finishOn, parseFinishSettings, type FinishSettings } from '../shared/fi
 import type { MigrationHold } from '../shared/migration'
 import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
+import type { CharacterGoal } from '../shared/characterTasks'
 import { HELD_ARMS, type HeldArm } from '../shared/heldArm'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
-import { parseMigrationHold, readHold } from './migrationHold'
+import { withMetaLock } from './stageLock'
+import { parseMigrationHold, refuseHeld } from './migrationHold'
 
 export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'door', 'effect'] as const
 export type AssetKind = (typeof ASSET_KINDS)[number]
@@ -56,6 +58,7 @@ export interface AssetMeta {
   mannequin?: true
   /** M51 「들고 있는 팔」: the arm the basic motions leave as drawn. Omitted: the app's guess from the request (`heldArmOf`). */
   heldArm?: HeldArm
+  goal?: CharacterGoal
   /**
    * M11b: the body plan (몸 틀) of a `custom` part character, with the version it was made on (design v4 2-9): its
    * 모형 starts from this version, so a later version of the plan never changes it. 사람형 and 네발 keep `partRig`.
@@ -131,6 +134,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...(raw.goal === 'stand' || raw.goal === 'move' ? { goal: raw.goal } : {}),
     ...((HELD_ARMS as readonly unknown[]).includes(raw.heldArm) ? { heldArm: raw.heldArm as HeldArm } : {}),
     ...(raw.partRigAdded === true ? { partRigAdded: true as const } : {}),
     ...(raw.bodyPlan === undefined ? {} : { bodyPlan: parseBodyPlanRef(raw.bodyPlan) }),
@@ -209,7 +213,7 @@ export interface ReservedAsset {
 
 export async function createAsset(
   lib: Library,
-  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
+  input: { kind: AssetKind; method: string; name: string; profile?: AssetMeta['profile']; partRig?: AssetMeta['partRig']; directionSet?: DirectionSetName; mannequin?: boolean; goal?: CharacterGoal; bodyPlan?: AssetMeta['bodyPlan']; variantOf?: AssetMeta['variantOf'] },
   initialize?: (asset: AssetHandle) => Promise<void>,
   reserved?: ReservedAsset
 ): Promise<AssetHandle> {
@@ -228,6 +232,7 @@ export async function createAsset(
     ...(input.variantOf === undefined ? {} : { variantOf: parseVariantOf(input.variantOf) }),
     ...(input.partRig === undefined ? {} : { partRig: parsePartRig(input.partRig) }),
     ...(input.directionSet === undefined ? {} : { directionSet: parseDirectionSet(input.directionSet) }),
+    ...(input.goal && { goal: input.goal }),
     ...(input.mannequin ? { mannequin: true as const } : {}),
     ...(input.bodyPlan ? { bodyPlan: parseBodyPlanRef(input.bodyPlan) } : {})
   }
@@ -276,13 +281,27 @@ export async function openAsset(lib: Library, assetId: string): Promise<AssetHan
   return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
 }
 
-/** Writes the handle's meta. The migration hold is the one on disk: a handle opened earlier never adds or drops it. */
+// Only saveAssetGoal and writeHold change these two fields. An export or a graph edit
+// can still have a handle from before the choice in another window.
 export async function saveAssetMeta(asset: AssetHandle): Promise<void> {
-  const { migration: _remembered, ...meta } = asset.meta
-  const onDisk = await readHold(asset.dir)
-  if (onDisk) asset.meta.migration = onDisk
-  else delete asset.meta.migration
-  await writeJsonAtomic(assetPaths.meta(asset.dir), onDisk ? { ...meta, migration: onDisk } : meta)
+  await withMetaLock(asset.dir, async () => {
+    const path = assetPaths.meta(asset.dir)
+    const { migration, goal } = parseAssetMeta(await readJson(path))
+    if (migration) asset.meta.migration = migration
+    else delete asset.meta.migration
+    if (goal) asset.meta.goal = goal
+    else delete asset.meta.goal
+    await writeJsonAtomic(path, asset.meta)
+  })
+}
+
+export async function saveAssetGoal(dir: string, goal: CharacterGoal): Promise<void> {
+  await withMetaLock(dir, async () => {
+    await refuseHeld(dir, 'edit')
+    const path = assetPaths.meta(dir)
+    const meta = asRecord(await readJson(path), 'meta.json')
+    await writeJsonAtomic(path, { ...meta, goal })
+  })
 }
 
 /** Returns the fixed motionId for a motion name, giving the motion a new id the first time. Caller saves meta. */

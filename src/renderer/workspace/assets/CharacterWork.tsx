@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
+import { characterGoal, characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { mapWords } from '../../stage/words'
@@ -497,6 +497,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       return null
     }
   }, [root, assetId])
+  // One notification per asset change, including meta.json. onStageChanged fires once per stage.
+  useEffect(() => window.aixelStages.onCharacterTodosChanged((target) => {
+    if (target.root === root && target.assetId === assetId) void load()
+  }), [root, assetId, load])
   const blockSaveRevision = useBlockSaveRevision(root, assetId)
   useEffect(() => { void load() }, [load, redoRunIds, poseCheckRunIds, blockSaveRevision])
 
@@ -946,7 +950,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       if (!m.direction || !running.has(m.stageId)) continue
       running.add(m.direction.of === pathBase?.name ? pathBase.stageId : motions.find((base) => base.name === m.direction?.of)?.stageId ?? 'new')
     }
-    const map = characterSteps(tasks, motions, running, picked ? {
+    const goal = characterGoal(tasks, list.motions)
+    const map = characterSteps({ ...tasks, goal }, motions, running, picked ? {
       record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped'
     } : undefined)
     const active = sendOpen ? 'send' : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
@@ -962,7 +967,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const touch = tab('pixel')
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
-    return { tasks: [], todo: { current, name, keyboardTarget, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+    return { tasks: [], goal: { value: goal, set: async (value) => {
+      await window.aixelMotions.setGoal({ root, assetId }, value)
+      await load()
+    } }, todo: { current, name, keyboardTarget, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)

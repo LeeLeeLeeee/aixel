@@ -4,6 +4,7 @@ import type { DefaultMotion, MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
+import type { CharacterGoal } from './characterTasks'
 import type { HeldArm, HeldArmChoice } from './heldArm'
 import type { AiMotionPlan, AiPlanCut, PlanCheck } from './motionPlan'
 
@@ -590,7 +591,7 @@ export const MOTIONS_IPC = {
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
-  heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
+  setGoal: 'motions:set-goal', heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
   switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick',
   planMotion: 'motions:plan-motion', requestPlan: 'motions:request-plan', editPlan: 'motions:edit-plan', planDirection: 'motions:plan-direction'
 } as const
@@ -648,6 +649,7 @@ export interface AixelMotionsApi {
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
   keyEdit(target: AssetTarget, doc: MotionDoc, defaultId?: string): Promise<string>
+  setGoal(target: AssetTarget, goal: CharacterGoal): Promise<void>
   /** M51 「들고 있는 팔」: keeps the choice on the character. */
   heldArm(target: AssetTarget, arm: HeldArm): Promise<void>
   /** W60m 「고른 대로 정하기」: keeps the painted cells of the parts in `keep` over the new 기준 (shape ids). */

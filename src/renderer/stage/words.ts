@@ -665,6 +665,13 @@ export const stepWords = {
   send: ['보내기', '게임에서 쓸 그림과 동작을 묶는다', '묶음 보내기'],
   import: ['가져오기', '보낸 묶음을 게임에 설치한다', 'game-workbench에서 가져오기']
 } as const
+export const goalWords = {
+  title: '이 캐릭터의 목표',
+  stand: { label: '서 있기만', hint: '몸 단계 선택' },
+  move: { label: '움직임까지', hint: '모형 · 관절 추천' },
+  note: '목표는 「추천」과 「선택」만 바꾼다. 단계와 판은 그대로다.'
+} as const
+
 export const mapWords = {
   map: '단계 지도', todo: '지금 할 일', tools: '도구 값과 보기', add: '더하기', done: '끝:', blocked: '막힌 곳 보기',
   wait: '기다리는 동안 다른 단계를 열어도 된다',
