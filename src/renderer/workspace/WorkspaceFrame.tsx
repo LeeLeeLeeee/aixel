@@ -128,7 +128,7 @@ export function WorkspaceFrame(p: CharacterNavigation & {
           {menu('view', '보기', p.viewMenu, canvasBackground)}
         </TopBar>
       </div>
-      {p.map && p.todo ? <StepMap key={p.todo.current} map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
+      {p.map && p.todo ? <StepMap map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
         next={p.next} showBlock={() => {
           const first = p.checks?.find((check) => check.level === 'block')
           if (!first) return

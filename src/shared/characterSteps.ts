@@ -2,7 +2,7 @@ import type { CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
 import { DIRECTIONS_STAGE, RIG_STAGES } from './rig'
-import { PIXEL_CHARACTER_BASE } from './stages'
+import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw } from './stages'
 
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
 export type StepGroup = 'drawing' | 'body' | 'motions' | 'other' | 'game'
@@ -17,6 +17,7 @@ export interface CharacterStep {
   status: StepStatus | null // ＋ 동작 is a command.
   version?: number
   stale?: boolean
+  needsChoice?: boolean
   add?: boolean
   running?: boolean
   lockedWhy?: string | null
@@ -33,7 +34,8 @@ export function usesCharacterMap({ graph, stages }: CharacterTasksView): boolean
 }
 
 /** Graph and base motions are the renderer views of meta. Use confirmed inputs even when the draft was restarted. */
-export function characterSteps(view: CharacterTasksView, motions: MotionSummary[], running: ReadonlySet<string> = new Set()): CharacterStep[] {
+export function characterSteps(view: CharacterTasksView, motions: MotionSummary[], running: ReadonlySet<string> = new Set(),
+  improvement: { record?: DesignCandidateRedraw; skipped?: boolean } = {}): CharacterStep[] {
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const last = (id: string) => stages.get(id)?.versions.at(-1)
   const changed = new Set<string>()
@@ -50,20 +52,25 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     const version = last(id)?.version
     const add = (group === 'body' || (kind === 'directions' && !!view.graph.directionSetsToAdd?.length))
       && !view.graph.stages.some((s) => s.id === id)
-    const active = row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft')
+    const needsChoice = row?.state === 'upstream-changed' || (kind === 'pose' && !!view.pose?.upstream?.asking)
+    const active = (needsChoice && !!row?.draft) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft')
     const status = add ? '선택' : active ? '지금' : version ? '끝' : initial
     steps.push({ id: kind, kind, group, status, add, running: running.has(id), lockedWhy: row?.heldWhy ?? view.tasks.find((t) => t.representativeStageId === id)?.lockedWhy,
-      version: numbered && status === '끝' ? version : undefined, stale: changed.has(id) })
+      version: numbered && status === '끝' ? version : undefined, stale: needsChoice || changed.has(id), needsChoice })
   }
   stage('drawing', 'design', design, '필요', false)
-  // These two steps share the design task and have no independently confirmed version.
-  for (const kind of ['features', 'improve'] as const) {
-    steps.push({ id: kind, kind, group: 'drawing', status: last(design) ? '끝' : '추천' })
-  }
+  const { record, skipped } = improvement
+  const px = record?.pixelization
+  const pixelizing = px?.running || px?.last?.state === 'ready' || px?.received
+  const improving = record?.running || record?.last?.state === 'improved' || record?.last?.state === 'ready'
+  steps.push({ id: 'features', kind: 'features', group: 'drawing', status: record?.features ? '끝' : '추천' })
+  steps.push({ id: 'improve', kind: 'improve', group: 'drawing', running: !!record?.running,
+    status: improving ? '지금' : skipped ? '선택' : record?.improved ? '끝' : pixelizing ? '선택' : '추천' })
   stage('drawing', 'pixelize', pixel, '필요', false)
   stage('drawing', 'touch', touch, '필요')
   const hand = steps.at(-1)!
-  hand.stale ||= changed.has(clean) || !!view.pixelUpstream
+  hand.needsChoice ||= stages.get(clean)?.state === 'upstream-changed' || !!view.pixelUpstream
+  hand.stale ||= changed.has(clean) || hand.needsChoice
   if (running.has(clean)) {
     hand.running = true
     hand.status = '지금'
@@ -77,10 +84,12 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   for (const m of standing ? [standing, ...motions.filter((item) => item !== standing)] : motions) {
     const busy = running.has(m.stageId)
     const state = stages.get(m.stageId)?.state
-    const status = m.version && !busy && state !== 'review' && state !== 'working' ? '끝' : '지금'
+    const needsChoice = m.upstreamChanged || state === 'upstream-changed'
+    const active = busy || state === 'review' || state === 'working' || (needsChoice && m.hasDraft)
+    const status = m.version && !active ? '끝' : '지금'
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
-      stale: m.upstreamChanged || m.confirmedOnOld || changed.has(parts) })
+      needsChoice, stale: needsChoice || m.confirmedOnOld || changed.has(parts) })
   }
   steps.push({ id: 'new', group: 'motions', kind: 'new', status: null, running: running.has('new') })
   stage('other', 'directions', DIRECTIONS_STAGE, '선택')

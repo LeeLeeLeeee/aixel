@@ -107,7 +107,7 @@ export const PIXEL_LOGICAL_SIZE_MAX = 2048
 export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
 
 export type RunTask =
-  | { kind: 'blocks'; job: string }
+  | { kind: 'blocks'; job: string; transfer?: true }
   | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; effectWorkspaceFinish?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }

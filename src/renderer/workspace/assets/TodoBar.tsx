@@ -14,8 +14,8 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
 }): React.JSX.Element {
   const { step, next } = p
   const [name, why, done] = stepWords[step.kind]
-  const waiting = step.running || next?.id === 'stop'
-  const warning = p.notice ?? (step.stale ? mapWords.stale : null)
+  const waiting = (p.running ?? step.running) || next?.id === 'stop'
+  const warning = p.notice ?? (step.needsChoice ? mapWords.choose : step.stale ? mapWords.stale : null)
   const blocked = next?.disabledWhy
   const secondary = waiting && next?.id === 'stop' ? [next] : p.secondary
   return <section className="ws-todo" aria-label={mapWords.todo}>

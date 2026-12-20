@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
+import { designSourceKey } from '../../stage/tasks/DesignImprove'
+import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { mapWords } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
@@ -708,6 +710,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   })
   planSaves.current = plan.saves
 
+  const keyboardTarget = useRef<string | null>(null)
+  const mapped = !!read && usesCharacterMap(read.tasks)
+  const picked = mapped && read.tasks.stages.find(s => s.design)?.design?.pickedId
+  const redraw = useDesignRedrawView(root, assetId, !!picked)
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
   const { tasks, list } = read
@@ -908,7 +914,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const sendBox = sendOpen ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
     onDetails={onSendDetails}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
-  const mapped = usesCharacterMap(tasks)
   const sendNext: WorkspaceCommand = mapped && sendOpen
     ? { id: 'close-send', label: mapWords.closeSend, run: () => setSendOpen(false) }
     : { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true), disabledWhy: sendOpen ? '확인 칸에서 보내기' : null }
@@ -935,13 +940,15 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const navigation = (blocks?: BlocksStage): CharacterNavigation => {
     if (!mapped) return { tasks: legacyTabs(blocks) }
     const running = new Set(runs.filter((r) => r.state === 'running' || r.state === 'queued')
-      .map((r) => r.task.kind === 'blocks' ? JOINTS : r.target.stageId))
+      .map((r) => r.task.kind === 'blocks' && !r.task.transfer ? JOINTS : r.target.stageId))
     if (going) running.add(motions.find((m) => m.name === going.name)?.stageId ?? 'new')
     for (const m of list.motions) {
       if (!m.direction || !running.has(m.stageId)) continue
       running.add(m.direction.of === pathBase?.name ? pathBase.stageId : motions.find((base) => base.name === m.direction?.of)?.stageId ?? 'new')
     }
-    const map = characterSteps(tasks, motions, running)
+    const map = characterSteps(tasks, motions, running, picked ? {
+      record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped'
+    } : undefined)
     const active = sendOpen ? 'send' : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
     const current = map.some((s) => s.id === active) ? active : 'new'
     const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
@@ -955,7 +962,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const touch = tab('pixel')
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
-    return { tasks: [], todo: { current, name }, map: map.map((s) => {
+    return { tasks: [], todo: { current, name, keyboardTarget, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)

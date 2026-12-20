@@ -667,8 +667,9 @@ export const stepWords = {
 } as const
 export const mapWords = {
   map: '단계 지도', todo: '지금 할 일', tools: '도구 값과 보기', add: '더하기', done: '끝:', blocked: '막힌 곳 보기',
-  wait: '기다리는 동안 다른 단계를 열어도 된다 · 끝나면 위 줄에 「받을 결과 1」',
-  stale: '앞 단계에 새 판이 있다 · 지금 판은 그대로 쓴다',
+  wait: '기다리는 동안 다른 단계를 열어도 된다',
+  stale: '앞 단계에 새 판이 있다',
+  choose: '앞 단계에 새 판이 있다 · 어느 판을 쓸지 골라 주세요',
   bodyFirst: '몸을 확정하면 열림', modelFirst: '모형을 맞추면 열림', touchFirst: '기준 그림을 확정하면 열림',
   absent: '손질에서 단계를 더하면 열림', stand: '이 캐릭터는 서 있기 한 컷이 필요 없다',
   import: 'game-workbench에서 「aixel에서 가져오기」를 연다', closeSend: '확인 칸 닫기',

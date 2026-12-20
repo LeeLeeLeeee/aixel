@@ -18,6 +18,13 @@ import {
  * target's words, whether the target can be changed here, and what 받기 does after the result is taken.
  */
 
+// The character map opens after the design workspace unmounts. Keep an explicit skip distinct
+// from picking the original as the pixelization source after receiving an improvement.
+export const designSourceKey = (root: string, assetId: string, picked: string): string =>
+  `aixel.designWorkspace.source:${root}:${assetId}:${picked}`
+
+type DesignSource = 'improved' | 'design' | 'skipped' | null
+
 type Box = { x: number; y: number; width: number; height: number }
 
 /** The 게임 크기 미리보기 of the picked 시안, shown beside it under 남길 특징. */
@@ -125,17 +132,16 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const [shown, setShown] = useState<{ candidate: typeof picked; view: FlowView } | null>(null)
   const shownView = shown?.candidate === picked ? shown.view : null
   const setShownView = useCallback((view: FlowView) => setShown({ candidate: picked, view }), [picked])
-  const [skipped, setSkipped] = useState(false)
-  const [sourceChoice, setSourceChoice] = useState<{ key: string | null; value: 'improved' | 'design' | null } | null>(null)
+  const [sourceChoice, setSourceChoice] = useState<{ key: string | null; value: DesignSource } | null>(null)
   const { settings, error: settingsError } = useStageSettings()
-  const sourceKey = picked ? `aixel.designWorkspace.source:${root}:${assetId}:${picked}` : null
+  const sourceKey = picked ? designSourceKey(root, assetId, picked) : null
   const sourcePick = sourceChoice?.key === sourceKey ? sourceChoice.value : sourceKey ? sessionStorage.getItem(sourceKey) : null
-  const setSourcePick = (value: 'improved' | 'design' | null): void => {
-    if (sourceKey) {
-      if (value) sessionStorage.setItem(sourceKey, value)
-      else sessionStorage.removeItem(sourceKey)
-    }
+  const skipped = sourcePick === 'skipped'
+  const setSourcePick = (value: DesignSource): void => {
     setSourceChoice({ key: sourceKey, value })
+    if (!sourceKey) return
+    if (!value) return sessionStorage.removeItem(sourceKey)
+    sessionStorage.setItem(sourceKey, !editTarget && value === 'skipped' ? 'design' : value)
   }
   const pxToolKey = `aixel.pixelizationTool:${root}:${assetId}`
   const [pxTool, setPxTool] = useState(() => {
@@ -157,7 +163,6 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       ? { width: storedSize[0], height: storedSize[1], characterHeight: storedSize[2] } : null : temporaryTarget
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
-    setSkipped(false)
     setSourceChoice(null)
     setTemporaryTarget(null)
     setPxError(null)
@@ -197,7 +202,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const startImprove = async (): Promise<void> => {
     if (!picked || !record || !pickedCandidate) return
     setRedrawError(null)
-    setSkipped(false)
+    if (skipped) setSourcePick('design')
     setShownView('이미지 개선')
     const error = await runRedraw(root, assetId, pickedCandidate, record.features ?? [], redraw.act)
     if (error) setRedrawError(error)
@@ -259,13 +264,11 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     void act({ kind: 'decide', candidateId: picked, runId: improvedReady.runId, take: receive })
   }
   const skipImprove = (): void => {
-    setSkipped(true)
-    setSourcePick('design')
+    setSourcePick('skipped')
     setShownView('픽셀화')
   }
   const selectSource = (value: 'design' | 'improved'): void => {
     setSourcePick(value)
-    if (value === 'improved') setSkipped(false)
   }
   const selectTarget = editTarget ? (value: PixelizationSize, method: PixelizationDraftMethod): void => {
     if (draftKey) localStorage.setItem(draftKey, method)

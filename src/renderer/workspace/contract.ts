@@ -43,6 +43,8 @@ export interface CharacterNavigation {
   todo?: {
     current: string
     name?: string
+    running?: boolean
+    keyboardTarget: { current: string | null }
     secondary?: [] | [WorkspaceCommand] | [WorkspaceCommand, WorkspaceCommand]
   }
 }

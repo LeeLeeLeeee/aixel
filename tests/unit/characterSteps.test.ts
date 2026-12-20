@@ -1,8 +1,11 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { TodoBar } from '../../src/renderer/workspace/assets/TodoBar'
 import { describe, expect, it } from 'vitest'
 import { characterSteps, usesCharacterMap } from '../../src/shared/characterSteps'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { MotionSummary } from '../../src/shared/motions'
-import type { StageView } from '../../src/shared/stages'
+import type { DesignCandidateRedraw, StageView } from '../../src/shared/stages'
 
 function stage(id: string, version = 0, from: Record<string, number> = {}): StageView {
   const inputs = Object.entries(from).map(([stageId, version]) => ({ assetId: 'a', stageId, version, hash: 'h' + version }))
@@ -40,6 +43,50 @@ describe('픽셀 캐릭터 단계 지도', () => {
     const stale = steps.filter((s) => s.stale)
     expect(stale.map((s) => s.kind)).toEqual(['blocks', 'joints', 'pose', 'motion', 'directions'])
     for (const step of stale) expect(step).toMatchObject({ status: '끝', version: 1 })
+  })
+
+  it('디자인 판과 별개로 고른 시안의 특징 기록과 이미지 개선을 구분한다', () => {
+    const design = stage('01-design', 1)
+    const record: DesignCandidateRedraw = {
+      pose: 'free', style: null, styleUnreadable: false, features: null, removed: [], running: null,
+      last: null, received: null, improved: null, pixelization: { running: null, last: null, received: null }, use: 'preview'
+    }
+    const status = (skipped = false) => characterSteps(character([design]), [], undefined, { record, skipped }).slice(1, 3).map(s => s.status)
+    expect(status()).toEqual(['추천', '추천'])
+    record.features = []
+    record.pixelization.running = { phase: 'draft', phaseAt: '', startedAt: '', runId: 'p',
+      targetSize: { width: 64, height: 64, characterHeight: 56 } }
+    expect(status()).toEqual(['끝', '선택'])
+    record.pixelization.running = null
+    record.running = { startedAt: '', runId: 'r' }
+    expect(status()).toEqual(['끝', '지금'])
+    record.running = null
+    record.improved = { at: '', runId: 'r', src: 'a.png', hash: 'h' }
+    expect(status()).toEqual(['끝', '끝'])
+    expect(status(true)).toEqual(['끝', '선택'])
+  })
+
+  it('앞 판을 고르기 전에는 작업본과 경고를 함께 표시한다', () => {
+    const model = stage('mannequin')
+    model.state = 'upstream-changed'
+    model.draft = { documentHash: 'h', startedFrom: null, changedCells: 1, preview: null }
+    const steps = characterSteps(character([...drawing, model]), [{ ...walk, version: 1, upstreamChanged: true }])
+    for (const kind of ['blocks', 'motion']) {
+      expect(steps.find(s => s.kind === kind)).toMatchObject({ status: '지금', stale: true, needsChoice: true })
+    }
+  })
+
+  it('다른 방향의 실행은 지도에만 표시하고 지금 연 방향의 받기를 남긴다', () => {
+    const step = characterSteps(character(drawing), [walk], new Set([walk.stageId])).find(s => s.kind === 'motion')!
+    expect(step.running).toBe(true)
+    const bar = (running: boolean, needsChoice = false) => renderToStaticMarkup(createElement(TodoBar, {
+      step: { ...step, stale: needsChoice, needsChoice }, current: step.id, keyboardTarget: { current: null }, running,
+      state: '', next: { id: 'take', label: '받기', run: () => {} }, explain: () => {}, showBlock: () => {}
+    }))
+    expect(bar(false)).toContain('>받기</button>')
+    expect(bar(true)).not.toContain('>받기</button>')
+    expect(bar(true)).not.toContain('받을 결과 1')
+    expect(bar(false, true)).toContain('어느 판을 쓸지 골라 주세요')
   })
 
   it('비어 있는 모형은 추천, 그래프에 없으면 선택 · 더하기', () => {
