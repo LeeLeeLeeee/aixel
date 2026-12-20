@@ -1066,11 +1066,13 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       // 1판 keeps both dots, 2판 removes dot 1, and the draft after it removes dot 2 as well.
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 1)
+      await expect(status).toBeHidden()
       await pixelReady(page)
       await fixDot(page, 1)
       await expect(status).toHaveText('1개 후보 고침 · 바뀐 픽셀 1개')
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 2)
+      await expect(status).toBeHidden()
       await pixelReady(page)
       await fixDot(page, 2)
       await expect(status).toHaveText('2개 후보 고침 · 바뀐 픽셀 2개')
