@@ -2,7 +2,7 @@ import type { ErrorAttempt } from '../errorStore'
 import { framePng } from '../kinds/run'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
+import type { CharacterTaskTarget, ConfirmTaskRequest, PoseKeepPreview, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { samePlan } from '../../shared/bodyPlan'
 import type { GuideProblem } from '../../shared/partGuides'
@@ -19,9 +19,9 @@ import { mannequinLayer } from '../methods/pixel/mannequin'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
 import { withStageLocks } from '../stageLock'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
-import { hasPoseTask } from './characterTaskKinds'
+import { hasPoseTask, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
-import { partColorIds, partColorPreview } from './pictures'
+import { partColorIds, partColorPreview, preview } from './pictures'
 import { handEdits, markKept } from './rigChain'
 import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
@@ -36,6 +36,7 @@ type PoseStage = typeof poseStages[number]
 type Options = Partial<RigCalculationOptions>
 const changed = '자세 확인의 그림이나 편집 기록이 바뀌었습니다. 작업본을 다시 확인해 주세요.'
 const pending = '실행 결과를 처리한 뒤 자세 확인을 계속해 주세요.'
+const cannotKeepSize = '손질 그림의 크기가 달라 모형과 관절 좌표를 옮길 수 없습니다. 이전 작업본을 보관한 채 처음부터 시작할 수 있습니다.'
 
 type GuideAttempt = { kind: 'stopped'; problems: GuideProblem[] } | { kind: 'failed'; error: string }
 
@@ -70,7 +71,8 @@ export async function snapshot(asset: AssetHandle) {
   const sourceHash = hashJson([model, joints, parts, touchRef, modelVersion, jointVersion, partVersion, checksOff, asset.meta.partRig, asset.meta.bodyPlan])
   const keepPrevious = !!(used && touchRef && (
     (samePoseInput(choices.previous, touchRef) && (!choices.previousUsed || samePoseInput(choices.previousUsed, used))) ||
-    samePoseInput(model?.origin?.pose?.restoredAgainst, touchRef)
+    samePoseInput(model?.origin?.pose?.restoredAgainst, touchRef) ||
+    (!samePoseInput(used, touchRef) && !await startedAtTouch(asset))
   ))
   const selectedTouch = keepPrevious ? used : touchRef
   const modelPose = model?.origin?.pose
@@ -240,6 +242,38 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   }
 }
 
+async function modelOnTouch(asset: AssetHandle, touch: InputRef, old?: PixelDocument): Promise<PixelDocument> {
+  const document = await inputDraft(await poseContext(asset, MANNEQUIN_STAGE), [touch])
+  if (old && (old.width !== document.width || old.height !== document.height)) {
+    throw new Error(cannotKeepSize)
+  }
+  const fit = old && mannequinLayer(old)?.layer.mannequin
+  if (!fit) return document
+  return { ...document, layers: document.layers.map((layer) =>
+    layer.kind === 'rig-part' && layer.mannequin ? { ...layer, mannequin: fit } : layer) }
+}
+
+export async function previewPoseKeep(target: CharacterTaskTarget, sourceHash: string, idle = () => {}): Promise<PoseKeepPreview> {
+  const first = await stageAsset(target)
+  return graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    if (target.taskId !== 'pose' || !await hasPoseTask(asset)) throw new Error('이 캐릭터에는 자세 확인 일이 없습니다.')
+    await refuseHeld(asset.dir, 'edit')
+    return withStageLocks(asset.dir, async () => {
+      idle()
+      const s = await snapshot(asset)
+      if (sourceHash !== s.sourceHash || !s.used || !s.touchRef || samePoseInput(s.used, s.touchRef)) throw new Error(changed)
+      if ([s.model, s.joints, s.parts].some((draft) => draft?.origin?.pending)) throw new Error(pending)
+      const old = s.model?.document ?? s.modelVersion?.document
+      const touch = await readPinned(asset, s.touchRef)
+      if (old && (old.width !== touch.document.width || old.height !== touch.document.height)) {
+        return { blockedWhy: cannotKeepSize }
+      }
+      return { picture: await preview(asset, await modelOnTouch(asset, s.touchRef, old)) }
+    })
+  })
+}
+
 export async function preparePose(target: CharacterTaskTarget, request: PosePrepareRequest, options: Options = {}, idle = () => {},
   onFailure?: (cause: unknown, details: Pick<ErrorAttempt, 'target' | 'location' | 'picturePng'> & { code?: ErrorAttempt['code'] }) => void
 ): Promise<string> {
@@ -288,16 +322,8 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
       }, model)
       return '확정한 모형에서 작업본을 준비했습니다.'
     }
-    const ctx = await poseContext(asset, MANNEQUIN_STAGE)
-    let document = await inputDraft(ctx, [touch])
     const keep = request.kind === 'upstream' && request.choice === 'keep'
-    const old = model?.document ?? modelVersion?.document
-    const fit = old && mannequinLayer(old)?.layer.mannequin
-    if (keep && old && (old.width !== document.width || old.height !== document.height)) {
-      throw new Error('손질 그림의 크기가 달라 모형과 관절 좌표를 옮길 수 없습니다. 이전 작업본을 보관한 채 처음부터 시작할 수 있습니다.')
-    }
-    if (keep && fit) document = { ...document, layers: document.layers.map((layer) =>
-      layer.kind === 'rig-part' && layer.mannequin ? { ...layer, mannequin: fit } : layer) }
+    const document = await modelOnTouch(asset, touch, keep ? model?.document ?? modelVersion?.document : undefined)
     const pose: PoseDraftInputs = {
       touch, drafts: [], initialModel: keep ? null : documentHash(parsePixelDocument(document)),
       ...(request.kind === 'upstream' && request.choice === 'fresh' && { fresh: true })

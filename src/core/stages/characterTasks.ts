@@ -6,6 +6,7 @@ import { rigDrawOrder } from '../methods/pixel/render'
 import { rigSlotIds } from '../methods/pixel/rigFolderIo'
 import { hiddenPartGuides, partOwners } from '../methods/pixel/rigOverlay'
 import { decodePng } from '../png'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { buildGuideCutInput, cellInGuideSpans } from '../../shared/partGuides'
 import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
@@ -13,7 +14,8 @@ import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
 import { characterTaskIds, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
-import { preview } from './pictures'
+import { motionStageId } from './motions'
+import { changedCells, preview } from './pictures'
 import { readBlockProgress } from './blocks'
 import { inspectPose, restorePoseVersion, type PoseGuideView } from './poseTaskWork'
 import { rigLayer, type GuideJointFinding } from './rigStages'
@@ -192,9 +194,29 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     : undefined
   const guideJoints = (jointCheck as { guideJoints?: GuideJointFinding[] } | undefined)?.guideJoints ?? []
   const count = pose?.view.guides?.groups.length
+  const confirmedInputs = stages.flatMap(({ def, versions }) => {
+    const version = versions.at(-1)
+    return version && [MANNEQUIN_STAGE, JOINTS, PARTS, DIRECTIONS_STAGE].includes(def.id)
+      ? [{ stageId: def.id, inputs: version.inputs }] : []
+  })
+  const confirmedMotions = await Promise.all(Object.values(asset.meta.motions).map(async (id) => {
+    const stageId = motionStageId(id)
+    const latest = await new StageStore<PixelDocument>(asset, stageId).latestVersion()
+    return latest ? [{ stageId, inputs: latest.inputs }] : []
+  }))
+  confirmedInputs.push(...confirmedMotions.flat())
+  const staleConfirmedStages = (await Promise.all(confirmedInputs.map(async ({ stageId, inputs }) =>
+    (await traceInputs(asset, graph, inputs)).stale ? stageId : null))).filter((id) => id !== null)
+  const latest = touch?.versions.at(-1)
+  const previous = touch?.versions.at(-2)
+  const basisChange = previous?.preview && latest?.preview && previous.documentHash !== latest.documentHash ? {
+    previous: previous.version,
+    cells: changedCells(decodePng(Buffer.from(previous.preview.split(',')[1], 'base64')),
+      decodePng(Buffer.from(latest.preview.split(',')[1], 'base64')))
+  } : undefined
   return {
     ...(asset.meta.goal && { goal: asset.meta.goal }),
-    graph, stages, tasks, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
+    graph, stages, tasks, staleConfirmedStages, basisChange, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
     pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null
   }
 }

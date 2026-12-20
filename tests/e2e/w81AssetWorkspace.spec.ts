@@ -998,13 +998,14 @@ test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바�
       await rm(join(asset.dir, 'stages', id), { recursive: true, force: true })
     }
     const target = { root: fixture.library.root, assetId }
-    // 몸 판이 없는 톨 사본은 손질 1판을 작업본으로 열고 다시 확정하면 모형 지도로 들어간다.
+    // 몸 판이 없는 톨 사본은 손질 1판을 작업본으로 열고 다시 확정한다.
     const pixel = (await readCharacterTasks(target)).tasks.find((task) => task.id === 'pixel')!
     await restoreVersionAsDraft({ ...target, taskId: 'pixel' }, { version: 1, draftHash: pixel.draftHash })
     await open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(page.getByRole('button', { name: '픽셀 손질 확정', exact: true })).toBeVisible()
       await page.getByRole('button', { name: '픽셀 손질 확정', exact: true }).click()
+      await expect(page.locator('.ws-map [data-tab=touch]')).toHaveAttribute('aria-current', 'step')
       const button = page.getByRole('button', { name: /^이 캐릭터의 목표/ })
       const body = page.locator('.ws-map [data-tab=blocks] .ws-tab-word, .ws-map [data-tab=joints] .ws-tab-word')
       await expect(button).toContainText('서 있기만')

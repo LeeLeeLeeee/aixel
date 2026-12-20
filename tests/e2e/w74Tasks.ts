@@ -61,8 +61,8 @@ export function spiritImage(dots: [number, number][] = []) {
  * 정령 (as pixelTask.spec): a confirmed design and a pixel draft with two stray dots, the way 디자인 확정 hands one over.
  * The 픽셀 손질 task opens on it.
  */
-export async function spirit(root: string, name = '정령') {
-  const { asset } = await createCharacter(root, { name, request: '작은 정령', gameId: null })
+export async function spirit(root: string, name = '정령', body?: 'biped') {
+  const { asset } = await createCharacter(root, { name, request: '작은 정령', gameId: null, partRig: body, mannequin: !!body })
   const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
   const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(spiritImage()) }])
   await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
@@ -79,7 +79,9 @@ export const touchWorkspace = (page: Page) => page.locator('[data-workspace-touc
 export async function pixelReady(page: Page): Promise<void> {
   const review = page.getByRole('region', { name: '정리 선택과 AI 추천' })
   if (!await review.isVisible()) {
-    const open = touchWorkspace(page).getByRole('button', { name: '정리 후보 · AI', exact: true })
+    const workspace = touchWorkspace(page)
+    const open = workspace.getByRole('button', { name: '정리 후보 · AI', exact: true })
+      .or(workspace.getByRole('button', { name: '정리 후보', exact: true }))
     await expect(open).toBeVisible({ timeout: 60_000 })
     await open.click()
   }

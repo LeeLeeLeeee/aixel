@@ -10,6 +10,7 @@ import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { stageContext } from '../../src/core/stages/character'
+import { setGoal } from '../../src/core/stages/motionPick'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
@@ -409,6 +410,7 @@ test('B10 이미 실행한 03 정리 결과를 손질에서 열고 선택한 칸
   const fixture = await prepareTaskFixture('b10-clean-run')
   try {
     const { asset, target } = await rimmedSpirit(fixture.library.root, true)
+    await setGoal(target(TOUCH), 'stand')
     const pixelStore = new StageStore<PixelDocument>(asset, PIXEL)
     await pixelStore.commitVersion('human')
     const app = await launchTaskApp(fixture.userData, fixture.library.root)
@@ -451,6 +453,11 @@ test('B10 이미 실행한 03 정리 결과를 손질에서 열고 선택한 칸
       const confirmed = await body(asset, touch!.document)
       expect(pixelAt(confirmed, 3, 3)).toBeNull()
       expect(pixelAt(confirmed, 20, 25)).toBe(RED)
+      await expect(touchWorkspace(page).locator('.ws-state')).toHaveText('확정 1판')
+      const next = touchWorkspace(page).locator('.ws-next')
+      await expect(next).toHaveText('게임에 보내기')
+      await next.click()
+      await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
     } finally {
       await app.close()
     }
@@ -941,10 +948,12 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       // 1판 keeps both dots, 2판 removes dot 1, and the draft after it removes dot 2 as well.
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 1)
+      await pixelReady(page)
       await fixDot(page, 1)
       await expect(status).toHaveText('1개 후보 고침 · 바뀐 픽셀 1개')
       await button(page, '픽셀 손질 확정').click()
       await expectTouchVersion(asset, 2)
+      await pixelReady(page)
       await fixDot(page, 2)
       await expect(status).toHaveText('2개 후보 고침 · 바뀐 픽셀 2개')
       const stages = [PIXEL, CLEAN, TOUCH] as const

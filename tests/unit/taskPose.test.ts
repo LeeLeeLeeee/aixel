@@ -12,11 +12,11 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { DIRECTION_SETS } from '../../src/shared/rig'
 import type { PartGuides } from '../../src/shared/partGuides'
 import { documentHash, StageStore, type InputRef } from '../../src/core/stage'
-import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
+import { createCharacter, JOINTS, PARTS, PIXEL, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { changedCells, partColorIds, partColorPreview, pixelDocument, preview } from '../../src/core/stages/pictures'
 import { keepBoundaryMoves } from '../../src/core/stages/partEdits'
-import { preparePose, confirmPoseTask } from '../../src/core/stages/poseTaskWork'
+import { preparePose, confirmPoseTask, previewPoseKeep } from '../../src/core/stages/poseTaskWork'
 import { rigLayer, setupInputs } from '../../src/core/stages/rigStages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { confirmStage, stageArtifactsOf, versionRef } from '../../src/core/stages/state'
@@ -848,6 +848,51 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect((await setupInputs(draw)).joints).toEqual((await new StageStore<PixelDocument>(parts.asset, JOINTS).readVersion(1)).document)
     await confirmStage({ ...target, stageId: MANNEQUIN_STAGE }, documentHash((await modelStage.readDraft()).document))
     expect(await modelStage.listVersions()).toEqual([1, 2])
+  })
+
+  it('B5 몸 다시 맞추기 미리보기는 이전 손질을 계속 쓰고 받기 전에는 작업본과 판을 저장하지 않는다', async () => {
+    const { asset, target, touch, modelStage, joints, parts, ref, confirm, newerTouch } = await preparedPose()
+    await new StageStore<PixelDocument>(asset, PIXEL).createDraft(touch, 'human')
+    await confirm()
+    const choices = join(asset.dir, '.pose-choices.json')
+    const stages = [modelStage, joints, parts]
+    const saved = () => Promise.all(stages.map(async (stage) => ({ draft: await stage.readDraft(), versions: await stage.listVersions() })))
+    const before = await saved()
+    const next = await newerTouch()
+    const tasks = await readCharacterTasks(target)
+    const upstream = tasks.pose!.upstream!
+    expect(upstream).toMatchObject({ used: ref, asking: false, latest: { version: 2 } })
+    expect(tasks.pose?.status).toBe('confirmed')
+    expect(await previewPoseKeep(target, upstream.sourceHash)).toMatchObject({ picture: expect.stringMatching(/^data:image\/png;base64,/) })
+    expect(await saved()).toEqual(before)
+    await expect(access(choices)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect((await readCharacterTasks(target)).pose?.upstream).toEqual(upstream)
+    await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
+    expect((await modelStage.readDraft()).origin?.pose?.touch).toEqual(versionRef(asset, next))
+    expect(await modelStage.listVersions()).toEqual([1])
+    expect((await modelStage.readVersion(1)).inputs).toEqual([ref])
+    expect(await joints.readDraft()).toEqual(before[1].draft)
+    expect(await parts.readDraft()).toEqual(before[2].draft)
+    await expect(previewPoseKeep(target, upstream.sourceHash)).rejects.toThrow('바뀌었습니다')
+  })
+
+  it('B5는 크기가 바뀐 손질에 편집한 몸을 옮길 수 없으면 처음부터 맞추는 길을 연다', async () => {
+    const { asset, target, touch, modelStage, ref, confirm } = await preparedPose()
+    await confirm()
+    const source = new StageStore<PixelDocument>(asset, TOUCH)
+    const document = { ...touch, width: 80 }
+    await source.replaceDraft(document, 'human', { inputs: [], startedFrom: ref }, await source.readDraft())
+    const latest = await source.commitVersion('human')
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    const before = await modelStage.readDraft()
+    await expect(previewPoseKeep(target, upstream.sourceHash)).resolves.toMatchObject({ blockedWhy: expect.stringContaining('크기가 달라') })
+    expect(await modelStage.readDraft()).toEqual(before)
+    await expect(preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)).rejects.toThrow('크기가 달라')
+    await preparePose(target, { kind: 'upstream', choice: 'fresh', sourceHash: upstream.sourceHash }, options)
+    const draft = await modelStage.readDraft()
+    expect(draft.document.width).toBe(80)
+    expect(draft.origin?.pose).toMatchObject({ fresh: true, touch: versionRef(asset, latest) })
+    expect((await modelStage.readVersion(1)).inputs).toEqual([ref])
   })
 
   it('최신이 아님을 알리며 이전 손질 판으로 자세 작업을 계산하고 확정한다', async () => {

@@ -264,6 +264,8 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
       hasDraft: draft !== null,
+      draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
+        || hashJson(draft.origin?.inputs ?? []) !== hashJson(version.inputs)),
       ...(!version && !protectedGroups.has(motionGroup(item)) && { canDiscard: true as const }),
       sourceVersion: source.version,
       ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),

@@ -36,6 +36,8 @@ export interface CharacterTaskView {
 
 export interface CharacterTasksView {
   goal?: CharacterGoal
+  staleConfirmedStages?: StageId[]
+  basisChange?: { previous: number; cells: { x: number; y: number }[] }
   graph: StageGraph
   stages: StageView[]
   /** Empty for assets that use the original stage screens. */
@@ -106,6 +108,10 @@ export interface PoseTaskView {
   guideJoints?: { group: string; part: string; x: number; y: number }[]
   guideLoss?: string | null
 }
+
+export type PoseKeepPreview =
+  | { picture: string }
+  | { blockedWhy: string }
 
 export type PosePrepareRequest =
   | { kind: 'model' }
@@ -199,6 +205,7 @@ export const CHARACTER_TASK_IPC = {
   requestCleanupAdvice: 'character-tasks:request-cleanup-advice',
   confirmTask: 'character-tasks:confirm',
   preparePose: 'character-tasks:prepare-pose',
+  previewPoseKeep: 'character-tasks:preview-pose-keep',
   cancelPoseCut: 'character-tasks:cancel-pose-cut'
 } as const
 
@@ -209,6 +216,7 @@ export interface AixelCharacterTaskCommands {
   previewDesign(target: StageTarget, request: DesignPreviewRequest): Promise<TaskResponse<DesignPreview>>
   pixelTaskAction(target: CharacterTaskTarget, action: PixelTaskAction): Promise<CharacterTasksResult>
   requestCleanupAdvice(target: CharacterTaskTarget, request: CleanupAdviceRequest): Promise<CharacterTasksResult>
+  previewPoseKeep(target: CharacterTaskTarget, sourceHash: string): Promise<TaskResponse<PoseKeepPreview>>
   preparePose(target: CharacterTaskTarget, request: PosePrepareRequest): Promise<CharacterTasksResult>
   cancelPoseCut(target: CharacterTaskTarget): Promise<boolean>
   confirmTask(target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<ConfirmTaskResult>
