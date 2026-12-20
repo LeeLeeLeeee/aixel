@@ -490,6 +490,7 @@ describe('B13 묶음에 더하는 것', () => {
     }
     const f = await fixture((doc, asset) => addLegacy(doc, asset))
     await writeJsonAtomic(join(f.asset.dir, 'character-request.json'), { defaults: { camera, view: camera === 'side' ? 'side' : 'top' } })
+    if (camera === 'side') expect((await f.preview()).gameDirections).toEqual(['e'])
     const dir = camera === 'quarter' ? 'ne' : 'w'
     const side = pixelDocument(6, 4, [DARK, RED], await f.cut(1))
     side.directions = withFlips(camera === 'quarter'
@@ -515,9 +516,8 @@ describe('B13 묶음에 더하는 것', () => {
     const saved = await Promise.all(stages.map((stage) => stage.readVersion(1)))
     const preview = await f.preview()
     expect(preview.blockers).toEqual([])
-    expect(preview.gameDirections).toEqual({
-      'top-down': ['e', 's', 'n', 'w'], side: ['e'], quarter: ['se', 'ne', 'sw', 'nw']
-    }[camera])
+    // A saved direction set takes precedence over the current camera in older assets.
+    expect(preview.gameDirections).toEqual(camera === 'quarter' ? ['se', 'ne', 'sw', 'nw'] : ['e', 's', 'n', 'w'])
     for (const name of [BASE_PICTURE, BASE_PICTURE + '-' + dir, '걷기', '걷기-' + dir]) {
       const cut = fromUrl(preview.rows.find(row => row.name === name)!.comparison!.current!)
       expect(pixelAt(cut, 5, 3)).toBeNull()
