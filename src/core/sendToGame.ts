@@ -10,7 +10,7 @@ import { NO_PROFILE_DEFAULTS } from '../shared/stages'
 import { TILE_KIND_BUNDLE_FILES } from '../shared/tileKinds'
 import { openAsset, type AssetHandle } from './asset'
 import {
-  alreadySent, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, samePublishedBundle,
+  alreadySent, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, renderExportPreviewCut, samePublishedBundle,
   selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
 } from './exportBundle'
 import { sentFinish } from './exportFinish'
@@ -22,15 +22,14 @@ import { PAINT_METHOD } from './methods/paint'
 import { readPaintSettings } from './methods/paint/settings'
 import { BASE_PICTURE } from './methods/pixel'
 import type { PixelDocument } from './methods/pixel/document'
-import { finishImage } from './methods/pixel/finishImage'
 import { exportedQuarterSides } from './kinds/tileExport'
-import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, decodePng, encodePng, paste, type Rgba } from './png'
 import { changedCells, pngUrl } from './stages/pictures'
 import type { LayeredSendPreview } from '../shared/layered/types'
 import { libraryPaths, assetProfileState, paletteWarning, profileText, readProfile, type Library } from './library'
 import { assetPaletteState } from './palette'
-import { readSavedCharacterSpec } from './stages/character'
+import { characterViewpoint } from '../shared/mannequin'
+import { directionDefaults, readSavedCharacterSpec } from './stages/character'
 import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { getMethod } from './method'
@@ -152,6 +151,7 @@ interface PreviewCut {
   frameId: string
   frameIds?: string[]
   flip?: boolean
+  shadowDirection?: Direction
   hiddenRig?: boolean
 }
 
@@ -164,13 +164,6 @@ function flipPicture(image: Rgba): Rgba {
     }
   }
   return result
-}
-
-async function currentCut(asset: AssetHandle, row: ExportPreviewRow, cut: PreviewCut): Promise<Rgba> {
-  const kinds = row.kind === 'motion' ? PREVIEW_KINDS : BODY_KINDS
-  const picture = await renderFrame(cut.doc, { blobs: asset.blobs }, cut.frameId, kinds)
-  const finished = finishImage(picture, cut.doc.palette, asset.meta.finish)
-  return cut.flip ? flipPicture(finished) : finished
 }
 
 function priorDirection(layout: PublishedLayout | null, direction: Direction) {
@@ -254,8 +247,8 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
       if (!frameId) continue
       rows.push({ row: {
         id: `direction:${direction}`, stageId: directions.stageId, version: directions.version, name: `${BASE_PICTURE}-${direction}`,
-        label: DIRECTION_WORDS[direction], kind: 'direction', frameCount: 1, direction, source: directions.inputs[0]
-      }, cut: { doc: !drawn && source === set.base ? base.doc : directions.document, frameId, flip: !drawn } })
+        label: DIRECTION_WORDS[direction], kind: 'direction', frameCount: 1, direction, reflectedFrom: drawn ? undefined : source, source: directions.inputs[0]
+      }, cut: { doc: !drawn && source === set.base ? base.doc : directions.document, frameId, flip: !drawn, shadowDirection: drawn ? direction : source === set.base ? undefined : source } })
     }
   }
   for (const { name, frames } of tagged) {
@@ -269,7 +262,7 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
     const { dir, of } = settings
     rows.push({ row: {
       id: stage.stageId, stageId: stage.stageId, kind: 'motion', name,
-      label: dir && of ? `${of} · ${DIRECTION_WORDS[dir]}` : name, direction: dir, version: latest?.version ?? null,
+      label: dir && of ? `${of} · ${DIRECTION_WORDS[dir]}` : name, direction: dir, originalMotion: of, version: latest?.version ?? null,
       frameCount: latest?.document.frames.length ?? 0, exclusion, olderSource, source: source ?? latest?.inputs[0], latestSource
     }, cut: latest && !exclusion ? {
       doc: latest.document, frameId: latest.document.frames[0].id, frameIds: latest.document.frames.map(({ id }) => id),
@@ -280,7 +273,8 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
   const results = await Promise.all(rows.map(async ({ row, cut }) => {
     if (!cut) return row
     const [image, fields] = await Promise.all([
-      currentCut(asset, row, cut).catch(() => null),
+      renderExportPreviewCut(asset, selection, cut.doc, cut.frameId, row.kind === 'motion', cut.shadowDirection ?? (row.kind === 'motion' ? row.direction : undefined))
+        .then((picture) => cut.flip ? flipPicture(picture) : picture, () => null),
       row.kind === 'direction' ? undefined :
         exportRigFields(cut.doc, cut.frameIds ?? [cut.frameId], asset.blobs, held, cut.hiddenRig).catch(() => undefined)
     ])
@@ -312,8 +306,10 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     ])
     const history = await bundleHistory(asset, published)
     const lastExport = published ? { exportVersion: published.exportJson.exportVersion, at: published.at } : null
+    const { camera, base } = characterViewpoint(await directionDefaults(asset), asset.meta)
+    const gameDirections = camera === 'side' ? [base] : DIRECTION_SETS[camera === 'quarter' ? 'quarter' : 'top-down'].allowed
     const overview = {
-      baseStageId, baseVersion: version?.version ?? null, sideView: false, lastExport, history, historyNote: HISTORY_NOTE,
+      baseStageId, baseVersion: version?.version ?? null, sideView: false, sendShadow: asset.meta.sendShadow === true, baseDirection: base, gameDirections, lastExport, history, historyNote: HISTORY_NOTE,
       rows: [], expectedVersions: { baseStageId, stages: {}, sources: {}, settingsHash: '' }, olderSourceMotions: []
     }
     if (!version) return { ...overview, blockers: [NO_BASE] }
@@ -332,7 +328,9 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
       selection.directions?.document.directions ? false : isSideView(asset).catch(() => false)
     ])
     const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
-    return { ...overview, rows, sideView, blockers, expectedVersions, olderSourceMotions }
+    const set = selection.directions?.document.directions
+    return { ...overview, rows, sideView, blockers, expectedVersions, olderSourceMotions,
+      ...(set && { baseDirection: set.base, gameDirections: DIRECTION_SETS[set.set].allowed }) }
   }))
 }
 
@@ -394,14 +392,20 @@ export async function lastSentParts(asset: AssetHandle, exportVersion: number): 
     return null
   }
   const parts: { label: string; version: number }[] = []
-  for (const stageId of new Set([await exportStageOf(asset), getMethod(asset.meta.method).exportStage])) {
+  const newer: string[] = []
+  const baseStageId = await exportStageOf(asset)
+  const baseStage = new StageStore(asset, baseStageId)
+  const latestBase = await baseStage.latestVersion()
+  for (const stageId of new Set([baseStageId, getMethod(asset.meta.method).exportStage])) {
     const base = await sentIn(new StageStore(asset, stageId))
     if (base !== null) {
       parts.push({ label: '기준 그림', version: base })
       break
     }
   }
-  const newer: string[] = []
+  if (latestBase && await exportedAs(baseStage, latestBase.version) !== exportVersion) newer.push('기준 그림')
+  const directions = latestBase && await bundleDirections(asset, latestBase).catch(() => null)
+  if (directions && await exportedAs(new StageStore(asset, directions.stageId), directions.version) !== exportVersion) newer.push('방향 그림')
   // 리뷰 4: a direction's motion is listed by its own 판 too, named as people read it (「걷기 · 왼쪽 위」).
   const motions = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
   for (const { stage, settings, latest } of motions) {

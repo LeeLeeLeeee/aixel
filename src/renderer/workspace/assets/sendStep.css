@@ -1,0 +1,40 @@
+.send-step {
+  display: grid;
+  grid-template-rows: minmax(140px, 1fr) minmax(140px, auto);
+  min-height: 100%;
+}
+
+.send-step-picture {
+  min-height: 140px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  text-align: center;
+}
+
+.send-step-picture > .hint { align-self: center; }
+.send-step-picture > :not(.hint) { flex: 1; min-width: 0; }
+
+.send-step-details {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 10px 16px;
+  max-height: min(45vh, 360px);
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.send-step-details h3 { margin: 0 0 4px; font-size: 1em; }
+.send-step-details p { margin-block: 4px; }
+.send-step-details ul { margin: 4px 0; padding-inline-start: 20px; }
+.send-step-details li { margin-block: 3px; }
+.send-step-details li > .ws-btn,
+.send-step-details strong + .ws-btn { margin-inline-start: 8px; }
+.send-step-rows { display: flex; flex-wrap: wrap; gap: 4px; }
+.send-step-rows [aria-pressed="true"] { outline: 1px solid currentColor; }
+.send-step-options { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.send-step-options details[open] { flex-basis: 100%; }
+.send-step-options summary { cursor: pointer; }
+.send-step-options details > :not(summary) { margin-top: 6px; }

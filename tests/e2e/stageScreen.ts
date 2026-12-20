@@ -133,23 +133,37 @@ export async function reviewBuiltMotion(page: Page, name: string): Promise<strin
 }
 
 export async function sendBuiltMotion(page: Page): Promise<void> {
+  if (!(await page.locator('.ws-map').count())) {
+    await page.locator('.ws-next').click()
+    const dialog = page.getByRole('dialog', { name: '확인 칸' })
+    await dialog.getByRole('button', { name: '보내기', exact: true }).click()
+    await expect(dialog).toContainText(/\d+번째 묶음/)
+    await dialog.getByRole('button', { name: '닫기', exact: true }).click()
+    return
+  }
+  const label = (await currentStage(page).textContent())?.trim()
   await page.locator('.ws-next').click()
-  const side = page.getByRole('dialog', { name: '확인 칸' })
-  await side.getByRole('button', { name: '보내기', exact: true }).click()
-  await expect(side).toContainText(/\d+번째 묶음/)
-  await side.getByRole('button', { name: '닫기', exact: true }).click()
+  const send = page.getByRole('region', { name: '게임에 보내기', exact: true })
+  await expect(send).toBeVisible()
+  await page.locator('.ws-next').filter({ hasText: /^보내기$/ }).click()
+  await expect(send.getByRole('region', { name: '보낸 묶음' })).toContainText(/\d+번째 묶음/)
+  if (label) await openStage(page, label)
 }
 
 export async function openTaskSend(page: Page, rowName = '기준 그림'): Promise<void> {
   await expect(page.locator('.ws').or(page.locator('.task-strip')).first()).toBeVisible()
-  if (await page.locator('.task-strip').isVisible()) await taskCard(page, '게임에 보내기').click()
-  else {
-    if (!(await page.locator('[data-workspace-touch]').isVisible())) await toTaskScreen(page, '픽셀 손질')
-    await openStage(page, /^보내기$/)
+  if (await page.locator('.task-strip').isVisible()) {
+    await taskCard(page, '게임에 보내기').click()
+    await expect(page.getByRole('heading', { level: 1, name: '게임에 보내기', exact: true })).toBeVisible()
+    const row = page.getByRole('table', { name: '보낼 판' }).getByRole('button', { name: `${rowName} 비교 보기`, exact: true })
+    await row.click()
+    await expect(row).toHaveAttribute('aria-pressed', 'true')
+    return
   }
-  await expect(page.getByRole('heading', { level: 1, name: '게임에 보내기', exact: true })).toBeVisible()
-  const plan = page.getByRole('table', { name: '보낼 판', exact: true })
-  const row = plan.getByRole('button', { name: `${rowName} 비교 보기`, exact: true })
+  await openStage(page, /^보내기$/)
+  const send = page.getByRole('region', { name: '게임에 보내기', exact: true })
+  await expect(send).toBeVisible()
+  const row = send.getByRole('region', { name: '보낼 것' }).getByRole('button', { name: new RegExp(`^${rowName} ·`) })
   await row.click()
   await expect(row).toHaveAttribute('aria-pressed', 'true')
 }

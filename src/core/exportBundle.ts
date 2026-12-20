@@ -644,6 +644,19 @@ async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: Ren
   return shading ? underShadow(shading, { name: '', doc: document, frameIds: document.frames.map(({ id }) => id), ...(dir && { dir }) }, ctx, body) : body
 }
 
+/** First cut of the same finished picture that would be written to the bundle. */
+export async function renderExportPreviewCut(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectExportPreview>>,
+  document: PixelDocument, frameId: string, motion: boolean, dir?: string): Promise<Rgba> {
+  const ctx = { blobs: asset.blobs }
+  const body = finished(asset, document, await renderFrame(withoutShadow(document), ctx, frameId, motion ? PREVIEW_KINDS : BODY_KINDS))
+  const { shading, stills } = selection
+  if (!shading) return body
+  const still = stills.find(picture => picture.doc === document && picture.dir === dir && picture.frameIds.includes(frameId))
+  const picture: ShadedPicture = { name: still?.name ?? '', doc: document, frameIds: [frameId], dir, groundRow: still?.groundRow }
+  if (await shadowProblem(shading, picture, selection.doc)) return body
+  return underShadow(shading, picture, ctx, body)
+}
+
 /** B13: lays the 바닥 그림자 under a picture the bundle already holds (`<name>.png`, finished, from its cuts). */
 async function shadeFile(shading: Shading, out: MethodExport, picture: ShadedPicture, ctx: RenderContext): Promise<void> {
   const path = `${picture.name}.png`

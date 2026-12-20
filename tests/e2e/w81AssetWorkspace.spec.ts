@@ -816,31 +816,27 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await page.setViewportSize({ width: 1280, height: 720 })
       await shot(page, '1-first-motion')
 
-      // 자세만 보내기: the box at the right, the picture in the middle of the 824 left, the timeline where it was.
+      // 자세만 보내기는 곁 칸 없이 지도에서 그림 칸만큼 넓게 열린다.
       const wide = await box(page, '.ws-canvas-area')
-      // W82: 자세만 보내기는 「보내기」 탭에서(둘째 줄이 1280에 들어가도록 같은 일의 단추는 하나만).
+      const previous = (await currentStage(page).textContent()) ?? '새 동작'
       const sendTab = page.locator('.ws-map [data-tab="send"]')
       await sendTab.focus()
       await page.keyboard.press('Enter')
-      const side = page.getByRole('dialog', { name: '확인 칸' })
-      await expect(side).toContainText('동작 없음 · 자세만')
+      const send = page.getByRole('region', { name: '게임에 보내기', exact: true })
+      await expect(send).toContainText('동작 없음 · 자세만')
       await expect(sendTab).toBeFocused()
-      const area = await box(page, '.ws-canvas-area')
-      // W82: 도구 48, 그림 1120에서 확인 칸 280을 뺀 840. W87: 새 동작 자리 시간표는 원본 동작의 컷.
-      expect(area.x).toBe(48)
-      expect(area.width).toBe(840)
-      expect((await box(page, '.ws-side')).x).toBeGreaterThanOrEqual(888)
-      await expect(page.locator('.ws-timeline')).toHaveCount(1)
-      const picture = await box(page, '.ws-canvas-area canvas')
-      expect(Math.abs(picture.x + picture.width / 2 - (48 + 840 / 2))).toBeLessThanOrEqual(2)
-      await expect(next).toHaveText('확인 칸 닫기')
-      await shot(page, '2-pose-send')
-      await side.getByRole('button', { name: '보내기', exact: true }).click()
-      await expect(side).toContainText('1번째 묶음')
-      // The pose alone goes as the 기준 그림 (one cut), as on the old send.
-      expect(Object.keys((await bundle()).motions)).toEqual(['기준그림'])
-      await side.getByRole('button', { name: '닫기' }).click()
       await expect(page.locator('.ws-side')).toHaveCount(0)
+      const area = await box(page, '.send-step')
+      expect(area.width).toBeGreaterThanOrEqual(wide.width)
+      const picture = await box(page, '.send-step-picture')
+      expect(Math.abs(picture.x + picture.width / 2 - (area.x + area.width / 2))).toBeLessThanOrEqual(2)
+      await expect(next).toHaveText('보내기')
+      await shot(page, '2-pose-send')
+      await next.click()
+      await expect(send.getByRole('region', { name: '보낸 묶음' })).toContainText('1번째 묶음')
+      expect(Object.keys((await bundle()).motions)).toEqual(['기준그림'])
+      await openTab(page, previous)
+      await expect(send).toHaveCount(0)
       expect(await box(page, '.ws-canvas-area')).toEqual(wide)
 
       // 2. 걷기 만들기: the app builds the poses, the stand-in Codex draws the six cuts.
@@ -925,18 +921,17 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect.poll(async () => (await (await motionStage()).latestVersion())?.version ?? 0, { timeout: 60_000 }).toBe(1)
       await expect(next).toHaveText('게임에 보내기')
       await next.click()
-      const side = page.getByRole('dialog', { name: '확인 칸' })
-      await expect(side).toContainText('✓걷기 1판 · 6컷')
+      const send = page.getByRole('region', { name: '게임에 보내기', exact: true })
+      await expect(send).toContainText('걷기 · 1판 · 6컷')
       await shot(page, '6-walk-send')
-      await side.getByRole('button', { name: '보내기', exact: true }).click()
-      await expect(side).toContainText('2번째 묶음')
+      await next.click()
+      await expect(send.getByRole('region', { name: '보낸 묶음' })).toContainText('2번째 묶음')
       const sent = await bundle()
       // As on the old send: the 기준 그림 and the walk.
       expect(Object.keys(sent.motions).sort()).toEqual(['걷기', '기준그림'])
       const version = (await (await motionStage()).latestVersion())!
       expect(version.document.frames.map(({ id }) => id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
       expect(sent.motions['걷기'].cutIds).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
-      await side.getByRole('button', { name: '닫기' }).click()
 
       // 다시 연 앱에서도 시트 방식의 몸 확정 조건을 검사한다.
       await page.locator('.ws-map [data-tab="new"]').click()
@@ -979,8 +974,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
         })
       }, 'export:inspect-character-send')
       await openTab(page, /^보내기/)
-      await expect(side).toContainText('옛 기준')
-      await side.getByRole('button', { name: '보내기', exact: true }).click()
+      await expect(send).toContainText('옛 기준')
+      await next.click()
       const oldMotions = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
       await expect(oldMotions).toBeVisible()
       await shot(page, '8-old-pose')
@@ -1271,7 +1266,7 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
 
       // 받는 곳: the game the character was made for.
       await menu(/^보내기/)
-      await expect(page.getByRole('dialog', { name: '확인 칸' })).toContainText('aixel 보관함 →')
+      await expect(page.getByRole('region', { name: '게임에 보내기', exact: true }).getByText(/^받는 곳 ·/)).toBeVisible()
     })
   } finally {
     await fixture.dispose()

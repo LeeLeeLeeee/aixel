@@ -56,31 +56,27 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
       await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false }) })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const next = page.locator('.ws-next')
-      const box = page.getByRole('dialog', { name: '확인 칸' })
+      const box = page.getByRole('region', { name: '게임에 보내기', exact: true })
       const shot = (name: string, target = page) => {
         const file = `09-${name}.png`
         const output = process.env.W97_WALK_SHOTS
         return target.screenshot({ path: output ? join(output, file) : testInfo.outputPath(file) })
       }
       const showSend = () => openStage(page, /^보내기/)
-      const send = () => box.getByRole('button', { name: '보내기', exact: true }).click()
+      const send = () => next.filter({ hasText: /^보내기$/ }).click()
       await button('톨').first().click()
 
       await test.step('「보내기」 → 「게임에 보내기」 → 「받는 곳」, 「보낼 판」, 「동작」, 「방향」', async () => {
         await showSend()
         await expect(box).toContainText('동작 없음 · 자세만')
-        await expect(box).toContainText('aixel 보관함 → ' + gameName)
-        await expect(box.getByText('받는 곳', { exact: true })).toBeVisible()
-        await expect(box.getByText('보낼 판', { exact: true })).toBeVisible()
-        await expect(box.locator('dt')).toHaveText(['받는 곳', '보낼 판', '동작', '방향'])
+        await expect(box.getByRole('region', { name: '보낼 것' })).toBeVisible()
+        const receiving = box.getByText(/^받는 곳 ·/)
+        await expect(receiving).toContainText(gameName)
+        await receiving.click()
         await expect(box).toContainText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')
         await shot('01-pose-only')
-        await box.getByRole('button', { name: '자세히', exact: true }).click()
-        await expect(page.getByRole('heading', { name: '게임에 보내기' })).toBeVisible()
-        await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
-        await button('작업으로 돌아가기').click()
+        await page.locator('.ws-map [data-tab="new"]').click()
         await expect(box).toHaveCount(0)
-        await button('＋ 동작').click()
         for (const motion of ['걷기', '등불 휘두르기']) {
           if (motion !== '걷기') {
             await page.locator('.ws-crumb-menu').first().click()
@@ -96,10 +92,9 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
           await expect(next).toHaveText(motion + ' 확정', { timeout: 60_000 })
           if (motion === '걷기') {
             await showSend()
-            await expect(box.locator('.wa-side-head')).toContainText('기준 그림만 보냄')
-            await expect(box).toContainText('걷기 제외')
+            await expect(box.getByRole('region', { name: '보낼 것' })).toContainText('동작 없음 · 자세만')
+            await expect(box.getByRole('region', { name: '빠지는 것' })).toContainText(/걷기 · .*확정/)
             await shot('01-excluded')
-            await box.getByRole('button', { name: '닫기' }).click()
             await button('라이브러리').click()
             await expect(page.getByText('걷기 확정 전', { exact: true })).toBeVisible()
             await shot('01-library-todo')
@@ -111,11 +106,12 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
           await expect(next).toHaveText('게임에 보내기')
         }
         await next.click()
-        await expect(box).toContainText('걷기 1판 · 6컷')
-        await expect(box).toContainText('등불 휘두르기 1판 · 4컷')
+        await expect(box).toContainText('걷기 · 1판 · 6컷')
+        await expect(box).toContainText('등불 휘두르기 · 1판 · 4컷')
         await expect(box).toContainText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')
+        await box.getByText(/^받는 곳 ·/).click()
+        await expect(box.getByText('옆모습 1장 · 게임에서 왼쪽을 볼 때 좌우 반전')).toBeVisible()
         await shot('01-motions')
-        await box.getByRole('button', { name: '닫기' }).click()
       })
 
       await test.step('「옛 기준 동작과 함께 보내기」 → 「동작 먼저 고치기」 또는 「그대로 보내기」', async () => {
@@ -145,7 +141,7 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await showSend()
         await send()
         const old = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
-        await expect(box).toHaveCount(0)
+        await expect(box).toBeVisible()
         await expect(old).toBeVisible()
         const warning = page.getByRole('region', { name: '옛 기준 동작', exact: true })
         await expect(warning).toContainText('걷기')
@@ -161,9 +157,9 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
 
       await test.step('「게임에 보내기」', async () => {
         await button('그대로 보내기').click()
-        const archive = page.getByRole('region', { name: 'aixel 보관함', exact: true })
+        const archive = page.getByRole('region', { name: '보낸 묶음', exact: true })
         await expect(archive).toContainText('1번째 묶음')
-        await expect(archive).toContainText('「aixel에서 가져오기」')
+        await expect(archive.getByRole('button', { name: '보낸 묶음 폴더 보기' })).toBeEnabled()
         await shot('03-sent')
         const bundle = JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8'))
         expect(bundle.motions['걷기'].cutIds).toHaveLength(6)
@@ -345,10 +341,8 @@ test('9-1. 몸 틀 없이 보내기에서 손질로 돌아가기', async ({}, te
     await fixture.run(async (page) => {
       await page.getByRole('button', { name: '그림만 만든 캐릭터', exact: true }).click()
       await openTaskSend(page)
-      const back = page.getByRole('button', { name: '작업으로 돌아가기', exact: true })
-      await expect(back).toBeEnabled()
       await page.screenshot({ path: output ? join(output, '09-bodyless-send.png') : testInfo.outputPath('09-bodyless-send.png') })
-      await back.click()
+      await openStage(page, /^손질$/)
       await expect(currentStage(page)).toHaveText('손질')
       await expect(page.locator('[data-workspace-touch]')).toBeVisible()
       await expect(page.getByRole('button', { name: '라이브러리', exact: true })).toBeVisible()
