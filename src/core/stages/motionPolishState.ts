@@ -2,7 +2,8 @@ import { join } from 'node:path'
 import type { PixelDocument } from '../methods/pixel/document'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
-import type { StageStore } from '../stage'
+import type { JsonValue } from '../json'
+import { documentHash, type StageStore } from '../stage'
 import { copyMotionCut, motionParts } from './motionLayers'
 import { adjacentKeys, type PolishPlan } from './motionPolish'
 import { motionResultChecks } from './motionResultChecks'
@@ -45,9 +46,49 @@ export function outdatedCuts(state: PolishState, plan = state.plan) {
   return plan.cuts.filter((cut, i) => state.received[cut.id] && state.received[cut.id] !== sourceHash(plan, i)).map(c => c.id)
 }
 
+// Keep accepted images by cut ID. A new cut starts from its projected pose, never from its old slot.
+export function reframePolish(previous: PolishState | null, plan: PolishPlan): PolishState {
+  const raw = structuredClone(plan.raw)
+  const shaded = structuredClone(plan.shaded)
+  const received: PolishState['received'] = {}
+  for (const { id } of plan.cuts) {
+    if (!previous?.received[id]) continue
+    copyMotionCut(raw, previous.raw, id)
+    copyMotionCut(shaded, previous.shaded, id)
+    received[id] = previous.received[id]
+  }
+  return { plan, raw, shaded, received, tool: previous?.tool }
+}
+
+// The pose step has already set the new frame IDs and removed obsolete cels.
+export async function syncPolishCuts(stage: StageStore<PixelDocument>, previous: PolishState, plan: PolishPlan) {
+  const { document } = await stage.readDraft()
+  if (document.frames.length !== plan.cuts.length || document.frames.some((f, i) => f.id !== plan.cuts[i].id)) {
+    throw new Error('컷 구성이 바뀌었습니다. 자세를 다시 확인해 주세요.')
+  }
+  const state = reframePolish(previous, plan)
+  const added = plan.cuts.filter(c => !previous.plan.cuts.some(old => old.id === c.id))
+  const layers = structuredClone(document.layers)
+  for (const layer of layers) {
+    if (layer.kind !== 'pixel' && layer.kind !== 'fx') continue
+    const base = plan.shaded.layers.find(l => l.id === layer.id)
+    if (base?.kind !== layer.kind) continue
+    for (const { id } of added) {
+      if (base.cels[id] && !layer.cels[id]) layer.cels[id] = base.cels[id]
+    }
+  }
+  // Link the generated pictures and their receipt history so undo cannot detach one from the other.
+  await stage.saveEdit({
+    author: 'tool:motion-polish', reason: '새 구성의 컷 초안', baseHash: documentHash(document),
+    changes: hashJson(layers) === hashJson(document.layers) ? [] : [{ type: 'value', path: ['layers'],
+      before: document.layers as unknown as JsonValue, after: layers as unknown as JsonValue }],
+    linked: [{ name: 'polish.json', after: state as unknown as JsonValue }]
+  })
+}
+
 export function recordPolish(previous: PolishState | null, plan: PolishPlan, selected: string[], raw: PixelDocument, shaded: PixelDocument, tool: PolishState['tool']): PolishState {
-  const state = { plan, raw: structuredClone(previous?.raw ?? plan.raw), shaded: structuredClone(previous?.shaded ?? plan.shaded),
-    received: { ...previous?.received }, tool }
+  const state = reframePolish(previous, plan)
+  state.tool = tool
   for (const [i, cut] of plan.cuts.entries()) {
     if (!selected.includes(cut.id)) continue
     copyMotionCut(state.raw, raw, cut.id)
