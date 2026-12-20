@@ -160,7 +160,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
         <div className="ws-bar-tools">{p.bar}</div>
         <span className="ws-state" role="status" title={p.stateDetail ?? p.state}>{p.state}</span>
         <RunLoginButton run={p.todo?.run} />
-        {p.next?.ai ? <RunButton pick={p.next.ai} className="ws-next" label={p.next.label} disabled={!!p.next.disabledWhy} onClick={p.next.run} /> : p.next ? (
+        {p.next?.ai ? <RunButton pick={p.next.ai} className="ws-next" label={p.next.label} disabled={!!p.next.disabledWhy}
+          title={p.next.disabledWhy ?? undefined} onClick={p.next.run} /> : p.next ? (
           <button type="button" className="ws-next" disabled={!!p.next.disabledWhy} title={p.next.disabledWhy ?? undefined} onClick={p.next.run}>
             {p.next.label}
           </button>

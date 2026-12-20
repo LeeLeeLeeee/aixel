@@ -1087,6 +1087,7 @@ test('fix9 손질 실행 중 후보를 못 찾아도 직접 칠하기로 있는 
     await pixel.replaceDraft(pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(image), 'png')), 'human', draft.origin!, draft)
     if (!(await touchWorkspace(page).isVisible())) await button(page, '픽셀 손질로 돌아가기').click()
     await expect(touchWorkspace(page)).toBeVisible()
+    await expect(touchWorkspace(page).getByText('그림 없음', { exact: true })).toBeVisible()
     await shot(page, 'fix9-unprepared')
     const back = await paintInEditor(page, asset, [[9, 9]], 'task')
     await back.click()
