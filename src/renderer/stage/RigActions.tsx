@@ -7,6 +7,7 @@ import { settingByKey } from '../../shared/checkSettings'
 import type { RigRunJob, RunView } from '../../shared/runs'
 import type { StageGraph, StageResult, StageTarget, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
+import type { WorkspaceCommand } from '../workspace/contract'
 import { usualTime } from '../workspace/runWaitWords'
 import { RunButton, RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { AiNote, cleanAiNote } from './AiNote'
@@ -23,7 +24,7 @@ import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
  */
 export function useRigActions({
   stage, graph, traits, stages, runs, target, pickedWorker, once, busy, going, waiting, checks, checkSettings,
-  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId
+  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId, mappedDirections = false
 }: {
   stage: StageView
   graph: StageGraph
@@ -31,6 +32,7 @@ export function useRigActions({
   stages: StageView[]
   runs: RunView[]
   todoRunId?: string
+  mappedDirections?: boolean
   target: StageTarget
   pickedWorker: ReturnType<typeof useRunChoice>
   once: (job: () => Promise<void>) => Promise<void>
@@ -178,6 +180,34 @@ export function useRigActions({
     })
   }
 
+  const directionReview = directionRecheck && stage.draft ? (
+        <div className="rig-actions">
+          <button type="button" className="btn btn-sm" disabled={directionRecheckWhy !== null} onClick={() => void checks.runCheck()}>방향 다시 검사 · AI 없이</button>
+          <p className={!directionRecheckWhy && directionRecheckFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>
+            {directionRecheckWhy ?? directionRecheckFailed ?? '방향 그림 AI 검토 꺼짐 · 앱 검사만'}
+          </p>
+          <div className="stage-review-login" />
+        </div>
+      ) : (traits.parts || traits.directions) && stage.draft ? (
+        <div className="rig-actions">
+          <RunButton pick={review} label={traits.parts ? '부위 검토 요청' : '방향 검토 요청'} usual={reviewTime} generations={0}
+            disabled={!!reviewWhy} onClick={() => void checks.runCheck(review.choice)} />
+          <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed}</p>
+          <div className="stage-review-login">{reviewLogin}</div>
+        </div>
+      ) : null
+
+  const directionReviewCommand: WorkspaceCommand | null = !mappedDirections || !stage.draft ? null : directionRecheck
+    ? { id: 'directions-app-check', label: '방향 다시 검사 · AI 없이', disabledWhy: stage.heldWhy ?? directionRecheckWhy,
+      run: () => void checks.runCheck() }
+    : { id: 'directions-ai-check', label: '방향 검토', disabledWhy: stage.heldWhy ?? reviewWhy,
+      aiOptions: <RunChoiceFields pick={review} />, run: () => void checks.runCheck(review.choice) }
+  const directionFailure = mappedDirections && stage.draft
+    ? directionRecheck ? directionRecheckFailed : reviewFailed : null
+  const directionStatus = mappedDirections && stage.draft
+    ? directionRecheck ? directionRecheckWhy ?? directionFailure ?? '방향 그림 AI 검토 꺼짐 · 앱 검사만'
+      : reviewWhy ?? directionFailure : null
+
   const cards = (
     <>
       {posesStage && stage.draft ? (
@@ -194,22 +224,9 @@ export function useRigActions({
           ) : null}
         </div>
       ) : null}
-      {directionRecheck && stage.draft ? (
-        <div className="rig-actions">
-          <button type="button" className="btn btn-sm" disabled={directionRecheckWhy !== null} onClick={() => void checks.runCheck()}>방향 다시 검사 · AI 없이</button>
-          <p className={!directionRecheckWhy && directionRecheckFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>
-            {directionRecheckWhy ?? directionRecheckFailed ?? '방향 그림 AI 검토 꺼짐 · 앱 검사만'}
-          </p>
-          <div className="stage-review-login" />
-        </div>
-      ) : (traits.parts || traits.directions) && stage.draft ? (
-        <div className="rig-actions">
-          <RunButton pick={review} label={traits.parts ? '부위 검토 요청' : '방향 검토 요청'} usual={reviewTime} generations={0}
-            disabled={!!reviewWhy} onClick={() => void checks.runCheck(review.choice)} />
-          <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed}</p>
-          <div className="stage-review-login">{reviewLogin}</div>
-        </div>
-      ) : null}
+      {!mappedDirections && directionReview}
+      {directionStatus && <p className={directionFailure ? "hint hint-warn stage-review-status" : "hint stage-review-status"}
+        tabIndex={directionFailure ? 0 : undefined}>{directionStatus}</p>}
       {(traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
         <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => onStage(MANNEQUIN_STAGE)} />
       ) : null}
@@ -307,6 +324,7 @@ export function useRigActions({
       setPassReason('')
       setRequest((previous) => previous?.job === 'fix-look' ? null : previous)
     },
+    directionReviewCommand,
     cards
   }
 }

@@ -106,9 +106,11 @@ export async function modelBehind(asset: AssetHandle, partsRef: InputRef | undef
 }
 
 export function initialDirectionSet(meta: AssetHandle['meta'], model: MannequinFit | null, game: { view: 'top' | 'side'; camera?: CharacterCamera }): DirectionSet {
-  const { base } = characterViewpoint(game, meta)
-  const set = meta.directionSet ?? 'top-down'
-  if (!model || set === 'quarter') return { set, base, drawn: {}, flip: {} }
+  // An attached set defines 07 even if an older request lacks the game's camera.
+  const point = characterViewpoint(meta.directionSet ? { camera: meta.directionSet } : game, meta)
+  const { base } = point
+  const set = point.singleOnly ? 'top-down' : point.camera
+  if (!model || point.camera !== 'top-down') return { set, base, drawn: {}, flip: {} }
   const facing = (Object.keys(DIRECTION_AZIMUTH) as Direction[]).find((name) => DIRECTION_AZIMUTH[name] === model.view.azimuth)
   return { set, base: facing === 'e' || facing === 's' ? facing : base, drawn: {}, flip: {} }
 }

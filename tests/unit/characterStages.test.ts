@@ -12,7 +12,7 @@ import { type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import {
-  acceptFreshDocument, acceptPixelStage, addDirections, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, listStages,
+  acceptFreshDocument, acceptPixelStage, addDirections, addMannequin, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, listStages,
   openStage, pickCandidate, prepareDesignRun, prepareStageRun, readDesignOutputs, restorePreparedRun, runPixelStage, serializePreparedRun
 } from '../../src/core/stages'
 import { probePixelGrid } from '../../src/core/stages/runs'
@@ -162,6 +162,9 @@ describe('픽셀 캐릭터 단계', () => {
     await expect(createCharacter(lib.root, { ...input, gameId: 'quarter', directionSet: 'top-down' })).rejects.toThrow('쿼터뷰 게임은 쿼터뷰 대각 4방향 세트만 씁니다')
     const quarter = await createCharacter(lib.root, { ...input, gameId: 'quarter' })
     const quarterTarget = { root: lib.root, assetId: quarter.asset.meta.assetId }
+    expect((await listStages(quarterTarget)).graph.directionSetsToAdd).toEqual([])
+    await expect(addDirections(quarterTarget, 'quarter')).rejects.toThrow('모형 단계')
+    await addMannequin(quarterTarget, { id: 'humanoid', version: 1 })
     expect((await listStages(quarterTarget)).graph.directionSetsToAdd).toEqual(['quarter'])
     await addDirections(quarterTarget, 'quarter')
     expect((await listStages(quarterTarget)).graph).toMatchObject({ directionSet: 'quarter', directionSetsToAdd: [], directionSetsBlocked: [] })
@@ -187,7 +190,7 @@ describe('픽셀 캐릭터 단계', () => {
     const made = await createCharacter(lib.root, { name: '정찰병', request: '정찰병', gameId: 'old' })
     const target = { root: lib.root, assetId: made.asset.meta.assetId }
     expect(made.defaults.camera).toBeUndefined()
-    expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down', 'quarter'])
+    expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
     await write('top-down')
     expect((await listStages(target)).graph.directionSetsToAdd).toEqual(['top-down'])
     await expect(addDirections(target, 'quarter')).rejects.toThrow('탑다운 게임은')

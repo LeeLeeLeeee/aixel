@@ -13,6 +13,7 @@ export function CharacterStageFrame(p: {
   onLibrary: () => void
   state: string
   next?: WorkspaceCommand | null
+  secondary?: NonNullable<CharacterNavigation['todo']>['secondary']
   bar?: ReactNode
   canvasBar?: React.ComponentProps<typeof WorkspaceFrame>['canvasBar']
   note?: ReactNode
@@ -27,7 +28,8 @@ export function CharacterStageFrame(p: {
   const nav = p.navigation ?? inherited
   if (!nav?.map) return <>{p.legacy}{p.children}</>
   const map = p.leave ? nav.map.map(step => step.open && p.leave ? { ...step, open: p.leave(step.open) } : step) : nav.map
-  return <WorkspaceFrame {...nav} map={map} root={p.root} crumbs={[{ label: mapWords.library, onClick: p.onLibrary }]}
+  const todo = nav.todo && p.secondary ? { ...nav.todo, secondary: p.secondary } : nav.todo
+  return <WorkspaceFrame {...nav} map={map} todo={todo} root={p.root} crumbs={[{ label: mapWords.library, onClick: p.onLibrary }]}
     state={p.state} next={p.next ?? null} note={p.note} tools={null} palette={null} bar={p.bar} canvasBar={p.canvasBar}
     checks={p.checks ?? []} selectedCheck={p.selectedCheck} onCheck={p.onCheck} openCheckSettings={p.openCheckSettings}
     characterCheckSettings={p.characterCheckSettings} info="" showCanvasBackground

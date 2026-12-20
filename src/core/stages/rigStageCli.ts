@@ -12,7 +12,7 @@ import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
-import { PARTS } from './character'
+import { directionDefaults, PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
 import { completeRigRedraw, prepareRigRedraw } from './rigRedraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
@@ -28,10 +28,10 @@ import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 const directionNames = DIRECTION_WORDS
 
-function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null): { set: DirectionSet; selected: Direction[] } {
+async function directionsOf(prepared: PreparedStageRun, model: MannequinFit | null): Promise<{ set: DirectionSet; selected: Direction[] }> {
   const picked = prepared.task.kind === 'stage' || prepared.task.kind === 'redo' ? prepared.task.directions : undefined
   const previous = prepared.baseDocument?.directions
-  const set = previous ?? initialDirectionSet(prepared.asset.meta, model, prepared.spec.defaults)
+  const set = previous ?? initialDirectionSet(prepared.asset.meta, model, await directionDefaults(prepared.asset, prepared.spec))
   const allowed: readonly Direction[] = DIRECTION_SETS[set.set].allowed
   const selected = picked ?? (previous ? Object.keys(previous.drawn) as Direction[] : [])
   if (!selected.length) throw new Error('그릴 방향을 하나 이상 골라 주세요.')
@@ -82,7 +82,12 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
   } else if (aiCheck.text) {
     checks.push(aiCheck)
   }
-  const artifacts = { checks, skipped, proposals: [] }
+  const located = checks.map((check) => {
+    const direction = check.id.split('-', 1)[0] as Direction
+    const frameId = baseDocument.directions?.drawn[direction]
+    return frameId ? { ...check, frameId } : check
+  })
+  const artifacts = { checks: located, skipped, proposals: [] }
   await graphLock(asset, async () => {
     guard()
     await assertStageInputs(prepared)
@@ -117,7 +122,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   await mkdir(dir, { recursive: true })
   const base = await body(asset, setup)
   const model = await modelBehind(asset, prepared.inputs[0])
-  const { set, selected } = directionsOf(prepared, model)
+  const { set, selected } = await directionsOf(prepared, model)
   const images = []
   // M10f: with a 모형 the direction's guide replaces the stick-figure reference (design 7-3).
   const reference = model ? undefined : prepared.spec.references.find(({ name }) => /방향|각도|측면|후면|direction|turnaround/i.test(name))
@@ -191,7 +196,7 @@ export async function completeRigStageCli(
 
   const { setup } = await setupInputs(prepared)
   const model = await modelBehind(asset, prepared.inputs[0])
-  const { set, selected } = directionsOf(prepared, model)
+  const { set, selected } = await directionsOf(prepared, model)
   const base = await body(asset, setup)
   const targets = model ? directionTargets(model, set.base, selected, base) : {}
   const previous = baseDocument.directions

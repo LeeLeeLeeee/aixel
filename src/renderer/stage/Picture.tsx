@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { DIRECTION_WORDS, type DirectionPicture } from '../../shared/rig'
+import { DIRECTION_WORDS, type Direction, type DirectionPicture } from '../../shared/rig'
 import type { CleanCellSpan } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { fitScale, loadImage, pixels, useImageSize } from '../common/images'
@@ -508,38 +508,94 @@ export function Crop({ src, cell, cells = 16, px = 80, whole = false }: { src: s
   return <canvas ref={canvas} className="crop" width={px} height={px} />
 }
 
-const DIRECTION_KIND_WORDS: Record<DirectionPicture['kind'], string> = { base: ' · 기준 그림', drawn: '', flip: ' · 좌우 뒤집음' }
+function directionCaption(picture: DirectionPicture): string {
+  const label = DIRECTION_WORDS[picture.direction]
+  if (picture.kind === 'base') return `${label} · 기준 그림`
+  if (picture.kind === 'flip') return `${label} · ${DIRECTION_WORDS[picture.flipFrom]} 반전`
+  return label
+}
 
-/** 07 방향: every direction side by side with its name, the base first (the slider shows only one cut). */
-/**
- * The pictures per direction in a row. `compare`: another version's row above, for 판 비교 (both rows the same size).
- * `marks`: check cells drawn on the picture of that frame (07 checks name the direction's frame).
- */
-export function DirectionStrip({ pictures, label, backdrop, compare = null, marks = null, opacity }: {
+/** Compare the same directions in both rows, and keep check marks on their own frame. */
+export function DirectionStrip({ pictures, label, backdrop, compare = null, marks = null, opacity, wipe, slots, draw, version }: {
   pictures: DirectionPicture[]
   label: string
   backdrop: Backdrop
   compare?: { pictures: DirectionPicture[]; label: string } | null
   marks?: { frameId: string; marks: Mark[] } | null
   opacity?: number
+  wipe?: boolean
+  slots?: Direction[]
+  draw?: { run: (direction: Direction) => void; why: string | null; base: Direction | null }
+  version?: string
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement | null>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  const [previewDirection, setPreviewDirection] = useState<Direction | null>(null)
+  const previewPictures = (slots ?? pictures.map(({ direction }) => direction))
+    .flatMap((direction) => pictures.filter((picture) => picture.direction === direction))
+  const previewIndex = previewPictures.findIndex(({ direction }) => direction === previewDirection)
+  const preview = previewPictures[previewIndex]
+  const previewOpen = !!preview
+  useLayoutEffect(() => {
+    if (previewOpen) close.current?.focus()
+  }, [previewOpen])
+  const dismiss = (): void => {
+    setPreviewDirection(null)
+    opener.current?.focus()
+  }
+  const move = (delta: number): void => {
+    const next = previewPictures[(previewIndex + delta + previewPictures.length) % previewPictures.length]
+    if (next) setPreviewDirection(next.direction)
+  }
   const box = useBoxSize(ref)
   const gap = 16
-  const count = Math.max(1, pictures.length, compare?.pictures.length ?? 0)
-  // Room above for the tag and below for the names; two rows share the height.
-  const rowHeight = compare ? (box.height - 64) / 2 - 64 : box.height - 120
+  const count = Math.max(1, slots?.length ?? pictures.length, compare?.pictures.length ?? 0)
+  const overlaid = compare && (wipe || opacity !== undefined)
+  const rowHeight = compare && !overlaid ? (box.height - 64) / 2 - 64 : box.height - 120
   const side = Math.floor(Math.max(48, Math.min((box.width - gap * (count + 1)) / count, rowHeight)))
-  const overlaid = compare && opacity !== undefined
   const row = (list: DirectionPicture[], marked: boolean): React.JSX.Element => (
-    <div className="dir-strip-row">
-      {list.map((picture) => (
-        <figure key={picture.direction} className="dir-pic">
-          <Mini src={picture.preview} width={side} height={side}
-            marks={marked && marks && picture.frameId === marks.frameId ? marks.marks : undefined} />
-          <figcaption>{DIRECTION_WORDS[picture.direction]}{DIRECTION_KIND_WORDS[picture.kind]}</figcaption>
+    <div className="dir-strip-row" onKeyDown={slots ? (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.dir-view'))
+      const index = buttons.findIndex((button) => button === event.target)
+      if (index < 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      buttons[(index + (event.key === 'ArrowLeft' ? -1 : 1) + buttons.length) % buttons.length]?.focus()
+    } : undefined}>
+      {(slots ?? list.map(({ direction }) => direction)).map((direction) => {
+        const picture = list.find((item) => item.direction === direction)
+        const before = marked && overlaid ? compare.pictures.find((item) => item.direction === direction) : undefined
+        const frameMarks = marked && marks && picture?.frameId === marks.frameId ? marks.marks : undefined
+        const source = picture?.kind === 'drawn' ? list.find((item) => item.kind === 'flip' && item.flipFrom === direction && !slots?.includes(item.direction)) : undefined
+        const caption = picture ? directionCaption(picture) : DIRECTION_WORDS[direction]
+        const show = (event: React.MouseEvent<HTMLButtonElement>): void => {
+          opener.current = event.currentTarget
+          setPreviewDirection(direction)
+        }
+        const mini = picture ? <Mini src={picture.preview} width={side} height={side} marks={frameMarks} /> : null
+        const empty = <div className="dir-empty" style={{ width: side, height: side }}>아직 그림 없음</div>
+        const onlyOne = marked && overlaid && Boolean(picture) !== Boolean(before)
+        return <figure key={direction} className="dir-pic" data-direction={direction}>
+          {onlyOne ? <div className="dir-unpaired">
+            {before ? <Mini src={before.preview} width={side} height={side} /> : mini}
+            <span>{before ? '아래 그림' : '위 그림'}</span>
+            <span className="dir-empty">{before ? '위 그림' : '아래 그림'} · 아직 그림 없음</span>
+          </div> : picture ? before ? <Slider before={before.preview} after={picture.preview} beforeLabel="" afterLabel=""
+            backdrop={backdrop} marks={frameMarks ?? []} opacity={opacity} side={side} /> : slots && marked ?
+            <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{mini}</button> : mini : empty}
+          <figcaption>{picture && (before || onlyOne) && slots ? <button type="button" className="dir-view" aria-label={`${caption} 미리 보기`} onClick={show}>{caption}</button> : caption}
+            {picture?.kind === 'base' && picture.inputVersion ? ` · ${picture.inputVersion}판` : ''}
+            {picture && marked && version && picture.kind === 'drawn' ? ` · ${version}` : ''}
+            {source ? ` · 이 그림을 반전해 ${DIRECTION_WORDS[source.direction]}에 사용` : ''}</figcaption>
+          {marked && draw && direction !== draw.base && (!picture || picture.kind === 'flip') ?
+            <button type="button" className="btn btn-sm dir-request" disabled={!!draw.why} title={draw.why ?? undefined}
+              onClick={() => draw.run(direction)}>{DIRECTION_WORDS[direction]} 그리기 · AI ▾</button> : null}
+          {marked && draw && source ? <button type="button" className="btn btn-sm dir-request" disabled={!!draw.why}
+            title={draw.why ?? undefined} onClick={() => draw.run(source.direction)}>{DIRECTION_WORDS[source.direction]} 그리기 · AI ▾</button> : null}
         </figure>
-      ))}
+      })}
     </div>
   )
   return (
@@ -548,21 +604,27 @@ export function DirectionStrip({ pictures, label, backdrop, compare = null, mark
         {compare ? <p className="dir-strip-label">{overlaid ? `아래 그림 · ${compare.label}` : compare.label}</p> : null}
         {compare && !overlaid ? row(compare.pictures, false) : null}
         {compare ? <p className="dir-strip-label">{label}</p> : null}
-        {overlaid ? <div className="dir-strip-row">
-          {pictures.map((picture) => {
-            const before = compare.pictures.find(({ direction }) => direction === picture.direction)
-            const frameMarks = marks && picture.frameId === marks.frameId ? marks.marks : []
-            return <figure key={picture.direction} className="dir-pic">
-              {before ? <Slider before={before.preview} after={picture.preview} beforeLabel="" afterLabel=""
-                backdrop={backdrop} marks={frameMarks} opacity={opacity} side={side} /> :
-                <Mini src={picture.preview} width={side} height={side} marks={frameMarks} />}
-              <figcaption>{DIRECTION_WORDS[picture.direction]}{DIRECTION_KIND_WORDS[picture.kind]}{before ? '' : ' · 앞 그림 없음'}</figcaption>
-            </figure>
-          })}
-        </div> : row(pictures, true)}
+        {row(pictures, true)}
       </div>
       {compare ? null : <Tag side="left" text={label} />}
-      {!pictures.length ? <p className="pic-empty">방향 그림 없음</p> : null}
+      {!pictures.length && !slots ? <p className="pic-empty">방향 그림 없음</p> : null}
+      {preview ? <aside className="ed-ws-preview dir-preview" aria-label="돌아서 있기 · 1배" onKeyDown={(event) => {
+        if (event.key !== 'Escape' && event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+        event.preventDefault()
+        event.stopPropagation()
+        if (event.key === 'Escape') dismiss()
+        else move(event.key === 'ArrowLeft' ? -1 : 1)
+      }}>
+        <header><strong>돌아서 있기 · 1배</strong><button ref={close} type="button" className="ws-btn" onClick={dismiss}>닫기</button></header>
+        <figure>
+          <img src={preview.preview} alt={directionCaption(preview)} />
+          <figcaption>{directionCaption(preview)}</figcaption>
+        </figure>
+        <div className="dir-preview-nav">
+          <button type="button" className="ws-btn" onClick={() => move(-1)} disabled={previewPictures.length < 2}>이전 방향</button>
+          <button type="button" className="ws-btn" onClick={() => move(1)} disabled={previewPictures.length < 2}>다음 방향</button>
+        </div>
+      </aside> : null}
     </div>
   )
 }

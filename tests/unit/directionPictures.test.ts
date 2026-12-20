@@ -3,8 +3,10 @@ import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../../src/core/png'
+import { initialDirectionSet } from '../../src/core/stages/directionParts'
 import { directionPictures } from '../../src/core/stages/pictures'
 import { readRigChecks } from '../../src/core/stages/rigStages'
+import { withFlips } from '../../src/shared/rig'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#eeeeee'
@@ -43,6 +45,7 @@ describe('방향 그림을 방향마다 보인다', () => {
     // A drawn direction names its frame, so a check on that frame is shown (and zoomed) on that picture.
     expect(pictures?.map(({ frameId }) => frameId ?? null)).toEqual([null, 'dir-e', 'dir-n', null])
     const [base, east, north, west] = pictures!
+    expect(west).toMatchObject({ direction: 'w', kind: 'flip', flipFrom: 'e' })
     expect(colour(base.preview, 0, 0)).toBe(RED)
     expect(colour(north.preview, 1, 1)).toBe(LIGHT)
     expect(colour(east.preview, 0, 2)).toBe(DARK)
@@ -53,16 +56,52 @@ describe('방향 그림을 방향마다 보인다', () => {
     expect(await directionPictures(asset, setup, null)).toBeNull()
   })
 
+  it('탑뷰의 오른쪽 기준과 쿼터뷰의 두 반전 쌍에 실제 원본을 붙인다', async () => {
+    const lib = await tempLibrary()
+    const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+    const asset = await openAsset(lib, assetId)
+    const img = await asset.blobs.put(encodePng(image(4, 4, [[0, 0, RED]])), 'png')
+    const layer = { id: 'body', kind: 'pixel' as const, visible: true, name: '몸',
+      cels: { f1: { image: img, x: 0, y: 0, z: 0 } } }
+    const setup = doc([layer], ['f1'])
+    const topMeta = { ...asset.meta, directionSet: 'top-down' as const }
+    const topGame = { view: 'top' as const }
+    expect(initialDirectionSet({ ...topMeta, partRig: undefined }, null, topGame).base).toBe('s')
+    expect(initialDirectionSet({ ...topMeta, partRig: 'biped' }, null, topGame).base).toBe('s')
+    const topSet = initialDirectionSet({ ...topMeta, partRig: 'quadruped' }, null, topGame)
+    const quarterSet = initialDirectionSet({ ...asset.meta, directionSet: 'quarter' }, null, { view: 'side' })
+    const top = doc([layer], ['f1'], withFlips(topSet))
+    const quarter = doc([layer], ['f1'], withFlips({ ...quarterSet, drawn: { ne: 'f1' } }))
+
+    expect(await directionPictures(asset, top, setup)).toMatchObject([
+      { direction: 'e', kind: 'base' }, { direction: 'w', kind: 'flip', flipFrom: 'e' }
+    ])
+    expect(await directionPictures(asset, quarter, setup)).toMatchObject([
+      { direction: 'se', kind: 'base' }, { direction: 'ne', kind: 'drawn' },
+      { direction: 'sw', kind: 'flip', flipFrom: 'se' }, { direction: 'nw', kind: 'flip', flipFrom: 'ne' }
+    ])
+    expect(await directionPictures(asset, quarter, null)).toMatchObject([
+      { direction: 'ne', kind: 'drawn' }, { direction: 'nw', kind: 'flip', flipFrom: 'ne' }
+    ])
+    quarter.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'missing', sw: 'f1' }, flip: {} })
+    expect(await directionPictures(asset, quarter, setup)).toMatchObject([
+      { direction: 'se', kind: 'base' }, { direction: 'sw', kind: 'drawn' }
+    ])
+  })
+
   it('방향 검사 ID를 사람 말로 바꾼다', () => {
     const checks = readRigChecks([
       { id: 'n-height', ok: false, detail: 'n · 키 40px · 기준 48px' },
       { id: 'sw-outlineGaps', ok: true, detail: 'sw · 남은 흠 0칸' },
-      { id: 'crumbs', ok: true, detail: '부스러기 없음' }
+      { id: 'crumbs', ok: true, detail: '부스러기 없음' },
+      { id: 'ne-outlineClumps', ok: true, severity: 'warning', detail: 'ne · 남은 흠 2칸', cells: [[12, 12], [16, 17]] }
     ])
     expect(checks.map(({ label, text }) => [label, text])).toEqual([
       ['위쪽(뒷면) · 키', '위쪽(뒷면) · 키 40px · 기준 48px'],
       ['왼쪽 아래 · 외곽선 끊김', '왼쪽 아래 · 남은 흠 0칸'],
-      ['부스러기', '부스러기 없음']
+      ['부스러기', '부스러기 없음'],
+      ['오른쪽 위 · 외곽선 뭉침', '오른쪽 위 · 남은 흠 2칸']
     ])
+    expect(checks[3]).toMatchObject({ ok: false, cellCount: 2, cells: [{ x: 12, y: 12 }, { x: 16, y: 17 }] })
   })
 })

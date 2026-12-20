@@ -94,7 +94,9 @@ export function readRigChecks(raw: unknown, names?: PartNames): StageCheck[] {
         guideJoints }
     }
     const words = directionCheckWords(id, out.text)
-    return words ? { ...out, ...words } : out
+    if (!words) return out
+    const cells = check.cells === undefined ? [] : guideCells(check.cells).map(([x, y]) => ({ x, y }))
+    return { ...out, ...words, cells: cells.slice(0, 200), cellCount: cells.length }
   })
 }
 

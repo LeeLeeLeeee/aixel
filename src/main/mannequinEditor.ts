@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { dialog, ipcMain } from 'electron'
 import type { EditorTarget } from '../shared/editor'
 import { bodyPlanFor } from '../shared/bodyPlan'
-import { defaultView, MANNEQUIN_STAGE, poseValueProblem } from '../shared/mannequin'
+import { characterViewpoint, defaultView, MANNEQUIN_STAGE, poseValueProblem } from '../shared/mannequin'
 import { MANNEQUIN_IPC, type MannequinEditorAction, type MannequinEditorView, type MannequinPngRequest } from '../shared/mannequinEditor'
 import { openAsset } from '../core/asset'
 import { openLibrary, readCharacterElevation } from '../core/library'
@@ -41,8 +41,8 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
   const last = undoId ? await stage.readEdit(undoId) : null
   const gameId = stage.asset.meta.profile?.gameId
   // M12c: a quarter or top-down game picks the height angle on the 모형 before the character has its direction set.
-  const { camera } = await directionDefaults(stage.asset)
-  const directionSet = stage.asset.meta.directionSet ?? (camera === 'quarter' || camera === 'top-down' ? camera : null)
+  const point = characterViewpoint(await directionDefaults(stage.asset), stage.asset.meta)
+  const directionSet = stage.asset.meta.directionSet ?? (point.singleOnly ? null : point.camera)
   return {
     name: stage.asset.meta.name, fit, canvas: { width: picture.width, height: picture.height },
     picture: pngUrl(encodePng(picture)),
@@ -52,7 +52,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     lastEdit: last && { reason: modelEditReason(fit, last), author: last.author },
     directionSet,
     partRig: !!stage.asset.meta.partRig,
-    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(directionSet ?? 'quarter', undefined).elevation,
+    defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(directionSet ?? point.camera, point.base).elevation,
     plan: await planView(stage.asset, fit)
   }
 }
