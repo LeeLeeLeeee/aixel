@@ -262,7 +262,7 @@ test('G6 · 녹 병정 지도에서 울타리 자르기를 취소하고 고친 �
       const editorNotice = page.locator('.ed-ws-guide').getByText('받을 부위 없는 픽셀 1', { exact: true })
       const stoppedReason = '멈춤 · 받을 부위 없는 픽셀 1'
       const noOwnerProblem = { kind: 'no-owner', group: '', cells: [[cells[0].x, cells[0].y]] }
-      await test.step('멈춤 안내는 울타리 고치기 옆에 있고 다시 자르기 제목을 가린다', async () => {
+      const stopWithNoOwner = async () => {
         await choose('울타리 고치기')
         await panel.getByRole('button', { name: '1 · 사각형' }).click()
         await panel.getByRole('button', { name: '너비 늘리기' }).click()
@@ -271,6 +271,24 @@ test('G6 · 녹 병정 지도에서 울타리 자르기를 취소하고 고친 �
         await expect.poll(async () => (await readPose())?.guideStatus, { timeout: 60_000 }).toBe('멈춤')
         await rm(problems)
         await expect(review.getByText(stoppedReason, { exact: true })).toBeVisible()
+      }
+      await test.step('멈춘 울타리를 적용했던 너비로 고친 뒤 같은 울타리로 자르기를 마친다', async () => {
+        await stopWithNoOwner()
+        await close.click()
+        await choose('울타리 고치기')
+        await panel.getByRole('button', { name: '1 · 사각형' }).click()
+        await panel.getByRole('button', { name: '너비 줄이기' }).click()
+        await choose(stoppedCut)
+        await expect(review.getByText('울타리 적용됨', { exact: true })).toBeVisible({ timeout: 60_000 })
+        const corrected = await readPose()
+        expect(corrected?.guides?.groups[0]).toEqual(group)
+        expect(corrected?.guidesChanged).toBe(false)
+        await expect(poseMark).toHaveCount(0)
+        await expect(next).toHaveText('몸 확인하고 확정')
+        await close.click()
+      })
+      await test.step('멈춤 안내는 울타리 고치기 옆에 있고 다시 자르기 제목을 가린다', async () => {
+        await stopWithNoOwner()
         await expect(poseMark).toBeVisible()
         await toggle.click()
         await expect(poseMark).toBeVisible()
