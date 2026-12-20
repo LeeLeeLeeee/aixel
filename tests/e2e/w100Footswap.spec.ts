@@ -1,10 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { openAsset } from '../../src/core/asset'
+import { join, resolve } from 'node:path'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
-import { celKey, planChecksPath, readPlanChecks } from '../../src/core/stages/plannedMotion'
+import { DIRECTIONS_STAGE } from '../../src/shared/rig'
+import { readMotion } from '../../src/core/stages/motions'
+import { planChecks, readPlanChecks } from '../../src/core/stages/plannedMotion'
 import { planAndDraw } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion } from './w82Tabs'
@@ -18,6 +20,15 @@ test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요
   test.setTimeout(150_000)
   const { fixture, assetId, open, setPlan } = await tallCopy('W100 디딤발')
   const source = 'tests/fixtures/w100-walk'
+  const shoe = (x: number, y: number, width: number, height: number) => ({
+    id: 'foot-' + x, part: 'foot', box: { x: x / 64, y: y / 64, width: width / 64, height: height / 64 }
+  })
+  const fourth = resolve(source, 'A3-final-4.png')
+  await writeFile(join(fixture.library.root, '..', 'bin', 'mock-cuts.json'), JSON.stringify({
+    3: { path: fourth, regions: [shoe(27, 55, 8, 5), shoe(36, 55, 8, 5)] },
+    4: { path: fourth, regions: [shoe(36, 55, 8, 5)] },
+    7: { path: resolve(source, 'A3-final-7.png'), regions: [shoe(25, 57, 8, 3), shoe(33, 58, 10, 6)] }
+  }))
   await setPlan({ cuts: JSON.parse(await readFile(join(source, 'A3-plan.json'), 'utf8')) })
   await open(async page => {
     await pick(page)
@@ -28,24 +39,39 @@ test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요
   const asset = await openAsset(fixture.library, assetId)
   const stage = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
   const draft = await stage.readDraft()
-  const doc = draft.document
-  const layer = doc.layers.find(l => l.kind === 'pixel' && l.visible)
-  if (layer?.kind !== 'pixel') throw new Error('그림 레이어 누락')
+  const settings = await readMotion(stage)
+  expect(settings.dir).toBeUndefined()
   const checks = await readPlanChecks(stage)
-  for (const n of [4, 7]) {
-    const cutId = doc.frames[n - 1].id
-    const png = await readFile(join(source, `A3-final-${n}.png`))
-    layer.cels[cutId] = { image: await asset.blobs.put(png, 'png'), x: 0, y: 0, z: 0 }
-    checks[cutId] = { image: celKey(doc, cutId), footY: 59, items: [{ cutId, level: 'note', text: '발 접점 3칸 어긋남' }] }
+  const ids = draft.document.frames.map(frame => frame.id)
+  expect(checks[ids[3]].feet).toHaveLength(1)
+  expect(checks[ids[6]].feet).toHaveLength(2)
+  expect(checks[ids[6]].footY).toBe(62)
+  expect(checks[ids[3]].items.some(item => item.text.startsWith('발 접점'))).toBe(true)
+  // The original model faces east. A diagonal base also has no reliable left/right order.
+  const inspect = () => planChecks(asset, stage, settings, draft, [])
+  expect((await inspect()).filter(item => item.redrawReason)).toHaveLength(0)
+  const directions = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
+  const base = (await new StageStore<PixelDocument>(asset, '04-touch').latestVersion())!.document
+  for (const dir of ['se', 's'] as const) {
+    const set = dir === 'se' ? 'quarter' : 'top-down'
+    asset.meta.directionSet = set
+    const next: PixelDocument = { ...base, directions: { set, base: dir, drawn: {}, flip: {} } }
+    if (dir === 'se') await directions.createDraft(next, 'human', { inputs: [], startedFrom: null })
+    else await directions.replaceDraft(next, 'human', { inputs: [], startedFrom: null }, await directions.readDraft())
+    await directions.commitVersion('human')
+    expect((await inspect()).filter(item => item.redrawReason)).toHaveLength(dir === 'se' ? 0 : 2)
   }
-  await writeFile(join(stage.dir, 'draft.json'), JSON.stringify(draft))
-  await writeFile(planChecksPath(stage), JSON.stringify(checks))
+  await saveAssetMeta(asset)
+  expect((await inspect()).some(item => item.cutId === ids[2] && item.text.startsWith('발 접점'))).toBe(true)
 
   await open(async page => {
     await pick(page)
+    await page.getByRole('button', { name: '동작', exact: true }).click()
     await expectMotion(page, '걷기', 30_000)
     const summary = page.locator('.ws-checks-btn')
-    for (const n of [4, 7]) {
+    const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })
+    const existing = '신발 색만 고쳐 주세요'
+    for (const [index, n] of [4, 4, 4, 7].entries()) {
       await summary.click()
       const dialog = page.getByRole('dialog', { name: '검사 목록' })
       const swaps = dialog.locator('.ws-check').filter({ hasText: '디딤발이 계획과 반대' })
@@ -58,7 +84,9 @@ test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요
       await expect(page.locator('.ws-next')).toHaveText('다시 요청 · 1컷')
       await expect(page.locator('.ws-next')).toBeEnabled()
       await expect(page.locator('select[aria-label="범위"] option:checked')).toHaveText(`고른 컷 ${n}`)
-      await expect(page.getByRole('textbox', { name: '고칠 곳과 이유' })).toHaveValue(n === 4 ? /왼발/ : /오른발/)
+      await expect(reason).toHaveValue(n === 4 ? /왼발/ : /오른발/)
+      if (index === 0) await reason.fill(existing)
+      if (index > 0 && n === 4) expect(await reason.inputValue()).toBe(existing + '\n계획대로 왼발로 바닥을 딛도록 고쳐 주세요.')
       await expect(page.locator('.wt-cut').nth(n - 1)).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()
     }

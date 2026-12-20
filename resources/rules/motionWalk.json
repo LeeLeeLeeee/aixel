@@ -6,7 +6,7 @@
   "minBouncePx": 3,
   "maxChangePercent": 38,
   "support": {
-    "baseDirection": "s",
+    "minSplitRows": 3,
     "screenLeftFoot": { "s": "right", "n": "left" },
     "contactTolerancePx": 1,
     "minWidthPx": 3

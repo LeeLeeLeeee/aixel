@@ -696,6 +696,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     onView: takeView, onFrames: () => setOpened((n) => n + 1),
     onRedraw: busy || motionRun || waitingRun || copy || runChoice.why || motion?.draftHash !== draft ? undefined : (cutId, reason) => {
       setSendOpen(false)
+      const key = askKey([cutId])
+      const previous = motion ? readMotionRedoDraft(key, motion.frames) : undefined
+      if (motion && previous !== undefined && !previous.includes(reason)) {
+        saveMotionRedoDraft(key, [previous, reason].filter(Boolean).join('\n'), motion.frames, [cutId])
+      }
       setAsk({ frameIds: [cutId], reason, overwrite: false })
     }
   })

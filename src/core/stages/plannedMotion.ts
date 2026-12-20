@@ -7,14 +7,14 @@
 import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import { HELD_ARM_WORDS } from '../../shared/heldArm'
-import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
+import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { MotionPose } from '../../shared/motions'
 import {
   newPlanCutId, parsePlanAnswer, planKeys, PLAN_FOOT_WORDS,
   type AiMotionPlan, type AiPlanCut, type AiPlanLimits, type PlanCheck
 } from '../../shared/motionPlan'
 import type { PicturePixelsInput, PicturePixelsResult } from '../../shared/picturePixels'
-import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
+import { DIRECTIONS_STAGE, DIRECTION_WORDS, type Direction } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, saveAssetMeta, type AssetHandle } from '../asset'
 import { isValueChange, type EditChange, type ValueChange } from '../edits'
@@ -29,7 +29,8 @@ import { readRuleFile } from '../ruleFile'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
-import { oppositeSupport, walkMask, walkName, walkNotes } from './walkChecks'
+import { characterModel } from './modelOffer'
+import { type FootRecord, oppositeSupport, walkMask, walkName, walkNotes } from './walkChecks'
 import { heldArmOf } from './heldArm'
 import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { rigLayer } from './rigStages'
@@ -432,7 +433,7 @@ export function resultChecks(cut: PicturePixelsResult['cuts'][number]): PlanChec
 }
 
 /** `plan-checks.json`: per cut, the cel the checks were made on, the shared step's own checks of it and its foot row. */
-export type PlanCheckFile = Record<string, { image: string | null; items: PlanCheck[]; footY?: number }>
+export type PlanCheckFile = Record<string, FootRecord & { image: string | null; items: PlanCheck[] }>
 
 export function currentPlanItems(record: PlanCheckFile[string] | undefined, cutId: string, image: string | null): PlanCheck[] {
   if (!record) return []
@@ -453,6 +454,22 @@ export const celKey = (document: PixelDocument | undefined, cutId: string): stri
     return [`${i}:${cel.image.hash}:${cel.x}:${cel.y}${cel.dither?.length ? ':' + JSON.stringify(cel.dither) : ''}`]
   }).join('|') || null
 
+async function walkBasis(asset: AssetHandle, ref: InputRef, dir?: Direction) {
+  const source = await readPinned(asset, ref)
+  let direction = dir ?? source.document.directions?.base
+  if (!direction && asset.meta.directionSet) {
+    const pictures = await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).latestVersion()
+    direction = pictures?.document.directions?.base
+  }
+  if (!direction && asset.meta.mannequin) {
+    const { fit } = await characterModel(asset, source)
+    direction = (Object.keys(DIRECTION_AZIMUTH) as Direction[]).find(key => DIRECTION_AZIMUTH[key] === fit.view.azimuth)
+  }
+  if (!direction) return null
+  const ground = await planGround(asset, source.document, undefined, dir)
+  return ground && !ground.guessed ? { direction, floor: ground.row } : null
+}
+
 /**
  * Every cut's checks on the draft now: what stops confirming is read from each picture, the rest (the shared step's
  * and the notes 받기 or 「다시 검사」 wrote) while the cut is still that picture. A cut waiting on 「다시 그리기」 (its
@@ -463,6 +480,8 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   if (!plan) return []
   const saved = await readPlanChecks(stage)
   const walking = walkName.test(settings.request.name) || walkName.test(plan.reference.name)
+  const basis = walking && plan.cuts.some(cut => cut.supportFoot && saved[cut.cutId]?.footY !== undefined)
+    ? await walkBasis(asset, draft.origin?.inputs[0] ?? settings.source, settings.dir).catch(() => null) : null
   const frames = []
   const out: PlanCheck[] = []
   for (const cut of plan.cuts) {
@@ -476,13 +495,16 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     const record = saved[cut.cutId]
     const key = celKey(draft.document, cut.cutId)
     const items = currentPlanItems(record, cut.cutId, key)
-    const swapped = mask && record?.image === key && !stale.includes(cut.cutId) && oppositeSupport(mask, cut, record.footY, settings.dir)
+    const swapped = mask && basis && record?.image === key && !stale.includes(cut.cutId)
+      ? oppositeSupport(mask, cut, record, basis.floor, basis.direction) : null
+    const replaced = swapped && basis && record.footY === swapped.raised
+      ? PLAN_RESULT_TEXT.foot(Math.abs(basis.floor - swapped.raised)) : null
     if (swapped && cut.supportFoot) out.push({
       cutId: cut.cutId, level: 'note', text: '디딤발이 계획과 반대',
       redrawReason: `계획대로 ${PLAN_FOOT_WORDS[cut.supportFoot]}로 바닥을 딛도록 고쳐 주세요.`
     })
     for (const item of items) {
-      if (swapped && item.level === 'note' && /^발 접점 \d+칸 어긋남$/.test(item.text)) continue
+      if (item.level === 'note' && item.text === replaced) continue
       if (!out.some(other => other.cutId === item.cutId && other.text === item.text)) out.push(item)
     }
   }
@@ -519,7 +541,7 @@ export async function placePlannedResult(asset: AssetHandle, base: PixelDocument
     if (!full && (image.width > document.width || image.height > document.height)) throw new Error(`${cutId} 컷의 결과가 캔버스보다 큽니다.`)
     layer.cels[cutId] = { image: await asset.blobs.put(bytes, 'png'), x: full ? 0 : cut.x ?? 0, y: full ? 0 : cut.y ?? 0, z: 0 }
     drawn.push(cutId)
-    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut), ...(cut.footY !== undefined && { footY: cut.footY }) }
+    checks[cutId] = { image: celKey(document, cutId), items: resultChecks(cut), ...(cut.footY !== undefined && { footY: cut.footY, feet: cut.feet }) }
   }
   return { document, checks, drawn }
 }

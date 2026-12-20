@@ -17,11 +17,13 @@ assert.deepEqual([board.width, board.height], [768, 640])
 const prompt = readFileSync(join(dir, 'prompt.txt'), 'utf8')
 const [, columns, rows, count] = prompt.match(/(\d+)열 × (\d+)행 시트, 칸 (\d+)개/).map(Number)
 assert.ok(prompt.includes('부분 그림판') && prompt.includes('요청 하나에 그림 생성 1번'))
-const base = PNG.sync.read(readFileSync(source))
-const cellW = base.width * 4
-const cellH = base.height * 4
+const mock = JSON.parse(process.env.AIXEL_FAKE_CUTS ?? '{}')
+const original = PNG.sync.read(readFileSync(source))
+const cellW = original.width * 4
+const cellH = original.height * 4
 const sheet = new PNG({ width: cellW * columns, height: cellH * rows })
 for (let n = 0; n < count; n++) {
+  const base = mock[n + 1] ? PNG.sync.read(readFileSync(mock[n + 1].path)) : original
   const x0 = (n % columns) * cellW
   const y0 = Math.floor(n / columns) * cellH
   for (let y = 0; y < cellH; y++) {

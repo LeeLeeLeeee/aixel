@@ -406,7 +406,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
         return
     x, y = (width-tw)//2, (height-th)//2
     floor = spec["groundY"]
-    foot_y = None
+    feet = []
     if not character and (owner == 2).any():
         unobstructed = coverage((owner == 0) | (owner == 2)) == 255
         for region in cut["regions"]:
@@ -415,9 +415,13 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
             area = box_slice(region["box"], owner.shape)
             foot = np.zeros_like(owner, bool)
             foot[area] = owner[area] == 2
-            bottom = support_row(coverage(foot), draft, unobstructed)
-            if bottom is not None and (foot_y is None or bottom > foot_y):
-                foot_y = bottom
+            marked = coverage(foot)
+            bottom = support_row(marked, draft, unobstructed)
+            if bottom is None:
+                continue
+            columns = np.nonzero((marked == 255) & (draft[..., 3] > 0))[1]
+            feet.append((int(np.median(columns)), bottom))
+    foot_y = max((row for _, row in feet), default=None)
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())
         y = height-th-1
@@ -453,6 +457,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
                   allowed=(dy[allowed]*width+dx[allowed]).tolist())
     if foot_y is not None:
         result["footY"] = foot_y + y
+        result["feet"] = [dict(x=cx+x, y=row+y) for cx, row in feet]
 
 
 def process(spec, source, picture, folder):

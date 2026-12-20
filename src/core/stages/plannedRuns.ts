@@ -476,7 +476,7 @@ async function plannedNotes(asset: AssetHandle, settings: MotionSettings, docume
     const footY = same ? saved[cut.cutId].footY : undefined
     const own = cutPictureChecks(image, cut, document.palette, base, ground, rules, footY).filter(({ level }) => level === 'note')
     const earlier = currentPlanItems(saved[cut.cutId], cut.cutId, key).filter((item) => !own.some((o) => o.text === item.text))
-    notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY }) }
+    notes[cut.cutId] = { image: key, items: [...earlier.filter((item) => !isAppNote(item.text)), ...own], ...(footY !== undefined && { footY, feet: saved[cut.cutId].feet }) }
   }
   return notes
 }

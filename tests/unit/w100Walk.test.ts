@@ -50,35 +50,58 @@ it.each(['A', 'B', 'A2', 'B2', 'A3'])('%s 실제 계획과 받은 밑창이 반�
     if (y === null) return []
     const mask = walkMask(String(i + 1), decodePng(readFileSync(join(images, `${name}-final-${i + 1}.png`))))!
     const cut = supportFoot ? { grounded: true, supportFoot: supportFoot[i] ?? undefined } : plan[i]
-    return oppositeSupport(mask, cut, y) ? [i + 1] : []
+    return oppositeSupport(mask, cut, { footY: y }, 62, 's') ? [i + 1] : []
   })
   expect(swapped).toEqual(name === 'A3' ? [4, 7] : [])
 })
 
-it('옆모습, 공중, 디딤발 미지정, 발 위치 미확인, 밑창 1행 차이는 보류한다', () => {
+it('정면과 뒷면은 좌우가 반대이고 측면, 대각선, 방향 미확인, 공중, 디딤발 미지정은 보류한다', () => {
   const mask = walkMask('4', decodePng(readFileSync(join(images, 'A3-final-4.png'))))!
   const cut = plan[3]
-  expect(oppositeSupport(mask, cut, 59, 's')).toBe(true)
-  expect(oppositeSupport(mask, cut, 59, 'n')).toBe(false)
-  expect(oppositeSupport(mask, { ...cut, supportFoot: 'right' }, 59, 'n')).toBe(true)
-  expect(oppositeSupport(mask, cut, 59, 'e')).toBe(false)
-  expect(oppositeSupport(mask, { ...cut, grounded: false }, 59)).toBe(false)
-  expect(oppositeSupport(mask, { grounded: true }, 59)).toBe(false)
-  expect(oppositeSupport(mask, cut)).toBe(false)
-  const short = { ...mask, bottom: 60, legs: mask.legs.slice(0, -3 * mask.width) }
-  expect(oppositeSupport(short, cut, 59)).toBe(false)
+  const one = { footY: 59, feet: [{ x: 39, y: 59 }] }
+  expect(oppositeSupport(mask, cut, one, 62, 's')).toEqual({ raised: 59, standing: 63 })
+  expect(oppositeSupport(mask, { ...cut, supportFoot: 'right' }, one, 62, 'n')).toBeTruthy()
+  for (const dir of ['n', 'e', 'se', undefined] as const) expect(oppositeSupport(mask, cut, one, 62, dir)).toBeNull()
+  expect(oppositeSupport(mask, { ...cut, grounded: false }, one, 62, 's')).toBeNull()
+  expect(oppositeSupport(mask, { grounded: true }, one, 62, 's')).toBeNull()
+  expect(oppositeSupport(mask, cut, {}, 62, 's')).toBeNull()
 })
 
-it('2행 차이부터 판정하고 신발의 끊김, 가는 선, 소품은 보류한다', () => {
-  const mask = walkMask('4', decodePng(readFileSync(join(images, 'A3-final-4.png'))))!
-  const two = { ...mask, bottom: 61, legs: mask.legs.slice(0, -2 * mask.width) }
-  expect(oppositeSupport(two, plan[3], 59)).toBe(true)
-  const bottom = two.legs.subarray(-two.width)
-  bottom.fill(0)
-  expect(oppositeSupport(two, plan[3], 59)).toBe(false)
-  bottom.fill(1, 24, 26)
-  expect(oppositeSupport(two, plan[3], 59)).toBe(false)
-  bottom.fill(1, 26, 31)
-  bottom[50] = 1
-  expect(oppositeSupport(two, plan[3], 59)).toBe(false)
+function legs(bottom = 14, raised = 10, mirror = false) {
+  const width = 18
+  const data = new Uint8Array(width * (bottom + 1))
+  for (let y = 0; y <= bottom; y++) {
+    const row = data.subarray(y * width, (y + 1) * width)
+    row.fill(1, 2, 7)
+    if (y <= raised) row.fill(1, 11, 16)
+    if (mirror) row.reverse()
+  }
+  return { cutId: '4', width, bottom, height: bottom + 1, legs: data }
+}
+
+it('양발을 모두 검출하면 footY는 낮은 발이며 양발의 위치와 바닥을 대조한다', () => {
+  const both = { footY: 14, feet: [{ x: 13, y: 10 }, { x: 4, y: 14 }] }
+  expect(oppositeSupport(legs(), plan[3], both, 14, 's')).toEqual({ raised: 10, standing: 14 })
+  expect(oppositeSupport(legs(), plan[3], { footY: 14 }, 14, 's')).toBeNull()
+  expect(oppositeSupport(legs(14, 10, true), plan[3], both, 14, 's')).toBeNull()
+  expect(oppositeSupport(legs(14, 10, true), plan[6], { footY: 14, feet: [{ x: 4, y: 10 }, { x: 13, y: 14 }] }, 14, 's')).toBeTruthy()
+  expect(oppositeSupport(legs(14, 13), plan[3], { footY: 14 }, 14, 's')).toBeNull()
+  expect(oppositeSupport(legs(14, 12), plan[3], { footY: 14, feet: [{ x: 4, y: 14 }, { x: 13, y: 12 }] }, 14, 's')).toBeTruthy()
+})
+
+it('양발이 10행에 닿거나 11행에 뜨고 소품만 아래로 이어지면 보류한다', () => {
+  expect(oppositeSupport(legs(), plan[3], { footY: 10 }, 10, 's')).toBeNull()
+  const prop = legs(15, 11)
+  expect(oppositeSupport(prop, plan[3], { footY: 11 }, 15, 's')).toBeNull()
+  prop.legs.subarray(-prop.width).fill(1, 1, 8)
+  const both = { footY: 11, feet: [{ x: 4, y: 11 }, { x: 13, y: 11 }] }
+  expect(oppositeSupport(prop, plan[3], both, 15, 's')).toBeNull()
+})
+
+it('다리가 교차하거나 밑창이 끊기거나 가는 선이나 다른 물체가 있으면 보류한다', () => {
+  for (const [row, left, right, value] of [[5, 7, 11, 1], [12, 2, 7, 0], [13, 2, 6, 0], [14, 15, 16, 1]]) {
+    const mask = legs()
+    mask.legs.subarray(row * mask.width).fill(value, left, right)
+    expect(oppositeSupport(mask, plan[3], { footY: 14, feet: [{ x: 4, y: 14 }, { x: 13, y: 10 }] }, 14, 's')).toBeNull()
+  }
 })
