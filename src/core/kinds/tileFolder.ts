@@ -193,10 +193,10 @@ export interface TilePyResult {
   /** tileset-motion: bake key, sheet blobs, and edge checks (M41 contract 4). */
   motion?: TileMotionRunResult
   /**
-   * wall: the atlas strips under `out/` and the seam list (`05-wall/seams.json`). W95 box wall: `high` is the atlas,
-   * `shade` the four shade pieces made by rule; its broken joins are in the `boxSeams` check, not here.
+   * wall: the atlas strips under `out/` and the seam list (`05-wall/seams.json`). W95 box wall: `high` is the atlas;
+   * its broken joins are in the `boxSeams` check.
    */
-  wall?: { high: 'walls.png'; low?: 'walls-low.png'; shade?: 'shade.png'; seams?: { pairs: number; issues: Record<string, unknown>[] } }
+  wall?: { high: 'walls.png'; low?: 'walls-low.png'; seams?: { pairs: number; issues: Record<string, unknown>[] } }
   /** W95 box wall, `guidesOnly`: where the rim ends and the foot begins in each piece, [x1, y1, x2, y2] between cell corners. */
   guides?: BoxWallGuides
   /** Review pictures under `out/` with the label the screen shows. */

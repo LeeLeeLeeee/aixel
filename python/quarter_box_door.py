@@ -521,7 +521,7 @@ def rooms(atlas, doors, size, state, floor=None, actor=None, plans=None):
         return pictures[side, bank]
 
     atlas = np.asarray(atlas)
-    sheet, _, _ = q.rooms(atlas, size, wall_count(atlas, size), floor, actor, plans, frame_at)
+    sheet, _ = q.rooms(atlas, size, wall_count(atlas, size), floor, actor, plans, frame_at)
     return sheet
 
 def review(atlas, doors, size, floor=None, actor=None):

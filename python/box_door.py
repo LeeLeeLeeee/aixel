@@ -219,9 +219,9 @@ def room_doors(rows):
     return doors
 
 
-def render_room(pieces, shades, doors, state, floor=None, rows=wall.DOOR_ROOM):
+def render_room(pieces, doors, state, floor=None, rows=wall.DOOR_ROOM):
     """The wall set's door room the way the game draws it, with every door frame in the given state."""
-    room = Image.fromarray(wall.render_room(pieces, shades, rows, floor))
+    room = Image.fromarray(wall.render_room(pieces, rows, floor))
     size = pieces[0][wall.ROLES[0]].shape[0]
     for (x, y), side in room_doors(rows).items():
         room.paste(Image.fromarray(doors[side][state]), (x * size, y * size))

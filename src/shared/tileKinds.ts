@@ -136,14 +136,13 @@ export type BoxWallSettings = Extract<WallSettings, { shape: 'box' }>
 export const isBoxWall = (wall: WallSettings): wall is BoxWallSettings => (wall.view === 'top-down' || wall.view === 'quarter') && wall.shape === 'box'
 export const isFrontWall = (wall: WallSettings): wall is FrontWallSettings => wall.view === 'top-down' && wall.shape !== 'box'
 
-/** W95 box wall: piece names in atlas column order, variants (atlas rows) and shade pieces, from the rule file shared with the game. */
+/** W95 box wall: piece names in atlas column order and variants (atlas rows), from the rule file shared with the game. */
 export const BOX_WALL_ROLES: readonly string[] = boxWallRules.roles
 /** 05's 조각 이음 check (told early at 02–04 as a notice): its marks are the edge lines 04 can put back. */
 export const BOX_SEAMS_CHECK = 'boxSeams'
 export const BOX_WALL_VARIANTS = boxWallRules.variants.max
 /** 손질 guide lines of a box wall on its atlas, each [x1, y1, x2, y2] between cell corners: where the rim ends and the foot begins. */
 export interface BoxWallGuides { rim: number[][]; foot: number[][]; pieces?: number[][] }
-export const BOX_SHADE_ROLES: readonly string[] = boxWallRules.shade.roles
 /** The input slot a box wall takes its material asset through (assetInputs.ts). */
 export const BOX_WALL_MATERIAL_SLOT = 'material'
 
@@ -258,7 +257,6 @@ export interface TileBlobRef {
  *   `weights` how often each shows (index 0 = the plain tile). `harmonized`: edge pixels 05's first run evened out.
  * - `wall`: the atlas strips 05 cut from the confirmed picture (one for top-down, two for quarter). The picture itself is
  *   never edited in 05 (wall fixes go back to 04), so the strips always match the cells; null before the first run.
- *   `shade` (W95 box wall): the four shade pieces 05 made by rule, carried to the bundle as they are.
  */
 export type TileKindFinish =
   | {
@@ -283,7 +281,7 @@ export type TileKindFinish =
       /** M41: only on 06-tile-motion documents (m41-tile-motion.md 1-2). */
       motion?: TileMotion | null
     }
-  | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef; shade?: TileBlobRef } | null }
+  | { kind: 'wall'; pieces: { high: TileBlobRef; low?: TileBlobRef } | null }
   /** W96: 05 makes no picture of its own; the frames are the confirmed atlas as it is. */
   | { kind: 'door' }
 
@@ -293,7 +291,7 @@ export type TileKindFinish =
 export const TILE_KIND_BUNDLE_FILES = {
   material: { tiles: 'tiles.png', json: 'material.json' },
   tileset: { tiles: 'tiles.png', lower: 'lower.png', variants: 'variants.png', json: 'tileset.json' },
-  wall: { high: 'walls.png', low: 'walls-low.png', shade: 'shade.png', json: 'wall.json' },
+  wall: { high: 'walls.png', low: 'walls-low.png', json: 'wall.json' },
   /** W96: a door set goes out as one prop bundle per frame (docs/contracts/w96-box-door.md), not as a bundle of its own. */
   door: { picture: 'prop.png', json: 'prop.json' }
 } as const
@@ -506,8 +504,6 @@ export interface BoxWallJson {
   variants: { count: number; pick: string }
   /** In boxWallRules.json `roles` order, `atlas: [index, 0]`. */
   pieces: { index: number; role: string; atlas: [number, 0] }[]
-  /** `shade.png`: one row, in boxWallRules.json `shade.roles` order. */
-  shade: { file: 'shade.png'; pieces: { index: number; role: string; atlas: [number, 0] }[] }
 }
 
 /** W96. Both banks share the same anchor, including the short front pieces. */

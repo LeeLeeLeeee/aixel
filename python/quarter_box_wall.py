@@ -20,7 +20,7 @@ def positions(size, rows, u, v):
     """Top-lefts in view pixels. Round the floor once, before applying the wall or frame height."""
     high = geometry(size)["highHeight"]
     x, y = (u - v + rows - 1) * size // 2, ((u + v) * size + 2) // 4
-    return {"wall": [x, y - high], "frame": [x, y - high], "shade": [x, y]}
+    return {"wall": [x, y - high], "frame": [x, y - high], "floor": [x, y]}
 
 
 def atlas(role, x, y, count, low_front=False):
@@ -31,7 +31,6 @@ def atlas(role, x, y, count, low_front=False):
 class RoomPieces(NamedTuple):
     rows: list[str]
     pieces: dict[tuple[int, int], tuple[int, int]]
-    shades: dict[tuple[int, int], int]
     unfit: list[tuple[int, int]]
     unclosed: list[tuple[int, int]]
 
@@ -66,5 +65,4 @@ def room_pieces(rows, turns=0, low_front=False, count=box_wall.RULES["variants"]
                 unclosed.append((x, y))
             elif not fit:
                 unfit.append((x, y))
-    shades = {at: box_wall.SHADE_ROLES.index(role) for at, role in box_wall.room_shades(pieces, inside).items()}
-    return RoomPieces(list(rows), pieces, shades, unfit, unclosed)
+    return RoomPieces(list(rows), pieces, unfit, unclosed)

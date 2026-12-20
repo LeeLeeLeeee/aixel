@@ -90,18 +90,16 @@ const shotter = (page: Page) => {
 /** The rules game-workbench `readBoxWallOutput` and `checkTileFiles` hold a box wall bundle to (w95-box-wall.md 1절). */
 async function expectBoxBundle(dir: string): Promise<void> {
   const manifest = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8'))
-  expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'shade.png', 'wall.json', 'walls.png'])
+  expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'wall.json', 'walls.png'])
   const json = JSON.parse(await readFile(join(dir, 'wall.json'), 'utf8'))
   const pieces = (roles: string[]) => roles.map((role, index) => ({ index, role, atlas: [index, 0] }))
   expect(json).toEqual({
     version: 3, view: 'top-down', shape: 'box', tileSize: T, file: 'walls.png', columns: 12, variants: { count: 4, pick: 'cell-sum' },
-    pieces: pieces(boxWallRules.roles), shade: { file: 'shade.png', pieces: pieces(boxWallRules.shade.roles) }
+    pieces: pieces(boxWallRules.roles)
   })
   const walls = decodePng(await readFile(join(dir, 'walls.png')))
   expect([walls.width, walls.height]).toEqual([12 * T, 4 * T])
   expect(walls.data.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true)
-  const shade = decodePng(await readFile(join(dir, 'shade.png')))
-  expect([shade.width, shade.height]).toEqual([4 * T, T])
 }
 
 /**
@@ -292,7 +290,7 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
 
     const version = await new StageStore<PixelDocument>(asset, '05-wall').latestVersion()
     const pieces = version?.document.finish?.kind === 'wall' ? version.document.finish.pieces : null
-    expect(pieces?.shade).toBeTruthy()
+    expect(pieces).toEqual({ high: { hash: expect.any(String), ext: 'png' } })
     await button(page, '게임에 보내기').click()
     const bundle = fixture.bundleDir(asset.meta.assetId)
     await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
@@ -308,7 +306,7 @@ test('W95 · 상자 안 벽: 재질 에셋을 골라 05까지 확정하고 게�
     if (process.env.AIXEL_W95_BUNDLE) {
       // Kept for a check with game-workbench's own reader (readBoxWallOutput), outside this test.
       await mkdir(process.env.AIXEL_W95_BUNDLE, { recursive: true })
-      for (const name of ['export.json', 'asset.json', 'wall.json', 'walls.png', 'shade.png']) await writeFile(join(process.env.AIXEL_W95_BUNDLE, name), await readFile(join(bundle, name)))
+      for (const name of ['export.json', 'asset.json', 'wall.json', 'walls.png']) await writeFile(join(process.env.AIXEL_W95_BUNDLE, name), await readFile(join(bundle, name)))
     }
 
     // The material's new 판 (gold, two variants): 디자인 says so; 「새 판에서 다시」 puts its 시안 in and 픽셀 composes it.
@@ -452,7 +450,7 @@ test('W95 · 상자 안 벽: 말로 설명한 재질을 실제 AI가 그리고 0
     if (process.env.AIXEL_W95_BUNDLE) {
       const out = join(process.env.AIXEL_W95_BUNDLE, 'ai')
       await mkdir(out, { recursive: true })
-      for (const name of ['wall.json', 'walls.png', 'shade.png']) await writeFile(join(out, name), await readFile(join(bundle, name)))
+      for (const name of ['wall.json', 'walls.png']) await writeFile(join(out, name), await readFile(join(bundle, name)))
     }
   } finally {
     await app?.close()
@@ -532,8 +530,9 @@ test('W96 · 쿼터뷰 상자 안 벽의 조각 안내선, 견본 방 회전과 
     await expect.poll(() => existsSync(join(bundle, 'export.json')), { timeout: 20_000 }).toBe(true)
     const json = JSON.parse(await readFile(join(bundle, 'wall.json'), 'utf8'))
     const walls = decodePng(await readFile(join(bundle, 'walls.png')))
-    const shade = decodePng(await readFile(join(bundle, 'shade.png')))
-    expect(validQuarterBoxWallOutput(json, T, 3, walls, shade)).toBe(true)
+    const manifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))
+    expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'wall.json', 'walls.png'])
+    expect(validQuarterBoxWallOutput(json, T, 3, walls)).toBe(true)
 
     // W96 qdoor: the quarter wall set makes its door set too; 05 shows the wall's turnable rooms, closed beside open.
     await button(page, '이 벽에 맞는 문틀 벌 만들기').click()

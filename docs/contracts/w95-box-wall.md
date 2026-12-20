@@ -1,6 +1,6 @@
 # W95 약속: 위에서 본 상자 벽 세트
 
-위에서 본 「상자 안」 벽 세트를 aixel이 어떻게 만들고 내보내는지 정합니다. 묶음 파일과 조각 고르기, 그늘 놓기는 game-workbench `docs/design/ai-asset-tool/export-bundle-spec.md`의 「위에서 본 상자 벽 세트 (W95)」가 원본입니다. 이 문서는 aixel 쪽 일만 적습니다: 조각을 그리는 규칙(C 합성), 검사, 단계 자리, 문틀 입력입니다.
+위에서 본 「상자 안」 벽 세트를 aixel이 어떻게 만들고 내보내는지 정합니다. 묶음 파일과 조각 고르기는 game-workbench `docs/design/ai-asset-tool/export-bundle-spec.md`의 「위에서 본 상자 벽 세트 (W95)」가 원본입니다. 이 문서는 aixel 쪽 일만 적습니다: 조각을 그리는 규칙(C 합성), 검사, 단계 자리, 문틀 입력입니다.
 
 W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`version: 1`), 그 에셋의 단계와 내보내기는 그대로입니다. 쿼터뷰 상자 벽은 W96입니다.
 
@@ -10,8 +10,7 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
 - 재질의 색상을 유지하고 면마다 밝기 배율을 곱합니다. 「재질 밝기」의 기본값인 「자동」은 어두운 재질을 기준 밝기까지 올립니다. 「그대로」는 재질의 평균 밝기에서 시작합니다.
 - 윗단이 면보다 밝고 벽 밑 줄이 면보다 어두운 것은 재질이 아니라 규칙이 정합니다. 재질에 어떤 띠가 있어도 같습니다.
 - 조각은 12개, 변형은 4장, 뒤집기는 없습니다. `walls.png`는 `12 × 한 칸` × `4 × 한 칸`입니다.
-- 그늘 조각 4개(`shade.png`)는 규칙으로 만듭니다. 사람이 고치지 않습니다.
-- 규칙 파일은 둘입니다. `resources/rules/boxWallRules.json`은 game-workbench `app/src/shared/maker/boxWallRules.json`과 같은 바이트이고(두 저장소 시험이 같은 해시를 확인), 조각 이름과 고르기, 그늘 놓기를 담습니다. `resources/rules/boxWallSynthesis.json`은 aixel만 쓰는 빛과 검사 기준입니다. 코드에 숫자를 적지 않습니다.
+- 규칙 파일은 둘입니다. `resources/rules/boxWallRules.json`은 game-workbench `app/src/shared/maker/boxWallRules.json`과 같은 바이트이고(두 저장소 시험이 같은 해시를 확인), 조각 이름과 고르기를 담습니다. 공유 파일의 옛 그늘 규칙은 aixel에서 사용하지 않습니다. `resources/rules/boxWallSynthesis.json`은 aixel만 쓰는 빛과 검사 기준입니다. 코드에 숫자를 적지 않습니다.
 - 순수 함수는 `python/box_wall.py`, 단위 시험은 `python/tests/test_w95_box_wall.py`입니다.
 
 ## 1. 설정과 묶음
@@ -20,7 +19,7 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
 - 「상자 안」 설정은 한 칸 크기(8–64px), 재질, 바닥, 견본 방에 세울 캐릭터입니다. 앞면 높이와 윗면 높이 칸은 없습니다.
   - 재질: 이 라이브러리의 재질 에셋을 고르거나 말로 설명합니다(1–200자). 타일셋의 위·아래 재질과 같은 칸입니다.
   - 바닥: 벽 밑 줄의 색 선택, 견본 방, 바닥 대비 검사에 쓸 재질이나 타일셋 에셋입니다. 고르지 않아도 됩니다. 새 판이 생겨도 「앞이 바뀜」을 띄우지 않습니다. 03에서 줄을 고를 때와 05에서 대비를 검사할 때 각각 바닥의 최신 확정 판을 읽습니다.
-- 내보내는 파일은 `walls.png`, `shade.png`, `wall.json`입니다. `wall.json`은 `version: 3`, `view: "top-down"`, `shape: "box"`, `tileSize`, `file`, `columns: 12`, `variants: { count: 4, pick: "cell-sum" }`, `pieces` 12개(`boxWallRules.json` `roles` 순서, `atlas: [열, 0]`), `shade`입니다. `flipX`, `frontHeight`, `fallback`은 쓰지 않습니다.
+- 새 묶음의 벽 파일은 `walls.png`, `wall.json`입니다. `wall.json`은 `version: 3`, `view: "top-down"`, `shape: "box"`, `tileSize`, `file`, `columns: 12`, `variants: { count: 4, pick: "cell-sum" }`, `pieces` 12개(`boxWallRules.json` `roles` 순서, `atlas: [열, 0]`)를 씁니다. 옛 묶음에는 `shade.png`와 `wall.json`의 `shade`가 있을 수 있습니다. `flipX`, `frontHeight`, `fallback`은 쓰지 않습니다.
 - 「앞면만」 에셋은 지금처럼 `version: 2`를 내보냅니다. 설정의 `shape`를 바꾸면 조각 틀이 달라지므로 새 에셋처럼 01부터 다시 합니다.
 
 ## 2. C 합성 규격
@@ -61,7 +60,6 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
    - 한 칸이 8px이면 윗단이 한 줄이라 가장자리 줄이 없고, 윗단 한 줄이 밝은 띠 노릇을 합니다.
 5. **조각** (`face_map`). 곧은 조각은 그 벽의 면 한 장입니다. 모서리 조각은 두 벽의 면을 대각선으로 맞물립니다. 바깥 모서리는 두 윗단이 칸의 바깥 두 가장자리에, 안쪽 모서리는 두 벽 밑 줄이 바닥 쪽 두 가장자리에 옵니다. 대각선 위의 칸은 두 면에서 깊이가 같습니다. 윗단과 벽 밑 줄 자리에서는 두 면의 배율이 같아 그대로 이어지고, 그 사이에서는 위 표의 대각선 줄입니다. 대각선의 두 끝 칸은 윗단과 벽 밑 줄에 들어가므로 이웃 조각과 닿는 가장자리는 곧은 조각과 같습니다.
 6. **아틀라스** (`atlas`). 조각이 열, 변형이 줄입니다. 모든 칸이 불투명합니다.
-7. **그늘** (`shade_pieces`). 검은색에 알파만 다른 조각 넷입니다. 깊이는 `max(1, round(T × 3/8))`, 세 단으로 엷어지고 벽에 붙은 단이 가장 진합니다. 위쪽 벽의 그늘 `top`은 가장 진한 단이 알파 0.40, 왼쪽 벽의 그늘 `left`는 0.25입니다. 구석 `both`는 두 띠 가운데 진한 값, 모서리 끝 `point`는 엷은 값입니다. 팔레트 검사를 받지 않습니다.
 
 **반올림.** 폭, 읽는 열, 색, 알파를 정수로 만드는 `round`는 모두 같은 규칙입니다: `floor(x + 0.5 + 10⁻⁹)`. 0.5는 올립니다. `10⁻⁹`(`boxWallSynthesis.json`의 `tie`)은 정확히 0.5인 값이 실수 계산에서 아주 조금 모자라게 나와도 올리려고 더합니다. 계산은 배정밀도 실수로 합니다. 예: `T = 17`, 깊이 6, 가로 13인 칸은 12.5열이라 13열을 읽습니다.
 
@@ -110,15 +108,15 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
 
 ### 2-4. 칸 크기별 값
 
-| 한 칸 | 윗단 | 그 가운데 가장자리 줄 | 벽 밑 줄 | 끝 맞춤 열 | 그늘 깊이 | 이음: 다른 쌍 | 이음: 이어진 쌍 |
-|---|---|---|---|---|---|---|---|
-| 8 | 1 | 0 | 1 | 1 | 3 | 2 | 2 |
-| 12 | 2 | 1 | 1 | 1 | 5 | 3 | 2 |
-| 16 | 3 | 1 | 2 | 2 | 6 | 3 | 2 |
-| 24 | 4 | 2 | 2 | 2 | 9 | 5 | 3 |
-| 32 | 5 | 2 | 3 | 3 | 12 | 6 | 4 |
-| 48 | 8 | 3 | 5 | 5 | 18 | 9 | 6 |
-| 64 | 10 | 4 | 6 | 6 | 24 | 12 | 8 |
+| 한 칸 | 윗단 | 그 가운데 가장자리 줄 | 벽 밑 줄 | 끝 맞춤 열 | 이음: 다른 쌍 | 이음: 이어진 쌍 |
+|---|---|---|---|---|---|---|
+| 8 | 1 | 0 | 1 | 1 | 2 | 2 |
+| 12 | 2 | 1 | 1 | 1 | 3 | 2 |
+| 16 | 3 | 1 | 2 | 2 | 3 | 2 |
+| 24 | 4 | 2 | 2 | 2 | 5 | 3 |
+| 32 | 5 | 2 | 3 | 3 | 6 | 4 |
+| 48 | 8 | 3 | 5 | 5 | 9 | 6 |
+| 64 | 10 | 4 | 6 | 6 | 12 | 8 |
 
 단위 시험은 이 일곱 크기마다 파란 돌 재질(흙바닥)과 여러 색 벽돌 재질(모래 바닥)로 합성해 이음 0곳과 빛 검사 통과를 확인합니다. 같은 재질을 4분의 1 밝기로 어둡게 한 것, 검고 흰 점이 섞인 재질(맞닿는 200곳이 픽셀까지 같은지)도 일곱 크기로 봅니다. 16px과 32px은 게임 팔레트로 옮긴 뒤에도 봅니다. 어두운 흙 재질(평균 밝기 44)은 가장 어두운 색이 검정이 아닌 갈색 여섯 색 팔레트로 옮긴 뒤 일곱 크기를 봅니다. 한 구간만 어두운 재질, 짙은 파랑 두 색 재질, 두 변형의 벽 밑 줄을 덮은 그림, 한 변형의 두 면을 같은 색으로 만든 그림도 봅니다. AI가 그린 재질 넷(W94 그리기 시험의 뿌리 흙 둘과 돌 하나, W95 잇기 시험의 뿌리 흙, 모두 1254px)은 저장소 밖 그림이라 시험에 넣지 않고, 실제 단계 도구(02, 03, 05)로 도토리 굴 팔레트와 굴 바닥을 넣어 손질 없이 돌려 일곱 크기 모두 막힘 0, 끊긴 이음 0을 확인했습니다.
 
@@ -132,7 +130,7 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
 | 02 픽셀 | 스크립트 | **합성.** 재질 띠를 만들고 `compose`로 아틀라스(`12T × 4T`)를 만듭니다. 맞춤 방식 `fit: 'box-wall'` | 크기, 불투명, `materialOpaque`, `materialRepeat`, `materialTexture`. 팔레트로 옮기기 전의 `boxLight`, `boxFaces`, `boxRim`, `boxSeams`(합성이 깨졌는지 일찍 알림) |
 | 03 정리 | 스크립트 | **팔레트 맞추기.** 면의 무늬와 규칙 선을 게임 팔레트로 옮깁니다(2-2) | 팔레트 |
 | 04 손질 | 사람 | **손질.** 아틀라스를 칸 단위로 고칩니다. 조각 경계와 윗단·벽 밑 줄 자리를 안내선으로 보입니다 | 크기, 팔레트, 불투명 |
-| 05 마무리 | 스크립트 | **내보낼 그림과 마지막 검사.** 04 판을 `walls.png`로, `shade_pieces`로 `shade.png`를 만들고 견본 방 두 장을 그립니다(`render_room`, 바닥·그늘·벽 순서). 칸은 고치지 않습니다 | 04 판의 크기·팔레트·불투명(틀리면 「04 손질에서 고쳐 주세요」), `boxLight`, `boxFaces`, `boxRim`, `boxSeams`, 바닥을 골랐으면 `boxFloor`, `boxFoot` |
+| 05 마무리 | 스크립트 | **내보낼 그림과 마지막 검사.** 04 판을 `walls.png`로 쓰고 견본 방 두 장을 그립니다(`render_room`, 바닥·벽 순서). 칸은 고치지 않습니다 | 04 판의 크기·팔레트·불투명(틀리면 「04 손질에서 고쳐 주세요」), `boxLight`, `boxFaces`, `boxRim`, `boxSeams`, 바닥을 골랐으면 `boxFloor`, `boxFoot` |
 
 - 마지막 이음 검사와 팔레트 검사는 05가 04 판을 놓고 다시 합니다. 사람이 손본 뒤의 그림이 묶음에 들어가기 때문입니다. 02의 같은 검사는 미리 알리는 것이고 05를 대신하지 않습니다.
 - 이음이나 빛이 어긋나면 지금처럼 04 손질로 돌아가 고칩니다. 05에는 `redoRunner`가 없습니다.
@@ -166,15 +164,15 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
 
 | 파일 | 할 일 |
 |---|---|
-| `src/shared/tileKinds.ts` | `WallSettings` 위에서 봄에 `shape`, 재질·바닥 칸. `BoxWallJson`. 조각 틀(`wallSlots`)의 「상자 안」 갈래. 설정 검사. 벽 완료 정보에 `shade`(5-6) |
+| `src/shared/tileKinds.ts` | `WallSettings` 위에서 봄에 `shape`, 재질·바닥 칸. `BoxWallJson`. 조각 틀(`wallSlots`)의 「상자 안」 갈래. 설정 검사 |
 | `src/core/kinds/tileStages.ts`, `src/core/stages/tileWorkspace.ts` | `fit: 'box-wall'`, 받는 자리 `material`, 05의 검사 목록과 까닭 적고 확정 |
 | `python/stage.py` | `fit: 'box-wall'`의 합성 갈래(5-2) |
 | `python/kinds_wall.py`, `python/pixel.py` | `box_wall.py`를 불러 02 합성과 05 마무리를 잇는 mode. 파일 읽기·쓰기는 여기서 |
-| `src/core/kinds/tileRun.ts`, `src/core/kinds/tileFolder.ts` | 쿼터뷰 검사에 합성 원본과 03 기준 그림 전달, 결과 그림 `shade.png`와 `TilePyResult.wall.shade`(5-6) |
+| `src/core/kinds/tileRun.ts`, `src/core/kinds/tileFolder.ts` | 쿼터뷰 검사에 합성 원본과 03 기준 그림 전달 |
 | `src/core/stages/assetInputs.ts`, `src/core/stages/state.ts` | 05 재질 변형 이어 붙이기(5-3), 재질 시안 심기와 `material` 재시작(5-4) |
 | `src/core/stages/runs.ts` | 02 합성에 쓴 그림과 배율을 기록하고 03에서 재사용(2-2) |
 | `src/core/kinds/tileProtection.ts` | 「상자 안」의 고칠 수 있는 칸과 이음 되돌리기(5-5) |
-| `src/core/kinds/tileExport.ts` | `wallJson`의 `version: 3` 갈래, `shade.png` 파일(5-6) |
+| `src/core/kinds/tileExport.ts` | `wallJson`의 `version: 3` 갈래와 벽 그림 내보내기 |
 | `resources/stages/01-wall.md` | 「상자 안」일 때 재질 견본을 요청하는 글 |
 | `src/shared/kinds.ts`, `src/renderer/library/KindFields.tsx`, `src/core/kinds/propCanvas.ts` | `EXIT_SIDES`에 `side-right`, `exitLayer` |
 | `python/box_wall.py`, `resources/rules/boxWall*.json` | 이 약속의 주인. 값이나 식을 바꾸려면 약속부터 고칩니다 |
@@ -221,12 +219,6 @@ W93 「앞면만」 세트(`wall.json` `version: 2`)와 쿼터뷰 세트(`versio
   3. 되돌리기: 가리킨 가장자리 줄을 03 정리 판의 같은 칸 색으로 돌려놓는 동작을 04에 둡니다. 03 판은 200곳이 픽셀까지 같으므로(2-3 「이음」) 되돌린 이음은 반드시 통과합니다. 알파·팔레트 오류를 메우는 지금 동작(`fillWallHoles`)은 「앞면만」과 쿼터뷰에 그대로 둡니다.
 - 확인(e2e): 04에서 조각 가장자리 칸을 다른 색으로 칠함 → 05 `boxSeams` 실패, 조각과 변형이 글에, 칸이 04에 표시됨 → 04에서 그 칸을 칠할 수 있음 → 되돌리면 05 통과.
 
-### 5-6. `shade.png`를 내보내기까지 (리뷰 11)
+### 5-6. 그림자가 있던 묶음 다시 보내기
 
-- 지금: `src/core/kinds/tileRun.ts`의 `OUTPUT_PNG`는 벽 그림으로 `walls.png`, `walls-low.png`만 받습니다. `TilePyResult.wall`(`tileFolder.ts`)과 벽 완료 정보(`tileKinds.ts`의 `pieces: { high, low? }`, `wallFinishOf`)에도 그늘 자리가 없습니다. 05가 `shade.png`를 써도 읽히지 않고 남지 않습니다.
-- 정한 것: 그늘은 05가 만든 파일을 완료 정보에 담아 내보내기까지 가져갑니다. 내보낼 때 다시 만들지 않습니다. 그늘을 만드는 식이 python 한 곳(`shade_pieces`)에만 있어야 묶음의 그림과 05에서 본 견본 방이 같습니다.
-- 할 일:
-  1. `OUTPUT_PNG`에 `shade`를 더하고, `TilePyResult.wall`에 `shade?: 'shade.png'`를 더합니다.
-  2. 벽 완료 정보에 `shade?: TileBlobRef`를 더하고 `wallFinishOf`가 채웁니다. 선택 필드라서 「앞면만」과 쿼터뷰, 옛 완료 정보는 그대로 읽힙니다.
-  3. `tileExport.ts`는 `shape: 'box'`일 때 그 그림을 `shade.png`로 쓰고 `wall.json`의 `shade`를 적습니다. 완료 정보에 `shade`가 없으면 그늘 없이 내보내지 않고 「05 마무리를 다시 실행해 주세요」로 멈춥니다.
-- 확인: 05를 돌린 뒤 완료 정보에 그늘 그림이 있음. 내보낸 묶음의 `shade.png`가 `4T × T`이고 `shade_atlas(shade_pieces(T))`와 바이트까지 같음. game-workbench의 판 3 가져오기 검사를 통과함.
+옛 05 마무리 판에 남은 그림자 조각 참조와 원본은 보존합니다. 새 묶음을 만들 때는 이 참조를 사용하지 않습니다. 마지막으로 보낸 묶음에 `shade.png`가 있으면 같은 최신 확정 판에서 그림자 없는 다음 묶음을 보낼 수 있습니다.

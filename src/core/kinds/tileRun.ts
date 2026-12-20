@@ -48,7 +48,7 @@ export interface TileRunOutput {
 }
 
 const INPUT_PNG = /^(?:(?:picture|island|swatch|actor|floor|wall|box-material|box-reference|motion-pattern|motion-mask)|tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|materials\/(?:upper|lower))\.png$/
-const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|shade|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
+const OUTPUT_PNG = /^(?:tiles\/[1-9]\d*|sheet\/(?:\d+|lower)|variants\/(?:upper|lower)-[1-9]\d*|walls|walls-low|motion-mask|motion-cuts(?:\/(?:\d|1[0-5]))?|review\/[-\w]+)\.png$/
 
 /** M41 1-4: property order is part of the key. */
 export function tileMotionKey({ side, pattern, direction, cuts, loopMs, mask }: TileMotion): string {
@@ -163,7 +163,7 @@ function resultPngs(result: TilePyResult): string[] {
   const names = result.review.map(({ file }) => file)
   for (const { file } of result.tiles ?? []) names.push(file)
   if (result.sheet) names.push(...result.sheet.tiles, ...(result.sheet.lower ? [result.sheet.lower] : []), ...result.sheet.variants.upper, ...result.sheet.variants.lower)
-  if (result.wall) names.push(result.wall.high, ...(result.wall.low ? [result.wall.low] : []), ...(result.wall.shade ? [result.wall.shade] : []))
+  if (result.wall) names.push(result.wall.high, ...(result.wall.low ? [result.wall.low] : []))
   if (result.motion) names.push('motion-cuts.png', ...motionBlobFiles(result.motion).map(([file]) => file))
   return names
 }
@@ -348,10 +348,9 @@ export async function wallFinishOf(asset: AssetHandle, output: TileRunOutput): P
   const wall = output.result.wall
   const high = wall && output.pictures.get(wall.high)
   const low = wall?.low && output.pictures.get(wall.low)
-  const shade = wall?.shade && output.pictures.get(wall.shade)
-  if (!high || (wall?.low && !low) || (wall?.shade && !shade)) return { kind: 'wall', pieces: null }
+  if (!high || (wall?.low && !low)) return { kind: 'wall', pieces: null }
   const png = async (bytes: Buffer) => ({ hash: (await asset.blobs.put(bytes, 'png')).hash, ext: 'png' as const })
-  return { kind: 'wall', pieces: { high: await png(high), ...(low && { low: await png(low) }), ...(shade && { shade: await png(shade) }) } }
+  return { kind: 'wall', pieces: { high: await png(high), ...(low && { low: await png(low) }) } }
 }
 
 export type { TilePyMode }

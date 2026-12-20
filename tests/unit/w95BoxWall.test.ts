@@ -2,11 +2,12 @@
  * W95 ②: a box wall set from choosing its material to the bundle game-workbench reads, the material's new version
  * (그대로 쓰기 / 새 판에서 다시), a join broken in 손질 and put back, and the four door frame sides.
  */
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import boxWallRules from '../../resources/rules/boxWallRules.json'
 import type { AssetHandle } from '../../src/core/asset'
+import { sha256 } from '../../src/core/hash'
 import { propExitFields } from '../../src/core/kinds/propCanvas'
 import { boxWallJson, exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
 import { tileEditableMask } from '../../src/core/kinds/tileProtection'
@@ -14,7 +15,7 @@ import { framePng } from '../../src/core/kinds/run'
 import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
-import { sendToGame } from '../../src/core/sendToGame'
+import { bundleExportedAs, sendToGame } from '../../src/core/sendToGame'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, chooseUpstream, confirmStage, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -151,21 +152,18 @@ const strongest = (colour: number[]): number => colour.indexOf(Math.max(...colou
 /** The rules game-workbench `readBoxWallOutput` and `checkTileFiles` hold a box wall bundle to (w95-box-wall.md 1절). */
 function expectBoxBundle(files: { path: string; bytes: Uint8Array }[], tileSize: number): void {
   const byPath = new Map(files.map(({ path, bytes }) => [path, bytes]))
-  expect([...byPath.keys()].sort()).toEqual(['shade.png', 'wall.json', 'walls.png'])
+  expect([...byPath.keys()].sort()).toEqual(['wall.json', 'walls.png'])
   const json = JSON.parse(Buffer.from(byPath.get('wall.json')!).toString('utf8'))
   const pieces = (roles: string[]) => roles.map((role, index) => ({ index, role, atlas: [index, 0] }))
   expect(json).toEqual({
     version: 3, view: 'top-down', shape: 'box', tileSize, file: 'walls.png', columns: 12,
-    variants: { count: json.variants.count, pick: 'cell-sum' }, pieces: pieces(boxWallRules.roles),
-    shade: { file: 'shade.png', pieces: pieces(boxWallRules.shade.roles) }
+    variants: { count: json.variants.count, pick: 'cell-sum' }, pieces: pieces(boxWallRules.roles)
   })
   expect(Object.keys(json)).not.toContain('frontHeight')
   expect(Number.isInteger(json.variants.count) && json.variants.count >= 1 && json.variants.count <= boxWallRules.variants.max).toBe(true)
   const walls = decodePng(byPath.get('walls.png')!)
   expect([walls.width, walls.height]).toEqual([12 * tileSize, json.variants.count * tileSize])
   expect(walls.data.every((value, i) => i % 4 !== 3 || value === 255)).toBe(true)
-  const shade = decodePng(byPath.get('shade.png')!)
-  expect([shade.width, shade.height]).toEqual([4 * tileSize, tileSize])
 }
 
 describe('W95 상자 벽 설정과 내보내기 값', () => {
@@ -188,11 +186,11 @@ describe('W95 상자 벽 설정과 내보내기 값', () => {
     expect(wallPieceHeight(box)).toBe(24)
   })
 
-  it('wall.json 판 3은 규칙 파일의 조각과 그늘 순서를 적고, 앞면만은 판 2 그대로다', () => {
+  it('wall.json 판 3은 규칙 파일의 조각 순서를 적고, 앞면만은 판 2 그대로다', () => {
     const value = boxWallJson(box, 4)
     expect(value).toMatchObject({ version: 3, view: 'top-down', shape: 'box', tileSize: 24, file: 'walls.png', columns: 12, variants: { count: 4, pick: 'cell-sum' } })
     expect(value.pieces.map(({ role }) => role)).toEqual(boxWallRules.roles)
-    expect(value.shade).toEqual({ file: 'shade.png', pieces: boxWallRules.shade.roles.map((role, index) => ({ index, role, atlas: [index, 0] })) })
+    expect(value).not.toHaveProperty('shade')
     expect(JSON.stringify(value)).not.toMatch(/flipX|frontHeight|fallback/)
     const front = wallJson({ view: 'top-down', tileSize: 16, frontHeight: 2, actor: null })
     expect(front).toMatchObject({ version: 2, frontHeight: 2, columns: 7, fallback: 0 })
@@ -273,16 +271,16 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
     await openStage(a.target('04-touch'))
     await a.confirm('04-touch')
 
-    // 05: the pieces, the shade and one picture of the two sample rooms; the floor checks run on the chosen floor.
+    // 05: the pieces and one picture of the two sample rooms; the floor checks run on the chosen floor.
     const finish = await a.run('05-wall')
     const pieces = finish.document.finish?.kind === 'wall' ? finish.document.finish.pieces : null
-    expect(pieces?.shade).toBeTruthy()
-    expect(pieces).not.toHaveProperty('low')
+    expect(pieces).toEqual({ high: { hash: expect.any(String), ext: 'png' } })
     for (const id of ['palette', 'boxLight', 'boxFaces', 'boxRim', 'boxDiagonal', BOX_SEAMS_CHECK, 'boxFloor', 'boxFoot']) expect(row(finish.checks, id), id).toMatchObject({ ok: true, level: 'block' })
     expect(finish.kind?.review.map(({ label }) => label)).toEqual(['견본 방 · 十자 방과 네 방향 문 방'])
     await a.confirm('05-wall')
 
-    const version = (await new StageStore<PixelDocument>(a.asset, '05-wall').latestVersion())!
+    const stage = new StageStore<PixelDocument>(a.asset, '05-wall')
+    const version = (await stage.latestVersion())!
     const { files } = await exportTileFiles(a.asset, version, a.settings, version.document.finish?.kind === 'wall' ? version.document.finish : null,
       { resourceRoot: process.cwd(), pythonPath, workRoot: await tempDir() })
     expectBoxBundle(files, T)
@@ -293,8 +291,41 @@ describe.skipIf(!pythonPath)('W95 상자 벽 흐름', () => {
     expect(await sendToGame(a.lib, a.asset.meta.assetId, 1, { resourceRoot: process.cwd(), pythonPath })).toMatchObject({ exportVersion: 1 })
     const bundle = join(a.lib.root, 'exports', a.asset.meta.assetId)
     const manifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))
-    expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'shade.png', 'wall.json', 'walls.png'])
-    expectBoxBundle(await Promise.all(['wall.json', 'walls.png', 'shade.png'].map(async (path) => ({ path, bytes: await readFile(join(bundle, path)) }))), T)
+    expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'wall.json', 'walls.png'])
+    expectBoxBundle(await Promise.all(['wall.json', 'walls.png'].map(async (path) => ({ path, bytes: await readFile(join(bundle, path)) }))), T)
+
+    // Older finish versions may refer to a shade blob that is no longer available.
+    const confirmedFinish = version.document.finish
+    if (confirmedFinish?.kind !== 'wall' || !confirmedFinish.pieces) throw new Error('확정한 벽 조각이 없습니다')
+    const legacyDocument = {
+      ...version.document,
+      finish: { ...confirmedFinish, pieces: { ...confirmedFinish.pieces, shade: { hash: '0'.repeat(64), ext: 'png' } } }
+    }
+    const storedVersionPath = join(stage.dir, 'versions', `v${version.version}.json`)
+    const legacyVersion = JSON.stringify({ ...version, document: legacyDocument, documentHash: documentHash(legacyDocument) })
+    await writeFile(storedVersionPath, legacyVersion)
+
+    // Simulate the previously published shade and verify the same finish can be sent again.
+    const wall = JSON.parse(await readFile(join(bundle, 'wall.json'), 'utf8'))
+    const legacyWall = JSON.stringify({ ...wall, shade: {
+      file: 'shade.png', pieces: boxWallRules.shade.roles.map((role, column) => ({ index: column, role, atlas: [column, 0] }))
+    } })
+    const shade = encodePng(blankImage(4 * T, T))
+    await writeFile(join(bundle, 'shade.png'), shade)
+    await writeFile(join(bundle, 'wall.json'), legacyWall)
+    await writeFile(join(bundle, 'export.json'), JSON.stringify({
+      ...manifest, files: { ...manifest.files, 'wall.json': sha256(legacyWall), 'shade.png': sha256(shade) }
+    }))
+
+    expect(await bundleExportedAs(stage, version.version, true)).toBeNull()
+    expect(await sendToGame(a.lib, a.asset.meta.assetId, version.version, { resourceRoot: process.cwd(), pythonPath }))
+      .toMatchObject({ version: version.version, exportVersion: 2 })
+    const updatedManifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))
+    expect(Object.keys(updatedManifest.files).sort()).toEqual(['asset.json', 'wall.json', 'walls.png'])
+    await expect(readFile(join(bundle, 'shade.png'))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(JSON.parse(await readFile(join(bundle, 'wall.json'), 'utf8'))).toEqual(wall)
+    expect(await readFile(storedVersionPath, 'utf8')).toBe(legacyVersion)
+    expect(await bundleExportedAs(stage, version.version, true)).toBe(2)
   }, 180_000)
 
   it('재질의 새 판: 그대로 쓰기는 01–02가 그대로, 새 판에서 다시는 시안과 합성이 새 재질의 색이 된다', async () => {

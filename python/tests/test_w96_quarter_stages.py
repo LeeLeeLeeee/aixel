@@ -39,7 +39,6 @@ class QuarterStagesTest(Tools):
             self.assertFalse(q.seam_marks(image, joins, (joins > 0) & np.isin(bands, (q.EAST, q.WEST))).any())
             self.assertFalse(q.height_marks(image, bands, size, count).any())
             self.assertTrue(np.array_equal(image[..., 3], (bands > 0) * 255))
-            self.assertEqual(box_wall.shade_atlas(q.shade_pieces(size)).shape, (size // 2, size * 4, 4))
             for col in [0, 2, 4, 8]:
                 top, low = np.split(image[:, col * size:(col + 1) * size], 2)
                 np.testing.assert_array_equal(top, low)
@@ -65,7 +64,7 @@ class QuarterStagesTest(Tools):
         from kinds_wall import sample_actor
         for size in (10, 14):
             image = q.compose(dark_earth(), size, 1)
-            sheet, _, _ = q.rooms(image, size, 1, None, sample_actor(size))
+            sheet, _ = q.rooms(image, size, 1, None, sample_actor(size))
             solid = np.asarray(sheet)[..., 3] > 0
             holes = (~solid[1:-1, 1:-1] & solid[:-2, 1:-1] & solid[2:, 1:-1]
                      & solid[1:-1, :-2] & solid[1:-1, 2:])
@@ -76,7 +75,7 @@ class QuarterStagesTest(Tools):
         rows = [case["rows"] for case in cases]
         expected = [(plan, tuple(cell)) for plan, case in enumerate(cases) for cell in case["picks"][0]["unfit"]]
         with patch.dict(q.LIGHT, rooms=rows):
-            _, _, unfit = q.rooms(q.compose(dark_earth(), 16, 1), 16, 1, None, Image.new("RGBA", (1, 1)))
+            _, unfit = q.rooms(q.compose(dark_earth(), 16, 1), 16, 1, None, Image.new("RGBA", (1, 1)))
         self.assertEqual(unfit, expected)
 
     def test_confirmed_material_keeps_its_pixel_width_on_the_projected_face(self):
@@ -164,7 +163,8 @@ class QuarterStagesTest(Tools):
         inputs = dict(wall=wall, material=material, reference=reference, args={"boxMaterialScale": scale})
         result, checks, out = self.finish("finish", image, EARTH, **inputs)
         self.assertFalse([r["id"] for r in checks.values() if not r["ok"]])
-        self.assertEqual(result["wall"], {"high": "walls.png", "shade": "shade.png"})
+        self.assertEqual(result["wall"], {"high": "walls.png"})
+        self.assertFalse((out / "shade.png").exists())
         with Image.open(out / "review/room.png") as sheet:
             w, h = sheet.width // 4, sheet.height // 6
             frames = [sheet.crop((x*w, y*h, (x+1)*w, (y+1)*h)).tobytes() for y in range(6) for x in range(4)]

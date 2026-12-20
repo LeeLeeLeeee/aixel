@@ -85,7 +85,7 @@ async function samePublishedQuarterSides(asset: AssetHandle): Promise<boolean> {
   }
 }
 
-/** A replaced effect bundle, new motions or changed finish settings can make a confirmed version sendable again. */
+/** A change to the bundle contents can make a confirmed version sendable again. */
 export async function bundleExportedAs(stage: StageStore, version: number, newest: boolean): Promise<number | null> {
   const { lib, meta } = stage.asset
   const sent = await exportedAs(stage, version)
@@ -99,6 +99,10 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
   if (meta.kind === 'tileset' && await publishedVersion(libraryPaths.export(lib.root, meta.assetId)) !== sent) return null
   if (!newest || meta.method !== 'pixel' || stage.stageId !== await exportStageOf(stage.asset)) return sent
   if (meta.kind === 'tileset' && !await samePublishedQuarterSides(stage.asset)) return null
+  if (meta.kind === 'wall') {
+    const published = await readPublishedBundle(stage.asset)
+    if (Object.hasOwn(published?.exportJson.files ?? {}, 'shade.png')) return null
+  }
   const finish = await sentFinish(stage.asset)
   if (finish !== undefined && !sameFinish(finish, stage.asset.meta.finish)) return null
   const pending = await pendingExport(stage.asset.lib, stage.asset.meta.assetId, stage.dir)

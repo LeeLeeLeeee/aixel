@@ -19,7 +19,6 @@
   "taper": 0.84,
   "join": 0.09375,
   "tie": 1e-9,
-  "shade": { "depth": 0.375, "steps": 3, "top": 0.4, "left": 0.25 },
   "checks": {
     "order": 1.1,
     "sameFace": 0.1,

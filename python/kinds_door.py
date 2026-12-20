@@ -15,14 +15,13 @@ ROOM_LABEL = "견본 방"
 
 def rooms(doors, pieces, floor, states, size, actor):
     """One cell per state within each clockwise turn of the wall set's top-down door room."""
-    shades = box_wall.shade_pieces(size)
     extent = max(len(box_wall.DOOR_ROOM), len(box_wall.DOOR_ROOM[0])) * size
     side = extent + 2 * size
     sheet = Image.new("RGBA", (4 * len(states) * side, side))
     for turn in range(4):
         rows = box_wall.turn_room(box_wall.DOOR_ROOM, turn)
         for index, state in enumerate(states):
-            room = box_room_sheet([rows], lambda plan: box_door.render_room(pieces, shades, doors, state, floor, plan),
+            room = box_room_sheet([rows], lambda plan: box_door.render_room(pieces, doors, state, floor, plan),
                                   size, actor, extent)
             sheet.paste(room, ((turn * len(states) + index) * side, 0))
     return sheet
