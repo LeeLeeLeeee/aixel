@@ -280,10 +280,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
       else setScreen({ kind: 'editor', assetId: t.assetId, stageId: null })
     })
   }
-  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, fromTask?: string, fromBatch?: boolean): void => {
+  const openTodo = (assetId: string, { stageId, focus, runId }: CharacterTodo, classic?: boolean, fromTask?: string, fromBatch?: boolean, mapped = false): void => {
     const start = todoEditorStart(focus)
+    const inspect = mapped && !isMotionStage(stageId) && stageId !== '01-design' &&
+      (focus.kind === 'status' || focus.kind === 'check' && !!focus.recheck)
     const stage: StageOrigin = {
-      kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic, fromTask: classic ? fromTask : undefined, fromBatch
+      kind: 'stage', assetId, stageId, note: null, todoFocus: focus, todoRunId: mapped ? runId : undefined,
+      classic, inspect, fromTask: classic || inspect ? fromTask : undefined, fromBatch, mapStage: mapped
     }
     if (start) {
       const returnTo: MotionOrigin | StageOrigin | undefined = isMotionStage(stageId)
@@ -463,10 +466,10 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const runVisit = screen.kind === 'motion' || screen.kind === 'stage' ? screen.runVisit ?? 0 : 0
     return <CharacterWork assetName={nameOf(assetId)}
       checkFocus={screen.kind === 'stage' && screen.todoFocus?.kind === 'check' ? screen.todoFocus : undefined}
-      onTodo={(todo) => {
+      onTodo={(todo, mapped, fromStage) => {
         const go = (): void => {
           stageVisit.current++
-          openTodo(assetId, todo, todo.focus.kind !== 'check', screen.stageId ?? undefined, fromBatch)
+          openTodo(assetId, todo, !mapped && todo.focus.kind !== 'check', fromStage, fromBatch, mapped)
         }
         if (layerExitGuard.current) return layerExitGuard.current(go)
         go()
@@ -491,9 +494,13 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         stageVisit.current++
         setScreen({ kind: 'stage', assetId, stageId, note: null, inspect: true, fromTask, fromBatch })
       }}
-      onOld={(stageId, detailOf) => {
+      onStage={(stageId) => {
         stageVisit.current++
-        setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, classic: !!detailOf, fromTask: detailOf, fromBatch })
+        setScreen({ kind: 'stage', assetId, stageId, note: null, fromBatch, mapStage: true })
+      }}
+      onOld={(stageId) => {
+        stageVisit.current++
+        setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, fromBatch })
       }}
       onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onRecut={() => {
@@ -530,6 +537,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         materialRedoReason={materialRedoReason}
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
+        todoRunId={screen.todoRunId}
         onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
         onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch, materialRedoReason })}
@@ -545,7 +553,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
           stageId: returnStage,
           onClick: () => {
             if (screen.inspect) stageVisit.current++
-            setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
+            setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch, mapStage: screen.inspect })
           }
         } : undefined}
         sending={screen.send}
@@ -596,7 +604,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if (screen.fromLibrary && isMotionStage(screen.stageId)) return { kind: 'motion', stageId: screen.stageId }
   if (screen.afterTouch === 'blocks') return { kind: 'blocks' }
   if (screen.afterTouch === 'pose') return { kind: 'pose', resume: false }
-  if (screen.fromBatch) return stage
+  if (screen.fromBatch && !screen.mapStage) return stage
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
   if (screen.stageId === MANNEQUIN_STAGE) return { kind: 'blocks', fromModel: true }
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }

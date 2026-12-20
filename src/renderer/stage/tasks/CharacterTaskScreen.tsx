@@ -146,7 +146,8 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
 
 function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string>; styleLine: React.ReactNode; dialogs: React.ReactNode }): React.JSX.Element {
   const { root, assetId, view, taskId, task, frame, runs, labels } = p
-  const mapped = !!useContext(CharacterStageContext)?.map
+  const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
   const [message, setMessage] = useState<string | null>(p.note)
   useEffect(() => setMessage(p.note), [p.note])
   const [viewed, setViewed] = useState<number | null>(null)
@@ -308,6 +309,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         const start = todoEditorStart(todo.focus)
         if (start) return p.onEditor(todo.stageId, undefined, undefined, start, true)
         // 「다시 검사」: the task screen runs its own stage's check; another stage's check runs on its stage screen.
+        if (mapped && navigation?.asset && (todo.stageId !== checkStage.def.id || todo.focus.kind !== 'check' || !todo.focus.recheck)) return navigation.asset.onTodo(todo)
         if (todo.focus.kind !== 'check' || !todo.focus.recheck) return p.onTodo(todo)
         const here = todo.stageId === checkStage.def.id
         if (here && checks.recheckReady) return checks.runCheck()

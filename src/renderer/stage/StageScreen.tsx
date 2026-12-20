@@ -118,6 +118,7 @@ export interface StageScreenProps {
   /** 06 자세 and 04 프레임: the cuts picked in the editor's timeline, opening 정한 컷만 다시 with them. */
   cuts?: string[]
   todoFocus?: TodoFocus
+  todoRunId?: string
   /** classic: open the todo's stage on the stage screen even where a task screen would show it. */
   onTodo: (todo: CharacterTodo, classic?: boolean) => void
   onLibrary: () => void
@@ -391,7 +392,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const lastWallTask = boxPixel ? runs.filter(({ target, task }) => target.assetId === assetId && target.stageId === stage.def.id
     && (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))).sort((a, b) => b.number - a.number)[0]?.task : undefined
   const wallTone = wallToneChoice ?? (lastWallTask?.kind === 'stage' || lastWallTask?.kind === 'redo' ? lastWallTask.wallTone : undefined) ?? 'auto'
-  const situation = stageSituation(stage, graph, stages, runs, labels)
+  const situation = stageSituation(stage, graph, stages, runs, labels, p.todoRunId)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
   const cleanupStage = stage.def.id === '03-clean' && graph.kind === 'character' && graph.method === 'pixel'
@@ -2246,7 +2247,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
       <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
-        navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label } } : undefined}
+        navigation={navigation && (directionsWorkspace || inspect) && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label, ...(p.todoRunId && { run: run ?? stopped ?? undefined }) } } : undefined}
         secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}
         bar={<>
@@ -2452,11 +2453,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={(todo) => {
               // W66 L1: 「다시 검사」 on this stage's row runs the check here, as the button under the checks does.
               if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
+              if (mapped && navigation?.asset) return navigation.asset.onTodo(todo)
               p.onTodo(todo)
             }}
             about={purpose} next={nextNode || skipCleanRow(step?.kind) ? <>{nextNode}{skipCleanRow(step?.kind)}</> : null} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
-              if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
+              if (todo.stageId !== stage.def.id) {
+                if (mapped && navigation?.asset) return navigation.asset.onTodo({ ...todo, focus: { ...todo.focus, editor: false } })
+                return p.onStage(todo.stageId, undefined, todo.focus)
+              }
               setFocusedCleanup(null)
               checks.select(todo.focus.checkKey)
               rig.clearPass()

@@ -141,10 +141,11 @@ export interface StageSituation {
   laterConfirmed: string[]
 }
 
-export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>): StageSituation {
+export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>, todoRunId?: string): StageSituation {
   const traits = stageTraits(graph, stage.def)
   const batch = stage.def.candidates ? designBatch(stage, runs) : []
-  const run = batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
+  const failed = todoRunId ? runs.find(item => item.runId === todoRunId && item.target.stageId === stage.def.id && item.state === 'failed') : undefined
+  const run = failed ? null : batch.find((item) => !isEnded(item)) ?? stageRun(stage, runs)
   const going = run !== null && !isEnded(run)
   const waiting = run !== null && run.state === 'done' && run.decision === 'waiting'
   const latest = stage.versions.at(-1) ?? null
@@ -158,7 +159,7 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
   return {
     stage, traits, labels, batch, run, going, waiting,
     scriptWaiting: waiting && run.worker.type === 'app',
-    stopped: run || batch.length ? null : lastStoppedRun(stage, runs),
+    stopped: failed ?? (run || batch.length ? null : lastStoppedRun(stage, runs)),
     sideRun,
     firstRun: !!stage.kindPanel?.firstRun || (!stage.draft && stage.versions.length === 0 && !(stage.design && stage.design.candidates.length > 0)),
     latest,

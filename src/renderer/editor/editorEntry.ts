@@ -33,12 +33,15 @@ export type StageOrigin = {
   note: string | null
   cuts?: string[]
   todoFocus?: TodoFocus
+  todoRunId?: string
   /** The wall form that opened this material’s redo stays mounted while this stage is open. */
   materialRedoReason?: string
   /** Opened by a skill effect set's [편집]. */
   fromSet?: string
   /** Keep the batch results open behind the work screen. */
   fromBatch?: boolean
+  /** Open the map's native body workspace while retaining the batch return. */
+  mapStage?: boolean
   /** Keep the map while inspecting a request or a changed input. */
   inspect?: boolean
   /** Show the stage even where a character task screen would normally open. */
