@@ -6,6 +6,7 @@ import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
 import { RunsMenu } from './RunsMenu'
+import { watchRunQueue } from './runQueue'
 import { ErrorMenu } from '../errors/ErrorMenu'
 import type { LeaveForError } from '../errors/errorNavigation'
 
@@ -14,16 +15,11 @@ export function useRunQueue(root: string | null): RunQueueView | null {
   const [queue, setQueue] = useState<RunQueueView | null>(null)
   useEffect(() => {
     if (!root) return
-    let live = true
-    const read = (): void => {
-      void window.aixelRuns.runQueue(root).then((q) => live && setQueue(q), () => undefined)
-    }
-    read()
-    const off = window.aixelRuns.onRunChanged(read)
-    return () => {
-      live = false
-      off()
-    }
+    return watchRunQueue(
+      () => window.aixelRuns.runQueue(root),
+      (read) => window.aixelRuns.onRunChanged(read),
+      setQueue
+    )
   }, [root])
   return root ? queue : null
 }

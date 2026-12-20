@@ -100,9 +100,9 @@ function Screens(): React.JSX.Element {
   const actions = useMotionActions(result?.ok ? result.library.root : null)
   const runNav: RunNav = {
     actions,
-    open: ({ target: { assetId, stageId }, showResult }) => navigate(() => setScreen((current) => isMotionStage(stageId)
+    open: ({ target: { assetId, stageId }, showResult, blockCandidate }) => navigate(() => setScreen((current) => isMotionStage(stageId)
       ? { kind: 'motion', assetId, stageId, showResult, runVisit: current.kind === 'motion' ? (current.runVisit ?? 0) + 1 : 1 }
-      : { kind: 'stage', assetId, stageId, note: null })),
+      : { kind: 'stage', assetId, stageId, note: null, afterTouch: blockCandidate ? 'blocks' : undefined })),
     openSketch: (sketchId) => navigate(() => setScreen((current) => current.kind === 'library' ? { ...current, sketchId } : { kind: 'library', sketchId })),
     nameOf: (assetId) => result?.ok ? result.library.assets.find((a) => a.assetId === assetId)?.name ?? assetId : assetId,
     current: workPlace?.entry === screen ? workPlace.current

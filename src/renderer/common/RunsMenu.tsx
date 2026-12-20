@@ -3,13 +3,14 @@ import { isMotionStage, type MotionAction } from '../../shared/motions'
 import { reconnectingWords, resolvedCodexFailure, RUN_END_WORDS, runEndWords } from '../workspace/runEndWords'
 import { isAssetRun, isBodySketchTarget, type AnyRunView, type RunQueueView, type RunView } from '../../shared/runs'
 import type { StageView } from '../../shared/stages'
+import { runDestination } from './runQueue'
 import { usePopClose } from '../stage/usePopClose'
 import { aiRun, waitText, waitWords } from '../workspace/runWaitWords'
 import { elapsedText, queueText, workerLabel } from '../stage/words'
 
 /** U2 (27): what the top bar's run list needs from the app: the screen a run belongs to, and names to show. */
 export interface RunNav {
-  open: (entry: Pick<RunView, 'target'> & { showResult?: boolean }) => void
+  open: (entry: Pick<RunView, 'target'> & { showResult?: boolean; blockCandidate?: boolean }) => void
   actions: MotionAction[]
   /** M28: a body sketch run opens the library's 몸 틀 card at that sketch. */
   openSketch: (sketchId: string) => void
@@ -162,7 +163,7 @@ export function RunsMenu({ root, queue, localWork }: { root: string | null; queu
             const go = (): void => {
               setOpen(false)
               if (isBodySketchTarget(run.target)) nav.openSketch(run.target.bodySketch.sketchId)
-              else if (isAssetRun(run)) nav.open({ target: run.target, showResult: run.state === 'done' })
+              else if (isAssetRun(run)) nav.open(runDestination(run))
             }
             return (
               <li key={run.runId}>

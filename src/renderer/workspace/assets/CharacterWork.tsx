@@ -27,7 +27,7 @@ import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, runEndWhy, type LeftResult } from './motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart, type LeftResult } from './motionRunEnd'
 import { usePlanWork } from './usePlanWork'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
@@ -330,6 +330,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     return () => { live = false; clearTimeout(timer) }
   }, [poseDraft])
   // 리뷰 3: an edit refused after its editor closed is said on the place shown now.
+  const selection = useRef({ place, dir })
+  selection.current = { place, dir }
   const placeRef = useRef('')
   placeRef.current = place ? placeKey(place) : ''
   const onLost = useCallback((text: string) => setNoteAt({ text: `떠난 화면의 편집 저장 안 됨 · ${text}`, at: placeRef.current }), [])
@@ -589,6 +591,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       setDir(boundary.dir)
       return setPlace({ kind: 'new', name: building.name, resume: true, stageId: boundary.stageId })
     }
+    const stopped = pressStopStage(done, runsNow.current)
+    if (stopped) {
+      setDir(stopped.dir)
+      const refused = done.steps?.some((step) => step.stageId === stopped.stageId && step.refused)
+      return setPlace(refused ? { kind: 'motion', stageId: stopped.stageId } : { kind: 'new', name: done.name, resume: true })
+    }
     if (made?.refused) setDir(made.dir)
     if (made?.state === 'built' || made?.refused) setPlace({ kind: 'motion', stageId: made.stageId })
     else setPlace({ kind: 'new', name: building.name, resume: true })
@@ -676,7 +684,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
     onBuilding: (name, resuming) => {
       setBuilding({ name, dir })
-      setPlace({ kind: 'new', name, resume: resuming })
+      if (stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) setPlace({ kind: 'new', name, resume: resuming })
     },
     onOpenDraft: (stageId) => {
       if (!read) return
@@ -690,12 +698,17 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       const result = pressResult(job, runs)
       if (result) return openResult(result)
       const refused = job?.steps?.find((step) => step.refused)
-      const stopped = refused ?? job?.stages.find((s) => s.stageId === job.stop?.stageId)
+      const stopped = refused ?? pressStopStage(job, runs)
       if (stopped) setDir(stopped.dir)
       setPlace(refused ? { kind: 'motion', stageId: refused.stageId } : { kind: 'new', name, resume: true })
     },
     onPick: (name) => { setSendOpen(false); setPlace({ kind: 'new', name }) },
-    onPlanned: (stageId) => { setSendOpen(false); setDir(null); setPlace({ kind: 'motion', stageId }) },
+    onPlanned: (stageId) => {
+      if (!stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) return
+      setSendOpen(false)
+      setDir(null)
+      setPlace({ kind: 'motion', stageId })
+    },
     here: place?.kind === 'new' && !place.resume && !sendOpen, making,
     reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })

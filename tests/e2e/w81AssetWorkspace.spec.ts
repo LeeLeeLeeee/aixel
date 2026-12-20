@@ -1927,7 +1927,7 @@ test('W82 동작: 부분 작업본의 3번 컷만 재요청하고 다시 열어 
 })
 
 for (const laterFails of [false, true]) test(laterFails
-  ? 'W82 동작: 이어 만들기에서 먼저 완성한 방향을 열고 다음 방향의 실패를 표시한다'
+  ? 'W82 동작: 이어 만들기에서 나중 방향의 로그인 실패를 표시한다'
   : 'W82 동작: 뒤늦게 확정한 방향에서 기존 걷기를 이어 만들고 여섯 컷을 연다', async () => {
   test.setTimeout(300_000)
   const { fixture, open } = await tallCopy('W82 방향 이어 만들기')
@@ -1963,7 +1963,7 @@ for (const laterFails of [false, true]) test(laterFails
       const first = join(dirname(root), 'first-drawn-direction')
       const script = await readFile(cli, 'utf8')
       await writeFile(cli, script.replace('  mkdir -p "$dir/out"', `  if [ -f "${first}" ]; then
-    echo '후순위 방향 시험 실패' >&2
+    echo '{"type":"turn.failed","error":{"message":"not logged in"}}'
     exit 17
   fi
   touch "${first}"
@@ -1989,9 +1989,15 @@ for (const laterFails of [false, true]) test(laterFails
       await expect(next).toHaveText('걷기 이어서 만들기 · AI')
       await next.click()
 
-      await expectMotion(page, '걷기', 120_000)
-      await expect(dirs).toContainText('오른쪽 위')
-      await expect(page.locator('.wt-cut')).toHaveCount(6)
+      if (laterFails) {
+        await expect(dirs).toContainText('왼쪽 위', { timeout: 120_000 })
+        await expectNewMotion(page)
+        await expect(page.getByRole('button', { name: '로그인 도움', exact: true })).toBeVisible()
+      } else {
+        await expectMotion(page, '걷기', 120_000)
+        await expect(dirs).toContainText('오른쪽 위')
+        await expect(page.locator('.wt-cut')).toHaveCount(6)
+      }
       const job = (await walkJob(page))!
       expect(job.motion).toEqual(before.motion)
       expect(job.skipCutCleanup).toBe(true)
@@ -2001,7 +2007,7 @@ for (const laterFails of [false, true]) test(laterFails
         expect(stopped?.state).toBe('stopped')
         expect(job.stop?.stageId).toBe(stopped?.stageId)
         expect(job.stop?.text).toContain('왼쪽 위')
-        await expect(page.locator('.ws-state')).toContainText(job.stop!.text)
+        await expect(page.locator('.ws-note')).toContainText(job.stop!.text)
       } else {
         expect(job.later).toContain('nw')
       }

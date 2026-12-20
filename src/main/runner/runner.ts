@@ -174,6 +174,7 @@ interface Live<P, S> {
   saveFailed?: 'backed-up' | 'unsaved'
   onSaveFailed?: () => void
   pendingSave?: Promise<void>
+  observedGeneration?: RunView['progress']['generation']
   busy: boolean
   ended: Promise<void>
   resolveEnded: () => void
@@ -400,8 +401,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.ending && record !== l.ending) return Promise.resolve()
     const file = join(l.folder, 'run.json')
     // Queue writes so a progress update cannot rename over the terminal record.
-    const data = JSON.stringify(record, null, 2) + '\n'
-    const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(() => writeFileAtomic(file, data))
+    const generation = l.observedGeneration
+    const snapshot = generation ? { ...record, view: { ...record.view, progress: { ...record.view.progress, generation } } } : record
+    const data = JSON.stringify(snapshot, null, 2) + '\n'
+    const pending = (l.pendingSave ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      await writeFileAtomic(file, data)
+      // Reads and unrelated progress events must only see counts already on disk.
+      if (!generation) return
+      l.record.view.progress = { ...l.record.view.progress, generation }
+      if (record !== l.record) record.view.progress = { ...record.view.progress, generation }
+    })
     l.pendingSave = pending
     return pending
   }
@@ -1301,9 +1310,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         for (const e of events) {
           if (limit && e.generationId && !generations.has(e.generationId)) {
             generations.add(e.generationId)
-            l.record.view.progress.generation = { count: generations.size, limit }
-            void save(l).catch(() => undefined)
-            changed = true
+            l.observedGeneration = { count: generations.size, limit }
+            void save(l).then(() => {
+              if (!l.ending && !ended(l.record.view.state)) emit(l)
+            }, (error: unknown) => {
+              note(l, `그림 생성 횟수를 저장하지 못했습니다. ${errorText(error)}`)
+            })
           }
           if (e.session) agy?.sessions.add(e.session)
           if (e.end && !output.end?.forced) {
@@ -1442,7 +1454,10 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (l.ending || ended(l.record.view.state)) return
     // The running view keeps its queue slot until the terminal snapshot reaches disk.
     const endedAt = now()
-    const progress = { ...l.record.view.progress, lastLine: oneLine(line, 300), lastLineAt: endedAt }
+    const progress = {
+      ...l.record.view.progress, lastLine: oneLine(line, 300), lastLineAt: endedAt,
+      ...(l.observedGeneration && { generation: l.observedGeneration })
+    }
     const terminal: RunRecord = {
       ...l.record, view: { ...l.record.view, stopping: false, ahead: null, endedAt, progress, ...patch }
     }
