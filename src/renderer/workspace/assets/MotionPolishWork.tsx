@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { PoseSession } from '../../../shared/motionPose'
-import type { MotionView, PolishView } from '../../../shared/motions'
+import type { MotionGroup, MotionView, PolishView } from '../../../shared/motions'
 import type { PolishJob, RunView } from '../../../shared/runs'
 import type { StageTarget } from '../../../shared/stages'
-import { RunButton, type useRunChoice } from '../../common/RunChoice'
+import { RunButton, useRunChoice } from '../../common/RunChoice'
 import type { RunReview } from '../../stage/useRunReview'
 import { pendingCuts, startPolish } from './startPolish'
 import './motionPolish.css'
@@ -110,8 +110,9 @@ export function MotionPolishWork(props: Props) {
     <nav aria-label="다듬기 방향">{directions.map(d => {
       const history = runs.filter(r => r.target.stageId === d.stageId)
       const current = history.find(active)
+      const received = d.stageId === stageId ? frames.some(f => f.received) : !!d.polishedStage
       const state = !d.stageId ? '부위 판 대기' : current ? progress(current) : history.some(waiting) ? '받기 전'
-        : history[0]?.state === 'failed' ? '실패' : history[0]?.state === 'canceled' ? '멈춤' : d.polishedStage ? '결과' : '초안'
+        : history[0]?.state === 'failed' ? '실패' : history[0]?.state === 'canceled' ? '멈춤' : received ? '결과' : '초안'
       return <button key={d.dir} disabled={!!busy || !d.stageId} aria-pressed={dir === d.dir}
         onClick={() => d.stageId && props.open(d.stageId)}>{d.dir} · {state}</button>
     })}</nav>
@@ -146,6 +147,8 @@ export function MotionPolishWork(props: Props) {
         <button disabled={!!busy} onClick={refresh}>다시 검사</button>
       </>}
     </section>}
+    {view && frame && !live && !pending && frames.every(f => f.received && !f.stale) &&
+      <MotionReview target={target} view={view} runs={runs} busy={busy} act={act} />}
     {frame && data && <>
       <section>
         <button onClick={() => play(!playing)}>{playing ? '■ 멈춤' : '▶ 반복 재생'}</button>
@@ -179,4 +182,57 @@ export function MotionPolishWork(props: Props) {
       </button>)}</div>
     </>}
   </main>
+}
+
+function MotionReview({ target, view, runs, busy, act }: Pick<Props, 'target' | 'runs' | 'busy' | 'act'> & { view: MotionView }) {
+  const { root, assetId, stageId } = target
+  const [group, show] = useState<MotionGroup>()
+  const [error, fail] = useState('')
+  const [reason, explain] = useState('')
+  const [message, tell] = useState('')
+  const runState = runs.map(r => [r.runId, r.state, r.decision].join('/')).join(',')
+  useEffect(() => {
+    let current = true
+    show(undefined)
+    fail('')
+    window.aixelMotions.group({ root, assetId, stageId }).then(
+      result => { if (current) show(result) }, e => { if (current) fail(String(e)) })
+    return () => { current = false }
+  }, [root, assetId, stageId, view, runState])
+  const ready = group?.ready ?? []
+  const pick = useRunChoice('none', null, { root, assetId, exclude: ready.find(d => d.producer)?.producer })
+  const conflict = ready.some(d => d.producer === pick.choice.tool)
+  const issues = ready.reduce((n, d) => n + d.issues, 0)
+  const skip = ready.some(d => !d.reviewed)
+  const blocked = ready.filter(d => !d.canConfirm)
+  const refused = ready.filter(d => d.reviewNo)
+  const submit = (review: boolean) => group && act(review ? '검토 요청 중' : '방향별 판 확정 중', async () => {
+    tell('')
+    const result = review
+      ? await window.aixelMotions.reviewGroup(target, group.hash, { type: 'cli', choice: pick.choice })
+      : await window.aixelMotions.confirmGroup(target, group.hash, issues > 0, reason)
+    const done = ready.filter(d => result.completed.includes(d.dir)).map(d => review ? d.dir : `${d.name} ${d.nextVersion}판`)
+    tell([done.length ? (review ? '검토 요청 · ' : '확정 · ') + done.join(' · ') : '',
+      ...result.failed.map(d => `${d.dir} 실패 · ${d.error}`)].filter(Boolean).join(' · '))
+    return window.aixelMotions.open(target)
+  })
+  return <section aria-label="검토와 확정">
+    {error && <span role="alert">{error}</span>}
+    {message && <span>{message}</span>}
+    {view.review && <details><summary>그림 검토 · {view.review.tool}</summary>{view.review.report}</details>}
+    {!!group?.waiting.length && <span>{group.waiting.join(' · ')} 방향 기다림</span>}
+    {!!ready.length && <>
+      <span>{ready.map(d => `${d.name} ${d.nextVersion}판`).join(' · ')}</span>
+      <RunButton pick={pick} label="검토 요청" title="그림만 보고 동작이 읽히는지 봅니다"
+        disabled={!!busy || !!pick.why || conflict} onClick={() => submit(true)} />
+      {conflict && <span>그림을 만든 쪽과 다른 모델로만 검토할 수 있습니다.</span>}
+      {blocked.map(d => <span key={d.dir} role="alert">{d.dir} 방향의 자세와 결과를 확인해 주세요.</span>)}
+      {refused.map(d => <span key={d.dir}>{d.dir} · {d.reviewNo}</span>)}
+      {!!refused.length && <input aria-label="확정 까닭" placeholder="확정 까닭" value={reason} onChange={e => explain(e.target.value)} />}
+      {issues > 0 && <span>지적 {issues}건{skip && ' · 검토 없이 확정'}</span>}
+      <button className="primary" disabled={!!busy || !!blocked.length || (!!refused.length && !reason.trim())} onClick={() => submit(false)}>
+        {issues ? '지적 남긴 채 확정' : skip ? '검토 없이 확정' : '확정'}
+      </button>
+    </>}
+  </section>
 }

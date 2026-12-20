@@ -4,7 +4,7 @@ import { confirmMotionGroup, motionGroup, reviewMotionGroup } from '../../src/co
 import { poseSession } from '../../src/core/stages/motionPose'
 import { recordPolish, savePolish } from '../../src/core/stages/motionPolishState'
 import { keepPolishCut, latestReference, motionContext, motionStageId, openMotion, readMotion } from '../../src/core/stages/motions'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { KeyRing } from '../../src/core/ai/keys'
 import { takeRun } from '../../src/core/aiDraft'
@@ -177,3 +177,74 @@ test('B7b · 두 번째 방향이 막히면 첫 방향도 보류하고, 쓰기 �
     await fixture.dispose()
   }
 })
+
+for (const camera of ['quarter', 'top-down'] as const) {
+  test(`B7b · ${camera} · 받은 방향만 화면에서 검토·확정`, async () => {
+    test.slow()
+    const sample = await tallCopy(`B7b ${camera}`)
+    const { fixture, assetId } = sample
+    const bin = join(fixture.library.root, '..', 'bin')
+    const release = join(bin, 'continue')
+    try {
+      const source = await openAsset(fixture.library, assetId)
+      const spec = await readCharacterSpec(source)
+      await writeCharacterSpec(source, { ...spec, defaults: { ...spec.defaults, camera, view: 'top' } })
+      if (camera === 'quarter') {
+        // Keep one ne cut in progress until the se review starts.
+        const cli = join(bin, 'codex')
+        const script = await readFile(cli, 'utf8')
+        await writeFile(cli, script.replace('#!/bin/sh', `#!/bin/sh
+case "$*" in
+  *"ne 방향 1번 컷"*) while [ -d "$(dirname "$0")" ] && [ ! -f "$(dirname "$0")/continue" ]; do sleep 0.2; done ;;
+esac`))
+      }
+      await sample.open(async page => {
+        page.setDefaultTimeout(60000)
+        await page.getByRole('button', { name: '톨', exact: true }).first().click()
+        const next = page.locator('.ws-next')
+        await expect(next).toContainText('자세 만들기', { timeout: 30000 })
+        // Add 08 while still at the new motion, before the app reads the pose context.
+        await directionCopy(sample, camera)
+        await next.click()
+        const pose = page.locator('.motion-pose')
+        await expect(pose.locator('.mp-cuts article').first()).toBeVisible({ timeout: 30000 })
+        const count = await pose.locator('.mp-cuts article').count()
+        await pose.getByText('▶ 원래 속도').click()
+        await pose.getByRole('button', { name: '확정하고 다듬기 · AI', exact: true }).click()
+        const work = page.locator('.motion-polish')
+        const group = work.getByRole('region', { name: '검토와 확정' })
+        const receive = async (dir: string) => {
+          await work.getByRole('button', { name: `${dir} ${count}컷 받기`, exact: true }).click({ timeout: 90000 })
+          await expect(work.getByRole('button', { name: '직접 손질' })).toBeVisible({ timeout: 30000 })
+          await expect(work.locator('nav button[aria-pressed=true]')).toHaveText(`${dir} · 결과`)
+        }
+        if (camera === 'quarter') {
+          await receive('se')
+          await expect(group).toContainText('ne 방향 기다림', { timeout: 30000 })
+          await expect(work.locator('nav')).toContainText(/ne · (↻|다듬는 중)/)
+          await group.getByRole('button', { name: '검토 요청 · AI', exact: true }).click()
+          await writeFile(release, '')
+          await expect(group).toContainText('그림 검토', { timeout: 90000 })
+        } else {
+          await receive('s')
+          await work.locator('nav button').filter({ hasText: /^e ·/ }).click()
+          await receive('e')
+          await expect(group).toContainText('n 방향 기다림', { timeout: 30000 })
+          await expect(group).toContainText('걷기 1판 · 걷기-e 1판')
+          await expect(group).toContainText('검토 없이 확정')
+        }
+        await group.locator('button.primary').click()
+        await expect(work.locator('header')).toContainText(camera === 'quarter' ? '1판 확정 · 검토함' : '1판 확정 · 검토 안 함', { timeout: 60000 })
+        const asset = await openAsset(fixture.library, assetId)
+        for (const name of camera === 'quarter' ? ['걷기'] : ['걷기', '걷기-e']) {
+          const view = await openMotion({ root: fixture.library.root, assetId, stageId: motionStageId(asset.meta.motions[name]) })
+          expect(view.version).toBe(1)
+          expect(view.confirmedSame).toBe(true)
+        }
+        if (camera === 'top-down') expect(asset.meta.motions['걷기-n']).toBeUndefined()
+      })
+    } finally {
+      await fixture.dispose()
+    }
+  })
+}
