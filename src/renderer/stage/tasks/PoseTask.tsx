@@ -311,7 +311,7 @@ function PoseGuideOverlay({ guides, on, problems, part, width, height }: {
   )
 }
 
-function guideCutPicture(parts: StageView | undefined) {
+export function guideCutPicture(parts: StageView | undefined) {
   return parts?.draft ?? parts?.versions.at(-1)
 }
 
@@ -320,7 +320,7 @@ interface GuideInk {
   hidden: number
 }
 
-function guideInk(parts: StageView | undefined, pose: PoseTaskView | null, groups: readonly GuideGroup[]): Map<string, GuideInk> {
+export function guideInk(parts: StageView | undefined, pose: PoseTaskView | null, groups: readonly GuideGroup[]): Map<string, GuideInk> {
   return new Map(groups.map(({ id, parts: members }) => {
     const visible = parts?.partGuide?.filter((part) => members.includes(part.id)).flatMap(({ spans }) => spans) ?? []
     const hidden = pose?.hiddenParts?.filter((part) => members.includes(part.id)).flatMap(({ spans }) => spans.filter((span) => span.painted)) ?? []
@@ -331,13 +331,35 @@ function guideInk(parts: StageView | undefined, pose: PoseTaskView | null, group
   }))
 }
 
-interface GuideComparison {
+export interface GuideComparison {
   hash: string
   previous: string | null
   counts: Map<string, GuideInk>
 }
 
-function PoseGuideList({ pose, body, locked, previous, ink }: {
+export function guideResult(source: CharacterTasksView, result: CharacterTasksView): GuideComparison | null {
+  const pose = result.pose
+  if (!pose || pose.recut || pose.guidesChanged || pose.guideStatus === '멈춤' || pose.guideStatus === '자르지 못함') return null
+  const before = poseStages(source.stages).parts
+  const after = guideCutPicture(poseStages(result.stages).parts)
+  if (!after?.documentHash) return null
+  return { hash: after.documentHash, previous: guideCutPicture(before)?.preview ?? null,
+    counts: guideInk(before, source.pose, source.pose?.guides?.groups ?? []) }
+}
+
+export function guidePair(conflict: Extract<PoseRecutAsk, { kind: 'conflict' }> | null, applied: GuideComparison | null,
+  touchPreview: string | null, pose: PoseTaskView | null, partPicture: ReturnType<typeof guideCutPicture>) {
+  const before = conflict ? { name: '지금 부위 색', src: conflict.previousPreview }
+    : applied?.previous ? { name: '자르기 전 부위 색', src: applied.previous } : { name: '손질 그림', src: touchPreview }
+  // 리뷰 10: the 부위 stage's previews (draft and versions) are the part-colour picture, not the parts put together, so
+  // the 손질 그림 is compared with view.pose.partsPreview (the draft's merged picture, else the confirmed version's). A
+  // recut conflict compares the two cuts in their part colours (W75real2-02), where a cell changing part shows.
+  const after = conflict ? { name: '새로 자른 부위 색', src: conflict.cutPreview }
+    : applied?.previous ? { name: '자른 뒤 부위 색', src: partPicture?.preview ?? null } : { name: '부위를 합친 그림', src: pose?.partsPreview ?? null }
+  return { before, after }
+}
+
+export function PoseGuideList({ pose, body, locked, previous, ink }: {
   pose: PoseTaskView
   body: StageBody | null | undefined
   locked: boolean
@@ -563,14 +585,10 @@ export function PoseTask(p: {
       const result = await preparePose({ kind: 'calculate', guideHash: pose.guideHash, ...(decision && { decision }) })
       if (!result.ok) throw new Error(result.error)
       setSettled({ from: p.view, result: result.view })
-      if (cancel || result.view.pose?.recut || result.view.pose?.guidesChanged ||
-          result.view.pose?.guideStatus === '멈춤' || result.view.pose?.guideStatus === '자르지 못함') return
-      const beforeParts = poseStages(source.stages).parts
-      const after = guideCutPicture(poseStages(result.view.stages).parts)
-      const previous = guideCutPicture(beforeParts)?.preview ?? null
-      if (!after?.documentHash) return
-      setGuideComparison({ hash: after.documentHash, previous, counts: guideInk(beforeParts, pose, pose.guides?.groups ?? []) })
-      if (previous && after.preview && compareMode.current === null) p.compare.pick('wipe')
+      const cut = !cancel && guideResult(source, result.view)
+      if (!cut) return
+      setGuideComparison(cut)
+      if (cut.previous && guideCutPicture(poseStages(result.view.stages).parts)?.preview && compareMode.current === null) p.compare.pick('wipe')
     } catch (e) {
       if (freshView) guideReturn?.consume()
       const text = errorText(e)
@@ -660,13 +678,7 @@ export function PoseTask(p: {
   const guideQuestion = recut && guideLocked ? recut : null
   const conflict = recut?.kind === 'conflict' ? recut : null
   const guideConflict = guideQuestion?.kind === 'conflict' ? guideQuestion : null
-  const before = conflict ? { name: '지금 부위 색', src: conflict.previousPreview }
-    : applied?.previous ? { name: '자르기 전 부위 색', src: applied.previous } : { name: '손질 그림', src: touchPreview }
-  // 리뷰 10: the 부위 stage's previews (draft and versions) are the part-colour picture, not the parts put together, so
-  // the 손질 그림 is compared with view.pose.partsPreview (the draft's merged picture, else the confirmed version's). A
-  // recut conflict compares the two cuts in their part colours (W75real2-02), where a cell changing part shows.
-  const after = conflict ? { name: '새로 자른 부위 색', src: conflict.cutPreview }
-    : applied?.previous ? { name: '자른 뒤 부위 색', src: partPicture?.preview ?? null } : { name: '부위를 합친 그림', src: pose?.partsPreview ?? null }
+  const { before, after } = guidePair(conflict, applied, touchPreview, pose, partPicture)
   const diff = useTaskDiff(before.src, after.src)
   const missing = guideStatus === '멈춤' ? '울타리 문제 표시 중' : before.src && after.src ? null
     : conflict ? '비교 그림 읽기 실패'

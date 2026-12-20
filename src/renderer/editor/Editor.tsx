@@ -1951,7 +1951,7 @@ export function Editor({
     void queue.current.then(async () => {
       const result = await window.aixelStages.readCharacterTasks(target)
       if (!result.ok) throw new Error(result.error)
-      if (mounted.current) bodyWork.recut(result.view.pose?.guideHash ?? null)
+      if (mounted.current) bodyWork.recut(result.view)
     }).catch((error: unknown) => { if (mounted.current) setNote({ text: error instanceof Error ? error.message : String(error), refused: true }) })
   }
   const guideWork = bodyWork?.pose
@@ -1981,7 +1981,7 @@ export function Editor({
           <div className="ws-pop">
             <button type="button" className="ws-btn" disabled={comparing || !rig?.guidesEditable}
               onClick={() => selectTool('guide')}>{guideWork?.guides?.groups.length ? '울타리 고치기' : '울타리 그리기'}</button>
-            <button type="button" className="ws-btn" disabled={comparing || !!bodyWork.stopCut || !!guideWork?.recut || !guideWork?.guideAction}
+            <button type="button" className="ws-btn" disabled={comparing || !!bodyWork.stopCut || !!guideWork?.recut || guideWork?.guideAction !== '울타리로 다시 자르기'}
               onClick={recutGuides}>울타리로 다시 자르기</button>
             <button type="button" className="ws-btn" onClick={bodyWork.guideDetails}>울타리 비교와 자르기 기록</button>
             {bodyWork.stopCut ? <button type="button" className="ws-btn" onClick={bodyWork.stopCut.run}>자르기 그만두기</button> : null}
