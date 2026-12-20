@@ -94,7 +94,7 @@ test('11. 벽 세트와 문틀 벌로 방 입구 만들기', async ({}, testInfo
     await material(fixture.library, '축소할 때 촘촘한 벽', [materialThatGetsDenseAt8()], 'top-down')
     await createKindAsset({ root: fixture.library.root, name: '먼저 만든 출구', request: '먼저 만든 출구',
       gameId: 'top-down', settings: { kind: 'prop', prop: {
-        tileSize: T, footprint: { cols: 1, rows: 1 }, heightAllowance: 0, shadow: false, light: null, view: 'top-down',
+        tileSize: T, footprint: { cols: 1, rows: 1 }, heightAllowance: 0, light: null, view: 'top-down',
         exitFrame: true, exitSide: 'up', exitState: 'closed', exitLayer: 'floor', exitSet: 'already_taken'
       } } })
     await fixture.run(async page => {

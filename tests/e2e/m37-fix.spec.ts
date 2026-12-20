@@ -26,7 +26,7 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const { asset } = await createKindAsset({
       root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, view: 'quarter', light: null, exitFrame: false } }
     })
     const rock = blankImage(80, 104)
     for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) setPixel(rock, x, y, ROCK)

@@ -28,7 +28,7 @@ import { EditorSession } from '../../src/main/editorService'
 const item = (held: boolean, madeFor: string | null = null): KindSettings => ({ kind: 'item', item: { size: 32, held, madeFor } })
 const prop: KindSettings = {
   kind: 'prop',
-  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: false }
+  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false }
 }
 const effect: KindSettings = { kind: 'effect', effect: { frameWidth: 48, frameHeight: 40, frameCount: 6, durationMs: 80, loop: true } }
 const pythonPath = process.env.AIXEL_TEST_PYTHON

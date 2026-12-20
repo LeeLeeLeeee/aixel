@@ -28,7 +28,7 @@ describe('일 읽기: 캐릭터가 아닌 에셋', () => {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const { asset } = await createKindAsset({
       root: lib.root, name: '등불', request: '등불', gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
-        footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false
+        footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side', light: null, exitFrame: false
       } }
     })
     const sample = blankImage(16, 16)

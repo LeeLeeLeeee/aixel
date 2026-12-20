@@ -152,17 +152,6 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
     const result = await window.aixelExport.openFolder({ root, assetId }).catch(failed)
     if (!result.ok) setSettingsError(result.error)
   }
-  const shadow = async (on: boolean): Promise<void> => {
-    setEditing(true)
-    setSettingsError(null)
-    const result = await window.aixelExport.setSendShadow({ root, assetId }, on).catch(failed)
-    if (result.ok) {
-      await reload()
-      onSaved()
-    } else setSettingsError(result.error)
-    setEditing(false)
-  }
-
   const state = sending ? '보내는 중' : editing ? '저장 중' : loading ? '읽는 중'
     : readError ? '읽기 실패' : attempt?.kind === 'records-pending' ? '기록 오류'
       : completed ? `${recent}번째 묶음 보냄`
@@ -253,11 +242,6 @@ export function SendStep({ root, assetId, navigation, onLibrary, onSaved, onFix,
             {finish ? <FinishSetting inline root={root} assetId={assetId} view={finish} disabled={busy || !!ask}
               onSaving={setEditing} setMessage={setSettingsError} onSaved={async () => { await reload(); onSaved() }} />
               : <p className="hint">마무리 설정을 읽을 수 없습니다.</p>}
-          </details>
-          <details><summary>바닥 그림자 · {preview?.sendShadow ? '켬' : '끔'}</summary>
-            <label><input type="checkbox" checked={preview?.sendShadow ?? false} disabled={busy || !!ask || !preview}
-              onChange={event => void shadow(event.currentTarget.checked)} /> 묶음 그림에 바닥 그림자 굽기</label>
-            {preview?.sendShadow && <p className="hint">방 그림자와 겹칠 수 있습니다.{preview.sideView ? ' 옆뷰에서는 한 줄로 납작하게 보입니다.' : ''}</p>}
           </details>
         </div>
       </div>

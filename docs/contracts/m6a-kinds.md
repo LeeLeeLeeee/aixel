@@ -53,7 +53,7 @@ M6a의 세 조각(M6a-core, M6a-tools, M6a-gw)이 함께 지킬 약속입니다.
 | 종류 | 칸 | 프로필에서 오는 값 | 고를 수 있는 범위 |
 |---|---|---|---|
 | 아이템 | 크기, 손에 드는지, 들 캐릭터 | 없음 | 크기 16, 24, 32, 48. 들 캐릭터는 이 라이브러리의 캐릭터 에셋이고 손에 드는 물건일 때만 고릅니다 |
-| 소품 | 차지하는 칸(가로, 세로), 위쪽 여유, 그림자, 시점, 빛, 문틀 | 한 칸 크기(프로필 `tileSize`의 가로와 세로가 같을 때), 시점(`side`면 `side`, `top`이면 `top-down`) | 칸 1–8, 여유 0–8, 한 칸 8–64px(쿼터뷰는 짝수). 빛은 따뜻한 색이나 흰색, 좁게·보통·넓게. 문틀은 1×1만 |
+| 소품 | 차지하는 칸(가로, 세로), 위쪽 여유, 시점, 빛, 문틀 | 한 칸 크기(프로필 `tileSize`의 가로와 세로가 같을 때), 시점(`side`면 `side`, `top`이면 `top-down`) | 칸 1–8, 여유 0–8, 한 칸 8–64px(쿼터뷰는 짝수). 빛은 따뜻한 색이나 흰색, 좁게·보통·넓게. 문틀은 1×1만 |
 | 이펙트 | 프레임 가로와 세로, 프레임 수, 프레임 시간, 반복 | 없음 | 가로와 세로 8–256칸, 1–64장, 20–60000ms |
 
 프로필이 없으면 소품의 한 칸은 16px, 시점은 옆모습입니다. 쿼터뷰는 지금 프로필에 없어서 손으로 고릅니다(7절).
@@ -248,7 +248,7 @@ AI 실행은 따로 떨어진 AI 작업본에 쓰고, 받아들이면 `takeRun`(
 - `asset.json`(`KindAssetJson`)은 `version: 1`, `kind`, 제작 팔레트 `palette: { file: null, colors }`만 담습니다. 동작이 없습니다.
 - `item.json`(`ItemJson`): `size`, `grip`(`[x, y]`나 `null`), 자세가 있으면 `poseSet`(`version: 1`, `sheet: "item.poses.png"`, 자세마다 `cell`, `grip`, `tip`, `angle`). `poseSet.madeFor`와 `combat`은 넣지 않습니다. 둘 다 게임이 정합니다.
 - 자세가 있는 아이템은 `export.json.madeFor`에 `{ assetId, name }`을 적습니다. 들 캐릭터의 aixel 에셋 ID와 제작 이름입니다. 게임은 이 ID로 설치한 캐릭터 폴더를 찾아 `poseSet.madeFor`에 씁니다.
-- `prop.json`(`PropJson`)은 game-workbench `prop.json` 그대로입니다: `footprint`, `tileSize`, `anchor`, `collision`, 있으면 `light`(`color`, `radius`, `at`)와 `exitFrame`. 위쪽 여유, 그림자, 시점은 aixel의 제작 설정이라 넣지 않습니다. game-workbench도 등록된 소품에서는 이 셋을 읽지 않습니다.
+- `prop.json`(`PropJson`)은 game-workbench `prop.json` 그대로입니다: `footprint`, `tileSize`, `anchor`, `collision`, 있으면 `light`(`color`, `radius`, `at`)와 `exitFrame`. 위쪽 여유와 시점은 aixel의 제작 설정입니다. 옛 제작 설정의 `shadow` 값은 읽을 때 무시합니다.
 - 프레임 이펙트의 `effect.json`(`EffectJson`)은 `sheet`만 담습니다: `file: "sheet.png"`, `frameWidth`, `frameHeight`, `frameCount`, `durations`(04 문서의 프레임 시간), `loop`, `anchor: { x, y }`. `display`는 픽셀이라 뺍니다. `id`, `name`, `description`, `style`, 스킬 연결은 게임이 정합니다.
 - 값 이펙트의 `effect.json`은 `version: 2` 층 문서 전체를 담습니다. 확정판의 층 순서, 앞뒤, 따라감, 숨김, 그리기 경로, 색과 시드를 그대로 보냅니다. Workbench가 가져올 때 Godot용 시트를 굽습니다. 값 묶음에는 제작 팔레트를 생략할 수 있습니다.
 

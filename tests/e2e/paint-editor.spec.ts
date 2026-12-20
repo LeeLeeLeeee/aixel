@@ -51,7 +51,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
         root: lib.root, name, request: '반투명 주황 유리와 황동 테두리가 있는 소품',
         gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
           footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance, view,
-          shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
+          light: { color: 'warm', range: 'small' }, exitFrame: false
         } }
       })
       const target = (stageId: PaintStageId) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })

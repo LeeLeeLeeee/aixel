@@ -16,9 +16,9 @@ import { publishDoorSet } from './kinds/doorExport'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
-import { parsePixelDocument, type FxLayer, type Layer, type PixelDocument, type RigPartLayer } from './methods/pixel/document'
+import { parsePixelDocument, type PixelDocument, type RigPartLayer } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
-import { blankImage, decodePng, encodePng, paste, type Rgba } from './png'
+import { blankImage, encodePng, paste, type Rgba } from './png'
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf, readTileRequest } from './stages/kinds'
@@ -29,12 +29,8 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
-import { motionShadow, SHADOW, shadowEllipse } from './stages/motionLayers'
-import { draftBody, MOTION_DRAFT_NO_MODEL } from './stages/motionDraft'
-import { directionDefaults } from './stages/character'
-import { BlobStore, blobFileName, type BlobRef } from './blobs'
-import { characterViewpoint, defaultView, fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
-import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, SHADOW_MISSING, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
+import { MANNEQUIN_STAGE } from '../shared/mannequin'
+import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, STAND_MISSING, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
 import type { BodySize } from '../shared/bodySize'
@@ -43,115 +39,6 @@ import { GOAL_BODY_STAGES, goalOf, standsInGame } from '../shared/characterSteps
 
 export const EXPORT_BUNDLE_VERSION = 2
 const PARTS = RIG_STAGES[1]
-
-/**
- * B13 바닥 그림자 (B7a's `SHADOW` layer): every picture of the bundle leaves it out, or, when the asset sends it
- * (`meta.sendShadow`), bakes it under the finished picture: every motion sheet, 기준그림 and 기준그림-<방향>, without
- * exception (`export.json.shadow: "baked"` promises the game all of them). Its visibility in the editor decides neither.
- * A picture with its own layer (a polished motion, which the person may have edited) bakes that; any other is given one
- * made the way B7a makes it (`motionShadow`), only for the bundle.
- */
-const isGroundShadow = (layer: Layer): layer is FxLayer => layer.kind === 'fx' && layer.name === SHADOW
-
-/**
- * What `motionShadow` needs: the character's 모형 at the game camera's base view, as the 동작 자세 session has it, and
- * the 모형 version it came from (a bundle that bakes a shadow made from it goes out again when that version changes).
- */
-interface ShadowFit { fit: MannequinFit; base: string; model: InputRef }
-
-async function shadowFit(asset: AssetHandle): Promise<ShadowFit | null> {
-  const body = await draftBody(asset).catch((error: unknown) => {
-    if (error instanceof Error && error.message === MOTION_DRAFT_NO_MODEL) return null
-    throw error
-  })
-  if (!body) return null
-  const { camera, base } = characterViewpoint(await directionDefaults(asset), asset.meta)
-  return { fit: { ...body.fit, view: defaultView(camera, base) }, base, model: body.model }
-}
-
-/**
- * A picture of the bundle the 바닥 그림자 goes under: its cuts and facing, and for a 기준그림-<방향> the row its feet
- * stand on in the game (`directionGround`), where a made shadow is put.
- */
-interface ShadedPicture { name: string; doc: PixelDocument; frameIds: readonly string[]; dir?: string; groundRow?: number }
-
-/** The row a 기준그림-<방향>'s feet stand on in the game: its picture's lowest pixel, as `writeDirections` sends it. */
-async function directionGround(blobs: BlobStore, doc: PixelDocument, frameId: string): Promise<number | undefined> {
-  return opaqueBox(await renderFrame(doc, { blobs }, frameId, BODY_KINDS))?.bottom
-}
-
-const onlyShadow = (doc: PixelDocument): PixelDocument =>
-  ({ ...doc, layers: doc.layers.map((layer) => ({ ...layer, visible: isGroundShadow(layer) })) })
-
-/**
- * Why a picture's 바닥 그림자 cannot be baked, or null: each cut's shadow, its own or the one made for it, must draw a
- * pixel on the canvas. The 모형's ground point is a place on the 기준 그림's canvas, so a picture on another canvas has
- * no ground to make one at.
- */
-async function shadowProblem(shading: Shading, picture: ShadedPicture, canvas: { width: number; height: number }): Promise<string | null> {
-  const own = picture.doc.layers.some(isGroundShadow)
-  if (!own && !shading.fit) return '모형이 없어 바닥 위치를 모름'
-  if (!own && (picture.doc.width !== canvas.width || picture.doc.height !== canvas.height)) return '그림판 크기가 기준 그림과 달라 바닥 위치를 모름'
-  // A shadow that cannot fit whole on the canvas is not made (its own layer, made while polishing, has no cuts either).
-  const ellipse = shading.fit ? shadowEllipse(placedFit(shading.fit, picture), picture.doc.width, picture.doc.height) : null
-  const unfit = ellipse && 'problem' in ellipse ? ellipse.problem : null
-  if (unfit && !own) return unfit
-  const shown = onlyShadow(await shadowSource(shading, picture))
-  const empty: string[] = []
-  for (const id of picture.frameIds) {
-    if (!(await renderFrame(shown, { blobs: shading.blobs }, id, PREVIEW_KINDS)).data.some((value, i) => i % 4 === 3 && value !== 0)) empty.push(id)
-  }
-  if (!empty.length) return null
-  if (own) return unfit && empty.length === picture.frameIds.length ? unfit : `그림자 층에 빈 컷 ${empty.join(', ')}`
-  return '모형으로 만든 그림자가 비어 있음'
-}
-
-/** Pictures made while sending (a made 바닥 그림자) stay in memory; the library's own blobs are read as before. */
-class SendBlobs extends BlobStore {
-  private readonly made = new Map<string, Buffer>()
-  constructor(private readonly library: BlobStore) { super(library.dir) }
-  override async put(bytes: Uint8Array, ext: string): Promise<BlobRef> {
-    const ref = { hash: sha256(bytes), ext }
-    this.made.set(blobFileName(ref), Buffer.from(bytes))
-    return ref
-  }
-  override async get(ref: BlobRef): Promise<Buffer> {
-    return this.made.get(blobFileName(ref)) ?? this.library.get(ref)
-  }
-}
-
-interface Shading { blobs: SendBlobs; fit: ShadowFit | null }
-
-/**
- * The document to take a picture's 바닥 그림자 from: its own, or it with one made for the bundle (never saved), turned to
- * the picture's facing and, for a 기준그림-<방향>, put on the row its feet stand on.
- */
-async function shadowSource({ blobs, fit }: Shading, picture: ShadedPicture): Promise<PixelDocument> {
-  const { doc } = picture
-  if (doc.layers.some(isGroundShadow)) return doc
-  if (!fit) throw new Error(SHADOW_MISSING)
-  return { ...doc, layers: [await motionShadow({ blobs }, doc, placedFit(fit, picture)), ...doc.layers] }
-}
-
-/** The 모형 a picture's shadow is made from: turned to its facing and, for a 기준그림-<방향>, on its foot row. */
-function placedFit(fit: ShadowFit, { dir, groundRow }: ShadedPicture): MannequinFit {
-  const facing = dir ? fitFacing(fit.fit, fit.base, dir) : fit.fit
-  // The 모형's ground point lies on the bottom edge of its foot row (skeletonFromModel reads the row above it).
-  return groundRow === undefined ? facing : { ...facing, ground: { ...facing.ground, y: groundRow + 1 } }
-}
-/**
- * W99 k4: the foot row of a picture baked with a 바닥 그림자 that has no ground row of its own: the row the shadow is made
- * under (the 모형's floor point lies on its bottom edge). Without it the game reads the picture's lowest pixel, which
- * is now the shadow's. Undefined when nothing is baked, or the row is off the picture.
- */
-function shadowGroundY(shading: Shading | null, height: number): number | undefined {
-  const floor = shading?.fit?.fit.ground.y
-  if (floor === undefined) return undefined
-  const row = Math.ceil(floor) - 1
-  return row >= 0 && row < height ? row : undefined
-}
-const withoutShadow = (doc: PixelDocument): PixelDocument =>
-  ({ ...doc, layers: doc.layers.map((layer) => isGroundShadow(layer) ? { ...layer, visible: false } : layer) })
 
 /** The stage a character's bundle is made from (06 부위 with a part rig). Kinds use `exportStageOf`, which calls this. */
 export { bundleStage } from './stages/kinds'
@@ -227,8 +114,6 @@ export interface ExportJson extends KindExportFields {
    * install's role from it. Not a setting of the bundle: changing it alone sends nothing new.
    */
   goal?: CharacterGoal
-  /** B13: `"baked"` when a sent motion sheet has its 바닥 그림자 drawn in; absent otherwise. */
-  shadow?: 'baked'
 }
 
 /** B13: a character's `goal`, as the 지도 reads one that was never saved (`goalOf`). */
@@ -354,7 +239,7 @@ function motionLayoutSettings({ request: { loop }, dir, of }: MotionSettings) {
 
 /** The pixel writer and the send screen pick their stages through the same read-only path. */
 async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknown>, baseSource: VersionFile<unknown>, { requireStand = true } = {}) {
-  const doc = withoutShadow(parsePixelDocument(baseSource.document))
+  const doc = parsePixelDocument(baseSource.document)
   const tagged = motionFrames(doc)
   const rigDoc = version.stageId === PARTS ? parsePixelDocument(version.document) : null
   const baseId = rigDoc?.frames[0].id ?? tagged.find(({ name }) => name === BASE_PICTURE)?.frames[0]?.id ?? doc.frames[0].id
@@ -416,32 +301,6 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   // comparison bundle (migration) carries what the game already had, so it is not held back.
   const standing = standsInGame(found.map(({ latest, settings }) => ({ name: settings.request.name, confirmed: !!latest, direction: !!settings.dir })), baseMotions(doc))
   if (requireStand && asset.meta.initialPose === 't' && !standing) blockers.push(STAND_MISSING)
-  const shadow = !!asset.meta.sendShadow
-  const shading: Shading | null = shadow ? { blobs: new SendBlobs(asset.blobs), fit: await shadowFit(asset) } : null
-  // The pictures already in the bundle the shadow is laid under; the motion sheets are shaded as they are drawn.
-  const stills: ShadedPicture[] = []
-  let shadowModel: InputRef | null = null
-  if (shading) {
-    const sides = directions?.document
-    stills.push({ name: BASE_PICTURE, doc: rigDoc ?? doc, frameIds: [baseId] },
-      ...tagged.filter(({ name }) => name !== BASE_PICTURE).map(({ name, frames }) => ({ name, doc, frameIds: frames.map(({ id }) => id) })))
-    for (const [dir, id] of Object.entries(sides?.directions?.drawn ?? {})) {
-      if (sides) stills.push({ name: `${BASE_PICTURE}-${dir}`, doc: sides, frameIds: [id], dir, groundRow: await directionGround(asset.blobs, sides, id) })
-    }
-    const pictures = [...stills, ...motions.flatMap(({ latest, exclusion, settings }): ShadedPicture[] => latest && !exclusion
-      ? [{ name: settings.request.name, doc: latest.document, frameIds: latest.document.frames.map(({ id }) => id), ...(settings.dir && { dir: settings.dir }) }] : [])]
-    const missing: string[] = []
-    for (const picture of pictures) {
-      const why = await shadowProblem(shading, picture, doc)
-      if (why) missing.push(`${picture.name}(${why})`)
-    }
-    if (missing.length) blockers.push(SHADOW_MISSING + missing.join(', '))
-    // A shadow made from the 모형 changes with it, so its version is part of what is sent (and of 「이미 보냄」).
-    if (shading.fit && pictures.some(({ doc }) => !doc.layers.some(isGroundShadow))) {
-      shadowModel = shading.fit.model
-      stages[shadowModel.stageId] = shadowModel.version
-    }
-  }
   // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
   const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
   const held = rig ? asset.meta.heldArm ?? (await heldArmOf(asset, rig))?.arm ?? null : null
@@ -453,9 +312,9 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
     baseStageId: version.stageId, stages,
     sources: Object.fromEntries([...latestByStage].filter(([id]) => id !== version.stageId)
       .map(([id, source]) => [id, source?.version ?? null])),
-    settingsHash: hashJson({ finish, held, shadow, motions: Object.fromEntries(motionSettings) })
+    settingsHash: hashJson({ finish, held, motions: Object.fromEntries(motionSettings) })
   }
-  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held, shadow, shading, stills, shadowModel }
+  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>) {
@@ -465,7 +324,8 @@ export async function selectExportPreview(asset: AssetHandle, version: VersionFi
 
 export interface PublishedBundle {
   dir: string
-  exportJson: ExportJson
+  /** Older bundles may have pixels baked into their sheets. They can be sent again from unchanged art. */
+  exportJson: ExportJson & { shadow?: 'baked' }
   at: string
 }
 
@@ -473,7 +333,7 @@ export async function readPublishedBundle(asset: AssetHandle): Promise<Published
   const dir = libraryPaths.export(asset.lib.root, asset.meta.assetId)
   const path = join(dir, 'export.json')
   if (!(await exists(path))) return null
-  const exportJson = await readJson(path) as ExportJson
+  const exportJson = await readJson(path) as PublishedBundle['exportJson']
   return { dir, exportJson, at: exportJson.exportedAt ?? (await stat(path)).mtime.toISOString() }
 }
 
@@ -533,7 +393,7 @@ export async function samePublishedBundle(asset: AssetHandle, version: VersionFi
   published: PublishedBundle | null, history: ExportHistoryEntry[]): Promise<number | null> {
   if (!published) return null
   const { exportVersion, finish, shadow } = published.exportJson
-  if (!sameFinish(finish, asset.meta.finish) || (shadow === 'baked') !== selection.shadow) return null
+  if (!sameFinish(finish, asset.meta.finish) || shadow === 'baked') return null
   const current = { ...selection.expectedVersions.stages, [version.stageId]: version.version }
   const previous = history.find((item) => item.exportVersion === exportVersion)?.stages ?? []
   if (!sameVersions(current, Object.fromEntries(previous.map(({ stageId, version }) => [stageId, version])))) return null
@@ -642,48 +502,17 @@ export interface ExportWritten {
 
 type RenderContext = Parameters<typeof renderFrame>[1]
 
-/** The 바닥 그림자 of the picture's cuts side by side, with the finished picture of the same cuts laid over it. */
-async function underShadow(shading: Shading, picture: ShadedPicture, ctx: RenderContext, body: Rgba): Promise<Rgba> {
-  const document = await shadowSource(shading, picture)
-  ctx = { ...ctx, blobs: shading.blobs }
-  const shown = onlyShadow(document)
-  const sheet = blankImage(document.width * picture.frameIds.length, document.height)
-  for (const [i, id] of picture.frameIds.entries()) paste(sheet, await renderFrame(shown, ctx, id, PREVIEW_KINDS), i * document.width, 0)
-  paste(sheet, body, 0, 0)
-  return sheet
-}
-
-/**
- * A motion's sheet as it goes to the game: every cut but the 바닥 그림자, finished; then, when the asset sends it, the
- * shadow laid under the finished cuts, so the finishing outline never runs around the shadow.
- */
-async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: RenderContext, shading: Shading | null, dir?: string): Promise<Rgba> {
-  const shown = withoutShadow(document)
+/** Render every cut in the motion sheet, then apply the finishing settings. */
+async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: RenderContext): Promise<Rgba> {
   const sheet = blankImage(document.width * document.frames.length, document.height)
-  for (const [i, frame] of document.frames.entries()) paste(sheet, await renderFrame(shown, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
-  const body = finished(asset, document, sheet, document)
-  return shading ? underShadow(shading, { name: '', doc: document, frameIds: document.frames.map(({ id }) => id), ...(dir && { dir }) }, ctx, body) : body
+  for (const [i, frame] of document.frames.entries()) paste(sheet, await renderFrame(document, ctx, frame.id, PREVIEW_KINDS), i * document.width, 0)
+  return finished(asset, document, sheet, document)
 }
 
 /** First cut of the same finished picture that would be written to the bundle. */
-export async function renderExportPreviewCut(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectExportPreview>>,
-  document: PixelDocument, frameId: string, motion: boolean, dir?: string): Promise<Rgba> {
+export async function renderExportPreviewCut(asset: AssetHandle, document: PixelDocument, frameId: string, motion: boolean): Promise<Rgba> {
   const ctx = { blobs: asset.blobs }
-  const body = finished(asset, document, await renderFrame(withoutShadow(document), ctx, frameId, motion ? PREVIEW_KINDS : BODY_KINDS))
-  const { shading, stills } = selection
-  if (!shading) return body
-  const still = stills.find(picture => picture.doc === document && picture.dir === dir && picture.frameIds.includes(frameId))
-  const picture: ShadedPicture = { name: still?.name ?? '', doc: document, frameIds: [frameId], dir, groundRow: still?.groundRow }
-  if (await shadowProblem(shading, picture, selection.doc)) return body
-  return underShadow(shading, picture, ctx, body)
-}
-
-/** B13: lays the 바닥 그림자 under a picture the bundle already holds (`<name>.png`, finished, from its cuts). */
-async function shadeFile(shading: Shading, out: MethodExport, picture: ShadedPicture, ctx: RenderContext): Promise<void> {
-  const path = `${picture.name}.png`
-  const file = out.files.find((item) => item.path === path)
-  if (!file) throw new Error(`그림자를 구울 그림을 찾을 수 없습니다: ${path}`)
-  file.bytes = encodePng(await underShadow(shading, picture, ctx, decodePng(file.bytes)))
+  return finished(asset, document, await renderFrame(document, ctx, frameId, motion ? PREVIEW_KINDS : BODY_KINDS))
 }
 
 async function writeLocked(lib: Library, assetId: string, options: ExportOptions | undefined, only: number | undefined): Promise<ExportWritten> {
@@ -730,7 +559,6 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     if (sent !== null) throw new Error(alreadySent(version.version, sent))
   }
   if (selection?.blockers.length) throw new Error(selection.blockers[0])
-  // The pixel character's pictures leave the 바닥 그림자 out (selection.doc); it is baked below when sent.
   const out = kindOut ?? await method.exportFiles(selection?.doc ?? baseSource.document, ctx, asset.meta)
   const rigDoc = selection?.rigDoc ?? (isRig ? parsePixelDocument(version.document) : null)
   const rigPicture = rigDoc ? await useRigPicture(asset, out, rigDoc) : null
@@ -739,16 +567,11 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     const basePicture = rigPicture ?? await renderFrame(selection.doc, ctx, selection.baseId, BODY_KINDS)
     await writeDirections(asset, out, directions.document, basePicture, rigDoc ? rigGroundY(rigDoc) : undefined)
   }
-  const shading = selection?.shading ?? null
-  if (selection && shading) for (const picture of selection.stills) await shadeFile(shading, out, picture, ctx)
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
   const motionVersions: NonNullable<PendingExport['motions']> = {}
   if (directions) motionVersions[DIRECTIONS_STAGE] = { version: directions.version, documentHash: directions.documentHash }
-  // B13: the 모형 a baked shadow was made from is marked sent with the bundle, so changing it makes the bundle new again.
-  const model = selection?.shadowModel
-  if (model) motionVersions[model.stageId] = { version: model.version, documentHash: model.hash }
   const olderSourceMotions: string[] = []
   if (selection) {
     const { doc, tagged, baseId, held } = selection
@@ -768,21 +591,17 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs, held, false, partNames)
       if (partRig) fields.partRig = partRig
       if (hand && !Object.hasOwn(fields, 'hand')) fields.hand = hand
-      const shadowRow = partRig?.groundY === undefined && fields.directionGroundY === undefined ? shadowGroundY(shading, picture.height) : undefined
-      if (shadowRow !== undefined) fields.directionGroundY = shadowRow
     }
     for (const { stage, settings, latest, exclusion, olderSource } of selection.motions) {
       if (!latest || exclusion) continue
       const { name } = settings.request
       if (olderSource) olderSourceMotions.push(name)
       const { document } = latest
-      out.files.push({ path: `${name}.png`, bytes: encodePng(await motionSheet(asset, document, ctx, shading, settings.dir)) })
+      out.files.push({ path: `${name}.png`, bytes: encodePng(await motionSheet(asset, document, ctx)) })
       const cutIds = document.frames.map(({ id }) => id)
       const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn', partNames)
-      // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row, or the
-      // row its baked shadow lies on.
-      const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc)) ??
-        (rigFields.partRig?.groundY === undefined ? shadowGroundY(shading, document.height) : undefined)
+      // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.
+      const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
       layout[name] = {
         ...rigFields,
         ...(groundY !== undefined && { directionGroundY: groundY }),
@@ -836,7 +655,6 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       ...(finishOn(asset.meta.finish) && { finish: asset.meta.finish }),
       ...await bundleBodySize(asset),
       ...await bundleGoal(asset, selection ? baseMotions(selection.doc) : []),
-      ...(selection?.shadow && { shadow: 'baked' as const }),
       ...kindOut?.exportFields,
       // Old migrations can still carry game-owned rig metadata without local rig files.
       rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig

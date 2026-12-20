@@ -262,6 +262,11 @@ export interface RigPartLayer extends LayerBase {
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
 export type LayerKind = Layer['kind']
 
+/** Old motion drafts used this fixed FX id; user FX ids are generated independently of their names. */
+export function isLegacyGroundShadow(layer: Layer): boolean {
+  return layer.kind === 'fx' && layer.id === 'fx.그림자'
+}
+
 /** Older user-added references used a bare UUID before `source` was recorded. */
 export function isUserReference(layer: Layer): boolean {
   return layer.kind === 'reference' && (layer.source === 'user' || (layer.source === undefined && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(layer.id)))

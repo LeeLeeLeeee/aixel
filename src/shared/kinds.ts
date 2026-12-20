@@ -131,12 +131,16 @@ export interface PropSettings extends ExitFrameFields {
   tileSize: number
   /** Extra rows above the footprint the picture may use, 0–8. */
   heightAllowance: number
-  shadow: boolean
   view: PropView
   /** A prop that gives off light (candle, torch), or null. 05 picks where it shines from. */
   light: { color: PropLightColor; range: PropLightRange } | null
   /** A 1×1 prop used as a room exit frame. */
   exitFrame: boolean
+}
+
+/** Old prop requests and saved checks may contain this retired setting. */
+export function withoutPropShadow({ shadow: _shadow, ...settings }: PropSettings & { shadow?: unknown }): PropSettings {
+  return settings
 }
 
 export interface EffectSettings {

@@ -1,6 +1,6 @@
 import type { MethodContext } from '../../method'
 import { pixelAt, type Rgba } from '../../png'
-import { isUserReference, type Layer, type PixelDocument } from './document'
+import { isLegacyGroundShadow, isUserReference, type Layer, type PixelDocument } from './document'
 import { celDrawOrder, compareDrawOrder, renderFrame } from './render'
 import type { Grid } from './tools/grid'
 
@@ -25,6 +25,7 @@ export function drawOrder(doc: PixelDocument, frameId: string): string[] {
       const cel = layer.kind === 'pixel' || layer.kind === 'fx' ? layer.cels[frameId] : undefined
       return { layer, order: celDrawOrder(index + (layer.orderOffset ?? 0), cel?.z ?? 0) }
     })
+    .filter(({ layer }) => !isLegacyGroundShadow(layer))
     .sort((a, b) => compareDrawOrder(a.order, b.order))
   const underlays = ordered.filter(({ layer }) => isUserReference(layer))
   const rest = ordered.filter(({ layer }) => !isUserReference(layer))

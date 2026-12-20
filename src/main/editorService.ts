@@ -10,7 +10,7 @@ import { openLibrary, withLibraryScope } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, editPaletteColor, moveLayer, referenceDeleteWhy, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
-import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
+import { isLegacyGroundShadow, type Cel, type Layer, type PixelDocument, type RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
@@ -305,6 +305,7 @@ export class EditorSession {
     const width = Math.max(1, Math.round(doc.width * fit))
     const height = Math.max(1, Math.round(doc.height * fit))
     for (const layer of doc.layers) {
+      if (isLegacyGroundShadow(layer)) continue
       const previews: Record<string, string> = Object.create(null)
       const alone = { ...doc, layers: [{ ...layer, visible: true }] }
       const shared = layer.kind === 'reference' && layer.frameId === undefined
@@ -340,6 +341,7 @@ export class EditorSession {
     const previews = timelineDetails ? await this.timelinePreviews(doc, hash) : null
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
+      if (isLegacyGroundShadow(layer)) continue
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
       const scope = layer.kind === 'reference' ? layer.frameId : undefined
       const referenceCells = timelineDetails && scope !== undefined && scope !== frameId && doc.frames.some(({ id }) => id === scope)
@@ -827,6 +829,9 @@ export class EditorSession {
   }
 
   private async changesFor(doc: PixelDocument, action: Exclude<EditorAction, { type: 'selectFrame' }>, origin?: DraftOrigin): Promise<Built> {
+    if ('layerId' in action && doc.layers.some(layer => layer.id === action.layerId && isLegacyGroundShadow(layer))) {
+      throw new Error('고칠 수 없는 레이어입니다.')
+    }
     const cut = (id: string): string => `컷 ${cutIndex(doc, id) + 1}`
     const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)

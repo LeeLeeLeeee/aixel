@@ -17,7 +17,6 @@ export interface KindForm {
   tileSize: string
   /** Empty: from the profile (`side` → 옆모습, `top` → 탑다운). */
   view: PropView | ''
-  shadow: boolean
   light: PropLightColor | 'none'
   lightRange: PropLightRange
   exitFrame: boolean
@@ -35,7 +34,7 @@ export interface KindForm {
 
 export const EMPTY_KIND_FORM: KindForm = {
   itemSize: 32, held: true, madeFor: '',
-  cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', shadow: true, light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '', exitFloor: false,
+  cols: '1', rows: '1', heightAllowance: '1', tileSize: '', view: '', light: 'none', lightRange: 'medium', exitFrame: false, exitSide: '', exitState: '', exitSet: '', exitFloor: false,
   frameWidth: '32', frameHeight: '32', frameCount: '6', durationMs: '100', loop: true
 }
 
@@ -64,7 +63,6 @@ export function kindSettings(kind: M6aKind, form: KindForm, profile: StageDefaul
             footprint: { cols: count(form.cols), rows: count(form.rows) },
             tileSize: form.tileSize.trim() ? count(form.tileSize) : profileTile(profile),
             heightAllowance: count(form.heightAllowance),
-            shadow: form.shadow,
             view: form.view || profileView(profile),
             light: form.light === 'none' ? null : { color: form.light, range: form.lightRange },
             exitFrame: form.exitFrame,
@@ -181,7 +179,6 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
             {(Object.keys(RANGE_NAMES) as PropLightRange[]).map((range) => <option key={range} value={range}>{RANGE_NAMES[range]}</option>)}
           </select>
         </div>
-        <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
         <div className="exit-frame-choice">
           <label className="check-line">
             <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({

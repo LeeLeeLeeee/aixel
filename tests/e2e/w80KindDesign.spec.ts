@@ -16,7 +16,7 @@ import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, wor
 // 받기)이 붙는다: 목표는 종류의 설정에서 온 글자(바꾸기 없음), 받기는 픽셀화 결과로 시안을 확정하고 픽셀 단계로, 결과 없이
 // 확정하면 예전처럼 픽셀 단계로. 재질에는 아직 없다. 픽셀화는 실제 처리기와 가짜 Codex.
 
-const PROP: KindSettings = { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false } }
+const PROP: KindSettings = { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', light: null, exitFrame: false } }
 const ITEM: KindSettings = { kind: 'item', item: { size: 16, held: false, madeFor: null } }
 const EFFECT: KindSettings = { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 2, durationMs: 100, loop: true } }
 const MATERIAL: KindSettings = { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } }

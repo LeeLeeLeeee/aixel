@@ -16,8 +16,8 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { directionPartsStage } from '../../src/shared/rig'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { completeMotionCli, polishMotion, prepareMotionCli, prepareMotionRun, withMotionAcceptance } from '../../src/core/stages/motionRuns'
-import { renderFrame, BODY_KINDS } from '../../src/core/methods/pixel/render'
-import { decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { renderFrame, BODY_KINDS, PREVIEW_KINDS } from '../../src/core/methods/pixel/render'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { rigLayer } from '../../src/core/stages/rigStages'
 import { readPinned } from '../../src/core/stages/state'
 import { tallCopy } from './w81AssetFixture'
@@ -301,6 +301,13 @@ esac`))
         }
         if (camera === 'quarter') {
           await receive('se')
+          await expect(work.getByRole('button', { name: '바닥 그림자' })).toHaveCount(0)
+          const compare = work.getByRole('slider', { name: '밀어 보기' })
+          await compare.focus()
+          await compare.press('Home')
+          await expect(work.getByAltText('1배 결과')).toHaveCSS('clip-path', 'inset(0px 0px 0px 0%)')
+          await compare.press('End')
+          await expect(work.getByAltText('1배 결과')).toHaveCSS('clip-path', 'inset(0px 0px 0px 100%)')
           await expect(group).toContainText('ne 방향 기다림', { timeout: 30000 })
           await expect(work.locator('nav')).toContainText(/ne · (↻|다듬는 중)/)
           await group.getByRole('button', { name: '검토 요청 · AI', exact: true }).click()
@@ -337,7 +344,38 @@ esac`))
             }
           }
         }
-        if (camera === 'top-down') expect(asset.meta.motions['걷기-n']).toBeUndefined()
+        if (camera === 'top-down') {
+          expect(asset.meta.motions['걷기-n']).toBeUndefined()
+        } else {
+          const stage = new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions.걷기))
+          const draft = await stage.readDraft()
+          if (!draft.origin) throw new Error('확정한 동작 작업본의 입력 기록이 필요합니다.')
+          const doc = structuredClone(draft.document)
+          const frameId = doc.frames[0].id
+          const shade = blankImage(doc.width, doc.height)
+          const clean = await renderFrame(doc, asset, frameId, PREVIEW_KINDS)
+          expect(pixelAt(clean, 0, 0)).toBeNull()
+          setPixel(shade, 0, 0, doc.palette[0])
+          const legacy = { kind: 'fx' as const, id: 'fx.그림자', name: 'fx.옛 자동 그림자', visible: true,
+            cels: { [frameId]: { image: await asset.blobs.put(encodePng(shade), 'png'), x: 0, y: 0, z: 0 } } }
+          doc.layers.push(legacy)
+          await stage.replaceDraft(doc, 'human', draft.origin, draft)
+          const seededHash = documentHash(doc)
+          const cut = work.locator('.polish-strip button').first()
+          await cut.click()
+          await work.getByRole('button', { name: '직접 손질' }).click()
+          await expect(page.locator('.ws-next')).toHaveText('다듬기 결과로')
+          await expect(page.locator('.ws-timeline')).toBeVisible()
+          await expect(page.getByText(legacy.name, { exact: true })).toHaveCount(0)
+          await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+          await page.getByRole('menuitem', { name: '이펙트 레이어 더하기' }).click()
+          await expect(page.locator('.ws-row', { hasText: 'fx.이펙트' })).toHaveCount(1)
+          await expect.poll(async () => documentHash((await stage.readDraft()).document)).not.toBe(seededHash)
+          const edited = (await stage.readDraft()).document
+          expect(edited.layers).toContainEqual(expect.objectContaining({ kind: 'fx', name: 'fx.이펙트' }))
+          expect(edited.layers.find(({ id }) => id === legacy.id)).toEqual(legacy)
+          expect(pixelAt(await renderFrame(edited, asset, frameId, PREVIEW_KINDS), 0, 0)).toBeNull()
+        }
       })
     } finally {
       await fixture.dispose()

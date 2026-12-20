@@ -151,7 +151,6 @@ interface PreviewCut {
   frameId: string
   frameIds?: string[]
   flip?: boolean
-  shadowDirection?: Direction
   hiddenRig?: boolean
 }
 
@@ -248,7 +247,7 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
       rows.push({ row: {
         id: `direction:${direction}`, stageId: directions.stageId, version: directions.version, name: `${BASE_PICTURE}-${direction}`,
         label: DIRECTION_WORDS[direction], kind: 'direction', frameCount: 1, direction, reflectedFrom: drawn ? undefined : source, source: directions.inputs[0]
-      }, cut: { doc: !drawn && source === set.base ? base.doc : directions.document, frameId, flip: !drawn, shadowDirection: drawn ? direction : source === set.base ? undefined : source } })
+      }, cut: { doc: !drawn && source === set.base ? base.doc : directions.document, frameId, flip: !drawn } })
     }
   }
   for (const { name, frames } of tagged) {
@@ -273,7 +272,7 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
   const results = await Promise.all(rows.map(async ({ row, cut }) => {
     if (!cut) return row
     const [image, fields] = await Promise.all([
-      renderExportPreviewCut(asset, selection, cut.doc, cut.frameId, row.kind === 'motion', cut.shadowDirection ?? (row.kind === 'motion' ? row.direction : undefined))
+      renderExportPreviewCut(asset, cut.doc, cut.frameId, row.kind === 'motion')
         .then((picture) => cut.flip ? flipPicture(picture) : picture, () => null),
       row.kind === 'direction' ? undefined :
         exportRigFields(cut.doc, cut.frameIds ?? [cut.frameId], asset.blobs, held, cut.hiddenRig).catch(() => undefined)
@@ -309,7 +308,7 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     const { camera, base } = characterViewpoint(await directionDefaults(asset), asset.meta)
     const gameDirections = camera === 'side' ? [base] : DIRECTION_SETS[camera === 'quarter' ? 'quarter' : 'top-down'].allowed
     const overview = {
-      baseStageId, baseVersion: version?.version ?? null, sideView: false, sendShadow: asset.meta.sendShadow === true, baseDirection: base, gameDirections, lastExport, history, historyNote: HISTORY_NOTE,
+      baseStageId, baseVersion: version?.version ?? null, sideView: false, baseDirection: base, gameDirections, lastExport, history, historyNote: HISTORY_NOTE,
       rows: [], expectedVersions: { baseStageId, stages: {}, sources: {}, settingsHash: '' }, olderSourceMotions: []
     }
     if (!version) return { ...overview, blockers: [NO_BASE] }

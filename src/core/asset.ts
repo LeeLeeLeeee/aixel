@@ -62,11 +62,6 @@ export interface AssetMeta {
   goal?: CharacterGoal
   initialPose?: InitialPose
   /**
-   * B13 바닥 그림자: the motions' `fx.그림자` layer goes into the bundle, laid under the finished sheet. Omitted (as on
-   * every asset before it): the bundle leaves that layer out whether or not the editor shows it.
-   */
-  sendShadow?: true
-  /**
    * M11b: the body plan (몸 틀) of a `custom` part character, with the version it was made on (design v4 2-9): its
    * 모형 starts from this version, so a later version of the plan never changes it. 사람형 and 네발 keep `partRig`.
    */
@@ -144,7 +139,6 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
     ...(initialPose && { initialPose }),
     ...(raw.goal === 'stand' || raw.goal === 'move' ? { goal: raw.goal } : {}),
-    ...(raw.sendShadow === true ? { sendShadow: true as const } : {}),
     ...((HELD_ARMS as readonly unknown[]).includes(raw.heldArm) ? { heldArm: raw.heldArm as HeldArm } : {}),
     ...(raw.partRigAdded === true ? { partRigAdded: true as const } : {}),
     ...(raw.bodyPlan === undefined ? {} : { bodyPlan: parseBodyPlanRef(raw.bodyPlan) }),

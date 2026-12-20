@@ -477,7 +477,6 @@ export interface PolishView {
   poseStamp: string
   width: number
   height: number
-  shadow: string
   frames: {
     id: string
     key: boolean

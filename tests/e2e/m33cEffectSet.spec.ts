@@ -254,6 +254,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     await page.setViewportSize({ width: 1280, height: 760 })
     await page.getByText('묶음 색 변형 만들기').click()
     const variant = page.getByRole('region', { name: '묶음 색 변형' })
+    await expect(variant.getByRole('button', { name: '→ 그림자', exact: true })).toHaveCount(0)
     await variant.getByRole('button', { name: '→ 얼음', exact: true }).click()
     await variant.getByLabel('새 묶음 이름').fill('얼음덩이')
     await expect.poll(() => page.locator('.effect-set-details').evaluate((element) => element.scrollTop)).toBeGreaterThan(0)

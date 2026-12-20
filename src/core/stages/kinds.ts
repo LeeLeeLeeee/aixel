@@ -30,7 +30,7 @@ import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, isBoxWall, type TileKindFinish } from '../../shared/tileKinds'
-import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, withoutPropShadow, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
 import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
 import { EFFECT_LAYERED_TEMPLATES, LAYERED_TEMPLATES, type EffectLayeredRequest, type LayeredRequest } from '../../shared/layered/types'
@@ -68,7 +68,10 @@ const requestPath = (asset: AssetHandle): string => join(asset.dir, 'kind-reques
 export async function readKindRequest(asset: AssetHandle): Promise<(KindRequestFile & Partial<AssetStyleSelection>) | null> {
   if (!isM6aKind(asset.meta.kind) || asset.meta.method !== 'pixel') return null
   const path = requestPath(asset)
-  return await exists(path) ? await readJson(path) as KindRequestFile : null
+  if (!await exists(path)) return null
+  const file = await readJson(path) as KindRequestFile
+  if (file.settings.kind === 'prop') file.settings.prop = withoutPropShadow(file.settings.prop)
+  return file
 }
 
 export async function readTileRequest(asset: AssetHandle): Promise<(TileKindRequestFile & Partial<AssetStyleSelection>) | null> {
@@ -147,9 +150,11 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   }
   const layered = input.layered ? layeredRequest(input.layered, input.settings) : undefined
   // M38 3-1: a layered effect keeps only the canvas of the effect settings; the frame fields are fixed.
-  const settings: KindSettings = layered && input.settings.kind === 'effect'
-    ? { kind: 'effect', effect: { ...input.settings.effect, frameCount: 1, durationMs: 1000, loop: true } }
-    : input.settings
+  let settings = input.settings
+  if (settings.kind === 'prop') settings = { kind: 'prop', prop: withoutPropShadow(settings.prop) }
+  if (layered && settings.kind === 'effect') {
+    settings = { kind: 'effect', effect: { ...settings.effect, frameCount: 1, durationMs: 1000, loop: true } }
+  }
   if (settings.kind === 'wall' && profile) {
     const camera = profile.camera ?? (profile.view === 'top' ? 'top-down' : 'side')
     if (camera === 'side') throw new Error('옆모습 게임에서는 벽 세트를 만들 수 없습니다.')

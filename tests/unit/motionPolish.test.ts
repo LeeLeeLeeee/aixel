@@ -10,7 +10,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/p
 import { StageStore } from '../../src/core/stage'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { motionAllowed, motionLayerDraft, motionParts, motionRigReference, motionShadow } from '../../src/core/stages/motionLayers'
+import { motionAllowed, motionLayerDraft, motionParts, motionRigReference } from '../../src/core/stages/motionLayers'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -76,7 +76,7 @@ describe('다듬은 부위 층과 합성 결과', () => {
     expect(motionResultChecks(parts, target, base, [DARK])).toMatchObject({ checks: { 빈칸: 0, 중심: 1, 바닥: 1, 디딤: 1, '골반 투영': 0 }, foreign: 2 })
   })
 
-  it('저장한 방향 부위 층에 바닥 행이 남고, 그림자를 켜도 몸 그림 해시는 같다', async () => {
+  it('옛 자동 그림자 층은 저장된 채로 남고, 합성에서는 빠지며 부위 층의 바닥 행은 유지한다', async () => {
     const lib = await tempLibrary()
     const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
     const asset = await openAsset(lib, assetId)
@@ -84,19 +84,20 @@ describe('다듬은 부위 층과 합성 결과', () => {
     setPixel(body, 32, 30, RED)
     const doc = pixelDocument(64, 64, [DARK, RED], await asset.blobs.put(encodePng(body), 'png'))
     const expected = sha256(encodePng(body))
-    doc.layers.unshift(await motionShadow(asset, doc, fit))
+    const shade = blankImage(64, 64)
+    setPixel(shade, 32, 57, DARK)
+    const legacy = { kind: 'fx' as const, id: 'fx.그림자', name: 'fx.바꾼 이름', visible: true,
+      cels: { f1: { image: await asset.blobs.put(encodePng(shade), 'png'), x: 0, y: 0, z: 0 } } }
+    doc.layers.unshift(legacy)
     doc.layers.push(motionRigReference({ id: 'rig', name: '부위', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: { f1: [] },
       skeleton: { body: 'biped', groundY: 57, height: 54, bones: [], ik: {}, tips: {}, rest: null } }))
     const stage = new StageStore<PixelDocument>(asset, '09-motion-test')
     await stage.createDraft(doc, 'human')
     const saved = parsePixelDocument((await stage.readDraft()).document)
     expect(saved.layers.find(l => l.kind === 'rig-part')).toMatchObject({ visible: false, skeleton: { groundY: 57 }, frames: {} })
-    const shadow = saved.layers[0]
-    expect(shadow).toMatchObject({ id: 'fx.그림자', visible: false })
+    expect(saved.layers[0]).toEqual(legacy)
     const hash = async (kinds: typeof BODY_KINDS) => sha256(encodePng(await renderFrame(saved, asset, 'f1', kinds)))
     expect(await hash(PREVIEW_KINDS)).toBe(expected)
-    shadow.visible = true
-    expect(await hash(PREVIEW_KINDS)).not.toBe(expected)
     expect(await hash(BODY_KINDS)).toBe(expected)
   })
 })
@@ -116,9 +117,10 @@ it('중간에 빈 부위와 효과가 있어도 저장한 컷은 미리보기 �
     return { partId: id, bone: id, ...pivot, z, image, shapeId: id, swap: {} }
   }
   const places = [part('arm', -3, DARK, 0), part('hand', 1, RED, 0, 1), part('fx', 0, RED, 1), part('torso', -2, DARK, 1)]
-  const { raw } = await motionLayerDraft(asset, doc, fit, {
+  const { raw } = await motionLayerDraft(asset, doc, {
     kind: 'rig-part', id: 'rig', name: '부위', visible: true, shapes: [], frames: {}, parts
   }, new Map([['f1', places]]))
+  expect(raw.layers.map(layer => layer.id)).not.toContain('fx.그림자')
   const preview = blankImage(64, 64)
   setPixel(preview, 10, 9, RED)
   setPixel(preview, 11, 9, DARK)
@@ -138,7 +140,7 @@ it('몸통에 묶인 골반을 찾고 컷마다 가린 층과 그 부위의 색�
   }
   const pivot = { x: 11, y: 9 }
   const torso = part('torso', DARK, 0)
-  const { raw, info } = await motionLayerDraft(asset, doc, fit, {
+  const { raw, info } = await motionLayerDraft(asset, doc, {
     kind: 'rig-part', id: 'rig', name: '부위', visible: true, shapes: [], frames: {},
     parts: [{ id: 'torso', name: '몸통', parent: null, anchor: pivot, pivot, bones: ['pelvis'] },
       { id: 'bag', name: '가방', parent: 'torso', anchor: pivot, pivot, role: 'equip' }]

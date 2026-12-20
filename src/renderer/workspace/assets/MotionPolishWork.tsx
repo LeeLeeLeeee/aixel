@@ -46,7 +46,6 @@ export function MotionPolishWork(props: Props) {
   const [index, select] = useState(0)
   const [playing, play] = useState(false)
   const [shade, depth] = useState(true)
-  const [shadow, ground] = useState(true)
   const [changed, changes] = useState(false)
   const [hidden, overlap] = useState(false)
   const [split, slide] = useState(0)
@@ -162,14 +161,12 @@ export function MotionPolishWork(props: Props) {
         <button onClick={() => play(!playing)}>{playing ? '■ 멈춤' : '▶ 반복 재생'}</button>
         <label>초안 <input aria-label="밀어 보기" type="range" value={split} onChange={e => slide(+e.target.value)} /> 다듬은 그림</label>
         <button aria-pressed={shade} onClick={() => depth(!shade)}>깊이 명암</button>
-        <button aria-pressed={shadow} onClick={() => ground(!shadow)}>바닥 그림자</button>
         <button aria-pressed={changed} onClick={() => changes(!changed)}>바뀐 칸</button>
         <button aria-pressed={hidden} onClick={() => overlap(!hidden)}>가림 겹쳐 보기</button>
         <select aria-label="확대" value={zoom} onChange={e => scale(+e.target.value)}>{[2, 3, 4, 6, 8].map(z => <option key={z} value={z}>{z}배</option>)}</select>
       </section>
       <div className="mp-stage">
         {[1, zoom].map(z => <div className="polish-picture" key={z} style={{ width: data.width * z, height: data.height * z }}>
-          {shadow && <img src={data.shadow} alt="" />}
           <img src={shade ? frame.draft : frame.before} style={{ clipPath: `inset(0 ${100-split}% 0 0)` }} alt="초안" />
           <img src={shade ? frame.after : frame.raw} style={{ clipPath: `inset(0 0 0 ${split}%)` }} alt={z + '배 결과'} />
           {changed && <img src={frame.changed} alt="바뀐 칸" />}

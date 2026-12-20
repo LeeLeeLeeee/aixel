@@ -109,7 +109,7 @@ export async function polishPlan(asset: AssetHandle, settings: MotionSettings, o
   if (!draft) throw new Error('부위 배치를 만들 수 없습니다.')
   const { frames, document, placements, allowed, dy } = draft
   const { width, height } = document
-  const { raw, info } = await motionLayerDraft(asset, document, fit, rigLayer(setup)!, placements)
+  const { raw, info } = await motionLayerDraft(asset, document, rigLayer(setup)!, placements)
   raw.tags = [{ name: settings.request.name, from: raw.frames[0].id, to: raw.frames.at(-1)!.id, direction: 'forward', repeat: doc.loop ? 0 : 1 }]
   const shaded = structuredClone(raw)
   const cuts: PolishCut[] = []

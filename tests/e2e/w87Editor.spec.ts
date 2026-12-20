@@ -48,7 +48,7 @@ test('W87 소품 레이어 그림에서 그린 픽셀 넣기, 버리기, 되돌�
   try {
     const { asset } = await createKindAsset({
       root: fixture.library.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, view: 'quarter', light: null, exitFrame: false } }
     })
     const image = blankImage(80, 104)
     for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) setPixel(image, x, y, rock)
@@ -223,7 +223,7 @@ test('W87 크기가 다른 그림을 1배로 견주기, 비교 중 편집 잠금
   try {
     const { asset: reference } = await createKindAsset({
       root: fixture.library.root, name: '작은 폭포', request: '크기 비교', gameId: null,
-      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'quarter', light: null, exitFrame: false } }
     })
     const image = blankImage(48, 32)
     for (let y = 10; y < 25; y++) for (let x = 13; x < 34; x++) setPixel(image, x, y, spray)

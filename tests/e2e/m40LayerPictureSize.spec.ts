@@ -47,7 +47,7 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const { asset } = await createKindAsset({
       root: lib.root, name: '시험 폭포', request: '폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, view: 'quarter', light: null, exitFrame: false } }
     })
     const rock = blankImage(canvasSize.width, canvasSize.height)
     setPixel(rock, 0, 103, ROCK)

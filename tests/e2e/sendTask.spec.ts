@@ -10,14 +10,13 @@ import { createLibrary, libraryPaths, listAssetIds } from '../../src/core/librar
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { BASE_PICTURE } from '../../src/core/methods/pixel'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { motionStageId, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { SHADOW } from '../../src/core/stages/motionLayers'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
@@ -255,7 +254,7 @@ async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnTy
 }
 
 async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, state: 'new' | 'sent' | 'old',
-  { gameId = null, initialPose, shadow = false }: { gameId?: string | null; initialPose?: 't'; shadow?: boolean } = {}) {
+  { gameId = null, initialPose, legacyShadow = false }: { gameId?: string | null; initialPose?: 't'; legacyShadow?: boolean } = {}) {
   const lib = fixture.library
   if (gameId) await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), { ...profiles, gameId })
   const { asset } = await createCharacter(lib.root, { name: '톨', request: '작은 기사', gameId })
@@ -263,11 +262,11 @@ async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixtur
   const image = blankImage(32, 32)
   for (let y = 8; y < 24; y++) for (let x = 9; x < 22; x++) setPixel(image, x, y, '#c0602e')
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
-  if (shadow) {
+  if (legacyShadow) {
     const document = pixelDocument(32, 32, profiles.palette, await asset.blobs.put(encodePng(image), 'png'))
     const shade = blankImage(32, 32)
     setPixel(shade, 28, 29, '#14121a')
-    document.layers.unshift({ id: 'shadow', kind: 'fx', name: SHADOW, visible: false, cels: {
+    document.layers.unshift({ id: 'fx.그림자', kind: 'fx', name: 'fx.그림자', visible: true, cels: {
       [document.frames[0].id]: { image: await asset.blobs.put(encodePng(shade), 'png'), x: 0, y: 0, z: 0 }
     } })
     await touch.createDraft(document, 'human', { inputs: [], startedFrom: null })
@@ -362,30 +361,25 @@ test('B13 보낸 묶음을 가짜 game-workbench에 넘기고 실행 실패 뒤 
   })
 })
 
-test('B13 바닥 그림자 설정을 접어 두고 켜면 보낼 미리보기와 묶음 그림에 굽는다', async () => {
-  await withSendFixture('묶음 바닥 그림자', (fixture) => seedSendPlan(fixture, 'new', { shadow: true }), async (app, data) => {
+test('옛 자동 그림자는 보내기 화면과 새 묶음에서 빠진다', async () => {
+  await withSendFixture('옛 자동 그림자', (fixture) => seedSendPlan(fixture, 'new', { legacyShadow: true }), async (app, data) => {
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 760 })
     await page.getByRole('button', { name: '톨', exact: true }).click()
-    await openTaskSend(page)
-    const region = page.getByRole('region', { name: '보낼 그림 비교' })
-    const picture = region.locator('img').first()
+    await openTaskSend(page, '걷기')
+    const picture = page.getByRole('region', { name: '보낼 그림 비교' }).locator('img').first()
     await expect(picture).toBeVisible()
-    const before = await picture.getAttribute('src')
-    const bake = page.getByRole('checkbox', { name: '묶음 그림에 바닥 그림자 굽기' })
-    await expect(bake).toBeHidden()
-    await page.getByText('바닥 그림자 · 끔', { exact: true }).click()
-    await bake.click()
-    await expect(bake).toBeChecked()
-    await expect(page.getByText(/방 그림자와 겹칠 수 있습니다/)).toBeVisible()
-    await expect(picture).not.toHaveAttribute('src', before ?? '')
+    const preview = await picture.getAttribute('src')
+    const frame = decodePng(Buffer.from(preview!.split(',')[1], 'base64'))
+    expect(pixelAt(frame, 28, 29)).toBeNull()
+    expect(pixelAt(frame, 9, 8)).toBe('#c0602e')
+    await expect(page.getByText(/바닥 그림자/)).toHaveCount(0)
     const send = page.locator('.ws-next')
     await expect(send).toBeEnabled()
-    const preview = await picture.getAttribute('src')
     await send.click()
     await expect(sentBundle(page)).toContainText('1번째 묶음')
-    expect(JSON.parse(await data.readManifest())).toMatchObject({ shadow: 'baked' })
-    expect(preview).toBe('data:image/png;base64,' + (await readFile(join(data.bundleDir, '기준그림.png'))).toString('base64'))
+    expect(JSON.parse(await data.readManifest())).not.toHaveProperty('shadow')
+    expect(preview).toBe('data:image/png;base64,' + (await readFile(join(data.bundleDir, '걷기.png'))).toString('base64'))
   })
 })
 

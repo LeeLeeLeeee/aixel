@@ -112,7 +112,7 @@ export function templateSummary(template: SetTemplateId): { phase: SetPhase; nam
 
 // ── 색 변형 ─────────────────────────────────────────────────
 
-const PRESET_HUE: Readonly<Record<ColorPreset, number>> = { ice: 205, poison: 110, lightning: 52, shadow: 275, fire: 24 }
+const PRESET_HUE: Readonly<Record<ColorPreset, number>> = { ice: 205, poison: 110, lightning: 52, fire: 24 }
 
 type Hsl = { h: number; s: number; l: number }
 
@@ -154,13 +154,15 @@ const GREY = 0.12
 /** The colour map a swap gives for these colours: a preset moves the hues together onto the preset's hue. */
 export function swapMap(colors: readonly string[], swap: ColorSwap): Record<string, string> {
   if (swap.kind === 'map') return Object.fromEntries(Object.entries(swap.map).map(([a, b]) => [a.toLowerCase(), b.toLowerCase()]))
+  const hue = PRESET_HUE[swap.preset]
+  if (hue === undefined) return {}
   const chromatic = colors.map(toHsl).filter((c) => c.s >= GREY)
   if (!chromatic.length) return {}
   // Circular mean of the hues: the set's main hue moves onto the preset's, the others keep their distance from it.
   const x = chromatic.reduce((sum, c) => sum + Math.cos((c.h * Math.PI) / 180) * c.s, 0)
   const y = chromatic.reduce((sum, c) => sum + Math.sin((c.h * Math.PI) / 180) * c.s, 0)
   const mean = (Math.atan2(y, x) * 180) / Math.PI
-  const turn = PRESET_HUE[swap.preset] - mean
+  const turn = hue - mean
   return Object.fromEntries(colors.flatMap((hex) => {
     const c = toHsl(hex)
     return c.s < GREY ? [] : [[hex, toHex({ ...c, h: (((c.h + turn) % 360) + 360) % 360 })]]
