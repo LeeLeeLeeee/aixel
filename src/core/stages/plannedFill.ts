@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { planPictureKey } from '../../shared/motionPlan'
 import type { PicturePixelsInput, PicturePixelsResult, PictureRegion } from '../../shared/picturePixels'
 import type { RunTarget, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
-import { readJson } from '../fsx'
+import { exists, readJson } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -13,7 +13,7 @@ import { decodePng, encodePng } from '../png'
 import type { DraftFile, StageStore } from '../stage'
 import { motionReferenceImage, sameSource, type MotionSettings } from './motions'
 import type { serializeMotionRun } from './motionRuns'
-import { parsePictureRegions } from './picturePixels'
+import { parsePictureRegions, pictureInputHash } from './picturePixels'
 import { celKey, handEditedCuts, paintedBox, planPixelInput, readPlanChecks, type PlanCheckFile } from './plannedMotion'
 import { readPinned } from './state'
 
@@ -84,17 +84,25 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   const base = await motionReferenceImage(asset, source)
   const hash = sha256(encodePng(base))
   const targetMatches = (target: RunTarget) => target.assetId === asset.meta.assetId && target.stageId === stage.stageId
-  const readRun = async (id: string) => {
+  const folder = join(work(asset, runId), 'pixels')
+  const input = await readJson(join(folder, 'picture-input.json')) as PicturePixelsInput
+  const readRun = async (id: string, spec?: PicturePixelsInput) => {
     const dir = work(asset, id)
     const { view } = await readJson(join(dir, '..', 'run.json')) as { view: RunView }
     const snapshot = await readJson(join(dir, '..', 'prepared.json')) as ReturnType<typeof serializeMotionRun>
     if (view.runId !== id || !targetMatches(view.target) || !targetMatches(snapshot.target) || !snapshot.motion || !snapshot.planned ||
         snapshot.planned.fill || !samePicturePlan(settings, snapshot.settings)) throw new Error('저장한 시트와 동작 계획이 다릅니다.')
-    if (![snapshot.inputs[0], snapshot.settings.source].every((ref) => ref.assetId === asset.meta.assetId && sameSource(ref, settings.source)) ||
-        sha256(await readFile(join(dir, 'reference-01.png'))) !== hash) throw new Error('저장한 시트의 기준 그림이 다릅니다.')
+    // A failed drawing may have stopped before saving the pixel input. Its format can differ from the retry's.
+    const inputPath = join(dir, 'pixels', 'picture-input.json')
+    if (!spec && await exists(inputPath)) spec = await readJson(inputPath) as PicturePixelsInput
+    const hasBase = spec ? !!spec.aiReference : await exists(join(dir, 'base.png'))
+    const name = hasBase ? 'base.png' : 'reference-01.png'
+    if ((spec && (win32.basename(spec.source.path) !== name || spec.source.hash !== hash)) ||
+        ![snapshot.inputs[0], snapshot.settings.source].every((ref) => ref.assetId === asset.meta.assetId && sameSource(ref, settings.source)) ||
+        sha256(await readFile(join(dir, name))) !== hash) throw new Error('저장한 시트의 기준 그림이 다릅니다.')
     return { view, send: snapshot.planned.send, bytes: await readSheet(asset, id) }
   }
-  const accepted = await readRun(runId)
+  const accepted = await readRun(runId, input)
   if (accepted.view.state !== 'done' || accepted.view.decision !== 'accepted') throw new Error('저장한 실행이 받은 상태가 아닙니다.')
   const originalId = accepted.view.sheetRunId ?? runId
   const original = originalId === runId ? accepted : await readRun(originalId)
@@ -102,9 +110,7 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   const record = await readJson(runRecordPath(stage, runId)) as RunRecord
   if (!equal(original.send, accepted.send) || !original.bytes.equals(accepted.bytes) ||
       (record.sheetHash ? record.sheetHash !== sheetHash : originalId === runId)) throw new Error('저장한 시트의 원본을 확인할 수 없습니다.')
-  const folder = join(work(asset, runId), 'pixels')
-  const input = await readJson(join(folder, 'picture-input.json')) as PicturePixelsInput
-  if (record.inputHash !== undefined && record.inputHash !== hashJson({ ...input, source: hash, picture: sheetHash })) {
+  if (record.inputHash !== undefined && record.inputHash !== pictureInputHash(input, sheetHash)) {
     throw new Error('저장한 부위 정보가 실행 기록과 다릅니다.')
   }
   const output = await readJson(join(folder, 'picture-output.json')) as PicturePixelsResult
