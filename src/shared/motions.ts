@@ -471,6 +471,7 @@ export interface PoseOverride extends PoseReview {
 }
 
 export interface PolishView {
+  poseStamp: string
   width: number
   height: number
   shadow: string
@@ -609,7 +610,7 @@ export const MOTIONS_IPC = {
   rigPlanBones: 'motions:rig-plan-bones',
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
-  plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
+  keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
@@ -655,6 +656,7 @@ export interface AixelMotionsApi {
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
+  keepCut(target: StageTarget, id: string, hash: string, stamp: string): Promise<MotionView>
   /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>
   pose(target: AssetTarget, action: import('./motionPose').PoseAction): Promise<import('./motionPose').PoseSession>

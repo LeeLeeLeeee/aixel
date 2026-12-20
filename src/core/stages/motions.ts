@@ -8,7 +8,8 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
-import { readPolish } from './motionPolishState'
+import { polishPlan } from './motionPolishPlan'
+import { keepCut, poseStamp, readPolish, savePolish } from './motionPolishState'
 import { polishView } from './motionPolishView'
 import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
@@ -291,6 +292,19 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const old = await oldBaseMotions(asset)
   const oldBase = { names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label) }
   return { motions, hasCharacterTasks, sourceVersion: latest?.version ?? null, ...(old.length > 0 && { oldBase }), ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
+}
+
+export async function keepPolishCut(target: StageTarget, id: string, hash: string, stamp: string, options: { resourceRoot: string; pythonPath?: string }) {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, () => stage.withLock(async () => {
+    const state = await readPolish(stage)
+    const plan = await polishPlan(asset, await readMotion(stage), options)
+    if (!state || poseStamp(plan) !== stamp || documentHash((await stage.readDraft()).document) !== hash) {
+      throw new Error('자세나 그림이 바뀌었습니다. 다시 확인해 주세요.')
+    }
+    await savePolish(stage, keepCut(state, plan, id))
+  }))
+  return openMotion(target)
 }
 
 export async function openMotion(target: StageTarget, off?: readonly string[], onCheckSkipped?: (key: string) => void): Promise<MotionView> {

@@ -31,6 +31,16 @@ function sourceHash(plan: PolishPlan, i: number) {
   return hashJson([plan.cuts[i], ...adjacentKeys(plan, i)].map(c => [c, pixels(plan.raw, c.id)]))
 }
 
+export function poseStamp(plan: PolishPlan) {
+  return hashJson(plan.cuts.map(({ id, key, poseHash }) => [id, key, poseHash]))
+}
+
+export function keepCut(state: PolishState, plan: PolishPlan, id: string): PolishState {
+  if (!outdatedCuts(state, plan).includes(id)) throw new Error('자세가 바뀐 컷을 다시 골라 주세요.')
+  const i = plan.cuts.findIndex(c => c.id === id)
+  return { ...state, plan, received: { ...state.received, [id]: sourceHash(plan, i) } }
+}
+
 export function outdatedCuts(state: PolishState, plan = state.plan) {
   return plan.cuts.filter((cut, i) => state.received[cut.id] && state.received[cut.id] !== sourceHash(plan, i)).map(c => c.id)
 }

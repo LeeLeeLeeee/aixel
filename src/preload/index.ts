@@ -279,6 +279,7 @@ const motionsApi: AixelMotionsApi = {
   plan: (target, plan) => ipcRenderer.invoke(MOTIONS_IPC.plan, target, plan),
   rebase: (target) => ipcRenderer.invoke(MOTIONS_IPC.rebase, target),
   keep: (target) => ipcRenderer.invoke(MOTIONS_IPC.keep, target),
+  keepCut: (target, id, hash, stamp) => ipcRenderer.invoke(MOTIONS_IPC.keepCut, target, id, hash, stamp),
   confirm: (target, hash, leavePictureIssues, reason) => ipcRenderer.invoke(MOTIONS_IPC.confirm, target, hash, leavePictureIssues, reason),
   pose: (target, action) => ipcRenderer.invoke(MOTIONS_IPC.pose, target, action),
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),

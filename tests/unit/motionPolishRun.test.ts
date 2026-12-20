@@ -9,7 +9,7 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { measurePolish, outdatedCuts, recordPolish } from '../../src/core/stages/motionPolishState'
+import { keepCut, measurePolish, outdatedCuts, recordPolish } from '../../src/core/stages/motionPolishState'
 import { runMotionPolish, type PolishPlan } from '../../src/core/stages/motionPolish'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -102,6 +102,11 @@ it('키가 바뀌면 앞뒤 사이 컷을 포함하고 한 컷 손질 뒤 그 �
   expect(outdatedCuts(state, updated)).toEqual(['f1', 'f2', 'f6'])
   const after = recordPolish(state, updated, ['f1'], raw, raw, 'claude')
   expect(outdatedCuts(after)).toEqual(['f2', 'f6'])
+  const kept = keepCut(after, updated, 'f2')
+  expect(outdatedCuts(kept)).toEqual(['f6'])
+  expect(kept.shaded).toBe(after.shaded)
+  expect(kept.raw).toBe(after.raw)
+  expect(() => keepCut(kept, updated, 'f2')).toThrow('다시 골라')
   const before = await measurePolish(stage, plan, raw)
   expect(before.map(c => c.checks.중심)).toEqual([0, 0, 0, 0, 0, 0])
   const edited = structuredClone(raw)

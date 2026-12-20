@@ -6,7 +6,7 @@ import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import type { StageStore } from '../stage'
 import { motionParts, SHADOW } from './motionLayers'
-import { measurePolish, outdatedCuts, type PolishState } from './motionPolishState'
+import { measurePolish, outdatedCuts, poseStamp, type PolishState } from './motionPolishState'
 import { currentPoses } from './motionPolishPlan'
 import type { MotionSettings } from './motions'
 import { opaque } from './motionLocks'
@@ -19,7 +19,8 @@ export async function polishView(stage: StageStore<PixelDocument>, state: Polish
   const { width, height } = doc
   const measurements = await measurePolish(stage, plan, doc)
   const alerts = visibleChecks(measurements.map(m => m.summary), plan.loop)
-  const outdated = outdatedCuts(state, settings && await currentPoses(stage.asset, settings, plan))
+  const live = settings ? await currentPoses(stage.asset, settings, plan) : plan
+  const outdated = outdatedCuts(state, live)
   const frames = await Promise.all(plan.cuts.map(async ({ id, key }, i) => {
     const render = (source: PixelDocument) => renderFrame(source, stage.asset, id, BODY_KINDS)
     const [before, draft, after, raw, baseline, parts] = await Promise.all([
@@ -42,5 +43,5 @@ export async function polishView(stage: StageStore<PixelDocument>, state: Polish
       before: picture(before), draft: picture(draft), raw: picture(raw), after: picture(after), changed: picture(changed), hidden: picture(hidden) }
   }))
   const shadow = picture(await layerFrameImage(plan.raw, stage.asset, SHADOW, plan.cuts[0].id))
-  return { width, height, shadow, frames }
+  return { width, height, shadow, frames, poseStamp: poseStamp(live) }
 }
