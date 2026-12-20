@@ -102,7 +102,8 @@ test('S07b 이전 기준의 다섯 픽셀을 표시하고 몸 미리보기를 �
       await expect(page.locator('.ws-state')).toHaveText('확정 2판 · 1판보다 5픽셀 바뀜')
       await expect(page.locator('.ws-next')).toHaveText('동작 추가')
       const blocks = page.locator('.ws-map [data-tab=blocks]')
-      await expect(blocks).toContainText('끝 · 1판')
+      await expect(blocks).toHaveAttribute('data-status', '끝')
+      await expect(blocks).toHaveText('모형끝')
       await expect(blocks.getByRole('img')).toBeVisible()
       const tools = pictureTools(page)
       await expect(tools.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -148,6 +149,7 @@ test('S07c 새 손질을 확정한 뒤 몸 화면에서 이전 판을 선택할 
       await button(page, '톨').first().click()
       await openStage(page, /^관절$/)
       await expect(currentStage(page)).toHaveText('관절')
+      await button(page, '몸 다시 맞추기').click()
       for (const label of ['새 판 쓰기 · 편집 유지', '이전 판 그대로', '처음부터 다시']) {
         await expect(button(page, label).first()).toBeVisible()
       }
