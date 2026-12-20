@@ -1047,7 +1047,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     return shown ? pngUrl(encodePng(shown.image)) : preview(ctx.asset, doc)
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
-    ? await directionPictures(ctx.asset, subject, setupRef ? await pinnedDocument(setupRef) : null) : null
+    ? await directionPictures(ctx.asset, subject, setupRef ? await pinnedDocument(setupRef) : null, setupRef?.version) : null
   let directionBase = ctx.id === DIRECTIONS_STAGE ? subject?.directions?.base : undefined
   let directionInputBases: StageView['directionInputBases']
   if (ctx.id === DIRECTIONS_STAGE) {
@@ -1090,7 +1090,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
         preview: await picture(version.document), ...jointRig(version.document),
         ...(version.document.finish?.kind === 'prop' ? { propFinish: version.document.finish } : {}),
         directionPictures: ctx.id === DIRECTIONS_STAGE
-          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? await pinnedDocument(version.inputs[0]) : null) : null
+          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? await pinnedDocument(version.inputs[0]) : null, version.inputs[0]?.version) : null
       }
     })),
     // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to

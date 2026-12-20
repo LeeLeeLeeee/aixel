@@ -121,7 +121,7 @@ function mirrored(image: Rgba): Rgba {
  * A 07 document's directions one by one, in the set's order with the base first. `setup` is the 06 (or 04) version
  * the directions were drawn from; without it the base and directions mirroring it are left out.
  */
-export async function directionPictures(asset: AssetHandle, doc: PixelDocument, setup: PixelDocument | null): Promise<DirectionPicture[] | null> {
+export async function directionPictures(asset: AssetHandle, doc: PixelDocument, setup: PixelDocument | null, inputVersion?: number): Promise<DirectionPicture[] | null> {
   const directions = doc.directions
   if (!directions) return null
   const images = new Map<Direction, Rgba>()
@@ -132,7 +132,7 @@ export async function directionPictures(asset: AssetHandle, doc: PixelDocument, 
   const out: DirectionPicture[] = []
   const url = (image: Rgba): string => pngUrl(encodePng(image))
   const base = images.get(directions.base)
-  if (base) out.push({ direction: directions.base, kind: 'base', preview: url(base) })
+  if (base) out.push({ direction: directions.base, kind: 'base', preview: url(base), inputVersion })
   for (const name of DIRECTION_SETS[directions.set].allowed) {
     if (name === directions.base) continue
     const drawn = directions.drawn[name] !== undefined ? images.get(name) : undefined
@@ -141,8 +141,9 @@ export async function directionPictures(asset: AssetHandle, doc: PixelDocument, 
       continue
     }
     const source = directions.flip[name]
-    const from = source ? images.get(source) : undefined
-    if (from) out.push({ direction: name, kind: 'flip', preview: url(mirrored(from)) })
+    if (!source) continue
+    const from = images.get(source)
+    if (from) out.push({ direction: name, kind: 'flip', flipFrom: source, preview: url(mirrored(from)) })
   }
   return out
 }

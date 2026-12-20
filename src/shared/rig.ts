@@ -233,14 +233,13 @@ export function directionCheckWords(id: string, text: string): { label: string; 
 }
 
 /** One direction of a 07 document drawn for the screen: the base (06 or 04 picture), a drawn cut or a mirrored one. */
-export interface DirectionPicture {
+export type DirectionPicture = {
   direction: Direction
-  kind: 'base' | 'drawn' | 'flip'
   /** data: URL of the PNG. */
   preview: string
   /** The document frame a drawn direction is (its checks name it), or null for the base and flipped pictures. */
   frameId?: string | null
-}
+} & ({ kind: 'base'; inputVersion?: number } | { kind: 'drawn' } | { kind: 'flip'; flipFrom: Direction })
 
 // ── AI 도구 (MCP) ───────────────────────────────────────────
 
@@ -329,3 +328,15 @@ export const PART_REACH_CHECK = 'partReach'
  * changes for the same inputs, so a draft cut by the older rule asks for 「관절과 부위 준비」 again. 2: astray().
  */
 export const PART_CUT_RULE = 2
+
+/** The workbench folds a mirrored side into its drawn original for a south-facing top-down base. */
+export function directionPictureOrder(set: DirectionSetName, base: Direction, pictures: readonly DirectionPicture[]): Direction[] {
+  const allowed: readonly Direction[] = DIRECTION_SETS[set].allowed
+  const mirroredSide = set === 'top-down' && base === 's'
+    ? pictures.find((picture) => picture.kind === 'flip' &&
+      !pictures.some((other) => other.direction === picture.direction && other.kind !== 'flip'))?.direction
+    : null
+  const rest = allowed.filter((direction) => direction !== base && direction !== mirroredSide)
+  if (mirroredSide && rest.includes('n')) return [base, 'n', ...rest.filter((direction) => direction !== 'n')]
+  return [base, ...rest]
+}

@@ -144,6 +144,18 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(nextAfterBasis('move', characterSteps(withBody, [{ ...walk, version: 1, draftChanged: true }]))).toBe(walk.stageId)
   })
 
+  it('방향별 부위를 보고 있어도 손질 다음에는 진행 중인 동작을 연다', () => {
+    const directions = stage('07-directions', 1, { '06-parts': 1 })
+    const northParts = stage('08-parts-n')
+    northParts.state = 'working'
+    const view = character([...drawing, ...body(1), directions, northParts])
+    const steps = characterSteps(view, [walk], undefined, { directionStageId: northParts.def.id })
+    expect(steps.find((step) => step.kind === 'directions')).toMatchObject({
+      id: 'directions', group: 'other', status: '지금'
+    })
+    expect(nextAfterBasis('move', steps)).toBe(walk.stageId)
+  })
+
   it.each(['move', 'stand'] as const)('목표가 %s여도 필요한 첫 서 있기를 먼저 고르고, 확정하면 목표로 돌아간다', (goal) => {
     const standing = { ...walk, name: '서 있기', stageId: 'motion-standing' }
     const view = { ...character(drawing), goal }

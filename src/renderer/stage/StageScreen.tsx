@@ -1,6 +1,8 @@
 import { canvasWords } from './words'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { CharacterStageFrame } from './CharacterStageFrame'
+import { DirectionRows } from './DirectionRows'
+import type { MotionSummary } from '../../shared/motions'
 import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
@@ -23,7 +25,7 @@ import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../..
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView, type TilePaletteChoice, type WallTone } from '../../shared/runs'
-import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
+import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, directionPictureOrder, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView, TilePalettePreview, TilePaletteReview } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
@@ -67,7 +69,7 @@ import type { EdgeRunControl } from '../workspace/tiles/EdgePiecesScreen'
 import { openErrorOccurrence } from '../errors/errorNavigation'
 import { editedSinceFailure, openSettingsOnArrival } from '../workspace/place'
 import type { RunTileRepairRequest } from '../../shared/runs'
-import type { WorkspaceCommand } from '../workspace/contract'
+import type { CharacterNavigation, WorkspaceCommand } from '../workspace/contract'
 import { TileMotionCard, TileMotionSetting } from './TileMotionCard'
 import { TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
@@ -353,15 +355,18 @@ interface BodyProps extends StagesScreenProps {
 
 /** 2판 2-3: whether the character has a confirmed motion, read only where 「할 일」 asks (its last stage); null meanwhile. */
 /** Whether the character has a confirmed motion, and (W60m) the confirmed motions built on an older 기준 그림. */
-function useHasMotion(root: string, assetId: string, wanted: boolean, revision: unknown): { has: boolean | null; old: readonly string[] } {
-  const [state, setState] = useState<{ has: boolean | null; old: readonly string[] }>({ has: null, old: [] })
+const NO_MOTIONS = { has: null, old: [], motions: [] }
+function useHasMotion(root: string, assetId: string, wanted: boolean, revision: unknown): {
+  has: boolean | null; old: readonly string[]; motions: MotionSummary[]
+} {
+  const [state, setState] = useState<{ has: boolean | null; old: readonly string[]; motions: MotionSummary[] }>(NO_MOTIONS)
   const focus = useFocusCount()
   useEffect(() => {
-    if (!wanted) { setState({ has: null, old: [] }); return }
+    if (!wanted) { setState(NO_MOTIONS); return }
     let live = true
     void window.aixelMotions.list({ root, assetId }).then(
-      (list) => { if (live) setState({ has: list.motions.some(({ version }) => version !== null), old: list.oldBase?.names ?? [] }) },
-      () => { if (live) setState({ has: null, old: [] }) })
+      (list) => { if (live) setState({ has: list.motions.some(({ version }) => version !== null), old: list.oldBase?.names ?? [], motions: list.motions }) },
+      () => { if (live) setState(NO_MOTIONS) })
     return () => { live = false }
   }, [root, assetId, wanted, focus, revision])
   return state
@@ -392,7 +397,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !pictureSet && !scene && traits.character
   const motion = motionButtonFor(stages, labels)
-  const motionState = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following, latest?.version)
+  const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
+  const directionsWorkspace = mapped && (directionStage || traits.directionParts)
+  const motionState = useHasMotion(root, assetId, directionsWorkspace || (characterExtras && traits.exportStage && !situation.following), latest?.version)
   const hasMotion = motionState.has
   const [importingSet, setImportingSet] = useState(false)
   const rigChain = useRigChainBehind(root, assetId, characterExtras && RIG_CHAIN_SCREENS.has(stage.def.id),
@@ -402,8 +410,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // Read 할 일 again after the asset's check settings change.
   const [checksOpen, setChecksOpen] = useState(false)
   const [openCheckSettings, setOpenCheckSettings] = useState(0)
-  const navigation = useContext(CharacterStageContext)
-  const mapped = !!navigation?.map
   const showCheckSettings = (): void => {
     if (mapped) setOpenCheckSettings((n) => n + 1)
     else setChecksOpen(true)
@@ -445,6 +451,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     start: (choice: TilePaletteChoice) => Promise<void>
   } | null>(null)
   const edgeRequest = useRef(0)
+  const directionRequest = useRef<HTMLDivElement>(null)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
   // 다시 요청 starts from the AI, account and model of this stage's last run, else of the asset's last run.
   const lastChoice = [...runs].sort((a, b) => b.number - a.number)
@@ -630,7 +637,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const ownDraft = stage.draft !== null || stage.versions.length > 0
   // W74 fix9 리뷰 2: not while 처음부터 다시 runs or waits (paintWaitsFor).
   const editWhy = ownDraft ? paintWaitsFor(run) : stage.def.runner === 'human' ? '앞 판 확정 필요' : '작업본 없음'
-  const directionAllowed: readonly Direction[] = DIRECTION_SETS[p.graph.directionSet ?? 'top-down'].allowed
+  const directionSet = p.graph.directionSet ?? 'top-down'
+  const directionAllowed: readonly Direction[] = DIRECTION_SETS[directionSet].allowed
   const ordinaryTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const pickInput = takesInputVersion(stage, ordinaryTask)
   const inputVersion = pickInput ? form.inputVersion : null
@@ -925,7 +933,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   ) : null
   const rig = useRigActions({
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
-    todoRunId: mapped ? navigation?.todo?.run?.runId : undefined,
+    todoRunId: mapped ? navigation?.todo?.run?.runId : undefined, mappedDirections: mapped && directionStage,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
     onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, { partId: hiddenPartId ?? undefined, showHidden: true }) : null
   })
@@ -1104,7 +1112,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const ordinaryPair = !sameVersion && !!comparePreview && !!shownPreview && !going && !activeTile && !noDifference
   const inReview = waiting && !!result?.afterPreview
   const scenePlayer = sceneRenderStage && !inReview && !upstreamShown
-  const splitOnly = stripShown || scenePlayer || upstreamShown
+  const splitOnly = stripShown && !(mapped && directionStage) || scenePlayer || upstreamShown
   const hasPair = !stage.def.candidates && !picking && (stripShown
     ? !!comparedPictures && (waiting || !sameVersion)
     : scenePlayer ? !!comparedScene : inReview || upstreamShown || ordinaryPair)
@@ -1179,6 +1187,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
     && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))
   const canvasBar: CanvasBarProps = {
+    controls: directionsWorkspace && onEditor ? <button className="ws-btn" type="button"
+      disabled={!!archive || p.busy || editWhy !== null} title={archive ? '작업본으로 돌아가기 먼저' : editWhy ?? undefined}
+      onClick={onEditor}>{editLabel}</button> : undefined,
     comparison: {
       mode: pairWanted && hasPair && !archive ? mode : null, available: hasPair && !archive,
       setMode: currentCompare, splitOnly, shortcut: stage.def.id === '01-design' || stage.def.id === '04-touch',
@@ -1211,7 +1222,34 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       ...(singleModel ? [{ id: 'guide', label: canvasWords.model, on: modelGuide, run: () => setModelGuide(!modelGuide) }] : [])
     ]
   }
+  const openDirectionRequest = (direction?: Direction): void => {
+    if (direction) setChosenDirections([direction])
+    directionRequest.current?.scrollIntoView({ block: 'nearest' })
+    directionRequest.current?.focus({ preventScroll: true })
+  }
+  const directionDrawWhy = p.busy ? '작업 중' : going || waiting ? '실행 중' : stage.heldWhy ?? stage.redoWhy
+  const pendingDirections = waiting && result?.directionPictures ? result.directionPictures : null
+  const baseInput = requestBase && inputStage && pickedVersion !== undefined
+    ? inputPreview(stages, stage.def.id, inputStage.def.id, pickedVersion) : null
+  const initialDirections: DirectionPicture[] = requestBase && baseInput ? [{ direction: requestBase, kind: 'base', preview: baseInput, inputVersion: pickedVersion }] : []
+  const displayedDirections = archive?.directionPictures ?? pendingDirections ?? shownDirections ?? initialDirections
+  const directionBase = displayedDirections.find(({ kind }) => kind === 'base')?.direction ?? requestBase
+  const directionCompare = !archive && pairWanted ? pendingDirections ? shownDirections ?? comparedPictures ?? initialDirections
+    : !sameVersion ? shownCompared : null : null
+  const directionSlots = mapped && directionStage && directionBase
+    ? directionPictureOrder(directionSet, directionBase, [...displayedDirections, ...(directionCompare ?? [])]) : undefined
+  const directionVersion = directionStage
+    ? archive?.version ?? (!pendingDirections && (!stage.draft || sameAsLatest) ? latest?.version : undefined)
+    : undefined
   const picture = (() => {
+    if (directionSlots && !painting && !picking && (archive || pendingDirections || !upstreamShown)) {
+      return <DirectionStrip pictures={displayedDirections} slots={directionSlots} backdrop={backdrop}
+        label={archive ? `${archive.version}판 · 방향마다` : pendingDirections ? '받으면' : stage.draft ? '작업본 · 방향마다' : latest ? `${latest.version}판 · 방향마다` : '방향마다'}
+        version={directionVersion ? `${directionVersion}판` : undefined}
+        compare={directionCompare?.length ? { pictures: directionCompare, label: pendingDirections && shownDirections ? '지금 그림' : compareRowLabel } : null}
+        wipe={mode === 'wipe'} opacity={overlayOpacity} draw={!archive && !pendingDirections ? { run: openDirectionRequest, why: directionDrawWhy, base: directionBase } : undefined}
+        marks={!archive && chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
+    }
     if (archive) return <Single src={archive.preview} label={`${archive.version}판`} marks={[]} backdrop={backdrop} paint={null} />
 
     if (stage.def.candidates) {
@@ -1385,7 +1423,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     <fieldset>
       <legend>그릴 방향</legend>
       <p className="hint">{p.graph.directionSet === 'quarter' ? '쿼터뷰' : '탑다운'}</p>
-      {DIRECTION_CHOICES.map((group) => group.filter((name) => directionAllowed.includes(name))).filter((group) => group.length).map((group, i) => (
+      {(mapped && requestBase ? [[requestBase, ...directionAllowed.filter((name) => name !== requestBase)]]
+        : DIRECTION_CHOICES.map((group) => group.filter((name) => directionAllowed.includes(name))).filter((group) => group.length)).map((group, i) => (
         <div key={i}>
           {group.map((name) => (
             <label key={name}>
@@ -1436,9 +1475,55 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
   const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain, rigChainAsked: rigChainAsked(root, assetId), oldMotions: motionState.old })
   const { following } = situation
+  const activeDirectionRun = navigation?.todo?.run
+  const runningDirection = activeDirectionRun?.state === 'running' || activeDirectionRun?.state === 'queued'
+  const directionRequestCommand: WorkspaceCommand = {
+    id: 'directions-request', label: firstRun ? '방향 그리기' : '방향 다시 그리기',
+    disabledWhy: directionDrawWhy, run: () => openDirectionRequest()
+  }
+  const directionConfirmWhy = stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)
+  const directionReview = rig.directionReviewCommand
+  const exportBase = stages.find(({ def }) => def.id === graph.exportStage)
+  const directionRow = stages.find(({ def }) => def.id === DIRECTIONS_STAGE)
+  const takeBlocked = result?.rig?.blocked ?? (result?.finish && !result.finish.takeable ? result.finish.why : null)
+  const directionCommands = (): {
+    next: WorkspaceCommand | null
+    secondary: NonNullable<CharacterNavigation['todo']>['secondary']
+  } => {
+    const secondary: [WorkspaceCommand] | [] = directionReview ? [directionReview] : []
+    if (runningDirection) return { next: { id: 'stop', label: mapWords.stop,
+      disabledWhy: activeDirectionRun.stopping ? '멈추는 중…' : null,
+      run: () => void window.aixelRuns.cancelRun(activeDirectionRun.runId).then((r) => { if (!r.ok) p.setMessage(r.error) }) }, secondary: [] }
+    if (archive) return { next: { id: 'back', label: '작업본으로 돌아가기', run: () => setCanvasVersion(null) }, secondary: [] }
+    if (waiting && run) return { next: {
+      id: 'take-direction', label: takeBlocked ? '픽셀만 받기' : '받기', pending: !result && !resultError || p.busy,
+      disabledWhy: resultError ? '결과 읽기 실패' : !result ? '결과 읽는 중' : takeBlocked && !result.aiCells.length && !result.overlaps.length
+        ? '받을 픽셀 없음 · 버리기 → 다시 실행' : picksMissing ? `겹친 픽셀 ${picksMissing}개 선택 필요` : null,
+      run: () => void accept(!!takeBlocked)
+    }, secondary: [{ id: 'discard-direction', label: '버리기', disabledWhy: p.busy ? '처리 중' : null, run: () => void discard() }] }
+    if (upstreamShown) return { next: null, secondary: [] }
+    if (stage.draft && !sameAsLatest && (step?.kind === 'confirm' || stage.blocked > 0 || stage.confirmReason)) return {
+      next: { id: 'confirm-direction', label: confirmLabel(stage, next), pending: p.busy,
+        disabledWhy: directionConfirmWhy, run: () => void confirm() },
+      secondary: directionStage ? [...secondary, directionRequestCommand] : secondary
+    }
+    if (stage.state === 'confirmed' && p.onSend && exportBase?.versions.length) {
+      const onSend = p.onSend
+      return {
+        next: { id: 'send', label: '게임에 보내기', disabledWhy: exportBase?.sendWhy ?? null, run: () => onSend() },
+        secondary: directionStage ? [...secondary, directionRequestCommand] : secondary
+      }
+    }
+    if (directionStage) return { next: directionRequestCommand, secondary }
+    if (step?.kind === 'first-run') return { next: { id: 'direction-parts-run', label: '부위 만들기',
+      disabledWhy: p.busy ? '처리 중' : sendWhy, run: () => void send() }, secondary }
+    return { next: null, secondary }
+  }
+  const directionTodo = directionsWorkspace ? directionCommands() : null
   const purpose = stagePurpose(traits, stage.def.id, step?.kind === 'underlay')
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
+    if (directionTodo && (directionTodo.next || step?.kind === 'confirmed')) return null
     switch (step?.kind) {
       case 'running': {
         const { run } = step
@@ -1497,7 +1582,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <WorkerLine text={`${jointScope}`} fields={<RunChoiceFields pick={pickedWorker} />} />
         </NextAction>
       )
-      case 'first-run': return (
+      case 'first-run': return mapped && directionStage ? null : (
         <NextAction>
           <div className="todo-next-buttons">
             <button type="button" className="btn-primary" disabled={p.busy || sendWhy !== null} onClick={() => void send()}>
@@ -1694,7 +1779,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </section>
     )
     // A character's 할 일 shows the run's time and 실행 취소 (U2-2); other assets keep the run card.
-    if (run && going && !bodySideRun) return traits.character && !sideRun ? null : <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
+    if (run && going && !bodySideRun) return directionsWorkspace || traits.character && !sideRun ? null : <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
     if (paintRefine && waiting) return <section className="card">
       <h3>다시 그린 그림</h3>
       <div className="run-actions">
@@ -1726,7 +1811,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           painted={run.task.kind === 'redo' && run.task.redo.kind === 'painted'}
           directionCount={result?.directionPictures?.filter(({ kind }) => kind !== 'base').length ?? null}
           model={traits.mannequin}
-          buttonsAbove={step?.kind === 'review' && step.plain}
+          buttonsAbove={!!directionTodo || (step?.kind === 'review' && step.plain)}
         />
       )
     }
@@ -1788,7 +1873,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.kindPanel?.layered) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     if (cleanupStage) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     const card = firstRun ? (
-      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
+      <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run' && !(mapped && directionStage)} />
     ) : (
       <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()}
         cardRef={p.classic && stage.def.id === MATERIAL_FINISH_STAGE ? materialRedoCard : undefined} />
@@ -2107,6 +2192,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
       <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
+        navigation={navigation && directionsWorkspace && navigation.todo ? { ...navigation, todo: { ...navigation.todo, name: stage.def.label } } : undefined}
+        secondary={directionTodo?.secondary}
         canvasBar={mapped ? canvasBar : undefined}
         bar={<>
           <details className="ws-internal-stages">
@@ -2122,7 +2209,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           spot: { frameId: check.frameId ?? undefined, cells: check.cells }
         }])}
         selectedCheck={checks.selected} onCheck={({ id }) => selectCheck(id)}
-        next={onEditor ? { id: 'editor', label: editLabel, disabledWhy: archive ? '작업본으로 돌아가기 먼저' : p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
+        next={directionTodo ? directionTodo.next
+          : onEditor ? { id: 'editor', label: editLabel, disabledWhy: archive ? '작업본으로 돌아가기 먼저' : p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
@@ -2209,6 +2297,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 : <div className="tw-preview"><img src={doorRoom.image} alt={doorRoom.label} /></div>
               : picture}
           </div>
+          {directionsWorkspace && directionRow && <DirectionRows current={stage.def.id} directions={directionRow}
+            slots={directionSlots ?? (directionRow.directionBase ? directionPictureOrder(directionSet, directionRow.directionBase, directionRow.directionPictures ?? []) : [])}
+            set={directionSet} pictures={directionStage ? displayedDirections : directionRow.directionPictures ?? []}
+            version={directionStage ? directionVersion : directionRow.state === 'confirmed' ? directionRow.versions.at(-1)?.version : undefined}
+            parts={stages.filter(({ def }) => def.id === RIG_STAGES[1] || partsStageDirection(def.id))}
+            motions={motionState.motions} onStage={p.onStage} onMotion={p.onFixOld} onMotions={p.onMotions} motionWhy={motion.why} />}
           <div className="pic-bar" inert={roomShown} style={roomShown ? { opacity: 0 } : undefined}>
             {painting ? (
               <>
@@ -2278,7 +2372,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
         <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {/* M52 (4-9): the cards scroll in their own box, so the 확정 card below sits beside them, never over their buttons. */}
-          <div className="stage-side-cards">
+          <div className="stage-side-cards" inert={directionsWorkspace && !!archive}>
           {cleanupStage ? (
             <RedoCard stage={stage} worker={worker} form={form} setForm={setForm} input={runInput} scope={cleanupScope} pick={null}
               why={cleanupWhy} onSend={recalculateCleanup} cardRef={cleanupRedoCard} cleanup={{
@@ -2362,7 +2456,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <button type="button" className="btn btn-sm" onClick={() => p.onStage(modelStage.def.id)}>모형 맞추기</button>
             </div>
           ) : null}
-          {action}
+          {mapped && directionStage ? <div ref={directionRequest} tabIndex={-1} inert={!!archive}>{action}</div> : action}
           {run && going && bodySideRun ? <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} /> : null}
           {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
           {!mapped && <PastRuns runs={pastRuns} />}
@@ -2391,7 +2485,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             </section>
           ) : null}
           </div>
-          {sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
+          {directionTodo ? null : sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}

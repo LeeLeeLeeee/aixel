@@ -182,6 +182,16 @@ if (!stylePixelization && codex && plan.style) {
   }
 }
 
+if (codex && plan.directionPicture && prompt?.includes('확정 그림은')) {
+  const cwd = args[args.indexOf('-C') + 1]
+  const candidates = prompt.split('\n').filter((line) => /^out\/candidate-\d+\.png · /.test(line))
+  strictEqual(candidates.length, 1)
+  await copyFile(plan.directionPicture, join(cwd, candidates[0].split(' · ')[0]))
+  await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify({ kind: 'direction-picture', prompt }) + '\n')
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
 if (codex && plan.designFile) {
   await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
   out({ type: 'turn.completed' })

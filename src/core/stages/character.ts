@@ -81,10 +81,12 @@ function directionAssetProblem(meta: DirectionMeta): string | null {
 
 /**
  * Why the asset cannot take this direction set (game-workbench `directionAttachmentProblem`): the set is the game's
- * view (`camera`), so a side view takes none, and a quarter view does not go with parts. `defaults` are the request's.
+ * view (`camera`), and a quarter view needs a model. `defaults` are the request's.
  */
 export function directionSetProblem(meta: DirectionMeta, defaults: DirectionDefaults, set: DirectionSetName): string | null {
-  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set, !!meta.mannequin && !!assetBodyPlan(meta))
+  const hasModel = !!meta.mannequin && !!assetBodyPlan(meta)
+  return directionAssetProblem(meta) ?? directionSetWhy(defaults, !!meta.partRig, set, hasModel)
+    ?? (set === 'quarter' && !hasModel ? '쿼터뷰는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다' : null)
 }
 
 /**
@@ -121,7 +123,7 @@ export async function directionDefaults(asset: AssetHandle, spec?: CharacterSpec
  */
 export async function directionsModelWhy(ctx: StageContext): Promise<string | null> {
   const { meta } = ctx.asset
-  if (ctx.id !== DIRECTIONS_STAGE || !meta.mannequin || !meta.partRig) return null
+  if (ctx.id !== DIRECTIONS_STAGE || !meta.mannequin || (!meta.partRig && meta.directionSet !== 'quarter')) return null
   return await new StageStore(ctx.asset, MANNEQUIN_STAGE).latestVersion() ? null : '모형 단계를 확정하면 방향 그림을 그릴 수 있습니다.'
 }
 

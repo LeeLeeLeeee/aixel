@@ -1,7 +1,7 @@
 import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
-import { DIRECTIONS_STAGE, RIG_STAGES } from './rig'
+import { DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES } from './rig'
 import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw } from './stages'
 
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
@@ -58,7 +58,7 @@ export function improveStatus(record: DesignCandidateRedraw | null | undefined, 
 
 /** Graph and base motions are the renderer views of meta. Use confirmed inputs even when the draft was restarted. */
 export function characterSteps(view: CharacterTasksView, motions: MotionSummary[], running: ReadonlySet<string> = new Set(),
-  improvement: { record?: DesignCandidateRedraw; skipped?: boolean; initialStandRequired?: boolean } = {}): CharacterStep[] {
+  improvement: { record?: DesignCandidateRedraw; skipped?: boolean; initialStandRequired?: boolean; directionStageId?: string } = {}): CharacterStep[] {
   const stages = new Map(view.stages.map((stage) => [stage.def.id, stage]))
   const last = (id: string) => stages.get(id)?.versions.at(-1)
   const changed = new Set<string>()
@@ -116,7 +116,9 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
       needsChoice, stale: staleConfirmed.has(m.stageId) })
   }
   steps.push({ id: 'new', group: 'motions', kind: 'new', status: null, running: running.has('new') })
-  stage('other', 'directions', DIRECTIONS_STAGE, '선택')
+  const directionStageId = improvement.directionStageId
+  const directionParts = directionStageId && partsStageDirection(directionStageId) && stages.has(directionStageId)
+  stage('other', 'directions', directionParts ? directionStageId : DIRECTIONS_STAGE, directionParts ? '필요' : '선택')
   const sent = last(view.graph.exportStage ?? touch)
   steps.push({ id: 'send', group: 'game', kind: 'send', status: sent?.exported ? '끝' : '필요', version: sent?.exportVersion ?? undefined })
   steps.push({ id: 'import', group: 'game', kind: 'import', status: '필요' })

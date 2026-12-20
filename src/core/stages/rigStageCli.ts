@@ -82,7 +82,12 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
   } else if (aiCheck.text) {
     checks.push(aiCheck)
   }
-  const artifacts = { checks, skipped, proposals: [] }
+  const located = checks.map((check) => {
+    const direction = check.id.split('-', 1)[0] as Direction
+    const frameId = baseDocument.directions?.drawn[direction]
+    return frameId ? { ...check, frameId } : check
+  })
+  const artifacts = { checks: located, skipped, proposals: [] }
   await graphLock(asset, async () => {
     guard()
     await assertStageInputs(prepared)

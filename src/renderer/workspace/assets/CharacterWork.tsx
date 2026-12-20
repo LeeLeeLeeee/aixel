@@ -995,6 +995,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
     const directionMotion = list.motions.find((m) => m.direction && m.stageId === (directStage ?? motionStage))
     const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, {
+      directionStageId: directStage ?? undefined,
       initialStandRequired: 'initialPose' in tasks && tasks.initialPose === 't',
       ...(picked && { record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped' })
     })
