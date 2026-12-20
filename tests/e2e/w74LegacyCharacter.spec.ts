@@ -10,10 +10,10 @@ import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
-import { CLEAN, JOINTS, PIXEL, TOUCH, readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
+import { CLEAN, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec } from '../../src/core/stages/character'
 import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
-import { versionRef } from '../../src/core/stages/state'
-import { seedTouch } from '../fixtures/rigCharacter'
+import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
+import { runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
 import { backToTaskScreen, openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { backToLibrary, button, expectHitHeight, lnFixture, onboarding } from './w74LnFixture'
@@ -34,6 +34,49 @@ async function seedQuarter(f: Awaited<ReturnType<typeof lnFixture>>) {
   await seedTouch(asset, picture, ['#ecb572', blue])
   return asset
 }
+
+test('B16b 관절 작업본만 있는 옛 리그를 보기 메뉴에서 검사하고 확정한다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: prepare and check the joint draft')
+  const f = await lnFixture('관절 작업본만 있는 옛 리그')
+  try {
+    await f.settings({ pythonPath })
+    const { asset } = await createCharacter(f.library.root, { name: '옛 두발 리그', request: '두발 캐릭터',
+      gameId: null, partRig: 'biped', mannequin: false })
+    const picture = blankImage(32, 32)
+    for (let y = 8; y < 27; y++) for (let x = 11; x < 22; x++) setPixel(picture, x, y, blue)
+    await seedTouch(asset, picture, [blue])
+    const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+    const touch = await new StageStore<PixelDocument>(asset, TOUCH).readDraft()
+    await pixel.createDraft(touch.document, 'human', { inputs: [], startedFrom: null })
+    await pixel.commitVersion('human')
+    const target = { root: f.library.root, assetId: asset.meta.assetId, stageId: JOINTS }
+    await runTestRigStage(target, pythonPath, '스크립트')
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    const { document } = await joints.readDraft()
+    await saveStageArtifacts(await stageContext(target), document, { checks: [], proposals: [] })
+    expect(await joints.latestVersion()).toBeNull()
+    expect(await parts.hasDraft()).toBe(false)
+    await f.run(async (page) => {
+      await button(page, '옛 두발 리그').click()
+      await page.locator('button[data-tab=joints]').click()
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: '부위 검사와 확정' }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('관절')
+      await expect(page.getByText(/필수 검사 [1-9][0-9]*개 통과/)).toBeVisible()
+      await expect(page.getByText('알림 0개')).toBeVisible()
+      await button(page, '펼치기').click()
+      await expect(page.getByText('알림 통과 · 떨어진 점 0칸')).toBeVisible()
+      const confirm = button(page, '1판으로 확정')
+      await expect(confirm).toBeEnabled({ timeout: 20_000 })
+      await confirm.click()
+      await expect.poll(async () => (await joints.latestVersion())?.documentHash).toBe(documentHash(document))
+      expect(await parts.latestVersion()).toBeNull()
+    })
+  } finally {
+    await f.dispose()
+  }
+})
 
 test('W100 B3 · 지도에서 부위 리그 메뉴를 열고 모형과 방향을 더한다', async () => {
   const f = await lnFixture('단계 더하기')

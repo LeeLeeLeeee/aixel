@@ -1336,6 +1336,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
         : firstRecut ? secondRecut ? [firstRecut, secondRecut] : [firstRecut] : undefined } : nav.todo,
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
       legacyRig,
+      legacyJointsOnly: mapped && legacyRig && joints && !posePrepared,
       tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select', ...(mapped ? ['move', 'guide'] : [])],
       state: busy ?? (legacyRig ? null : poseWork.state) ?? (poseConfirmed ? directionsToDraw(tasks) ? '자세 확정 · 방향 그림 전' : `자세 확정 · 동작 ${motions.length}` : joints ? '관절 고치는 중' : mapped ? '부위 확인 중' : '자세 확인 중'),
       onDraft: onPoseDraft,

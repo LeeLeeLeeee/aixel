@@ -52,6 +52,7 @@ export interface CharacterSlots extends CharacterNavigation {
   }
   poseView?: 'joints' | 'parts' | 'pose'
   legacyRig?: boolean
+  legacyJointsOnly?: boolean
   /** Replaces the editor's next action; undefined keeps the editor's (판 확정 under `commitLabel`). */
   next?: WorkspaceCommand | null
   /** The editor's 「판 확정」 under the kind's own name (「걷기 확정」). */
