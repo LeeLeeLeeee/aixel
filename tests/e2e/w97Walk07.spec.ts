@@ -19,7 +19,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { appWithRules, writeTestSettings } from './taskFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
-import { currentStage, expectMotion, openStage } from './w82Tabs'
+import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -79,6 +79,7 @@ async function confirmPose(page: Page, words: string) {
 async function makeSwing(page: Page, setPlan: (plan: typeof SWING_PLAN) => Promise<void>) {
   await setPlan(SWING_PLAN)
   await chooseMotion(page, '새 동작 · 공격')
+  await openSheetSource(page)
   await page.getByRole('textbox', { name: '만들 동작 이름' }).fill('등불 휘두르기')
   await planAndDraw(page, '등불 휘두르기')
   await expectMotion(page, '등불 휘두르기', 90_000)
@@ -234,6 +235,7 @@ test('7-3. 휘두르기 컷 수와 순서는 편집기에서 고정', async ({},
 
       await chooseMotion(page, '새 동작 · 공격')
       const name = '등불 휘두르기 5컷'
+      await openSheetSource(page)
       await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)
       await page.locator('.ws-crumb-menu').first().click()
       await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 편집기에서 열기' }).click()
@@ -702,6 +704,7 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
         expect(savedParts.inputs).toEqual([versionRef(joints.asset, savedJoints)])
         await menu('새 동작 · 공격')
         const name = '등불 휘두르기 각도'
+        await openSheetSource(page)
         await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(name)
         await page.locator('.ws-crumb-menu').first().click()
         await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 편집기에서 열기' }).click()

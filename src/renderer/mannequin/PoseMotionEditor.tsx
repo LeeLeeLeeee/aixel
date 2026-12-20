@@ -86,7 +86,8 @@ export function fromCharacterLine(name: string): string {
   return `고친 키는 판 확정 뒤 「${name}」에서 다시 만들어야 컷에 들어갑니다.`
 }
 
-export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack }: {
+export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy }: {
+  poseCopy?: { cutId: string; direction: string; elevation: number }
   root: string
   kind: MannequinDocKind
   id: string
@@ -112,12 +113,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   const [selected, setSelected] = useState(ROOT)
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
   const [ring, setRing] = useState<string | null>(null)
-  const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
+  const [orbit, setOrbit] = useState<Orbit>({ azimuth: poseCopy ? DIRECTION_AZIMUTH[poseCopy.direction] : 315, elevation: poseCopy?.elevation ?? 15, zoom: 1 })
   const [poseId, setPoseId] = useState<string | null>(null)
-  const [cutId, setCutId] = useState<string | null>(null)
+  const [cutId, setCutId] = useState<string | null>(poseCopy?.cutId ?? null)
   const lastCut = useRef(0)
   const [playing, setPlaying] = useState(false)
-  const [sheetView, setSheetView] = useState<{ direction: string; elevation: number }>({ direction: 'e', elevation: 0 })
+  const [sheetView, setSheetView] = useState<{ direction: string; elevation: number }>(poseCopy ?? { direction: 'e', elevation: 0 })
   const [zoom, setZoom] = useState<1 | 2 | 4>(1)
   const [joints, setJoints] = useState(true)
   const [previews, setPreviews] = useState<PreviewModel[]>([])
@@ -193,6 +194,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   }
   const edit = (next: MotionDoc | PoseSetDoc, reason: string): void => {
     if (!view) return
+    const before = view.document
+    if (poseCopy && next.kind === 'motion' && before.kind === 'motion') {
+      const keys = next.keys
+      next = { ...next, cuts: next.cuts.map(cut => {
+        const old = before.cuts.find(c => c.id === cut.id)
+        if (!old || old.held || old.ms !== cut.ms || old.label !== cut.label || old.weaponAngle !== cut.weaponAngle ||
+          JSON.stringify(keys[cut.id]) !== JSON.stringify(before.keys[cut.id])) return { ...cut, held: 'person' }
+        return cut
+      }) }
+    }
     act({ type: 'edit', hash: view.hash, reason, document: next })
   }
 
@@ -872,7 +883,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
 
   // ── 머리글 ──
 
-  const confirmWhy = busy ? '저장 중' : !view ? '읽는 중' : angleProblem ? '각도 범위 밖 · Esc'
+  const confirmWhy = poseCopy ? '자세 화면에서 키 컷을 확정하세요' : busy ? '저장 중' : !view ? '읽는 중' : angleProblem ? '각도 범위 밖 · Esc'
     : preview ? '저장 또는 Esc 먼저' : view.confirmWhy
   const undoWhy = busy ? '저장 중' : !view?.undoReason ? '되돌릴 편집 없음' : null
   const redoWhy = busy ? '저장 중' : !view?.redoReason ? '다시 할 편집 없음' : null
@@ -900,7 +911,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
 
   return (
     <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
-      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={from?.crumbs}>
+      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={poseCopy ? [{ label: '자세', onClick: onBack }] : from?.crumbs}>
         <span className="ed-state" role="status" title={saveState}>{saveState}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} title={confirmWhy ?? undefined}
           onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>

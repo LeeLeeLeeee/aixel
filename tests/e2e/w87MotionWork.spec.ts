@@ -24,6 +24,15 @@ const shots = process.env.AIXEL_E2E_SHOTS
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
 }
+const stop = (page: Page) => page.locator('.ws-todo').getByRole('button', { name: '멈추기', exact: true })
+const expectBlocked = async (page: Page, why: string) => {
+  const next = page.locator('.ws-next')
+  await expect(next).toHaveText('막힌 곳 보기')
+  await expect(next).toHaveClass(/ws-blocked/)
+  await next.click()
+  await expect(page.locator('.ws-todo-warn')).toContainText(why)
+  await page.keyboard.press('Escape')
+}
 const crumb = (page: Page) => page.locator('.ws-crumb-menu').first()
 const pickMenu = async (page: Page, item: string | RegExp) => {
   await crumb(page).click()
@@ -128,7 +137,7 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
         await cuts.nth(3).click()
         await expect(cuts.nth(1)).toHaveAttribute('title', '시험 중')
         await expect(page.getByRole('button', { name: '이 컷만 시험', exact: true })).toBeDisabled()
-        await expect(next).toBeDisabled()
+        await expectBlocked(page, '시험 중')
         await shot(page, 'w87-motion-one-cut')
       } finally {
         await trying.resume()
@@ -152,11 +161,12 @@ test('W87 동작: 새 동작 자리의 원본 고르기 · 값 · 모형 안내 
         await late.wait()
         await stridePick.selectOption({ label: '보폭 좁게' })
         await expect(cuts.nth(1)).not.toHaveAttribute('title', '시험 중')
-        await expect(next).toHaveAttribute('title', '시험 중')
+        await expectBlocked(page, '시험 중')
       } finally {
         await late.resume()
       }
-      await expect(next).toBeEnabled({ timeout: 180_000 })
+      await expect(next).not.toHaveClass(/ws-blocked/, { timeout: 180_000 })
+      await expect(next).toBeEnabled()
       await expect(page.locator('.ms-tried')).toHaveCount(0)
       await expect(state).toHaveText(/^기본 동작 · 6컷/)
 
@@ -266,9 +276,13 @@ test('W90 동작: 반복 계획이 멈춘 동작을 내 차례에서 열고 같�
       const action = page.getByRole('button', { name: `${name} · 검사에서 멈춤`, exact: true })
       await action.click()
       await expect(firstImage).toHaveAttribute('src', beforeImage!)
-      await expect(next).toBeDisabled()
+      await expectBlocked(page, '줄일 컷을 하나 이상 빼 주세요')
       await page.getByRole('checkbox', { name: '3번 컷 · 자세 · 타격', exact: true }).uncheck()
       await page.getByRole('checkbox', { name: '4번 컷 · 자세', exact: true }).uncheck()
+      const second = page.getByRole('group', { name: '남길 컷' }).getByRole('checkbox').nth(1)
+      await second.uncheck()
+      await expectBlocked(page, '남길 컷을 두 개 이상 골라 주세요')
+      await second.check()
       await expect(next).toHaveText('다시 계획하고 만들기 · AI')
       await app.evaluate(({ dialog }) => {
         const replies = [0, 1]
@@ -343,7 +357,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await expect(next).toHaveText('다시 요청 · 1컷 · AI')
       await expect(cuts).toHaveCount(6)
       await shot(page, 'w87-motion-redo-route')
-      // 리그 동작은 이유 없이도 보낼 수 있고, 그리는 동안 「취소」로 그만둔다.
+      // 리그 동작은 이유 없이도 보낼 수 있고, 그리는 동안 「멈추기」로 그만둔다.
       await expect(next).toBeEnabled()
       await ai.hold()
       await next.click()
@@ -370,12 +384,12 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await runList.getByRole('button', { name: '그 화면으로' }).click()
       await expectMotion(page, '걷기')
       await shot(page, 'w87-motion-run-cancel')
-      await page.getByRole('button', { name: '취소', exact: true }).click()
+      await stop(page).click()
       await ai.go()
       const runs = () => page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), target)
       await expect.poll(async () => (await runs()).find(({ task }) => task.kind === 'redo')?.state).toBe('canceled')
       expect((await runs()).find(({ task }) => task.kind === 'redo')?.task).toMatchObject({ redo: { kind: 'cuts', frameIds: [first.frames[2].id] } })
-      await expect(page.getByRole('button', { name: '취소', exact: true })).toHaveCount(0)
+      await expect(stop(page)).toHaveCount(0)
 
       // 부위(기준 그림)를 새 판으로: 열면 「새 기준 고르기」, 둘째 줄 「옛 기준 그대로 쓰기」, 그리기 도구는 꺼짐.
       await leave()
@@ -410,7 +424,7 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
       await expectMotion(page, '걷기')
       await expect(next).toHaveText('새 기준 고르기')
       await next.click()
-      await expect.poll(async () => { const v = await view(); return v.selectedSourceVersion === v.latestSourceVersion }).toBe(true)
+      await expect.poll(async () => { const v = await view(); return v.selectedSourceVersion === v.latestSourceVersion }, { timeout: 60_000 }).toBe(true)
 
       // 고른 새 기준으로 컷을 만들어 수습을 끝낸다: 자세 그림을 받고, 빈 컷을 그려 받는다.
       await expect(next).toHaveText('새 기준으로 만들기')
@@ -463,16 +477,15 @@ test('W87 동작: 기준 그림이 새 판이 되면 새 기준 고르기 · 옛
         await crumb(page).click()
         await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '동작 2개를 새 기준으로 만들기' }).click()
         await expect(state).toHaveText(/^새 기준으로 만드는 중 · 걷기/, { timeout: 60_000 })
-        await expect(next).toHaveText('그만두기')
+        await expect(stop(page)).toBeEnabled()
       }
       await ai.hold()
       await rebuildBoth()
       await shot(page, 'w87-motion-rebuild-going')
       // 한꺼번에 그만두면 다음 동작으로 넘어가지 않고 멈춘 까닭이 남으며, 다시 시작할 수 있다.
-      await expect(next).toBeEnabled()
-      await next.click()
+      await stop(page).click()
       await expect(state).toHaveText('새 기준으로 만들기 멈춤 · 사람이 멈춤', { timeout: 60_000 })
-      await expect(next).not.toHaveText('그만두기')
+      await expect(stop(page)).toHaveCount(0)
       expect((await runs()).filter(({ state }) => state === 'queued' || state === 'running')).toEqual([])
       await shot(page, 'w87-motion-rebuild-stopped')
       await rebuildBoth()
@@ -540,18 +553,19 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await needsReview.getByRole('button', { name: '그 화면으로' }).click()
       await expect(past).toBeEnabled()
 
-      // 「그래도 만들기」가 컷 그리기를 이어 간다. 그 사이 나갔다 와도 만드는 중과 「그만두기」가 남는다.
+      // 「그래도 만들기」가 컷 그리기를 이어 간다. 그 사이 나갔다 와도 만드는 중과 「멈추기」가 남는다.
       await ai.allow()
       await ai.hold()
       await past.click()
       await expect.poll(async () => (await list()).pick?.jobs.find((j) => j.name === made)?.steps?.[0]?.state, { timeout: 120_000 }).toBe('running')
       await leave()
       await asset.click()
-      await expect(state).toHaveText(`${made} 만드는 중`)
+      await expect(state).toHaveText(/^AI 그리는 중 · \d+:\d\d$/)
+      await expect(page.locator('.top-runs')).toContainText(`↻ ${made} 그리는 중`)
       await expectNewMotion(page)
-      await expect(next).toHaveText('그만두기')
+      await expect(stop(page)).toBeEnabled()
       await shot(page, 'w87-motion-back-going')
-      await next.click()
+      await stop(page).click()
       await ai.go()
       // W89 a1: 그만둔 만들기는 「그만둠」, 큰 단추는 같은 일을 다시 보내는 「다시 요청」.
       await expect(next).toHaveText('다시 요청 · AI', { timeout: 60_000 })
@@ -561,6 +575,7 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
 
       // 멈춘 작업과 이름이 같은 원본을 고르면 원본 고르기(새 이름 칸)이고, 멈춘 작업은 따로 고른다.
       await pickMenu(page, source)
+      await expectNewMotion(page)
       await expect(name).toBeVisible()
       await expect(next).not.toHaveText(/이어서 만들기/)
       // 한 컷을 시험하는 동안에는 이어 만들기도 막는다.
@@ -569,10 +584,10 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await trying.wait()
       await crumb(page).click()
       await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: `만들다 멈춘 동작 · ${made}` }).click()
-      await expect(next).toHaveText('다시 요청 · AI')
-      await expect(next).toHaveAttribute('title', '시험 중')
+      await expectBlocked(page, '시험 중')
       await trying.resume()
-      await expect(next).toBeEnabled({ timeout: 180_000 })
+      await expect(next).toHaveText('다시 요청 · AI', { timeout: 180_000 })
+      await expect(next).toBeEnabled()
 
       // 미완성 동작도 원본 목록의 재개 항목과 별도로 작업본을 열어 컷을 요청할 수 있다.
       // W89 a1: 동작을 여러 번 열어도 일반 단계 읽기 오류(「파일을 읽을 수 없습니다」)가 늘지 않는다.
@@ -615,7 +630,7 @@ test('W87 동작: 첫 자세 검토 거절 수습, 만드는 중 나갔다 오�
       await ai.hold()
       await next.click()
       await expect(state).toHaveText(/AI 그리는 중|AI 대기 중/, { timeout: 60_000 })
-      await page.getByRole('button', { name: '취소', exact: true }).click()
+      await stop(page).click()
       await ai.go()
       await expect(state).toHaveText('그만둠', { timeout: 60_000 })
       await expect(next).toHaveText('다시 요청')

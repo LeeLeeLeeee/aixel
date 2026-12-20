@@ -20,6 +20,7 @@ import {
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
 import { writeRegionReferences } from '../../core/stages/regionReference'
 import { DESIGN } from '../../core/stages/character'
+import { actLibraryDocAs } from '../../core/mannequinLibrary'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
@@ -97,7 +98,7 @@ export function stagesBridge(
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
-      if (prepared.task.kind === 'motionDraft') return { prompt: prepared.prompt, textOnly: true }
+      if (prepared.task.kind === 'motionDraft') return prepared.poseRun ? { prompt: prepared.prompt, withMcp: true } : { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
         const selected = prepared.baseDocument?.layers[0]
         if (selected?.kind !== 'reference') throw new Error('확인할 시안 그림을 찾을 수 없습니다.')
@@ -117,6 +118,14 @@ export function stagesBridge(
       if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId, runPicturePixels, live)
       if (prepared.task.kind === 'motionDraft') {
         guard()
+        if (prepared.poseRun) {
+          const { base, edits } = prepared.poseRun
+          const result = edits.at(-1)
+          if (result) await actLibraryDocAs(prepared.asset.lib, 'motion', base.id, runId ?? 'motion-pose',
+            { type: 'edit', hash: base.hash, reason: 'AI 편집', document: result.document }, guard)
+          if (message) note?.(message)
+          return null
+        }
         const { record, notices } = await saveMotionDraft(prepared.asset, prepared.task, message ?? '', runId ?? '')
         note?.(`초안을 라이브러리 동작 ${record.version}판으로 저장했습니다.`)
         for (const line of notices) note?.(line)

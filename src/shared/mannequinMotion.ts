@@ -34,6 +34,9 @@ export const EASES: readonly Ease[] = ['step', 'linear', 'smooth']
 export const EASE_WORDS: Record<Ease, string> = { step: '바로 바뀜', linear: '고르게', smooth: '부드럽게' }
 
 export interface MotionCut {
+  /** Character working copy only. Neither field belongs to a confirmed version. */
+  held?: 'person'
+  support?: string[]
   id: string
   label: string
   ms: number
@@ -255,6 +258,9 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
     if (problem) return `컷 ${at + 1}: ${problem}`
   }
   const template = bodyPlanFor(doc)
+  for (const cut of doc.cuts) {
+    if (cut.support?.some(id => !template.contacts.includes(id))) return '몸 틀에 없는 디딤발입니다'
+  }
   if (doc.ground !== undefined && doc.ground !== 'floor' && doc.ground !== 'none') return '바닥 맞춤은 바닥 또는 없음입니다'
   for (const name of doc.requires ?? []) {
     if (!template.chains[name] && !template.chainKinds?.some((chain) => chain.name === name)) return `모르는 필수 사슬입니다: ${name}`

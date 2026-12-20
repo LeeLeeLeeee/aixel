@@ -38,7 +38,7 @@ export interface KeyGrant {
    * M10c: a 자세 모음 or 모형 동작 in the library's `mannequin/` folder (design 8-1). Set: the key reaches that one
    * document only, through the library 모형 tools, and no asset (`assets` is empty, `stageId` MANNEQUIN_LIBRARY_KEY).
    */
-  mannequinDoc?: { kind: 'poses' | 'motion'; id: string }
+  mannequinDoc?: { kind: 'poses' | 'motion'; id: string; poseRun?: import('./motionPoseRun').PoseRun }
   /**
    * M12d: a library 몸 틀 drafted from one character's 06 (design-m12d 3-3). Set: the key reaches that plan through the
    * `body_*` tools and reads that character only (`assets` is that one, no AI draft).

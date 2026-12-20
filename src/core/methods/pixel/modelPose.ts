@@ -304,7 +304,7 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
-export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0): ModelPlan {
+export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0, frames?: ReturnType<typeof import('../../../shared/motionPoseChecks').projectMotion>): ModelPlan {
   const match = motionMatch(source, fit)
   const motion = motionForBody(source, fit, match)
   const ground = motionGround(source)
@@ -398,9 +398,9 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
   const legs = Object.keys(template.chains).filter((name) => chains.has(name) && plant.includes(limbEnd(template, template.chains[name][1]) ?? ''))
   const legRatios = legs.flatMap((name) => limbRatio.get(chains.get(name)!) ?? [])
   const bodyRatio = legRatios.length ? legRatios.reduce((a, b) => a + b, 0) / legRatios.length : 1
-  const poses = motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
-  const models = poses.map((pose) => posedModel(fit, pose, ground))
-  const standing = models.map((model) => new Set(plant.filter((id) => {
+  const poses = frames?.map(f => f.pose) ?? motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
+  const models = frames?.map(f => f.model) ?? poses.map((pose) => posedModel(fit, pose, ground))
+  const standing = frames?.map(f => new Set(f.support)) ?? models.map((model) => new Set(plant.filter((id) => {
     const lowest = partLowest(model, id) ?? Infinity
     return contacts ? lowest <= 0.02 : lowest * fit.scale <= DOWN_CELLS
   })))
@@ -518,6 +518,11 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
       const b = end === lower ? toScreen(fit, camera, tipAt(model, end)) : now.get(end)!.joint
       const restOff = feetOf.get(rigName)?.off ?? { x: 0, y: 0 }
       const off = rotate(restOff, world.get(chain.bones[1]) ?? 0)
+      const contact = frames?.[index].feet[end]
+      if (contact) {
+        const center = toScreen(fit, camera, contact.world)
+        return { x: b.x + contact.screen.x - center.x - off.x, y: b.y + contact.screen.y - center.y - off.y }
+      }
       const k = limbRatio.get(rigName) ?? 1
       const middle = strideMiddle.get(name)
       if (middle !== undefined) {
@@ -533,7 +538,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const feet = standing[index]
     const down = new Set(Object.keys(template.chains).filter((name) => feet.has(limbEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
     planted.push(down)
-    const ikChains = new Set(drawnGait ? legs : down)
+    const ikChains = new Set(drawnGait || frames ? legs : down)
     if (motion.hit?.cutId === cut.id && hitChain) ikChains.add(motion.hit.chain)
     // A standing leg still in its rest pose (no turn, end where it was) keeps its drawn shape: IK would only pull the
     // straight leg in by the reach margin and bend it (design 5-4: rotation first, IK for planted feet and the hit).
@@ -600,8 +605,8 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const object = template.geometry === 'parts' ? '디딤 부위를' : '디딘 발을'
     notes.push(`모형의 ${subject} 컷마다 ${round1(measured)}칸 움직입니다. 동작의 이동 값(컷마다 ${travel}칸 뒤로)에 맞춰 ${object} 잡습니다`)
   }
-  lockPlantedFeet(cuts, planted, feetAt, chains, new Map([...feetOf].map(([rigName, { bone }]) => [rigName, bone])), motion.loop, travel)
-  cuts.forEach((c, i) => dropToFeet(skeleton, rootBone.id, c, [...planted[i]].map((name) => chains.get(name)!)))
+  if (!frames) lockPlantedFeet(cuts, planted, feetAt, chains, new Map([...feetOf].map(([rigName, { bone }]) => [rigName, bone])), motion.loop, travel)
+  if (!frames) cuts.forEach((c, i) => dropToFeet(skeleton, rootBone.id, c, [...planted[i]].map((name) => chains.get(name)!)))
   for (const c of cuts) reachIk(skeleton, c)
   return {
     cuts, loop: motion.loop, travel,

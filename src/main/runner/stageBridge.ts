@@ -21,6 +21,7 @@ import { StageStore, type DraftFile, type InputRef } from '../../core/stage'
 export type AiDraftStart = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
 export interface PreparedRun {
+  poseRun?: import('../../core/ai/motionPoseRun').PoseRun
   asset: AssetHandle
   target: RunTarget
   task: RunTask

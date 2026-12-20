@@ -588,7 +588,7 @@ export const MOTIONS_IPC = {
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
-  fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
+  pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', discardDraft: 'motions:discard-draft', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
@@ -635,6 +635,7 @@ export interface AixelMotionsApi {
   keep(target: StageTarget): Promise<MotionView>
   /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>
+  pose(target: AssetTarget, action: import('./motionPose').PoseAction): Promise<import('./motionPose').PoseSession>
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */

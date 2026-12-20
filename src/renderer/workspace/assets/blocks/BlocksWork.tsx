@@ -46,7 +46,8 @@ const elapsed = (from: string | null, now: number): string => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
-export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }: {
+export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send, hint }: {
+  hint?: string
   root: string
   assetId: string
   onLibrary: () => void
@@ -57,7 +58,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   /** 리뷰 9: the 「보내기」 box opened from the tabs, shown beside the blocks with its own next action. */
   send?: { side: ReactNode; next: WorkspaceCommand } | null
 }): React.JSX.Element {
-  const [note, setNoteText] = useState<string | null>(null)
+  const [note, setNoteText] = useState<string | null>(hint ?? null)
   const [assetName, setAssetName] = useState('')
   useEffect(() => {
     let live = true

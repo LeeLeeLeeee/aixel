@@ -45,7 +45,7 @@ import { readValueCandidate, readValueRequest, valueCandidateId, valueOutputCoun
 import { bodySketchPrompt, readBodySketch, sketchesDir, sketchOutputCount, sketchRunFolder, sketchRunsDir, candidateId } from '../../core/bodySketchStore'
 import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
-import type { KeyRing } from '../../core/ai/keys'
+import { MANNEQUIN_LIBRARY_KEY, type KeyRing } from '../../core/ai/keys'
 import { openAsset, type AssetHandle } from '../../core/asset'
 import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
@@ -1104,6 +1104,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (editorSelection && standalone) throw new Error('이 단계에서는 고른 칸을 다시 요청할 수 없습니다')
     if (method) {
       process.token = issueMethodKey(l, method).token
+    } else if (prepared && 'poseRun' in prepared && prepared.poseRun) {
+      process.token = opts.keys.issue({
+        runId: view.runId, libraryRoot: view.target.root, assets: [], stageId: MANNEQUIN_LIBRARY_KEY,
+        permission: 'edit', mannequinDoc: { kind: 'motion', id: prepared.poseRun.base.id, poseRun: prepared.poseRun }
+      }).token
     } else if (!standalone && prepared) {
       const cuts = editorSelection ? [editorSelection.frameId]
         : task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : prepared.editableCuts

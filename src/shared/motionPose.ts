@@ -1,0 +1,63 @@
+import type { MannequinFit } from './mannequin'
+import type { MannequinDocView } from './mannequinLibrary'
+import { cutPose, type MotionDoc, type MotionCut } from './mannequinMotion'
+import type { Direction } from './rig'
+
+export type PoseCamera = 'side' | 'quarter' | 'top-down'
+export interface PoseCopy {
+  id: string
+  name: string
+  request: string
+  version?: number
+  origin?: string
+  legacyStage?: string
+  confirmed?: Pick<MotionCut, 'id' | 'support' | 'held'>[]
+  amounts?: Partial<Record<Direction, number>>
+}
+export interface PoseDirection { dir: Direction; flip?: Direction; polishedStage?: string; polishedIds?: string[]; ready: boolean; registered?: boolean; amount: number; pictures?: string[]; models?: string[]; warnings?: string[][]; error?: string }
+export interface PoseSession {
+  fit: MannequinFit
+  camera: PoseCamera
+  copies: PoseCopy[]
+  directions: PoseDirection[]
+  view?: MannequinDocView
+  weapon: boolean
+}
+export type PoseAction =
+  | { type: 'list' }
+  | { type: 'create'; name: string; request: string; source?: { id: string; version: number }; preset?: string; template?: string; values?: Record<string, number> }
+  | { type: 'migrate'; name: string }
+  | { type: 'open' | 'preview' | 'discard'; id: string }
+  | { type: 'look'; id: string; dir: Direction; amount: number }
+  | { type: 'confirm' | 'confirmCuts' | 'restoreCuts'; id: string; hash: string }
+
+export function changedCutOrder(directions: PoseDirection[], cuts: MotionCut[]) {
+  return directions.some(({ polishedIds: ids }) => ids && (ids.length !== cuts.length || ids.some((id, i) => cuts[i].id !== id)))
+}
+
+export const changedCutsMessage = '컷 수나 순서가 달라 손질한 그림과 맞지 않습니다. 새 구성을 쓰면 남은 컷의 손질을 보존하고 새 컷과 자세가 바뀐 컷만 다시 다듬습니다.'
+
+export function restoreCutOrder(saved: MotionDoc, edited: MotionDoc): MotionDoc {
+  const cuts = saved.cuts.map(c => edited.cuts.find(e => e.id === c.id) ?? c)
+  const keys: MotionDoc['keys'] = {}
+  for (const { id } of cuts) {
+    const at = edited.cuts.findIndex(c => c.id === id)
+    const key = at < 0 ? saved.keys[id] : edited.keys[id]
+    if (key) keys[id] = key
+    else if (cuts[0].id === id) keys[id] = { pose: cutPose(edited, at), ease: 'linear' }
+  }
+  const hit = edited.hit && cuts.some(c => c.id === edited.hit?.cutId) ? edited.hit : null
+  return { ...edited, cuts, keys, hit }
+}
+
+export function poseOrigin(input: Extract<PoseAction, { type: 'create' }>) {
+  if (input.source) return `library:${input.source.id}:${input.source.version}`
+  if (input.preset) return `preset:${input.preset}`
+  return input.template ? `template:${input.template}` : 'empty'
+}
+
+export function poseDirections(camera: PoseCamera, base: Direction): Pick<PoseDirection, 'dir' | 'flip'>[] {
+  if (camera === 'quarter') return [{ dir: base }, { dir: 'ne' }, { dir: 'sw', flip: base }, { dir: 'nw', flip: 'ne' }]
+  if (camera === 'side') return [{ dir: base }, { dir: 'w', flip: base }]
+  return [{ dir: base }, { dir: base === 's' ? 'e' : 's' }, { dir: 'n' }, { dir: 'w', flip: 'e' }]
+}

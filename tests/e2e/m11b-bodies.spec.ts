@@ -1,3 +1,4 @@
+import { openSheetSource } from './w82Tabs'
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -291,6 +292,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
 
       await button('자동차 시험').click()
       await openTaskMotion(page)
+      await openSheetSource(page)
       await page.locator('.ws-crumb-menu').first().click()
       const sources = page.getByRole('menu', { name: '동작' })
       const flight = sources.getByRole('menuitemcheckbox', { name: /^쓸 수 없음 · 날갯짓/ }).first()

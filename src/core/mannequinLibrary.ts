@@ -100,7 +100,8 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
   } else if (raw.kind === 'motion') {
     const cuts = asArray(raw.cuts, `${what}.cuts`).map((item, i): MotionCut => {
       const c = asRecord(item, `${what}.cuts[${i}]`)
-      return { id: asString(c.id, `${what}.cuts[${i}].id`), label: typeof c.label === 'string' ? c.label : '', ms: finite(c.ms, `${what}.cuts[${i}].ms`), ...(typeof c.air === 'boolean' ? { air: c.air } : {}), ...(typeof c.weaponAngle === 'number' ? { weaponAngle: c.weaponAngle } : {}) }
+      return { ...(c.held === 'person' ? { held: 'person' } : {}),
+        ...(Array.isArray(c.support) ? { support: c.support.map(id => asString(id, '디딤발')) } : {}), id: asString(c.id, `${what}.cuts[${i}].id`), label: typeof c.label === 'string' ? c.label : '', ms: finite(c.ms, `${what}.cuts[${i}].ms`), ...(typeof c.air === 'boolean' ? { air: c.air } : {}), ...(typeof c.weaponAngle === 'number' ? { weaponAngle: c.weaponAngle } : {}) }
     })
     const keys = Object.fromEntries(Object.entries(asRecord(raw.keys, `${what}.keys`)).map(([id, item]): [string, MotionKey] => {
       const k = asRecord(item, `${what}.keys.${id}`)
@@ -218,6 +219,11 @@ export async function startMotion(lib: Library, defaultId: string): Promise<stri
   return id
 }
 
+function versionDocument(doc: MannequinLibraryDoc): MannequinLibraryDoc {
+  if (doc.kind !== 'motion') return doc
+  return { ...doc, cuts: doc.cuts.map(({ held, support, ...cut }) => cut) }
+}
+
 export async function openLibraryDoc(lib: Library, kind: MannequinDocKind, id: string): Promise<MannequinDocView> {
   const draft = await readDraft(lib, kind, id)
   const list = await libraryVersions(lib, kind, id)
@@ -227,7 +233,7 @@ export async function openLibraryDoc(lib: Library, kind: MannequinDocKind, id: s
   return {
     kind, id, document: draft.document, hash, version,
     undoReason: draft.done.at(-1)?.reason ?? null, redoReason: draft.undone.at(-1)?.reason ?? null,
-    confirmWhy: latest === hash ? '이미 확정한 판입니다.' : null
+    confirmWhy: latest === hashJson(versionDocument(draft.document)) ? '이미 확정한 판입니다.' : null
   }
 }
 
@@ -291,9 +297,11 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
     case 'confirm': {
       const list = await libraryVersions(lib, kind, id)
       const last = list.at(-1)
-      if (last !== undefined && hashJson(await readLibraryVersion(lib, kind, id, last)) === action.hash) throw new Error('이미 확정한 판입니다.')
+      const document = versionDocument(draft.document)
+      const hash = hashJson(document)
+      if (last !== undefined && hashJson(await readLibraryVersion(lib, kind, id, last)) === hash) throw new Error('이미 확정한 판입니다.')
       const version = (last ?? 0) + 1
-      const file: VersionFile = { schemaVersion: 1, version, confirmedAt: new Date().toISOString(), hash: action.hash, document: draft.document, ...(madeFor ? { madeFor } : {}) }
+      const file: VersionFile = { schemaVersion: 1, version, confirmedAt: new Date().toISOString(), hash, document, ...(madeFor ? { madeFor } : {}) }
       await writeJsonAtomic(versionPath(lib, kind, id, version), file)
       return openLibraryDoc(lib, kind, id)
     }

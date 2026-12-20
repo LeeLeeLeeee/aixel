@@ -482,7 +482,7 @@ const SELECTED_CELL_TOOLS = new Set(['pixel_set_cells', 'pixel_replace_color', '
 export function toolsFor(key: RunKey): AiTool[] {
   // M12d: a 몸 틀 key sees the 몸 틀 tools only; nothing else of 06 or the character changes.
   if (key.bodyPlan) return BODY_TOOLS.filter((t) => t.readOnly || key.permission === 'edit')
-  if (key.mannequinDoc) return mannequinLibraryTools(key.mannequinDoc.kind).filter((t) => t.readOnly || key.permission === 'edit')
+  if (key.mannequinDoc) return mannequinLibraryTools(key.mannequinDoc.kind, !!key.mannequinDoc.poseRun).filter((t) => t.readOnly || key.permission === 'edit')
   if (key.methodId !== undefined) {
     return (getMethod(key.methodId).runs?.tools(key.methodScope) ?? []).filter((tool) => tool.readOnly || key.permission === 'edit')
   }

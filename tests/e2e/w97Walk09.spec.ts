@@ -21,7 +21,7 @@ import { seedTouch } from '../fixtures/rigCharacter'
 import { openTaskSend, planAndDraw, toStageScreen } from './stageScreen'
 import { lnFixture, tab } from './w74LnFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
-import { currentStage, expectMotion, openStage } from './w82Tabs'
+import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
 
 const gameId = 'w97-tori-test'
 const gameName = '토리 시험 게임'
@@ -80,10 +80,12 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
         await button('톨').first().click()
         await expect(box).toHaveCount(0)
+        await button('＋ 동작').click()
         for (const motion of ['걷기', '등불 휘두르기']) {
           if (motion !== '걷기') {
             await page.locator('.ws-crumb-menu').first().click()
             await page.getByRole('menuitemcheckbox', { name: '새 동작 · 공격', exact: true }).click()
+            await openSheetSource(page)
             await page.getByRole('textbox', { name: '만들 동작 이름' }).fill(motion)
           }
           // W99 k4: 계획 요청 → 계획 그대로 그림 만들기 → 받기.

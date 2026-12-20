@@ -15,6 +15,7 @@ import {
 } from '../../../shared/motionTemplates'
 import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, type HeldArm } from '../../../shared/heldArm'
 import { MODEL_FIRST, type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
+import { poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
 import type { RunWorker } from '../../../shared/runs'
 import { libraryCardLine, pickedName, pickGroups, twinWords } from '../../stage/pickCards'
@@ -65,6 +66,9 @@ export interface MotionMaking {
 }
 
 export interface MotionSourceArgs {
+  sheet: boolean
+  onPose: (session: PoseSession, details: boolean) => void
+  onBlocks: () => void
   root: string
   assetId: string
   list: MotionList | null
@@ -99,6 +103,7 @@ export interface MotionSourceArgs {
 }
 
 export interface MotionSource {
+  context?: PoseSession | null
   /** The 원본 list for the path's 「동작 ▾」 menu, and the held arm's choices (a body with arms). */
   items: WorkspaceCommand[]
   heldItems: WorkspaceCommand[]
@@ -116,7 +121,7 @@ export interface MotionSource {
   /** The motion's cut count and loop for the path (「· 6컷 · 반복」). */
   words: string
   /** 「동작 편집기에서 열기」: the picked motion as a key motion in the motion editor. */
-  openEditor: WorkspaceCommand
+  openEditor?: WorkspaceCommand
   /** W99 k4: a 기본 동작 built from the 모형's own cuts (the path before the AI plan), kept in the 「동작 ▾」 menu as 「모형 자세 그대로 만들기(예전 방식)」. */
   buildModel: WorkspaceCommand | null
 }
@@ -132,10 +137,21 @@ function GuideThumb({ fit, doc, cut, ground, size, held }: {
 }
 
 export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
-  const pick = a.list?.pick
-  const fit = pick?.fit ?? null
-  const canvas = pick?.canvas ?? null
-  const weapon = !!pick?.weapon
+  const { root, assetId, list } = a
+  const [context, setContext] = useState<PoseSession | null>(null)
+  const [why, setWhy] = useState('')
+  useEffect(() => {
+    let active = true
+    if (list) void window.aixelMotions.pose({ root, assetId }, { type: 'list' }).then(
+      data => { if (active) { setContext(data); setWhy('') } },
+      error => { if (active) { setContext(null); setWhy(messageOf(error)) } })
+    return () => { active = false }
+  }, [root, assetId, list])
+  const pick = list?.pick
+  const canvas = pick?.canvas
+  const fit = a.sheet ? pick?.fit : context?.fit
+  const weapon = a.sheet ? !!pick?.weapon : context?.weapon ?? false
+  const [request, setRequest] = useState('')
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
   const [choice, setChoice] = useState<Choice | null>(a.making?.choice ?? null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>(a.making?.values ?? {})
@@ -150,17 +166,17 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const [grabNote, setGrabNote] = useState<string | null>(null)
 
   const cards: SourceCard[] = useMemo(() => {
-    if (!fit || !pick) return []
+    if (!fit) return []
     const basis = basisOf(fit)
     return [
       ...templates.map((template): SourceCard => {
         const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis)
         return { choice: { kind: 'template', id: template.id }, title: template.label, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template }
       }),
-      ...(pick.defaults ?? []).map(({ id, doc }): SourceCard => ({
+      ...(pick?.defaults ?? []).map(({ id, doc }): SourceCard => ({
         choice: { kind: 'default', id }, title: doc.name, kind: '기본 동작', doc, parts: matchedParts(doc, fit), otherBody: false, template: null
       })),
-      ...pick.options.map((option): SourceCard => ({
+      ...(pick?.options ?? []).map((option): SourceCard => ({
         choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option), version: option.version, aiDraft: option.aiDraft,
         doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
@@ -168,7 +184,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   }, [fit, pick, templates, values, weapon])
   const groups = pickGroups(cards)
   const card = cards.find((c) => choice && keyOf(c.choice) === keyOf(choice))
-    ?? cards.find((c) => c.template?.name === a.seed) ?? groups.templates[0] ?? groups.fits[0] ?? null
+    ?? (a.sheet ? cards.find((c) => c.template?.name === a.seed) ?? groups.templates[0] ?? groups.fits[0] : null)
   const doc = card?.doc ?? null
   const adapted = useMemo(() => fit && doc && !card?.problem ? motionForBody(doc, fit) : null, [fit, doc, card?.problem])
   const ground = adapted && doc ? motionGround(doc) : undefined
@@ -186,7 +202,7 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   const play = useTimelinePlayback({ startMs: 0, endMs: total, selectedMs: spans[sel]?.startMs ?? 0, playing, setPlaying, repeat, setRepeat })
   const shown = playing ? Math.max(0, timelineFrameIndex(spans, play.sceneMs)) : sel
   const asked = card?.choice.kind === 'library' ? pick?.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
-  const name = a.buildingName ?? nameOverride ?? (card ? pickedName(asked ?? card.doc.name, a.motions) : '')
+  const name = a.buildingName ?? nameOverride ?? (!a.sheet ? card?.doc.name ?? a.seed : card ? pickedName(asked ?? card.doc.name, a.motions) : '')
 
   useEffect(() => {
     if (!tryRun) return
@@ -202,15 +218,91 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   }, [handleIds, adapted, direction, shown, ground])
   const grabbing = useRef<{ handle: PickHandle; points: { value: number; x: number; y: number }[]; box: DOMRect; k: number } | null>(null)
 
-  if (pick?.planOnly && !fit) return planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride)
-  if (!pick || !fit || !canvas || !direction) return null
-
   const pickCard = (next: SourceCard): void => {
     setChoice(next.choice)
     setNameOverride(null)
     setSelected(0)
     setPlaying(false)
   }
+  const open = async (action: PoseAction, details = false) => {
+    if (a.busy) return
+    a.setBusy('자세 여는 중')
+    try {
+      a.onPose(await window.aixelMotions.pose({ root, assetId }, action), details)
+    } catch (e) {
+      a.setNote(messageOf(e))
+    } finally {
+      a.setBusy(null)
+    }
+  }
+  const setHeld = async (arm: HeldArm): Promise<void> => {
+    if (a.busy) return
+    a.setBusy('잡는 팔 바꾸는 중')
+    try {
+      await window.aixelMotions.heldArm({ root: a.root, assetId: a.assetId }, arm)
+      await a.reload()
+    } catch (e) {
+      a.setNote(messageOf(e))
+    } finally {
+      a.setBusy(null)
+    }
+  }
+  const stopped = stoppedJobs(pick)
+  const listed: [string, SourceCard][] = [
+    ...groups.templates.map((c): [string, SourceCard] => ['새 동작', c]),
+    ...groups.fits.map((c): [string, SourceCard] => ['내 동작', c]),
+    ...groups.others.flatMap(({ reason, cards: list }) => list.map((c): [string, SourceCard] => [reason ? '쓸 수 없음' : '다른 몸 틀', c]))
+  ]
+  const labels = listed.map(([prefix, c]) =>
+    `${prefix} · ${c.template?.name ?? c.title}${c.problem ? '' : c.otherBody ? ` · 맞음 ${c.parts.match}/${c.parts.total}` : c.template ? '' : ` · ${c.doc.cuts.length}컷`}`)
+  // W91 ⑤: two lines that read the same say which 판, character or day each is.
+  const twins = twinWords(listed.map(([, c], i) => ({ label: labels[i],
+    option: c.choice.kind === 'library' ? pick?.options.find((option) => option.id === c.choice.id) : undefined })))
+  const items: WorkspaceCommand[] = [
+    ...listed.map(([, c], i): WorkspaceCommand => ({
+      id: `source-${keyOf(c.choice)}`, on: !!card && keyOf(card.choice) === keyOf(c.choice) && a.here,
+      label: twins[i] ? `${labels[i]} · ${twins[i]}` : labels[i],
+      disabledWhy: c.problem ?? null, run: () => { pickCard(c); a.onPick(c.doc.name) }
+    })),
+    ...(a.sheet ? [] : context?.copies ?? []).map((c): WorkspaceCommand => ({ id: `pose-${c.id}`, label: `자세 · ${c.name}${c.version ? ' · 키 확정' : ''}`, run: () => void open({ type: 'open', id: c.id }) })),
+    ...stopped.map((j): WorkspaceCommand => ({ id: `job-${j.name}`, label: `만들다 멈춘 동작 · ${j.name}`, run: () => a.onResume(j.name) }))
+  ]
+  const heldItems: WorkspaceCommand[] = pick?.held ? HELD_ARMS.map((arm) => ({
+    id: `held-${arm}`, label: `잡는 팔 · ${HELD_ARM_WORDS[arm]}`, on: pick.held!.arm === arm, disabledWhy: a.busy, run: () => void setHeld(arm)
+  })) : []
+
+  if (!a.sheet) {
+    const copy = context?.copies.find(c => c.name === name.trim())
+    const template = card?.template ?? templates.find(t => t.name === name.trim())
+    const input: Extract<PoseAction, { type: 'create' }> = {
+      type: 'create', name, request, template: template?.id, values: template && (values[template.id] ?? defaultValues(template, weapon)),
+      source: card?.version ? { id: card.choice.id, version: card.version } : undefined,
+      preset: card?.choice.kind === 'default' ? card.choice.id : undefined
+    }
+    const start = (details: boolean) => {
+      if (copy && copy.origin !== poseOrigin(input) &&
+        !window.confirm('같은 이름의 사본은 다른 원본에서 시작했습니다. 저장된 사본을 열까요? 취소하면 이름을 바꿀 수 있습니다.')) return
+      return open(copy ? { type: 'open', id: copy.id } : input, details)
+    }
+    const next: WorkspaceCommand = context ? {
+      id: 'open-pose', label: copy ? '자세 열기' : '자세 만들기',
+      disabledWhy: a.busy ?? (!name.trim() ? '이름을 입력하세요' : card?.problem),
+      run: () => void start(false)
+    } : { id: 'blocks', label: '모형 맞추기', run: a.onBlocks, disabledWhy: a.busy }
+    return { context, items, heldItems, name, next, words: template ? ` · ${template.label}` : '',
+      timeline: null, checks: [], trying: false, overlay: undefined, buildModel: null,
+      state: context ? copy ? '저장된 사본' : template || card ? '캐릭터용 사본으로 시작' : '빈 키 두 개로 시작' : why || '모형 읽는 중',
+      values: <>
+        <input className="ws-input" aria-label="동작 이름" value={name} onChange={e => setNameOverride(e.target.value)} />
+        <input className="ws-input" aria-label="자세 요청" placeholder="AI에게 부탁할 자세 (선택)" value={request} onChange={e => setRequest(e.target.value)} />
+        {context && <button className="ws-btn" type="button" title="동작 편집기에서 열기"
+          disabled={!!next.disabledWhy} onClick={() => void start(true)}>더 보기</button>}
+      </>
+    }
+  }
+  if (pick?.planOnly && !fit) return planOnlySource(a, pick.planOnly, choice, setChoice, nameOverride, setNameOverride)
+  if (!pick || !fit || !canvas || !direction) return null
+
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
     const def = template.values.find((v) => v.id === id)!
     setValues({ ...values, [template.id]: { ...(values[template.id] ?? defaultValues(template, weapon)), [id]: clampValue(def, n) } })
@@ -278,18 +370,6 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       setTryRun(null)
     }
   }
-  const setHeld = async (arm: HeldArm): Promise<void> => {
-    if (a.busy) return
-    a.setBusy('잡는 팔 바꾸는 중')
-    try {
-      await window.aixelMotions.heldArm({ root: a.root, assetId: a.assetId }, arm)
-      await a.reload()
-    } catch (e) {
-      a.setNote(messageOf(e))
-    } finally {
-      a.setBusy(null)
-    }
-  }
   const typedName = name.trim().normalize('NFC').toLowerCase()
   const existing = a.motions.find((m) => m.name.normalize('NFC').toLowerCase() === typedName)
   const job = pick.jobs.find((j) => j.name.normalize('NFC').toLowerCase() === typedName) ?? null
@@ -352,30 +432,6 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
       })().catch((e: unknown) => a.setNote(messageOf(e)))
     }
   }
-
-  // ── 경로 「동작 ▾」: 원본 목록과 잡는 팔(옛 동작 고르기의 카드 묶음 순서) ──
-  const stopped = stoppedJobs(pick)
-  const listed: [string, SourceCard][] = [
-    ...groups.templates.map((c): [string, SourceCard] => ['새 동작', c]),
-    ...groups.fits.map((c): [string, SourceCard] => ['내 동작', c]),
-    ...groups.others.flatMap(({ reason, cards: list }) => list.map((c): [string, SourceCard] => [reason ? '쓸 수 없음' : '다른 몸 틀', c]))
-  ]
-  const labels = listed.map(([prefix, c]) =>
-    `${prefix} · ${c.template?.name ?? c.title}${c.problem ? '' : c.otherBody ? ` · 맞음 ${c.parts.match}/${c.parts.total}` : c.template ? '' : ` · ${c.doc.cuts.length}컷`}`)
-  // W91 ⑤: two lines that read the same say which 판, character or day each is.
-  const twins = twinWords(listed.map(([, c], i) => ({ label: labels[i],
-    option: c.choice.kind === 'library' ? pick?.options.find((option) => option.id === c.choice.id) : undefined })))
-  const items: WorkspaceCommand[] = [
-    ...listed.map(([, c], i): WorkspaceCommand => ({
-      id: `source-${keyOf(c.choice)}`, on: !!card && keyOf(card.choice) === keyOf(c.choice) && a.here,
-      label: twins[i] ? `${labels[i]} · ${twins[i]}` : labels[i],
-      disabledWhy: c.problem ?? null, run: () => { pickCard(c); a.onPick(c.doc.name) }
-    })),
-    ...stopped.map((j): WorkspaceCommand => ({ id: `job-${j.name}`, label: `만들다 멈춘 동작 · ${j.name}`, run: () => a.onResume(j.name) }))
-  ]
-  const heldItems: WorkspaceCommand[] = pick.held ? HELD_ARMS.map((arm) => ({
-    id: `held-${arm}`, label: `잡는 팔 · ${HELD_ARM_WORDS[arm]}`, on: pick.held!.arm === arm, disabledWhy: a.busy, run: () => void setHeld(arm)
-  })) : []
 
   // ── 둘째 줄: 기본 동작의 값(다른 원본이면 흐림), 이름 ──
   const template = card?.template ?? null
@@ -539,4 +595,3 @@ function planOnlySource(a: MotionSourceArgs, plan: NonNullable<PickInfo['planOnl
     buildModel: modelFirst('build-model', '모형 자세 그대로 만들기(예전 방식)')
   }
 }
-

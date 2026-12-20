@@ -35,7 +35,7 @@ export async function readMotionDrafts(asset: AssetHandle): Promise<MotionDraftR
  * The 모형 the draft is written on (the one the 06 was jointed from, else the newest confirmed), the held arm and
  * whether the 06 has a weapon part (W56b).
  */
-async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit; held: HeldArmChoice | null; weapon: boolean }> {
+export async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit; held: HeldArmChoice | null; weapon: boolean }> {
   const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
   const model = parts ? await characterModel(asset, parts).catch(() => null) : null
   const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
