@@ -20,7 +20,7 @@ import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDi
 import { AssetTaskStrip, CharacterTaskAssetLine } from './TaskStrip'
 import './send.css'
 
-type SendAttempt =
+export type SendAttempt =
   | { kind: 'failed'; previousExport: number; error: string }
   | { kind: 'changed' | 'records-pending'; error: string }
   | { kind: 'sent'; exportVersion: number }
@@ -29,7 +29,7 @@ type PlanRead =
   | { state: 'reading' | 'ready'; preview: ExportPreview | null }
   | { state: 'failed'; preview: ExportPreview | null; error: string }
 
-const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
+export const sentBlocker = /^\d+판은 이미 게임에 보냈습니다 \((\d+)번째 보냄\)\.$/
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 function exportNumber(preview: ExportPreview | null): number {
@@ -46,11 +46,11 @@ export function sendActionKind(preview: ExportPreview | null, attempt: SendAttem
 const stageLabel = (label: string) => label.replace(/^\d+\s+/, '')
 const rowKind = { base: '기준', direction: '방향', motion: '동작' }
 
-function sourceLabel(labels: ReadonlyMap<string, string>, source: NonNullable<ExportPreviewRow['source']>): string {
+export function sourceLabel(labels: ReadonlyMap<string, string>, source: NonNullable<ExportPreviewRow['source']>): string {
   return `${stageLabel(labels.get(source.stageId) ?? '기준 그림')} ${source.version}판`
 }
 
-function compareFacts(row: ExportPreviewRow): string[] {
+export function compareFacts(row: ExportPreviewRow): string[] {
   if (row.exclusion) return [row.exclusion.reason]
   const comparison = row.comparison
   if (comparison?.status !== 'ready') return [comparison?.reason ?? '비교할 그림이 없습니다.']
@@ -121,7 +121,7 @@ function SendComparison({ row, previousExport, background }: { row: ExportPrevie
   )
 }
 
-function blockerLabel(reason: string): string {
+export function blockerLabel(reason: string): string {
   const already = reason.match(sentBlocker)
   if (already) return `같은 판과 설정으로 이미 ${already[1]}번째 묶음을 aixel 보관함에 내보냈습니다.`
   return reason.replace(/(그린 방향)\(([^)]+)\)/g, (match, label: string, entries: string) => {

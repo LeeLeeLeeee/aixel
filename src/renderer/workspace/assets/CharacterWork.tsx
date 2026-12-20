@@ -30,6 +30,7 @@ import { characterTaskGroups, designTabs, type CharacterTabState } from '../char
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
+import { SendStep } from './SendStep'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
@@ -928,7 +929,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       disabledWhy: canPlan ? null : '자세 확정 먼저' }
   ]
   // W82 리뷰: with the send box open only 「보내기」 is the current tab, so a press on the place's own tab closes the box.
-  const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => place.kind === 'stage' ? onSendDetails(false) : setSendOpen(true) }]
+  const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => !mapped && place.kind === 'stage' ? onSendDetails(false) : setSendOpen(true) }]
 
   // ── 경로의 고르기 ──
   // W87: 옛 기준으로 확정한 동작은 이름 옆에 「옛 기준」, 맨 아래에 한꺼번에 새 기준으로 만들기(옛 동작 화면의 배너와 같은 일).
@@ -1026,7 +1027,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   ]
 
   // ── 자리마다 다른 것 ──
-  const sendBox = sendOpen ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
+  const sendBox = sendOpen && !mapped ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
     onDetails={onSendDetails}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
   const sendNext: WorkspaceCommand = mapped && sendOpen
@@ -1086,7 +1087,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ...[...taskRows, ...motionRows, ...sendRows].map((row) => [row.id, row] as const),
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
-      ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
+      ['directions', { open: () => { setSendOpen(false); onOld(DIRECTIONS_STAGE) }, disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
       ['stand', tasks.initialPose === 't' ? { open: openStanding, disabledWhy: standWhy } : { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
@@ -1095,7 +1096,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       stand: standCommand,
       blocks: { id: 'blocks', label: '모형 맞추기', run: () => setPlace({ kind: 'blocks' }) },
       new: { id: 'new', label: '동작 추가', run: () => actions.get('new')?.open?.(), disabledWhy: actions.get('new')?.disabledWhy },
-      send: { id: 'send', label: '게임에 보내기', run: () => onSendDetails(false) }
+      send: { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true) }
     }
     const nextBasis = nextAfterBasis(goal, map)
     const nextStep = map.find(({ id }) => id === nextBasis)
@@ -1113,8 +1114,13 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       send: basisCommands.send,
       refit: () => setPlace({ kind: 'blocks' })
     } : undefined
-    if (nextBasis === 'stand') actions.set('send', { disabledWhy: '서 있기 그림을 먼저 확정해 주세요.' })
-    const touch = tab('pixel')
+    if (sendOpen) {
+      for (const [id, action] of actions) {
+        const open = action.open
+        if (id !== 'send' && open) actions.set(id, { ...action, open: () => { setSendOpen(false); open() } })
+      }
+    }
+    const touch = sendOpen ? actions.get('pixel') : tab('pixel')
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
     const relevant = motionStage ? stageRuns : runs.filter((r) => {
@@ -1130,7 +1136,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
     return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
       stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
-      onDetail: place.kind === 'pose' || place.kind === 'joints' ? () => onOld(editorStage, editorStage) : undefined,
+      onDetail: !sendOpen && (place.kind === 'pose' || place.kind === 'joints') ? () => onOld(editorStage, editorStage) : undefined,
       reload: () => { void load(); game.reload() }
     }, goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
@@ -1143,6 +1149,22 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? held ?? (action?.open ? null : mapWords.touchFirst)
       return { ...s, lockedWhy, open: action?.open }
     }) }
+  }
+  if (mapped && sendOpen) {
+    return <SendStep key={assetId} root={root} assetId={assetId} navigation={navigation()} onLibrary={onLibrary}
+      stand={standCommand} onSaved={() => { void load(); game.reload() }}
+      onFix={(row, rows) => {
+        setSendOpen(false)
+        if (row.exclusion?.kind === 'missing-direction') return onOld(DIRECTIONS_STAGE)
+        if (row.exclusion?.kind === 'missing-original') {
+          const original = rows.find(candidate => candidate.kind === 'motion' && candidate.name === row.originalMotion && !candidate.direction)
+          if (original && !original.id.startsWith('tag:')) return openMotion(original.stageId)
+          if (original) return onOld(original.stageId)
+          return setPlace({ kind: 'new', name: row.originalMotion ?? row.name })
+        }
+        if (row.kind === 'motion' && !row.id.startsWith('tag:')) return openMotion(row.stageId)
+        onOld(row.stageId)
+      }} />
   }
   if (mapped && motionError && motionError.stageId === motionStage && !sendOpen) {
     return <CharacterStageFrame root={root} navigation={navigation()} onLibrary={onLibrary} legacy={null} state={mapWords.motionError}>

@@ -1,12 +1,16 @@
 import { SendCheckError } from '../core/sendCheckError'
 import { captureError, handleErrorIpc } from './errorJournal'
-import { ipcMain, shell } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, inspectLayeredProp, readExportPreview, sendToGame } from '../core/sendToGame'
 import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
 import { assetIncludedIn } from '../core/summary'
 import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
 import type { ExpectedExportVersions, ExportPreviewResult } from '../shared/exportPreview'
+import { openAsset } from '../core/asset'
+import { readPublishedBundle } from '../core/exportBundle'
+import { setSendShadow } from '../core/stages'
+import { openWorkbench } from './openWorkbench'
 import { getExportOptions } from './stages'
 
 type AssetTarget = { root: string; assetId: string }
@@ -30,6 +34,31 @@ export function registerExportIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   }, (target, version, gameId) => ({ root: target?.root, assetId: target?.assetId, versionId: String(version), gameId: gameId ?? undefined }))
+  ipcMain.handle(EXPORT_IPC.shadow, async (_event, target: AssetTarget, on: boolean) => {
+    try {
+      if (typeof on !== 'boolean') throw new Error('바닥 그림자 설정을 읽을 수 없습니다.')
+      await setSendShadow(target, on)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(EXPORT_IPC.workbench, async (_event, target: AssetTarget, exportVersion: number) => {
+    try {
+      const lib = await openLibrary(target.root)
+      const asset = await openAsset(lib, target.assetId)
+      const bundle = await readPublishedBundle(asset)
+      if (!bundle || exportVersion !== bundle.exportJson.exportVersion) {
+        throw new Error('보낸 묶음이 바뀌었습니다. 다시 읽어 주세요.')
+      }
+      const gameId = bundle.exportJson.profile?.gameId
+      if (!gameId?.trim()) throw new Error('보낸 묶음에 연결한 게임이 없습니다.')
+      await openWorkbench(app.getAppPath(), { screen: 'aixel-import', library: lib.root, gameId, assetId: asset.meta.assetId, exportVersion })
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(EXPORT_IPC.inspectCharacterSend, async (_event, target: AssetTarget): Promise<ExportPreviewResult> => {
     try {
       return { ok: true, preview: await readExportPreview(await openLibrary(target.root), target.assetId) }

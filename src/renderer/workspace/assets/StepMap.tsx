@@ -1,4 +1,3 @@
-import { sendCount } from '../../../shared/api'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { goalWords, mapWords, stepGroupNames, stepWords } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
@@ -43,7 +42,9 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
               const canAdd = step.add && graph && (step.kind === 'directions' || (step.kind === 'blocks' ? graph.mannequinAddable : graph.partRigAddable))
               const info = asset?.game.info
               const warning = step.kind === 'design' && (info?.profile?.changed || info?.palette)
-              const word = step.kind === 'send' && info?.exported ? sendCount(info.exported.exportVersion) : canAdd ? step.status + ' · ' + mapWords.add : step.version && step.kind !== 'blocks' && step.kind !== 'joints' ? step.status + ' · ' + step.version + '판' : step.status
+              const bundle = step.kind === 'send' ? info?.exported?.exportVersion ?? step.version : undefined
+              const newerBundle = step.kind === 'send' && !!info?.exported?.newer?.length
+              const word = bundle ? `끝 · ${bundle}번째 묶음` : canAdd ? step.status + ' · ' + mapWords.add : step.version && step.kind !== 'blocks' && step.kind !== 'joints' ? step.status + ' · ' + step.version + '판' : step.status
               return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
                 data-locked={!canAdd && !!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
                 onClick={(event) => {
@@ -55,7 +56,7 @@ export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, .
                 }}>
                 <span className="ws-tab-name">{name}</span>
                 <span className="ws-tab-word">{step.running && <span className="ws-spin">↻</span>}{word}</span>
-                {(step.stale || warning) && <span className="ws-dot" role="img" aria-label={warning ? mapWords.sourceChanged : step.needsChoice ? mapWords.choose : mapWords.stale} />}
+                {(step.stale || warning || newerBundle) && <span className="ws-dot" role="img" aria-label={warning ? mapWords.sourceChanged : step.needsChoice ? mapWords.choose : mapWords.stale} />}
               </button>
             })}
           </div>

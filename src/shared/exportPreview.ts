@@ -40,6 +40,8 @@ export interface ExportPreviewRow {
   version: number | null
   frameCount: number
   direction?: Direction
+  reflectedFrom?: Direction
+  originalMotion?: string
   source?: { stageId: string; version: number }
   latestSource?: { stageId: string; version: number }
   olderSource?: boolean
@@ -58,6 +60,9 @@ export interface ExportPreview {
   baseStageId: string
   baseVersion: number | null
   sideView: boolean
+  sendShadow?: boolean
+  baseDirection?: Direction
+  gameDirections?: readonly Direction[]
   expectedVersions: ExpectedExportVersions
   rows: ExportPreviewRow[]
   blockers: string[]

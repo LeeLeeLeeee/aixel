@@ -1,6 +1,6 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
@@ -17,6 +17,7 @@ import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { motionStageId, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { SHADOW } from '../../src/core/stages/motionLayers'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
@@ -24,8 +25,13 @@ import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { openNewAsset } from './newAsset'
 import { openTaskSend, toStageScreen } from './stageScreen'
-import { currentStage } from './w82Tabs'
+import { currentStage, openStage } from './w82Tabs'
 import { prepareFakeAi, prepareTaskFixture, writeTestSettings } from './taskFixture'
+
+const sendPlan = (page: Page) => page.getByRole('region', { name: '보낼 것', exact: true })
+const sentBundle = (page: Page) => page.getByRole('region', { name: '보낸 묶음', exact: true })
+const sendHistory = (page: Page) => page.locator('.send-step details').filter({ has: page.locator('summary', { hasText: /^지난 묶음과 견주기/ }) })
+const sendFinish = (page: Page) => page.locator('.send-step details').filter({ has: page.getByText('마무리', { exact: true }) })
 
 test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보낸다', async () => {
   registerBuiltinMethods()
@@ -62,57 +68,41 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       await button('기사').click()
       await expect(page.locator('.asset-line .asset-finish')).toHaveCount(0)
       await openTaskSend(page)
-      const plan = page.getByRole('table', { name: '보낼 판' })
-      await expect(plan.getByRole('rowheader', { name: '기준 그림' })).toBeVisible()
+      const plan = sendPlan(page)
+      const base = plan.getByRole('button', { name: /^기준 그림 ·/ })
+      await expect(base).toHaveAttribute('aria-pressed', 'true')
       await expect(page.getByText('이 캐릭터는 좌우를 알 수 없어 기본 손으로 그림')).toBeVisible()
-      await button('기준 그림 비교 보기').click()
-      await expect(button('기준 그림 비교 보기')).toHaveAttribute('aria-pressed', 'true')
       const compare = page.getByRole('region', { name: '보낼 그림 비교' })
-      await expect(compare).toContainText('지난 1번째 묶음 · 1판')
-      await expect(compare).toContainText('이번 묶음 · 1판')
+      const more = sendHistory(page)
+      await more.locator(':scope > summary').click()
+      await expect(more.getByRole('heading', { name: '지난 묶음', exact: true })).toBeVisible()
+      await more.getByRole('button', { name: '밀어 보기 · 끔' }).click()
       await expect(compare.locator('.pic-tag-left')).toContainText('지난 1번째 묶음 · 1판 · 기준 그림')
       await expect(compare.locator('.pic-tag-right')).toContainText('이번 묶음 · 1판 · 기준 그림')
-      await expect(compare.getByRole('group', { name: '비교 방식' })).toHaveCSS('height', '36px')
-      await button('보기').click()
-      const background = page.getByRole('menuitemradio', { name: '밝음', exact: true })
-      await background.click()
-      await expect(compare.locator('.pic').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-      await button('보기').click()
-      await expect(background).toHaveAttribute('aria-checked', 'true')
-      await page.keyboard.press('Escape')
-      await expect(background).toHaveCount(0)
-      await expect(compare.getByRole('button', { name: /^밀어 보기/ })).toHaveCSS('height', '36px')
-      await compare.getByText('더 보기', { exact: true }).click()
-      const side = compare.getByRole('group', { name: '나란히 보기 방식' })
-      await expect(side.getByRole('button', { name: '나란히', exact: true })).toHaveCSS('height', '36px')
-      await side.getByRole('button', { name: '나란히', exact: true }).click()
-      await expect(compare.locator('.pic-tag-left').filter({ hasText: '지난 1번째 묶음' })).toHaveCSS('white-space', 'normal')
-      await button('밀어 보기 · 끔').click()
-      await expect(button('밀어 보기 · 켬')).toBeVisible()
-      await button('겹쳐 보기 · 끔').click()
-      await expect(compare.getByRole('slider', { name: '투명도' })).toBeVisible()
-      const action = page.getByRole('region', { name: '지금 할 일' })
-      const send = action.getByRole('button', { name: '게임에 보내기', exact: true })
-      const sent = action.getByRole('button', { name: '보냄', exact: true })
-      await expect(sent).toBeDisabled()
-      await expect(page.getByRole('region', { name: '보낼 수 없는 까닭' })).toContainText('같은 판과 설정으로 이미')
+      await more.locator('.compare-more > summary').click()
+      await more.getByRole('group', { name: '나란히 보기 방식' }).getByRole('button', { name: '나란히', exact: true }).click()
+      await expect(compare.getByText(/^왼쪽 · 지난 1번째 묶음/)).toBeVisible()
+      await expect(compare.getByText(/^오른쪽 · 이번 묶음/)).toBeVisible()
+      await more.getByRole('button', { name: '겹쳐 보기 · 끔' }).click()
+      await expect(more.getByRole('slider', { name: '투명도' })).toBeVisible()
+      const send = page.locator('.ws-next').filter({ hasText: /^보내기$/ })
+      await expect(send).toHaveCount(0)
+      await expect(sentBundle(page)).toContainText('같은 판과 설정으로 이미')
 
-      const more = page.locator('.send-more')
-      await more.getByText('더 보기', { exact: true }).click()
-      await expect(more.getByRole('heading', { name: '지난 묶음', exact: true })).toBeVisible()
-      await more.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true }).check()
-      await expect(plan).toContainText(/바뀐 픽셀 [1-9][\d,]*개/)
+      const finish = sendFinish(page)
+      await finish.locator('summary').click()
+      await finish.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true }).check()
+      await expect(more).toContainText(/바뀐 픽셀 [1-9][\d,]*개/)
       await expect(send).toBeEnabled()
       await send.click()
-      await expect(page.getByRole('region', { name: 'aixel 보관함' })).toContainText('2번째 묶음')
-      const archive = page.getByRole('region', { name: 'aixel 보관함' })
-      await expect(archive).toContainText('「aixel에서 가져오기」')
-      await expect(archive.getByRole('button', { name: '보관함에서 보기' })).toBeEnabled()
-      await expect(sent).toBeDisabled()
+      const archive = sentBundle(page)
+      await expect(archive).toContainText('2번째 묶음')
+      await expect(archive.getByRole('button', { name: '보낸 묶음 폴더 보기' })).toBeEnabled()
+      await expect(send).toHaveCount(0)
       const bundle = join(fixture.bundleDir(asset.meta.assetId), 'export.json')
       expect(JSON.parse(await readFile(bundle, 'utf8'))).toMatchObject({ name: '기사', exportVersion: 2 })
-      await button('작업으로 돌아가기').click()
-      await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toHaveCount(0)
+      await openStage(page, /^손질$/)
+      await expect(page.getByRole('region', { name: '게임에 보내기', exact: true })).toHaveCount(0)
       await expect(page.locator('.ws')).toBeVisible()
     } finally {
       await app.close()
@@ -188,20 +178,20 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
       const page = await app.firstWindow()
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const warning = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
-      const plan = page.getByRole('table', { name: '보낼 판' })
-      const archive = page.getByRole('region', { name: 'aixel 보관함' })
+      const plan = sendPlan(page)
+      const archive = sentBundle(page)
       await button('기사').click()
       await openTaskSend(page)
-      await expect(plan.getByRole('row', { name: /^걷기/ })).toContainText('최신 아님')
-      await button('게임에 보내기').click()
+      await expect(plan.getByRole('button', { name: /^걷기/ })).toContainText('최신 아님')
+      await button('보내기').click()
       await expect(warning).toBeVisible()
       await button('동작 먼저 고치기').click()
-      await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('region', { name: '게임에 보내기', exact: true })).toHaveCount(0)
       expect(await readBundle()).toMatchObject({ exportVersion: 1 })
       await button('라이브러리').click()
       await button('기사').click()
       await openTaskSend(page)
-      await button('게임에 보내기').click()
+      await button('보내기').click()
       await setAssetFinish({ root: lib.root, assetId: asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
       await button('그대로 보내기').click()
       await expect(page.getByText('보낼 내용이 바뀌었습니다', { exact: true })).toBeVisible()
@@ -211,16 +201,16 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
       await details.click()
       await expect(reason).toBeVisible()
       await details.click()
-      await expect(button('게임에 보내기')).toBeEnabled()
+      await expect(button('보내기')).toBeEnabled()
       await expect(button('다시 보내기')).toHaveCount(0)
       expect(await readBundle()).toMatchObject({ exportVersion: 1 })
 
-      await button('게임에 보내기').click()
+      await button('보내기').click()
       await expect(warning).toBeVisible()
       await failNextRename(app, libraryPaths.export(lib.root, asset.meta.assetId))
       await button('그대로 보내기').click()
       await expect(button('다시 보내기')).toBeEnabled()
-      await expect(archive).toContainText('1번째 묶음')
+      await expect(sendHistory(page).locator(':scope > summary')).toContainText('1번째 묶음')
       expect(await readBundle()).toMatchObject({ exportVersion: 1 })
 
       const walkMark = join(walk.dir, 'exported', 'v1.json')
@@ -234,9 +224,9 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
       for (const mark of [join(touch.dir, 'exported', 'v2.json'), join(directions.dir, 'exported', 'v1.json'), walkMark]) {
         expect(JSON.parse(await readFile(mark, 'utf8'))).toMatchObject({ exportVersion: 2 })
       }
-      await expect(page.getByText('2번째 묶음이 보관함에 있습니다', { exact: true })).toBeVisible()
-      const more = page.locator('.send-more')
-      await more.getByText('더 보기', { exact: true }).click()
+      await expect(sentBundle(page)).toContainText('2번째 묶음')
+      const more = sendHistory(page)
+      await more.locator(':scope > summary').click()
       await expect(more.getByRole('listitem').filter({ hasText: '2번째 묶음' })).toContainText('걷기 1판')
       await expect(more.getByRole('listitem').filter({ hasText: '1번째 묶음' })).toContainText('이름을 확인할 수 없는 항목 1판')
     } finally {
@@ -264,14 +254,26 @@ async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnTy
   } finally { await fixture.dispose() }
 }
 
-async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, state: 'new' | 'sent' | 'old') {
+async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, state: 'new' | 'sent' | 'old',
+  { gameId = null, initialPose, shadow = false }: { gameId?: string | null; initialPose?: 't'; shadow?: boolean } = {}) {
   const lib = fixture.library
-  const { asset } = await createCharacter(lib.root, { name: '톨', request: '작은 기사', gameId: null })
+  if (gameId) await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), { ...profiles, gameId })
+  const { asset } = await createCharacter(lib.root, { name: '톨', request: '작은 기사', gameId })
+  if (initialPose) asset.meta.initialPose = initialPose
   const image = blankImage(32, 32)
   for (let y = 8; y < 24; y++) for (let x = 9; x < 22; x++) setPixel(image, x, y, '#c0602e')
-  await seedTouch(asset, image, profiles.palette)
-  await seedPixel(asset)
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  if (shadow) {
+    const document = pixelDocument(32, 32, profiles.palette, await asset.blobs.put(encodePng(image), 'png'))
+    const shade = blankImage(32, 32)
+    setPixel(shade, 28, 29, '#14121a')
+    document.layers.unshift({ id: 'shadow', kind: 'fx', name: SHADOW, visible: false, cels: {
+      [document.frames[0].id]: { image: await asset.blobs.put(encodePng(shade), 'png'), x: 0, y: 0, z: 0 }
+    } })
+    await touch.createDraft(document, 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+  } else await seedTouch(asset, image, profiles.palette)
+  await seedPixel(asset)
   const base = await touch.readVersion(1)
   const source = versionRef(asset, base)
   const id = randomUUID()
@@ -310,37 +312,126 @@ async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixtur
   return { lib, asset, id, bundleDir, readManifest, marks }
 }
 
+test('B13 보낸 묶음을 가짜 game-workbench에 넘기고 실행 실패 뒤 묶음 폴더를 연다', async ({}, info) => {
+  const capture = info.outputPath('gw-open.json')
+  await withSendFixture('가져오기 요청', async (fixture) => {
+    const data = await seedSendPlan(fixture, 'new', { gameId: 'game-1' })
+    const fake = join(dirname(fixture.library.root), 'fake-workbench')
+    const electron = join(fake, 'node_modules', 'electron')
+    const failure = join(fake, 'failure')
+    await Promise.all([mkdir(join(fake, 'out', 'main'), { recursive: true }), mkdir(join(electron, 'dist'), { recursive: true }),
+      mkdir(dirname(capture), { recursive: true })])
+    await Promise.all([
+      writeJsonAtomic(join(fake, 'package.json'), { name: 'game-workbench' }),
+      writeFile(join(fake, 'out', 'main', 'index.js'), '// GW_OPEN_HANDOFF'),
+      writeFile(join(electron, 'path.txt'), 'fake'),
+      writeFile(join(electron, 'dist', 'fake'), [
+        '#!/bin/sh',
+        '[ "$GW_OPEN_HANDOFF" = 1 ] && [ "$#" = 1 ] && [ "$1" -ef . ] || exit 10',
+        '[ ! -f "$FAKE_GW_FAILURE" ] || exit 9',
+        'printf "%s" "$GW_OPEN" > "$FAKE_GW_CAPTURE"'
+      ].join('\n') + '\n', { mode: 0o755 })
+    ])
+    Object.assign(fixture.launch.env, { AIXEL_WORKBENCH_APP: fake, FAKE_GW_CAPTURE: capture, FAKE_GW_FAILURE: failure })
+    return { ...data, failure }
+  }, async (app, data) => {
+    await app.evaluate(({ shell }) => {
+      shell.openPath = async (path: string) => { (globalThis as { b13Opened?: string }).b13Opened = path; return '' }
+    })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 760 })
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    await page.locator('.ws-next').click()
+    const bundle = sentBundle(page)
+    await expect(bundle).toContainText('1번째 묶음')
+    const open = page.getByRole('button', { name: 'game-workbench에서 가져오기 열기' })
+    await open.click()
+    await expect(bundle.getByRole('status')).toContainText('가져오기 요청을 보냈습니다')
+    expect(JSON.parse(await readFile(capture, 'utf8'))).toEqual({
+      screen: 'aixel-import', library: data.lib.root, gameId: 'game-1', assetId: data.asset.meta.assetId, exportVersion: 1
+    })
+    await page.screenshot({ path: info.outputPath('B13-보낸-묶음.png'), scale: 'css' })
+    await writeFile(data.failure, '')
+    await open.click()
+    await expect(bundle.getByRole('alert')).toContainText('끝 코드 9')
+    await expect(open).toHaveCount(0)
+    await expect(bundle.getByRole('status')).toHaveCount(0)
+    await bundle.getByRole('button', { name: '보낸 묶음 폴더 보기' }).click()
+    await expect.poll(() => app.evaluate(() => (globalThis as { b13Opened?: string }).b13Opened)).toBe(data.bundleDir)
+  })
+})
+
+test('B13 바닥 그림자 설정을 접어 두고 켜면 보낼 미리보기와 묶음 그림에 굽는다', async () => {
+  await withSendFixture('묶음 바닥 그림자', (fixture) => seedSendPlan(fixture, 'new', { shadow: true }), async (app, data) => {
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 760 })
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const region = page.getByRole('region', { name: '보낼 그림 비교' })
+    const picture = region.locator('img').first()
+    await expect(picture).toBeVisible()
+    const before = await picture.getAttribute('src')
+    const bake = page.getByRole('checkbox', { name: '묶음 그림에 바닥 그림자 굽기' })
+    await expect(bake).toBeHidden()
+    await page.getByText('바닥 그림자 · 끔', { exact: true }).click()
+    await bake.click()
+    await expect(bake).toBeChecked()
+    await expect(page.getByText(/방 그림자와 겹칠 수 있습니다/)).toBeVisible()
+    await expect(picture).not.toHaveAttribute('src', before ?? '')
+    const send = page.locator('.ws-next')
+    await expect(send).toBeEnabled()
+    const preview = await picture.getAttribute('src')
+    await send.click()
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
+    expect(JSON.parse(await data.readManifest())).toMatchObject({ shadow: 'baked' })
+    expect(preview).toBe('data:image/png;base64,' + (await readFile(join(data.bundleDir, '기준그림.png'))).toString('base64'))
+  })
+})
+
+test('B13 서 있기 막힘에서 B9 모형 준비를 연다', async () => {
+  await withSendFixture('서 있기 막힘', (fixture) => seedSendPlan(fixture, 'new', { initialPose: 't' }), async (app, data) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    await expect(page.getByRole('region', { name: '보낼 수 없는 까닭' })).toContainText('서 있기 없음')
+    const stand = page.locator('.ws-next').filter({ hasText: '서 있기 만들기' })
+    await expect(stand).toBeEnabled()
+    await stand.click()
+    await expect(page.getByText('서 있기는 모형 자세로 그립니다. 모형, 관절, 부위를 먼저 확정해 주세요.')).toBeVisible()
+    await expect(page.getByRole('region', { name: '게임에 보내기', exact: true })).toHaveCount(0)
+    await expect(data.readManifest()).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+})
+
 test('S01 첫 묶음의 기준 그림과 걷기를 확인하고 같은 묶음의 중복 전송을 막는다', async () => {
   await withSendFixture('첫 보내기', (fixture) => seedSendPlan(fixture, 'new'), async (app, data) => {
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '톨', exact: true }).click()
     await openTaskSend(page, '걷기')
-    const plan = page.getByRole('table', { name: '보낼 판' })
-    await expect(plan.getByRole('row', { name: /^기준 그림/ })).toContainText('1판')
-    await expect(plan.getByRole('row', { name: /^걷기/ })).toContainText('1판')
+    const plan = sendPlan(page)
+    await expect(plan.getByRole('button', { name: /^기준 그림/ })).toContainText('1판')
+    await expect(plan.getByRole('button', { name: /^걷기/ })).toContainText('1판')
     const compare = page.getByRole('region', { name: '보낼 그림 비교' })
-    await expect(compare.getByRole('heading', { name: '걷기 첫 컷', exact: true })).toBeVisible()
+    await expect(compare).toContainText('걷기 · 첫 컷')
     await expect(compare.locator('img.px').first()).toBeVisible()
     const action = page.getByRole('region', { name: '지금 할 일' })
-    const send = action.getByRole('button', { name: '게임에 보내기', exact: true })
-    const sent = action.getByRole('button', { name: '보냄', exact: true })
-    await expect(page.getByRole('button', { name: '게임에 보내기', exact: true })).toHaveCount(1)
-    const sendBox = await send.boundingBox()
+    const send = action.getByRole('button', { name: '보내기', exact: true })
+    await expect(page.getByRole('button', { name: '보내기', exact: true })).toHaveCount(1)
     const color = await send.evaluate((el) => getComputedStyle(el).color)
     await send.hover()
     await expect(send).toHaveCSS('color', color)
     await send.click()
-    await expect(page.getByText('1번째 묶음이 보관함에 있습니다', { exact: true })).toBeVisible()
-    const sentBox = await sent.boundingBox()
-    expect([sentBox?.x, sentBox?.width]).toEqual([sendBox?.x, sendBox?.width])
+    await expect(sentBundle(page)).toContainText('1번째 묶음')
     const manifest = await data.readManifest()
     const bundle = JSON.parse(manifest) as ExportJson
     expect(bundle).toMatchObject({ name: '톨', exportVersion: 1, motions: { 걷기: { motionId: data.id, cutIds: ['f1'] } } })
     expect(Object.keys(bundle.files).length).toBeGreaterThan(1)
+    await page.getByText(/^받는 곳 ·/).click()
     await page.getByRole('button', { name: '다시 읽기' }).click()
-    await expect(page.getByRole('region', { name: '보낼 수 없는 까닭' })).toContainText('같은 판과 설정으로 이미')
-    await expect(sent).toBeDisabled()
+    await expect(sentBundle(page)).toContainText('같은 판과 설정으로 이미')
+    await expect(send).toHaveCount(0)
     expect(await data.readManifest()).toBe(manifest)
   })
 })
@@ -351,23 +442,25 @@ for (const mode of ['밀어 보기', '겹쳐 보기'] as const) {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '톨', exact: true }).click()
       await openTaskSend(page)
-      const more = page.locator('.send-more')
-      await more.locator('summary').click()
-      for (const name of ['보낼 때 외곽선', '그늘색', '안티에일리어싱']) await more.getByRole('checkbox', { name }).check()
-      const plan = page.getByRole('table', { name: '보낼 판' })
-      await expect(plan.getByRole('row', { name: /^기준 그림/ })).toContainText(/바뀐 픽셀 [1-9][\d,]*개/)
+      const finish = sendFinish(page)
+      await finish.locator('summary').click()
+      for (const name of ['보낼 때 외곽선', '그늘색', '안티에일리어싱']) await finish.getByRole('checkbox', { name }).check()
+      const plan = sendPlan(page)
+      const more = sendHistory(page)
+      await more.locator(':scope > summary').click()
+      await expect(more).toContainText(/바뀐 픽셀 [1-9][\d,]*개/)
       const compare = page.getByRole('region', { name: '보낼 그림 비교' })
-      const compareMode = compare.getByRole('button', { name: new RegExp(`^${mode}`) })
+      const compareMode = more.getByRole('button', { name: new RegExp(`^${mode}`) })
       if (await compareMode.getAttribute('aria-pressed') !== 'true') await compareMode.click()
       await expect(compareMode).toHaveAttribute('aria-pressed', 'true')
       await expect(compare.locator('.pic-tag-left')).toContainText('지난 1번째 묶음 · 1판 · 기준 그림')
       await expect(compare.locator('.pic-tag-right')).toContainText('이번 묶음 · 1판 · 기준 그림')
-      if (mode === '겹쳐 보기') await expect(compare.getByRole('slider', { name: '투명도' })).toBeVisible()
-      await plan.getByRole('button', { name: '걷기 비교 보기' }).click()
-      await expect(compare.getByRole('heading', { name: '걷기 첫 컷', exact: true })).toBeVisible()
+      if (mode === '겹쳐 보기') await expect(more.getByRole('slider', { name: '투명도' })).toBeVisible()
+      await plan.getByRole('button', { name: /^걷기 ·/ }).click()
+      await expect(compare).toContainText('걷기 · 첫 컷')
       await expect(compare.locator('img.px').first()).toBeVisible()
-      await page.locator('.ws-next').filter({ hasText: /^게임에 보내기$/ }).click()
-      await expect(page.getByRole('region', { name: 'aixel 보관함' })).toContainText('2번째 묶음')
+      await page.locator('.ws-next').filter({ hasText: /^보내기$/ }).click()
+      await expect(sentBundle(page)).toContainText('2번째 묶음')
       expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, finish: FINISH_STEP_ON, motions: { 걷기: { motionId: data.id } } })
     })
   })
@@ -379,21 +472,21 @@ for (const action of ['취소', '설정 변경'] as const) {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '톨', exact: true }).click()
       await openTaskSend(page)
-      const plan = page.getByRole('table', { name: '보낼 판' })
-      await expect(plan.getByRole('row', { name: /^기준 그림/ })).toContainText('2판')
-      await expect(plan.getByRole('row', { name: /^걷기/ })).toContainText('최신 아님')
+      const plan = sendPlan(page)
+      await expect(plan.getByRole('button', { name: /^기준 그림/ })).toContainText('2판')
+      await expect(plan.getByRole('button', { name: /^걷기/ })).toContainText('최신 아님')
       for (const name of ['오른쪽 위', '왼쪽 위', '왼쪽 아래']) {
-        const row = plan.getByRole('row').filter({ has: page.getByRole('button', { name: `${name} 비교 보기`, exact: true }) })
+        const row = plan.getByRole('button', { name: new RegExp(`^${name} ·`) })
         await expect(row).toContainText('1판')
-        await row.getByRole('button').click()
-        await expect(row.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
-        await expect(page.getByRole('region', { name: '보낼 그림 비교' }).getByRole('heading', { name, exact: true })).toBeVisible()
+        await row.click()
+        await expect(row).toHaveAttribute('aria-pressed', 'true')
+        await expect(page.getByRole('region', { name: '보낼 그림 비교' })).toContainText(name)
       }
-      const more = page.locator('.send-more')
-      await more.locator('summary').click()
+      const more = sendHistory(page)
+      await more.locator(':scope > summary').click()
       await expect(more.getByRole('listitem').filter({ hasText: '1번째 묶음' })).toContainText('이름을 확인할 수 없는 항목 1판')
       const before = await data.readManifest()
-      await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      await page.getByRole('button', { name: '보내기', exact: true }).click()
       const warning = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
       await expect(warning).toBeVisible()
       if (action === '취소') {
@@ -403,7 +496,7 @@ for (const action of ['취소', '설정 변경'] as const) {
         await setAssetFinish({ root: data.lib.root, assetId: data.asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
         await warning.getByRole('button', { name: '그대로 보내기' }).click()
         await expect(page.getByText('보낼 내용이 바뀌었습니다', { exact: true })).toBeVisible()
-        await expect(page.getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
+        await expect(page.getByRole('button', { name: '보내기', exact: true })).toBeEnabled()
       }
       await expect(warning).toHaveCount(0)
       expect(await data.readManifest()).toBe(before)
@@ -443,18 +536,18 @@ test('S04 묶음 쓰기 중단 뒤 다시 보내면 세 판이 한 번만 새 �
     await openTaskSend(page)
     const before = await data.readManifest()
     await failNextRename(app, data.bundleDir)
-    await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+    await page.getByRole('button', { name: '보내기', exact: true }).click()
     await page.getByRole('button', { name: '그대로 보내기' }).click()
     const retry = page.getByRole('button', { name: '다시 보내기' })
     await expect(retry).toBeEnabled()
     expect(await data.readManifest()).toBe(before)
     await retry.click()
     await page.getByRole('button', { name: '그대로 보내기' }).click()
-    await expect(page.getByText('2번째 묶음이 보관함에 있습니다', { exact: true })).toBeVisible()
+    await expect(sentBundle(page)).toContainText('2번째 묶음')
     expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, motions: { 걷기: { motionId: data.id } } })
     for (const mark of data.marks) expect(JSON.parse(await readFile(mark, 'utf8'))).toMatchObject({ exportVersion: 2 })
-    const more = page.locator('.send-more')
-    await more.locator('summary').click()
+    const more = sendHistory(page)
+    await more.locator(':scope > summary').click()
     const record = more.getByRole('listitem').filter({ hasText: '2번째 묶음' })
     await expect(record).toContainText('손질 2판')
     await expect(record).toContainText('걷기 1판')
@@ -506,15 +599,29 @@ for (const kind of ['character', 'prop'] as const) {
           kind: 'prop', anchor: { x: 8, y: 15 }, collision: { x: 8, y: 8, width: 1, height: 1 }, light: null
         } } : doc, 'human')
         await stage.commitVersion('human')
+        const mapped = kind === 'character'
+        if (mapped) {
+          delete asset.meta.initialPose
+          await saveAssetMeta(asset)
+          await seedPixel(asset)
+        }
         const bundleDir = fixture.bundleDir(id)
         await button('라이브러리').click()
         await button('보낼 것').click()
-        await toStageScreen(page, kind === 'character' ? '손질' : '마무리')
-        await button('게임에 보내기').click()
-        const sent = button('보냄')
-        await expect(sent).toBeDisabled()
-        const card = page.locator(kind === 'character' ? '.todo-next' : '.confirm-card').filter({ has: sent })
-        const folder = card.getByRole('button', { name: '폴더 열기' })
+        const next = page.locator('.ws-next')
+        if (mapped) {
+          await openTaskSend(page)
+          await expect(next).toHaveText('보내기')
+          await next.click()
+        } else {
+          await toStageScreen(page, '마무리')
+          await button('게임에 보내기').click()
+        }
+        const sent = mapped ? button('game-workbench에서 가져오기 열기') : button('보냄')
+        if (mapped) await expect(sent).toBeEnabled()
+        else await expect(sent).toBeDisabled()
+        const card = mapped ? sentBundle(page) : page.locator('.confirm-card').filter({ has: sent })
+        const folder = card.getByRole('button', { name: mapped ? '보낸 묶음 폴더 보기' : '폴더 열기' })
         await expect(folder).toBeVisible()
         for (const [width, zoom] of [[1440, 1], [900, 1.25]]) {
           await page.setViewportSize({ width, height: 900 })
@@ -522,25 +629,29 @@ for (const kind of ['character', 'prop'] as const) {
           const [a, b] = await Promise.all([sent.boundingBox(), folder.boundingBox()])
           expect(a?.height).toBeGreaterThanOrEqual(36)
           expect(b?.height).toBeGreaterThanOrEqual(36)
-          expect(a && b && Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(4)
-          expect(await card.locator('.btn-primary').count()).toBeLessThanOrEqual(1)
+          if (!mapped) expect(a && b && Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(4)
+          expect(await (mapped ? next : card.locator('.btn-primary')).count()).toBeLessThanOrEqual(1)
         }
-        await expect(card).toContainText('「aixel에서 가져오기」')
+        if (mapped) await expect(card).toContainText('1번째 묶음')
+        else await expect(card).toContainText('「aixel에서 가져오기」')
         await folder.click()
         await expect.poll(() => app.evaluate(() => (globalThis as unknown as { w74Opened: string[] }).w74Opened)).toEqual([bundleDir])
         expect(JSON.parse(await readFile(join(bundleDir, 'export.json'), 'utf8'))).toMatchObject({ name: '보낼 것', kind, exportVersion: 1, profile: { gameId: 'game-2', version: 1 } })
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1))
         await page.setViewportSize({ width: 1440, height: 900 })
-        if (kind === 'character') {
-          await expect(page.locator('button.ver-card', { hasText: '1판' })).toContainText('게임에 보냄')
+        if (mapped) {
+          await expect(page.locator('.ws-map')).toContainText('끝 · 1번째 묶음')
+          expect(JSON.parse(await readFile(join(stage.dir, 'exported', 'v1.json'), 'utf8'))).toMatchObject({ exportVersion: 1 })
         }
-        const finish = page.locator('.asset-finish')
+        const finish = mapped ? sendFinish(page) : page.locator('.asset-finish')
         await finish.locator('summary').click()
         await finish.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true }).check()
         await expect(finish).toContainText('보낼 때 외곽선 설정이 지난번에 보낸 것과 다릅니다')
-        await expect(button('게임에 보내기')).toBeEnabled()
-        await button('게임에 보내기').click()
-        await expect(sent).toBeDisabled()
+        const send = mapped ? next.filter({ hasText: /^보내기$/ }) : button('게임에 보내기')
+        await expect(send).toBeEnabled()
+        await send.click()
+        if (mapped) await expect(card).toContainText('2번째 묶음')
+        else await expect(sent).toBeDisabled()
         expect(JSON.parse(await readFile(join(bundleDir, 'export.json'), 'utf8'))).toMatchObject({
           exportVersion: 2, finish: { outline: { neighbors: 4, color: 'auto' } }
         })

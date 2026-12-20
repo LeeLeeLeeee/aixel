@@ -170,6 +170,8 @@ export interface CharacterSendRequest {
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions): Promise<SendResult>
+  setSendShadow(target: { root: string; assetId: string }, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
+  openWorkbench(target: { root: string; assetId: string }, exportVersion: number): Promise<{ ok: true } | { ok: false; error: string }>
   inspectCharacterSend(target: { root: string; assetId: string }): Promise<ExportPreviewResult>
   inspectLayeredProp(target: { root: string; assetId: string }, version: number, gameId: string | null): Promise<LayeredSendPreview>
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
@@ -182,6 +184,8 @@ export interface AixelExportApi {
 
 export const EXPORT_IPC = {
   send: 'export:send',
+  shadow: 'export:shadow',
+  workbench: 'export:workbench',
   inspectLayeredProp: 'export:inspect-layered-prop',
   inspectCharacterSend: 'export:inspect-character-send',
   inspectEffects: 'export:inspect-effects',

@@ -412,8 +412,8 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
       await named(page, '라이브러리').first().click()
       await named(page, '전송 일 기사').click()
       await openTaskSend(page)
-      await expect(page.getByRole('table', { name: '보낼 판' })).toContainText('1판')
-      await expect(page.getByRole('region', { name: '지금 할 일' }).getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
+      await expect(page.getByRole('region', { name: '보낼 것', exact: true })).toContainText('1판')
+      await expect(page.getByRole('region', { name: '지금 할 일' }).getByRole('button', { name: '보내기', exact: true })).toBeEnabled()
     })
     await test.step('아이템은 마무리 자체 카드에서 전송', async () => {
       await named(page, '라이브러리').first().click()
