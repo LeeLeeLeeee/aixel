@@ -1141,7 +1141,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
     return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, checkFocus,
       onTodo: todo => onTodo(todo, mapped, directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage)),
-      onStage: openStage, inspect: onInspect,
+      onStage: openStage, onSend: () => setSendOpen(true), inspect: onInspect,
       stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
       reload: () => { void load(); game.reload() }
     }, goal: { value: goal, set: async (value) => {
@@ -1168,8 +1168,10 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
           if (original) return onOld(original.stageId)
           return setPlace({ kind: 'new', name: row.originalMotion ?? row.name })
         }
-        if (row.kind === 'motion' && !row.id.startsWith('tag:')) return openMotion(row.stageId)
-        onOld(row.stageId)
+        if (row.kind === 'motion') {
+          return row.id.startsWith('tag:') ? onOld(row.stageId) : openMotion(row.stageId)
+        }
+        openStage(row.stageId)
       }} />
   }
   if (mapped && motionError && motionError.stageId === motionStage && !sendOpen) {

@@ -202,10 +202,12 @@ export function useGameInfo(root: string, assetId: string, key: string): { info:
  */
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
   const { taskBack, ...stageProps } = props
+  const navigation = useContext(CharacterStageContext)
+  const onSend = navigation?.asset?.onSend ?? stageProps.onSend
   const tasks = useCharacterTasks(props.root, props.assetId, !props.classic || !!taskBack)
   if (props.classic || props.inspect) {
     const task = taskBack && tasks.read.state === 'read' ? taskScreenFor(tasks.read.view, taskBack.stageId) : null
-    return <StagesScreen {...stageProps} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
+    return <StagesScreen {...stageProps} onSend={onSend} taskBack={taskBack ? { label: task ? taskReturnLabel(task) : undefined, onClick: taskBack.onClick } : undefined} />
   }
   if (tasks.read.state === 'reading') {
     return (
@@ -216,18 +218,18 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
     )
   }
   const { root, assetId, assetName, onLibrary, onMotions, stageId } = props
-  const onSend = props.onSend ?? (() => undefined)
+  const send = onSend ?? (() => undefined)
   if (props.sending) {
     return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.state === 'read' ? tasks.read.view : null}
       onLibrary={onLibrary} onMotions={onMotions} onBack={props.onSendBack ?? (() => props.onStage(stageId))}
       onFixOld={props.onFixOld} confirmOld={props.confirmOld} onTask={(id) => props.onStage(id)}
-      onSend={onSend} onSaved={tasks.reload} />
+      onSend={send} onSaved={tasks.reload} />
   }
-  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
+  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} onSend={onSend} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
   const taskId = taskScreenFor(tasks.read.view, stageId)
-  if (!taskId) return <StagesScreen {...stageProps} />
+  if (!taskId) return <StagesScreen {...stageProps} onSend={onSend} />
   return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
-    refreshing={tasks.refreshing} onSend={onSend} />
+    refreshing={tasks.refreshing} onSend={send} />
 }
 
 type StagesScreenProps = Omit<StageScreenProps, 'taskBack'> & { taskBack?: { label?: string; onClick: () => void } }
@@ -1011,6 +1013,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
+    if (navigation?.asset) return navigation.asset.onSend()
     if (!sendable) return
     if (graph.kind === 'effect') {
       setEffectSend(sendable.version)
@@ -1538,7 +1541,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.state === 'confirmed' && p.onSend && exportBase?.versions.length) {
       const onSend = p.onSend
       return {
-        next: { id: 'send', label: '게임에 보내기', disabledWhy: exportBase?.sendWhy ?? null, run: () => onSend() },
+        next: { id: 'send', label: '게임에 보내기', disabledWhy: mapped ? null : exportBase.sendWhy ?? null, run: () => onSend() },
         secondary: directionStage ? [...secondary, directionRequestCommand] : secondary
       }
     }

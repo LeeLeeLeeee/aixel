@@ -295,7 +295,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           {cancelButton}
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
           {nextStage ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(nextStage.def.id)}>다음 단계로 · {nextStage.def.label}</button> : null}
-          {finished && (!nextStage || !finished.send.lockedWhy) ? <button type="button" className={nextStage ? 'btn' : 'btn btn-primary'} disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
+          {finished && (mapped || !nextStage || !finished.send.lockedWhy) ? <button type="button" className={nextStage ? 'btn' : 'btn btn-primary'} disabled={!mapped && finished.send.lockedWhy !== null} title={mapped ? undefined : finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
           {makeMotions ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
           {bodyButtons}
         </>

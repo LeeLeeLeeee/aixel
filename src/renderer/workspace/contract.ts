@@ -57,6 +57,7 @@ export interface CharacterAsset {
   onTodo: (todo: CharacterTodo) => void
   inspect?: (stageId: string, fromTask: string) => void
   onStage: (id: string) => void
+  onSend: () => void
   reload: () => void
 }
 
