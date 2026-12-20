@@ -18,12 +18,13 @@ interface Props {
   root: string
   assetId: string
   initial: PoseSession
+  initialDetails: boolean
   worker: RunWorker
   workerWhy: string | null
   onBack: () => void
 }
 
-export function MotionPoseWork({ root, assetId, initial, onBack, worker, workerWhy }: Props) {
+export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, worker, workerWhy }: Props) {
   const [session, update] = useState(initial)
   const view = session.view!
   const doc = view.document as MotionDoc
@@ -44,7 +45,7 @@ export function MotionPoseWork({ root, assetId, initial, onBack, worker, workerW
   const readOnly = busy || !!copy.version
   const timing = useRef<{ x: number; ms: number } | null>(null)
   const [note, tell] = useState('')
-  const [details, more] = useState(false)
+  const [details, more] = useState(initialDetails)
   const [locked, lock] = useState(true)
   const [parallel, compare] = useState(false)
   const [playing, play] = useState(false)
@@ -196,7 +197,7 @@ export function MotionPoseWork({ root, assetId, initial, onBack, worker, workerW
         {doc.hit && ` · 타격 컷 ${doc.cuts.findIndex(c => c.id === doc.hit!.cutId) + 1}`}</span>
       <button disabled={readOnly || !view.undoReason} onClick={() => history('undo')}>{view.undoReason === 'AI 편집' ? 'AI 편집 되돌리기' : '되돌리기'}</button>
       <button disabled={readOnly || !view.redoReason} onClick={() => history('redo')}>다시</button>
-      <button disabled={readOnly} onClick={() => more(true)}>더 보기</button>
+      <button disabled={busy} onClick={() => more(true)}>더 보기</button>
       <button className="primary" disabled={busy || seen !== view.hash || playing || (confirmed && (!ready || !directions[0].ready))}
         title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
         onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>

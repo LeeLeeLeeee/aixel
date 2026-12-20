@@ -31,7 +31,7 @@ import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, type LeftResult } from './motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart, type LeftResult } from './motionRunEnd'
 import { usePlanWork } from './usePlanWork'
 import { MotionPoseWork } from './MotionPoseWork'
 import type { PoseSession } from '../../../shared/motionPose'
@@ -167,7 +167,7 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onWorkPlace, onSendDetails }: {
+export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails }: {
   root: string
   assetId: string
   want: CharacterWant
@@ -693,14 +693,32 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     confirm: (note) => confirmPose(note)
   })
 
-  const [poses, setPoses] = useState<PoseSession | null>(null)
+  const [poses, setPoses] = useState<{ session: PoseSession; details: boolean } | null>(null)
   const toBlocks = () => {
     setNote('동작 자세를 만들려면 먼저 모형을 맞춰 주세요.', 'blocks')
     setPlace({ kind: 'blocks' })
   }
+  const [sheet, setSheet] = useState(!!making)
+  // W87: the old 동작 고르기 at the 새 동작 place (its source, values, guide, cuts and 「이 컷만 시험」).
+  const poseConfirmedNow = read?.tasks.pose?.status === 'confirmed'
+  const goingNow = read?.list.pick?.jobs.find((j) => j.running) ?? null
   const source = useMotionSource({
-    root, assetId, list: read?.list ?? null, seed: place?.kind === 'new' ? place.name : '걷기',
-    busy, setBusy, setNote, onPose: setPoses, onBlocks: toBlocks,
+    sheet, onBlocks: toBlocks, onPose: (session, details) => setPoses({ session, details }),
+    root, assetId, list: read?.list ?? null, motions: read?.list.motions ?? [], seed: place?.kind === 'new' ? place.name : '걷기', dir, cleanup,
+    busy, buildingName: place?.kind === 'new' && place.name === (building?.name ?? goingNow?.name) ? place.name : null, setBusy, setNote: (text) => setNote(text),
+    makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
+    planWhy: goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
+    runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
+    onBuilding: (name, resuming) => {
+      setBuilding({ name, dir })
+      if (stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) setPlace({ kind: 'new', name, resume: resuming })
+    },
+    onOpenDraft: (stageId) => {
+      if (!read) return
+      setSendOpen(false)
+      setDir(read.list.motions.find((motion) => motion.stageId === stageId)?.direction?.dir ?? null)
+      setPlace(motionPlace(read.list, stageId))
+    },
     onResume: (name) => {
       setSendOpen(false)
       const job = read?.list.pick?.jobs.find((j) => j.name === name)
@@ -712,7 +730,14 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       setPlace(refused ? { kind: 'motion', stageId: refused.stageId } : { kind: 'new', name, resume: true })
     },
     onPick: (name) => { setSendOpen(false); setPlace({ kind: 'new', name }) },
-    here: place?.kind === 'new' && !place.resume && !sendOpen, making, reload: load
+    onPlanned: (stageId) => {
+      if (!stillAtMotionStart(place, selection.current.place, dir, selection.current.dir)) return
+      setSendOpen(false)
+      setDir(null)
+      setPlace({ kind: 'motion', stageId })
+    },
+    here: place?.kind === 'new' && !place.resume && !sendOpen, making,
+    reload: load, onOpenDoc: (id, now) => { saveTool(runChoice.choice.tool); onOpenDoc(id, now) }
   })
   const [shorter, setShorter] = useState<{ key: string; keep: string[] } | null>(null)
   // W99 k4 ②안: an AI-planned motion's plan in the cut row, its state and 「그림 만들기」.
@@ -743,7 +768,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   const { tasks, list } = read
   const motions = baseMotions(list)
   const poseConfirmed = tasks.pose?.status === 'confirmed'
-  const canPlan = !!source.context || poseConfirmed || !!list.pick?.planOnly
+  const canPlan = !!source?.context || poseConfirmed || !!list.pick?.planOnly
   const current = place.kind === 'motion' ? list.motions.find(({ stageId }) => stageId === place.stageId) ?? null : null
   const currentBase = current?.direction ? motionIn(list, current.direction.of, null) : current
   const directions = list.pick?.directions.length ? list.pick.directions : [{ dir: null, label: '기준 방향' }]
@@ -885,6 +910,10 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       : oldBase?.toBuild.length ? [{ id: 'rebuild-old', label: `동작 ${oldBase.toBuild.length}개를 새 기준으로 만들기`, disabledWhy: busy ?? runChoice.why,
         run: () => void rebuildOld() }] : []),
     ...(oldBase?.rebuild?.stop ? [{ id: 'rebuild-stop', label: `새 기준으로 만들기 멈춤 · ${oldBase.rebuild.stop.split('\n')[0]}`, disabledWhy: oldBase.rebuild.stop, run: () => undefined }] : []),
+    ...(place.kind === 'new' && !continuing && (sheet || (poseConfirmed && list.pick?.fit) || list.pick?.planOnly)
+      ? [{ id: 'sheet-mode', label: sheet ? '자세로 만들기' : '시트 그림으로 만들기', disabledWhy: source?.trying ? '시험 중' : busy,
+        run: () => setSheet(!sheet) }] : []),
+    ...(place.kind === 'new' && !continuing ? [source?.openEditor, source?.buildModel].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
   if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
   const copyDirection = (dir: Direction, name: string): void => {
@@ -1055,7 +1084,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       <p className="note" role="alert">{current?.name} {mapWords.draftError} · {motionError.reason}</p>
     </CharacterStageFrame>
   }
-  if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses}
+  if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
     worker={{ type: 'cli', choice: runChoice.choice }} workerWhy={runChoice.why}
     onBack={() => { setPoses(null); void load() }} />
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
@@ -1096,13 +1125,13 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
           keep.length >= cuts.length || keep.length < 2 ? '남길 컷을 두 개 이상 골라 주세요' : runChoice.why) }
       : left
       ? { id: 'resume', label: end === 'failed' || end === 'canceled' ? '다시 요청' : `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
-        disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : busy ?? runChoice.why }
+        disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : source?.trying ? '시험 중' : busy ?? runChoice.why }
       : source?.next ?? { id: 'make', label: '동작 만들기', run: () => undefined, disabledWhy: list.pick?.why ?? '이 몸에 맞는 동작 없음' })
     slots = {
       crumbMenus, ...navigation(),
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
       state: job?.running ? reconnectingWords(selectedRun ?? null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
-
+      stateDetail: !job?.running && !boundary && !end && !left && poseConfirmed ? source?.stateDetail : undefined,
       note: resultWords ?? (boundary ? `${boundary.label} · ${boundary.text}` : end && left ? stopWords(left, directions, runs) : null),
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
       next: sendOpen ? sendNext : next,
@@ -1122,14 +1151,16 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
         {/* 리뷰 6: 「이어서 만들기」 goes on with the setting the press started with: shown, not changed here. */}
         {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="처음 만들 때의 설정 그대로">
           {left.skipCutCleanup ? '' : '✓'}자동 정리</button> : <>
-          {source.values}
+          {source?.values}
+          {sheet && <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
+            onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>}
         </>}
         {draftMotion && <button type="button" className="ws-btn" disabled={!!discardWhy} title={discardWhy ?? undefined} onClick={() => void discardDraft()}>초안 버리기</button>}
       </div>,
-      timeline: null,
+      timeline: left || !source ? null : source.timeline,
       ...(boundary ? { overlay: () => <div className="wa-loop-pictures">
         {boundary.loop?.map((image, i) => <figure key={i}><img src={image} alt={i === 0 ? '첫 컷' : '끝 컷'} /><figcaption>{i === 0 ? '첫 컷' : '끝 컷'}</figcaption></figure>)}
-      </div> } : {})
+      </div> } : !left && source ? { overlay: source.overlay, checks: source.checks } : {})
     }
   } else if (place.kind === 'pose' || place.kind === 'joints') {
     // W81 joint: 관절 (05, dragged on the canvas or picked in the rows) and 자세 확인 (06) do the pose's whole work here:

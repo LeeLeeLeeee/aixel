@@ -7,7 +7,7 @@ import { StageStore } from '../../src/core/stage'
 import { DIRECTIONS_STAGE } from '../../src/shared/rig'
 import { readMotion } from '../../src/core/stages/motions'
 import { planChecks, readPlanChecks } from '../../src/core/stages/plannedMotion'
-import { planAndDraw } from './stageScreen'
+import { openTaskMotion, planAndDraw } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { expectMotion, expectNewMotion } from './w82Tabs'
 
@@ -66,7 +66,7 @@ test('걷기 검사에서 접점 알림을 대체하고 해당 컷만 다시 요
 
   await open(async page => {
     await pick(page)
-    await page.getByRole('button', { name: '동작', exact: true }).click()
+    await openTaskMotion(page, '걷기')
     await expectMotion(page, '걷기', 30_000)
     const summary = page.locator('.ws-checks-btn')
     const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })

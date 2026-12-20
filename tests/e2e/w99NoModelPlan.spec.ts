@@ -5,7 +5,7 @@ import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { tallCopy } from './w81AssetFixture'
-import { currentStage, expectNewMotion, openStage } from './w82Tabs'
+import { openSheetSource, currentStage, expectNewMotion } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
 
 // W99 k4 (사용자 결정): the new way (계획 요청 → 컷 줄 → 그림 만들기) opens with a confirmed 기준 그림 only. A character
@@ -95,14 +95,14 @@ for (const model of [false, true]) test(`W99 k4: ${model ? '모형' : '기준 �
   await open(async (page) => {
     await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
     await page.getByRole('button', { name: '톨', exact: true }).click()
-    if (model) await page.getByRole('button', { name: '＋ 동작', exact: true }).click()
-    else await openStage(page, /^동작$/)
+    await page.getByRole('button', { name: '＋ 동작', exact: true }).click()
     if (!model) {
       // The mock checks the actual CLI attachments before returning a sheet.
       await planAndDraw(page, '걷기')
       await expect(page.locator('.wt-cut')).toHaveCount(8)
       return
     }
+    await openSheetSource(page)
     await expect(page.locator('.ws-next')).toHaveText('계획 요청 · AI')
     await page.locator('.ws-next').click()
     await expect(page.locator('.ws-next')).toHaveText('그림 만들기 · AI', { timeout: 60_000 })

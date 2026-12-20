@@ -74,3 +74,30 @@ test('B7c · 가짜 자세 잡기의 실패는 버리고 성공은 한 번에 �
     await fixture.dispose()
   }
 })
+
+test('B7c · 시트에서 자세로 돌아가 더 보기로 사본을 열고 자세로 복귀한다', async () => {
+  const { fixture, assetId, open } = await tallCopy('B7c 더 보기')
+  try {
+    await open(async page => {
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      const next = page.locator('.ws-next')
+      const mode = async (name: string) => {
+        await page.locator('.ws-crumb-menu').first().click()
+        await page.getByRole('menuitem', { name, exact: true }).click()
+      }
+      await expect(next).toHaveText('자세 만들기')
+      await mode('시트 그림으로 만들기')
+      await expect(next).toHaveText('계획 요청 · AI')
+      await expect(page.getByRole('button', { name: '이 컷만 시험' })).toBeVisible()
+      await mode('자세로 만들기')
+      await expect(next).toHaveText('자세 만들기')
+      await page.getByTitle('동작 편집기에서 열기', { exact: true }).click()
+      await expect(page.getByRole('button', { name: '판 확정', exact: true })).toBeDisabled()
+      await page.locator('.ed-crumb-link', { hasText: '자세' }).click()
+      await expect(page.locator('.motion-pose')).toContainText('걷기 / 자세')
+      expect((await openAsset(fixture.library, assetId)).meta.motions).toEqual({})
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

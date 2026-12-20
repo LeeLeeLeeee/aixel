@@ -182,7 +182,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     })
   }, [root, kind, id, perform, readItems])
 
+  const lockedCopy = poseCopy && view?.version ? '키 확정한 사본 · 읽기 전용' : null
   const act = (action: Parameters<typeof window.aixelMannequinLibrary.act>[3]): void => {
+    if (lockedCopy) return setError(lockedCopy)
     setPreview(null)
     void perform(async () => {
       const result = await window.aixelMannequinLibrary.act(root, kind, id, action)
@@ -246,7 +248,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
-  const editWhy = busy ? '저장 중' : !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
+  const editWhy = lockedCopy ? lockedCopy : busy ? '저장 중' : !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
     : motion && !isKey ? `계산 컷 ${cutIndex + 1}` : poseSet && !entry ? '자세 없음' : null
 
   const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
@@ -885,8 +887,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
 
   const confirmWhy = poseCopy ? '자세 화면에서 키 컷을 확정하세요' : busy ? '저장 중' : !view ? '읽는 중' : angleProblem ? '각도 범위 밖 · Esc'
     : preview ? '저장 또는 Esc 먼저' : view.confirmWhy
-  const undoWhy = busy ? '저장 중' : !view?.undoReason ? '되돌릴 편집 없음' : null
-  const redoWhy = busy ? '저장 중' : !view?.redoReason ? '다시 할 편집 없음' : null
+  const undoWhy = lockedCopy ? lockedCopy : busy ? '저장 중' : !view?.undoReason ? '되돌릴 편집 없음' : null
+  const redoWhy = lockedCopy ? lockedCopy : busy ? '저장 중' : !view?.redoReason ? '다시 할 편집 없음' : null
   const saveState = error || (busy ? '저장 중…' : !view ? '읽는 중…' : angleProblem ? '각도 범위 밖 · Esc' : preview ? '미리 보는 중 · Esc로 취소'
     : view.confirmWhy ? `확정한 ${view.version}판` : '작업본에 저장됨')
   function key(event: React.KeyboardEvent): void {
@@ -911,7 +913,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
 
   return (
     <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
-      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={from?.crumbs}>
+      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={poseCopy ? [{ label: '자세', onClick: onBack }] : from?.crumbs}>
         <span className="ed-state" role="status" title={saveState}>{saveState}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} title={confirmWhy ?? undefined}
           onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>

@@ -6,7 +6,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
-import { expectMotion, expectNewMotion } from './w82Tabs'
+import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
 import { planAndDraw } from './stageScreen'
 
 // Stall a single edit in the test app so later clicks happen before it resolves.
@@ -169,6 +169,7 @@ test('W99 k4 리뷰: 새 흐름에서 다시 그리기, 결과 대기 중 편집
         await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name, exact: true }).click()
       }
       await pick('새 동작 · 대기')
+      await openSheetSource(page)
       await expect(next).toHaveText('계획 요청 · AI')
       await next.click()
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 60_000 })

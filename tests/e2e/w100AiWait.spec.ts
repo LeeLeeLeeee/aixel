@@ -1,3 +1,4 @@
+import { openSheetSource } from './w82Tabs'
 import { expect, test } from '@playwright/test'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -27,6 +28,7 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       const top = page.locator('.top-runs')
       const clock = /^AI 그리는 중 · \d+:\d\d/
       await button('톨').click()
+      await openSheetSource(page)
       await expect(next).toHaveText('계획 요청 · AI')
       await button('AI와 모델 고르기').click()
       const choice = page.getByRole('combobox', { name: '실행할 AI' })

@@ -46,7 +46,7 @@ import { makeFromModel } from './stageScreen'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
-import { currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
+import { openSheetSource, currentStage, expectMotion, expectNewMotion, openStage as openTab } from './w82Tabs'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -938,6 +938,9 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       expect(sent.motions['걷기'].cutIds).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
       await side.getByRole('button', { name: '닫기' }).click()
 
+      // 다시 연 앱에서도 시트 방식의 몸 확정 조건을 검사한다.
+      await page.locator('.ws-map [data-tab="new"]').click()
+      await openSheetSource(page)
       // 리뷰 1: a pose edit is read again: confirming waits for the pose task's own steps and 새 동작 is held; undoing it
       // brings the confirmed pose back.
       await openTab(page, /^부위$/)
@@ -1091,6 +1094,7 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
         await openTab(page, name)
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await openSheetSource(page)
       await expect(next).toHaveText('계획 요청 · AI')
 
       // 보정: 「자동 정리」 off for this walk; the press keeps it.
@@ -1333,6 +1337,7 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // A walk built on the 관절 and 부위 confirmed now.
+      await openSheetSource(page)
       await expect(next).toHaveText('계획 요청 · AI')
       await makeFromModel(page)
       // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
@@ -1536,6 +1541,7 @@ test('W82 동작: 한 컷을 다시 요청한 걷기를 실행 중과 후보 도
         await expect(cuts).toHaveCount(6)
       }
       await asset.click()
+      await openSheetSource(page)
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await makeFromModel(page)
       // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
@@ -1843,6 +1849,7 @@ test('W82 동작: 부분 작업본의 3번 컷만 재요청하고 다시 열어 
       const cuts = page.locator('.wt-cut')
       const leave = () => page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await asset.click()
+      await openSheetSource(page)
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await makeFromModel(page)
       // W87: 새 동작 자리 시간표에도 원본 컷이 있어, 동작이 열려 이름 칸이 사라지기를 먼저 기다린다.
@@ -1947,6 +1954,7 @@ for (const laterFails of [false, true]) test(laterFails
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await task(page, /^새 동작 만들기/)
+      await openSheetSource(page)
       await page.getByRole('button', { name: '✓자동 정리' }).click()
       await expect(next).toHaveText('계획 요청 · AI')
       await makeFromModel(page)

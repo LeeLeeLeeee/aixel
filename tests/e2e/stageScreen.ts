@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { currentStage, expectMotion, openStage } from './w82Tabs'
+import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
 
 type TaskName = '디자인 고르기' | '픽셀 손질' | '자세 확인'
 type TaskCardName = TaskName | '동작 만들기 · 선택' | '게임에 보내기'
@@ -72,12 +72,14 @@ export async function openTaskMotion(page: Page, motionName?: string): Promise<v
  * 「동작 ▾」 menu. Tests that only need a built motion take it there.
  */
 export async function makeFromModel(page: Page): Promise<void> {
+  await openSheetSource(page)
   await page.locator('.ws-crumb-menu').first().click()
   await page.getByRole('menu', { name: '동작' }).getByRole('menuitem', { name: '모형 자세 그대로 만들기(예전 방식)', exact: true }).click()
 }
 
 /** W99 k4: 「계획 요청」 → the plan as it came → 「그림 만들기」 → 「받기」: the motion's first drawn cuts. */
 export async function planAndDraw(page: Page, name: string): Promise<void> {
+  await openSheetSource(page)
   const next = page.locator('.ws-next')
   await expect(next).toHaveText('계획 요청 · AI')
   await next.click()
@@ -91,6 +93,7 @@ export async function planAndDraw(page: Page, name: string): Promise<void> {
 }
 
 export async function buildMotionSource(page: Page, clip: string): Promise<void> {
+  await openSheetSource(page)
   await page.locator('.ws-crumb-menu').first().click()
   const source = new RegExp(`^(새 동작|내 동작) · ${clip}( · |$)`)
   await page.getByRole('menu', { name: '동작' }).getByRole('menuitemcheckbox', { name: source }).first().click()
