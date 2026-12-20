@@ -5,7 +5,7 @@ import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { shortPose } from '../../src/core/stages/shortShapes'
 import { modelMotionNotes } from '../../src/core/stages/motions'
 import { blankImage } from '../../src/core/png'
-import { keptPose, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
+import { keptPose, motionFit, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
 import { bodyDefaultsFor, bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { bodyPlanFor, builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
@@ -36,6 +36,22 @@ function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc, cutOffset?
 }
 
 describe('M50 기본 동작이 모형 자세를 지킵니다', () => {
+  it('팔 벌리기로 시작한 사람형의 그림용 축만 내리고 다리 벌림과 동작 키는 보존한다', () => {
+    const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
+    const fit = { ...modelFit('humanoid', 270), rest: { 'arm_l_up.spread': 71, 'arm_r_up.spread': 103, 'leg_l_up.spread': 8 } }
+    const armsOut = motionFit(fit, 't')
+    expect(armsOut.rest).toEqual(fit.rest)
+    const [first, second] = Object.keys(walk.keys)
+    const keys = { ...walk.keys, [first]: { ...walk.keys[first], pose: { ...walk.keys[first].pose, 'arm_l_up.spread': 45 } } }
+    const out = motionForBody({ ...walk, keys }, armsOut)
+    expect(out.keys[first].pose).toMatchObject({ 'arm_l_up.spread': 45, 'arm_r_up.spread': 0, 'leg_l_up.spread': 8 })
+    expect(out.keys[second].pose['arm_l_up.spread']).toBeUndefined()
+    expect(motionFit(fit, 'down')).toBe(fit)
+    expect(motionFit(fit, { description: '횃불을 든다' })).toBe(fit)
+    const four = modelFit('quadruped', 270)
+    expect(motionFit(four, 't')).toBe(four)
+  })
+
   it('팔을 옆으로 30° 벌린 사람형 모형에 기본 걷기를 지으면 모든 컷의 팔 옆 벌림이 30°이고, 다리 들기는 걷기 키 값 그대로입니다', () => {
     const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
     const used = new Set(Object.values(walk.keys).flatMap(({ pose }) => Object.keys(pose)))

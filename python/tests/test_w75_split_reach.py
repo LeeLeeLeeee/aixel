@@ -18,7 +18,7 @@ sys.path.insert(0, str(TOOLS))
 import rig2d  # noqa: E402
 from rig_io import read_json, write_json  # noqa: E402
 import split  # noqa: E402
-from split_pkg import segment  # noqa: E402
+from split_pkg import hidden_fill, segment  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -34,6 +34,61 @@ def cut(name):
         top[img[..., 3] > 0] = i
     names = [s["part"] for s in slots]
     return rig, names, images, top
+
+
+class BodyEdgeTest(unittest.TestCase):
+    def test_turning_a_wide_joint_keeps_the_exposed_strip_but_not_the_whole_cover(self):
+        slots = [{"bone": name, "part": name} for name in ("body", "arm")]
+        rig = {"slots": slots, "model": {"parts": ["body"], "silhouettes": {"body": [[0, 0]]}},
+               "bones": [{"name": "body", "parent": None, "pivot": [8, 14]},
+                         {"name": "arm", "parent": "body", "pivot": [8, 8]}]}
+        images = [np.zeros((16, 16, 4), np.uint8) for _ in slots]
+        images[0][8:, :, 3] = 255
+        images[1][:9, 2:15, 3] = 255
+        limits = hidden_fill.fill_limits(rig, slots, images, segment.model_silhouettes(rig, slots, (16, 16)))
+        self.assertEqual(set(limits), {0})
+        self.assertTrue(limits[0][0, 0])
+        self.assertTrue(limits[0][8, 3])
+        self.assertTrue(limits[0][8, 13])
+        self.assertFalse(limits[0][6, 8])
+        self.assertFalse(limits[0][0, 3])
+        del rig["model"]
+        self.assertFalse(hidden_fill.fill_limits(rig, slots, images, segment.model_silhouettes(rig, slots, (16, 16))))
+
+    def test_only_a_new_cut_trims_an_oversized_fill_and_review_does_not_ask_for_it_back(self):
+        slots = [{"bone": name, "part": name} for name in ("arm", "body")]
+        rig = {"slots": slots, "model": {"parts": ["arm"], "silhouettes": {"arm": [[3, 3], [4, 3]]}},
+               "bones": [{"name": name, "parent": None, "pivot": [3, 3]} for name in ("arm", "body")]}
+        images = [np.zeros((16, 16, 4), np.uint8) for _ in slots]
+        images[0][3, 3, 3] = 255
+        images[1][:, 4:, 3] = 255
+        fill = images[1][..., 3] > 0
+        images[0][fill] = images[1][fill]
+        hidden_fill.limit_fill(rig, slots, images, [None, None], cutting=True)
+        self.assertEqual(int((images[0][..., 3] > 0).sum()), 2)
+        before = images[0].copy()
+        additions = [fill & (images[0][..., 3] == 0), None]
+        hidden_fill.limit_fill(rig, slots, images, additions)
+        self.assertFalse(additions[0].any())
+        np.testing.assert_array_equal(images[0], before)
+        rig["symbols"] = {".": None, "a": "#000000"}
+        rig["ik"] = {}
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(hidden_fill, "whole", return_value=[fill & (images[0][..., 3] == 0), None]):
+            for slot in slots:
+                (Path(temp) / (slot["part"] + ".json")).touch()
+            self.assertEqual(hidden_fill.complete(rig, slots, images, None, Path(temp)), {})
+
+    def test_vote_cannot_take_a_connected_body_edge_past_the_arm_reach(self):
+        skeleton = {"bones": [{"name": "head", "side": "centre"}, {"name": "arm", "side": "near"}]}
+        slots = [{"bone": "head"}, {"bone": "arm"}]
+        model = np.array([[-1] * 10 + [1]])
+        found = np.array([[0] * 10 + [1]])
+        owner = np.array([[1] * 7 + [0, 1, 0, 1]])
+        before = owner.copy()
+        before[0, :2] = 0
+        segment.restore_body_edges(owner, before, model, found, skeleton, slots)
+        # The separate arm cell at x=8 and the model itself stay with the arm.
+        self.assertEqual(owner.tolist(), [[0] * 8 + [1, 0, 1]])
 
 
 class SealFlipperTest(unittest.TestCase):
@@ -56,6 +111,13 @@ class SealFlipperTest(unittest.TestCase):
             ys, xs = np.nonzero(self.cells(part))
             self.assertGreaterEqual(int(ys.min()), 36, part)
             self.assertLessEqual(int(xs.max()), 130, part)
+
+    def test_the_detached_flipper_projection_cannot_trim_its_drawing(self):
+        i = self.names.index("flip_l_lo")
+        slots = [s for s in self.rig["slots"] if s["part"] in self.names]
+        model = segment.model_silhouettes(self.rig, slots, self.top.shape)[i]
+        self.assertFalse((segment.grow(model) & (self.top == i)).any())
+        self.assertEqual(int((self.cells("flip_l_lo") & (self.top != i)).sum()), 253)
 
     def test_the_far_flipper_is_no_longer_half_the_seal(self):
         # 1,943 cells before, with a half thickness of 32 cells.
@@ -112,7 +174,8 @@ def reach_check(name, old_cut=False):
     with tempfile.TemporaryDirectory() as temp:
         out = Path(temp) / "cut"
         out.mkdir()
-        with mock.patch.object(segment, "astray", (lambda owner, *_: owner) if old_cut else segment.astray):
+        with (mock.patch.object(segment, "astray", (lambda owner, *_: owner) if old_cut else segment.astray),
+              mock.patch.object(hidden_fill, "fill_limits", (lambda *_: {}) if old_cut else hidden_fill.fill_limits)):
             split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / name, out)
         shutil.copy(FIXTURES / name / "model.json", out / "model.json")
         (out / "review").mkdir()

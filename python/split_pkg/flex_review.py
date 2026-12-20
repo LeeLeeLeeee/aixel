@@ -10,7 +10,7 @@ from rig_io import write_json
 from stage import Skips
 
 from .geometry import differ, half_thickness, joint_points, on_canvas, CRUMB, HIDDEN_PX, LIGHT, segments, sides, stack
-from .hidden_fill import stub, whole
+from .hidden_fill import limit_fill, stub, whole
 from .joints import BONE_ON, joints_image, limb_names
 from .segment import MODEL_REACH, held, model_owner, model_silhouettes, part_bones, grow, line_mask, small_pieces
 
@@ -380,6 +380,8 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
                        f"기본 자세 변환 점검: 조각 {standing[0]}개" + (f", 그림 밖 {standing[1]}px" if standing[1] else "")})
     inspect_whole = skips.wants("whole", "부위 전체")
     missing = whole(rig, slots, images, guides) if inspect_whole else [None] * len(images)
+    if inspect_whole:
+        limit_fill(rig, slots, images, missing)
     if inspect_whole or look:
         whole_sheet(images, names, missing, out / "review" / "whole-4x.png")
     if inspect_whole:

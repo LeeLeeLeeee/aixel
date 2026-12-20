@@ -83,15 +83,18 @@ def ang(v):
     return math.degrees(math.atan2(-v[1], v[0]))
 
 
-def scale2x(k):
+def scale2x(k, values=None):
+    """Copy colours, or carry a mask along the very same colour-dependent choices."""
     p = np.pad(k, 1)
     b, d, e, f, h = p[:-2, 1:-1], p[1:-1, :-2], p[1:-1, 1:-1], p[1:-1, 2:], p[2:, 1:-1]
     c = (b != h) & (d != f)
-    out = np.empty((k.shape[0] * 2, k.shape[1] * 2), k.dtype)
-    out[0::2, 0::2] = np.where(c & (d == b), d, e)
-    out[0::2, 1::2] = np.where(c & (b == f), f, e)
-    out[1::2, 0::2] = np.where(c & (d == h), d, e)
-    out[1::2, 1::2] = np.where(c & (h == f), f, e)
+    v = p if values is None else np.pad(values, 1)
+    left, center, right = v[1:-1, :-2], v[1:-1, 1:-1], v[1:-1, 2:]
+    out = np.empty((k.shape[0] * 2, k.shape[1] * 2), v.dtype)
+    out[0::2, 0::2] = np.where(c & (d == b), left, center)
+    out[0::2, 1::2] = np.where(c & (b == f), right, center)
+    out[1::2, 0::2] = np.where(c & (d == h), left, center)
+    out[1::2, 1::2] = np.where(c & (h == f), right, center)
     return out
 
 
@@ -100,14 +103,18 @@ def keyed(img):
     return np.where(img[..., 3] > 0, (a[..., 0] << 16 | a[..., 1] << 8 | a[..., 2]) + 1, 0)
 
 
-def upscaled(name, img, cache=None):
+def upscaled(name, img, cache=None, *, mask=None):
     if cache is None:
         cache = _up
+    if mask is not None:
+        name = (name, "mask")
     if name not in cache:
         k = keyed(img)
         for _ in range(3):
+            if mask is not None:
+                mask = scale2x(k, mask)
             k = scale2x(k)
-        cache[name] = k
+        cache[name] = k if mask is None else mask.astype(np.uint8)
     return cache[name]
 
 
@@ -172,7 +179,7 @@ def solve(rig, p):
     return W
 
 
-def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None, dither=None):
+def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None, dither=None, mask=None):
     """Paint part (setup position) moved so its bone pivot sp lands on pw (rounded) and turned by deg."""
     img, (ax, ay) = part["img"], part["at"]
     h, w = img.shape[:2]
@@ -182,7 +189,7 @@ def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None, dithe
     clipped = 0
     if abs(((deg + 180) % 360) - 180) < 1e-6:
         dx, dy = int(pw[0] - sp[0]), int(pw[1] - sp[1])
-        ys, xs = np.nonzero(img[..., 3])
+        ys, xs = np.nonzero(img[..., 3] if mask is None else mask)
         X, Y = xs + ax + dx, ys + ay + dy
         if bottom_rows is not None and Y.size:
             bottom_rows.append((int(Y.max()), float(pw[1] - pivot_y)))
@@ -192,7 +199,7 @@ def draw(canvas, name, part, sp, pw, deg, cache=None, *, bottom_rows=None, dithe
             mask = part.get("dither")
             dither[Y[ok], X[ok]] = False if mask is None else mask[ys[ok], xs[ok]]
         return int((~ok).sum())
-    k = upscaled(name, img, cache)
+    k = upscaled(name, img, cache, mask=mask)
     corners = [np.array([ax + x, ay + y], float) for x in (0, w) for y in (0, h)]
     cw = [pw + rot(c - sp, deg) for c in corners]
     x0, y0 = (int(math.floor(min(c[i] for c in cw))) - 1 for i in (0, 1))

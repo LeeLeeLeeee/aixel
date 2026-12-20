@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { cameraFor, type PosedModel } from '../../../shared/mannequinModel'
+import { cameraFor, type PartMask, type PosedModel } from '../../../shared/mannequinModel'
 import { otherSidePart, type MannequinFit } from '../../../shared/mannequin'
 import { limbEnd } from '../../../shared/bodyMotion'
 import { pixelAt, setPixel, type Rgba } from '../../png'
@@ -21,6 +21,40 @@ export function limbRoles({ template }: PosedModel) {
     } else hands.add(end)
   }
   return { legs, hands, limbs }
+}
+
+type DraftLayer = { part: string; cells: number[] }
+
+/** Only pass the segments of this limb that actually cover its end. Other visible
+ * parts must keep their pixels, even where the end spans several different layers. */
+export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, mask: PartMask) {
+  const top: number[] = []
+  const indexLayers = () => layers.forEach(({ cells }, rank) => {
+    for (const j of cells) top[j] = rank
+  })
+  indexLayers()
+  for (const [upper, lower] of Object.values(template.chains)) {
+    const end = limbEnd(template, lower)
+    if (!end) continue
+    const index = mask.parts.indexOf(end)
+    if (index < 0 || !mask.cells.includes(index + 1)) continue
+    const from = layers.findLastIndex(l => l.part === end)
+    if (from < 0) continue
+    const own = new Set<number>()
+    let other = layers.length
+    for (const j of layers[from].cells) {
+      const rank = top[j]
+      const part = layers[rank].part
+      if (part === end) continue
+      if (part === upper || part === lower) own.add(rank)
+      else other = Math.min(other, rank)
+    }
+    const front = Math.max(from, ...[...own].filter(rank => rank < other))
+    if (front === from) continue
+    const [layer] = layers.splice(from, 1)
+    layers.splice(front, 0, layer)
+    indexLayers()
+  }
 }
 
 /** Mean of the two segment centres and the end joint, before rounding to cells. */

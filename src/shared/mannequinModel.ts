@@ -703,27 +703,37 @@ function castPartMask(fit: MannequinFit, model: PosedModel, width: number, heigh
  * part id. 06 fills the hidden cells of a part within its silhouette.
  */
 export function partSilhouettes(fit: MannequinFit, model: PosedModel, width: number, height: number): Map<string, Uint8Array> {
-  const camera = cameraFor(fit.view)
-  const dir = camera.d.clone().negate()
-  const far = 100
+  const depth = surfaceDepth(fit, model, width)
   const out = new Map<string, Uint8Array>()
   for (const part of model.parts) {
-    const m = model.world.get(part.id)
-    if (!m) continue
-    const inv = m.clone().invert()
-    const localDir = dir.clone().transformDirection(inv)
+    if (!model.world.has(part.id)) continue
     const cells = new Uint8Array(width * height)
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const sx = (x + 0.5 - fit.ground.x) / fit.scale
-        const sy = (fit.ground.y - (y + 0.5)) / fit.scale
-        const origin = camera.r.clone().multiplyScalar(sx).add(camera.u.clone().multiplyScalar(sy)).add(camera.d.clone().multiplyScalar(far)).applyMatrix4(inv)
-        if (part.prims.some((prim) => Number.isFinite(hit(prim, origin, localDir)))) cells[y * width + x] = 1
-      }
-    }
+    for (let j = 0; j < cells.length; j++) if (Number.isFinite(depth(part.id, j))) cells[j] = 1
     out.set(part.id, cells)
   }
   return out
+}
+
+/** Distance along the mask ray to a specific part, even behind another surface. */
+export function surfaceDepth(fit: MannequinFit, model: PosedModel, width: number) {
+  const camera = cameraFor(fit.view)
+  const parts = new Map(model.parts.flatMap(({ id, prims }) => {
+    const world = model.world.get(id)
+    if (!world) return []
+    const inv = world.clone().invert()
+    const ray = camera.d.clone().negate().transformDirection(inv)
+    return [[id, { inv, ray, prims }] as const]
+  }))
+  return (id: string, j: number) => {
+    const part = parts.get(id)
+    if (!part) return Infinity
+    const sx = (j % width + 0.5 - fit.ground.x) / fit.scale
+    const sy = (fit.ground.y - (Math.floor(j / width) + 0.5)) / fit.scale
+    const origin = camera.r.clone().multiplyScalar(sx).addScaledVector(camera.u, sy).addScaledVector(camera.d, 100).applyMatrix4(part.inv)
+    let best = Infinity
+    for (const prim of part.prims) best = Math.min(best, hit(prim, origin, part.ray))
+    return best
+  }
 }
 
 // ── 가이드 ──────────────────────────────────────────────────

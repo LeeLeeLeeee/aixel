@@ -5,6 +5,8 @@ import type { Direction } from './rig'
 
 export type PoseCamera = 'side' | 'quarter' | 'top-down'
 export interface PoseCopy {
+  /** Saved at creation. Older motions use the unmodified fit. */
+  motionRest?: MannequinFit['motionRest']
   id: string
   name: string
   request: string

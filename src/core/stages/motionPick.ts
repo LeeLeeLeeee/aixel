@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction, type RigStageId } from '../../shared/rig'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
-import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
+import { motionFit, motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
 import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { cutPose, motionLength, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
@@ -65,7 +65,7 @@ async function screenModel(asset: AssetHandle): Promise<{ fit: MannequinFit; can
   const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
   if (!fit || !version) return null
   const rigRefresh = rig && model ? await rigRefreshStage(asset, rig, model.fit).catch(() => undefined) : undefined
-  return { fit, canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
+  return { fit: motionFit(fit, asset.meta.initialPose), canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
 }
 
 /** What runs a step through: 05, 06 and each drawn direction's 08, with their confirmed 판. */
@@ -324,7 +324,7 @@ export async function replanPick(target: AssetTarget, name: string, change: Pick
     const edited: MotionDoc = { ...original, cuts, keys, hit: original.hit && keep.has(original.hit.cutId) ? original.hit : null, from: undefined }
     const source = await readPinned(asset, settings.source)
     const { fit } = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
-    const planned = await planFromModel(asset, source.document, fit, edited, options)
+    const planned = await planFromModel(asset, source.document, { ...fit, motionRest: model.motionRest }, edited, options)
     const same = await sameLibraryMotion(asset.lib, 'shorter-motion', edited)
     const saved = same ?? await addLibraryMotion(asset.lib, 'shorter-motion', edited, true, asset.meta.name)
     const version = saved.version!
@@ -372,7 +372,8 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   if (!cut) throw new Error('지어 볼 컷이 없습니다')
   const source = await latestReference(asset, 'rig', request.dir ?? undefined)
   if (!source) throw new Error(`${request.dir ? directionPartsLabel(request.dir) : '부위'}를 먼저 확정해 주세요`)
-  const { fit } = await characterModel(asset, source)
+  const { fit: original } = await characterModel(asset, source)
+  const fit = motionFit(original, asset.meta.initialPose)
   const adapted = motionForBody(doc, fit)
   const pose = motionPose(fit, adapted, request.cut, undefined, false)
   // Sample the original cycle before slicing it so automatic values keep the chosen cut's phase.

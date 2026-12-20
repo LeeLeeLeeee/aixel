@@ -409,7 +409,7 @@ def model_silhouettes(skeleton, slots, shape):
     return out
 
 
-def astray(owner, model, opaque, skeleton, slots, allow=None):
+def astray(owner, model, found, grip, skeleton, slots, allow=None):
     """Step 1c (W75), the painted cells the model does not cover (an outline, hair, a nose past the model's head): each
     keeps the part its nearest bone gives it when that part's model outline is within MODEL_REACH of it, and a held
     item (no flesh, so not in the model) keeps its cells; the rest take the model's part nearest through the drawing
@@ -424,12 +424,31 @@ def astray(owner, model, opaque, skeleton, slots, allow=None):
             cells &= allow[i]
         reach = dilate(cells | (model == i), MODEL_REACH) if (cells.any() or (model == i).any()) else cells
         near |= reach & (owner == i)
-    grip = np.isin(owner, held(skeleton, slots))
-    # Only the model's parts and a held item spread: a cell the nearest bone keeps keeps it but passes it on to no
-    # other. A long blade held in the hand (no weapon bone) lay within reach of the shin beside it, and the shin
-    # spread from those cells over the whole blade (W75 리뷰).
-    found = spread(np.where(model >= 0, model, np.where(grip, owner, -1)), opaque, allow)
     return np.where(near | grip | (found < 0), owner, found)
+
+
+def restore_body_edges(owner, before, model, found, skeleton, slots):
+    """A material vote can give a limb a long edge beside the body even after astray(). Return the connected
+    edge to the centre parts it grew from, only if the vote crossed the limb's reach outside the model."""
+    side = sides(skeleton)
+    middle = [i for i, bs in enumerate(part_bones(slots)) if bs and all(side[b] == "centre" for b in bs)]
+    edge = (model < 0) & np.isin(found, middle)
+    changed = edge & (owner != before)
+    if not changed.any():
+        return
+    for i, cells in enumerate(model_silhouettes(skeleton, slots, owner.shape)):
+        if i in middle or not (changed & (owner == i)).any():
+            continue
+        outline = cells | (model == i)
+        if not outline.any():
+            continue
+        far = changed & (owner == i) & ~dilate(outline, MODEL_REACH)
+        far &= ~small_pieces(far, 1)  # a single stray pixel cannot pull a connected edge off the limb
+        if not far.any():
+            continue
+        regions, _ = label(edge & (owner == i), N8)
+        move = np.isin(regions, regions[far])
+        owner[move] = found[move]
 
 
 def far_accents(owner, mat, is_line, skeleton, slots, allow=None):
@@ -481,13 +500,20 @@ def assign(base, skeleton, slots, line, mats, edits, step="06-parts", *, allow=N
     keep = core(skeleton, slots, owner.shape)
     model = model_owner(base, skeleton, slots, allow)
     if model is not None:
-        owner = np.where(model >= 0, model, astray(owner, model, base[..., 3] > 0, skeleton, slots, allow))
+        grip = np.isin(owner, held(skeleton, slots))
+        # Only the model's parts and a held item spread: a cell the nearest bone keeps keeps it but passes it on to no
+        # other. A long blade held in the hand (no weapon bone) lay within reach of the shin beside it, and the shin
+        # spread from those cells over the whole blade (W75 리뷰).
+        found = spread(np.where(model >= 0, model, np.where(grip, owner, -1)), base[..., 3] > 0, allow)
+        owner = np.where(model >= 0, model, astray(owner, model, found, grip, skeleton, slots, allow))
+        before = owner.copy()
         for i in range(len(slots)):
             keep[i] |= model == i
     mat = materials(base, mats)
     vote(owner, mat, is_line, joined(skeleton, slots), keep, allow)
     if model is not None:
         far_accents(owner, mat, is_line, skeleton, slots, allow)
+        restore_body_edges(owner, before, model, found, skeleton, slots)
     locked = claim(owner, edits, slots, step, allow)
     if manual_locks is not None:
         manual_locks[:] = locked

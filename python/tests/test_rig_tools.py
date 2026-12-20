@@ -176,6 +176,26 @@ class RigToolsTest(unittest.TestCase):
         self.run_tool("rig_ops", "rigbuild", "invalid", success=False, rig=".", plan="poses.json", durations=[75])
         self.assertEqual(self.read(torso_path), torso)
 
+    def test_hidden_cells_follow_the_drawn_colours_at_45_degrees(self):
+        sys.path.insert(0, str(TOOLS))
+        self.addCleanup(sys.path.pop, 0)
+        import rig2d
+        import rig_partrig
+        # Nearest-neighbour inverse rotation counts 43. Scale2x leaves 39 of the red cells.
+        rows = ["a" * 20] * 20
+        rows[4:7] = ["a" + "c" * 12 + "a" * 7] * 3
+        self.write("parts/torso.json", {"at": [0, 0], "rows": rows})
+        self.write("hidden.json", {"torso": [[1, y, 12] for y in range(4, 7)]})
+        rig, parts = rig2d.load(self.root)
+        plane = np.zeros((44, 44, 4), np.uint8)
+        rig2d.draw(plane, "torso", parts["torso"], [0, 0], [22, 22], 45, cache={})
+        expected = np.argwhere((plane == COLORS["c"]).all(-1))[:, ::-1].tolist()
+        self.assertEqual(len(expected), 39)
+        shape = {"rows": ["." * 44] * 44, "ref": [22, 22], "angle": 45}
+        result = rig_partrig.turned_fill(self.root, rig, [{"part": "torso", "pivot": [0, 0]}],
+                                         {"torso": {"turn": shape}}, {("torso", "turn")})
+        self.assertEqual(result["torso.turn"], expected)
+
     def test_dither_survives_build_and_rotates_with_pixels(self):
         self.parts["torso"]["dither"] = [[1, 1]]
         self.write("parts/torso.json", self.parts["torso"])

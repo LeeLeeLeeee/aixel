@@ -4,6 +4,7 @@ from hashlib import sha256
 import numpy as np
 from PIL import Image
 
+from part_checks import JOINT_ANGLE, MOTION_RULES, joint_radius, joint_size, moving_joints, rotate
 from rig_io import replace_bytes, write_json
 from image_ops import label_components as label, N4, N8
 
@@ -120,6 +121,53 @@ def attached(own, add):
     """The cells of add in a piece (8 neighbours) with a cell of own."""
     lab, _ = label(own | add, N8)
     return add & np.isin(lab, np.unique(lab[own]))
+
+
+def fill_limits(rig, slots, images, silhouettes):
+    """Keep the model silhouette plus paint exposed behind a turning neighbour in the joint check."""
+    shape = images[0].shape[:2]
+    limits = {i: mask.copy() for i, mask in enumerate(silhouettes) if mask.any()}
+    if not limits:
+        return limits
+    # Measure only the visible drawing. A large hidden fill must not widen its own joint.
+    top = np.full(shape, -1)
+    for i, img in enumerate(images):
+        top[img[..., 3] > 0] = i
+    indices = {s["part"]: i for i, s in enumerate(slots)}
+    yy, xx = np.ogrid[:shape[0], :shape[1]]
+    for joint in moving_joints(rig, indices):
+        child = indices[joint["part"]]
+        back, front = sorted((child, indices[joint["parent"]]))
+        if back not in limits:
+            continue
+        width, _ = joint_size(rig, joint, top == child)
+        x, y = joint["pivot"]
+        near = (xx - x) ** 2 + (yy - y) ** 2 <= joint_radius(width) ** 2
+        cover = top == front
+        for angle in (-JOINT_ANGLE, JOINT_ANGLE):
+            limits[back] |= near & cover & ~rotate(cover, joint["pivot"], angle)
+    return limits
+
+
+def limit_fill(rig, slots, images, additions, *, cutting=False):
+    """Clip proposed paint for cuts and reviews alike. Only a new cut can trim its own underpaint."""
+    hidden = hidden_of(images)
+    ratio = MOTION_RULES["fillAreaRatio"]
+    silhouettes = model_silhouettes(rig, slots, images[0].shape[:2])
+    for i, limit in fill_limits(rig, slots, images, silhouettes).items():
+        visible = (images[i][..., 3] > 0) & ~hidden[i]
+        area = silhouettes[i].sum()
+        # A detached or undersized projection cannot describe the painted part.
+        if visible.sum() > area * ratio or not (visible & grow(silhouettes[i])).any():
+            continue
+        # Preserve small overlaps. Trimming those turns a round shin into a thick outline.
+        fill = hidden[i] if additions[i] is None else hidden[i] | additions[i]
+        if (fill & ~limit).sum() <= max(MOTION_RULES["maxExposedFillPx"], area * ratio):
+            continue
+        if cutting:
+            images[i][hidden[i] & ~limit] = 0
+        if additions[i] is not None:
+            additions[i] = attached(images[i][..., 3] > 0, additions[i] & limit)
 
 
 def whole(rig, slots, images, guides=None):
@@ -276,8 +324,7 @@ def continued(img, add, shown, line):
     return np.array(out, np.uint8)
 
 
-
-def complete(rig, slots, images, line, parts_dir, guides=None):
+def complete(rig, slots, images, line, parts_dir, guides=None, *, cutting=False):
     """After every cut and with --fill-hidden: caps() at the joints, then whole() painted into each part: the colours
     of its shown cells carried on (continued(); its plain surface colour when none shows) with the outline colour on
     the part's new edge; the changed parts/<part>.json rewritten. {part: cells taken or added}."""
@@ -287,7 +334,10 @@ def complete(rig, slots, images, line, parts_dir, guides=None):
     made = caps(rig, slots, images, locked_cells(rig, slots, images), guides)
     # Caps keep the colours of the pixels they copy. Only the original layers supply colour samples for guided fills.
     sources = images if guides is None else cut_images
-    for i, (s, img, add, hid) in enumerate(zip(slots, images, whole(rig, slots, images, guides), hidden_of(images))):
+    additions = whole(rig, slots, images, guides)
+    limit_fill(rig, slots, images, additions, cutting=cutting)
+    hidden = hidden_of(images)
+    for i, (s, img, add, hid) in enumerate(zip(slots, images, additions, hidden)):
         if add is None or not add.any():
             continue
         own = img[..., 3] > 0

@@ -171,7 +171,35 @@ def size(shape):
     return [max(map(len, shape["rows"])), len(shape["rows"])]
 
 
-def formal_build(source, out, rig, header, shapes, cuts=None, repaired=()):
+def turned_fill(root, rig, layers, variants, used):
+    """Return local cells so the final snapped placement and foreground decide what is exposed."""
+    _, parts = rig2d.load(root)
+    spans = read_json(root / "hidden.json")
+    attachments = {s["name"]: s["part"] for s in rig["slots"]}
+    cache, result = {}, {}
+    for layer in layers:
+        name = layer["part"]
+        if not spans.get(name):
+            continue
+        part = parts[attachments[name]]
+        ax, ay = part["at"]
+        mask = np.zeros(part["img"].shape[:2], dtype=bool)
+        for x, y, width in spans[name]:
+            if 0 <= y - ay < mask.shape[0]:
+                mask[y - ay, max(0, x - ax):max(0, x - ax + width)] = True
+        mask &= part["img"][..., 3] > 0
+        for variant, shape in variants[name].items():
+            if (name, variant) not in used:
+                continue
+            w, h = size(shape)
+            plane = np.zeros((h, w, 4), np.uint8)
+            rig2d.draw(plane, name, part, layer["pivot"], shape["ref"], shape.get("angle") or 0,
+                       cache=cache, mask=mask)
+            result[f"{name}.{variant}"] = np.argwhere(plane[..., 3])[:, ::-1].tolist()
+    return result
+
+
+def formal_build(source, out, rig, header, shapes, cuts=None, repaired=(), hidden_root=None):
     native = read_json(source / "variant-rig.json")
     motion = read_json(source / "motion.json")
     colors = palette(rig)
@@ -199,6 +227,8 @@ def formal_build(source, out, rig, header, shapes, cuts=None, repaired=()):
             layer_shapes[name][variant]["dither"] = shape["dither"]
         layer_shapes[name][variant]["angle"] = shape["angle"] if variant != "base" else None
         write_json(out / "parts" / path.name, {**layer_shapes[name][variant], "tile_size": size(shape)})
+    if hidden_root:
+        write_json(out / "hidden.json", turned_fill(hidden_root, rig, native["layers"], layer_shapes, used))
     slots = {s["name"]: s for s in rig["slots"]}
     layers = []
     for layer in native["layers"]:
@@ -315,7 +345,7 @@ def build(root, out, scratch, args):
     write_json(out / "cleanup.json", cleanup)
     rig_ops.rigplan(request, source, out, built=staged)
     (staged / "frames-sheet.png").replace(out / "built-sheet.png")
-    formal_build(staged, out, rig, header, shapes, args.get("cuts"), repaired)
+    formal_build(staged, out, rig, header, shapes, args.get("cuts"), repaired, root if args.get("traceFill") else None)
 
 
 def inspect(root, out, scratch, args):

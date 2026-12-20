@@ -1,0 +1,9 @@
+{
+  "humanoid-v1": {
+    "t": {
+      "arm_l_up.spread": 0, "arm_r_up.spread": 0,
+      "arm_l_up.raise": 0, "arm_r_up.raise": 0,
+      "arm_l_lo.bend": 0, "arm_r_lo.bend": 0
+    }
+  }
+}

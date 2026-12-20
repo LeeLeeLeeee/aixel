@@ -36,6 +36,7 @@ export interface RigMotionBuild {
   notices?: readonly string[]
   skip?: string[]
   skipCutCleanup?: boolean
+  traceFill?: boolean
 }
 
 /** A model motion is built from a pose the model already stands in: its 디딤 and 무게 are judged by the pictures review. */
@@ -223,6 +224,7 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
   const touchedShapes = cutCleanup ? hasRig(input.document).shapes.filter(({ touched }) => touched)
     .map((shape) => `${shape.partId}.${variantOf(shape)}`) : []
   const result = await runRigPython(folder, 'build', sourceHash(input, keep), options, {
+    ...(input.traceFill && { traceFill: true }),
     keep, outline: outlineRule(input.asset.meta), cuts: input.cuts, firstBuild, cutCleanup, touchedShapes, ...before, ...placements,
     ...checkArgs(input)
   })
@@ -238,13 +240,14 @@ async function buildRigOutput(input: RigMotionBuild, folder: string, options: Py
     variants: await Promise.all(result.files.filter((file) => /^parts\/(?!parts\.json$)[^/]+\.json$/.test(file))
       .map(async (file) => await result.json(file) as PartrigVariantJson))
   }
-  return { built, failures, skipped }
+  const hidden = input.traceFill ? await result.json('hidden.json') as Record<string, [number, number][]> : {}
+  return { built, failures, skipped, hidden }
 }
 
 export async function buildRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions, confirmed?: PixelDocument | null) {
   const layer = hasRig(input.document)
   const firstBuild = input.cuts.length === input.document.frames.length && Object.values(layer.frames).every((parts) => !parts.length)
-  const { built, failures, skipped } = await buildRigOutput(input, folder, options, firstBuild, confirmed)
+  const { built, failures, skipped, hidden } = await buildRigOutput(input, folder, options, firstBuild, confirmed)
   const changes = await rebuildCuts(input.document, { blobs: input.asset.blobs }, {
     layerId: layer.id, cuts: input.cuts, plan: input.plan.rig, built, firstBuild
   })
@@ -252,7 +255,7 @@ export async function buildRigMotion(input: RigMotionBuild, folder: string, opti
     if (!isValueChange(change)) throw new Error('지원하지 않는 리그 변경입니다')
     return applyValueChange(doc, change, 'forward')
   }, input.document)
-  return { document, changes, failures, skipped, cutCleanup: built.cutCleanup &&
+  return { document, changes, failures, skipped, hidden, cutCleanup: built.cutCleanup &&
     Object.entries(built.cutCleanup).map(([id, cells]) => ({ id, cells: cells.length })) }
 }
 

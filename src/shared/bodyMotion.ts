@@ -1,3 +1,5 @@
+import restRules from '../../resources/rules/motionRest.json'
+import type { InitialPose } from './initialPose'
 import { bodyPlanFor, bodyPlanName, isBuiltInBodyPlan, sameBody, samePlan } from './bodyPlan'
 import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
@@ -93,8 +95,18 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   return { same, compatible, problem, omitted, matched: matchedParts.size, total: usedParts.size }
 }
 
+const motionRest: Record<string, Record<string, MannequinPose>> = restRules
+
+/** Keep the original fit.rest for projecting the source drawing. Only the motion reads the overrides. */
+export function motionFit(fit: MannequinFit, initialPose?: InitialPose): MannequinFit {
+  if (typeof initialPose !== 'string') return fit
+  const axes = motionRest[bodyPlanFor(fit).geometry]?.[initialPose]
+  return axes ? { ...fit, motionRest: axes } : fit
+}
+
 export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = motionMatch(motion, fit)): MotionDoc {
   if (match.problem) throw new Error(match.problem)
+  const rest = fit.motionRest ? { ...fit.rest, ...fit.motionRest } : fit.rest
   // M12d (검토 1-3): on the same plan, joints the motion never moves keep the character's rest pose (a tail a walk leaves
   // alone); a joint the motion moves reads a missing value as 0 in each key, as the motion was made.
   // M13e 리뷰 중간 2: so does a motion of theirs on a character's unchanged copy of them; the same body on another plan
@@ -106,13 +118,13 @@ export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = moti
     const moved = new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)))
     // The app's walks keep their root as made: a rest pose standing raised (root.y) must not lift every cut (리뷰 중간 2).
     const builtIn = isBuiltInBodyPlan(motion.template)
-    const still = Object.fromEntries(Object.entries(fit.rest).filter(([name]) => !moved.has(name) && !(builtIn && name.startsWith('root.'))))
+    const still = Object.fromEntries(Object.entries(rest).filter(([name]) => !moved.has(name) && !(builtIn && name.startsWith('root.'))))
     if (!Object.keys(still).length) return on
     return { ...on, keys: Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => [id, { ...key, pose: { ...still, ...key.pose } }])) }
   }
   const template = bodyPlanFor(fit)
   const keys = Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => {
-    const pose = { ...fit.rest }
+    const pose = { ...rest }
     for (const [name, value] of Object.entries(key.pose)) {
       if (match.compatible(name)) pose[name] = clampPoseValue(template, name, value)
     }

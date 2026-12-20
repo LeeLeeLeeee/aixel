@@ -3,10 +3,11 @@ import { bodyPlanFor } from './bodyPlan'
 import { motionForBody, motionGround, motionPose } from './bodyMotion'
 import { footContact, placeContact } from './footLock'
 import type { MannequinFit } from './mannequin'
-import { cameraFor, posedModel, toScreen } from './mannequinModel'
+import { cameraFor, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
 import { plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
 import { exaggeratedPose } from './motionExaggerate'
 import { basisOf } from './motionTemplates'
+import { partLabel } from './partNames'
 
 export function supportAt(fit: MannequinFit, doc: MotionDoc, i: number): string[] {
   const cut = doc.cuts[i]
@@ -70,6 +71,7 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
 
 export interface VisibleCut {
   visible: Record<string, number>
+  occluded?: Set<string>
   feet: string[]
   hands: string[]
   support: string[]
@@ -77,10 +79,41 @@ export interface VisibleCut {
   soleBottom: number | null
 }
 
+export function redrawWarning(id: string, exposed: number, angle?: number | null): string | undefined {
+  if (exposed <= limits.maxExposedFillPx) return
+  const turn = Math.abs(angle ?? 0) % 360
+  const degrees = Math.min(turn, 360 - turn)
+  return `그림 다시 필요 · ${partLabel(id)} 숨은 채움 ${exposed}px 노출 (${Math.round(degrees * 10) / 10}°)`
+}
+
+/** Ignore a hidden sprite only when its model projects behind other parts and
+ * its covering layers are nearer. Outside either silhouette use the segment centres. */
+export function expectedOcclusions(fit: MannequinFit, model: PosedModel, { width, parts, cells }: PartMask,
+  { visible, hands, feet }: Pick<VisibleCut, 'visible' | 'hands' | 'feet'>, coverage: Map<string, Set<number>>, owners: string[]): Set<string> {
+  const hidden = [...hands, ...feet].filter(id => visible[id] <= limits.visibleCells && coverage.get(id)?.size)
+  if (!hidden.length) return new Set()
+  const behind = model.parts.filter(p => hidden.includes(p.id) && !cells.includes(parts.indexOf(p.id) + 1))
+  if (!behind.length) return new Set()
+  const depth = surfaceDepth(fit, model, width)
+  const { d } = cameraFor(fit.view)
+  const centers = new Map(model.parts.map(p => [p.id, p.tip.clone().multiplyScalar(0.5).applyMatrix4(model.world.get(p.id)!).dot(d)]))
+  const occluded = new Set<string>()
+  for (const { id } of behind) {
+    const nearer = (j: number) => {
+      const end = depth(id, j), front = depth(owners[j], j)
+      if (Number.isFinite(end) && Number.isFinite(front)) return front < end - 1e-9
+      return (centers.get(owners[j]) ?? -Infinity) > centers.get(id)!
+    }
+    // A model part entirely off canvas is no evidence of occlusion.
+    if ([...coverage.get(id)!].every(nearer) && cells.some((_, j) => Number.isFinite(depth(id, j)))) occluded.add(id)
+  }
+  return occluded
+}
+
 export function visibleChecks(frames: VisibleCut[], loop: boolean): string[][] {
-  return frames.map(({ visible, feet, hands, support, legBottom, soleBottom }, i) => {
+  return frames.map(({ visible, occluded, feet, hands, support, legBottom, soleBottom }, i) => {
     const issues: string[] = []
-    const hidden = (id: string) => visible[id] <= limits.visibleCells
+    const hidden = (id: string) => visible[id] <= limits.visibleCells && !occluded?.has(id)
     if (feet.some(hidden)) issues.push('발 가림')
     if (feet.some(id => support.includes(id) && hidden(id))) issues.push('디딤발 가림')
     if (hands.some(hidden)) issues.push('손 가림')
