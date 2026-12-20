@@ -109,11 +109,16 @@ export async function buildMotionSource(page: Page, clip: string): Promise<void>
 
 export async function reviewBuiltMotion(page: Page, name: string): Promise<string | null> {
   const next = page.locator('.ws-next')
+  const take = next.and(page.getByRole('button', { name: '받기', exact: true }))
   // W89 a1: a failed or stopped drawing is said 「실행 실패」/「그만둠」 with 「다시 요청」.
-  await expect(next).toHaveText(/^검토 요청 · AI$|^동작 만들기( · AI)?$|^이어서 만들기 · |^다시 요청$/, { timeout: 60_000 })
+  await expect(next).toHaveText(/^검토 요청 · AI$|^동작 만들기( · AI)?$|^받기$|^이어서 만들기 · |^다시 요청$/, { timeout: 60_000 })
   if (/^동작 만들기( · AI)?$/.test(await next.innerText())) {
     await next.click()
-    await expect(next).toHaveText(/^검토 요청 · AI$|^이어서 만들기 · |^다시 요청$/, { timeout: 90_000 })
+    await expect(next).toHaveText(/^검토 요청 · AI$|^받기$|^이어서 만들기 · |^다시 요청$/, { timeout: 90_000 })
+  }
+  if (await take.isVisible()) {
+    await take.click({ timeout: 30_000 })
+    await expect(next).toHaveText(/^검토 요청 · AI$|^이어서 만들기 · |^다시 요청$/, { timeout: 30_000 })
   }
   if (/^(?:이어서 만들기|다시 요청)/.test(await next.innerText())) return page.locator('.ws-state').innerText()
   await expect(page.locator('.ws-timeline')).toBeVisible()
