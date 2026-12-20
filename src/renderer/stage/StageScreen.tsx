@@ -931,10 +931,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </>
   ) : null
   // W66 리뷰 1: on the other 할 일 steps (실행 중, 취소나 실패 뒤, 앞 단계가 바뀜, 확정함) the button sits under them.
-  const skipCleanRow = (kind: string | undefined): React.ReactNode => skippable && kind !== 'review' && kind !== 'confirm' ? (
+  const skipCleanRow = (kind?: string): React.ReactNode => skippable && kind !== 'review' && kind !== 'confirm' ? (
     <>
       <div className="todo-next-buttons">{skipCleanButton}</div>
-      {going ? <p className="hint">정리 실행 중</p> : null}
+      {going ? <p className="hint">정리 실행 중</p> : inspect && <p className="hint">
+        최신 픽셀 {pixelConfirmed}판을 정리 판으로 확정합니다.{waiting && ' 기다리는 정리 결과는 버립니다.'}
+      </p>}
     </>
   ) : null
   const inlineQuality = mapped && traits.directionParts
@@ -2420,6 +2422,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             {inspect && (step?.kind === 'underlay' || step?.kind === 'first-run' && !aiJoints ||
               step?.kind === 'confirm' && missingRequestedWeapon(stage)) && nextNode}
             {inspect && !inlineQuality && reasonBox}
+            {skipCleanRow()}
             {!upstreamShown && cleanupRequest}
             {cleanupChoices}
             {jointRequest}

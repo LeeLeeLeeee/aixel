@@ -418,7 +418,7 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
 // P03b · t2-05 (cleanupReview:24 새 추천 경로, 회귀 W2-04): advice for 떨어진 점 only. The first answer leaves one
 // out and is not taken; asked again, it arrives; nothing changes until 「AI 추천 적용」, which fixes the three dots alone;
 // then the check card and 「할 일」 agree.
-test('B16a 정리 없이 넘기기는 대기 결과를 버리고 최신 픽셀 판을 쓴다', async () => {
+for (const from of ['후보 검토', '다시 계산']) test(`B16a 정리 없이 넘기기는 대기 결과를 버리고 최신 픽셀 판을 쓴다 · ${from}`, async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app cleanup script')
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('b16a-skip')
@@ -450,6 +450,13 @@ test('B16a 정리 없이 넘기기는 대기 결과를 버리고 최신 픽셀 �
       await expect(review).toContainText('기다리는 정리 결과는 버립니다')
       await new StageStore<PixelDocument>(asset, TOUCH).createDraft(latest.document, 'human')
       const before = await touchHash(asset)
+      if (from === '다시 계산') {
+        await button(page, '정리 다시 계산').click()
+        const inline = page.locator('.stage-inspect-actions')
+        await expect(inline).toContainText('최신 픽셀 2판')
+        await expect(inline).toContainText('기다리는 정리 결과는 버립니다')
+        await expect(inline.getByRole('button', { name: '정리 없이 넘기기' })).toBeEnabled()
+      }
       await button(page, '정리 없이 넘기기').click()
       await expect(review).toBeHidden()
       await expect(button(page, '정리 결과 보기')).toHaveCount(0)
