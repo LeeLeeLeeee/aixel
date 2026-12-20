@@ -1128,10 +1128,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     <img className="px pic-model-guide" src={singleModel.guide} alt="" draggable={false} style={{ opacity: modelOpacity / 100 }} />
   ) : shownOverlay
   const singleSource = singleModel?.picture ?? finishedShown
-  useEffect(() => setShowDiff(false), [beforeDiff, afterDiff, pairWanted])
+  // 마무리 미리보기만 바꾸면 같은 두 판의 다른 칸을 다시 표시한다.
+  useEffect(() => setShowDiff(false), [comparePreview, shownPreview, pairWanted, compareLabel, stage.def.id])
   const canMarkDiff = ordinaryPair && !sameDraft && !inReview && !upstreamShown && !splitOnly &&
-    !stage.partGuide && !!diff?.length && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
-  const diffMark: Mark | null = canMarkDiff && pairWanted && showDiff ? {
+    !stage.partGuide && !!diff && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
+  const diffMark: Mark | null = canMarkDiff && diff.length && pairWanted && showDiff ? {
     key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans: diffSpans, outline: true
   } : null
   const pickMode = (next: CompareMode): void => {
@@ -1203,8 +1204,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           run: () => { setCompareOff(false); setCompareWith({ kind: 'version', version }) }
         }))
       ],
-      options: <><button className="ws-btn" type="button" disabled={!hasPair || !!archive} onClick={() => currentCompare('split')}>나란히</button>
-        {pixel02 && <button className="ws-btn" type="button" disabled={!hasPair || !!archive} onClick={() => currentCompare('1x')}>1배로 보기</button>}
+      options: <><button className="ws-btn" type="button" disabled={!hasPair || !!archive} aria-pressed={pairWanted && mode === 'split'} onClick={() => currentCompare('split')}>나란히</button>
+        {pixel02 && <button className="ws-btn" type="button" disabled={!hasPair || !!archive} aria-pressed={pairWanted && mode === '1x'} onClick={() => currentCompare('1x')}>1배로 보기</button>}
         <OpacityControl value={opacity} onChange={setOpacity} visible={pairWanted && mode === 'overlay'} /></>
     },
     versions: {
@@ -2352,8 +2353,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 </span>
                 {!mapped && <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
                   hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />}
-                <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
-                  onClick={() => setShowDiff((on) => !on)}>바뀐 칸만</button>
+                {!mapped && <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !diff.length || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
+                  onClick={() => setShowDiff((on) => !on)}>바뀐 칸만</button>}
                 <span className="hint">배경</span>
                 <CompareBackground value={backdrop} />
                 <OpacityControl label={singleModel ? '모형' : undefined} value={singleModel ? modelOpacity : opacity}

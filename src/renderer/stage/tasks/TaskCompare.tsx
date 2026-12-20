@@ -55,7 +55,7 @@ export function compareSides(mode: CompareMode | null): [string, string] {
 
 /** The line under the row: what is compared with what, and how many cells differ (null while counting). */
 export function compareLine(mode: CompareMode | null, before: string, after: string, diffCount: number | null): string {
-  if (mode === null) return `비교가 꺼져 있습니다. ${after}만 보입니다. 「다른 칸 보기」도 함께 꺼집니다.`
+  if (mode === null) return `비교가 꺼져 있습니다. ${after}만 보입니다. 「바뀐 칸만」도 함께 꺼집니다.`
   const pair = `비교: ${before} ↔ ${after}${diffCount === null ? '' : ` · 다른 칸 ${diffCount.toLocaleString()}개`} · `
   if (mode === 'wipe') return `${pair}가운데 선을 끌어 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.`
   if (mode === 'overlay') return `${pair}${after}${wordJosa(after, '을', '를')} 위에 겹쳤습니다. 줄 끝의 투명도 막대로 조절합니다.`

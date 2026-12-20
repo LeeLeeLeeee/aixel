@@ -61,7 +61,7 @@ export function CanvasBar({ comparison, versions, displays, preview, controls }:
     className="ws-btn" aria-pressed={item.on} disabled={!!item.disabledWhy} title={item.disabledWhy ?? undefined}
     onClick={() => { if (allowAction?.() === false) return; if (closeMenu) close(); item.run() }}>{item.label}</button>)
   const menu = (id: 'target' | 'version', label: string, value: string, contents: ReactNode): ReactNode => (
-    <div className="ws-canvas-menu" data-ws-menu>
+    <div className="ws-canvas-menu" data-ws-menu={id}>
       <button type="button" className="ws-btn" aria-expanded={open === id} onClick={(event) => {
         trigger.current = event.currentTarget
         setOpen(open === id ? null : id)

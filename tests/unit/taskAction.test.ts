@@ -240,7 +240,7 @@ describe('task comparison row', () => {
     expect(compareSides('overlay')).toEqual(['아래', '위'])
     expect(compareSides('wipe')).toEqual(['왼쪽', '오른쪽'])
     expect(compareLine('wipe', '원본', '최종 작업본', 8)).toBe('비교: 원본 ↔ 최종 작업본 · 다른 칸 8개 · 가운데 선을 끌어 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.')
-    expect(compareLine(null, '원본', '최종 작업본', 8)).toBe('비교가 꺼져 있습니다. 최종 작업본만 보입니다. 「다른 칸 보기」도 함께 꺼집니다.')
+    expect(compareLine(null, '원본', '최종 작업본', 8)).toBe('비교가 꺼져 있습니다. 최종 작업본만 보입니다. 「바뀐 칸만」도 함께 꺼집니다.')
     expect(compareLine('overlay', '원본', '최종 작업본', null)).toBe('비교: 원본 ↔ 최종 작업본 · 최종 작업본을 위에 겹쳤습니다. 줄 끝의 투명도 막대로 조절합니다.')
   })
 })
