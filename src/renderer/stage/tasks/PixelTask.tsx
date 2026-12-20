@@ -9,7 +9,7 @@ import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
 import { cleanupGaps, cleanupGroups, touchOnlyPicture } from '../stageModel'
 import { checkKey, CleanupReviewCard, ZoomCard } from '../Cards'
-import { canvasWords, isEnded, mapWords, paintWaitsFor } from '../words'
+import { canvasWords, isEnded, mapWords, paintWaitsFor, runFailureWords } from '../words'
 import { useRunReview } from '../useRunReview'
 import { onCut, runMergePaints } from '../runMerge'
 import { useImageSize, usePaintedPreview } from '../../common/images'
@@ -106,6 +106,7 @@ export function PixelTask(p: {
   view: CharacterTasksView
   run: RunView | null
   runs: readonly RunView[]
+  stopped: RunView | null
   compare: ReturnType<typeof useTaskCompare>
   taskChecks: ReturnType<typeof useTaskChecks>
   busy: boolean
@@ -214,8 +215,8 @@ export function PixelTask(p: {
   const runMerge = aiClash ? review.result?.merge : undefined
   const runPicture = usePaintedPreview(runMerge?.picture ?? null, review.result && runMerge
     ? runMergePaints(review.result, (cell) => all ? 'ai' : clashPick.choices.get(overlapCellKey(cell)) ?? 'mine', onCut(runMerge.frameId)) : [])
-  const onClash = async (action: PixelClashAction): Promise<void> => {
-    if (!aiClash || !touchRun) {
+  const onClash = async (action: PixelClashAction, underlay = false): Promise<void> => {
+    if (!aiClash || clash !== aiClash || !touchRun) {
       await act(action)
       return
     }
@@ -231,7 +232,11 @@ export function PixelTask(p: {
           setMessage('결과나 작업본이 바뀌어 다시 읽었습니다. 겹친 칸을 다시 확인해 주세요.')
           return
         }
-        const r = await window.aixelRuns.acceptRun(request)
+        const r = await window.aixelRuns.acceptRun(underlay ? { ...request, destination: 'underlay', picks: [] } : request)
+        if (r.ok && underlay) {
+          p.onEditor(TOUCH, p.method)
+          return
+        }
         setMessage(r.ok ? r.message ?? `실행 ${touchRun.number} 결과를 작업본에 넣었습니다.` : r.error)
       }
       p.reload()
@@ -438,6 +443,7 @@ export function PixelTask(p: {
     ))
   const text = upstream ? pick.text : !clash ? null : clash.blockedWhy ?? (clash.overlaps.length
     ? `모두 받으면 겹친 픽셀 ${clash.overlaps.length.toLocaleString()}개를 덮습니다. 버리면 내 작업본을 유지합니다.`
+    : clash === aiClash ? '받으면 바뀐 칸을 작업본에 넣습니다. 버리면 내 작업본을 유지합니다.'
     : '밑바탕으로 받으면 내 칠이 남습니다. 버리면 내 작업본을 유지합니다.')
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null
   const prepareNote = touchOnly ? (
@@ -480,12 +486,20 @@ export function PixelTask(p: {
 
   const command = (label: string, run: () => void, disabledWhy?: string | null): WorkspaceCommand => ({ id: label, label, run, disabledWhy, pending: busy })
   const idle = () => undefined
-  const clashCommand = (label: string, selection: typeof clashPick.choices | 'ai' | 'discard') =>
-    command(label, () => {
-      if (!clash) return
+  const runPanel = mapped && clash && clash === aiClash
+  const remaining = runPanel ? clash.overlaps.length - clashPick.choices.size : 0
+  const canTrace = runPanel && review.result?.canTakeUnderlay && !review.error &&
+    !review.result.rig?.blocked && (review.result.finish?.takeable ?? true)
+  const clashCommand = (label: string, selection: typeof clashPick.choices | 'ai' | 'discard'): WorkspaceCommand => {
+    const missing = remaining > 0 && typeof selection !== 'string'
+    const disabledWhy = busy || review.reading ? '결과를 읽는 중' : selection === 'discard' ? null
+      : clash?.blockedWhy ?? (missing ? `겹친 칸 ${remaining}개 선택 필요` : null)
+    return { id: label, label, pending: busy || review.reading || missing, disabledWhy, run: () => {
+      if (!clash || disabledWhy) return
       const action = pixelClashAction(clash, selection)
       if (action) void onClash(action)
-    }, busy || review.reading ? '결과를 읽는 중' : selection === 'discard' ? null : clash?.blockedWhy)
+    } }
+  }
   const editCommand = command('직접 칠하기', () => void edit(),
     busy ? '작업 중' : upstream ? '앞 판을 먼저 골라 주세요' : clash ? '겹친 칸을 먼저 골라 주세요'
       : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
@@ -539,16 +553,25 @@ export function PixelTask(p: {
   const marks = upstream ? [] : clash ? (reviewMarks || !mapped ? clashPick.marks : [])
     : [...cleanupMarks, ...(!viewingClean && (!mapped || reviewMarks) ? checkMarks : [])]
   const block = mapped && checks.find(({ level }) => level === 'block')
-  const next = basisNext ?? (clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
+  const inspect = mapped ? navigation.asset?.inspect : undefined
+  const changedInput = !upstream && !runOpen && !clash && inspect && view.stages.find(({ def, state, upstream }) =>
+    (def.id === PIXEL || def.id === CLEAN || def.id === TOUCH) && state === 'upstream-changed' && upstream.some(item => !item.asset))
+  const retry = inspect && !upstream && !clash && !changedInput && !viewingClean && !runOpen ? p.stopped : null
+  const resultStage = waitingRun?.target.stageId ?? (touchRun && review.error ? TOUCH : null)
+  const takeLabel = all ? '모두 받기' : clash?.overlaps.length ? '고른 대로 받기'
+    : clash === aiClash ? '받기' : '밑바탕으로 받기'
+  const next = mapped && p.workspace.cancel ? { ...p.workspace.cancel, id: 'stop', label: mapWords.stop }
+    : changedInput && inspect ? command('앞 판 바뀜', () => inspect(changedInput.def.id, TOUCH))
+    : basisNext ?? (clash ? clashCommand(takeLabel, all ? 'ai' : clashPick.choices)
     : upstream ? mapped ? pick.primary : null
       : viewingClean
         ? cleanReadOnly ? command('손질로 돌아가기', closeClean)
           : command('받기 · 손질로', () => void updateClean('accept'), cleanReview && !cleanRead.reading ? null : '정리 결과 대기')
         : cleanRun ? command('정리 결과 보기', () => openClean(cleanRun))
-          : waitingRun && p.onClassic && mapped ? command('결과 보기 · 단계 화면', () => p.onClassic?.(waitingRun.target.stageId))
+          : resultStage && inspect ? command('결과 보기', () => inspect(resultStage, TOUCH))
         : fromDesign && (mapped || !waitingRun) ? command(`디자인 ${fromDesign.version}판으로 픽셀 원본 만들기`, () => void act({ kind: 'fromDesign' }),
           busy ? '원본 만드는 중' : fromDesign.lockedWhy)
-          : toTouch || waitingRun ? mapped && toTouch ? command('손질 단계 화면에서 이어 하기', () => p.onClassic?.(TOUCH)) : null
+          : toTouch || waitingRun ? inspect && toTouch ? command('손질 이어 하기', () => inspect(TOUCH, TOUCH)) : null
             : block ? { ...confirmCommand, disabledWhy: block.text ?? block.label }
               : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand))
   const openCleanup = (settings: boolean): void => {
@@ -566,8 +589,8 @@ export function PixelTask(p: {
     : cleanRun || viewingClean ? []
       : cleanup ? [cleanupCommand]
       : prepare?.error && prepareKey ? [command('다시 찾기', () => runPrepare(prepareKey))] : navigation?.todo?.secondary
-  const panel = clash ? <><PixelClash clash={clash} busy={busy || all} {...clashPick} />
-    {!runMerge ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} /> : null}</>
+  const panel = clash ? <><PixelClash clash={clash} explicit={!!runPanel} busy={busy || all} {...clashPick} />
+    {!runMerge && !runPanel ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} /> : null}</>
     : !mapped && (upstream || toTouch || waitingRun) ? <div className="dw-side">{buttons}{prepareNote}</div>
       : !mapped && showCleanup ? <>{prepareNote}{cleanup}</> : null
   const pickBase = (value: 'current' | 'request'): void => {
@@ -582,7 +605,11 @@ export function PixelTask(p: {
           : clash ? '결과 받기 대기' : p.workspace.state}
         showCanvasBackground
         viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
-        canvasBar={{ versions: p.versions && { ...p.versions, items: [
+        canvasBar={{ controls: retry && inspect
+          ? <button className="ws-btn" type="button" disabled={busy} onClick={() => inspect(retry.target.stageId, TOUCH)}>다시 요청</button>
+          : inspect && !upstream && !clash && !changedInput && !viewingClean && !runOpen && (touchDraft || !!touchVersions?.length)
+          ? <button className="ws-btn" type="button" disabled={busy} onClick={() => inspect(TOUCH, TOUCH)}>손질 다시 요청</button> : undefined,
+          versions: p.versions && { ...p.versions, items: [
           ...p.versions.items,
           ...(cleanRun ? [cleanRun, ...pastClean] : pastClean).map((entry) =>
             command(`실행 ${entry.number} 정리 결과 보기`, () => openClean(entry)))
@@ -603,7 +630,7 @@ export function PixelTask(p: {
           ...(mapped ? [{ id: 'features', label: canvasWords.features, on: showFeatures && !!featureBoxes.length,
             disabledWhy: featureBoxes.length ? null : reference.picture?.featuresUnavailable ?? reference.status ?? '특징 기록 없음',
             run: () => setShowFeatures(!showFeatures) }] : [])], preview: still.choice }}
-        bar={(clash || p.workspace.cancel || !mapped) ? <>
+        bar={(clash || !mapped) ? <>
           {!mapped && <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
             onChange={(event) => {
               const mode = event.currentTarget.value
@@ -621,8 +648,10 @@ export function PixelTask(p: {
             onChange={(event) => setAll(event.currentTarget.value === 'all')}>
             <option value="picks">고른 대로 받은 뒤</option><option value="all">모두 덮어쓴 뒤</option>
           </select> : null}
-          {clash && runMerge ? <button type="button" className="ws-btn" disabled={busy} onClick={clashCommand('버리기', 'discard').run}>결과 버리기</button> : null}
-          {p.workspace.cancel ? <button type="button" className="ws-btn" disabled={!!p.workspace.cancel.disabledWhy}
+          {canTrace && <button type="button" className="ws-btn" disabled={busy || review.reading}
+            onClick={() => void onClash({ kind: 'accept', proposalHash: clash.proposalHash, draftHash: clash.draftHash, picks: [] }, true)}>밑바탕으로 받기</button>}
+          {clash && (runMerge || runPanel) ? <button type="button" className="ws-btn" disabled={busy} onClick={clashCommand('버리기', 'discard').run}>결과 버리기</button> : null}
+          {!mapped && p.workspace.cancel ? <button type="button" className="ws-btn" disabled={!!p.workspace.cancel.disabledWhy}
             onClick={p.workspace.cancel.run}>{p.workspace.cancel.label}</button> : null}
         </> : undefined}
         tools={<>
@@ -635,6 +664,7 @@ export function PixelTask(p: {
           beforeName={before.name} afterName={after.name} diff={diff} marks={[...marks, ...(showFeatures && !viewingClean ? featureBoxes : [])]} />
           {mapped && still.picture}
           {mapped && prepareNote}
+          {runPanel && <section className="dw-cleanup-review" aria-label="손질 결과 검토">{panel}</section>}
           {viewingClean && shownClean ? <section className="dw-cleanup-review" aria-label="정리 결과 검토">
             <div className="run-actions">
               <button type="button" className="ws-btn" data-ws-menu onClick={() => setCheckSettings((n) => n + 1)}>검사 설정</button>
@@ -643,30 +673,33 @@ export function PixelTask(p: {
                 <button type="button" className="ws-btn" disabled={busy} onClick={() => void updateClean('discard')}>결과 버리기</button>
               </>}
               {skipButton}
-              {p.onClassic && <button type="button" className="ws-btn" onClick={() => p.onClassic?.(CLEAN)}>정리 단계 화면</button>}
+              {inspect && !cleanReadOnly && <button type="button" className="ws-btn" disabled={busy}
+                onClick={() => inspect(CLEAN, TOUCH)}>정리 다시 계산</button>}
             </div>
             {cleanReview ? <CleanupReviewCard key={shownClean.runId} review={cleanReview} groups={cleanupGroups(cleanReview.plan)}
               gaps={cleanupGaps(cleanReview.plan)} focus={focus?.kind === 'changed' ? null : focus}
               busy={busy || cleanRead.reading || cleanReadOnly} error={actionError} onFocus={setFocus}
               onPreview={(overrides) => void updateClean(overrides)} />
               : cleanRead.error ? <button type="button" className="ws-btn" onClick={cleanRead.reload}>결과 다시 읽기</button>
-                : <p className="hint" role="status">{cleanRead.reading ? '정리 결과 읽는 중' : cleanReadOnly ? '이 실행의 정리 후보 기록이 없습니다.' : '정리 단계 화면에서 이 결과를 이어 갈 수 있습니다.'}</p>}
+                : <p className="hint" role="status">{cleanRead.reading ? '정리 결과 읽는 중' : cleanReadOnly ? '이 실행의 정리 후보 기록이 없습니다.' : '정리 다시 계산에서 이 결과를 확인할 수 있습니다.'}</p>}
           </section> : null}
           {mapped && !viewingClean && showCleanup && cleanup ? <section className="dw-cleanup-review" aria-label="정리 후보 검토">
             <div className="run-actions">
               <button type="button" className="ws-btn" data-ws-menu onClick={() => setCheckSettings((n) => n + 1)}>검사 설정</button>
               {skipButton}
+              {inspect && !runOpen && !changedInput && <button type="button" className="ws-btn" disabled={busy}
+                onClick={() => inspect(CLEAN, TOUCH)}>정리 다시 계산</button>}
               <button type="button" className="ws-btn" onClick={() => { setShowCleanup(false); setFocus(null) }}>손질로 돌아가기</button>
             </div>
             {cleanup}
           </section> : null}</div>}
-        side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
+        side={runPanel ? null : panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
         checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!report}
         report={report} recheck={p.taskChecks.recheck} checkZoom={selected && cells?.length
           ? <ZoomCard title={`${selected.label} (${cells[0].x}, ${cells[0].y})`} text={selected.where} src={after.src} cell={cells[0]} emptyWithoutCell />
           : p.taskChecks.zoom} checkDetail={p.checks} history={p.records}
         undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
-        note={actionError ?? cleanRead.error ?? review.error ?? text ?? p.workspace.note}
+        note={actionError ?? cleanRead.error ?? review.error ?? (retry ? runFailureWords(retry).reason : text ?? p.workspace.note)}
         info={workStyle?.name ?? ''}>
         {refit && basis && <BasisRefit root={root} assetId={assetId} sourceHash={refit} close={() => setRefit(null)} onAccepted={() => {
           setRefit(null)

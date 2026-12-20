@@ -56,6 +56,7 @@ export interface CharacterAsset {
   checkFocus?: Extract<CharacterTodo['focus'], { kind: 'check' }>
   onTodo: (todo: CharacterTodo) => void
   onDetail?: () => void
+  inspect?: (stageId: string, fromTask: string) => void
   onStage: (id: string) => void
   reload: () => void
 }

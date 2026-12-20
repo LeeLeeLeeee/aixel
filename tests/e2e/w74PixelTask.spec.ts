@@ -1073,7 +1073,8 @@ async function assetRuns(page: Page, root: string, assetId: string) {
  * 다시」; it waits until the run shows as going.
  */
 async function startTouchRun(page: Page, root: string, asset: AssetHandle, account: string, kind: 'reason' | 'restart'): Promise<RunView> {
-  await toStageScreen(page, '손질')
+  await button(page, '손질 다시 요청').click()
+  await expect(page.locator('.stage-side')).toHaveCount(0)
   // t-dp 보고서 흠 4: the request waits, off, until the stage has read its draft.
   const ask = page.getByRole('button', { name: /^Codex에 다시 요청$/ })
   if (kind === 'restart') await page.getByRole('tab', { name: '처음부터 다시' }).click()
@@ -1083,7 +1084,7 @@ async function startTouchRun(page: Page, root: string, asset: AssetHandle, accou
   if (kind === 'reason') await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('몸 가운데 한 칸을 파랗게')
   await expect(ask).toBeEnabled()
   await ask.click()
-  await expect(button(page, '실행 취소')).toBeVisible({ timeout: 30_000 })
+  await expect(button(page, '멈추기')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('다시 요청할 작업본을 먼저 열어 주세요')).toHaveCount(0)
   const [run] = await assetRuns(page, root, asset.meta.assetId)
   expect(run.worker).toMatchObject({ type: 'cli', choice: { tool: 'codex', account, model: 'fake-touch' } })
@@ -1127,19 +1128,19 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
       // task screen's 직접 칠하기 opens the editor as the stage's 「직접 고치기」 does).
       await button(page, '픽셀 손질로 돌아가기').click()
       await expect(touchWorkspace(page)).toBeVisible()
-      await expect(button(page, '그만두기')).toBeVisible()
+      await expect(button(page, '멈추기')).toBeVisible()
       const back = await paintInEditor(page, asset, [[9, 9]], 'task')
       await back.click()
-      await pixelReady(page)
-      await expect(button(page, '그만두기')).toBeVisible()
+      await expect(touchWorkspace(page)).toBeVisible()
+      await expect(button(page, '멈추기')).toBeVisible()
       await shot(page, `p08-${finish}-running`)
 
       if (finish === 'cancel') {
-        await expect(button(page, '그만두기')).toBeVisible()
-        await button(page, '그만두기').click()
+        await expect(button(page, '멈추기')).toBeVisible()
+        await button(page, '멈추기').click()
         await expect.poll(async () => (await assetRuns(page, fixture.library.root, asset.meta.assetId))
           .find(({ number }) => number === run.number)?.state, { timeout: 30_000 }).toBe('canceled')
-        await expect(button(page, '그만두기')).toHaveCount(0)
+        await expect(button(page, '멈추기')).toHaveCount(0)
         // 확정 opens again, and the cancel is no failure (t-dp 보고서 흠 5): 「취소함」 and the next thing to do.
         await expect(button(page, '픽셀 손질 확정')).toBeEnabled({ timeout: 30_000 })
         await expect(page.locator('.ws-state')).toContainText('취소함')
@@ -1150,7 +1151,7 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
         await expect(page.locator('.ws-state')).toContainText('결과 받기 대기', { timeout: 60_000 })
         await expect(page.getByRole('region', { name: '겹친 칸' }).locator('h3')).toHaveText('겹친 칸 없음')
         await shot(page, `p08-${finish}-result`)
-        await button(page, '밑바탕으로 받기').click()
+        await button(page, '받기').click()
         await expect(page.locator('.ws-state')).not.toContainText('결과 받기 대기')
       }
       await shot(page, `p08-${finish}-ended`)
@@ -1212,6 +1213,36 @@ async function confirmedSpirit(name: string, run: (page: Page, asset: AssetHandl
   }
 }
 
+test('B16a 지도 손질에서 칠한 곳만 요청하고 밑바탕으로 받는다', async () => {
+  await confirmedSpirit('b16a-area', async (page, asset) => {
+    await button(page, '손질 다시 요청').click()
+    await expect(page.locator('.ws-map')).toBeVisible()
+    await expect(page.locator('.stage-side')).toHaveCount(0)
+    await page.getByRole('tab', { name: '칠한 곳만 다시' }).click()
+    await page.getByRole('combobox', { name: '실행할 AI', exact: true }).selectOption('codex')
+    await page.getByLabel('모델', { exact: true }).fill('fake-touch')
+    const ask = button(page, 'Codex에 다시 요청')
+    await expect(ask).toBeDisabled()
+    const paint = page.locator('.pic-paint')
+    const area = await paint.boundingBox()
+    if (!area) throw new Error('칠할 그림 없음')
+    await paint.click({ position: { x: area.width * 20.5 / 48, y: area.height * 25.5 / 48 } })
+    await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('칠한 칸 다시')
+    await ask.click()
+    await expect(button(page, '멈추기')).toBeVisible()
+    await button(page, '밑바탕으로 받기').click({ timeout: 30_000 })
+    await expect(button(page, '편집기에서 따라 칠하기')).toBeVisible()
+    const draft = await new StageStore<PixelDocument>(asset, TOUCH).readDraft()
+    const { document } = draft
+    const art = document.layers.filter(layer => layer.kind !== 'reference')
+    const underlay = document.layers.filter(layer => layer.kind === 'reference')
+    expect(await cellOf(asset, { ...document, layers: art }, 20, 25)).toBe(RED)
+    expect(await cellOf(asset, { ...document, layers: underlay }, 20, 25)).toBe(BLUE)
+    await button(page, '픽셀 손질로 돌아가기').click()
+    await pixelReady(page)
+  }, { edits: [[{ x: 20, y: 25, before: RED, after: BLUE }]], waitAfterFirstMs: 1500 })
+})
+
 // fix9 리뷰 2: cells painted while 처음부터 다시 works could not go into its new picture, so painting waits — on the
 // 손질 단계 화면 and the task screen, with the reason in words — and opens again once the run is canceled.
 test('fix9 손질 처음부터 다시 실행 중: 직접 고치기와 직접 칠하기가 꺼지고 까닭', async () => {
@@ -1221,13 +1252,13 @@ test('fix9 손질 처음부터 다시 실행 중: 직접 고치기와 직접 칠
     await expect(button(page, '직접 고치기')).toBeDisabled()
     await expect(page.getByText(why)).toBeVisible()
     await button(page, '픽셀 손질로 돌아가기').click()
-    await pixelReady(page)
+    await expect(touchWorkspace(page)).toBeVisible()
     const paint = paintButton(page)
     await expect(paint).toBeDisabled()
     await paint.hover()
     await expect(page.getByRole('tooltip')).toContainText(why)
     await shot(page, 'fix9-restart-running')
-    await button(page, '그만두기').click()
+    await button(page, '멈추기').click()
     await expect(paint).toBeEnabled({ timeout: 30_000 })
     await expect(page.getByText(why)).toHaveCount(0)
   })
@@ -1307,13 +1338,14 @@ test('fix11 손질 실행 결과 그림이 겹친 칸 선택을 따른다', asyn
   await confirmedSpirit('fix11-picture', async (page, asset, account, root) => {
     await startTouchRun(page, root, asset, account, 'reason')
     await button(page, '픽셀 손질로 돌아가기').click()
-    await pixelReady(page)
+    await expect(touchWorkspace(page)).toBeVisible()
     const back = await paintInEditor(page, asset, [[20, 25]], 'task')
     await back.click()
     await expect(page.locator('.ws-state')).toContainText('결과 받기 대기', { timeout: 60_000 })
     await touchSplit(page)
     const clash = page.getByRole('region', { name: '겹친 칸' })
     await expect(clash.locator('h3')).toHaveText('겹친 칸 1개')
+    await expect(button(page, '고른 대로 받기')).toBeDisabled()
     const label = '고른 대로 받은 뒤'
     await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(BLUE)
     await clash.getByRole('button', { name: '받은 결과로', exact: true }).click()

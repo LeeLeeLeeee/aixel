@@ -484,6 +484,10 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         stageVisit.current++
         setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, send: true, sendBack: screen, confirmOld, fromBatch })
       }}
+      onInspect={(stageId, fromTask) => {
+        stageVisit.current++
+        setScreen({ kind: 'stage', assetId, stageId, note: null, inspect: true, fromTask, fromBatch })
+      }}
       onOld={(stageId, detailOf) => {
         stageVisit.current++
         setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, classic: !!detailOf, fromTask: detailOf, fromBatch })
@@ -512,7 +516,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const screen = origin
     const { assetId } = screen
     const sendBack = sendDetails?.sendBack
-    const returnStage = screen.classic ? screen.fromTask : undefined
+    const returnStage = screen.classic || screen.inspect ? screen.fromTask : undefined
     const content = <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
@@ -529,13 +533,17 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         onPixelConfirmed={screen.fromSet ? undefined : (afterTouch) => setScreen((current) => current === screen
           ? { kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, afterTouch, fromBatch }
           : current)}
+        inspect={screen.inspect}
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch, materialRedoReason })}
         onWorkspace={(stageId, note) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, fromSet: screen.fromSet, fromBatch, materialRedoReason })}
         taskBack={returnStage ? {
           stageId: returnStage,
-          onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
+          onClick: () => {
+            if (screen.inspect) stageVisit.current++
+            setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
+          }
         } : undefined}
         sending={screen.send}
         confirmOld={sendDetails?.confirmOld}
@@ -580,7 +588,7 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   if ((screen.kind !== 'stage' && screen.kind !== 'editor') || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
   if (!screen.stageId) return null
   const stage: CharacterWant = { kind: 'stage', stageId: screen.kind === 'stage' && screen.send ? 'send' : screen.stageId }
-  if (screen.kind === 'editor' || screen.old || screen.classic || screen.fromSet || screen.send) return stage
+  if (screen.kind === 'editor' || screen.old || screen.classic || screen.inspect || screen.fromSet || screen.send) return stage
   // A waiting cut candidate can make a dynamic motion the library row's next stage.
   if (screen.fromLibrary && isMotionStage(screen.stageId)) return { kind: 'motion', stageId: screen.stageId }
   if (screen.afterTouch === 'blocks') return { kind: 'blocks' }

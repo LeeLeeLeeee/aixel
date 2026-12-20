@@ -237,7 +237,11 @@ test('B11 · 모형 없는 직접 구성의 관절 칸에서 AI 배치를 연다
       const ai = button(page, 'AI로 관절 놓기')
       await expect(ai).toBeEnabled()
       await ai.click()
-      await expect(page.locator('.ws-map')).toHaveCount(0)
+      await expect(page.getByRole('region', { name: 'AI로 관절 놓기' })).toBeVisible()
+      await expect(page.locator('.ws-map')).toBeVisible()
+      await expect(page.locator('.stage-side')).toHaveCount(0)
+      await page.locator('.task-back').click()
+      await expect(ai).toBeEnabled()
       expect(await f.calls()).toEqual([])
     })
   } finally {

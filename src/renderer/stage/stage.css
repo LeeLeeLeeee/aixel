@@ -125,6 +125,10 @@
   min-height: 0;
   display: flex;
 }
+.stage-inspect { min-height: min-content; }
+.stage-inspect .stage-main { border: 0; }
+.stage-inspect .pic-bar { height: auto; flex-wrap: wrap; }
+.stage-inspect-actions { display: grid; gap: 8px; width: min(100%, 760px); align-self: center; }
 .stage-main {
   flex: 1;
   min-width: 0;
