@@ -27,6 +27,7 @@ import { partLabel } from '../../src/shared/partNames'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
+import { touchSplit } from './w74Tasks'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
@@ -115,6 +116,20 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
   try {
     const lib = await createLibrary(join(temp, 'lib'), '검사 설정 C 시험')
     if (check === '가장자리') await createPaintProp(lib)
+    if (check === '비교') {
+      const { asset } = await createCharacter(lib.root, { name: '손질 전', request: '작은 점', gameId: null })
+      const raw = new StageStore<PixelDocument>(asset, '02-pixel')
+      const image = blankImage(64, 64)
+      setPixel(image, 10, 10, '#c0602e')
+      const doc = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(image), 'png'))
+      await raw.createDraft(doc, 'human')
+      await raw.commitVersion('human')
+      const edit: CellsChange = {
+        type: 'cells', layerId: doc.layers[0].id, frameId: doc.frames[0].id,
+        cells: [{ x: 11, y: 10, before: null, after: '#c0602e' }]
+      }
+      await raw.saveEdit({ author: 'human', baseHash: documentHash(doc), changes: [edit] })
+    }
     const asset = await createRigCharacter(lib, temp)
     const firstJointsAsset = check === '관절 비교'
       ? await createRigCharacter(lib, join(temp, 'first'), { name: FIRST_JOINTS_NAME, confirmJoints: false })
@@ -248,16 +263,16 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
           await pixel.commitVersion('human')
         }
         await setAssetFinish(assetTarget, { ...FINISH_OFF, outline: { neighbors: 4, color: document.palette.at(-1)! } })
-        await btn(CHARACTER_NAME).click()
+        await btn('손질 전').click()
         const show = btn('바뀐 칸만')
         const marks = page.locator('canvas.pic-cell-marks')
-        await toStageScreen(page, '픽셀')
+        await toTaskScreen(page, '픽셀 손질')
         const bar = page.getByRole('toolbar', { name: '그림 도구' })
         const choose = bar.getByRole('button', { name: /^견줄 그림 ·/ })
         const pick = async (name: string) => {
           await choose.click()
           await bar.getByRole('button', { name, exact: true }).click()
-          if (await choose.getAttribute('aria-expanded') === 'true') await choose.click()
+          await expect(choose).toContainText(name)
         }
         const finish = async (before: boolean) => {
           await btn('보기').click()
@@ -266,54 +281,78 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
           await toggle.click()
         }
         await expect(show).toHaveCount(0)
-        const toolbar = page.locator('.pic-summary').locator('..')
-        const background = btn('밝음')
+        const pic = page.locator('.dw-touch-canvas > .pic')
+        const target = pic.locator('.pic-half').first().locator('.pic-tag')
+        const summary = pic.locator('.pic-half').last().locator('.pic-tag')
         const backgroundLeft = async () => {
-          const [box, light] = await Promise.all([toolbar.boundingBox(), background.boundingBox()])
-          return light!.x - box!.x
+          await btn('보기').click()
+          const light = page.getByRole('menuitemradio', { name: '밝음' })
+          await expect(light).toBeVisible()
+          const [box, item] = await Promise.all([bar.boundingBox(), light.boundingBox()])
+          await page.keyboard.press('Escape')
+          return item!.x - box!.x
         }
         const unavailable = await backgroundLeft()
-        await expect(bar.getByRole('button', { name: '1판', exact: true })).toHaveCount(0)
-        await pick('1판')
-        await pick('1배로 보기')
+        await expect(bar.getByRole('button', { name: '픽셀 1판', exact: true })).toHaveCount(0)
+        await pick('픽셀 1판')
+        await touchSplit(page, '1x')
         await choose.click()
-        await expect(bar.getByRole('button', { name: '1배로 보기' })).toHaveAttribute('aria-pressed', 'true')
+        await expect(bar.getByRole('combobox', { name: '다른 비교 방식' })).toHaveValue('1x')
+        await expect(bar.getByRole('button', { name: '픽셀 1판', exact: true })).toHaveAttribute('aria-pressed', 'true')
         await choose.click()
         await expect(show).toBeEnabled()
         await show.click()
+        await expect(marks).toHaveCount(0)
+        await show.click()
         await expect(marks).toHaveCount(2)
-        await expect(page.locator('.pic-summary')).toContainText('다른 칸')
+        await expect(summary).toContainText('픽셀 작업본 · 다른 칸 1개')
         await btn('끔').click()
         await expect(show).toHaveCount(0)
         await expect(marks).toHaveCount(0)
         expect(await backgroundLeft()).toBe(unavailable)
 
-        await toStageScreen(page, '손질')
+        await btn('라이브러리').click()
+        await btn(CHARACTER_NAME).click()
+        await toTaskScreen(page, '픽셀 손질')
         await finish(true)
-        await btn('끔').click()
         await expect(show).toHaveCount(0)
         const before = await backgroundLeft()
-        await pick('나란히')
-        await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
+        await pick('손질 1판')
+        await touchSplit(page)
+        await expect(summary).toContainText('다른 칸 1개')
         expect(await backgroundLeft()).toBe(before)
-        const target = toolbar.getByText(/^비교:/)
-        const targetControls = [btn('밀어 보기'), btn('겹쳐 보기'), choose, show, background]
-        const previousLayout = await Promise.all(targetControls.map((control) => control.boundingBox()))
+        const targetControls = [btn('밀어 보기'), btn('겹쳐 보기'), choose, show, btn('보기')]
+        const layout = () => Promise.all(targetControls.map((control) => control.boundingBox()))
+        const previousLayout = await layout()
+        const left = pic.locator('.pic-half img').first()
+        const first = await left.evaluate((img: HTMLImageElement) => img.src)
+        expect(first).toBeTruthy()
+        await pick('픽셀 4판')
+        await expect(summary).toContainText('다른 칸 2개')
+        await expect(left).not.toHaveAttribute('src', first)
         await pick('픽셀 1판')
-        await expect(target).toHaveText('비교: 작업본과 픽셀 1판')
-        expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
-        await pick('1판')
-        await expect(target).toHaveText('비교: 작업본과 1판')
-        expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
+        await expect(target).toHaveText('왼쪽 · 픽셀 1판')
+        await expect(summary).toContainText('작업본 · 다른 칸 1개')
+        await expect(left).toHaveAttribute('src', first)
+        expect(await layout()).toEqual(previousLayout)
+        await pick('손질 1판')
+        await expect(target).toHaveText('왼쪽 · 손질 1판')
+        await expect(summary).toContainText('작업본 · 다른 칸 1개')
+        expect(await layout()).toEqual(previousLayout)
+        expect(await backgroundLeft()).toBe(before)
+        await show.click()
+        await expect(marks).toHaveCount(0)
         await show.click()
         await expect(marks).toHaveCount(2)
         await finish(false)
-        await expect(page.locator('.pic-summary')).toContainText('다른 칸 3개')
+        await expect(summary).toContainText('다른 칸 3개')
         await btn('겹쳐 보기').click()
         await expect(show).toHaveAttribute('aria-pressed', 'true')
         await expect(marks).toBeVisible()
         await show.click()
         await expect(marks).toHaveCount(0)
+        await pick('픽셀 작업본')
+        await expect(pic.locator('.pic-tag-left')).toHaveText('아래 · 픽셀 작업본')
       })
 
       if (check === '부위 검토') await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
