@@ -86,6 +86,11 @@ const value = (id: string, label: string, unit: string, min: number, max: number
   ({ id, label, unit, min, max, step, value: v, ...extra })
 
 const STRIDE_HINT = '다리 길이에 대한 한 걸음의 길이입니다. 이동 거리도 같이 바뀝니다'
+/**
+ * B9: 대기 at 4 cuts is the template's own cuts, so a 대기 made before this value keeps its keys. 1 cut stands still
+ * (「서 있기」 is a copy of 대기 at 1 cut); 2 breathes in and out.
+ */
+const IDLE_CUTS = value('cuts', '컷 수', '컷', 1, 4, 1, 4, { choices: [1, 2, 4] })
 
 export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   {
@@ -131,7 +136,8 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     values: [
       value('speed', '빠르기', 'ms 한 바퀴', 800, 3000, 20, 1600),
       value('breath', '숨 크기', '°', 0, 10, 0.5, 4, { hint: '숨 쉴 때 몸통이 숙여지는 각도입니다' }),
-      value('bob', '몸 오르내림', '칸', 0, 3, 0.5, 1)
+      value('bob', '몸 오르내림', '칸', 0, 3, 0.5, 1),
+      IDLE_CUTS
     ]
   },
   {
@@ -152,7 +158,8 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
       value('speed', '빠르기', 'ms 한 바퀴', 800, 3000, 20, 1600),
       value('breath', '숨 크기', '°', 0, 15, 0.5, 6, { hint: '숨 쉴 때 목이 숙여지는 각도입니다' }),
       value('bob', '몸 오르내림', '칸', 0, 3, 0.5, 1),
-      value('tail', '꼬리 흔들기', '°', 0, 40, 1, 15, { hint: '꼬리를 위아래로 흔드는 각도입니다' })
+      value('tail', '꼬리 흔들기', '°', 0, 40, 1, 15, { hint: '꼬리를 위아래로 흔드는 각도입니다' }),
+      IDLE_CUTS
     ]
   },
   {

@@ -473,6 +473,7 @@ exports[`M22 R7 이전 결과 기록 > 등록된 캐릭터 하나를 옮긴 라�
       "walk.png": "938def2c428fc4ed972b997f02be414f658e23b8214193a287a813c3db26f5e9",
       "기준그림.png": "9bc15ed3404a051a5b6b414f1acb25cf6f07e98a34177b309c8b6985028122bb",
     },
+    "goal": "stand",
     "kind": "character",
     "libraryId": "<id>",
     "motions": {

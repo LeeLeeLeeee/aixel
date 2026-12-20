@@ -182,6 +182,35 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(nextAfterBasis(goal, characterSteps(view, [{ ...standing, version: 1 }], undefined, first))).toBe(expected)
   })
 
+  it('대기 이름 동작 중 확정한 기준 방향 동작을 서 있기 칸으로 읽는다', () => {
+    const stand = (motions: MotionSummary[]) => characterSteps(character(drawing), motions, undefined, { initialStandRequired: true })
+      .filter((s) => s.kind === 'stand').map(({ name, status, version }) => ({ name, status, version }))
+    const motion = (name: string, version: number | null, extra: Partial<MotionSummary> = {}): MotionSummary =>
+      ({ ...walk, stageId: 'motion-' + name, name, version, hasDraft: version === null, ...extra })
+    expect(stand([motion('대기', 1)])).toEqual([{ name: '대기', status: '끝', version: 1 }])
+    expect(stand([motion(' IDLE ', 2)])).toEqual([{ name: ' IDLE ', status: '끝', version: 2 }])
+    expect(stand([motion('서 있기', null), motion('대기', 1)])).toEqual([{ name: '대기', status: '끝', version: 1 }])
+    expect(stand([motion('stand', 1), motion('대기', 1)])).toEqual([{ name: 'stand', status: '끝', version: 1 }])
+    expect(stand([motion('서 있기', 1), motion('서 있기-e', null, { direction: { dir: 'e', of: '서 있기' } })]))
+      .toEqual([{ name: '서 있기', status: '끝', version: 1 }])
+    expect(stand([motion('서 있기-e', 1, { direction: { dir: 'e', of: '서 있기' } })])).toEqual([{ name: undefined, status: '필요', version: undefined }])
+    expect(stand([motion('기준그림', 1)])).toEqual([{ name: undefined, status: '필요', version: undefined }])
+  })
+
+  it('서 있기가 필요하고 부위 판이 없으면 모형 · 관절 · 부위가 필요하다', () => {
+    const kinds = (view: CharacterTasksView, required: boolean, motions: MotionSummary[] = []) =>
+      characterSteps(view, motions, undefined, { initialStandRequired: required }).filter((s) => s.group === 'body').map((s) => s.status)
+    const graphless = character(drawing)
+    expect(kinds(graphless, true)).toEqual(['필요', '필요', '필요'])
+    expect(characterSteps(graphless, [], undefined, { initialStandRequired: true }).find((s) => s.kind === 'blocks')).toMatchObject({ add: true })
+    expect(nextAfterBasis('stand', characterSteps(graphless, [], undefined, { initialStandRequired: true }))).toBe('stand')
+    expect(kinds(graphless, false)).toEqual(['선택', '선택', '선택'])
+    expect(kinds({ ...character([...drawing, stage('mannequin', 1), stage('05-joints'), stage('06-parts')]), goal: 'move' }, true)).toEqual(['끝', '필요', '필요'])
+    expect(kinds(character([...drawing, ...body(2)]), true)).toEqual(['끝', '끝', '끝'])
+    expect(kinds(character([...drawing, stage('mannequin'), stage('05-joints'), stage('06-parts')]), true, [{ ...walk, name: '대기', version: 1 }]))
+      .toEqual(['선택', '선택', '선택'])
+  })
+
   it('디자인 판과 별개로 고른 시안의 특징 기록과 이미지 개선을 구분한다', () => {
     const design = stage('01-design', 1)
     const record: DesignCandidateRedraw = {

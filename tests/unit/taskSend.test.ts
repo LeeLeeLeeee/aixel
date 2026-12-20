@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { access, cp, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assetPaths, motionIdFor, openAsset, saveAssetMeta } from '../../src/core/asset'
-import { writeExportBundle } from '../../src/core/exportBundle'
+import { assetPaths, motionIdFor, openAsset, saveAssetGoal, saveAssetMeta } from '../../src/core/asset'
+import { GROUND_SHADOW_LAYER, writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
@@ -15,8 +15,8 @@ import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore, type InputRef } from '../../src/core/stage'
 import { motionStageId, readMotion, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { setAssetFinish, versionRef } from '../../src/core/stages/state'
-import type { ExpectedExportVersions } from '../../src/shared/exportPreview'
+import { setAssetFinish, setSendShadow, versionRef } from '../../src/core/stages/state'
+import { STAND_MISSING, type ExpectedExportVersions } from '../../src/shared/exportPreview'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGES, withFlips } from '../../src/shared/rig'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -43,7 +43,7 @@ async function fixture() {
     doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { [direction]: 'f1' }, flip: {} })
     return confirm(directions, doc, [source])
   }
-  const addMotion = async (name: string, variants: { dir?: 'ne'; of?: string; draft?: boolean; source?: InputRef } = {}) => {
+  const addMotion = async (name: string, variants: { dir?: 'ne'; of?: string; draft?: boolean; source?: InputRef; edit?: (doc: PixelDocument) => void | Promise<void> } = {}) => {
     const current = await openAsset(lib, assetId)
     const id = randomUUID()
     current.meta.motions[name] = id
@@ -55,6 +55,7 @@ async function fixture() {
     if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다')
     layer.cels.f2 = { ...layer.cels.f1, image: await cut(3) }
     const { dir, of, draft, source = input } = variants
+    await variants.edit?.(doc)
     const settings: MotionSettings = {
       request: { name, description: '', frameCount: 2, loop: true }, source, plan: { kind: variants.source ? 'rig' : 'draw', rows: [] }, dir, of
     }
@@ -87,7 +88,7 @@ async function fixture() {
     parts.layers = [rig]
     return versionRef(current, await confirm(new StageStore<PixelDocument>(current, RIG_STAGES[1]), parts, [versionRef(current, joints)]))
   }
-  return { lib, assetId, asset, base, touch, directions, drawDirections, addMotion, addRig, confirm, preview, dir }
+  return { lib, assetId, asset, base, touch, directions, drawDirections, addMotion, addRig, confirm, preview, dir, cut }
 }
 
 const fromUrl = (url: string) => decodePng(Buffer.from(url.split(',')[1], 'base64'))
@@ -405,5 +406,121 @@ describe('게임에 보낼 판 미리 보기', () => {
     await rm(mark, { recursive: true })
     await expect(sendToGame(f.lib, f.assetId, 1, { expectedVersions })).rejects.toThrow('이미 게임에 보냈습니다')
     expect(JSON.parse(await readFile(mark, 'utf8'))).toMatchObject({ exportVersion: 1 })
+  })
+})
+
+describe('B13 묶음에 더하는 것', () => {
+  const send = async (f: Awaited<ReturnType<typeof fixture>>) => {
+    const preview = await f.preview()
+    return sendToGame(f.lib, f.assetId, preview.baseVersion!, { expectedVersions: preview.expectedVersions })
+  }
+  const manifest = async (f: Awaited<ReturnType<typeof fixture>>) => JSON.parse(await readFile(join(f.dir, 'export.json'), 'utf8'))
+  const setMeta = async (f: Awaited<ReturnType<typeof fixture>>, change: (meta: Awaited<ReturnType<typeof openAsset>>['meta']) => void) => {
+    const asset = await openAsset(f.lib, f.assetId)
+    change(asset.meta)
+    await saveAssetMeta(asset)
+  }
+
+  it('적힌 목표를, 없으면 지도처럼 읽은 목표를 싣고 목표만 바꾸면 같은 묶음이다', async () => {
+    const f = await fixture()
+    await send(f)
+    expect((await manifest(f)).goal).toBe('stand')
+    await saveAssetGoal(f.asset.dir, 'move')
+    await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+
+    const moving = await fixture()
+    await moving.addMotion('걷기')
+    await moving.addMotion('대기')
+    await send(moving)
+    expect((await manifest(moving)).goal).toBe('move')
+
+    const standing = await fixture()
+    await standing.addMotion('대기')
+    await saveAssetGoal(standing.asset.dir, 'move')
+    await send(standing)
+    expect((await manifest(standing)).goal).toBe('move')
+  })
+
+  it('T자로 시작한 캐릭터는 기준 방향 대기 이름 동작을 확정해야 보내고, 묶음 옮기기는 막지 않는다', async () => {
+    const f = await fixture()
+    await setMeta(f, (meta) => { meta.initialPose = 't' })
+    expect((await f.preview()).blockers).toEqual([STAND_MISSING])
+    await expect(sendToGame(f.lib, f.assetId, 1)).rejects.toThrow(STAND_MISSING)
+    await f.drawDirections('ne')
+    await f.addMotion('서 있기-ne', { dir: 'ne', of: '서 있기' })
+    await f.addMotion(' Stand ', { draft: true })
+    expect((await f.preview()).blockers).toContain(STAND_MISSING)
+    const migrated = await writeExportBundle(f.lib, f.assetId, { migration: { dir: join(await tempDir(), 'bundle'), exportVersion: 1 } })
+    expect(migrated.exportJson.exportVersion).toBe(1)
+
+    await f.addMotion('IDLE')
+    expect((await f.preview()).blockers).toEqual([])
+    await setMeta(f, (meta) => { meta.initialPose = 'down' })
+    const other = await fixture()
+    expect((await other.preview()).blockers).toEqual([])
+  })
+
+  it('바닥 그림자는 켰을 때만 마무리 뒤 동작 시트 밑에 굽고, 켜고 끄면 새 묶음이다', async () => {
+    const f = await fixture()
+    const shadowCut = async () => {
+      const image = blankImage(6, 4)
+      setPixel(image, 5, 3, DARK)
+      setPixel(image, 1, 1, DARK)
+      return f.asset.blobs.put(encodePng(image), 'png')
+    }
+    const image = await shadowCut()
+    await f.addMotion('걷기', { edit: (doc) => {
+      doc.layers.unshift({ id: 'shadow', kind: 'fx', name: GROUND_SHADOW_LAYER, visible: true,
+        cels: { f1: { image, x: 0, y: 0, z: 0 }, f2: { image, x: 0, y: 0, z: 0 } } })
+    } })
+    await setAssetFinish({ root: f.lib.root, assetId: f.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+    const sheet = async () => decodePng(await readFile(join(f.dir, '걷기.png')))
+
+    await send(f)
+    expect((await manifest(f)).shadow).toBeUndefined()
+    expect(pixelAt(await sheet(), 5, 3)).toBeNull()
+
+    const before = await f.preview()
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+    await expect(sendToGame(f.lib, f.assetId, 1, { expectedVersions: before.expectedVersions })).rejects.toThrow('보내려던 사이')
+    await expect(send(f)).resolves.toMatchObject({ exportVersion: 2 })
+    expect((await manifest(f)).shadow).toBe('baked')
+    const baked = await sheet()
+    // The shadow is under the body: the body's own pixel wins where they meet, and the outline does not ring the shadow.
+    expect(pixelAt(baked, 5, 3)).toBe(DARK)
+    expect(pixelAt(baked, 1, 1)).toBe(RED)
+    expect(pixelAt(baked, 0, 1)).not.toBeNull()
+    expect(pixelAt(baked, 4, 3)).toBeNull()
+    expect(pixelAt(baked, 5, 2)).toBeNull()
+
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, false)
+    await expect(send(f)).resolves.toMatchObject({ exportVersion: 3 })
+    expect((await manifest(f)).shadow).toBeUndefined()
+  })
+
+  it('모형으로 그린 동작은 숨긴 부위 층의 바닥 행을, 없으면 그 방향 부위 판의 바닥 행을 싣는다', async () => {
+    const f = await fixture()
+    const source = await f.addRig(true)
+    await f.drawDirections('ne', 1, source)
+    const parts = await new StageStore<PixelDocument>(f.asset, RIG_STAGES[1]).latestVersion()
+    const sideParts = structuredClone(parts!.document)
+    const rig = sideParts.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')!
+    rig.skeleton = { ...rig.skeleton!, groundY: 3 }
+    await f.confirm(new StageStore<PixelDocument>(f.asset, directionPartsStage('ne')), sideParts)
+    const hidden = (groundY?: number) => (doc: PixelDocument) => {
+      doc.layers.push({ id: 'model-rig', kind: 'rig-part', name: '부위', visible: false, parts: [], shapes: [], frames: {},
+        ...(groundY !== undefined && { skeleton: { body: 'biped', groundY, height: 2, bones: [], ik: {}, tips: {}, rest: null } }) })
+    }
+    await f.addMotion('걷기', { edit: hidden() })
+    await f.addMotion('걷기-ne', { dir: 'ne', of: '걷기', edit: hidden() })
+    await f.addMotion('뛰기', { edit: hidden(2) })
+    await f.addMotion('손그림')
+    await send(f)
+    const motions = JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8')).motions
+    expect(motions.걷기.directionGroundY).toBe(1)
+    expect(motions['걷기-ne'].directionGroundY).toBe(3)
+    expect(motions.뛰기.directionGroundY).toBe(2)
+    expect(motions.손그림).not.toHaveProperty('directionGroundY')
+    expect(motions.걷기).not.toHaveProperty('partRig')
   })
 })
