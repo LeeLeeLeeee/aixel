@@ -34,7 +34,7 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
   const live = run && aiRun(run) && (run.state === 'running' || run.state === 'queued')
   const violation = generationWarning(run)
   const warning = violation ?? p.notice ?? (step.needsChoice ? mapWords.choose : step.stale ? mapWords.stale : null)
-  const blocked = next?.disabledWhy
+  const blocked = !next?.pending && next?.disabledWhy
   const secondary = waiting && next?.id === 'stop' ? [next] : p.secondary
   const click = (): void => {
     if (!blocked) return next?.run()
@@ -59,10 +59,12 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
     <RunLoginButton run={run} />
     {secondary?.map((cmd) => <button key={cmd.id} type="button" className="ws-btn" disabled={!!cmd.disabledWhy}
       title={cmd.disabledWhy ?? undefined} onClick={cmd.run}>{cmd.id === 'stop' ? mapWords.stop : cmd.label}</button>)}
-    {!waiting && next && (next.ai
-      ? <RunButton pick={next.ai} blocked={!!blocked} className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}
+    {(!waiting || next?.id === 'back') && next && (next.ai
+      ? <RunButton pick={next.ai} blocked={!!blocked} disabled={next.pending} title={next.pending ? next.disabledWhy ?? undefined : undefined}
+          className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}
           usual={usual} generations={task === 'check' || task === 'motionPlan' || task === 'blocks' || next.id === 'fit' ? 0 : next.generations}
           label={blocked ? mapWords.blocked : next.label} />
-      : <button type="button" className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}>{blocked ? mapWords.blocked : next.label}</button>)}
+      : <button type="button" disabled={next.pending} title={next.pending ? next.disabledWhy ?? undefined : undefined}
+          className={blocked ? 'ws-next ws-blocked' : 'ws-next'} onClick={click}>{blocked ? mapWords.blocked : next.label}</button>)}
   </section>
 }

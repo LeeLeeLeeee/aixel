@@ -156,8 +156,8 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       const status = page.locator('.ws-checks-btn')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(page.locator('.ws-map')).toBeVisible({ timeout: 60_000 })
-      // 몸 단계의 첫 탭.
-      await expect(page.locator('.ws-map [aria-label="몸"] .ws-tab-name').first()).toHaveText('모형')
+      // 지도에서 모형을 연다.
+      await expect(page.locator('.ws-map [data-tab=blocks] .ws-tab-name')).toHaveText('모형')
       await openStage(page, '모형')
       await expect(currentStage(page)).toHaveText('모형')
       await expect(next).toHaveText('덩어리 확인')
@@ -388,15 +388,14 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       const checks = page.getByRole('dialog', { name: '검사 목록' })
       const outside = checks.getByRole('button', { name: '막힘 덩어리 밖 관절 1' })
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await openStage(page, '덩어리')
+      await openStage(page, '모형')
       await expect(next).toHaveText('덩어리 확인')
       await paintSix(page, await open(page, { root, assetId: copy.assetId }))
       await next.click()
       await expect(next).toHaveText('관절·부위 요청 · AI')
       await ai.mode('outside')
       await next.click()
-      await expect(next).toHaveText('받기', { timeout: 120_000 })
-      await expect(next).toBeDisabled()
+      await expect(next).toHaveText('막힌 곳 보기', { timeout: 20_000 })
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('덩어리 밖 관절1')
       await expect(status).toContainText('막힘 1')
       await page.locator('.ws-bar').getByRole('button', { name: '부위', exact: true }).click()
@@ -576,8 +575,8 @@ for (const choice of ['새 판에 얹기', '이전 편집 버리기']) {
         const line = [{ direction: d.direction, picture: 'old-touch', width: d.width, patch }]
         await page.evaluate(({ key, line }) => localStorage.setItem(key, JSON.stringify(line)), { key, line })
         await page.getByRole('button', { name: '톨', exact: true }).first().click()
-        await expect(page.locator('.ws-tabs')).toBeVisible({ timeout: 60_000 })
-        await openStage(page, '덩어리')
+        await expect(page.locator('.ws-map')).toBeVisible({ timeout: 60_000 })
+        await openStage(page, '모형')
         await expect(page.locator('.ws-state')).toContainText('그림 판이 바뀜')
         await expect(page.locator('.ws-state')).toContainText('이전 편집 1개')
         expect(await frameFaults(page)).toEqual([])
@@ -598,8 +597,8 @@ test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · �
     const target = { root: copy.fixture.library.root, assetId: copy.assetId }
     await copy.open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await expect(page.locator('.ws-tabs')).toBeVisible({ timeout: 60_000 })
-      await openStage(page, '덩어리')
+      await expect(page.locator('.ws-map')).toBeVisible({ timeout: 60_000 })
+      await openStage(page, '모형')
       await expect(row(page, '머리')).toBeVisible()
       const d = (await open(page, target)).directions[0]
       const cell = d.ink[Math.floor(d.ink.length / 2)]
@@ -616,7 +615,7 @@ test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · �
       })
       await row(page, '머리').click()
       await dragPixels(page, point, point, d.width)
-      await openStage(page, '관절·부위')
+      await openStage(page, '관절')
       await expect(page.locator('.bk-picture')).toHaveCount(0)
       const sent = await app.evaluate(({ ipcMain }) => new Promise<string>(resolve => {
         ipcMain.once('blocks:save-failed', (_event, _target, message: string) => resolve(message))
@@ -642,7 +641,7 @@ test('W82 I5: 탭을 떠난 뒤 끊긴 저장 · 오류 기록과 상태줄 · �
       expect(persisted).not.toMatch(/\/Users\/test|private input|hidden-value/)
       await dialog.getByRole('button', { name: '닫기' }).click()
       expect((await open(page, target)).directions[0].sheet.paint.brush).toEqual({})
-      await openStage(page, '덩어리')
+      await openStage(page, '모형')
       await expect(page.locator('.ws-state')).toHaveText('덩어리 저장 실패 · 연결 끊김')
       await expect(page.locator('.ws-next')).toHaveText('다시 시도')
       await app.evaluate(({ ipcMain }) => {

@@ -1,3 +1,4 @@
+import { CharacterStageFrame } from '../CharacterStageFrame'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExportPreview, type ExportPreviewRow } from '../../../shared/exportPreview'
 import { UNKNOWN_HAND_SIDE_NOTE } from '../../../shared/heldArm'
@@ -263,6 +264,9 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
 
   return (
     <div className="app task-screen send-task">
+      <CharacterStageFrame root={root} onLibrary={onLibrary} state={action.state} note={actionText}
+        next={ask ? null : { id: 'send', label: sendLabel, disabledWhy: locked ? action.title : null, run: send }}
+        bar={<button className="ws-btn" type="button" onClick={onBack}>작업으로 돌아가기</button>} legacy={<>
       <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]}>
         <div className="ws-menu-wrap send-view" ref={viewMenu}>
           <button type="button" className="ws-menu-btn" aria-haspopup="menu" aria-expanded={viewOpen} onClick={() => setViewOpen(!viewOpen)}>보기</button>
@@ -271,6 +275,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
       </TopBar>
       <CharacterTaskAssetLine name={assetName} />
       {view ? <AssetTaskStrip view={view} runs={runs} place="send" hasMotions={rows.some(({ kind, id }) => kind === 'motion' && !id.startsWith('tag:'))} onTask={onTask} onSend={onSend} onMotions={onMotions} /> : null}
+      </>}>
       <div className="task-body">
         <main className="task-main">
           <div className="task-head"><h1>게임에 보내기</h1></div>
@@ -343,6 +348,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
           </details>
         </aside>
       </div>
+      </CharacterStageFrame>
     </div>
   )
 }

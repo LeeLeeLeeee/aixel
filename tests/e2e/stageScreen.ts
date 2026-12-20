@@ -17,9 +17,10 @@ function taskCard(page: Page, name: TaskCardName) {
 export async function waitForTaskScreen(page: Page, name: TaskName): Promise<void> {
   if (name === '디자인 고르기') return expect(page.locator('[data-workspace-design]')).toBeVisible()
   if (name === '픽셀 손질') return expect(page.locator('[data-workspace-touch]')).toBeVisible()
-  const pose = currentStage(page).filter({ hasText: /^자세$/ })
+  const pose = currentStage(page).filter({ hasText: /^(자세|부위)$/ })
   const heading = page.getByRole('heading', { level: 1, name, exact: true })
-  await expect(pose.or(heading)).toBeVisible()
+  await expect(pose.or(heading).first()).toBeVisible()
+  if (await pose.isVisible()) return
   if (await heading.isVisible()) await expect(taskCard(page, name)).toHaveAttribute('aria-current', 'page')
 }
 
@@ -27,7 +28,7 @@ export async function toTaskScreen(page: Page, name: TaskName): Promise<void> {
   const workspace = page.locator('.ws')
   await expect(workspace.or(page.locator('.task-strip')).first()).toBeVisible()
   if (await workspace.isVisible()) {
-    const step = name === '디자인 고르기' ? '시안' : name === '픽셀 손질' ? '손질' : '자세'
+    const step = name === '디자인 고르기' ? '시안' : name === '픽셀 손질' ? '손질' : await page.locator('.ws-map').count() ? '부위' : '자세'
     await expect(page.locator('.ws-tab, .ws-task').first()).toBeVisible()
     if (!(await currentStage(page).filter({ hasText: new RegExp(`^${step}$`) }).isVisible())) await openStage(page, new RegExp(`^${step}$`))
   } else {
@@ -45,6 +46,13 @@ export async function openTaskMotion(page: Page, motionName?: string): Promise<v
   const card = taskCard(page, '동작 만들기 · 선택')
   const stageTitle = page.locator('.stage-title h1')
   await expect(card.or(stageTitle).or(page.locator('.ws-tab, .ws-task').first()).first()).toBeVisible()
+  if (await page.locator('.ws-map').count()) {
+    const choices = page.locator('.ws-map [aria-label="동작"] .ws-tab[data-locked="false"]')
+    await (motionName ? choices.filter({ has: page.locator('.ws-tab-name', { hasText: motionName }) }) : choices).first().click()
+    if (motionName) await expectMotion(page, motionName)
+    else await expect(page.locator('.ws-map [aria-label="동작"] [aria-current]')).toBeVisible()
+    return
+  }
   if (await card.isVisible()) await card.click()
   else if (await stageTitle.isVisible()) {
     await page.getByRole('button', { name: '동작', exact: true }).click()
@@ -146,7 +154,7 @@ export async function toStageScreen(page: Page, label?: string): Promise<void> {
   const summary = task.locator('summary', { hasText: '단계 화면으로 열기' })
   await expect(title.or(view).or(task).first()).toBeVisible()
   if (!(await title.isVisible())) {
-    if (await page.locator('.ed-canvas-area').isVisible()) await toTaskScreen(page, '픽셀 손질')
+    if (await page.locator('.ed-canvas-area, .ws-map [data-tab=pose][aria-current]').first().isVisible()) await toTaskScreen(page, '픽셀 손질')
     await expect(view.or(summary).first()).toBeVisible()
     if (await view.isVisible()) {
       await view.click()
@@ -161,6 +169,7 @@ export async function toStageScreen(page: Page, label?: string): Promise<void> {
   }
   await expect(title).toBeVisible()
   if (label && (await title.textContent()) !== label) {
+    if (await page.locator('.ws-map').count()) await page.locator('.ws-internal-stages summary').click()
     await page.locator(`.strip-box[title="${label}"]`).click()
     await expect(title.and(page.getByRole('heading', { name: label, exact: true })).or(summary)).toBeVisible()
     if (await summary.isVisible()) {

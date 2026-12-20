@@ -1,3 +1,4 @@
+import { CharacterStageFrame } from './CharacterStageFrame'
 import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
@@ -81,7 +82,7 @@ import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } fro
 import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
-  frameTimeChange,
+  frameTimeChange, mapWords,
   brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, runFailureWords, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
@@ -166,7 +167,7 @@ function useNow(on: boolean): number {
  * The profile line and the last bundle sent; read again whenever a version is sent (`key` changes), when the
  * window comes back to the front (the game may have written a newer profile), and on 다시 읽기 after a failure.
  */
-function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
+export function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
   const [info, setInfo] = useState<AssetGameInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
@@ -2033,6 +2034,18 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           // M38: a layered effect is fixed in the layer editor this stage screen already shows; closing the dialog is the way back.
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
+      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
+        bar={<>
+          <details className="ws-internal-stages">
+            <summary className="ws-btn">{mapWords.internal}</summary>
+            <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
+          </details>
+          {stage.def.id === '01-design' && <DesignMannequinReference root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} />}
+          {p.taskBack && <button type="button" className="ws-btn task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? '작업 화면으로 돌아가기'}</button>}
+        </>}
+        checks={(stage.checks?.checks ?? []).flatMap(({ ok, id, label, level, text }) => ok || level === 'notice' ? [] : [{ id, label, level, where: text }])}
+        onCheck={({ id }) => checks.select(checks.selected === id ? null : id)}
+        next={onEditor ? { id: 'editor', label: editLabel, disabledWhy: p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
@@ -2090,6 +2103,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
+      </>}>
       <div className="stage-body">
         <main className="stage-main">
           {stage.kindPanel?.layered ? <>
@@ -2351,12 +2365,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           )}
         </aside>
       </div>
+      </CharacterStageFrame>
     </div>
   )
 }
 
 /** 「방향 그림 더하기」: gives a character asked without directions a direction set, which adds 07 after this stage. */
-function AddDirections(p: {
+export function AddDirections(p: {
   root: string; assetId: string; sets: DirectionSetName[]; blocked: { set: DirectionSetName; why: string }[]
   setMessage: (m: string | null) => void; onAdded: () => void
 }): React.JSX.Element {
@@ -2406,7 +2421,7 @@ function modelBodies(items: BodyPlanItem[]): ModelBody[] {
  * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here (M12c);
  * only `meta.bodyPlan` changes, so 04, its motions and its export stay as they are.
  */
-function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+export function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [bodies, setBodies] = useState<ModelBody[] | null>(null)
   const [chosen, setChosen] = useState('')
@@ -2455,7 +2470,7 @@ function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; se
  * 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. M12d: without a
  * 모형 (`custom`), a 직접 구성 rig whose 05 the AI joints, for a body no plan fits (게).
  */
-function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+export function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [asking, setAsking] = useState(false)
   const add = async (): Promise<void> => {
@@ -2542,7 +2557,7 @@ function partEditWords(counts: PartEditCounts | null | undefined): string {
   return `옮긴 픽셀 ${counts.moved.toLocaleString()}개 · 가려진 칸 ${counts.hidden.toLocaleString()}개 · 옮긴 점 ${counts.points.toLocaleString()}개`
 }
 
-function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage }: {
+export function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage }: {
   root: string
   assetId: string
   required: boolean

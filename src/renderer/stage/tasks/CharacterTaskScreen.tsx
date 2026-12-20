@@ -1,5 +1,7 @@
+import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
+import { CharacterStageFrame } from '../CharacterStageFrame'
 import { DesignMannequinReference } from './DesignMannequinReference'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WorkProgress } from '../WorkProgress'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
@@ -90,32 +92,40 @@ function taskRun(task: CharacterTaskView, stages: readonly StageView[], runs: Ru
  * stays put); the address keeps the real stage and the todo focus. This screen owns the watching, the message and
  * the reload; the task bodies below only draw and act.
  */
-export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
-  const { root, assetId, view, taskId } = p
-  const runs = useAssetRuns(root, assetId)
-  const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
-  const task = view.tasks.find(({ id }) => id === taskId) ?? null
+export function useCharacterStyle(root: string, assetId: string, assetName: string, pixel: boolean, enabled: boolean, restart: () => void) {
   // W79: the asset's 화풍 판 in the asset line; 「새 판으로 다시」 and 「다른 화풍 고르기」 ask first, then 디자인 고르기 sends
   // the 시안 request (RESTART_DESIGN_KEY).
-  const styles = useDesignRedrawView(root, assetId)
+  const styles = useDesignRedrawView(root, assetId, enabled)
   const [restyle, setRestyle] = useState<{ ask: RestyleAsk; busy: boolean; error: string | null } | null>(null)
-  const [restartTick, setRestartTick] = useState(0)
   const doRestyle = async (ask: RestyleAsk): Promise<void> => {
     setRestyle({ ask, busy: true, error: null })
     const error = await styles.act({ kind: 'restyle', styleRef: ask.styleRef })
     if (error) return setRestyle({ ask, busy: false, error })
     setRestyle(null)
     sessionStorage.setItem(RESTART_DESIGN_KEY(assetId), '1')
-    if (taskId === 'design') setRestartTick((n) => n + 1)
-    else p.onStage('01-design')
+    restart()
   }
-  const styleLine = view.graph.method === 'pixel'
-    ? <StyleAssetLine root={root} name={p.assetName} view={styles.view} onReload={styles.reload} onAsk={(ask) => setRestyle({ ask, busy: false, error: null })} />
-    : <CharacterTaskAssetLine name={p.assetName} />
+  const styleLine = pixel
+    ? <StyleAssetLine root={root} name={assetName} view={styles.view} onReload={styles.reload} onAsk={(ask) => setRestyle({ ask, busy: false, error: null })} />
+    : <CharacterTaskAssetLine name={assetName} />
   const dialog = restyle ? (
     <RestyleDialog ask={restyle.ask} oldVersion={styleWord(styles.view?.style ?? null)} busy={restyle.busy} error={restyle.error}
       onCancel={() => setRestyle(null)} onConfirm={() => void doRestyle(restyle.ask)} />
   ) : null
+  return { styleLine: enabled ? styleLine : null, dialog }
+}
+
+export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
+  const { root, assetId, view, taskId } = p
+  const runs = useAssetRuns(root, assetId)
+  const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
+  const task = view.tasks.find(({ id }) => id === taskId) ?? null
+  const mapped = !!useContext(CharacterStageContext)?.map
+  const [restartTick, setRestartTick] = useState(0)
+  const { styleLine, dialog } = useCharacterStyle(root, assetId, p.assetName, view.graph.method === 'pixel', !mapped, () => {
+    if (taskId === 'design') setRestartTick((n) => n + 1)
+    else p.onStage('01-design')
+  })
   const frame = (
     <>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
@@ -335,18 +345,19 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   if (taskId === 'pose' && !viewingOld && !recordPicture) {
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-        {frame}
+        <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={words.chip.text} legacy={frame}>
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
           onOpenBody={p.onOpenBody} recheck={{ stageId: checkStage.def.id, ready: checks.recheckReady, run: checks.runCheck }}
           head={head} checks={checks.node} records={records} side={side} action={action} />
+        </CharacterStageFrame>
       </div>
     )
   }
   return (
     <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
-      {frame}
+      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={words.chip.text} legacy={frame}>
       <div className="task-body">
         <main className="task-main">
           {head}
@@ -363,6 +374,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           {side}
         </aside>
       </div>
+      </CharacterStageFrame>
     </div>
   )
 }

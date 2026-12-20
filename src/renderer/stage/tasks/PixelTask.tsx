@@ -346,7 +346,7 @@ export function PixelTask(p: {
             }} />
         ) : null
 
-  const command = (label: string, run: () => void, disabledWhy?: string | null): WorkspaceCommand => ({ id: label, label, run, disabledWhy })
+  const command = (label: string, run: () => void, disabledWhy?: string | null): WorkspaceCommand => ({ id: label, label, run, disabledWhy, pending: busy })
   const idle = () => undefined
   const clashCommand = (label: string, selection: typeof clashPick.choices | 'ai' | 'discard') =>
     command(label, () => {

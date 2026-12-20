@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { createAsset, openAsset, saveAssetMeta } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
-import { blankImage, setPixel } from '../../src/core/png'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
-import { CLEAN, JOINTS, PIXEL, TOUCH } from '../../src/core/stages/character'
+import { CLEAN, JOINTS, PIXEL, TOUCH, readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { versionRef } from '../../src/core/stages/state'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { backToTaskScreen, openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
@@ -29,6 +30,125 @@ async function seedQuarter(f: Awaited<ReturnType<typeof lnFixture>>) {
   await seedTouch(asset, picture, ['#ecb572', blue])
   return asset
 }
+
+test('W100 B3 · 지도에서 부위 리그 메뉴를 열고 모형과 방향을 더한다', async () => {
+  const f = await lnFixture('단계 더하기')
+  try {
+    await f.settings()
+    const { asset } = await createCharacter(f.library.root, { name: '몸 없음', request: '새 캐릭터', gameId: null })
+    const spec = await readCharacterSpec(asset)
+    await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, view: 'top', camera: 'top-down' } })
+    await f.run(async (page) => {
+      await button(page, '몸 없음').click()
+      const add = page.getByRole('dialog', { name: '단계 더하기' })
+      await page.locator('[data-tab=joints]').click()
+      await expect(add.getByRole('button', { name: '몸 틀 없이 부위 리그 더하기' })).toBeVisible()
+      await add.getByRole('button', { name: '닫기' }).click()
+      await page.locator('[data-tab=directions]').click()
+      await expect(add.getByRole('button', { name: /방향 그림 더하기/ })).toBeVisible()
+      await add.getByRole('button', { name: '닫기' }).click()
+      const blocks = page.locator('[data-tab=blocks]')
+      await blocks.click()
+      await expect(add.getByRole('combobox', { name: '모형 몸 틀' })).toBeVisible()
+      await add.getByRole('button', { name: '모형 단계 더하기' }).click()
+      await expect(add).toHaveCount(0)
+      await expect(blocks).toHaveAttribute('aria-current', 'step')
+      await expect(blocks).not.toContainText('더하기')
+      const directions = page.locator('[data-tab=directions]')
+      await directions.click()
+      await add.getByRole('button', { name: /방향 그림 더하기/ }).click()
+      await expect(directions).toHaveAttribute('aria-current', 'step')
+      await expect(page.locator('.ws-todo')).toContainText('방향')
+    })
+  } finally { await f.dispose() }
+})
+
+test('W100 B3 · 2D 그림과 PNG 한 장으로 시작한 캐릭터는 단계 화면을 유지한다', async () => {
+  const f = await lnFixture('지도 예외')
+  try {
+    await f.settings()
+    await createAsset(f.library, { name: '이차원', kind: 'character', method: 'paint' })
+    const picture = blankImage(32, 32)
+    for (let y = 8; y < 27; y++) for (let x = 11; x < 22; x++) setPixel(picture, x, y, blue)
+    const path = join(f.dir, 'picture.png')
+    await writeFile(path, encodePng(picture))
+    await importPicture(f.library, path, { name: '한 장' })
+    await f.run(async (page) => {
+      for (const name of ['한 장', '이차원']) {
+        await button(page, name).click()
+        await expect(page.locator('.stage-title h1')).toBeVisible()
+        await expect(page.locator('.ws-map')).toHaveCount(0)
+        await backToLibrary(page)
+      }
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('W100 B3 · 이름과 검사 설정, 내부 단계, 방향, 보내기를 한 틀에서 연다', async () => {
+  const f = await lnFixture('지도 메뉴', onboarding)
+  try {
+    await f.settings()
+    await f.run(async (page) => {
+      await page.setViewportSize({ width: 1280, height: 760 })
+      await button(page, '톨').click()
+      const map = page.locator('.ws-map')
+      await map.locator('[data-tab=touch]').click()
+      await page.locator('.ws-character-name').click()
+      await expect(page.getByRole('dialog', { name: '캐릭터 정보' })).toContainText('캐릭터 · 픽셀')
+      await page.keyboard.press('Escape')
+      await page.locator('.ws-checks-btn').click()
+      await button(page, '검사 설정').click()
+      const settings = page.getByRole('dialog', { name: '검사 설정' })
+      await expect(settings).toContainText('외곽선')
+      await expect(settings).toContainText('검사')
+      await page.keyboard.press('Escape')
+      await toStageScreen(page, '손질')
+      await toStageScreen(page, '픽셀')
+      await expect(map).toBeVisible()
+      const directions = map.locator('[data-tab=directions]')
+      await directions.click()
+      const add = page.getByRole('dialog', { name: '단계 더하기' })
+      await expect(add.getByRole('button', { name: /방향 그림 더하기/ })).toBeDisabled()
+      await expect(add.locator('#add-directions-why')).toContainText('옆모습 게임')
+      await add.getByRole('button', { name: '닫기' }).click()
+      await map.locator('[data-tab=send]').click()
+      await expect(page.getByRole('table', { name: '보낼 판' })).toBeVisible()
+      await expect(map).toBeVisible()
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('W100 B3 · 없는 부위 판을 가리킨 걷기 작업본만 열기 실패', async () => {
+  const f = await lnFixture('앞 판이 없는 동작', onboarding)
+  try {
+    await f.settings()
+    const asset = await openAsset(f.library, tolId)
+    const walk = new StageStore<PixelDocument>(asset, `motion-${asset.meta.motions['걷기']}`)
+    const draft = await walk.readDraft()
+    const source = draft.origin!.inputs[0]
+    expect(source.stageId).toBe('06-parts')
+    source.version = 9999
+    await writeFile(join(walk.dir, 'draft.json'), JSON.stringify(draft))
+    await f.run(async (page) => {
+      await button(page, '톨').click()
+      const map = page.locator('.ws-map')
+      await map.locator('[data-tab^=motion-]').click()
+      await expect(page.getByRole('alert').filter({ hasText: '걷기 작업본' })).toContainText(/9999|부위/)
+      await map.locator('[data-tab=touch]').click()
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+      await expect(page.getByText(/걷기 작업본을 열지/)).toHaveCount(0)
+      await map.locator('[data-tab=design]').click()
+      await expect(page.locator('[data-workspace-design]')).toBeVisible()
+    })
+    expect((await walk.readDraft()).origin).toEqual(draft.origin)
+  } finally {
+    await f.dispose()
+  }
+})
 
 test('K01a · 톨과 픽셀 없는 쿼터 두발의 일 화면, 동작 진입과 방향 이름', async () => {
   const f = await lnFixture('옛 캐릭터 왕복', onboarding)

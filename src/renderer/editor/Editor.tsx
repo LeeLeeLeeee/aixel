@@ -49,7 +49,7 @@ import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, TagEditor, tagsAt, type TagDraft } from './Timeline'
 import { useAssetRuns, type Crumb } from '../common/TopBar'
-import { isEnded, stageRun, workerLabel } from '../stage/words'
+import { isEnded, mapWords, stageRun, workerLabel } from '../stage/words'
 import { GUIDE_SHAPES, useGuideTools, useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
@@ -59,6 +59,7 @@ import { IconButton, type IconName } from '../common/IconButton'
 import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
 import { assetViewOf, placeOf, rememberAssetView, rememberPlace } from '../workspace/place'
+import { CharacterStageFrame } from '../stage/CharacterStageFrame'
 import type { CharacterSlots } from '../workspace/assets/types'
 import { BodyLines, FenceOverlay, usePartFence, PartRows, partsPicture, withoutParts } from '../workspace/assets/PartRows'
 import '../workspace/assets/assets.css'
@@ -1161,10 +1162,12 @@ export function Editor({
   if (!view) {
     return (
       <div className="app">
-        <EditorHeader name="" stage="" onBack={onBack} crumbs={[libraryCrumb]} />
+        <CharacterStageFrame navigation={character} root={target.root} onLibrary={onBack} state={openError?.text ?? mapWords.loading}
+          legacy={<EditorHeader name="" stage="" onBack={onBack} crumbs={[libraryCrumb]} />}>
         {layerExitDialog}
         <p className="note ed-open-note">{openError ? `편집기 열기 실패 · ${openError.text}` : '작업본 읽는 중…'}</p>
         <ErrorDetail detail={openError?.detail} className="ed-open-detail" />
+        </CharacterStageFrame>
       </div>
     )
   }
@@ -1765,6 +1768,7 @@ export function Editor({
       viewMenu={viewMenu}
       showCanvasBackground
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
+      asset={character?.asset}
       goal={layerPaint ? undefined : character?.goal} map={layerPaint ? undefined : character?.map} todo={layerPaint ? undefined : character?.todo}
       tasks={layerPaint ? [] : character?.tasks ?? [{ tasks: taskRows.length ? taskRows : [{ id: 'now', label: plainStage(view.stageLabel), status: '지금', current: true }] }]}
       toolWidth={partStage ? 640 : undefined}

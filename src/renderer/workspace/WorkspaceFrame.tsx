@@ -1,6 +1,9 @@
 import { RunButton } from '../common/RunChoice'
 import { RunLoginButton } from '../common/RunLoginHelp'
-import { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CharacterAdd, CharacterChecks, CharacterName, CharacterNotices } from './assets/CharacterOptions'
+import { useFinishShown } from '../common/finish'
+import { CharacterStageContext } from './assets/CharacterStage'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, useTip } from '../common/IconButton'
 import { TopBar, type Crumb } from '../common/TopBar'
 import { menuStatus, stageTabs, tabStatus, WORKSPACE_SIZE, type WorkspaceCheck, type WorkspaceCommand, type WorkspaceCrumbMenu, type WorkspaceRow, type WorkspaceTask, type WorkspaceTaskGroup, type CharacterNavigation } from './contract'
@@ -18,7 +21,7 @@ export const ToolsFolded = createContext(false)
  * menus, and the check list and edit history open at the canvas's bottom left. The timeline is there only when the
  * screen has time (cuts, layers, part rows with playback); without it the picture takes its 180.
  */
-export function WorkspaceFrame(p: CharacterNavigation & {
+export function WorkspaceFrame(props: CharacterNavigation & {
   root: string | null
   crumbs: Crumb[]
   /** F: menus right after the path, one per choice (「걷기 ▾」, 「오른쪽 ▾」). */
@@ -75,7 +78,16 @@ export function WorkspaceFrame(p: CharacterNavigation & {
   /** Dialogs of the kind (shortcuts and the like), drawn over the frame. */
   children?: React.ReactNode
 }): React.JSX.Element {
-  const [open, setOpen] = useState<'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
+  const inherited = useContext(CharacterStageContext)
+  const asset = props.asset ?? inherited?.asset
+  const nav = inherited?.map && !props.map ? inherited : props
+  const p = asset ? { ...props, ...nav, checks: props.checks ?? [],
+    checkDetail: <><CharacterChecks asset={asset} />{props.checkDetail}</> } : props
+  const [finished, showFinish] = useFinishShown()
+  const viewMenu = asset ? [...props.viewMenu ?? []] : props.viewMenu
+  if (asset?.onDetail && !viewMenu?.some(item => item.id === 'stage')) viewMenu?.push({ id: 'stage', label: mapWords.stage, run: asset.onDetail })
+  if (asset?.view.graph.finish?.settings) viewMenu?.push({ id: 'finish', label: mapWords.finish, on: finished, run: () => showFinish(!finished) })
+  const [open, setOpen] = useState<'name' | `add:${string}` | 'goal' | 'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
@@ -116,7 +128,7 @@ export function WorkspaceFrame(p: CharacterNavigation & {
     <div className={['ws', character ? 'ws-character' : '', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
       style={{ '--ws-right': `${rightWidth}px` } as React.CSSProperties}>
       <div className="ws-top">
-        <TopBar crumbs={p.crumbs} root={p.root} localWork={p.localWork} after={p.crumbMenus?.map((m) => (
+        <TopBar crumbs={asset ? p.crumbs.slice(0, 1) : p.crumbs} root={p.root} localWork={p.localWork} after={asset || p.crumbMenus ? <>{asset && <CharacterName asset={asset} open={open === 'name'} toggle={() => toggle('name')} />}{p.crumbMenus?.map((m) => (
           <span key={m.id} className="crumb-wrap ws-menu-wrap" data-ws-menu>
             <span className="crumb-sep">/</span>
             <button type="button" className="ws-crumb-menu" aria-haspopup="menu" aria-expanded={open === `crumb:${m.id}`}
@@ -125,12 +137,12 @@ export function WorkspaceFrame(p: CharacterNavigation & {
             </button>
             {open === `crumb:${m.id}` ? <CommandMenu label={m.menuLabel} items={m.items} done={() => setOpen(null)} /> : null}
           </span>
-        ))}>
+        ))}</> : undefined}>
           {menu('edit', '편집', p.editMenu)}
-          {menu('view', '보기', p.viewMenu, canvasBackground)}
+          {menu('view', '보기', viewMenu, canvasBackground)}
         </TopBar>
       </div>
-      {p.map && p.todo ? <StepMap goal={p.goal} goalOpen={open === 'goal'} toggleGoal={() => toggle('goal')}
+      {p.map && p.todo ? <StepMap asset={asset} onAdd={(id) => toggle(`add:${id}`)} goal={p.goal} goalOpen={open === 'goal'} toggleGoal={() => toggle('goal')}
         map={p.map} todo={p.todo} state={p.state} detail={p.stateDetail}
         next={p.next} showBlock={() => {
           const first = p.checks?.find((check) => check.level === 'block')
@@ -152,6 +164,7 @@ export function WorkspaceFrame(p: CharacterNavigation & {
       <ToolsFolded.Provider value={timeline !== null}>
         <nav className="ws-tools" aria-label="도구">{p.tools}</nav>
       </ToolsFolded.Provider>
+      {asset && open?.startsWith('add:') && <CharacterAdd key={open} asset={asset} step={open.slice(4)} close={() => setOpen(null)} />}
       <section className="ws-canvas" aria-label="그림" data-canvas-background={canvasBackground}>
         {character && p.bar ? <>
           <div className="ws-bar ws-character-tools" role="toolbar" aria-label={mapWords.tools}><div className="ws-bar-tools">{p.bar}</div></div>
@@ -176,12 +189,13 @@ export function WorkspaceFrame(p: CharacterNavigation & {
                 </li>
               )) : <li className="ws-check-none">막힘·알림 없음</li>}
             </ul>
+            {asset && <div className="ws-pop-body"><CharacterNotices asset={asset} /></div>}
             <div className="ws-pop-foot">
               {p.onFixCheck && p.checks.length > 0 ? <button type="button" className="ws-btn" onClick={() => {
                 setOpen(null)
                 p.onFixCheck?.()
               }}>편집기에서 손질</button> : null}
-              {p.checkDetail ? <button type="button" className="ws-btn" onClick={() => setOpen('checkDetail')}>검사 설정</button> : null}
+              {p.checkDetail ? <button type="button" className="ws-btn" onClick={() => setOpen('checkDetail')}>{mapWords.settings}</button> : null}
               {p.checkActions?.map((action) => (
                 <button key={action.id} type="button" className="ws-btn" disabled={!!action.disabledWhy} title={action.disabledWhy ?? undefined} onClick={action.run}>{action.label}</button>
               ))}
@@ -189,7 +203,7 @@ export function WorkspaceFrame(p: CharacterNavigation & {
             </div>
           </div>
         ) : open === 'checkDetail' && p.checkDetail ? (
-          <div className="ws-pop ws-pop-history" role="dialog" aria-label="검사 설정" data-ws-menu>
+          <div className="ws-pop ws-pop-history" role="dialog" aria-label={mapWords.settings} data-ws-menu>
             <div className="ws-pop-body">{p.checkDetail}</div>
             <div className="ws-pop-foot">
               <button type="button" className="ws-btn" onClick={() => setOpen('checks')}>검사 목록</button>

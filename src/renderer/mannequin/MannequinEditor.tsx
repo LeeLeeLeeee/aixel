@@ -1,3 +1,4 @@
+import { CharacterStageFrame } from '../stage/CharacterStageFrame'
 import { shortcutKey } from '../common/shortcutKey'
 import { modeHelp } from './modeHelp'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -670,9 +671,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   const depth = (def: PartDef): number => def.parent && template ? 1 + depth(template.parts.find((p) => p.id === def.parent) ?? { ...def, parent: null }) : 1
 
-  return (
-    <div className="app ed-app sc-app mq-app" onKeyDown={key}>
-      <EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} title="모형 맞추기" onBack={leave(onBack)}>
+  const actions = <>
         {onStage && <button type="button" className="ed-toggle sc-head-btn" onClick={leave(onStage)}>단계 화면으로</button>}
         <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">손질 그림에 맞추기</button>
         <MoreMenu>
@@ -710,7 +709,12 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
           <PoseTaskLink confirmWhy={stage?.confirmWhy} onPoseTask={onPoseTask ? leave(onPoseTask) : undefined} />
         </>}
-      </EditorHeader>
+  </>
+  return (
+    <div className="app ed-app sc-app mq-app" onKeyDown={key}>
+      <CharacterStageFrame root={root} onLibrary={leave(onBack)} leave={leave} state={confirmWhy ?? versionWords}
+        legacy={<EditorHeader name={view?.name ?? MANNEQUIN_STAGE_LABEL} stage={MANNEQUIN_STAGE_LABEL} title="모형 맞추기" onBack={leave(onBack)}>{actions}</EditorHeader>}
+        bar={<div className="ed-head-right">{actions}</div>}>
       <div className="ed-body mq-body">
         <nav className="mq-parts" aria-label="부위">
           <span className="mq-group-label">부위 · {template?.label ?? ''}</span>
@@ -809,6 +813,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           </section>
         </aside>
       </div>
+      </CharacterStageFrame>
     </div>
   )
 }
