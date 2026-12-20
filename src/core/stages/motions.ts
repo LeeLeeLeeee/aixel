@@ -408,7 +408,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const lastReason = lastNote ? { version: confirmed!.version, reason: lastNote, same: !!review && !!lastReview && reviewNoWords(lastReview.report) === reviewNoWords(review.report) } : null
   const handConflicts = await handConflictView(stage, draft)
   const handCarried = await handCarryView(stage, draft)
-  const polish = polished && draft ? await polishView(stage, polished, draft.document, handCuts, settings) : undefined
+  const polish = polished && draft ? await polishView(stage, polished, draft.document, settings, handCuts) : undefined
   const modelDraft = polish && (confirmed ? confirmed.source === 'model-draft' : (await lookOf(asset)).copies.some(c => isPoseCopy(settings, c)))
   const pictureIssueCount = polish
     ? polish.frames.reduce((n, f) => n + Object.values(f.checks).filter(value => value > 0).length, 0)

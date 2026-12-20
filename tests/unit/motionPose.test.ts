@@ -8,6 +8,7 @@ import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks } from 
 import { restoreCutOrder } from '../../src/shared/motionPose'
 import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
 import { blankImage, setPixel, pixelAt } from '../../src/core/png'
+import { polishVisibility } from '../../src/core/stages/motionPolishView'
 import { exposedFill } from '../../src/core/stages/motionDraftPicture'
 import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../../src/core/methods/pixel/depthShade'
 
@@ -108,6 +109,26 @@ describe('캐릭터용 동작 사본', () => {
     const reversed = check(['hand_r', 'hand_r', 'hand_l'])
     expect(visibleChecks([{ ...cut, occluded: reversed, hands: ['hand_l'] }], false)).toEqual([['발 가림', '디딤발 가림']])
     expect(check(['hand_r', 'unmapped', right]).has('hand_l')).toBe(false)
+  })
+  it('다듬기 검토에서 편집한 층 순서와 실제 겹침으로 손발 가림을 다시 판정한다', () => {
+    const model = posedModel(fit, {})
+    const masks = partSilhouettes(fit, model, 64, 64)
+    const a = masks.get('hand_l')!.indexOf(1), b = masks.get(left)!.indexOf(1)
+    const part = (bone: string, j: number) => {
+      const image = blankImage(64, 64)
+      setPixel(image, j % 64, Math.floor(j / 64), '#ffffff')
+      return { id: bone, bone, image }
+    }
+    const parts = [part('hand_l', a), part(left, b), part('hand_r', a), part(right, b)]
+    const cut = { visible: { hand_l: 0, foot_l: 0 }, feet: [left], hands: ['hand_l'], support: [left], legBottom: null, soleBottom: null }
+    const hidden = blankImage(64, 64)
+    const checked = polishVisibility(parts, hidden, cut, { fit, model })
+    expect(visibleChecks([checked], false)).toEqual([[]])
+    expect(pixelAt(hidden, a % 64, Math.floor(a / 64))).toBe('#00c9ff')
+    expect(visibleChecks([polishVisibility(parts, blankImage(64, 64), cut)], false)).toEqual([['발 가림', '디딤발 가림', '손 가림']])
+    parts.push(part('hand_l', b))
+    const edited = polishVisibility(parts, blankImage(64, 64), { ...cut, visible: { hand_l: 1, foot_l: 0 } }, { fit, model })
+    expect(visibleChecks([edited], false)).toEqual([['발 가림', '디딤발 가림']])
   })
   it('덮은 그림이 모형 실루엣보다 크면 부위 중심의 깊이를 쓴다', () => {
     const top = { ...fit, view: { elevation: 90, azimuth: 0 }, ground: { x: 32, y: 32 } }
