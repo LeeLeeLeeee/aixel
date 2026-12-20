@@ -2,11 +2,10 @@ import { expect, test } from '@playwright/test'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { readCharacterTasks } from '../../src/core/stages/characterTasks'
-import { confirmPoseTask, preparePose } from '../../src/core/stages/poseTaskWork'
 import { versionRef } from '../../src/core/stages/state'
 import type { CharacterTaskTarget } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
 
@@ -16,21 +15,7 @@ test('몸을 처음부터 다시 맞추고 새 손질 판에 연결해 확정한
   try {
     const asset = await openAsset(fixture.library, assetId)
     const target: CharacterTaskTarget = { root: asset.lib.root, assetId, taskId: 'pose' }
-    // The onboarding copy predates the stored starting cut used by the refit preview.
-    const options = { pythonPath: process.env.AIXEL_TEST_PYTHON }
-    await preparePose(target, { kind: 'calculate', newCut: true }, options)
-    const { pose } = await readCharacterTasks(target)
-    if (pose?.recut) {
-      await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: pose.recut.sourceHash } }, options)
-    }
-    const ready = await readCharacterTasks(target)
-    const task = ready.tasks.find(({ id }) => id === 'pose')
-    expect(task?.confirmHash, task?.confirmWhy ?? '시험용 몸을 확정할 수 있어야 합니다.').toBeTruthy()
-    const checks = ready.pose?.confirmReason?.checks
-    await confirmPoseTask(target, {
-      confirmHash: task!.confirmHash!,
-      ...(checks && { note: { reason: '시험용 몸을 확인했습니다.', checks } })
-    })
+    await prepareRefitCopy(target)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const stages = [MANNEQUIN_STAGE, '05-joints', '06-parts'].map((id) => new StageStore<PixelDocument>(asset, id))
     const versions = () => Promise.all(stages.map((stage) => stage.latestVersion()))

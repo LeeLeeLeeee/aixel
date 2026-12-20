@@ -13,6 +13,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { setGoal } from '../../src/core/stages/motionPick'
 import { prepareTaskFixture } from './taskFixture'
 import { button, launchTaskApp, openPage, pictureTools, pixelReady, pythonPath, RED, spirit, touchWorkspace } from './w74Tasks'
+import { prepareRefitCopy } from './refitFixture'
 import { tallCopy } from './w81AssetFixture'
 import { currentStage, openStage } from './w82Tabs'
 
@@ -131,10 +132,12 @@ test('S07b 이전 기준의 다섯 픽셀을 표시하고 몸 미리보기를 �
 })
 
 test('S07c 새 손질을 확정한 뒤 몸 화면에서 이전 판을 선택할 수 있다', async () => {
+  test.setTimeout(120_000)
   const { fixture, assetId, open } = await tallCopy('B5 몸 선택')
   try {
     const asset = await openAsset(fixture.library, assetId)
     const target = { root: fixture.library.root, assetId, taskId: 'pose' } as const
+    await prepareRefitCopy(target)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const latest = await touch.latestVersion()
     if (!latest) throw new Error('톨의 손질 확정판이 없습니다')
