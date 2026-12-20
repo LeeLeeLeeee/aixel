@@ -457,6 +457,9 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
+    // The old pose task hosts both the model and the editor it opens. Keep its selection while switching between them.
+    const source = screen.kind === 'editor' && origin?.kind === 'stage' ? characterWant(origin, library.assets) : null
+    const workKind = source?.kind === 'blocks' && source.fromModel ? source.kind : want.kind
     const runVisit = screen.kind === 'motion' || screen.kind === 'stage' ? screen.runVisit ?? 0 : 0
     return <CharacterWork assetName={nameOf(assetId)}
       checkFocus={screen.kind === 'stage' && screen.todoFocus?.kind === 'check' ? screen.todoFocus : undefined}
@@ -467,7 +470,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         }
         if (layerExitGuard.current) return layerExitGuard.current(go)
         go()
-      }} keyboardTarget={keyboardTarget} key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+      }} keyboardTarget={keyboardTarget} key={`${assetId}/${workKind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
       onModel={() => {

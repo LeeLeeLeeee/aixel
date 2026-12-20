@@ -28,8 +28,8 @@ import { expectMotion, openStage } from './w82Tabs'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 /** 병정: a biped with a model and parts, its 손질 confirmed as a picture the first model already fits. */
-async function soldier(root: string): Promise<string> {
-  const { asset } = await createCharacter(root, { name: '병정', request: '사람', gameId: null, partRig: 'biped', mannequin: true })
+async function soldier(root: string, name = '병정'): Promise<string> {
+  const { asset } = await createCharacter(root, { name, request: '사람', gameId: null, partRig: 'biped', mannequin: true })
   const box = blankImage(64, 64)
   for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(box, x, y, '#c0602e')
   const fit = initialFit('humanoid', { azimuth: 270, elevation: 0 }, box)
@@ -113,6 +113,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const assetId = await soldier(lib.root)
+    await soldier(lib.root, '두 번째 병정')
     const app = await launch(temp, lib.root)
     try {
       const page = await app.firstWindow()
@@ -199,7 +200,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await expect(hand).toHaveAttribute('aria-pressed', 'true')
       await expect(button('밀어 보기 · 켬')).toBeEnabled()
       await button('편집기로 · 점 옮기기').click()
-      await expect(page.locator('.ed-mark-label')).toHaveText(`왼 손목 (${wrist.x + 1}, ${wrist.y})`)
+      await expect(page.locator('.ed-mark-label')).toHaveText(`왼손 뿌리 (${wrist.x + 1}, ${wrist.y})`)
       const moved = await readJoints()
       const markBox = (await mark.boundingBox())!
       const endX = markBox.x + markBox.width / 2 - step
@@ -226,6 +227,17 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       const parts = await new StageStore<PixelDocument>(asset, PARTS).readVersion(1)
       expect(parts.inputs).toContainEqual(versionRef(asset, joints))
       await expect(page.locator('.task-card').filter({ hasText: '동작 만들기' })).toContainText('자세 확인 1판 기준')
+
+      await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      await button('두 번째 병정').click()
+      await expect(page.locator('.ws-tab, .ws-task, .task-screen').first()).toBeVisible()
+      if (await page.locator('.task-screen').count()) await toTaskScreen(page, '자세 확인')
+      else await openStage(page, /^자세 확인$/)
+      await expect(button('처음 모형 그대로 쓰기')).toBeVisible()
+      await expect(hand).toHaveCount(0)
+      await expect(submit).toBeDisabled()
+      await toTaskScreen(page, '픽셀 손질')
+      await expect(button('처음 모형 그대로 쓰기')).toHaveCount(0)
     } finally {
       await app.close()
     }
@@ -423,7 +435,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await page.keyboard.press('ControlOrMeta+z')
       await expect(panel.getByRole('button', { name: '3 · 사각형' })).toHaveCount(0)
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
-      await page.getByRole('button', { name: /^(자세 확인으로 돌아가기|돌아가서 다시 자르기)$/ }).click()
+      await button('자세 확인으로 돌아가기').click()
       await button('울타리 그리기').click()
       await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
@@ -486,7 +498,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect(panel.getByRole('button', { name: '머리 · 도형 2' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '몸통 · 도형 1' })).toBeVisible()
 
-      await page.getByRole('button', { name: /^(자세 확인으로 돌아가기|돌아가서 다시 자르기)$/ }).click()
+      await button('자세 확인으로 돌아가기').click()
       const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
       const directions = structuredClone(touch.document)
       directions.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: directions.frames[0].id }, flip: {} })
