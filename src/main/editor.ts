@@ -87,6 +87,13 @@ export function registerEditorIpc(): void {
       await s.restoreVersion(version, draftHash)
       return `${version}판에서 새 작업본을 만들었습니다`
     }))
+  ipcMain.handle(EDITOR_IPC.inputRecords, (e, target: EditorTarget, version: number | null) => {
+    const open = sessions.get(e.sender.id)
+    if (!open || open.root !== target.root || open.asset.meta.assetId !== target.assetId || open.stage.stageId !== target.stageId) {
+      throw new Error('이 편집기는 닫혔습니다.')
+    }
+    return open.inputRecords(version)
+  })
   handleErrorIpc(EDITOR_IPC.addReference, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) =>
     run(e.sender, target, async (s) => {
       const win = BrowserWindow.fromWebContents(e.sender)

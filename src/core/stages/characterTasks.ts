@@ -84,6 +84,17 @@ async function guideCounts(asset: AssetHandle, document: PixelDocument, layer: R
   })
 }
 
+export async function readRecordedInput(asset: AssetHandle, ref: InputRef) {
+  if (typeof ref.assetId !== 'string' || !/^[\w-]+$/.test(ref.assetId) || !/^[a-z0-9][a-z0-9_-]*$/.test(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
+    throw new Error('기록한 단계나 판 번호가 올바르지 않습니다.')
+  }
+  const owner = ref.assetId === asset.meta.assetId ? asset : await openAsset(asset.lib, ref.assetId)
+  const stage = new StageStore(owner, ref.stageId)
+  const used = await stage.readVersion(ref.version)
+  if (used.version !== ref.version || ref.hash !== used.documentHash) throw new Error('해시나 판 번호가 바뀌었습니다.')
+  return { stage, used }
+}
+
 export async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
   const visited = new Set<string>()
   const inputs: InputRef[] = []
@@ -95,13 +106,7 @@ export async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: I
     visited.add(key)
     inputs.push(ref)
     try {
-      const owner = ref.assetId === asset.meta.assetId ? asset : await openAsset(asset.lib, ref.assetId)
-      if (!/^[a-z0-9][a-z0-9_-]*$/.test(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
-        throw new Error('기록한 단계나 판 번호가 올바르지 않습니다.')
-      }
-      const stage = new StageStore(owner, ref.stageId)
-      const used = await stage.readVersion(ref.version)
-      if (used.version !== ref.version || ref.hash !== used.documentHash) throw new Error('해시나 판 번호가 바뀌었습니다.')
+      const { stage, used } = await readRecordedInput(asset, ref)
       const latest = await stage.latestVersion()
       stale ||= latest?.version !== ref.version || latest.documentHash !== ref.hash
       for (const input of used.inputs) await visit(input)

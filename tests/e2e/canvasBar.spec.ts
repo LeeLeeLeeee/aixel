@@ -1,14 +1,19 @@
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { StageStore } from '../../src/core/stage'
 import { hashJson } from '../../src/core/hash'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
+import { appendDesignCandidates, confirmStage, createCharacter, openStage as readStage, pickCandidate } from '../../src/core/stages'
+import { addDesignRender, versionRef } from '../../src/core/stages/state'
+import { sceneSettingsHash } from '../../src/core/methods/scene/document'
+import { importScene } from '../../src/core/methods/scene/import'
+import type { PictureSet } from '../../src/shared/assetInputs'
+import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { motionStageId } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
 import { lnFixture, onboarding } from './w74LnFixture'
@@ -91,6 +96,21 @@ test('B4 동작의 기준 그림 비교, 단축키와 한 미리 보기 창', as
         await expect(page.locator('[aria-label="그림 견주기"]')).toContainText(label)
         await off.click()
       }
+      const cuts = page.locator('.wt-cut')
+      const pencil = page.getByRole('navigation', { name: '도구', exact: true }).getByRole('button', { name: /연필/ })
+      await expect(pencil).toBeEnabled()
+      await bar.getByRole('button', { name: /^견줄 그림 ·/ }).click()
+      await bar.getByRole('button', { name: '다음 컷 2', exact: true }).click()
+      await bar.getByRole('button', { name: '밀어 보기', exact: true }).click()
+      await expect(pencil).toBeDisabled()
+      await cuts.last().click()
+      await expect(cuts.last()).toHaveAttribute('aria-pressed', 'true')
+      await expect(off).toHaveAttribute('aria-pressed', 'true')
+      await cuts.first().click()
+      await expect(cuts.first()).toHaveAttribute('aria-pressed', 'true')
+      await expect(off).toHaveAttribute('aria-pressed', 'true')
+      await expect(pencil).toBeEnabled()
+      await expect(bar.getByRole('button', { name: /^견줄 그림 ·/ })).not.toContainText('다음 컷')
       await version(page).click()
       await doc(page).getByText(/지난 실행/).click()
       await page.keyboard.press('Escape')
@@ -169,6 +189,90 @@ test('B4 옛 동작의 게임 크기와 복원 전 작업본·확정 판을 확�
       expect(JSON.parse(await readFile(join(store.dir, 'attempts', `${hashJson(draft)}.json`), 'utf8'))).toEqual(draft)
       expect(await store.listVersions()).toEqual(versions)
       expect(await versionBytes()).toEqual(confirmedBefore)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('B4 동작 판에서 다른 에셋의 시안 렌더와 카메라 기록을 읽는다', async () => {
+  const { fixture, assetId, open } = await tallCopy('B4 렌더 기록', { keepMotions: true })
+  try {
+    const { library } = fixture
+    const source = await importScene(library, {
+      file: resolve('tests/fixtures/m9-3d/Kenney-character-a.glb'), name: '3D 원본'
+    })
+    for (const stageId of [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera]) {
+      const target = { root: library.root, assetId: source.meta.assetId, stageId }
+      await confirmStage(target, (await readStage(target)).draft!.documentHash)
+    }
+    const camera = await new StageStore<SceneDocument>(source, SCENE_STAGES.camera).readVersion(1)
+    const scene = camera.document
+    const input = { assetId: source.meta.assetId, stageId: SCENE_STAGES.camera, version: camera.version, hash: camera.documentHash }
+    const { width, height } = scene.renderSettings.canvas
+    const image = blankImage(width, height)
+    for (let y = 20; y < 90; y++) for (let x = 40; x < 80; x++) setPixel(image, x, y, '#0044cc')
+    const blob = { hash: (await source.blobs.put(encodePng(image), 'png')).hash, ext: 'png' as const }
+    const take = scene.takes[0]
+    const pictureSet: PictureSet = {
+      schemaVersion: 1, view: scene.camera.view, baseDirection: scene.camera.baseDirection,
+      canvas: scene.renderSettings.canvas, anchor: scene.renderSettings.anchor, loop: false,
+      directions: scene.camera.directions.map(({ id }) => ({ id, frames: take.frames.map((frame) => ({ ...frame, blob })) }))
+    }
+    const render: NonNullable<SceneDocument['render']> = {
+      takeId: take.id, input, settingsHash: sceneSettingsHash(scene), pictureSet, pictureSetHash: hashJson(pictureSet),
+      renderer: { name: 'fixture', version: '1' }, context: { webglRenderer: 'fixture', pixelRatio: 1, antialiasSamples: 0 },
+      cuts: scene.camera.directions.map(({ id: direction }) => ({ direction, frame: 0, projection: {
+        bounds: { left: 40, top: 20, right: 80, bottom: 90 }, anchor: scene.renderSettings.anchor, depthClipped: false
+      } }))
+    }
+    const store = new StageStore<SceneDocument>(source, SCENE_STAGES.render)
+    const origin = { inputs: [input], startedFrom: input }
+    const first = await store.createDraft({ ...scene, render }, 'human', origin)
+    const rendered = await store.commitVersion('human')
+    await store.replaceDraft({ ...scene, render: { ...render, renderer: { name: 'fixture', version: '2' } } }, 'human', origin, first)
+    expect((await store.commitVersion('human')).version).toBe(2)
+
+    const asset = await openAsset(library, assetId)
+    const design = { root: library.root, assetId, stageId: '01-design' }
+    const { baseDirection: direction } = pictureSet
+    const seeded = await addDesignRender(design, {
+      assetId: source.meta.assetId, stageId: rendered.stageId, version: rendered.version, hash: rendered.documentHash
+    }, { design: { direction, frame: 0 }, directions: [{ id: direction, frames: [{ frame: 0, durationMs: 100 }] }], loop: false })
+    const picked = await pickCandidate(design, seeded.design!.candidates.at(-1)!.id)
+    await confirmStage(design, picked.draft!.documentHash)
+    const designVersion = (await new StageStore<PixelDocument>(asset, design.stageId).latestVersion())!
+    const name = Object.keys(asset.meta.motions)[0]
+    const motion = new StageStore<PixelDocument>(asset, motionStageId(asset.meta.motions[name]))
+    const draft = await motion.readDraft()
+    const inputs = [...(draft.origin?.inputs ?? []), versionRef(asset, designVersion)]
+    await motion.replaceDraft(draft.document, 'human', { ...draft.origin, inputs, startedFrom: draft.origin?.startedFrom ?? null }, draft)
+    const archived = await motion.commitVersion('human', inputs)
+
+    await open(async (page) => {
+      await page.setViewportSize({ width: 1280, height: 760 })
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      if (!(await tools(page).isVisible())) await openStage(page, name)
+      await expectMotion(page, name)
+      for (const number of [null, archived.version]) {
+        await version(page).click()
+        if (number !== null) {
+          await doc(page).getByRole('button', { name: `${number}판`, exact: true }).click()
+          await expect(version(page)).toContainText(`${number}판`)
+          await version(page).click()
+        }
+        await doc(page).getByText('안에 남은 기록', { exact: true }).click()
+        const records = doc(page).getByRole('table')
+        const renderedRow = records.getByRole('row', { name: /3D 원본 · 렌더/ })
+        await expect(renderedRow).toContainText('1판')
+        await expect(renderedRow).toContainText('사람이 확정')
+        await expect(renderedRow).not.toContainText('2판')
+        await renderedRow.getByText('1판', { exact: true }).click()
+        await expect(renderedRow.getByRole('img')).toHaveAttribute('src', `data:image/png;base64,${encodePng(image).toString('base64')}`)
+        await expect(records.getByRole('row', { name: /3D 원본 · 조명과 카메라/ })).toContainText('사람이 확정')
+        await version(page).click()
+        await expect(doc(page)).toHaveCount(0)
+      }
     })
   } finally {
     await fixture.dispose()

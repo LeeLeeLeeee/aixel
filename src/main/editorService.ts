@@ -29,7 +29,7 @@ import type { JsonValue } from '../core/json'
 import { pngUrl, preview } from '../core/stages/pictures'
 import { graphLock, readPinned, versionRef } from '../core/stages/state'
 import { JOINTS } from '../core/stages/character'
-import { traceInputs } from '../core/stages/characterTasks'
+import { readRecordedInput, traceInputs } from '../core/stages/characterTasks'
 import { stageGraph } from '../core/stages/kinds'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
 import { addRigWeaponChanges } from '../core/stages/rigWeapon'
@@ -47,7 +47,7 @@ import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
-import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
+import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorInputRecord, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
 
@@ -410,7 +410,7 @@ export class EditorSession {
       docHash: hash,
       ...(workspace && MOTION_STAGE.test(this.stage.stageId) && { motionVersions: await this.readMotionVersions() }),
       ...(workspace && canRestoreVersion(this.stage.stageId) && { versionRestore: {
-        draftHash: hashJson(draft), inputs: draft.origin?.inputs ?? [], startedFrom: draft.origin?.startedFrom ?? null, pending: draft.origin?.pending === true
+        draftHash: hashJson(draft), pending: draft.origin?.pending === true
       } }),
       history,
       canUndo: draft.history.done.length > 0,
@@ -423,6 +423,41 @@ export class EditorSession {
       rig,
       ...(drawn && { drawn })
     }
+  }
+
+  async inputRecords(version: number | null): Promise<EditorInputRecord[]> {
+    if (!canRestoreVersion(this.stage.stageId)) throw new Error('이 단계에서는 판 기록을 펼칠 수 없습니다.')
+    if (version !== null && (!Number.isSafeInteger(version) || version < 1)) throw new Error('올바른 판 번호를 골라 주세요.')
+    const origin = version === null ? (await this.stage.readDraft()).origin : await this.stage.readVersion(version)
+    const refs = [...(origin?.inputs ?? [])]
+    if (origin && 'startedFrom' in origin && origin.startedFrom) refs.unshift(origin.startedFrom)
+    const rows: EditorInputRecord[] = []
+    const seen = new Set<string>()
+    const graphs = new Map<string, Promise<Awaited<ReturnType<typeof stageGraph>> | null>>()
+    for (const ref of refs) {
+      const { assetId, stageId, version, hash } = ref
+      const key = JSON.stringify([assetId, stageId, version, hash])
+      if (seen.has(key)) continue
+      seen.add(key)
+      const pinned = await readRecordedInput(this.asset, ref).catch(() => null)
+      if (!pinned) {
+        rows.push({ ref, stageLabel: stageLabel(stageId), assetName: null, record: null })
+        continue
+      }
+      const { stage, used } = pinned
+      refs.push(...used.inputs)
+      const graph = graphs.get(assetId) ?? stageGraph(stage.asset).catch(() => null)
+      graphs.set(assetId, graph)
+      const label = (await graph)?.stages.find(({ id }) => id === stageId)?.label ?? stageLabel(stageId)
+      const picture = stage.method.id === 'pixel'
+        ? preview(stage.asset, used.document as PixelDocument)
+        : stage.method.renderPreview(used.document, { blobs: stage.asset.blobs, stage: { asset: stage.asset, id: stageId } }).then(pngUrl)
+      rows.push({
+        ref, stageLabel: label, assetName: assetId === this.asset.meta.assetId ? null : stage.asset.meta.name,
+        record: { preview: await picture.catch(() => null), runId: used.runId ?? null, committedAt: used.committedAt }
+      })
+    }
+    return rows
   }
 
   private async readMotionVersions(): Promise<EditorVersion[]> {

@@ -10,6 +10,7 @@
 .dw-asking .ws.ws-no-timeline:not(.ws-character) { grid-template-rows: 40px 72px minmax(0, 1fr) 0 40px; }
 .dw-asking .ws-character-tools { height: 72px; }
 .dw-asking .ws-character-picture { top: 72px; }
+.dw-asking .ws-character-picture-two { top: 124px; }
 .dw-asking .ws-bar-tools { align-self: stretch; }
 .dw .ws-bar-tools .run-choice { flex: 0 1 auto; grid-template-columns: minmax(118px, 150px); grid-auto-flow: column; grid-auto-columns: minmax(96px, 150px); }
 @media (max-width: 1368px) {

@@ -19,7 +19,7 @@ import {
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
-import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorView } from '../../shared/editor'
+import type { EditorAction, EditorInputRecord, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorVersion, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { shapeCopyName } from '../../shared/rig'
 import { DitherPanel } from './DitherDialog'
@@ -71,9 +71,46 @@ import { BodyLines, FenceOverlay, usePartFence, PartRows, partsPicture, withoutP
 import '../workspace/assets/assets.css'
 import type { StageCheck, StageView } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
+import type { RunView } from '../../shared/runs'
 import { EditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
 import './editor.css'
+
+function InputRecords({ target, stageLabel, version, runs }: {
+  target: EditorTarget; stageLabel: string; version: EditorVersion | undefined; runs: readonly RunView[]
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [records, setRecords] = useState<EditorInputRecord[] | null | 'error'>(null)
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    void window.aixelEditor.editorInputRecords(target, version?.version ?? null).then((rows) => {
+      if (current) setRecords(rows)
+    }, () => {
+      if (current) setRecords('error')
+    })
+    return () => { current = false }
+  }, [open, target, version?.version])
+
+  return <details className="task-records" onToggle={({ currentTarget }) => setOpen(currentTarget.open)}>
+    <summary>{canvasWords.records}</summary>
+    <table className="task-records-table">
+      <thead><tr><th scope="col">단계</th><th scope="col">판</th><th scope="col">누가 · 언제</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">{stageLabel}</th>
+          <td>{version ? `${version.version}판` : canvasWords.draft}</td>
+          <td>{version ? recordWho(version, runs, formatDay) : '확정 전'}</td>
+        </tr>
+        {!Array.isArray(records) ? <tr><td colSpan={3}>{records === 'error' ? '기록을 읽지 못했습니다.' : '기록 읽는 중'}</td></tr>
+          : records.map(({ ref, assetName, stageLabel, record }) => <tr key={JSON.stringify([ref.assetId, ref.stageId, ref.version, ref.hash])}>
+            <th scope="row">{assetName ? `${assetName} · ` : ''}{innerStageName(ref.stageId, stageLabel)}</th>
+            <td>{record?.preview ? <details><summary>{ref.version}판</summary><img className="px" src={record.preview} alt={`${ref.version}판 그림`} /></details> : `${ref.version}판`}</td>
+            <td>{record ? recordWho(record, runs, formatDay) : '기록 없음'}</td>
+          </tr>)}
+      </tbody>
+    </table>
+  </details>
+}
 
 type Tool = DrawingTool | RigTool
 type CellHandler = ComponentProps<typeof Canvas>['onCell']
@@ -516,6 +553,12 @@ export function Editor({
       width: view.width, height: view.height, cells: frame.cells
     }] : []
   }) : []
+  const lostComparison = wsCompareTarget?.startsWith('neighbor:') && !frameTargets.some(({ id }) => id === wsCompareTarget)
+  const lostCanvasTarget = canvasTarget?.startsWith('neighbor:') && !frameTargets.some(({ id }) => id === canvasTarget)
+  useLayoutEffect(() => {
+    if (lostComparison) setWsCompareTarget(null)
+    if (lostCanvasTarget) setCanvasTarget(null)
+  }, [lostComparison, lostCanvasTarget])
   const pictureTarget = pictureTargets.find(({ id }) => id === wsCompareTarget)
   const pictureSize = usePictureSize(pictureTarget?.src)
   const targetSize = pictureTarget?.size ?? pictureSize
@@ -1852,25 +1895,6 @@ export function Editor({
       return result
     }, () => { if (mounted.current) setRestoringVersion(false) }, 'history')
   }
-  const recordInputs = oldVersion?.inputs ?? restoreVersion?.inputs ?? []
-  const startedFrom = oldVersion ? null : restoreVersion?.startedFrom
-  const recordRefs = startedFrom && !recordInputs.some(({ hash, stageId }) => hash === startedFrom.hash && stageId === startedFrom.stageId)
-    ? [startedFrom, ...recordInputs] : recordInputs
-  const recordRows = []
-  const pendingRecords = [...recordRefs]
-  const seenRecords = new Set<string>()
-  for (const ref of pendingRecords) {
-    const { assetId, stageId, version, hash } = ref
-    const key = `${assetId}/${stageId}/${version}/${hash}`
-    if (seenRecords.has(key)) continue
-    seenRecords.add(key)
-    const stage = assetId === target.assetId ? sources?.stages.find(({ def }) => def.id === stageId) : null
-    const currentStage = assetId === target.assetId && stageId === target.stageId
-    const record = (currentStage ? versions : stage?.versions)?.find((row) => row.version === version && row.documentHash === hash)
-    if (record) pendingRecords.push(...record.inputs)
-    const label = currentStage ? view.stageLabel : stage?.def.label ?? stageId
-    recordRows.push({ key, name: innerStageName(stageId, label), version, record })
-  }
   const endedRuns = sources?.runs ?? []
   const restoringBlocked = restoringVersion || restoreVersion?.pending || confirmingDraft ||
     runs.some((entry) => entry.target.stageId === target.stageId && !isEnded(entry))
@@ -1896,22 +1920,8 @@ export function Editor({
           disabledWhy: !oldVersion ? '판을 먼저 골라 주세요'
             : restoringBlocked ? '작업 중' : null, run: restoreOldVersion }] : [])
       ],
-      records: restoreVersion && <details className="task-records">
-        <summary>{canvasWords.records}</summary>
-        <table className="task-records-table">
-          <thead><tr><th scope="col">단계</th><th scope="col">판</th><th scope="col">누가 · 언제</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">{view.stageLabel}</th>
-              <td>{oldVersion ? `${oldVersion.version}판` : canvasWords.draft}</td>
-              <td>{oldVersion ? recordWho(oldVersion, endedRuns, formatDay) : '확정 전'}</td></tr>
-            {recordRows.map(({ key, name, version, record }) => <tr key={key}>
-              <th scope="row">{name}</th>
-              <td>{record?.preview ? <details><summary>{version}판</summary><img className="px" src={record.preview} alt={`${version}판 그림`} /></details> : `${version}판`}</td>
-              <td>{record ? recordWho(record, runs, formatDay) : '기록 없음'}</td>
-            </tr>)}
-          </tbody>
-        </table>
-      </details>,
+      records: restoreVersion && <InputRecords target={target} stageLabel={view.stageLabel} version={oldVersion}
+        key={oldVersion?.version ?? restoreVersion.draftHash} runs={runs} />,
       pastRuns: <PastRuns inCanvasBar runs={endedRuns} />
     },
     displays,
