@@ -155,11 +155,11 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       const state = page.locator('.ws-state')
       const status = page.locator('.ws-checks-btn')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await expect(page.locator('.ws-tabs')).toBeVisible({ timeout: 60_000 })
-      // 「몸과 동작」의 첫 탭.
-      await expect(page.locator('.ws-tabs .ws-tab-name').first()).toHaveText('덩어리')
-      await openStage(page, '덩어리')
-      await expect(currentStage(page)).toHaveText('덩어리')
+      await expect(page.locator('.ws-map')).toBeVisible({ timeout: 60_000 })
+      // 몸 단계의 첫 탭.
+      await expect(page.locator('.ws-map [aria-label="몸"] .ws-tab-name').first()).toHaveText('모형')
+      await openStage(page, '모형')
+      await expect(currentStage(page)).toHaveText('모형')
       await expect(next).toHaveText('덩어리 확인')
       await expect(status).toHaveText('검사 전')
       await expect(row(page, '머리')).toContainText('남음')
@@ -249,22 +249,23 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await next.click()
       await expect(next).toHaveText('관절·부위 요청 · AI')
 
-      // 요청 중: 탭은 관절·부위, 경과 시간, 「그만두기」, 고칠 수 없음. 그만두면 칠은 그대로.
+      // 요청 중에는 관절 탭에 경과 시간과 「멈추기」가 보이고 칠을 고칠 수 없다. 멈추면 칠은 그대로.
       await expect(next).toBeEnabled()
       const saved = (await open(page, target)).directions[0].sheet
       expect(saved.paint.brush[torso]).toBe('head')
       const painted = JSON.stringify(saved)
       await ai.mode('slow')
       await next.click()
-      await expect(next).toHaveText('그만두기', { timeout: 20_000 })
-      await expect(currentStage(page)).toHaveText('관절·부위')
-      await expect(state).toHaveText(/요청 중 · \d:\d\d|대기 중/)
+      const stop = page.getByRole('button', { name: '멈추기', exact: true })
+      await expect(stop).toBeVisible({ timeout: 20_000 })
+      await expect(currentStage(page)).toHaveText('관절')
+      await expect(state).toHaveText(/AI (관절·부위 맞추는 중|대기 중) · \d+:\d\d/)
       await expect(row(page, '머리')).toContainText('요청 중')
       await expect(page.getByRole('button', { name: '되돌리기' })).toBeDisabled()
       await shot(page, '3-asking')
-      await next.click()
+      await stop.click()
       await expect(state).toHaveText('그만둠 · 덩어리 그대로', { timeout: 20_000 })
-      await expect(currentStage(page)).toHaveText('덩어리')
+      await expect(currentStage(page)).toHaveText('모형')
       expect(JSON.stringify((await open(page, target)).directions[0].sheet)).toBe(painted)
 
       // 실패: 이유와 「다시 요청」, 칠은 그대로.
@@ -280,7 +281,8 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(state).toHaveText('후보 · 받기 전')
-      await expect(currentStage(page)).toHaveText('관절·부위')
+      await expect(page.locator('.top-runs')).toContainText('받을 결과 1')
+      await expect(currentStage(page)).toHaveText('관절')
       expect((await page.locator('.ws-palette').boundingBox())!.width).toBe(192)
       await expect(row(page, '머리')).toContainText(/관절 \d+ · 부위 \d+/)
       await expect(page.getByRole('region', { name: '덩어리' })).toContainText('덩어리 밖 관절0')
@@ -292,8 +294,8 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       expect(calls).toContain('model_reasoning_effort="medium"')
 
       // 다시 읽기를 끝내기 전에는 이전 후보를 받거나 버릴 수 없다.
-      await openStage(page, '자세')
-      await expect(currentStage(page)).toHaveText('자세')
+      await openStage(page, '부위')
+      await expect(currentStage(page)).toHaveText('부위')
       await expect(page.locator('.bk-picture')).toHaveCount(0)
       await app.evaluate(({ ipcMain }) => {
         const { _invokeHandlers: handlers } = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> }
@@ -305,7 +307,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
           return original(...args)
         })
       })
-      await openStage(page, '덩어리')
+      await openStage(page, '모형')
       await expect(page.getByText('덩어리 읽는 중')).toBeVisible()
       await expect(page.getByRole('button', { name: /^(받기|덩어리 고치기|버리기)$/ })).toHaveCount(0)
       await app.evaluate(({ ipcMain }) => ipcMain.emit('test:release-open'))
@@ -330,6 +332,7 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(discardRemaining.or(editJoints)).toBeVisible({ timeout: 60_000 })
       if (await discardRemaining.isVisible()) await discardRemaining.click()
       await expect(editJoints).toBeVisible({ timeout: 60_000 })
+      await expect(page.locator('.top-runs')).not.toContainText('받을 결과')
       const received = await open(page, target)
       expect(received.accepted).toBe(true)
       expect(received.candidate).toBeNull()
@@ -337,6 +340,33 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       expect([pose.joints, pose.parts].map((x) => x?.origin?.runId)).toEqual([candidate.runId, candidate.runId])
       await shot(page, '7-accepted')
       await expect(state).toHaveText('부위 새로 자름 · 관절에서 확인')
+    })
+  } finally {
+    await copy.fixture.dispose()
+  }
+})
+
+test('W100 관절·부위 후보를 받을 결과로 세고 버리면 뺀다', async () => {
+  test.setTimeout(150_000)
+  const copy = await tallCopy('W100 관절·부위 후보')
+  try {
+    const { root } = copy.fixture.library
+    await blocksAi(root)
+    await copy.open(async (page) => {
+      const next = page.locator('.ws-next')
+      const top = page.locator('.top-runs')
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await openStage(page, '모형')
+      await expect(next).toHaveText('덩어리 확인')
+      await paintSix(page, await open(page, { root, assetId: copy.assetId }))
+      await next.click()
+      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 90_000 })
+      await expect(top).toContainText('받을 결과 1')
+      await page.getByRole('button', { name: '덩어리 고치기' }).click()
+      await expect(next).toHaveText('관절·부위 요청 · AI')
+      await expect(top).not.toContainText('받을 결과')
     })
   } finally {
     await copy.fixture.dispose()

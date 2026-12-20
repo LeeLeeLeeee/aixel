@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { libraryPaths } from '../../src/core/library'
 import { tallCopy } from './w81AssetFixture'
 
 test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그림 받기', async () => {
@@ -62,6 +63,10 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       await expect(state).toHaveText(clock)
       await expect(top).toContainText('↻ 걷기 그리는 중')
       await capture('waiting')
+      const active = await page.evaluate(async ({ root, assetId }) =>
+        (await window.aixelRuns.assetRuns(root, assetId)).find((r) => r.state === 'running'), { root, assetId })
+      const record = join(libraryPaths.asset(root, assetId), 'runs', active!.runId, 'run.json')
+      await expect.poll(async () => JSON.parse(await readFile(record, 'utf8')).view.progress.generation).toEqual({ count: 1, limit: 1 })
       await writeFile(gate, '')
       await expect(top).toContainText('받을 결과 1', { timeout: 45_000 })
       await expect(page.locator('.ws-todo')).toContainText('규칙 위반 · 그림을 2번 생성함')

@@ -6,6 +6,18 @@ import type { RunEnd } from '../runEndWords'
 
 type Job = PickInfo['jobs'][number]
 
+/** A press may span several directions. Only the displayed stage owns its clock, warning and login help. */
+export function pressRun(job: Job | null, name: string, dir: Direction | null, runs: readonly RunView[]): RunView | undefined {
+  if (job?.name !== name) return
+  const stageId = job.stages.find((s) => s.dir === dir)?.stageId
+  if (!stageId) return
+  const stage = runs.filter((r) => r.target.stageId === stageId)
+  const live = stage.find((r) => r.state === 'running' || r.state === 'queued')
+  if (live || job.running) return live
+  if (job.stop?.runId) return stage.find((r) => r.runId === job.stop?.runId)
+  return job.stop?.stageId === stageId ? stage[0] : undefined
+}
+
 /** The drawing a press stopped on and left to take: its stage run is done and waits on 받기 or 버리기. */
 export interface LeftResult {
   stageId: string

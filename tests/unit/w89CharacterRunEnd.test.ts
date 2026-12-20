@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { PickInfo } from '../../src/shared/motions'
-import type { RunView } from '../../src/shared/runs'
+import { runNeedsLogin, type RunView } from '../../src/shared/runs'
 import { touchStageId } from '../../src/renderer/editor/StagePanels'
 import { DRAWN_FIT_STOP } from '../../src/shared/motions'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy } from '../../src/renderer/workspace/assets/motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, runEndWhy } from '../../src/renderer/workspace/assets/motionRunEnd'
 import { RUN_END_WORDS } from '../../src/renderer/workspace/runEndWords'
 
 type Job = PickInfo['jobs'][number]
@@ -31,6 +31,20 @@ function job(patch: Partial<Job> = {}): Job {
 }
 
 describe('W89 a1 · 캐릭터 작업 화면의 실행 끝 상태', () => {
+  it('새 동작 화면은 고른 이름과 방향의 실행만 보여 주고, 이어 만들기는 중단된 실행을 찾는다', () => {
+    const active = job({ running: true })
+    const running = run('live', west, { state: 'running', decision: null })
+    const failed = run('login', east, { state: 'failed', decision: null, failure: { reason: 'not logged in', detail: null } })
+    const runs = [running, run('later', east), failed]
+    expect(pressRun(active, '걷기', 'w', runs)).toBeUndefined()
+    expect(pressRun(active, active.name, 'e', runs)).toBeUndefined()
+    expect(pressRun(active, active.name, 'w', runs)).toBe(running)
+    const stopped = job({ stop: { stageId: east, text: '로그인 실패', at: 'now', runId: failed.runId } })
+    expect(pressRun(stopped, stopped.name, 'e', runs)).toBe(failed)
+    expect(runNeedsLogin(pressRun(stopped, stopped.name, 'e', runs))).toBe(true)
+    expect(pressRun(stopped, stopped.name, null, runs)).toBeUndefined()
+  })
+
   it('1 · 멈춘 만들기의 결과는 그 만들기가 멈춘 실행으로만 찾고, 상태는 그 결과를 따른다', () => {
     const stopped = job({ stop: { stageId: east, text: `오른쪽 · 컷 그리기 멈춤: ${DRAWN_FIT_STOP}`, at: 'now', runId: 'r-east' } })
     const runs = [run('r-east', east), run('r-west', west, { baseHash: 'h2' }), run('r-base', base, { decision: 'accepted' })]

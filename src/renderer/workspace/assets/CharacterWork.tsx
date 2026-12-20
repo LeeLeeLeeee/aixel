@@ -27,7 +27,7 @@ import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
-import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, runEndWhy, type LeftResult } from './motionRunEnd'
+import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, runEndWhy, type LeftResult } from './motionRunEnd'
 import { usePlanWork } from './usePlanWork'
 import { useMotionSource, type MotionMaking } from './MotionSource'
 import { BlocksWork, type BlocksStage } from './blocks/BlocksWork'
@@ -186,7 +186,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   /** Bumped after a confirm or a build so the editor opens the stage again. */
   const [opened, setOpened] = useState(0)
   /** The motion a 「○○ 만들기」 started: opened when its build is done. */
-  const [building, setBuilding] = useState<{ name: string; dir: Direction | null; resuming: boolean } | null>(null)
+  const [building, setBuilding] = useState<{ name: string; dir: Direction | null } | null>(null)
   /** The AI that draws the new motion's cuts, as on the old 「이 캐릭터에 만들기」. */
   const runChoice = useRunChoice('none', null, { root, assetId })
   const runs = useAssetRuns(root, assetId)
@@ -556,11 +556,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   }, [place, root, assetId])
 
   // While a motion is being made, read again every second; open it when its build is done.
-  const job = building ? read?.list.pick?.jobs.find((j) => j.name === building.name) ?? null : null
   // A press going on that this screen did not start (it was left meanwhile, or 「그래도 만들기」 went on with it).
   const goingName = read?.list.pick?.jobs.find((j) => j.running)?.name ?? null
   useEffect(() => {
-    if (goingName && !building) setBuilding({ name: goingName, dir, resuming: true })
+    if (goingName && !building) setBuilding({ name: goingName, dir })
   }, [goingName, !building])
   const settleBuilding = (next: Read | null): void => {
     const done = building && next?.list.pick?.jobs.find((j) => j.name === building.name)
@@ -572,7 +571,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     // W89 a1: the drawing the press stopped on (its 크기·잘림 check) opens on its direction, the candidate over its cuts:
     // only from the place waiting on the press (리뷰 2). A motion being edited stays; the screen shown says it.
     const result = pressResult(done, runsNow.current)
-    const waitingPlace = /^(?:new|resume):/.test(placeRef.current)
+    const waitingPlace = placeRef.current === `new:${done.name}` || placeRef.current === `resume:${done.name}`
     if (result && !waitingPlace) {
       if (placeRef.current !== result.stageId) {
         const where = directions.find((d) => d.dir === result.dir)?.label ?? '기준 방향'
@@ -671,11 +670,14 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const goingNow = read?.list.pick?.jobs.find((j) => j.running) ?? null
   const source = useMotionSource({
     root, assetId, list: read?.list ?? null, motions: read?.list.motions ?? [], seed: place?.kind === 'new' ? place.name : '걷기', dir, cleanup,
-    busy, buildingName: place?.kind === 'new' ? building?.name ?? goingNow?.name ?? null : null, setBusy, setNote: (text) => setNote(text),
+    busy, buildingName: place?.kind === 'new' && place.name === (building?.name ?? goingNow?.name) ? place.name : null, setBusy, setNote: (text) => setNote(text),
     makeWhy: poseReading ? '자세 읽는 중' : !poseConfirmedNow ? '자세 확정 먼저' : goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     planWhy: goingNow ? `「${goingNow.name}」 만드는 중` : busy ?? runChoice.why,
     runWorker: () => { saveTool(runChoice.choice.tool); return { type: 'cli', choice: runChoice.choice } },
-    onBuilding: (name, resuming) => setBuilding({ name, dir, resuming }),
+    onBuilding: (name, resuming) => {
+      setBuilding({ name, dir })
+      setPlace({ kind: 'new', name, resume: resuming })
+    },
     onOpenDraft: (stageId) => {
       if (!read) return
       setSendOpen(false)
@@ -684,10 +686,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     },
     onResume: (name) => {
       setSendOpen(false)
-      const result = pressResult(read?.list.pick?.jobs.find((j) => j.name === name), runs)
+      const job = read?.list.pick?.jobs.find((j) => j.name === name)
+      const result = pressResult(job, runs)
       if (result) return openResult(result)
-      const refused = read?.list.pick?.jobs.find((j) => j.name === name)?.steps?.find((step) => step.refused)
-      if (refused) setDir(refused.dir)
+      const refused = job?.steps?.find((step) => step.refused)
+      const stopped = refused ?? job?.stages.find((s) => s.stageId === job.stop?.stageId)
+      if (stopped) setDir(stopped.dir)
       setPlace(refused ? { kind: 'motion', stageId: refused.stageId } : { kind: 'new', name, resume: true })
     },
     onPick: (name) => { setSendOpen(false); setPlace({ kind: 'new', name }) },
@@ -732,8 +736,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const dirLabel = directions.find((d) => d.dir === shownDir)?.label ?? '기준 방향'
   const going = list.pick?.jobs.find((j) => j.running) ?? null
 
-  const resuming = place.kind === 'new' && place.resume && building?.resuming && job?.name === place.name ? job : null
-  const continuing = resuming ?? (place.kind === 'new' && place.resume ? unfinishedJob(list, place.name) : null)
+  const job = place.kind === 'new' && going?.name === place.name ? going : null
+  const continuing = place.kind === 'new' && place.resume ? job ?? unfinishedJob(list, place.name) : null
+  const selectedRun = place.kind === 'new' ? pressRun(continuing ?? job, place.name, shownDir, runs) : undefined
   const pathBase = currentBase ?? (continuing ? motionIn(list, continuing.name, null) : null)
   const pathJob = list.pick?.jobs.find((j) => j.name === pathBase?.name)
   const draftMotion = (current ?? pathBase)?.canDiscard ? current ?? pathBase : null
@@ -788,7 +793,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       saveTool(runChoice.choice.tool)
       const started = await window.aixelMotions.resumePick({ root, assetId }, name, { type: 'cli', choice: runChoice.choice }, replan)
       if (!started) return
-      setBuilding({ name: started.job.name, dir: direction, resuming: true })
+      setBuilding({ name: started.job.name, dir: direction })
       setNote(`「${started.job.name}」 이어서 만드는 중`)
       await load()
     } catch (e) {
@@ -969,7 +974,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
     const relevant = motionStage ? stageRuns : runs.filter((r) => {
-      if (place.kind === 'new') return job?.stages.some((s) => s.stageId === r.target.stageId)
+      if (place.kind === 'new') return r === selectedRun
       if (blocks) return r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks')
       return (current === 'joints' || current === 'pose') && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
     })
@@ -977,7 +982,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     return { tasks: [], goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, run, history: runs, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
       const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)
@@ -1004,7 +1009,6 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const result = job?.running ? null : pressResult(left, runs)
     const end = job?.running ? null : pressEnd(left, runs)
     const stoppedRun = left?.stop?.runId ? runs.find(({ runId }) => runId === left.stop?.runId) : null
-    const retrying = job?.running && runs.find((run) => reconnectingWords(run) && job.stages.some(({ stageId }) => stageId === run.target.stageId))
     const blocked = left?.steps?.filter((step) => step.loop?.length === 2) ?? []
     const boundary = blocked.find((step) => step.stageId === (place.stageId ?? left?.stop?.stageId)) ?? blocked[0]
     const replan = boundary?.replan
@@ -1027,7 +1031,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     slots = {
       crumbMenus, ...navigation(),
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
-      state: job?.running ? reconnectingWords(retrying || null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
+      state: job?.running ? reconnectingWords(selectedRun ?? null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
       stateDetail: !job?.running && !boundary && !end && !left && poseConfirmed ? source?.stateDetail : undefined,
       note: resultWords ?? (boundary ? `${boundary.label} · ${boundary.text}` : end && left ? stopWords(left, directions, runs) : null),
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,

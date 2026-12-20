@@ -47,7 +47,7 @@ import { createAiDraft, openAiDraft, removeAiDraft } from '../../core/aiDraft'
 import { assertCurrentMethodRun, setMethodRun, withMethodRunLock } from '../../core/ai/methodAccess'
 import type { KeyRing } from '../../core/ai/keys'
 import { openAsset, type AssetHandle } from '../../core/asset'
-import { finishTransfer } from '../../core/stages/blocks'
+import { finishTransfer, pendingBlockRun } from '../../core/stages/blocks'
 import { launchBlockJob, finishBlockJob } from '../../core/stages/blockJob'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
@@ -1302,6 +1302,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
           if (limit && e.generationId && !generations.has(e.generationId)) {
             generations.add(e.generationId)
             l.record.view.progress.generation = { count: generations.size, limit }
+            void save(l).catch(() => undefined)
             changed = true
           }
           if (e.session) agy?.sessions.add(e.session)
@@ -1855,6 +1856,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     await load(root)
     const mine = libraryRuns(root)
     const byNumber = (a: Live<P, S>, b: Live<P, S>): number => b.record.view.number - a.record.view.number
+    const results = mine.map((l) => l.record.view).filter(isAssetRun)
+      .filter((run) => run.state === 'done' && run.worker.type === 'cli')
+    const blockAssets = new Map(results.filter((r) => r.task.kind === 'blocks' && !r.task.transfer)
+      .map(({ target }) => [target.assetId, target]))
+    // An asset may have been removed or its candidate may be unreadable. Keep the other results available.
+    const candidates = new Set(await Promise.all([...blockAssets.values()].map((target) => pendingBlockRun(target).catch(() => null))))
     return {
       limit: limits.cli + limits.app,
       running: mine.filter((l) => l.record.view.state === 'running').map((l) => l.record.view),
@@ -1862,8 +1869,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         .filter((l) => l.record.view.state === 'queued')
         .sort(startOrder)
         .map((l) => l.record.view),
-      pending: mine.map((l) => l.record.view).filter(isAssetRun)
-        .filter((run) => run.state === 'done' && run.decision === 'waiting' && run.worker.type === 'cli')
+      pending: results.filter((run) => run.decision === 'waiting' || candidates.has(run.runId))
         .sort((a, b) => b.number - a.number),
       recent: mine
         .filter((l) => ended(l.record.view.state))

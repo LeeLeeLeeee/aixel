@@ -19,7 +19,7 @@ export function generationWarning(run?: Pick<RunView, 'progress'>): string | nul
 }
 
 export function aiRun(run: RunView): boolean {
-  return run.worker.type === 'cli' && !run.sheetRunId && !(run.task.kind === 'redo' && run.task.fillFrom)
+  return run.worker.type === 'cli' && (!run.sheetRunId || run.sheetRunId === run.runId) && !(run.task.kind === 'redo' && run.task.fillFrom)
 }
 
 type Task = RunView['task']['kind']

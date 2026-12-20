@@ -985,6 +985,7 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
     const spawnedAt = Date.now()
     await rewrite(s, started.run.runId, (record) => {
       record.view.state = 'running'
+      record.view.progress.generation = { count: 2, limit: 1 }
       record.owner = { pid: child.pid, processStartedAt: spawnedAt, runner: 'elsewhere' }
     })
     const ai = openAiDraft(s.stage.asset, '04-touch', started.run.runId)
@@ -994,7 +995,10 @@ describe('runner: owners, overlapping starts, decisions cut short (review)', () 
     const exited = new Promise((r) => child.once('exit', r))
     child.kill('SIGKILL')
     await exited
-    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({ state: 'failed', failure: { reason: '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.' } })
+    expect((await later.assetRuns(s.lib.root, s.assetId))[0]).toMatchObject({
+      state: 'failed', failure: { reason: '앱이 꺼져 실행이 끝난 것을 확인하지 못했습니다.' },
+      progress: { generation: { count: 2, limit: 1 } }
+    })
     expect(await ai.hasDraft()).toBe(false)
   })
 

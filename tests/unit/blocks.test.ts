@@ -59,7 +59,8 @@ async function fixture() {
   await script('cp proposal.json result.json')
   const options = { resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON }
   const bridge = { ...defaultBridge, tileWorkspaceOptions: async () => options }
-  const runs = createRunner({ bridge, keys: new KeyRing(), mcpUrl: async () => '', toolPaths: { codex } })
+  const restart = () => createRunner({ bridge, keys: new KeyRing(), mcpUrl: async () => '', toolPaths: { codex } })
+  const runs = restart()
   const args = [runs, options, target] as const
   const view = await blocks(...args, 'open')
   const d = view.directions[0]
@@ -74,7 +75,7 @@ async function fixture() {
     const x = c % 64, y = Math.floor(c / 64)
     d.sheet.paint.brush[c] = y < 16 ? 'head' : y >= 36 ? x < 32 ? 'leg_r' : 'leg_l' : x < 29 ? 'arm_r' : x >= 35 ? 'arm_l' : 'torso'
   }
-  return { touch, choice, view, d, runs, request, wait, save, args, target, asset, script }
+  return { touch, choice, view, d, runs, restart, request, wait, save, args, target, asset, script }
 }
 
 it('빈 곳과 오래된 저장, 순환 연결, 방향의 중복 배정을 막는다', async () => {
@@ -91,7 +92,7 @@ it('빈 곳과 오래된 저장, 순환 연결, 방향의 중복 배정을 막�
 })
 
 it('빈 작업에서 후보를 받아 자세 검사를 남기고 중복 받기를 막는다', async () => {
-  const { view, d, save, request, wait, asset, runs, args, target, script } = await fixture()
+  const { view, d, save, request, wait, asset, runs, restart, args, target, script } = await fixture()
   await script(`"$AIXEL_TEST_PYTHON" - <<'PY'
 import json
 d=json.load(open('proposal.json'))
@@ -101,12 +102,15 @@ PY`)
   const id = (await request((await save(view.hash)).hash)).runId!
   const next = await wait(id)
   expect(runs.get(id)?.message).toContain('준비')
+  expect((await runs.queue(target.root)).pending.map(r => r.runId)).toEqual([id])
+  expect((await restart().queue(target.root)).pending.map(r => r.runId)).toEqual([id])
   expect(next.candidate).toMatchObject({ outside: [], emptyParts: [], problems: [] })
   expect((await snapshot(asset)).parts).toBeFalsy()
   const accept = { runId: id, hash: next.hash, candidateHash: next.candidate!.hash }
   await expect(blocks(...args, 'accept', { ...accept, candidateHash: 'old' })).rejects.toThrow()
   const accepted = await blocks(...args, 'accept', accept)
   expect(accepted).toMatchObject({ accepted: true, runId: null })
+  expect((await runs.queue(target.root)).pending).toEqual([])
   expect(accepted.directions[0].changedIds).toEqual([])
   await expect(blocks(...args, 'accept', accept)).rejects.toThrow()
   const pose = await snapshot(asset)
@@ -186,6 +190,7 @@ PY`)
   expect(candidate?.emptyParts).toHaveLength(1)
   await expect(blocks(...args, 'accept', { hash, runId, candidateHash: candidate!.hash })).rejects.toThrow('고쳐')
   expect((await blocks(...args, 'discard', { hash, runId })).candidate).toBeNull()
+  expect((await runs.queue(args[2].root)).pending).toEqual([])
   expect((await snapshot(asset)).parts).toBeFalsy()
 }, 30000)
 

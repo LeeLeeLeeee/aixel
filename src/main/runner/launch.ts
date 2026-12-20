@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { z } from 'zod'
 import { runEffort, type RunChoice, type RunFailure, type RunTool } from '../../shared/runs'
 import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
-import { oneLine } from './activity'
+import { commandForms, oneLine } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
 
 export const MCP_NAME = 'aixel'
@@ -115,7 +115,7 @@ export function claudeRuleProblem(spec: LaunchSpec): string | null {
 }
 
 /** One exact command as Bash rules: written plainly and with every word in double quotes (as a prompt shows it). */
-const commandRules = (argv: string[]): string[] => [`Bash(${argv.join(' ')})`, `Bash(${argv.map((w) => (/^\d+$/.test(w) ? w : `"${w}"`)).join(' ')})`]
+const commandRules = (argv: string[]): string[] => commandForms(argv).map((cmd) => `Bash(${cmd})`)
 
 export function claudeImageTurn(prompt: string, images: Buffer[]): string {
   const content = [

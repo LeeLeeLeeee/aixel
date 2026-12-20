@@ -86,8 +86,12 @@ function codexLimit(message: string): CodexLimit | undefined {
 
 export type StreamFormat = 'claude' | 'codex' | 'agy'
 
+export const commandForms = (argv: string[]): string[] =>
+  [argv.join(' '), argv.map((w) => (/^\d+$/.test(w) ? w : `"${w}"`)).join(' ')]
+
 /** One reader per run (Claude refusals refer back to the tool call by id). */
 export function createLineReader(format: StreamFormat, generationCommand?: string[]): (line: string) => LineEvent[] {
+  const imageCommands = generationCommand ? commandForms(generationCommand) : []
   const tools = new Map<string, string>()
   const reads = new Map<string, string>()
   const denied = new Set<string>()
@@ -108,8 +112,7 @@ export function createLineReader(format: StreamFormat, generationCommand?: strin
         if (block.type === 'text' && text(block.text).trim()) return [{ activity: `AI: ${oneLine(plainText(text(block.text)))}` }]
         if (block.type !== 'tool_use') return []
         const name = text(block.name)
-        if (name === 'Bash' && generationCommand && isObject(block.input) &&
-            text(block.input.command).trim() === `"${generationCommand[0]}" "${generationCommand[1]}" ${generationCommand[2]}`) {
+        if (name === 'Bash' && isObject(block.input) && imageCommands.includes(text(block.input.command).trim())) {
           imageCalls.add(text(block.id))
         }
         tools.set(text(block.id), deniedTool(name, block.input))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createLineReader } from '../../src/main/runner/activity'
-import { generationWarning, usualTime, waitText } from '../../src/renderer/workspace/runWaitWords'
+import { aiRun, generationWarning, usualTime, waitText } from '../../src/renderer/workspace/runWaitWords'
 import type { RunView } from '../../src/shared/runs'
 
 const stageId = 'motion-00000000-0000-0000-0000-000000000000'
@@ -24,6 +24,13 @@ describe('AI 대기', () => {
     expect(usualTime([done(1), done(3)], 'stage', stageId)).toBe('보통 2분')
     expect(usualTime(history, 'motionPlan', stageId)).toBeNull()
     expect(usualTime(history, 'stage', 'mannequin')).toBeNull()
+  })
+
+  it('직접 만든 시트는 후처리 중에도 시간을 표시하고 성공하면 표본에 넣는다', () => {
+    const run = done(4)
+    run.sheetRunId = run.runId
+    expect(aiRun({ ...run, state: 'running' })).toBe(true)
+    expect(usualTime([run], 'stage', stageId)).toBe('보통 4분')
   })
 
   it('성공한 AI 실행이 없으면 경과 시간만 남긴다', () => {
@@ -64,5 +71,7 @@ describe('AI 대기', () => {
     expect(result('a', 'echo gen.sh', false)).toEqual([])
     expect(result('b', '"gen.sh" "/run" 1', true)).toEqual([])
     expect(result('c', '"gen.sh" "/run" 1', false)).toEqual(['c'])
+    expect(result('d', 'gen.sh /run 1', false)).toEqual(['d'])
+    expect(result('e', 'gen.sh /other 1', false)).toEqual([])
   })
 })
