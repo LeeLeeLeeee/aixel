@@ -1,3 +1,4 @@
+import { poseGuide } from '../../shared/initialPose'
 import materialPattern from '../../../resources/rules/materialPattern.json'
 import { minMaterialMotifPixels } from '../kinds/materialDensity'
 import { CodedError, knownErrorCode, PAINTED_SIZE_ERROR } from '../errorCauses'
@@ -600,11 +601,16 @@ export function promptSize(defaults: StageDefaults, design: boolean, sideAspect:
   return { size, design: design ? `\n${shrink} ${shape}` : '' }
 }
 
+function requestCamera(spec: CharacterSpec, meta: StageContext['asset']['meta']) {
+  const selected = meta.initialPose && meta.directionSet
+  return spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : selected ?? 'top-down')
+}
+
 function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
   const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
   const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
   const { width, height } = spec.defaults.canvas
-  const camera = spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')
+  const camera = requestCamera(spec, ctx.asset.meta)
   const sized = promptSize(spec.defaults, !!design, spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
   const canvas = design
     ? tile ? '' : `시점 ${DEFAULTS_VIEW[camera]}${sized.design}`
@@ -1771,8 +1777,9 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string) 
       await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
       rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
     } else {
-      const camera = spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')
-      rules.push(standardDesignPoseRule(camera))
+      const camera = requestCamera(spec, asset.meta)
+      const { initialPose, partRig, bodyPlan } = asset.meta
+      rules.push(initialPose ? poseGuide(initialPose, camera, partRig, bodyPlan?.id).prompt : standardDesignPoseRule(camera))
     }
   }
   // W83 E2: 막힌 조각만 다시 요청 redraws an earlier result's painted cells (the 칠한 곳만 다시 path below), not the island.

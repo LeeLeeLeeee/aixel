@@ -15,7 +15,8 @@ import { createCharacter, listStages, openStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import type { BodyPlanRef } from '../../src/shared/bodyPlan'
-import { bodyPlan } from '../../src/shared/bodyPlan'
+import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { bodyPlan, startBodyOf } from '../../src/shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
@@ -166,4 +167,31 @@ describe.skipIf(!pythonPath)('M11b 여섯 몸: 모형 → 05 → 06 → 07 → 0
     const { asset: next } = await createCharacter(root, { name: '용 둘', request: '용', gameId: 'q', partRig: 'custom', bodyPlan: { id, version: 2 }, mannequin: true, directionSet: 'quarter' })
     expect(next.meta.bodyPlan).toEqual({ id, version: 2 })
   }, 600_000)
+})
+
+describe('B8 초기 자세와 몸 틀을 다시 열기', () => {
+  it.each([
+    ['biped', 'move', 't'],
+    ['biped', 'stand', 't'],
+    ['biped', 'move', 'down'],
+    ['quadruped', 'stand', { description: '꼬리를 올림' }]
+  ] as const)('%s · %s · %j', async (partRig, goal, initialPose) => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '초기 자세', request: '여행자', gameId: null, partRig, goal, initialPose })
+    const assetId = asset.meta.assetId
+    const { meta } = await openAsset(lib, assetId)
+    expect(startBodyOf(meta)).toEqual({ partRig, mannequin: goal === 'move' })
+    expect(meta).toMatchObject({ goal, initialPose })
+    expect(await readCharacterTasks({ root: lib.root, assetId })).toMatchObject({ goal, initialPose })
+  })
+
+  it('기존 캐릭터와 마네킹 참고에는 팔 벌리기를 자동 기록하지 않는다', async () => {
+    const lib = await tempLibrary()
+    for (const settings of [{}, { mannequinReference: true, initialPose: 't' as const, goal: 'move' as const }]) {
+      const { asset } = await createCharacter(lib.root, { name: '기사', request: '갑옷', gameId: null, partRig: 'biped', ...settings })
+      const view = await readCharacterTasks({ root: lib.root, assetId: asset.meta.assetId })
+      expect(view.initialPose).toBeUndefined()
+      expect((await openAsset(lib, asset.meta.assetId)).meta.initialPose).toBeUndefined()
+    }
+  })
 })

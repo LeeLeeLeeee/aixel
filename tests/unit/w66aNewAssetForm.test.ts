@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, runBatch, type BatchRow } from '../../src/renderer/library/libraryModel'
 import { paletteOptions, pickedPalette } from '../../src/renderer/library/paletteField'
 import { boardForHeight, characterSizeProblem } from '../../src/shared/stageSetup'
+import { poseChoice, poseGuide } from '../../src/shared/initialPose'
 import { withSize } from '../../src/core/stages/character'
 import type { PaletteListItem } from '../../src/shared/palettes'
 import { join } from 'node:path'
@@ -243,5 +244,40 @@ describe('W66a 팔레트 목록: 게임마다 쓰는 에셋 수 (리뷰 4)', () 
     await made('프로필 없음', null)
     const [listed] = (await listPalettes(lib)).palettes
     expect(listed).toMatchObject({ assetCount: 4, gamesUsing: { q: 2, other: 1 } })
+  })
+})
+
+describe('B8 시안에 들어가는 초기 자세', () => {
+  it('목표에 따라 기본값만 바꾸고 직접 선택한 자세는 지킨다', () => {
+    expect(poseChoice('biped', 'move')).toBe('t')
+    expect(poseChoice('biped', 'stand')).toBe('down')
+    expect(poseChoice('biped', 'stand', 't')).toBe('t')
+    expect(poseChoice('biped', 'move', 'down')).toBe('down')
+    expect(poseChoice('quadruped', 'move', 't')).toBe('custom')
+    expect(poseChoice('custom', 'stand')).toBe('custom')
+  })
+
+  it.each([
+    ['top-down', 't', '탑뷰 · 아래쪽'],
+    ['quarter', 'down', '쿼터뷰 · 오른쪽 아래'],
+    ['side', { description: '오른손으로 인사' }, '옆모습 · 오른쪽']
+  ] as const)('%s의 미리보기와 같은 자세와 부위를 한 번만 요청한다', async (camera, initialPose, view) => {
+    const lib = await tempLibrary()
+    const gameId = 'v'
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'v.json'), {
+      schemaVersion: 1, gameId, version: 1, view: camera === 'side' ? 'side' : 'top', camera,
+      tileSize: null, palette: null, style: null, referenceHeight: 48, characters: [], items: []
+    })
+    const { asset } = await createCharacter(lib.root, {
+      name: '기사', request: '갑옷', gameId, goal: 'move', partRig: 'biped', initialPose,
+      ...(camera === 'side' ? {} : { directionSet: camera })
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: PIXEL_CHARACTER_BASE[0] }
+    const prepared = await prepareStageRun({ target, worker: codex, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
+    const prompt = (await prepareDesignRun(prepared, await tempDir())).prompt
+    const guide = poseGuide(initialPose, camera, 'biped')
+    expect(guide.view).toBe(view)
+    expect(prompt.split(guide.prompt)).toHaveLength(2)
+    if (typeof initialPose === 'object') expect(prompt).toContain(initialPose.description)
   })
 })

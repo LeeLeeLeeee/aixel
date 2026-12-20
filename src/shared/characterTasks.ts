@@ -2,6 +2,7 @@
 import type { BodySize } from './bodySize'
 import type { ConfirmNote } from './assetInputs'
 import type { BodyPlanRef } from './bodyPlan'
+import type { InitialPose } from './initialPose'
 import type { GuideProblem, PartGuides } from './partGuides'
 import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, PixelLogicalSize, RunChoice } from './runs'
 import type { CheckReport, InputVersionRef, StageGraph, StageId, StageTarget, StageVersionRow, StageView } from './stages'
@@ -36,6 +37,7 @@ export interface CharacterTaskView {
 
 export interface CharacterTasksView {
   goal?: CharacterGoal
+  initialPose?: InitialPose
   staleConfirmedStages?: StageId[]
   basisChange?: { previous: number; cells: { x: number; y: number }[] }
   graph: StageGraph

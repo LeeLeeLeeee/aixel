@@ -1,3 +1,4 @@
+import { readInitialPose } from '../../shared/initialPose'
 import { readFile, realpath } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
@@ -225,6 +226,8 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 }
 
 export interface CharacterRequest {
+  goal?: AssetMeta['goal']
+  initialPose?: AssetMeta['initialPose']
   assetInputs?: AssetInputChoice[]
   startingPng?: Uint8Array
   /** W90 토리 ③: another asset's 시안, copied with its hash checked. */
@@ -352,7 +355,9 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
     if (why) throw new Error(why)
   }
   const partRig = pickedPlan ? 'custom' as const : input.partRig
-  const mannequin = input.mannequin === true && (pickedPlan || assetBodyPlan({ partRig }) !== null)
+  const initialPose = start || startsFromPicture || input.mannequinReference ? undefined : readInitialPose(input.initialPose)
+  if (typeof initialPose === 'string' && partRig !== 'biped') throw new Error('팔 자세는 사람형만 고를 수 있습니다.')
+  const mannequin = (input.goal ? input.goal === 'move' : input.mannequin === true) && (pickedPlan || assetBodyPlan({ partRig }) !== null)
   const problem = directionSet && directionSetWhy(defaults, !!partRig, directionSet, mannequin)
   if (problem) throw new Error(problem)
   const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
@@ -362,7 +367,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const sized = input.size && template?.gameSize?.measure === 'height' ? defaults
     : withBodySize(defaults, template, input.sizeTimes, base.characterHeight)
   const styleRef = input.styleRef
-  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, goal: input.goal, initialPose, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
