@@ -215,8 +215,9 @@ test('W83 E2: 16조각 · 막힘 → 요청 → 실패 세 길 → 비교 → �
     const pixelBefore = (await new StageStore(asset, '03-clean').latestVersion())!.documentHash
     await openStage(page, '경계 모양')
     const wobble = page.getByRole('slider', { name: '구불거림' })
-    // The shape is read before the key goes to it (under load the slider shows before its value).
+    // 55 is also the placeholder while the saved shape is still loading.
     await expect(wobble).toHaveAttribute('aria-valuenow', '55')
+    await expect(wobble).not.toHaveAttribute('aria-disabled', 'true')
     await wobble.focus()
     await page.keyboard.press('ArrowRight')
     await expect(wobble).toHaveAttribute('aria-valuenow', '56')

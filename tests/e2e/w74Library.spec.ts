@@ -112,7 +112,7 @@ test('L02 에셋 이름과 줄을 열고 돌아오면 단계와 줄 위치가 �
             if (name === '톨') await waitForTaskScreen(page, '자세 확인')
             if (name === '녹 병정') {
               await waitForTaskScreen(page, '픽셀 손질')
-              await expect(button(page, '픽셀 원본 만들기')).toBeVisible()
+              await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeVisible()
             }
             if (name === '벽 횃불') {
               await expect(currentStage(page)).toHaveText('시안')
@@ -261,7 +261,7 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await expect(notice).toBeHidden()
       await button(page, '녹 병정').click()
       await waitForTaskScreen(page, '픽셀 손질')
-      await button(page, '픽셀 원본 만들기').click()
+      await button(page, '디자인 1판으로 픽셀 원본 만들기').click()
       await expect.poll(async () => new StageStore(await onboardingAsset(fixture, '녹 병정'), '02-pixel').hasDraft(), { timeout: 30_000 }).toBe(true)
       const comparison = (name: string) => pictureTools(page).getByRole('button', { name, exact: true })
       await expect(comparison('끔')).toHaveAttribute('aria-pressed', 'true')
@@ -271,7 +271,7 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await expect(comparison('밀어 보기')).toHaveAttribute('aria-pressed', 'true')
       await expect(grip).toBeVisible()
       await expect(button(page, '픽셀 손질 확정')).toBeVisible()
-      await expect(button(page, '픽셀 원본 만들기')).toBeHidden()
+      await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeHidden()
       await button(page, '직접 칠하기').click()
       await button(page, '픽셀 손질로 돌아가기').click()
       await waitForTaskScreen(page, '픽셀 손질')

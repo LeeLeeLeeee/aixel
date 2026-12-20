@@ -2,7 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { prepareFakeAi, writeTestSettings } from './taskFixture'
-import { toStageScreen } from './stageScreen'
+import { openStage } from './w82Tabs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -58,7 +58,12 @@ test('R01b · M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('고블린').click()
-      await toStageScreen(page, '모형')
+      await openStage(page, /^손질$/)
+      await expect(page.locator('[data-workspace-touch]')).toBeVisible()
+      await button('보기').click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('손질')
+      await page.locator('.strip-box[title="모형"]').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       // 할 일: the confirmed model fails the new leg check.
       await expect(page.getByRole('region', { name: '할 일' })).toContainText('확정한 모형이 그림과 어긋납니다: 왼다리가 오른다리 뒤에 숨어 안 보입니다')

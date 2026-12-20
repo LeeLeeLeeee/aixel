@@ -9,12 +9,14 @@ import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { currentStage, openStage } from './w82Tabs'
+import { openStageReadOnly } from '../../src/core/stages/state'
 import { openNewAsset } from './newAsset'
 
 type App = Awaited<ReturnType<typeof electron.launch>>
@@ -41,7 +43,7 @@ async function withApp(name: string, setup: (lib: Library) => Promise<void>, run
 }
 
 /** A 16-tile tileset whose 05 draft was made before the island picture existed: judged, no island. */
-async function oldTileset(lib: Library): Promise<void> {
+async function oldTileset(lib: Library): Promise<string> {
   const { asset } = await createKindAsset({
     root: lib.root, name: '돌섬', request: '돌바닥이 물을 둘러싼 섬', gameId: null,
     settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '돌바닥' }, lower: { source: 'words', description: '물' } } }
@@ -62,6 +64,7 @@ async function oldTileset(lib: Library): Promise<void> {
     layers: [{ id: 'body', name: '기준 그림', visible: true, kind: 'pixel' as const, cels }],
     finish: { kind: 'tileset' as const, tiles: ids, lower: null, variants: { upper: [], lower: [] }, weights: null, harmonized: null }
   }, 'human', { inputs: [], startedFrom: null }, null)
+  return asset.meta.assetId
 }
 
 test('7: 새 에셋 만들기에서 종류를 바꾸면 앞서 적은 이름은 비워짐', async () => {
@@ -87,16 +90,22 @@ test('9: 라이브러리 머리에는 폴더 이름만, 전체 경로는 올려 
 
 test('8, 4-9: 섬 없는 타일셋은 다시 검사가 켜지고, 확정 카드는 카드 칸 밖 아래에', async () => {
   test.setTimeout(60_000)
-  await withApp('island', oldTileset, async (page) => {
+  let assetId: string
+  await withApp('island', async (lib) => { assetId = await oldTileset(lib) }, async (page, lib) => {
     await page.getByRole('button', { name: '돌섬', exact: true }).click()
-    const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
-    // The check runs once by itself. If it cannot run, the user can retry.
-    const island = card.getByRole('img', { name: '이어 붙인 섬', exact: true })
+    if (!(await currentStage(page).innerText()).includes('마무리')) await openStage(page, /^마무리/)
+    await expect(page.getByLabel('타일셋 견본 방')).toBeVisible()
+    await page.locator('.ws-checks-btn').click()
     const recheck = page.getByRole('button', { name: '다시 검사', exact: true })
     await expect.poll(async () => {
-      if (!await island.count()) return recheck.isEnabled()
-      return island.evaluate((image: HTMLImageElement) => image.naturalWidth > 0)
+      const stage = await openStageReadOnly({ root: lib.root, assetId, stageId: '05-tileset' })
+      const island = stage.kindPanel?.review.find(({ label }) => label === '이어 붙인 섬')
+      if (!island) return await recheck.isVisible() && await recheck.isEnabled()
+      return decodePng(Buffer.from(island.image.split(',')[1], 'base64')).width > 0
     }, { timeout: 30_000 }).toBe(true)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '보기', exact: true }).click()
+    await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
 
     // 4-9: the cards scroll in their own box; the 확정 card is after it, not over it.
     const cards = page.locator('.stage-side > .stage-side-cards')
