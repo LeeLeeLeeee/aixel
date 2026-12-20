@@ -1346,11 +1346,18 @@ test('fix9 손질 실행 중 후보를 못 찾아도 직접 칠하기로 있는 
     await pixel.replaceDraft(pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(image), 'png')), 'human', draft.origin!, draft)
     if (!(await touchWorkspace(page).isVisible())) await button(page, '픽셀 손질로 돌아가기').click()
     await expect(touchWorkspace(page)).toBeVisible()
-    await expect(touchWorkspace(page).getByText('그림 없음', { exact: true })).toBeVisible()
+    const preparation = touchWorkspace(page).getByRole('region', { name: '후보 준비' })
+    await expect(preparation.getByRole('status')).toHaveText('바꿀 만한 칸을 찾지 못했습니다. 실행 결과를 먼저 처리해 주세요.')
+    await expect(preparation.getByRole('button', { name: '다시 찾기' })).toBeEnabled()
+    const label = '기준 그림 · 작업본'
+    await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(RED)
+    // The new pixel draft alone has the extra dot. The picture must show the existing 손질 작업본.
+    await expect.poll(() => pictureCell(page, label, 12, 12)).toBeNull()
     await shot(page, 'fix9-unprepared')
     const back = await paintInEditor(page, asset, [[9, 9]], 'task')
     await back.click()
     await expect(touchWorkspace(page)).toBeVisible()
+    await expect.poll(() => pictureCell(page, label, 9, 9)).toBe(BLUE)
   })
 })
 
