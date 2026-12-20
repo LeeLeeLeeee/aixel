@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import sample from '../fixtures/motion-polish/quarter.json'
 import { fitFacing, type MannequinFit } from '../../src/shared/mannequin'
@@ -9,6 +10,34 @@ import { blankImage, pixelAt, setPixel } from '../../src/core/png'
 import { motionAnchors } from '../../src/core/stages/motionPolishPlan'
 import { motionResultChecks } from '../../src/core/stages/motionResultChecks'
 import { applyDepthShade } from '../../src/core/methods/pixel/depthShade'
+
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { addLibraryMotion } from '../../src/core/mannequinLibrary'
+import { guideImage } from '../../src/core/methods/pixel/mannequin'
+import { createCharacter } from '../../src/core/stages/character'
+import { poseContext, poseSession } from '../../src/core/stages/motionPose'
+import { seedTouch, confirmTestFit } from '../fixtures/rigCharacter'
+import { tempLibrary } from './helpers'
+
+it('기존 사본은 맞춘 자세를 그대로 읽고 새 사본에만 팔 내림을 기록한다', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createCharacter(lib.root, {
+    name: '돌쇠', request: '사람', gameId: null, partRig: 'biped', mannequin: true, initialPose: 't'
+  })
+  const fit = sample.fit as MannequinFit
+  await seedTouch(asset, guideImage(fit, fit.rest, 64, 64, { joints: false }))
+  await confirmTestFit(asset, fit)
+  const doc = sample.doc as MotionDoc
+  const { id } = await addLibraryMotion(lib, 'motion-pose', doc, false)
+  await writeJsonAtomic(join(asset.dir, 'motion-look.json'), { copies: [{ id, name: '기존 걷기', request: '' }] })
+  const fresh = await poseSession({ root: lib.root, assetId: asset.meta.assetId },
+    { type: 'create', name: '새 걷기', request: '', template: 'humanoid-walk' }, { resourceRoot: process.cwd() })
+  const saved = await poseContext(asset, id)
+  const poses = (body: MannequinFit) => projectMotion(body, doc, 0).map(f => f.pose)
+  expect(poses(saved.fit)).toEqual(poses({ ...saved.fit, motionRest: undefined }))
+  expect(poses(saved.fit)[0]['arm_l_up.spread']).toBe(71)
+  for (const pose of poses(fresh.fit)) expect(pose).toMatchObject({ 'arm_l_up.spread': 0, 'arm_r_up.spread': 0 })
+})
 
 for (const { dir, dy, pivot, cuts, arm } of sample.directions) {
   it(`8차 ${dir} · 바닥 보정은 디딘 발목에만 적용하고 실제 골반과 투영을 따로 검사한다`, () => {

@@ -12,7 +12,7 @@ import { basename, join } from 'node:path'
 import { polishPlan } from './motionPolishPlan'
 import { readPolish, syncPolishCuts } from './motionPolishState'
 import type { MannequinFit } from '../../shared/mannequin'
-import { motionGround, motionPose } from '../../shared/bodyMotion'
+import { motionFit, motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
 import { followsValues } from '../../shared/motionTemplates'
 import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, type ModelMotionRequest, type ModelSource, type MotionPicture, type MotionPlan } from '../../shared/motions'
@@ -312,17 +312,18 @@ export type PoseProjection = (dir?: Direction, previous?: MotionDoc) => {
 type MadeMotion = { dir?: Direction; name: string; source: VersionFile<PixelDocument> }
 
 /** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
-async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture, project?: PoseProjection): Promise<string> {
+async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture, project?: PoseProjection, baseModel?: ModelSource): Promise<string> {
   let firstId = ''
   for (const item of made) {
     const { ref, fit } = await characterModel(asset, item.source)
     const projection = project?.(item.dir)
-    const built = await planFromModel(asset, item.source.document, projection?.fit ?? fit, doc, options, 0, projection?.frames)
+    const applied = projection?.fit ?? (baseModel ? { ...fit, motionRest: baseModel.motionRest } : motionFit(fit, asset.meta.initialPose))
+    const built = await planFromModel(asset, item.source.document, applied, doc, options, 0, projection?.frames)
     const id = motionStageId(motionIdFor(asset.meta, item.name))
     firstId ||= id
     const stage = new StageStore<PixelDocument>(asset, id)
     const model: ModelSource = {
-      motionId, version, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
+      motionId, version, motionRest: applied.motionRest, hash: hashJson(doc), mannequin: ref, cutIds: doc.cuts.map((c) => c.id),
       notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, loop: built.loop, shapes: built.shapes
     }
     const settings: MotionSettings = {
@@ -405,7 +406,7 @@ export async function addModelDirections(target: { root: string; assetId: string
         added.push({ dir, stageId })
         continue
       }
-      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options, settings.picture ?? 'parts', project)
+      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options, settings.picture ?? 'parts', project, settings.model)
       added.push({ dir, stageId })
     }
     if (added.length) {
@@ -530,7 +531,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     const fit = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
     if (!fit) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
     const projection = project?.(settings.dir)
-    const made = await planFromModel(asset, setup, projection?.fit ?? fit, doc, options, 0, projection?.frames)
+    const made = await planFromModel(asset, setup, projection?.fit ?? { ...fit, motionRest: model.motionRest }, doc, options, 0, projection?.frames)
     const oldPlan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
     const newIds = doc.cuts.map((c) => c.id)
     const previous = (await libraryMotion(asset, model.motionId, model.version)).doc
@@ -709,7 +710,7 @@ export async function rebaseAnyMotion(target: { root: string; assetId: string; s
     if (!latest) throw new Error(`${settings.dir ? directionPartsLabel(settings.dir) : '부위'}에서 기준 그림을 먼저 확정해 주세요`)
     const { ref, fit } = await characterModel(asset, latest)
     const { doc } = await libraryMotion(asset, model.motionId, model.version)
-    const made = await planFromModel(asset, latest.document, fit, doc, options)
+    const made = await planFromModel(asset, latest.document, { ...fit, motionRest: model.motionRest }, doc, options)
     const next: MotionSettings = {
       ...settings, source: versionRef(asset, latest), plan: made.plan,
       model: { ...model, mannequin: ref, notes: made.notes, cutNotes: made.cutNotes, blocks: made.blocks, loop: made.loop, shapes: made.shapes, shortBase: {} }

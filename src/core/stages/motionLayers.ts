@@ -86,17 +86,21 @@ export async function motionLayerDraft(ctx: MethodContext, document: PixelDocume
   const { width, height } = document
   const info: Record<string, PartInfo> = {}
   const layers: PixelLayer[] = []
+  // The preview already ordered the non-empty draws. Only saved layers contribute to the renderer's index.
+  const effects = new Set(rig.parts.filter(p => p.role === 'fx').map(p => p.id))
+  const cuts = Array.from(placements, ([cut, places]) => [cut, places.filter(p => !effects.has(p.partId))] as const)
   for (const part of rig.parts) {
     if (part.role === 'fx') continue
     const { id, name } = part
     const layer: PixelLayer = { kind: 'pixel', id, name, visible: true, cels: {} }
-    for (const [cut, places] of placements) {
-      const p = places.find(place => place.partId === id)
+    for (const [cut, places] of cuts) {
+      const rank = places.findIndex(place => place.partId === id)
+      const p = places[rank]
       if (!p) continue
       const canvas = blankImage(width, height)
       paste(canvas, p.image, p.x, p.y, p.swap)
       const image = await ctx.blobs.put(encodePng(canvas), 'png')
-      layer.cels[cut] = { x: 0, y: 0, z: p.z, image }
+      layer.cels[cut] = { x: 0, y: 0, z: rank - layers.length, image }
       info[id] = { bone: p.bone, prop: part.role === 'equip', center: part.bones?.includes('pelvis') || p.bone === 'pelvis' }
     }
     if (!info[id]) continue

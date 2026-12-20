@@ -324,7 +324,7 @@ export async function replanPick(target: AssetTarget, name: string, change: Pick
     const edited: MotionDoc = { ...original, cuts, keys, hit: original.hit && keep.has(original.hit.cutId) ? original.hit : null, from: undefined }
     const source = await readPinned(asset, settings.source)
     const { fit } = await characterModel(asset, { stageId: source.stageId, inputs: [model.mannequin, ...source.inputs] })
-    const planned = await planFromModel(asset, source.document, fit, edited, options)
+    const planned = await planFromModel(asset, source.document, { ...fit, motionRest: model.motionRest }, edited, options)
     const same = await sameLibraryMotion(asset.lib, 'shorter-motion', edited)
     const saved = same ?? await addLibraryMotion(asset.lib, 'shorter-motion', edited, true, asset.meta.name)
     const version = saved.version!
@@ -372,7 +372,8 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   if (!cut) throw new Error('지어 볼 컷이 없습니다')
   const source = await latestReference(asset, 'rig', request.dir ?? undefined)
   if (!source) throw new Error(`${request.dir ? directionPartsLabel(request.dir) : '부위'}를 먼저 확정해 주세요`)
-  const { fit } = await characterModel(asset, source)
+  const { fit: original } = await characterModel(asset, source)
+  const fit = motionFit(original, asset.meta.initialPose)
   const adapted = motionForBody(doc, fit)
   const pose = motionPose(fit, adapted, request.cut, undefined, false)
   // Sample the original cycle before slicing it so automatic values keep the chosen cut's phase.

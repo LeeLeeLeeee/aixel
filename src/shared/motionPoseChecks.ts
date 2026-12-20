@@ -3,7 +3,7 @@ import { bodyPlanFor } from './bodyPlan'
 import { motionForBody, motionGround, motionPose } from './bodyMotion'
 import { footContact, placeContact } from './footLock'
 import type { MannequinFit } from './mannequin'
-import { cameraFor, partSilhouettes, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
+import { cameraFor, surfaceDepth, posedModel, toScreen, type PartMask, type PosedModel } from './mannequinModel'
 import { plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
 import { exaggeratedPose } from './motionExaggerate'
 import { basisOf } from './motionTemplates'
@@ -87,22 +87,25 @@ export function redrawWarning(id: string, exposed: number, angle?: number | null
 }
 
 /** Ignore a hidden sprite only when its model projects behind other parts and
- * every actual covering layer is nearer by the segment depth used in modelPose. */
-export function expectedOcclusions(fit: MannequinFit, model: PosedModel, { width, height, parts, cells }: PartMask,
+ * its covering layers are nearer. Outside either silhouette use the segment centres. */
+export function expectedOcclusions(fit: MannequinFit, model: PosedModel, { width, parts, cells }: PartMask,
   { visible, hands, feet }: Pick<VisibleCut, 'visible' | 'hands' | 'feet'>, coverage: Map<string, Set<number>>, owners: string[]): Set<string> {
   const hidden = [...hands, ...feet].filter(id => visible[id] <= limits.visibleCells && coverage.get(id)?.size)
   if (!hidden.length) return new Set()
   const behind = model.parts.filter(p => hidden.includes(p.id) && !cells.includes(parts.indexOf(p.id) + 1))
   if (!behind.length) return new Set()
-  // A part outside the canvas or too small to cover a cell isn't proof of occlusion.
-  const silhouettes = partSilhouettes(fit, { ...model, parts: behind }, width, height)
+  const depth = surfaceDepth(fit, model, width)
   const { d } = cameraFor(fit.view)
-  const depth = new Map(model.parts.map(p => [p.id, p.tip.clone().multiplyScalar(0.5).applyMatrix4(model.world.get(p.id)!).dot(d)]))
+  const centers = new Map(model.parts.map(p => [p.id, p.tip.clone().multiplyScalar(0.5).applyMatrix4(model.world.get(p.id)!).dot(d)]))
   const occluded = new Set<string>()
-  for (const [id, mask] of silhouettes) {
-    if (!mask.includes(1)) continue
-    const nearer = (j: number) => (depth.get(owners[j]) ?? -Infinity) > depth.get(id)!
-    if ([...coverage.get(id)!].every(nearer)) occluded.add(id)
+  for (const { id } of behind) {
+    const nearer = (j: number) => {
+      const end = depth(id, j), front = depth(owners[j], j)
+      if (Number.isFinite(end) && Number.isFinite(front)) return front < end - 1e-9
+      return (centers.get(owners[j]) ?? -Infinity) > centers.get(id)!
+    }
+    // A model part entirely off canvas is no evidence of occlusion.
+    if ([...coverage.get(id)!].every(nearer) && cells.some((_, j) => Number.isFinite(depth(id, j)))) occluded.add(id)
   }
   return occluded
 }

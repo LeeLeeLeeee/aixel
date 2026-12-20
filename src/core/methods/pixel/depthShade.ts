@@ -3,7 +3,7 @@ import { cameraFor, type PartMask, type PosedModel } from '../../../shared/manne
 import { otherSidePart, type MannequinFit } from '../../../shared/mannequin'
 import { limbEnd } from '../../../shared/bodyMotion'
 import { pixelAt, setPixel, type Rgba } from '../../png'
-import type { Ramp, RigPlacement } from './document'
+import type { Ramp } from './document'
 import rules from '../../../../resources/rules/motionDepth.json'
 
 export function limbRoles({ template }: PosedModel) {
@@ -23,17 +23,16 @@ export function limbRoles({ template }: PosedModel) {
   return { legs, hands, limbs }
 }
 
-type DraftLayer = { part: string; cells: number[]; place: Pick<RigPlacement, 'partId' | 'z'> }
+type DraftLayer = { part: string; cells: number[] }
 
 /** Only pass the segments of this limb that actually cover its end. Other visible
  * parts must keep their pixels, even where the end spans several different layers. */
-export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, mask: PartMask, ids: string[]) {
+export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, mask: PartMask) {
   const top: number[] = []
   const indexLayers = () => layers.forEach(({ cells }, rank) => {
     for (const j of cells) top[j] = rank
   })
   indexLayers()
-  let changed = false
   for (const [upper, lower] of Object.values(template.chains)) {
     const end = limbEnd(template, lower)
     if (!end) continue
@@ -55,10 +54,7 @@ export function orderLimbEnds(layers: DraftLayer[], { template }: PosedModel, ma
     const [layer] = layers.splice(from, 1)
     layers.splice(front, 0, layer)
     indexLayers()
-    changed = true
   }
-  // A layer rendered again from its placement must match the preview.
-  if (changed) layers.forEach(({ place }, rank) => { place.z = rank - ids.indexOf(place.partId) })
 }
 
 /** Mean of the two segment centres and the end joint, before rounding to cells. */

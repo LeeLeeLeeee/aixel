@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
 import type { PartNames } from '../../shared/partNames'
-import { motionFit, motionForBody, motionGround } from '../../shared/bodyMotion'
-import { fitFacing } from '../../shared/mannequin'
+import { motionForBody, motionGround } from '../../shared/bodyMotion'
+import { fitFacing, type MannequinFit } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import type { MotionPlan, ShortGroup, ShortShapeView } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
@@ -71,7 +71,7 @@ export async function motionModelContext(asset: AssetHandle, settings: MotionSet
   const direction = partsStageDirection(settings.source.stageId)
   const pictures = source.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
   const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
-  const fit = motionFit(direction && base ? fitFacing(original, base, direction) : original, asset.meta.initialPose)
+  const fit: MannequinFit = { ...(direction && base ? fitFacing(original, base, direction) : original), motionRest: model.motionRest }
   const setup = source.document
   return { model, fit, motion: motionForBody({ ...motion, ground: motionGround(motion) }, fit), skeleton: rigOf(setup).skeleton!, width: setup.width, height: setup.height }
 }

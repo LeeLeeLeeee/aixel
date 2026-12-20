@@ -71,6 +71,12 @@ class BodyEdgeTest(unittest.TestCase):
         hidden_fill.limit_fill(rig, slots, images, additions)
         self.assertFalse(additions[0].any())
         np.testing.assert_array_equal(images[0], before)
+        rig["symbols"] = {".": None, "a": "#000000"}
+        rig["ik"] = {}
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(hidden_fill, "whole", return_value=[fill & (images[0][..., 3] == 0), None]):
+            for slot in slots:
+                (Path(temp) / (slot["part"] + ".json")).touch()
+            self.assertEqual(hidden_fill.complete(rig, slots, images, None, Path(temp)), {})
 
     def test_vote_cannot_take_a_connected_body_edge_past_the_arm_reach(self):
         skeleton = {"bones": [{"name": "head", "side": "centre"}, {"name": "arm", "side": "near"}]}

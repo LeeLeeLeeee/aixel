@@ -335,8 +335,7 @@ def complete(rig, slots, images, line, parts_dir, guides=None, *, cutting=False)
     # Caps keep the colours of the pixels they copy. Only the original layers supply colour samples for guided fills.
     sources = images if guides is None else cut_images
     additions = whole(rig, slots, images, guides)
-    if cutting:
-        limit_fill(rig, slots, images, additions, cutting=True)
+    limit_fill(rig, slots, images, additions, cutting=cutting)
     hidden = hidden_of(images)
     for i, (s, img, add, hid) in enumerate(zip(slots, images, additions, hidden)):
         if add is None or not add.any():

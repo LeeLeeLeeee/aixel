@@ -97,6 +97,8 @@ export interface PinnedInput {
 
 /** What a model motion was made from, kept in `motion.json` beside the plan. */
 export interface ModelSource {
+  /** Saved at creation. Older motions use the unmodified fit. */
+  motionRest?: MannequinFit['motionRest']
   motionId: string
   version: number
   /** `hashJson` of the motion document of that 판. */

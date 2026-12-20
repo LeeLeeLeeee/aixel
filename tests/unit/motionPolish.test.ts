@@ -101,6 +101,30 @@ describe('다듬은 부위 층과 합성 결과', () => {
   })
 })
 
+it('중간에 빈 부위와 효과가 있어도 저장한 컷은 미리보기 순서로 그린다', async () => {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  const doc = pixelDocument(64, 64, [DARK, RED])
+  const pivot = { x: 10, y: 9 }
+  const parts = ['hand', 'empty', 'fx', 'arm', 'torso'].map(id => ({
+    id, name: id, parent: null, anchor: pivot, pivot, role: id === 'fx' ? 'fx' as const : undefined
+  }))
+  const part = (id: string, z: number, color: string, ...xs: number[]) => {
+    const image = blankImage(2, 1)
+    for (const x of xs) setPixel(image, x, 0, color)
+    return { partId: id, bone: id, ...pivot, z, image, shapeId: id, swap: {} }
+  }
+  const places = [part('arm', -3, DARK, 0), part('hand', 1, RED, 0, 1), part('fx', 0, RED, 1), part('torso', -2, DARK, 1)]
+  const { raw } = await motionLayerDraft(asset, doc, fit, {
+    kind: 'rig-part', id: 'rig', name: '부위', visible: true, shapes: [], frames: {}, parts
+  }, new Map([['f1', places]]))
+  const preview = blankImage(64, 64)
+  setPixel(preview, 10, 9, RED)
+  setPixel(preview, 11, 9, DARK)
+  expect(await renderFrame(raw, asset, 'f1', BODY_KINDS)).toEqual(preview)
+})
+
 it('몸통에 묶인 골반을 찾고 컷마다 가린 층과 그 부위의 색을 보존한다', async () => {
   const lib = await tempLibrary()
   const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
