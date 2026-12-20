@@ -6,7 +6,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { openMotion, readMotion } from '../../src/core/stages/motions'
 import { tallCopy } from './w81AssetFixture'
-import { expectMotion, expectNewMotion } from './w82Tabs'
+import { expectMotion, expectNewMotion, openSheetSource } from './w82Tabs'
 
 test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
   test.setTimeout(240_000)
@@ -77,8 +77,14 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         // 자세 글을 비우면 그 컷이 막혀 「그림 만들기」가 멈춘다.
         await pose(2).fill('')
         await pose(2).press('Enter')
-        await expect(next).toHaveAttribute('title', '2번 컷 · 자세 글 없음')
-        await expect(next).toBeDisabled()
+        await expect(next).toHaveText('막힌 곳 보기')
+        await next.click()
+        const checks = page.getByRole('dialog', { name: '검사 목록' })
+        await expect(checks).toBeVisible()
+        await expect(checks.getByText('자세 글 없음', { exact: true })).toBeVisible()
+        await expect(checks.getByText('컷 2', { exact: true })).toBeVisible()
+        await expect(page.locator('.top-runs button')).toHaveCount(0)
+        await checks.getByRole('button', { name: '닫기', exact: true }).click()
         await pose(2).fill('왼발로 체중 받음')
         await pose(2).press('Enter')
         await pose(6).fill('오른발 지나가며 왼발 앞으로')
@@ -87,7 +93,7 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         await expect(next).toHaveText('그림 만들기 · AI')
         await expect(next).toBeEnabled()
         const walk = await motionStore('걷기')
-        expect((await readMotion(walk)).aiPlan?.cuts.map((cut) => cut.durationMs)).toEqual([100, 100, 140, 100, 100, 100])
+        await expect.poll(async () => (await readMotion(walk)).aiPlan?.cuts.map((cut) => cut.durationMs)).toEqual([100, 100, 140, 100, 100, 100])
         await shot('03-walk-plan-edited')
         // 컷 줄, 상태 글자, 캔버스가 두 화면 크기에서 화면 안에 보인다.
         for (const [width, height] of [[1280, 760], [1440, 900]]) {
@@ -106,19 +112,19 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
           await expect(state).toContainText('그리는 중')
           await expect(page.locator('.ws-timeline')).toBeVisible()
           // 실행 목록: 에셋과 동작 이름, Esc 또는 바깥을 누르면 닫힘.
-          const runs = page.locator('.top-runs button')
+          const runs = page.locator('.top-runs > button')
           const active = page.getByRole('list', { name: '도는 실행' })
           await runs.click()
           await expect(active).toContainText('톨 · 걷기')
           const menuBox = (await active.boundingBox())!
-          const nextBox = (await next.boundingBox())!
-          expect(menuBox.y).toBeGreaterThanOrEqual(nextBox.y + nextBox.height)
+          const runsBox = (await runs.boundingBox())!
+          expect(menuBox.y).toBeGreaterThanOrEqual(runsBox.y + runsBox.height)
           await shot('04-walk-runs')
           await page.keyboard.press('Escape')
           await expect(active).toHaveCount(0)
           await runs.click()
           await expect(active).toBeVisible()
-          await state.click()
+          await page.locator('.ws-top').click({ position: { x: 4, y: 20 } })
           await expect(active).toHaveCount(0)
           await shot('04-walk-drawing')
         } finally {
@@ -146,10 +152,12 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         const libraryMotion = source(/^(내 동작|다른 몸 틀) · /).filter({ visible: true }).first()
         await expect(libraryMotion).toBeEnabled()
         await libraryMotion.click()
+        await openSheetSource(page)
         // 라이브러리 동작은 그 컷 그대로 만든다(예전 길).
-        await expect(next).toHaveText(/ 만들기$/)
+        await expect(next).toHaveText(/ 만들기 · AI$/)
         await openMenu()
         await source('새 동작 · 공격').click()
+        await openSheetSource(page)
         await page.getByRole('textbox', { name: '만들 동작 이름' }).fill('등불 휘두르기')
         await expect(next).toHaveText('계획 요청 · AI')
         await openMenu()
@@ -162,6 +170,8 @@ test('6. 걷기와 등불 휘두르기 만들기', async ({}, testInfo) => {
         const swing = ['오른팔 뒤로 들어 올림', '오른팔 머리 위', '오른팔 앞으로 휘두름', '오른팔 아래로 내림']
           .map((poseText) => ({ durationMs: 90, poseText, grounded: true }))
         await writeFile(join(bin, 'plan-answer.json'), JSON.stringify({ edits: [], message: JSON.stringify({ cuts: swing }) }))
+        await expect(next).toHaveText('계획 요청 · AI')
+        await expect(next).toBeEnabled()
         await next.click()
         await expectMotion(page, '등불 휘두르기', 60_000, { timeline: false })
         await expect(state).toHaveText('계획 확인 · 4컷 · 0.36초', { timeout: 60_000 })
