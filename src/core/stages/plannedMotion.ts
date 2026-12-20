@@ -29,6 +29,7 @@ import { readRuleFile } from '../ruleFile'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { withStageLock } from '../stageLock'
 import { PARTS, stageAsset } from './character'
+import { walkMask, walkName, walkNotes } from './walkChecks'
 import { heldArmOf } from './heldArm'
 import { basisReference, findMotions, latestReference, motionContext, motionReferenceImage, motionStageId, producerPath, readMotion, settingsPath, type MotionSettings } from './motions'
 import { rigLayer } from './rigStages'
@@ -461,9 +462,13 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
   const plan = settings.aiPlan
   if (!plan) return []
   const saved = await readPlanChecks(stage)
+  const walking = walkName.test(settings.request.name) || walkName.test(plan.reference.name)
+  const frames = []
   const out: PlanCheck[] = []
   for (const cut of plan.cuts) {
-    const image = await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS).catch(() => null)
+    const image = await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS, walking).catch(() => null)
+    const mask = walking && image ? walkMask(cut.cutId, image) : null
+    if (mask) frames.push(mask)
     const blocks = image ? cutPictureBlocks(image, cut, draft.document.palette) : []
     // A missing cut says 누락 only; a drawn one whose plan changed waits on 「다시 그리기」.
     if (stale.includes(cut.cutId) && !blocks.some(({ text }) => text === PLAN_RESULT_TEXT.missing)) out.push({ cutId: cut.cutId, level: 'block', text: '계획이 바뀜 · 다시 그리기 필요' })
@@ -471,6 +476,7 @@ export async function planChecks(asset: AssetHandle, stage: StageStore<PixelDocu
     const items = currentPlanItems(saved[cut.cutId], cut.cutId, celKey(draft.document, cut.cutId))
     out.push(...items.filter((item) => !out.some((other) => other.cutId === item.cutId && other.text === item.text)))
   }
+  out.push(...walkNotes(frames, settings.request.loop))
   return out
 }
 

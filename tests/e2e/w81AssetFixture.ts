@@ -22,11 +22,12 @@ if [ -f "$dir/reference-02-pose.png" ]; then
 fi
 # W99 k4: a planned motion's sheet (the 기준 그림 in each planned cell), and its plan (the walk in plan-answer.json).
 if [ -f "$dir/prompt.txt" ] && grep -q '동작 시트 그리기' "$dir/prompt.txt"; then
-  node "${resolve('tests/fixtures/fake-sheet.mjs')}" "$dir" || exit 1
+  node "${resolve('tests/fixtures/fake-sheet.mjs')}" "$(dirname "$0")/mock-source.png" "$@" "$dir" || exit 1
   echo '{"type":"turn.completed"}'
   exit 0
 fi
 if [ -f "$dir/base.png" ] && [ -f "$(dirname "$0")/plan-answer.json" ]; then
+  cp "$dir/base.png" "$(dirname "$0")/mock-source.png" || exit 1
   FAKE_PLAN="$(cat "$(dirname "$0")/plan-answer.json")" exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
 fi`
 

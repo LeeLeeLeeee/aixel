@@ -14,7 +14,7 @@ import { findMotions, motionSourceKind, openMotion, readMotion, rebaseMotion } f
 import { pickInfo } from '../../src/core/stages/motionPick'
 import { createCharacter } from '../../src/core/stages/character'
 import { PARTS } from '../../src/core/stages/character'
-import { createPlannedMotion, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
+import { createPlannedMotion, planChecks, readPlanRules, savePlannedCuts } from '../../src/core/stages/plannedMotion'
 import { runRecordPath } from '../../src/core/stages/plannedFill'
 import { recordPlannedNotes, type RunPicturePixels } from '../../src/core/stages/plannedRuns'
 import { readPinned } from '../../src/core/stages/state'
@@ -163,10 +163,16 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     expect(draw.cli?.prompt).not.toContain('자세 그림')
     expect(asked).toHaveLength(1)
     expect(draw.cli?.prompt).toContain(source.palette.join(', '))
-    expect(asked[0].aiReference).toEqual({ path: draw.cli?.images?.[0], scale: 8 })
+    expect(draw.cli?.prompt).toContain('부분 그림판')
+    expect(draw.cli?.prompt).toContain('요청 하나에 그림 생성 1번')
+    expect(draw.cli?.prompt).not.toContain('feature-board')
+    expect(draw.cli?.images).toEqual([join(draw.folder, 'reference-01.png')])
+    const board = decodePng(draw.first!)
+    expect([board.width, board.height]).toEqual([768, 640])
+    expect(draw.first!.equals(await readFile(draw.cli!.images![0]))).toBe(true)
+    expect(asked[0].aiReference).toEqual({ path: join(draw.folder, 'pixel-reference.png'), scale: 8 })
     const small = decodePng(await readFile(asked[0].source.path))
-    const large = decodePng(draw.first!)
-    expect(draw.first!.equals(await readFile(asked[0].aiReference!.path))).toBe(true)
+    const large = decodePng(await readFile(asked[0].aiReference!.path))
     expect([small.width, small.height, large.width, large.height]).toEqual([64, 64, 512, 512])
     const nearest = blankImage(512, 512)
     for (let i = 0; i < 512 * 512; i++) {
@@ -181,6 +187,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
     expect(fixed.map(({ cutId }) => !!cels[cutId])).toEqual([true, true, true, false, true, true])
     view = await openMotion({ ...target(), stageId })
+    expect(view.planChecks).toContainEqual({ cutId: fixed[0].cutId, level: 'note', text: expect.stringContaining('위아래 흔들림') })
     expect(view.drawnBlocks).toContain('4번 컷 · 누락 · 그려지지 않음')
     expect(view.canConfirm).toBe(false)
     expect(ids).toContain(fixed[0].cutId)
@@ -271,6 +278,24 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     expect((await openMotion({ ...target(), stageId })).aiPlan).toMatchObject({ stale: [], handCuts: [] })
   }, 120_000)
 
+  it('부분 그림판을 채울 수 없으면 빈 칸 이름을 알리고 시트 요청을 멈춘다', async () => {
+    const { asset } = await createCharacter(lib.root, { name: '허리가 빈 사람', request: '서 있는 사람', gameId: null })
+    const picture = blankImage(64, 64)
+    setPixel(picture, 32, 4, '#c0602e')
+    setPixel(picture, 32, 59, '#c0602e')
+    await seedTouch(asset, picture)
+    const own = assetId
+    assetId = asset.meta.assetId
+    try {
+      const stageId = await createPlannedMotion(target(), { name: '걷기', description: '', loop: true, reference: { name: '걷기' } })
+      const { stage } = await stageOf('걷기')
+      await run(stageId, stage, { kind: 'motionPlan' }, walkAnswer)
+      await expect(run(stageId, stage, { kind: 'stage' })).rejects.toThrow(/^부분 그림판의 「허리」 칸이 비었습니다/)
+    } finally {
+      assetId = own
+    }
+  })
+
   it('모형이 없는 캐릭터도 확정한 손질 그림으로 계획을 받고 한 시트로 그린다', async () => {
     // A character with only a confirmed 손질 판: no 몸 구조, no 모형, no 부위.
     const { asset: bare } = await createCharacter(lib.root, { name: '모형 없는 사람', request: '서 있는 사람', gameId: null })
@@ -301,10 +326,23 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       const draw = await run(stageId, stage, { kind: 'stage' }, '', { columns: 3, rows: 3, painted: [1, 2, 3, 4, 5, 6, 7, 8], cell: 256, color: '#c0602e', size: source })
       expect(draw.cli?.prompt).toContain('3열 × 3행 시트, 칸 8개.')
       await draw.accept()
-      const drawn = (await draftOf(stage))!
+      const draft = await stage.readDraft()
+      const drawn = draft.document
       expect(drawn.frames.map(({ id }) => id)).toEqual(cuts.map(({ cutId }) => cutId))
       const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
       expect(cuts.every(({ cutId }) => !!cels[cutId])).toBe(true)
+
+      // One pixel above the first head only changes the rendered height at alpha >= 128.
+      const settings = await readMotion(stage)
+      const image = await asset.blobs.put(encodePng(picture), 'png')
+      for (const { cutId } of cuts) cels[cutId] = { ...cels[cutId], image, x: 0, y: 0 }
+      setPixel(picture, 30, 0, '#c0602e')
+      for (const alpha of [127, 128]) {
+        picture.data[30 * 4 + 3] = alpha
+        cels[cuts[0].cutId].image = await asset.blobs.put(encodePng(picture), 'png')
+        const checks = await planChecks(asset, stage, settings, draft, [])
+        expect(checks.some(({ text }) => text.includes('키 차이 0px'))).toBe(alpha === 127)
+      }
     } finally {
       assetId = own
     }
@@ -390,13 +428,13 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const { stageId, stage, draw, dir, fill, file, task } = await savedWalk('걷기 ' + (name === 'base.png' ? '새 기록' : '옛 기록'))
     const work = join(dir, 'work')
     const base = join(work, 'base.png')
-    const ai = join(work, 'reference-01.png')
+    const ai = join(work, 'pixel-reference.png')
     const small = await readFile(base)
     const large = await readFile(ai)
     expect([decodePng(small).width, decodePng(large).width]).toEqual([64, 512])
     if (name === 'reference-01.png') {
       const input = JSON.parse(await readFile(file, 'utf8'))
-      input.source.path = input.aiReference.path
+      input.source.path = join(work, name)
       delete input.aiReference
       await writeFile(file, JSON.stringify(input))
       const path = runRecordPath(stage, draw.runId)
@@ -404,7 +442,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       delete record.inputHash
       await writeFile(path, JSON.stringify(record))
       await rm(base)
-      await writeFile(ai, small)
+      await writeFile(join(work, name), small)
     }
     expect(await fill()).toMatchObject({ runId: draw.runId, kept: 7 })
     const calls = located.length
@@ -412,7 +450,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const input = asked.at(-1)!
     expect(located).toHaveLength(calls)
     expect(input.source.path).toBe(join(job.folder, 'base.png'))
-    expect(input.aiReference).toEqual({ path: join(job.folder, 'reference-01.png'), scale: 8 })
+    expect(input.aiReference).toEqual({ path: join(job.folder, 'pixel-reference.png'), scale: 8 })
     expect((await readFile(input.source.path)).equals(small)).toBe(true)
     expect((await readFile(input.aiReference!.path)).equals(large)).toBe(true)
 
