@@ -14,7 +14,7 @@ import { PLAN_PIXEL_PHASE, planKeys, planProblems } from '../../shared/motionPla
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { sha256 } from '../hash'
+import { hashJson, sha256 } from '../hash'
 import type { JsonValue } from '../json'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -30,7 +30,7 @@ import {
   celKey, currentPlanItems, cutPictureChecks, draftForPlan, drawnKeys, heldArmLine, paintedBox, placePlannedResult, planChecksPath, planGround, planNeighbours, planPixelInput, planPrompt,
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
-import { emptyCuts, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
+import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
 import { graphLock, readPinned, versionRef } from './state'
 
 /** main's shared pixel step, bound per run (`src/main/picturePixels.runPicturePixels`). */
@@ -267,16 +267,20 @@ export async function completePlannedCli(
     throw new Error('저장한 시트가 바뀌었거나 빈 컷이 잘려 채우지 못했습니다. 기존 컷은 그대로 둡니다.')
   }
   const floorWarnings: string[] = []
-  if (run.fill?.floor !== undefined) {
-    for (const id of placed.drawn) {
-      if (!input.cuts.find((cut) => cut.cutId === id)?.grounded) continue
-      const box = paintedBox(await renderFrame(placed.document, { blobs: prepared.asset.blobs }, id, PREVIEW_KINDS))
-      if (box && box.bottom !== run.fill.floor) floorWarnings.push(`${ids.indexOf(id) + 1}번 밑창 ${box.bottom}행 · 받은 컷 ${run.fill.floor}행`)
+  if (run.fill) {
+    const { floor, guessedFloor } = run.fill
+    const grounded = placed.drawn.filter((id) => input.cuts.find((cut) => cut.cutId === id)?.grounded)
+    if (guessedFloor && grounded.length) floorWarnings.push('바닥 높이를 추정했습니다. 받은 컷과 발 위치를 비교해 주세요.')
+    for (const id of grounded) {
+      const row = placed.checks[id].footY
+      const number = ids.indexOf(id) + 1
+      if (row === undefined && !guessedFloor) floorWarnings.push(`${number}번 발 위치를 확인해 주세요.`)
+      if (row !== undefined && floor !== undefined && row !== floor) floorWarnings.push(`${number}번 밑창 ${row}행 · 받은 컷 ${floor}행`)
     }
   }
   if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), {
     checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn,
-    sheetHash: result.picture.hash, ...(floorWarnings.length && { floorWarnings })
+    sheetHash: result.picture.hash, inputHash: result.inputHash, ...(floorWarnings.length && { floorWarnings })
   } satisfies RunRecord as unknown as JsonValue)
   return placed.document
 }
@@ -350,7 +354,11 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
       next.height = document.height
       next.palette = [...new Set([...document.palette, ...current.document.palette])]
     }
-    const saved = await readPlanChecks(stage)
+    const previousChecks = await readPlanChecks(stage)
+    if (run.fill && current && hashJson(floorReferences(prepared.settings, current, previousChecks)) !== run.fill.floorKey) {
+      throw new Error('받은 컷의 발 위치가 바뀌었을 수 있습니다. 빈 컷을 다시 채워 주세요.')
+    }
+    const saved = { ...previousChecks }
     for (const id of take) if (record?.checks[id]) saved[id] = record.checks[id]
     const used = run.rebase ? prepared.inputs[0] : current?.origin?.inputs[0] ?? prepared.inputs[0]
     const notes = await plannedNotes(asset, settings, next, used, saved, readPlanRules(prepared.resourceRoot))
@@ -385,8 +393,16 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     } else {
       await stage.saveEdit({
         author: `run:${runId}`, reason: '계획한 컷 그리기', baseHash: documentHash(current.document),
-        changes: documentHash(next) === documentHash(current.document) ? [] : changesBetween(current.document, next), guard, ...(run.rebase && { origin }),
-        linked
+        guard, ...(run.rebase && { origin }), linked,
+        // Undo and redo take the stage lock, not the graph lock. A linked-only edit leaves the document hash unchanged.
+        prepare: async (locked) => {
+          if (!equal(locked.history, current.history) || !equal(locked.origin, current.origin) ||
+              !equal(await readMotion(stage), settings) || !equal(await readPlanChecks(stage), previousChecks) ||
+              (run.fill && !equal(await readJson(scalePath(stage)), run.previousScale))) {
+            throw new Error('받기 직전에 계획이나 작업본이 바뀌었습니다. 다시 확인해 주세요.')
+          }
+          return documentHash(next) === documentHash(current.document) ? [] : changesBetween(current.document, next)
+        }
       })
     }
   })

@@ -6,7 +6,7 @@ import type { PicturePixelsInput, PicturePixelsResult, PictureRegion } from '../
 import type { RunTarget, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { readJson } from '../fsx'
-import { sha256 } from '../hash'
+import { hashJson, sha256 } from '../hash'
 import type { PixelDocument } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { decodePng, encodePng } from '../png'
@@ -14,7 +14,7 @@ import type { DraftFile, StageStore } from '../stage'
 import { motionReferenceImage, sameSource, type MotionSettings } from './motions'
 import type { serializeMotionRun } from './motionRuns'
 import { parsePictureRegions } from './picturePixels'
-import { celKey, handEditedCuts, paintedBox, planPixelInput, type PlanCheckFile } from './plannedMotion'
+import { celKey, handEditedCuts, paintedBox, planPixelInput, readPlanChecks, type PlanCheckFile } from './plannedMotion'
 import { readPinned } from './state'
 
 type Stage = StageStore<PixelDocument>
@@ -26,6 +26,7 @@ export type RunRecord = {
   scale: { step: number; cellStep: number }
   drawn?: string[]
   sheetHash?: string
+  inputHash?: string
   floorWarnings?: string[]
 }
 
@@ -34,6 +35,9 @@ export interface SavedSheet {
   sheetHash: string
   cells: { cutId: string; regions: PictureRegion[] }[]
   floor?: number
+  floorKey: string
+  guessedFloor: boolean
+  unverifiedRegions: boolean
 }
 
 export function samePicturePlan(a: MotionSettings, b: MotionSettings): boolean {
@@ -56,6 +60,18 @@ function work(asset: AssetHandle, id: string): string {
 }
 
 export const readSheet = (asset: AssetHandle, id: string) => readFile(join(work(asset, id), 'out', 'candidate-1.png'))
+
+// A saved foot measurement belongs to one particular picture, including its position.
+export function floorReferences(settings: MotionSettings, draft: Draft, checks: PlanCheckFile) {
+  const plan = settings.aiPlan!
+  return plan.cuts.flatMap(({ cutId, grounded }) => {
+    if (!grounded || !plan.drawn?.[cutId]) return []
+    const image = celKey(draft.document, cutId)
+    if (!image) return []
+    const check = checks[cutId]
+    return [{ cutId, image, footY: check?.image === image ? check.footY : undefined }]
+  })
+}
 
 // The accepted run has the region answers. Its sheet may come from a separate, failed drawing run.
 // Never follow absolute paths in a snapshot, including the paths of libraries copied to a new location.
@@ -88,6 +104,9 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
       (record.sheetHash ? record.sheetHash !== sheetHash : originalId === runId)) throw new Error('저장한 시트의 원본을 확인할 수 없습니다.')
   const folder = join(work(asset, runId), 'pixels')
   const input = await readJson(join(folder, 'picture-input.json')) as PicturePixelsInput
+  if (record.inputHash !== undefined && record.inputHash !== hashJson({ ...input, source: hash, picture: sheetHash })) {
+    throw new Error('저장한 부위 정보가 실행 기록과 다릅니다.')
+  }
   const output = await readJson(join(folder, 'picture-output.json')) as PicturePixelsResult
   const expected = planPixelInput({ plan, send: accepted.send, loop: settings.request.loop, reference: { path: '', hash },
     width: source.width, height: source.height, base, ground: null, palette: source.palette })
@@ -114,13 +133,21 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
   })
   if (!send.length) throw new Error('저장한 시트에 채울 그림이 없습니다.')
   const kept = plan.cuts.filter(({ cutId }) => plan.drawn?.[cutId] && celKey(draft.document, cutId))
-  const rows: number[] = []
-  for (const cut of kept.filter(({ grounded }) => grounded)) {
-    const box = paintedBox(await renderFrame(draft.document, { blobs: asset.blobs }, cut.cutId, PREVIEW_KINDS))
-    if (box) rows.push(box.bottom)
+  const refs = floorReferences(settings, draft, await readPlanChecks(stage))
+  const unverifiedRegions = record.inputHash === undefined
+  // Earlier runs could measure the edge of the foot box instead of the sole. Their bottom row is an estimate.
+  const rows = refs.flatMap(({ footY }) => unverifiedRegions || footY === undefined ? [] : [footY])
+  const guessedFloor = !rows.length
+  if (guessedFloor) {
+    for (const { cutId } of refs) {
+      const box = paintedBox(await renderFrame(draft.document, { blobs: asset.blobs }, cutId, PREVIEW_KINDS))
+      if (box) rows.push(box.bottom)
+    }
   }
   rows.sort((a, b) => a - b)
-  const fill: SavedSheet = { runId, sheetHash, cells, floor: rows[Math.floor(rows.length / 2)] }
+  const fill: SavedSheet = {
+    runId, sheetHash, cells, floor: rows[Math.floor(rows.length / 2)], floorKey: hashJson(refs), guessedFloor, unverifiedRegions
+  }
   return { fill, send, previousScale: record.scale, kept: kept.length }
 }
 

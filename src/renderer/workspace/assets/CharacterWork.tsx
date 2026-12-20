@@ -1315,7 +1315,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (plan.redraw.length && shownView) {
       const failed = endedTask?.kind === 'redo' && endedTask.fillFrom && ended?.end === 'failed' ? ended.run.failure?.detail : null
       if (fill && 'reason' in fill) slots.note = fill.reason
-      if (available) slots.note = [failed, `${cutWords(available.frameIds)}번만 채웁니다. 받은 ${available.kept}컷은 그대로 둡니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
+      if (available) slots.note = [failed, available.unverifiedRegions && '이전 기록이라 부위 변경 여부를 확인할 수 없습니다.',
+        `${cutWords(available.frameIds)}번만 채웁니다. 받은 ${available.kept}컷은 그대로 둡니다. 새 그림을 만들지 않고 얼굴·손만 AI로 손질합니다.`].filter(Boolean).join(' · ')
       slots.next = available ? { id: 'fill', label: `저장한 시트로 빈 컷 채우기 · ${available.frameIds.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,
         run: () => void sendRedo(available.frameIds, false, '', available.runId) }
         : { id: 'redraw', label: `다시 그리기 · ${plan.redraw.length}컷`, disabledWhy: rescueWhy ?? runChoice.why,

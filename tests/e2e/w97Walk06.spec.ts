@@ -222,6 +222,7 @@ esac
 `))
       await next.click()
       await preview()
+      await expect(page.locator('.ws-note')).toContainText('바닥 높이를 추정했습니다. 받은 컷과 발 위치를 비교해 주세요.')
       const duplicate = await page.evaluate(async ({ root, assetId, seenDraftHash }) => {
         const runs = await window.aixelRuns.assetRuns(root, assetId)
         const { target, task, worker } = runs.find((run) => run.task.kind === 'redo' && run.task.fillFrom)!
@@ -245,7 +246,17 @@ esac
     await store.undo()
     const draft = await store.readDraft()
     expect(await fill()).toMatchObject({ frameIds: [draft.document.frames[2].id], kept: 7 })
-    const sheet = join(asset.dir, 'runs', draft.origin!.runId!, 'work/out/candidate-1.png')
+    const runId = draft.origin!.runId!
+    const record = join(store.dir, 'plan-runs', runId + '.json')
+    const legacy = JSON.parse(await readFile(record, 'utf8'))
+    delete legacy.inputHash
+    await writeFile(record, JSON.stringify(legacy))
+    await open(async (page) => {
+      await page.getByRole('textbox', { name: '이름으로 찾기' }).fill('톨')
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await expect(page.locator('.ws-note')).toContainText('이전 기록이라 부위 변경 여부를 확인할 수 없습니다.')
+    })
+    const sheet = join(asset.dir, 'runs', runId, 'work/out/candidate-1.png')
     await writeFile(sheet, Buffer.concat([await readFile(sheet), Buffer.from('changed')]))
     expect(await fill()).toMatchObject({ reason: '저장한 시트의 원본을 확인할 수 없습니다.' })
     await rm(sheet)

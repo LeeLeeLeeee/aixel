@@ -321,7 +321,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
   const handCuts = aiPlan && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
   const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
-  const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept })
+  const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept, unverifiedRegions: saved.fill.unverifiedRegions })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
   const groundGuess = !!aiPlan && !!(await planGround(asset, (await readPinned(asset, used)).document, undefined, settings.dir))?.guessed
   const cutNumber = (id: string): number => (aiPlan?.cuts.findIndex(({ cutId }) => cutId === id) ?? -1) + 1

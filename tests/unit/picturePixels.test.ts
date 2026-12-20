@@ -109,3 +109,28 @@ it('distinguishes an empty region response from malformed JSON or invalid cuts a
     expect(() => parse(text)).toThrow(/JSON|부위/)
   }
 })
+
+it('빈 컷을 채울 때 발보다 아래로 내려온 꼬리를 바닥에 맞추지 않는다', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'picture-feet-'))
+  try {
+    const sheet = blankImage(64, 64)
+    for (let y = 8; y <= 55; y++) {
+      for (let x = 20; x < 44; x++) sheet.data[4 * (y * 64 + x) + 3] = 255
+    }
+    for (let y = 56; y <= 58; y++) sheet.data[4 * (y * 64 + 43) + 3] = 255
+    const path = join(folder, 'sheet.png')
+    await writeFile(path, encodePng(sheet))
+    const foot: PictureRegion = { part: 'foot', id: 'foot', box: { x: 20 / 64, y: 50 / 64, width: 12 / 64, height: 6 / 64 } }
+    const input = {
+      ...picturePixelsExample.input, columns: 1, groundY: 60, source: { path, hash: 'sheet' }, editCuts: ['a'],
+      cuts: [{ cell: 1, cutId: 'a', grounded: true, poseText: '', regions: [foot] }]
+    }
+    const services = { folder, resourceRoot: process.cwd(), pythonPath: process.env.AIXEL_TEST_PYTHON!, picture: async () => path }
+    const result = await processPicture(input, services, new AbortController().signal, {
+      locate: async () => { throw new Error('저장한 부위를 써야 합니다.') }, edit: async (_, image) => image
+    })
+    expect(result.cuts[0]).toMatchObject({ footY: 60, belowFloor: 3, clipped: 0 })
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+})
