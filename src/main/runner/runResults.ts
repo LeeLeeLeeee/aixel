@@ -453,7 +453,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       }
     }
     if (!bridge.acceptPixelStage) return refuse('단계 스크립트 결과를 넣을 단계 정보가 없습니다', view)
-    await bridge.acceptPixelStage(prepared, res, view.runId, guard)
+    await bridge.acceptPixelStage(prepared, res, view.runId, guard, request.cleanupToTouch)
     return decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
   }
 
@@ -703,6 +703,9 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     async accept(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
       assertCurrentEffectFrameRun(view)
       if (request.destination === 'underlay' && !canTakeUnderlay(l.record)) return refuse('이 실행의 결과는 밑바탕으로 받을 수 없습니다', view)
+      if (request.cleanupToTouch && (view.worker.type !== 'app' || view.worker.job !== 'script')) {
+        return refuse('캐릭터 정리 결과만 손질로 받을 수 있습니다.', view)
+      }
       return handlersFor(l.record.method, view.worker).accept(l, view, request)
     },
     async discard(l: L, view: RunView): Promise<RunActResult> {

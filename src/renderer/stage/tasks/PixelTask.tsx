@@ -284,7 +284,7 @@ export function PixelTask(p: {
           else setActionError(r.error)
           return
         }
-        const r = await window.aixelRuns.acceptRun({ runId, aiHash, draftHash, picks: [], previewRevision })
+        const r = await window.aixelRuns.acceptRun({ runId, aiHash, draftHash, picks: [], previewRevision, cleanupToTouch: true })
         if (!r.ok) return setActionError(r.error)
         setMessage(r.message ?? '정리 결과를 작업본에 받았습니다.')
       }

@@ -518,6 +518,8 @@ export interface RunAcceptRequest {
   previewRevision?: number
   /** The tile workspace only takes candidates that pass their tile checks. */
   requireTileChecks?: true
+  /** Take a character cleanup script result into the pixel touch workspace. */
+  cleanupToTouch?: true
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
   /** Keep the AI picture as an editable-document reference instead of merging its cells. */

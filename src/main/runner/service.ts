@@ -156,13 +156,16 @@ export function stagesBridge(
       if (!('methodScript' in prepared)) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
       return methodScriptPreviews(prepared, result)
     },
-    async acceptPixelStage(prepared, result, runId, guard) {
+    async acceptPixelStage(prepared, result, runId, guard, cleanupToTouch) {
+      if (cleanupToTouch && ('methodScript' in prepared || 'motion' in prepared)) {
+        throw new Error('캐릭터 정리 결과만 손질로 받을 수 있습니다.')
+      }
       if ('methodScript' in prepared) {
         if (!result.methodScript) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
         return acceptMethodScript(prepared, result, runId, guard)
       }
       if (result.methodScript) throw new Error('스크립트 결과가 실행과 맞지 않습니다.')
-      if (!('motion' in prepared)) return stages.acceptPixelStage(prepared, result, runId, guard)
+      if (!('motion' in prepared)) return stages.acceptPixelStage(prepared, result, runId, guard, cleanupToTouch)
       await acceptMotion(await nowPython(prepared), result.document, runId, guard)
     },
     async acceptFreshDocument(prepared, document, runId, guard) {
