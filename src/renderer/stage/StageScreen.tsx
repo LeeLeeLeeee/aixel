@@ -1,3 +1,4 @@
+import { CharacterStageFrame } from './CharacterStageFrame'
 import { SampleRoom } from '../workspace/tiles/SampleRoom'
 import { reconnectingWords, runEndWords } from '../workspace/runEndWords'
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
@@ -5,7 +6,7 @@ import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
 import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { LayersStage } from './LayersStage'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FinishSetting } from './FinishSetting'
 import { DesignMannequinReference } from './tasks/DesignMannequinReference'
 import { SendTask } from './tasks/SendTask'
@@ -30,7 +31,7 @@ import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '.
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type CompareMode, type Mark } from './Picture'
@@ -81,7 +82,7 @@ import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } fro
 import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
-  frameTimeChange,
+  frameTimeChange, mapWords,
   brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, runFailureWords, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
@@ -97,6 +98,7 @@ import { usePixelGridPick } from './PixelGridPick'
 import { recheckAfterAccept, useStageChecks } from './useStageChecks'
 import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
+import { CharacterStageContext } from '../workspace/assets/CharacterStage'
 import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
 import { settingByKey } from '../../shared/checkSettings'
 import { EffectsWorkspace } from '../workspace/effects/EffectsWorkspace'
@@ -166,7 +168,7 @@ function useNow(on: boolean): number {
  * The profile line and the last bundle sent; read again whenever a version is sent (`key` changes), when the
  * window comes back to the front (the game may have written a newer profile), and on 다시 읽기 after a failure.
  */
-function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
+export function useGameInfo(root: string, assetId: string, key: string): { info: AssetGameInfo | null; error: string | null; reload: () => void } {
   const [info, setInfo] = useState<AssetGameInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
@@ -397,6 +399,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const stagePage = useRef<HTMLDivElement>(null)
   // Read 할 일 again after the asset's check settings change.
   const [checksOpen, setChecksOpen] = useState(false)
+  const [openCheckSettings, setOpenCheckSettings] = useState(0)
+  const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
+  const showCheckSettings = (): void => {
+    if (mapped) setOpenCheckSettings((n) => n + 1)
+    else setChecksOpen(true)
+  }
   const [checksRevision, setChecksRevision] = useState(0)
   const checkSettings = useCheckSettings({ root, assetId }, 0)
   const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, revision: checksRevision, enabled: traits.character })
@@ -910,6 +919,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   ) : null
   const rig = useRigActions({
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
+    todoRunId: mapped ? navigation?.todo?.run?.runId : undefined,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
     onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, { partId: hiddenPartId ?? undefined, showHidden: true }) : null
   })
@@ -2019,6 +2029,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </>
   }
 
+  const selectCheck = (id: string): void => {
+    setFocusedCleanup(null)
+    checks.select(checks.selected === id ? null : id)
+    rig.clearPass()
+  }
+
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
       {paletteDialog}
@@ -2033,6 +2049,22 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           // M38: a layered effect is fixed in the layer editor this stage screen already shows; closing the dialog is the way back.
           if (!stage.kindPanel?.layered) p.onEditor(stage.def.id, graph.method)
         }} onSent={p.onGraphChanged} /> : null}
+      <CharacterStageFrame root={root} onLibrary={p.onLibrary} state={chip?.text ?? shownTitle} note={stage.heldWhy}
+        bar={<>
+          <details className="ws-internal-stages">
+            <summary className="ws-btn">{mapWords.internal}</summary>
+            <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
+          </details>
+          {stage.def.id === '01-design' && <DesignMannequinReference root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} />}
+          {p.taskBack && <button type="button" className="ws-btn task-back" onClick={p.taskBack.onClick}>{p.taskBack.label ?? '작업 화면으로 돌아가기'}</button>}
+        </>}
+        openCheckSettings={openCheckSettings} characterCheckSettings={{ settings: checkSettings, onSaved: checksChanged }}
+        checks={(stage.checks?.checks ?? []).flatMap((check) => check.ok ? [] : [{
+          id: checkKey(check), label: check.label, level: check.level === 'block' ? 'block' : 'warn', where: check.text,
+          spot: { frameId: check.frameId ?? undefined, cells: check.cells }
+        }])}
+        selectedCheck={checks.selected} onCheck={({ id }) => selectCheck(id)}
+        next={onEditor ? { id: 'editor', label: editLabel, disabledWhy: p.busy ? '작업 중' : editWhy, run: onEditor } : null} legacy={<>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
       <div className="asset-line">
         <span className="asset-name">{p.assetName}</span>
@@ -2090,6 +2122,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         ) : null}
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
+      </>}>
       <div className="stage-body">
         <main className="stage-main">
           {stage.kindPanel?.layered ? <>
@@ -2226,11 +2259,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 materialRedoCard.current?.focus()
               }} /> : null}
             <ChecksCard stage={stage} folded={traits.character} selected={checks.selected}
-              inTodo={todos.groups.some(({ rows }) => rows.some((row) => row.stageId === stage.def.id && row.focus.kind === 'check'))} onSelect={(id) => {
-              setFocusedCleanup(null)
-              checks.select(checks.selected === id ? null : id)
-              rig.clearPass()
-            }} recheck={recheck} onSettings={() => setChecksOpen(true)} />
+              inTodo={todos.groups.some(({ rows }) => rows.some((row) => row.stageId === stage.def.id && row.focus.kind === 'check'))} onSelect={selectCheck} recheck={recheck} onSettings={showCheckSettings} />
           </div>
           {stage.kindPanel?.tileMotion ? (
             <TileMotionCard target={target} view={stage.kindPanel.tileMotion} draftHash={stage.draft?.documentHash} why={rigBusyWhy}
@@ -2265,7 +2294,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {reserveCleanCards || cleanup.length ? (
             <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={(key) => { setFocusedCleanup(null); checks.select(key) }}
-              waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} onSettings={() => setChecksOpen(true)} />
+              waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} onSettings={showCheckSettings} />
           ) : null}
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={scene ? sceneCheckWords(checks.zoom.text) : checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
@@ -2351,12 +2380,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           )}
         </aside>
       </div>
+      </CharacterStageFrame>
     </div>
   )
 }
 
 /** 「방향 그림 더하기」: gives a character asked without directions a direction set, which adds 07 after this stage. */
-function AddDirections(p: {
+export function AddDirections(p: {
   root: string; assetId: string; sets: DirectionSetName[]; blocked: { set: DirectionSetName; why: string }[]
   setMessage: (m: string | null) => void; onAdded: () => void
 }): React.JSX.Element {
@@ -2406,7 +2436,7 @@ function modelBodies(items: BodyPlanItem[]): ModelBody[] {
  * 「모형 단계 더하기」: puts the 모형 stage after 04. A character without a part rig picks the 모형's body here (M12c);
  * only `meta.bodyPlan` changes, so 04, its motions and its export stay as they are.
  */
-function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+export function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [bodies, setBodies] = useState<ModelBody[] | null>(null)
   const [chosen, setChosen] = useState('')
@@ -2455,7 +2485,7 @@ function AddMannequin(p: { root: string; assetId: string; needsBody: boolean; se
  * 「부위 리그 더하기」 (M12c): 05 and 06 on the 모형's body, for a character drawn without a part rig. M12d: without a
  * 모형 (`custom`), a 직접 구성 rig whose 05 the AI joints, for a body no plan fits (게).
  */
-function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
+export function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMessage: (m: string | null) => void; onAdded: () => void }): React.JSX.Element {
   const [adding, setAdding] = useState(false)
   const [asking, setAsking] = useState(false)
   const add = async (): Promise<void> => {
@@ -2542,7 +2572,7 @@ function partEditWords(counts: PartEditCounts | null | undefined): string {
   return `옮긴 픽셀 ${counts.moved.toLocaleString()}개 · 가려진 칸 ${counts.hidden.toLocaleString()}개 · 옮긴 점 ${counts.points.toLocaleString()}개`
 }
 
-function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage }: {
+export function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage }: {
   root: string
   assetId: string
   required: boolean

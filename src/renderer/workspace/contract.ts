@@ -1,3 +1,6 @@
+import type { CharacterTodo } from '../../shared/characterTodos'
+import type { CharacterTasksView } from '../../shared/characterTasks'
+import type { AssetGameInfo } from '../../shared/api'
 /**
  * W81 공통 작업 화면 규약 (~/agent-lab/_lead/w81/contract-workspace.md).
  * One asset opens one work screen. The frame (`WorkspaceFrame`) owns the fixed zones and their sizes; each kind fills
@@ -42,7 +45,22 @@ export const WORKSPACE_SIZE = {
 
 export const RUN_HISTORY_SIZE = 5
 
+export interface CharacterAsset {
+  root: string
+  assetId: string
+  name: string
+  view: CharacterTasksView
+  stageId: string
+  runs: RunView[]
+  game: { info: AssetGameInfo | null; error: string | null; reload: () => void }
+  onTodo: (todo: CharacterTodo) => void
+  onDetail?: () => void
+  onStage: (id: string) => void
+  reload: () => void
+}
+
 export interface CharacterNavigation {
+  asset?: CharacterAsset
   tasks: WorkspaceTaskGroup[]
   /** 목표를 직접 고를 때만 meta.goal을 쓴다. 값이 없으면 모형·관절·부위 중 하나라도 확정했거나
    * 대기 외 동작을 확정했을 때만 움직임까지다. 작업본·기준그림은 제외한다. 대기 이름은
@@ -66,6 +84,8 @@ export interface WorkspaceCommand {
   ai?: ReturnType<typeof useRunChoice>
   generations?: number
   aiTask?: RunView['task']['kind']
+  /** Keep a disabled action's caption and position instead of opening the check list. */
+  pending?: boolean
   id: string
   label: string
   run: () => void

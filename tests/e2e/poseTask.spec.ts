@@ -49,7 +49,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await expect(pixel).toBeEnabled({ timeout: 60_000 })
       await pixel.click()
       await expect.poll(async () => (await touch.latestVersion())?.version).toBe(1)
-      await expect(currentStage(page)).toHaveText('덩어리')
+      await expect(currentStage(page)).toHaveText('모형')
       await toTaskScreen(page, '자세 확인')
       await shot(page, 'touch-to-first-model')
       await button(page, 'AI로 모형 맞추기').click()
@@ -87,7 +87,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await prepareAgain.click()
       await readyToConfirm()
       await confirm.click()
-      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+      await expect(page.locator('.ws-map [data-tab=pose]')).toContainText('끝 · 1판')
     })
   } finally {
     await f.dispose()

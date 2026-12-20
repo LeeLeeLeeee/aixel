@@ -169,7 +169,8 @@ function Screens(): React.JSX.Element {
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
-          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
+          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
+            onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
         </ErrorNavigationContext.Provider>
         {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
           <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
@@ -219,13 +220,14 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard }: {
+function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard, onLost }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
   setScreen: React.Dispatch<React.SetStateAction<Screen>>
   onWorkPlace: (current: RunNav['current']) => void
   pathDirty: { current: boolean }
+  onLost: (error: string) => void
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
@@ -234,6 +236,8 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   const refresh = useProfileRefresh(root)
   // 끝 확인 2: only the newest read of the library is shown. An older read answering later (one started before a
   // stage was confirmed) would put back old rows, such as 0 motions on an older 기준 그림 right after 부위 was confirmed.
+  const keyboardTarget = useRef<string | null>(null)
+  const stageVisit = useRef(0)
   const reads = useRef(0)
   const readLibrary = useCallback((): void => {
     const seq = ++reads.current
@@ -413,6 +417,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         returnLabel={editorReturnLabel(back, !!motionStageId)}
         onLayerPainted={(message) => setScreen({ ...paintOrigin, note: message })}
         layerExitGuard={layerExitGuard}
+        onLost={onLost}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
         // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.
@@ -446,16 +451,26 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
   const retainedLibrary = fromBatch || materialRedoReason
     ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null
   const want = library ? characterWant(screen, library.assets) : null
-  if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {
+  const work = (want: CharacterWant, children?: React.ReactNode): React.ReactNode => {
+    if (!library || (screen.kind !== 'stage' && screen.kind !== 'motion' && screen.kind !== 'editor')) return children
     const { assetId } = screen
     // W87: a cut redo asked from elsewhere (its frameIds) opens the character's work screen again with those cuts asked.
     const redo = screen.kind === 'motion' && screen.frameIds ? `/redo${screen.redo ?? 0}` : ''
-    const runVisit = screen.runVisit ?? 0
-    return <>{retainedLibrary}<CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
+    const runVisit = screen.kind === 'motion' || screen.kind === 'stage' ? screen.runVisit ?? 0 : 0
+    return <CharacterWork assetName={nameOf(assetId)} onTodo={(todo) => {
+      stageVisit.current++
+      openTodo(assetId, todo, true, screen.stageId ?? undefined, fromBatch)
+    }} keyboardTarget={keyboardTarget} key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : stageVisit.current}${redo}/${runVisit}`} root={library.root} assetId={assetId} want={want}
       onLibrary={toLibrary}
       onWorkPlace={onWorkPlace}
-      onSendDetails={(confirmOld) => setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, send: true, sendBack: screen, confirmOld, fromBatch })}
-      onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, fromBatch })}
+      onSendDetails={(confirmOld) => {
+        stageVisit.current++
+        setScreen({ kind: 'stage', assetId, stageId: PARTS_STAGE, note: null, send: true, sendBack: screen, confirmOld, fromBatch })
+      }}
+      onOld={(stageId, detailOf) => {
+        stageVisit.current++
+        setScreen({ kind: 'stage', assetId, stageId, note: null, old: true, classic: !!detailOf, fromTask: detailOf, fromBatch })
+      }}
       onOpenDoc={(id, making) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId, making } })}
       onRecut={() => {
         let pending = true
@@ -468,10 +483,12 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
             return true
           }
         }
+        stageVisit.current++
         setPoseGuideReturn(cut)
         setScreen({ kind: 'stage', assetId, stageId: '06-parts', note: null, old: true, fromBatch })
-      }} /></>
+      }}>{children}</CharacterWork>
   }
+  if (want && want.kind !== 'stage') return <>{retainedLibrary}{work(want)}</>
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
   const sendDetails = screen.kind === 'stage' ? screen : null
   if (library && origin?.kind === 'stage') {
@@ -479,8 +496,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
     const { assetId } = screen
     const sendBack = sendDetails?.sendBack
     const returnStage = screen.classic ? screen.fromTask : undefined
-    return <>{retainedLibrary}
-    <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
+    const content = <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
         assetId={assetId}
@@ -532,9 +548,10 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         // B7 review 4: back from the 몸 틀 editor to the same stage screen, with its way back to the task.
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId, classic: screen.classic, fromTask: screen.fromTask } })}
       />
-    </Activity>{editor}</PoseGuideReturnContext.Provider></>
+    </Activity>{editor}</PoseGuideReturnContext.Provider>
+    return <>{retainedLibrary}{want ? work(want, content) : content}</>
   }
-  if (editor) return editor
+  if (editor) return want ? <>{work(want, editor)}</> : editor
   return <><div key="library" className="batch-library-return">{libraryPane}</div></>
 }
 
@@ -543,12 +560,16 @@ function characterWant(screen: Screen, assets: readonly { assetId: string; kind?
   // W87: 컷 다시 요청(frameIds) also opens here, on the character's own cut redo (no longer the old motion screen).
   if (screen.kind === 'motion' && screen.making) return { kind: 'new', making: screen.making }
   if (screen.kind === 'motion') return { kind: 'motion', stageId: screen.stageId, frameIds: screen.frameIds, currentCut: screen.currentCut, todoFocus: screen.todoFocus, showResult: screen.showResult }
-  if (screen.kind !== 'stage' || screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
-  if (screen.classic || screen.fromSet || screen.send) return null
+  if ((screen.kind !== 'stage' && screen.kind !== 'editor') || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
+  if (!screen.stageId) return null
+  const stage: CharacterWant = { kind: 'stage', stageId: screen.kind === 'stage' && screen.send ? 'send' : screen.stageId }
+  if (screen.kind === 'editor' || screen.old || screen.classic || screen.fromSet || screen.send) return stage
+  // A waiting cut candidate can make a dynamic motion the library row's next stage.
+  if (screen.fromLibrary && isMotionStage(screen.stageId)) return { kind: 'motion', stageId: screen.stageId }
   if (screen.afterTouch === 'blocks') return { kind: 'blocks' }
   if (screen.afterTouch === 'pose') return { kind: 'pose', resume: false }
-  if (screen.fromBatch) return null
+  if (screen.fromBatch) return stage
   // 리뷰 8: 자세 확인 is the 부위 stage, 관절 (W81 F2b) its joints; 모형 opens on its own screen.
   if (screen.stageId === JOINTS_STAGE) return { kind: 'joints' }
-  return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : null
+  return screen.stageId === PARTS_STAGE ? { kind: 'pose', resume: !!screen.fromLibrary } : stage
 }

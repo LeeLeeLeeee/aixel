@@ -3,7 +3,8 @@ import { WorkProgress } from '../WorkProgress'
 import type { Chip } from '../words'
 
 /** 「지금 할 일」 keeps the task state and its actions in one card. Pose puts its main action row beneath the heading. */
-export function TaskAction({ chip, title, text, since, reading, top, children }: {
+export function TaskAction({ heading = '지금 할 일', chip, title, text, since, reading, top, children }: {
+  heading?: string
   chip: Chip
   title: string | null
   text: string | null
@@ -14,8 +15,8 @@ export function TaskAction({ chip, title, text, since, reading, top, children }:
   children?: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="card task-action" aria-label="지금 할 일">
-      <div className="task-action-head"><h2>지금 할 일</h2><StateChip chip={chip} /></div>
+    <section className="card task-action" aria-label={heading}>
+      <div className="task-action-head"><h2>{heading}</h2><StateChip chip={chip} /></div>
       {top}
       {title ? <p className="task-action-title" role="status">{since ? <WorkProgress phase={title} startedAt={since} /> : title}</p> : null}
       <p className="hint">{text}</p>

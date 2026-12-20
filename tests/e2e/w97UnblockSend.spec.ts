@@ -63,7 +63,7 @@ for (const scenario of [
       await open(async (page, app) => {
         await page.setViewportSize({ width: 1440, height: 900 })
         await page.getByRole('button', { name: '톨', exact: true }).first().click()
-        await expect(page.locator('.ws-tabs')).toBeVisible()
+        await expect(page.locator('.ws-map')).toBeVisible()
         const box = page.getByRole('dialog', { name: '확인 칸' })
         const direction = box.getByText('방향', { exact: true })
         const directionLabels = direction.locator('xpath=following-sibling::dd[1]/span')
@@ -72,8 +72,8 @@ for (const scenario of [
         const buttonBoxes = () => Promise.all([close.boundingBox(), send.boundingBox()])
         try {
           if (scenario.delayed) {
-            const waitingPreview = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend)
-            const waitingProfile = await pauseIpc(app, STAGE_SETUP_IPC.listProfiles)
+            const waitingPreview = await pauseIpc(app, EXPORT_IPC.inspectCharacterSend, { all: true })
+            const waitingProfile = await pauseIpc(app, STAGE_SETUP_IPC.listProfiles, { all: true })
             await openStage(page, /^보내기/)
             await Promise.all([waitingPreview.wait(), waitingProfile.wait()])
             await expect(send).toBeDisabled()

@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { libraryPaths } from '../../src/core/library'
 import { tallCopy } from './w81AssetFixture'
+import { toTaskScreen } from './stageScreen'
 
 test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그림 받기', async () => {
   test.setTimeout(150_000)
@@ -39,12 +40,15 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       await page.keyboard.press('Escape')
       await sheet(pause)
       await next.click()
+      await expect(state).toHaveCount(1)
       await expect(state).toHaveText(clock)
       await button('멈추기').click()
       await expect(next).toHaveText('그림 만들기 · AI', { timeout: 15_000 })
       await sheet(`echo '{"type":"turn.failed","error":{"message":"not logged in"}}'; exit 1`)
       await next.click()
-      await button('로그인 도움').click()
+      const loginHelp = page.getByRole('button', { name: '로그인 도움', exact: true })
+      await expect(loginHelp).toHaveCount(1)
+      await loginHelp.click()
       await expect(page.getByLabel('로그인 안내').first()).toContainText('다시 로그인 필요')
       await capture('login')
       await page.keyboard.press('Escape')
@@ -84,6 +88,67 @@ test('AI 대기 중 취소와 로그인 실패, 다른 캐릭터를 연 뒤 그�
       expect(history.map((r) => r.state)).toEqual(expect.arrayContaining(['failed', 'canceled', 'done']))
       await next.click()
       await expect(top).not.toContainText('받을 결과', { timeout: 30_000 })
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W100 B3 · 직접 연 부위 상세의 시간과 로그인 도움, 다시 하기는 부위 실행을 따른다', async () => {
+  const { fixture, open, assetId } = await tallCopy('B3 부위 검토 대기')
+  const root = fixture.library.root
+  const bin = join(dirname(root), 'bin')
+  const gate = join(bin, 'continue')
+  const started = join(bin, 'review-started')
+  try {
+    const failures = {
+      codex: '{"type":"turn.failed","error":{"message":"not logged in"}}',
+      claude: '{"type":"result","subtype":"error","is_error":true,"result":"not logged in"}'
+    }
+    for (const [tool, event] of Object.entries(failures)) {
+      await writeFile(join(bin, tool), [
+        '#!/bin/sh',
+        'if [ "$1" = mcp ] && [ "$2" = list ]; then echo "[]"; exit 0; fi',
+        'touch "$(dirname "$0")/review-started"',
+        'while [ ! -f "$(dirname "$0")/continue" ]; do sleep 0.2; done',
+        `echo '${event}'`,
+        'echo "not logged in" >&2',
+        'exit 1',
+        ''
+      ].join('\n'))
+    }
+    await open(async (page) => {
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await toTaskScreen(page, '자세 확인')
+      await page.getByRole('button', { name: '보기', exact: true }).click()
+      await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('부위')
+
+      const todo = page.locator('.ws-todo')
+      const reviews = () => page.evaluate(async ({ root, assetId }) => (await window.aixelRuns.assetRuns(root, assetId))
+        .filter((r) => r.worker.type === 'cli' && r.task.kind === 'check'), { root, assetId })
+      const previous = new Set((await reviews()).map((r) => r.runId))
+      const newReviews = async () => (await reviews()).filter((r) => !previous.has(r.runId))
+      const review = page.getByRole('button', { name: /^부위 검토 요청/ })
+      await review.click()
+      await expect.poll(() => access(started).then(() => true, () => false), { timeout: 20_000 }).toBe(true)
+      await expect(todo.locator('.ws-state')).toHaveText(/^AI 검토 중 · \d+:\d\d/)
+      await writeFile(gate, '')
+      await expect.poll(newReviews, { timeout: 20_000 }).toEqual([expect.objectContaining({
+        state: 'failed', target: expect.objectContaining({ stageId: '06-parts' })
+      })])
+      const [failed] = await newReviews()
+      expect(failed.failure).toBeDefined()
+      expect([failed.failure?.reason, failed.failure?.detail].join(' ')).toContain('not logged in')
+      const login = todo.getByRole('button', { name: '로그인 도움', exact: true })
+      await expect(page.getByRole('button', { name: '로그인 도움', exact: true })).toHaveCount(1)
+      await login.click()
+      const options = todo.locator('.run-options:popover-open')
+      await expect(options.getByLabel('로그인 안내')).toContainText('다시 로그인 필요')
+      await options.getByRole('button', { name: '다시 하기', exact: true }).click()
+
+      await expect.poll(async () => (await newReviews()).map((r) => [r.target.stageId, r.state]), { timeout: 20_000 })
+        .toEqual([['06-parts', 'failed'], ['06-parts', 'failed']])
     })
   } finally {
     await fixture.dispose()

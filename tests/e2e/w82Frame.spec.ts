@@ -15,6 +15,7 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { addLayer } from '../../src/core/methods/pixel/docChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { toTaskScreen } from './stageScreen'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
 
@@ -386,7 +387,7 @@ test('W82 I1: 자세 화면의 붙는 점과 도는 점 도구', async () => {
   try {
     await open(async (page) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await openStage(page, /^자세$/)
+      await toTaskScreen(page, '자세 확인')
       const tools = page.locator('.ws-tools')
       for (const name of ['붙는 점', '도는 점']) {
         const tool = tools.getByRole('button', { name, exact: true })

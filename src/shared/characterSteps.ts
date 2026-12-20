@@ -66,7 +66,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   function stage(group: StepGroup, kind: StepKind, id: string, initial: StepStatus, numbered = true): void {
     const row = stages.get(id)
     const version = last(id)?.version
-    const add = (group === 'body' || (kind === 'directions' && !!view.graph.directionSetsToAdd?.length))
+    const add = (group === 'body' || (kind === 'directions' && (!!view.graph.directionSetsToAdd?.length || !!view.graph.directionSetsBlocked?.length)))
       && !view.graph.stages.some((s) => s.id === id)
     const needsChoice = row?.state === 'upstream-changed' || (kind === 'pose' && !!view.pose?.upstream?.asking)
     const active = (needsChoice && !!row?.draft) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft')

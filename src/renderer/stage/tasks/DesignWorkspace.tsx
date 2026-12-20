@@ -1,3 +1,5 @@
+import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
+import { useContext } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IMAGE_MODERATION_REASON, savedImageModerationBlocked } from '../../../shared/errors'
 import { RUN_TOOLS, RUN_TOOL_LABELS, runEffort, type RunView } from '../../../shared/runs'
@@ -75,6 +77,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   const candidates = stage.design?.candidates ?? []
   const picked = candidates.find((c) => c.id === stage.design?.pickedId)
   const key = `aixel.designWorkspace:${p.root}:${p.assetId}`
+  const navigation = useContext(CharacterStageContext)
   const [showDesign, setShowDesign] = useState(() => sessionStorage.getItem(key) !== 'flow')
   const [makingRequest, setMakingRequest] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -314,7 +317,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
       const label = [RUN_TOOL_LABELS[tool], choice.model ?? '기본 모델', runEffort(choice)].filter(Boolean).join(' · ')
       return { tool, label }
     })
-    next = working ? action('픽셀화 중', idle, '픽셀화 중')
+    next = working ? { ...action('픽셀화 중', idle, '픽셀화 중'), pending: true }
       : ready ? action(pixel.takeLabel, () => pixel.decide(true), sizeOpen ? '목표 크기 고치는 중' : pixel.takeWhy)
         : pixel.handed && !pixel.staleWhy && p.handoff ? action('손질 열기', p.handoff)
           : action('픽셀화 요청', () => void pixel.start(), sizeOpen ? '목표 크기 고치는 중' : pixel.why)
@@ -376,17 +379,31 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }]),
     ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
   ])
+  const openPrior = (version: number): void => {
+    if (erasingSave) return
+    if (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 앞선 판을 볼까요?')) return
+    setErasing(null)
+    setPrior(version)
+  }
   const versions = stage.versions.map((item) => ({
     id: `version-${item.version}`, label: `디자인 ${item.version}판`, status: item.version === stage.versions.at(-1)?.version ? '최근 확정' : '확정',
-    current: prior === item.version, open: () => setPrior(item.version)
+    current: prior === item.version, open: () => openPrior(item.version)
   }))
   return (
     <div className={step === '시안 고르기' ? `dw dw-design${makingRequest && prior === null ? ' dw-asking' : ''}` : 'dw'} data-workspace-design="">
       <WorkspaceFrame root={p.root} localWork={flow.pixelizing ? '픽셀화 중' : undefined} crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]}
         task={prior === 'pixel' ? '이전 픽셀화 결과' : version ? `디자인 ${version.version}판` : step}
         tasks={characterTaskGroups(tabs, [{ title: '앞선 판', tasks: versions }])}
+        {...navigation && {
+          goal: navigation.goal, todo: navigation.todo && { ...navigation.todo, current: STEP_TABS[step] },
+          map: navigation.map?.map((item) => {
+            const label = STEPS.find((label) => STEP_TABS[label] === item.id)
+            const tab = label && tabs[STEP_TABS[label]]
+            return tab ? { ...item, open: tab.open, lockedWhy: tab.disabledWhy } : item
+          })
+        }}
         showCanvasBackground={step !== '픽셀화'}
-        viewMenu={[action('단계 화면', p.onClassic)]}
+        viewMenu={[action('단계 화면', p.onClassic), ...navigation ? versions.map(v => action(v.label, v.open)) : []]}
         side={renderPicker ? <section className="dw-side">
           <button type="button" className="ws-btn" onClick={() => setRenderPicker(false)}>닫기</button>
           <DesignRenderPicker target={{ root: p.root, assetId: p.assetId, stageId: stage.def.id }} disabled={locked}

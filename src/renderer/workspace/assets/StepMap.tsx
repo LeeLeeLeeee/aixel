@@ -1,9 +1,12 @@
+import { sendCount } from '../../../shared/api'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { goalWords, mapWords, stepGroupNames, stepWords } from '../../stage/words'
 import type { CharacterNavigation, WorkspaceCommand } from '../contract'
 import { TodoBar } from './TodoBar'
 
-export function StepMap({ map, todo, goal, goalOpen, toggleGoal, ...bar }: Required<Pick<CharacterNavigation, 'map' | 'todo'>> & {
+export function StepMap({ asset, onAdd, map, todo, goal, goalOpen, toggleGoal, ...bar }: Required<Pick<CharacterNavigation, 'map' | 'todo'>> & {
+  asset?: CharacterNavigation['asset']
+  onAdd: (step: string) => void
   goal?: CharacterNavigation['goal']
   goalOpen: boolean
   toggleGoal: () => void
@@ -36,10 +39,15 @@ export function StepMap({ map, todo, goal, goalOpen, toggleGoal, ...bar }: Requi
             <span className="ws-group-label">{title}</span>
             {map.filter((s) => s.group === group).map((step) => {
               const name = step.name ?? stepWords[step.kind][0]
-              const word = step.add ? step.status + ' · ' + mapWords.add : step.version ? step.status + ' · ' + step.version + '판' : step.status
+              const graph = asset?.view.graph
+              const canAdd = step.add && graph && (step.kind === 'directions' || (step.kind === 'blocks' ? graph.mannequinAddable : graph.partRigAddable))
+              const info = asset?.game.info
+              const warning = step.kind === 'design' && (info?.profile?.changed || info?.palette)
+              const word = step.kind === 'send' && info?.exported ? sendCount(info.exported.exportVersion) : canAdd ? step.status + ' · ' + mapWords.add : step.version ? step.status + ' · ' + step.version + '판' : step.status
               return <button key={step.id} ref={current === step ? active : null} type="button" className="ws-tab" data-tab={step.id}
-                data-locked={!!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
+                data-locked={!canAdd && !!step.lockedWhy} data-status={step.status} aria-current={current === step ? 'step' : undefined}
                 onClick={(event) => {
+                  if (canAdd) return onAdd(step.id)
                   if (step.lockedWhy) return explain(name + ' · ' + step.lockedWhy)
                   if (current === step) return
                   todo.keyboardTarget.current = event.detail === 0 ? step.id : null
@@ -47,7 +55,7 @@ export function StepMap({ map, todo, goal, goalOpen, toggleGoal, ...bar }: Requi
                 }}>
                 <span className="ws-tab-name">{name}</span>
                 <span className="ws-tab-word">{step.running && <span className="ws-spin">↻</span>}{word}</span>
-                {step.stale && <span className="ws-dot" role="img" aria-label={step.needsChoice ? mapWords.choose : mapWords.stale} />}
+                {(step.stale || warning) && <span className="ws-dot" role="img" aria-label={warning ? mapWords.sourceChanged : step.needsChoice ? mapWords.choose : mapWords.stale} />}
               </button>
             })}
           </div>

@@ -260,7 +260,9 @@ test('남길 특징을 고쳐 개선 요청에 보내고, 손질에서 대표 �
       const page = await openPage(app)
       await button(page, '톨').click()
       await choose(page)
+      await expect(next(page)).toHaveText('남길 특징으로')
       await next(page).click()
+      await expect(page.locator('.ws-map [data-tab=features]')).toHaveAttribute('aria-current', 'step')
       await app.evaluate(({ ipcMain }, { channels, picture }) => {
         const recorded = globalThis as typeof globalThis & { redrawRequest?: StyleRedrawRequest }
         ipcMain.removeHandler(channels.suggestFeatures)
@@ -336,7 +338,7 @@ test('남길 특징을 고쳐 개선 요청에 보내고, 손질에서 대표 �
         })
       }, RUN_IPC.start)
       await openStage(page, /^시안$/)
-      await settings(page).click()
+      await page.locator('.ws-character-name').click()
       await button(page, '새 판으로 다시').click()
       const dialog = page.getByRole('dialog', { name: '먹선 2판으로 다시' })
       await expect(dialog).toContainText('1판 → 2판 · 경계 중간색 안 씀 → 씀')
@@ -414,7 +416,8 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       const info = page.locator('.ws-info')
       await expect(info).toContainText('3D 렌더 「렌더 원본」 1판 · w · 1번째 컷')
       await expect(info).toContainText('먹선 1판')
-      await openStage(page, /^디자인 1판/)
+      await button(page, '보기').click()
+      await page.getByRole('menuitem', { name: /^디자인 1판/ }).click()
       await expect(info).toContainText('시안 1')
       await expect(info).not.toContainText('렌더 원본')
       await next(page).click()

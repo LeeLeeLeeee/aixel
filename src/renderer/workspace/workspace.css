@@ -472,13 +472,13 @@
 
 /* F: choices in the path (「걷기 ▾」 「오른쪽 ▾」) and the confirm box at the canvas's right. */
 .ws-top .crumb-wrap.ws-menu-wrap { position: relative; display: inline-flex; align-items: center; }
-.ws-crumb-menu {
+.ws-crumb-menu, .ws-character-name {
   display: inline-flex; align-items: center; gap: 6px;
   height: 36px; padding: 0 10px;
   border: 1px solid #404040; border-radius: 6px;
   background: transparent; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
 }
-.ws-crumb-menu[aria-expanded='true'] { background: #262626; }
+.ws-crumb-menu[aria-expanded='true'], .ws-character-name[aria-expanded='true'] { background: #262626; }
 .ws-crumb-menu:disabled { color: #8f8f8f; cursor: default; }
 .ws-top .crumb-wrap.ws-menu-wrap .ws-menu { left: 0; right: auto; }
 /* The side box takes 280 of the canvas (1120 with the palette): the picture is drawn in the middle of the 840 left. */
@@ -566,3 +566,14 @@
 .ws-character-picture { position: absolute; inset: 52px 0 0; }
 
 .run-primary { height: 36px; }
+
+.ws-character:has(.ws-stage-content) { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.ws-character:has(.ws-stage-content) > .ws-tools { display: none; }
+.ws-stage-content { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; }
+.ws-top .ws-character-info, .ws-character-add { width: 460px; padding: 14px; white-space: normal; line-height: 1.7; }
+.ws-character-info .asset-line { flex-wrap: wrap; height: auto; padding: 8px 0; }
+.ws-character-add { top: 86px; left: 50%; transform: translateX(-50%); }
+.ws-character-add > button { margin-left: 8px; }
+.ws-character-checks { padding: 6px; }
+
+.ws-internal-stages > .strip { position: fixed; z-index: 15; left: 12px; right: 12px; background: var(--panel, #202020); box-shadow: 0 8px 20px #0008; }

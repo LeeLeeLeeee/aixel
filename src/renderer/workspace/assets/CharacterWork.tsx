@@ -1,3 +1,6 @@
+import { useGameInfo } from '../../stage/StageScreen'
+import type { CharacterTodo } from '../../../shared/characterTodos'
+import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { characterGoal, characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
@@ -10,6 +13,7 @@ import { templatesFor, type MotionTemplate } from '../../../shared/motionTemplat
 import { DIRECTIONS_STAGE, directionPartsStage, type Direction } from '../../../shared/rig'
 import { Editor, type MotionCutEditor } from '../../editor/Editor'
 import { saveTool, useRunChoice } from '../../common/RunChoice'
+import { CharacterStageFrame } from '../../stage/CharacterStageFrame'
 import { RUN_TOOL_LABELS, type RunView, type RunWorker } from '../../../shared/runs'
 import { MODEL_FIRST, TEMPLATE_BUILD } from '../../../shared/motions'
 import { drawingRetries, paintedCutIndex } from './motionDrawing'
@@ -19,7 +23,7 @@ import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
-import { isPictureRigIssue } from '../../../shared/motions'
+import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
@@ -40,12 +44,12 @@ const JOINTS = '05-joints'
 const FIRST = ['걷기', '대기', '뛰기', '공격']
 
 /** Where the character's work screen is: the pose, a motion's cuts, or making a new motion over the pose. */
-export type CharacterPlace = { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string }
+export type CharacterPlace = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose' } | { kind: 'joints' } | { kind: 'motion'; stageId: string; frameId?: string }
   /** `resume`: the stopped (or going) press of that name goes on here; without it a source of that name is picked. */
   | { kind: 'new'; name: string; resume?: boolean; stageId?: string }
 
 /** What the screen was asked to open (App); a null motion stage opens the first motion with cuts. */
-export type CharacterWant = { kind: 'blocks' } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
+export type CharacterWant = { kind: 'stage'; stageId: string } | { kind: 'blocks' } | { kind: 'pose'; resume: boolean } | { kind: 'joints' } | { kind: 'motion'; stageId: string | null; frameIds?: string[]; currentCut?: boolean; todoFocus?: TodoFocus; showResult?: boolean }
   /** Back from the motion editor: the 새 동작 place with its source and values as they were. */
   | { kind: 'new'; making: MotionMaking }
 
@@ -161,15 +165,19 @@ function motionIn(list: MotionList, name: string, dir: Direction | null): Motion
  * (「걷기 ▾ · 기준 방향 ▾」), the tasks, the next action, and runs the same commands as the old screens: the task's
  * confirm, 「이 캐릭터에 만들기」 with a 기본 동작, and the old send.
  */
-export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails }: {
+export function CharacterWork({ assetName, onTodo, children, keyboardTarget, root, assetId, want, onLibrary, onOld, onRecut, onOpenDoc, onWorkPlace, onSendDetails }: {
   root: string
   assetId: string
   want: CharacterWant
+  assetName: string
+  onTodo: (todo: CharacterTodo) => void
+  children?: React.ReactNode
+  keyboardTarget: { current: string | null }
   onWorkPlace: (current: { assetId: string; stageId: string } | null) => void
   onLibrary: () => void
   onSendDetails: (confirmOld: boolean) => void
   /** A task the work screen does not draw yet (디자인, 픽셀): its own screen. */
-  onOld: (stageId: string) => void
+  onOld: (stageId: string, detailOf?: string) => void
   /** The 울타리 changed: the pose task cuts the parts again (its choices and comparison). */
   onRecut: () => void
   /** W87: 「동작 편집기에서 열기」 opens the motion document in the motion editor; `making` comes back with `want`. */
@@ -177,7 +185,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
 }): React.JSX.Element {
   const [read, setRead] = useState<Read | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [place, setPlace] = useState<CharacterPlace | null>(null)
+  const [place, setPlace] = useState<CharacterPlace | null>(want.kind === 'stage' ? want : null)
   const [sendOpen, setSendOpen] = useState(false)
   const making = want.kind === 'new' ? want.making : null
   const [dir, setDir] = useState<Direction | null>(making?.dir ?? null)
@@ -211,18 +219,26 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   /** Answers about a motion the person has left are dropped: each is for its own stage only. */
   const motionStageNow = useRef(motionStage)
   motionStageNow.current = motionStage
-  const takeView = (view: MotionView): void => { if (view.stageId === motionStageNow.current) setMotion(view) }
+  const [motionError, setMotionError] = useState<{ stageId: string; reason: string } | null>(null)
+  const takeView = (view: MotionView): void => {
+    if (view.stageId !== motionStageNow.current) return
+    setMotionError(null)
+    setMotion(view)
+  }
   /** The last run on this motion, when it failed: why, in its own words. */
   const lastFailure = stageRuns[0]?.state === 'failed' ? stageRuns[0].failure?.reason ?? null : null
   useEffect(() => {
     setMotion(null)
+    setMotionError(null)
     if (!motionStage || motionRun) return
     let live = true
     const timer = setTimeout(() => {
       const before = planSaves.current()
       window.aixelMotions.open({ root, assetId, stageId: motionStage }).then((view) => {
         if (live && before !== null && planSaves.current() === before) takeView(view)
-      }, () => undefined)
+      }, (error: unknown) => {
+        if (live && before !== null && planSaves.current() === before) setMotionError({ stageId: motionStage, reason: messageOf(error) })
+      })
     }, 300)
     return () => { live = false; clearTimeout(timer) }
   }, [root, assetId, motionStage, draft, !!motionRun])
@@ -237,7 +253,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       const before = planSaves.current()
       window.aixelMotions.open({ root, assetId, stageId: motionStage }).then((view) => {
         if (live && before !== null && planSaves.current() === before) takeView(view)
-      }, () => undefined)
+      }, (error: unknown) => {
+        if (live && before !== null && planSaves.current() === before) setMotionError({ stageId: motionStage, reason: messageOf(error) })
+      })
     }, 300)
     return () => { live = false; clearTimeout(timer) }
   }, [historyTop])
@@ -554,7 +572,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   useEffect(() => {
     if (!place) return
     if (place.kind === 'motion') localStorage.setItem(lastKey(root, assetId), place.stageId)
-    else localStorage.removeItem(lastKey(root, assetId))
+    else if (place.kind !== 'stage') localStorage.removeItem(lastKey(root, assetId))
   }, [place, root, assetId])
 
   // While a motion is being made, read again every second; open it when its build is done.
@@ -731,10 +749,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   })
   planSaves.current = plan.saves
 
-  const keyboardTarget = useRef<string | null>(null)
   const mapped = !!read && usesCharacterMap(read.tasks)
+  const game = useGameInfo(root, assetId, read?.tasks.stages.flatMap((s) => s.versions.map(v => v.exportVersion)).join(',') ?? '')
   const picked = mapped && read.tasks.stages.find(s => s.design)?.design?.pickedId
   const redraw = useDesignRedrawView(root, assetId, !!picked)
+  if (want.kind === 'stage' && (read ? !mapped : error)) return <>{children}</>
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
   const { tasks, list } = read
@@ -829,7 +848,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const poseStartsFromBlocks = place.kind === 'blocks' && hasMannequin && firstFit
   const taskRows: WorkspaceTask[] = [
     ...(['design', 'pixel'] as const).flatMap((id) => {
-      const stageId = firstStage(id)
+      const stageId = mapped ? id === 'design' ? '01-design' : '04-touch' : firstStage(id)
       return stageId ? [{ id, label: id === 'design' ? '디자인 고르기' : '픽셀 손질', status: taskStatus(id), open: () => onOld(stageId) }] : []
     }),
     { id: 'joints', label: '관절', status: poseConfirmed ? taskStatus('pose') : place.kind === 'joints' ? '지금' : '', current: place.kind === 'joints' && !sendOpen,
@@ -849,7 +868,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       disabledWhy: canPlan ? null : '자세 확정 먼저' }
   ]
   // W82 리뷰: with the send box open only 「보내기」 is the current tab, so a press on the place's own tab closes the box.
-  const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => setSendOpen(true) }]
+  const sendRows: WorkspaceTask[] = [{ id: 'send', label: '게임에 보내기', status: sendOpen ? '지금' : '', current: sendOpen, open: () => place.kind === 'stage' ? onSendDetails(false) : setSendOpen(true) }]
 
   // ── 경로의 고르기 ──
   // W87: 옛 기준으로 확정한 동작은 이름 옆에 「옛 기준」, 맨 아래에 한꺼번에 새 기준으로 만들기(옛 동작 화면의 배너와 같은 일).
@@ -973,16 +992,25 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       running.add(m.direction.of === pathBase?.name ? pathBase.stageId : motions.find((base) => base.name === m.direction?.of)?.stageId ?? 'new')
     }
     const goal = characterGoal(tasks, list.motions)
-    const map = characterSteps({ ...tasks, goal }, motions, running, picked ? {
+    const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
+    const directionMotion = list.motions.find((m) => m.direction && m.stageId === (directStage ?? motionStage))
+    const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, picked ? {
       record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped'
     } : undefined)
-    const active = sendOpen ? 'send' : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
+    const directionInput = tasks.graph.stages.find((s) => s.id === DIRECTIONS_STAGE)?.inputs[0]
+    const directionReady = tasks.stages.some((s) => s.def.id === directionInput && s.versions.length > 0)
+    const stageSteps: Record<string, string> = {
+      '01-design': 'design', '02-pixel': 'pixelize', '03-clean': 'touch', '04-touch': 'touch',
+      [MANNEQUIN_STAGE]: 'blocks', [JOINTS]: 'joints', [PARTS]: 'pose', send: 'send'
+    }
+    const active = sendOpen ? 'send' : directStage ? (isMotionStage(directStage) ? directStage : stageSteps[directStage] ?? 'directions')
+      : blocks ?? (place.kind === 'new' ? 'new' : motionStage ?? place.kind)
     const current = map.some((s) => s.id === active) ? active : 'new'
     const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
       ...Object.entries(designTabs(tab('design'), root, assetId)),
       ...[...taskRows, ...motionRows, ...sendRows].map((row) => [row.id, row] as const),
       ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
-      ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !poseConfirmed ? mapWords.bodyFirst : null }],
+      ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !directionReady ? directionInput === PARTS ? mapWords.bodyFirst : mapWords.touchFirst : null }],
       ['stand', { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
@@ -990,21 +1018,36 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
     const relevant = motionStage ? stageRuns : runs.filter((r) => {
+      if (directStage) return r.target.stageId === directStage
       if (place.kind === 'new') return r === selectedRun
       if (blocks) return r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks')
       return (current === 'joints' || current === 'pose') && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
     })
     const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
-    return { tasks: [], goal: { value: goal, set: async (value) => {
+    const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
+      : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
+    return { tasks: [], asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
+      stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
+      onDetail: place.kind === 'pose' || place.kind === 'joints' ? () => onOld(editorStage, editorStage) : undefined,
+      reload: () => { void load(); game.reload() }
+    }, goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, run, history: runs, running: place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
-      const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)
+      // 손질은 픽셀 원본을 준비하는 화면도 맡는다. 준비 전에도 그곳에서 시작할 수 있다.
+      const held = s.kind === 'touch' ? tasks.stages.find(({ def }) => def.id === '04-touch')?.heldWhy : s.lockedWhy
+      const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? held ?? (action?.open ? null : mapWords.touchFirst)
       return { ...s, lockedWhy, open: action?.open }
     }) }
   }
+  if (mapped && motionError && motionError.stageId === motionStage && !sendOpen) {
+    return <CharacterStageFrame root={root} navigation={navigation()} onLibrary={onLibrary} legacy={null} state={mapWords.motionError}>
+      <p className="note" role="alert">{current?.name} {mapWords.draftError} · {motionError.reason}</p>
+    </CharacterStageFrame>
+  }
+  if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
   if (place.kind === 'blocks') {
     return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={navigation} send={sendBox ? { side: sendBox, next: sendNext } : null}
       onAccepted={(recut) => {

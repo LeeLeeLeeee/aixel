@@ -1,3 +1,4 @@
+import { ownsEditingKeys } from '../../../common/ownsEditingKeys'
 /**
  * W82 I5 덩어리 나누기 (판 BlockFlow · BlockPaint · BlockShapes · BlockCheck · BlockAsk · BlockAI · BlockDirs).
  * 「몸과 동작」의 첫 탭: 사람이 픽셀 손질 그림을 머리 · 몸통 · 팔 · 다리 덩어리로 칠하거나 도형으로 나누고(덩어리 확인으로
@@ -305,8 +306,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   // ── 키 ──
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined)
   keys.current = (e) => {
-    const t = e.target as HTMLElement | null
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return
+    if (e.defaultPrevented || ownsEditingKeys(e.target) || e.target instanceof HTMLInputElement) return
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); step(!e.shiftKey); return }
     if (mod && e.key.toLowerCase() === 'd' && shape && !editWhy) { e.preventDefault(); copyShape(); return }

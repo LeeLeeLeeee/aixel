@@ -674,6 +674,12 @@ export const goalWords = {
 
 export const mapWords = {
   map: '단계 지도', todo: '지금 할 일', tools: '도구 값과 보기', add: '더하기', done: '끝:', blocked: '막힌 곳 보기',
+  info: '캐릭터 정보', addStage: '단계 더하기', internal: '내부 단계', settings: '검사 설정',
+  pixelCharacter: '캐릭터 · 픽셀', reloadGame: '게임 정보 다시 읽기', noProfile: '프로필 없음',
+  sourceChanged: '프로필 또는 팔레트 변경', outlineChanged: '보낼 때 외곽선이 지난번과 다름',
+  finish: '마무리 보기', stage: '단계 화면', library: '라이브러리', close: '닫기',
+  undo: '되돌리기', redo: '다시 하기', beforeEdit: '편집 전', loading: '작업본 읽는 중',
+  motionError: '동작을 열지 못했습니다', draftError: '작업본을 열지 못했습니다',
   wait: '기다리는 동안 다른 단계를 열어도 된다',
   stale: '앞 단계에 새 판이 있다',
   choose: '앞 단계에 새 판이 있다 · 어느 판을 쓸지 골라 주세요',
