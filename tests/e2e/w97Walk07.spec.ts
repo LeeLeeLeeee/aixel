@@ -703,16 +703,19 @@ test('7. 동작 바꾸기, 컷 고치기, 무기 관절 맞추기', async ({}, t
           const checks = page.getByRole('dialog', { name: '검사 목록' })
           await checks.getByRole('button', { name: '다시 검사', exact: true }).click()
           await checks.getByRole('button', { name: '닫기', exact: true }).click()
-          await expect.poll(async () => (await checkRuns()).find((run) => !checkIds.has(run.runId))?.state).toBe('done')
-          const requestReview = action(/^검토 요청/)
+          await expect.poll(async () => (await checkRuns()).find((run) => !checkIds.has(run.runId) && run.worker.type === 'app')?.state).toBe('done')
+          const draftHash = documentHash((await store.readDraft()).document)
+          const openMotion = () => page.evaluate((target) => window.aixelMotions.open(target), target)
+          // Both motions were made from AI plans. The local check can finish before the workspace reads the edited draft.
+          await action('검토 요청 · AI').click({ timeout: 30_000 })
+          await expect.poll(async () => (await checkRuns()).find((run) => !checkIds.has(run.runId) && run.worker.type === 'cli')?.state).toBe('done')
+          await expect.poll(async () => {
+            const view = await openMotion()
+            return view.review ? view.draftHash : null
+          }).toBe(draftHash)
           const confirmLabel = new RegExp(`^(?:${motion} 확정|지적 남긴 채 확정)$`)
-          await expect(next).toHaveText(new RegExp(`검토 요청|${confirmLabel.source}`))
-          if (await requestReview.isVisible()) {
-            await requestReview.click()
-            await expect.poll(async () => (await checkRuns()).find((run) => !checkIds.has(run.runId) && run.worker.type === 'cli')?.state).toBe('done')
-          }
           await expect(next).toHaveText(confirmLabel)
-          const view = await page.evaluate((target) => window.aixelMotions.open(target), target)
+          const view = await openMotion()
           const confirm = action(view.pictureIssueCount ? '지적 남긴 채 확정' : motion + ' 확정')
           const reason = page.getByRole('textbox', { name: '확정 까닭' })
           if (view.pictureIssueCount && view.reviewNo) await reason.fill('컷과 재생 결과를 확인했습니다.')
