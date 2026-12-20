@@ -1,6 +1,5 @@
 import type { CharacterTodo } from '../../shared/characterTodos'
 import type { CharacterTasksView } from '../../shared/characterTasks'
-import type { RunView } from '../../shared/runs'
 import type { AssetGameInfo } from '../../shared/api'
 /**
  * W81 공통 작업 화면 규약 (~/agent-lab/_lead/w81/contract-workspace.md).
