@@ -56,8 +56,7 @@ export function CharacterNotices({ asset, onLook }: { asset: CharacterAsset; onL
   return <CharacterTodos todos={todos} runs={runs} onOpen={onTodo} lookAcrossStages onLook={row => {
     const { focus } = row
     if (focus.kind !== 'check') return
-    const here = row.stageId === stageId || asset.view.tasks.some(task => task.id === 'pixel' && task.stageIds.includes(stageId) && task.stageIds.includes(row.stageId))
-    if (here && focus.checkKey && onLook(focus.checkKey)) return
+    if (row.stageId === stageId && focus.checkKey && onLook(focus.checkKey)) return
     onTodo({ ...row, focus: { ...focus, editor: false } })
   }} />
 }

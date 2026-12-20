@@ -73,6 +73,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   report?: CheckReport | null
   recheck?: Recheck | null
   checkZoom?: React.ReactNode
+  checkStageId?: string
   selectedCheck?: string | null
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
@@ -241,6 +242,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
             </ul>
             {p.checkZoom}
             {asset && <div className="ws-pop-body"><CharacterNotices asset={asset} onLook={key => {
+              if (p.checkStageId && p.checkStageId !== asset.stageId) return false
               const hit = p.checks?.find(c => c.id === key)
               if (!hit || !p.onCheck) return false
               p.onCheck(hit)

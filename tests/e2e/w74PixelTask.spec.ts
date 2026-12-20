@@ -39,6 +39,40 @@ async function openPixelRecords(page: Page): Promise<void> {
 
 // W74 화면 시험 다시 짜기 · 픽셀 손질 (test-plan.md P02–P09). Each check starts from its own library.
 
+test('B16a 손질과 검사 키가 같은 정리 지적은 정리 그림의 칸을 연다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('check-stage')
+  try {
+    const { asset } = await spirit(fixture.library.root)
+    const { document } = await new StageStore<PixelDocument>(asset, PIXEL).readDraft()
+    const other = pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(spiritImage([[9, 9]])), 'png'))
+    expect(other.frames[0].id).toBe(document.frames[0].id)
+    await new StageStore<PixelDocument>(asset, CLEAN).createDraft(other, 'human')
+    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    try {
+      const page = await openPage(app)
+      await button(page, '정령').click()
+      await toTaskScreen(page, '픽셀 손질')
+      const checks = page.getByRole('dialog', { name: '검사 목록' })
+      await page.locator('.ws-checks-btn').click()
+      await checks.locator('.ws-check').filter({ hasText: '떨어진 점' }).click()
+      await expect(checks.getByText(/^고른 곳 확대/)).toContainText('(3, 3)')
+      const otherStages = checks.locator('.todo-other')
+      await otherStages.locator('summary').first().click()
+      const row = otherStages.locator('.todo-group').filter({ hasText: /정리.*떨어진 점/ })
+      await row.locator('summary').first().click()
+      await row.getByRole('button', { name: /그림에서 보기/ }).click()
+      await expect(page.locator('.task-screen')).toHaveAttribute('data-stage', CLEAN)
+      await expect(checks.locator('.ws-check[aria-pressed=true]')).toContainText('떨어진 점')
+      await expect(checks.getByText(/^고른 곳 확대/)).toContainText('(9, 9)')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 쌍의 칸을 가리킨다', async () => {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('fix13-palette')

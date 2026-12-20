@@ -148,7 +148,11 @@ export function PixelTask(p: {
   const [cleanPreview, setCleanPreview] = useState<RunResult | null>(null)
   const [adviceOpen, setAdviceOpen] = useState(0)
   const [checkSettings, setCheckSettings] = useState(0)
+  const [checksOpen, setChecksOpen] = useState(false)
   const selectedCheck = p.taskChecks.selected
+  // A saved check belongs to one drawing. The combined list may reuse its key for a different cell.
+  const asset = navigation?.asset
+  const inspectStage = checksOpen && asset?.checkFocus ? view.stages.find(s => s.def.id === asset.stageId) : null
   const [showFeatures, setShowFeatures] = useState(false)
   const [refit, setRefit] = useState<string | null>(null)
 
@@ -352,7 +356,8 @@ export function PixelTask(p: {
     : aiClash ? { name: '지금 작업본', src: currentPicture }
     : upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
-  const after = confirmed ? { name: `기준 그림 · ${confirmed.version}판`, src: confirmed.preview }
+  const after = inspectStage ? { name: inspectStage.def.label, src: inspectStage.draft?.preview ?? inspectStage.versions.at(-1)?.preview ?? null }
+    : confirmed ? { name: `기준 그림 · ${confirmed.version}판`, src: confirmed.preview }
     : cleanResult ? { name: '정리 결과', src: cleanResult.afterPreview }
     : upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
     : clash ? { name: aiClash ? (runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
@@ -518,7 +523,7 @@ export function PixelTask(p: {
   // Preparation adds final checks and already carries the blocking source rows.
   const source = pixelStage?.checks?.checks ?? []
   const finalReport = pixel?.checks
-  const report = upstream || clash ? null : !finalReport ? p.taskChecks.report : {
+  const report = inspectStage ? inspectStage.checks : upstream || clash ? null : !finalReport ? p.taskChecks.report : {
     ...finalReport, checks: [
       ...source.filter(check => !finalReport.checks.some(row => row.id === 'pixel-' + check.id || checkKey(row) === checkKey(check))),
       ...finalReport.checks
@@ -550,7 +555,7 @@ export function PixelTask(p: {
   const checkMarks: Mark[] = cells?.length
     ? [{ key: 'selected-check', cell: cells[0], label: null, spans: cleanCellSpans(cells), strong: true, location: true }]
     : p.taskChecks.marks
-  const marks = upstream ? [] : clash ? (reviewMarks || !mapped ? clashPick.marks : [])
+  const marks = inspectStage ? (reviewMarks ? checkMarks : []) : upstream ? [] : clash ? (reviewMarks || !mapped ? clashPick.marks : [])
     : [...cleanupMarks, ...(!viewingClean && (!mapped || reviewMarks) ? checkMarks : [])]
   const block = mapped && checks.find(({ level }) => level === 'block')
   const inspect = mapped ? navigation.asset?.inspect : undefined
@@ -694,6 +699,7 @@ export function PixelTask(p: {
             {cleanup}
           </section> : null}</div>}
         side={runPanel ? null : panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
+        checkStageId={inspectStage?.def.id ?? (finalReport ? TOUCH : undefined)} onChecksOpen={setChecksOpen}
         checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!report}
         report={report} recheck={p.taskChecks.recheck} checkZoom={selected && cells?.length
           ? <ZoomCard title={`${selected.label} (${cells[0].x}, ${cells[0].y})`} text={selected.where} src={after.src} cell={cells[0]} emptyWithoutCell />
