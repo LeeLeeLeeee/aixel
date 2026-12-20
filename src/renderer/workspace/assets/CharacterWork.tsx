@@ -1197,6 +1197,13 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   }
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
   if (place.kind === 'blocks') {
+    if (mapped && !tasks.stages.find(({ def }) => def.id === '04-touch')?.versions.length) {
+      const next = { id: 'touch', label: '픽셀 손질로 돌아가기', run: () => openStage('04-touch') }
+      return <CharacterStageFrame root={root} navigation={navigation()} onLibrary={onLibrary} legacy={null}
+        state={mapWords.touchFirst} next={next}>
+        <p className="hint">{mapWords.touchFirst}</p>
+      </CharacterStageFrame>
+    }
     const modelNext = poseWork.refit ?? (poseWork.next && ['take', 'stop', 'fit', 'calc'].includes(poseWork.next.id)
       ? poseWork.next.id === 'calc' && tasks.pose?.status === 'calculate' ? { ...poseWork.next, label: '관절로' } : poseWork.next
       : jointsPrepared ? { id: 'joints', label: '관절로', run: () => setPlace({ kind: 'joints' }) } : null)
