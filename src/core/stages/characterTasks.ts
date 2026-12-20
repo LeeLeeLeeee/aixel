@@ -22,6 +22,7 @@ import { rigLayer, type GuideJointFinding } from './rigStages'
 import { readPixelTask } from './taskCleanup'
 import { designHandoff } from './designPreview'
 import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
+import { bundleBaseMotions } from '../exportBundle'
 
 const taskStages = {
   design: [DESIGN],
@@ -214,8 +215,11 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     cells: changedCells(decodePng(Buffer.from(previous.preview.split(',')[1], 'base64')),
       decodePng(Buffer.from(latest.preview.split(',')[1], 'base64')))
   } : undefined
+  // A 기준 그림 the bundle cannot read is the send screen's to explain; the goal is then read without its old motions.
+  const baseMotions = asset.meta.goal ? [] : await bundleBaseMotions(asset).catch(() => [])
   return {
     ...(asset.meta.goal && { goal: asset.meta.goal }),
+    ...(baseMotions.length > 0 && { baseMotions }),
     ...(asset.meta.initialPose && { initialPose: asset.meta.initialPose }),
     graph, stages, tasks, staleConfirmedStages, basisChange, blocks: pose ? await readBlockProgress(asset, pose.selectedTouch) : null, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
     pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null

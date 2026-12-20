@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { assetPaths, motionIdFor, openAsset, saveAssetGoal, saveAssetMeta, type AssetHandle } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { SHADOW } from '../../src/core/stages/motionLayers'
+import { initialFit } from '../../src/core/methods/pixel/mannequin'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
@@ -493,7 +495,8 @@ describe('B13 묶음에 더하는 것', () => {
 
     const before = await f.preview()
     await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
-    const missing = `${SHADOW_MISSING}기준그림-ne, 대기`
+    // The asset has no 모형, so a picture without its own layer gets none made; 대기's layer misses a cut.
+    const missing = `${SHADOW_MISSING}기준그림-ne(모형이 없어 바닥 위치를 모름), 대기(그림자 층에 빈 컷 f2)`
     expect((await f.preview()).blockers).toEqual([missing])
     await expect(sendToGame(f.lib, f.assetId, before.baseVersion!, { expectedVersions: before.expectedVersions })).rejects.toThrow('보내려던 사이')
     await expect(send(f)).rejects.toThrow(missing)
@@ -525,6 +528,45 @@ describe('B13 묶음에 더하는 것', () => {
     await expect(send(f)).resolves.toMatchObject({ exportVersion: 3 })
     expect((await manifest(f)).shadow).toBeUndefined()
     expect(pixelAt(await png('기준그림'), 5, 3)).toBeNull()
+  })
+
+  it('그림자 층이 없는 그림은 보낼 때 모형으로 같은 그림자를 만들어 굽고 저장하지 않으며, 만들 수 없으면 그 까닭을 그림별로 막는다', async () => {
+    const f = await fixture()
+    await f.drawDirections('ne')
+    await f.addMotion('걷기')
+    const wide = await f.addMotion('큰 그림')
+    const big = structuredClone((await wide.latestVersion())!.document)
+    big.width = 8
+    await f.confirm(wide, big)
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+    const noModel = `${SHADOW_MISSING}기준그림(모형이 없어 바닥 위치를 모름), 기준그림-ne(모형이 없어 바닥 위치를 모름), 걷기(모형이 없어 바닥 위치를 모름), 큰 그림(모형이 없어 바닥 위치를 모름)`
+    expect((await f.preview()).blockers).toEqual([noModel])
+
+    // A 모형 (default body) whose floor point is (3, 3) of the 6×4 canvas: the made shadow covers (2..3, 2..3). With
+    // the floor point far below the canvas, the made shadow is empty.
+    const mannequin = new StageStore<PixelDocument>(f.asset, MANNEQUIN_STAGE)
+    const confirmModel = async (ground: { x: number; y: number }) => {
+      const model = pixelDocument(6, 4, [DARK, RED], await f.cut(1))
+      const fit = { ...initialFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 90, elevation: 0 }, blankImage(6, 4)), scale: 4, ground }
+      model.layers.push({ kind: 'rig-part', id: 'model', name: '모형', visible: true, parts: [], shapes: [], frames: {}, mannequin: fit })
+      await f.confirm(mannequin, model)
+    }
+    await confirmModel({ x: 3, y: 40 })
+    expect((await f.preview()).blockers[0]).toContain('기준그림(모형으로 만든 그림자가 비어 있음)')
+    await confirmModel({ x: 3, y: 3 })
+    expect((await f.preview()).blockers).toEqual([`${SHADOW_MISSING}큰 그림(그림판 크기가 기준 그림과 달라 바닥 위치를 모름)`])
+    await setMeta(f, (meta) => { meta.motions = Object.fromEntries(Object.entries(meta.motions).filter(([name]) => name !== '큰 그림')) })
+
+    const blobs = async () => (await readdir(join(f.asset.dir, 'blobs'))).length
+    const before = await blobs()
+    await send(f)
+    expect(await blobs()).toBe(before)
+    expect((await manifest(f)).shadow).toBe('baked')
+    for (const name of ['기준그림', '기준그림-ne', '걷기']) {
+      const picture = decodePng(await readFile(join(f.dir, `${name}.png`)))
+      for (let i = 0; i < picture.width / 6; i++) expect(pixelAt(picture, i * 6 + 3, 3), `${name} ${i}`).toBe(DARK)
+      expect(pixelAt(picture, 5, 0), name).toBeNull()
+    }
   })
 
   it('모형으로 그린 동작은 숨긴 부위 층의 바닥 행을, 없으면 그 방향 부위 판의 바닥 행을 싣는다', async () => {

@@ -46,6 +46,12 @@ describe('이 캐릭터의 목표', () => {
     expect(characterGoal(character(drawing), [confirmed, { ...walk, version: 1 }])).toBe('move')
   })
 
+  it('기준 그림 문서에 이름으로 붙은 옛 동작도 확정한 동작으로 센다 (옮긴 캐릭터)', () => {
+    expect(characterGoal({ ...character(drawing), baseMotions: ['walk'] }, [])).toBe('move')
+    expect(characterGoal({ ...character(drawing), baseMotions: ['idle', '대기'] }, [])).toBe('stand')
+    expect(characterGoal({ ...character(drawing), baseMotions: ['walk'], goal: 'stand' }, [])).toBe('stand')
+  })
+
   it.each(['mannequin', '05-joints', '06-parts'])('%s 한 단계만 확정해도 움직임까지이고 직접 고른 목표가 우선이다', (id) => {
     const view = character([stage(id, 1)])
     expect(characterGoal(view, [])).toBe('move')

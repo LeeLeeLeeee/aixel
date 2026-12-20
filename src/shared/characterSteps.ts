@@ -55,7 +55,10 @@ export function characterGoal(view: CharacterTasksView, motions: MotionSummary[]
   return goalOf({
     goal: view.goal,
     bodyConfirmed: view.stages.some(({ def, versions }) => versions.length && GOAL_BODY_STAGES.includes(def.id)),
-    motions: motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, ...(direction && { of: direction.of }) }))
+    motions: [
+      ...motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, ...(direction && { of: direction.of }) })),
+      ...(view.baseMotions ?? []).map((name) => ({ name, confirmed: true }))
+    ]
   })
 }
 
