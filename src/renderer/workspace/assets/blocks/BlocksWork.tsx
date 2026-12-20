@@ -12,7 +12,7 @@ import { IconButton } from '../../../common/IconButton'
 import { useRunChoice } from '../../../common/RunChoice'
 import { useAssetRuns } from '../../../common/TopBar'
 import { recutWords } from '../../../stage/tasks/PoseTask'
-import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTaskGroup } from '../../contract'
+import type { WorkspaceCheck, WorkspaceCommand, CharacterNavigation } from '../../contract'
 import { assetViewOf } from '../../place'
 import { WorkspaceFrame } from '../../WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../../WorkspaceTools'
@@ -48,7 +48,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   assetId: string
   onLibrary: () => void
   /** The 단계 탭 with `current` as 지금 (the character's own tabs and menus). */
-  tasks: (current: BlocksStage) => WorkspaceTaskGroup[]
+  tasks: (current: BlocksStage) => CharacterNavigation
   /** 받기 끝: the pose work copies changed; the character reads its tasks again and goes on to 관절. */
   onAccepted: (recut: boolean) => void
   /** 리뷰 9: the 「보내기」 box opened from the tabs, shown beside the blocks with its own next action. */
@@ -109,6 +109,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   useEffect(() => { setChecked(false); setShapeId(null); setLive(null) }, [direction])
 
   const run = data.run
+  const transferring = run?.task.kind === 'blocks' ? !!run.task.transfer : asked?.kind === 'transfer'
   const candidate = view?.candidate ?? null
   const running = !!view?.runId && !candidate && (!run || run.state === 'queued' || run.state === 'running')
   useEffect(() => { if (view?.runId && view.runId !== asked?.runId) setAsked({ runId: view.runId, kind: 'request' }) }, [view?.runId])
@@ -338,7 +339,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   // ── 다음 행동과 상태 ──
   const isBase = d.direction === view.base
   const mirror = d.state === 'mirror'
-  const stage: BlocksStage = (running && asked?.kind !== 'transfer') || candidate || recut ? 'joints' : 'blocks'
+  const stage: BlocksStage = (running && !transferring) || candidate || recut ? 'joints' : 'blocks'
   const dirWords = (x: BlockDirection): string => x.state === 'mirror' && x.mirrorOf ? `뒤집음 · ${DIRECTION_WORDS[x.mirrorOf]}`
     : x.state === 'base' ? `기준 · ${x.check.empty.length || !x.ink.length ? '칠하는 중' : '칠함'}` : STATE_WORDS[x.state]
   const shapeMode = tool === 'rect' || tool === 'circle' || tool === 'capsule' || tool === 'move'
@@ -374,7 +375,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
   let next: WorkspaceCommand | null
   if (running) {
     const word = run?.state === 'queued' ? '대기 중' : `요청 중 · ${elapsed(run?.startedAt ?? null, now)}`
-    state = asked?.kind === 'transfer' ? `옮기는 중 · ${elapsed(run?.startedAt ?? null, now)}` : word
+    state = transferring ? `옮기는 중 · ${elapsed(run?.startedAt ?? null, now)}` : word
     next = { id: 'stop', label: '그만두기', run: () => void stop(), disabledWhy: busy }
   } else if (candidate && recutText && recut) {
     state = `${recutText.title} · ${recutText.text}`
@@ -552,7 +553,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
         disabledWhy: running ? RUNNING_WHY : candidate ? CANDIDATE_WHY : null,
         items: view.directions.map((x) => ({ id: x.direction, label: `${DIRECTION_WORDS[x.direction]} · ${dirWords(x)}`, on: x.direction === d.direction, run: () => setDir(x.direction) }))
       }] : undefined}
-      tasks={tasks(stage)}
+      {...tasks(stage)}
       bar={bar}
       state={state}
       next={send ? send.next : next}
@@ -568,7 +569,7 @@ export function BlocksWork({ root, assetId, onLibrary, tasks, onAccepted, send }
           marks={checked && !candidate && !running} focus={checked ? empty[emptyAt] ?? null : null}
           showShapes={shapeMode && !candidate && !running} selectedShape={shapeId} preview={preview} tool={tool} editable={!editWhy} brush={brush}
           candidate={candidate} candidateView={candidateView} startZoom={lastZoom} onZoom={setZoom} onPointer={setPointer} handlers={handlers} />
-        {running ? <span className="bk-flag">관절 · 부위 {asked?.kind === 'transfer' ? '옮기는 중' : '요청 중'} · {elapsed(run?.startedAt ?? null, now)}</span>
+        {running ? <span className="bk-flag">관절 · 부위 {transferring ? '옮기는 중' : '요청 중'} · {elapsed(run?.startedAt ?? null, now)}</span>
           : candidate ? <span className="bk-flag">후보 · 관절 {candidate.joints.length} · 부위 {candidate.parts.length}</span> : null}
         {adding ? (
           <div className="bk-pop" role="dialog" aria-label="덩어리 더하기">

@@ -190,7 +190,7 @@ PY`)
 }, 30000)
 
 it('사람이 손댄 방향은 기준이 바뀌어도 덮어쓰기 전까지 보존한다', async () => {
-  const { touch, asset, args, choice, save, wait, script, d } = await fixture()
+  const { touch, asset, args, choice, save, wait, script, d, runs } = await fixture()
   const dirs = new StageStore<typeof touch>(asset, DIRECTIONS_STAGE)
   touch.directions = { set: 'top-down', base: 'e', drawn: { s: touch.frames[0].id }, flip: { w: 'e' } }
   await dirs.createDraft(touch, 'human')
@@ -199,6 +199,7 @@ it('사람이 손댄 방향은 기준이 바뀌어도 덮어쓰기 전까지 보
   const initial = await save((await blocks(...args, 'open')).hash)
   const transfer = async (hash: string, overwrite: boolean) => {
     const run = await blocks(...args, 'transfer', { hash, direction: 's', choice, overwrite })
+    expect(runs.get(run.runId!)?.task).toMatchObject({ kind: 'blocks', transfer: true })
     return wait(run.runId!)
   }
   await script(`"$AIXEL_TEST_PYTHON" - <<'PY'

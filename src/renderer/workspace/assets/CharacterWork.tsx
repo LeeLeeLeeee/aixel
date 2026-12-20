@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
+import { designSourceKey } from '../../stage/tasks/DesignImprove'
+import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
+import { mapWords } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -18,7 +22,7 @@ import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
-import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
+import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
 import { SendBox } from './SendBox'
 import { usePoseWork } from './usePoseWork'
@@ -706,6 +710,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   })
   planSaves.current = plan.saves
 
+  const keyboardTarget = useRef<string | null>(null)
+  const mapped = !!read && usesCharacterMap(read.tasks)
+  const picked = mapped && read.tasks.stages.find(s => s.design)?.design?.pickedId
+  const redraw = useDesignRedrawView(root, assetId, !!picked)
   if (!read || !place) return <main className="page"><p className="hint">{error ? `캐릭터 읽기 실패 · ${error}` : '캐릭터 읽는 중'}</p></main>
 
   const { tasks, list } = read
@@ -906,7 +914,9 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   const sendBox = sendOpen ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
     onDetails={onSendDetails}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
-  const sendNext: WorkspaceCommand = { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true), disabledWhy: sendOpen ? '확인 칸에서 보내기' : null }
+  const sendNext: WorkspaceCommand = mapped && sendOpen
+    ? { id: 'close-send', label: mapWords.closeSend, run: () => setSendOpen(false) }
+    : { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true), disabledWhy: sendOpen ? '확인 칸에서 보내기' : null }
   // W82: 몸과 동작 묶음의 탭(관절·부위 · 자세 · 동작 · 보내기); the motions are in the 묶음 메뉴.
   const tab = (id: string): CharacterTabState | undefined => {
     const found = [...taskRows, ...sendRows].find((t) => t.id === id)
@@ -919,7 +929,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
   // W82 I5: 덩어리 탭; while its request runs and its candidate is shown, 관절·부위 is the current tab.
   const blocksStatus = tasks.blocks === 'accepted' ? '끝' : tasks.blocks === 'draft' ? '작업본'
     : jointsPrepared || posePrepared ? '건너뜀' : '남음'
-  const bodyTabs = (blocks?: BlocksStage) => characterTaskGroups({
+  const legacyTabs = (blocks?: BlocksStage) => characterTaskGroups({
     ...designTabs(tab('design'), root, assetId),
     touch: tab('pixel'), pose: tab('pose'), send: tab('send'),
     blocks: legacyRig ? undefined : { status: blocksStatus, current: blocks === 'blocks' && !sendOpen, open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } },
@@ -927,9 +937,40 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     motion: { status: motions.some((m) => m.version) ? '끝' : motions.length ? '작업본' : '남음', current: motionCurrent,
       open: motionCurrent ? undefined : motionOpen?.open, disabledWhy: motionCurrent ? null : motionOpen?.disabledWhy ?? null }
   }, [{ title: '동작', tasks: motionRows }])
-  const tasksMenu = bodyTabs()
+  const navigation = (blocks?: BlocksStage): CharacterNavigation => {
+    if (!mapped) return { tasks: legacyTabs(blocks) }
+    const running = new Set(runs.filter((r) => r.state === 'running' || r.state === 'queued')
+      .map((r) => r.task.kind === 'blocks' && !r.task.transfer ? JOINTS : r.target.stageId))
+    if (going) running.add(motions.find((m) => m.name === going.name)?.stageId ?? 'new')
+    for (const m of list.motions) {
+      if (!m.direction || !running.has(m.stageId)) continue
+      running.add(m.direction.of === pathBase?.name ? pathBase.stageId : motions.find((base) => base.name === m.direction?.of)?.stageId ?? 'new')
+    }
+    const map = characterSteps(tasks, motions, running, picked ? {
+      record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped'
+    } : undefined)
+    const active = sendOpen ? 'send' : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
+    const current = map.some((s) => s.id === active) ? active : 'new'
+    const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
+      ...Object.entries(designTabs(tab('design'), root, assetId)),
+      ...[...taskRows, ...motionRows, ...sendRows].map((row) => [row.id, row] as const),
+      ['blocks', { open: () => { setSendOpen(false); setPlace({ kind: 'blocks' }) } }],
+      ['directions', { open: () => onOld(DIRECTIONS_STAGE), disabledWhy: !tasks.graph.directionSet ? mapWords.absent : !poseConfirmed ? mapWords.bodyFirst : null }],
+      ['stand', { disabledWhy: mapWords.stand }],
+      ['import', { disabledWhy: mapWords.import }]
+    ])
+    const touch = tab('pixel')
+    if (touch) actions.set('touch', touch)
+    const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
+    return { tasks: [], todo: { current, name, keyboardTarget, running: motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+      const action = actions.get(s.id)
+      const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
+      const lockedWhy = s.id === current ? null : s.add ? mapWords.absent : lock ?? s.lockedWhy ?? (action?.open ? null : mapWords.touchFirst)
+      return { ...s, lockedWhy, open: action?.open }
+    }) }
+  }
   if (place.kind === 'blocks') {
-    return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={bodyTabs} send={sendBox ? { side: sendBox, next: sendNext } : null}
+    return <BlocksWork root={root} assetId={assetId} onLibrary={onLibrary} tasks={navigation} send={sendBox ? { side: sendBox, next: sendNext } : null}
       onAccepted={(recut) => {
         void load().then(() => {
           if (recut) setNote('부위 새로 자름 · 관절에서 확인', 'joints')
@@ -973,7 +1014,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       if (tool) runChoice.setTool(tool)
     }}>{runChoice.tools.map((tool) => <option key={tool} value={tool}>{tool === 'codex' ? 'Codex' : tool === 'claude' ? 'Claude' : tool}</option>)}</select>
     slots = {
-      crumbMenus, tasks: tasksMenu,
+      crumbMenus, ...navigation(),
       task: pathBase ? '동작 이어서 만들기' : motions.length ? '새 동작 만들기' : '첫 동작 만들기',
       state: job?.running ? reconnectingWords(retrying || null) ?? `${job.name} 만드는 중` : boundary ? RUN_END_WORDS.checkStopped : end ? runEndWords(end, stoppedRun) : left ? stopWords(left, directions, runs) : !canPlan ? '자세 확정 전' : source?.state ?? `자세 확정 · 동작 ${motions.length}`,
       stateDetail: !job?.running && !boundary && !end && !left && poseConfirmed ? source?.stateDetail : undefined,
@@ -1019,7 +1060,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
         : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) }
     slots = {
-      crumbMenus, tasks: tasksMenu, task: joints ? '관절' : '자세 확인',
+      crumbMenus, ...navigation(), task: joints ? '관절' : '자세 확인',
       poseView: joints ? pickParts ? 'parts' : 'joints' : 'pose',
       legacyRig,
       tools: joints ? pickParts ? ['part', 'move'] : ['joint'] : ['part', 'anchor', 'pivot', 'pencil', 'eraser', 'picker', 'select'],
@@ -1156,7 +1197,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       return [...(several ? [spans] : []), ...(top ? [{ ...top, cells: { ...pictures, ...top.cells } }] : []), ...rest, ...cleaned, ...plan.rows, { id: 'body', name: '몸 틀', visible: body, note: '참고' }]
     }
     slots = {
-      crumbMenus, tasks: tasksMenu, task: `동작 · ${name}`,
+      crumbMenus, ...navigation(), task: `동작 · ${name}`,
       commitLabel: `${name} 확정`,
       afterCommit: sendNext,
       side: sendBox,
@@ -1212,7 +1253,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
         <button type="button" className="ws-btn" onClick={() => setAsk(null)}>그만두기</button>
       </> : motionRun ? <>
         {cleanupButton}
-        {rebuild?.going ? null : <button type="button" className="ws-btn" disabled={!!busy || motionRun.stopping} onClick={() => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))}>취소</button>}
+        {mapped || rebuild?.going ? null : <button type="button" className="ws-btn" disabled={!!busy || motionRun.stopping} onClick={() => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))}>취소</button>}
       </> : waitingRun ? <>
         <span className="wa-bar-text">후보{resultWords ? ` · 컷 ${resultWords}` : ''}</span>
         <OpacityControl label="후보" value={candidateOpacity} onChange={setCandidateOpacity} />
@@ -1259,7 +1300,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     } else if (motionRun) {
       const words = reconnectingWords(motionRun) ?? (motionRun.state === 'queued' ? 'AI 대기 중' : motionRun.task.kind === 'check' ? (motionRun.worker.type === 'app' ? '동작 검사 중' : '그림 검토 중')
         : motionRun.task.kind === 'redo' ? motionRun.task.fillFrom ? '빈 컷 채우는 중' : '컷 그리는 중' : 'AI 실행 중')
-      slots.next = plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
+      slots.next = mapped ? rebuild?.going ? stopRebuild : {
+        id: 'stop', label: mapWords.stop, disabledWhy: motionRun.stopping ? mapWords.stopping : busy,
+        run: () => void (pressed ? stopMaking(pressed.name) : cancel(motionRun.runId))
+      } : plan.next ?? (motionRun.task.kind === 'redo' ? { id: 'take', label: '받기', run: () => undefined, disabledWhy: words }
         : { id: 'review', label: `${RUN_TOOL_LABELS[checkTool]}에게 검토 요청`, run: () => undefined, disabledWhy: words })
       slots.state = motionRun.task.kind === 'redo' && motionRun.task.fillFrom ? words : reconnectingWords(motionRun) ?? plan.state ?? words
     } else if (waitingRun) {
@@ -1365,7 +1409,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
     const next = sendOpen ? sendNext : hasBody ? poseWork.next : { id: 'touch', label: '손질로 돌아가기', run: () => onOld(firstStage('pixel') ?? '04-touch') }
     const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
     return (
-      <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" tasks={tasksMenu}
+      <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" {...navigation()}
         bar={poseWork.bar}
         state={busy ?? (poseWork.live ? poseWork.state : null) ?? (note && note.at === placeKey(place) ? note.text : null) ?? poseWork.state ?? '모형 맞추기 전'}
         next={next} side={sendBox} tools={null} palette={null} checks={null} info=""

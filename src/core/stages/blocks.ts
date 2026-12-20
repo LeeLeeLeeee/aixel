@@ -402,7 +402,7 @@ export async function blocks(runs: Runs, options: Partial<RigCalculationOptions>
       ...(!transfer && await buildPose(asset, state, d, options)) }
     const job = hashJson(input)
     await writeJsonAtomic(jobFile(asset,job), input)
-    const result = await runs.start({ target: { ...target, stageId: MANNEQUIN_STAGE }, task: { kind: 'blocks', job },
+    const result = await runs.start({ target: { ...target, stageId: MANNEQUIN_STAGE }, task: { kind: 'blocks', job, ...(transfer && { transfer: true }) },
       worker: { type: 'cli', choice: req.choice }, seenDraftHash: null })
     if (!result.ok) throw new Error(result.error)
     book.pending = { job, hash: view.hash, runId: result.run.runId }

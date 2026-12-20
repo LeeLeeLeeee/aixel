@@ -807,6 +807,10 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.getByRole('group', { name: '만들 동작' })).toHaveCount(0)
       // 1280×760에서 둘째 줄 도구 값이 넘치지 않는다(가려져 못 누르는 단추 없음).
       await page.setViewportSize({ width: 1280, height: 760 })
+      await expect(page.locator('.ws-task')).toHaveCount(0)
+      expect((await box(page, '.ws-map')).height).toBe(48)
+      expect((await box(page, '.ws-todo')).height).toBe(52)
+      expect((await box(page, '.ws-canvas')).height).toBeGreaterThanOrEqual(400)
       await expect.poll(() => page.locator('.ws-bar-tools').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
       await page.setViewportSize({ width: 1280, height: 720 })
       await shot(page, '1-first-motion')
@@ -814,9 +818,12 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       // 자세만 보내기: the box at the right, the picture in the middle of the 824 left, the timeline where it was.
       const wide = await box(page, '.ws-canvas-area')
       // W82: 자세만 보내기는 「보내기」 탭에서(둘째 줄이 1280에 들어가도록 같은 일의 단추는 하나만).
-      await openTab(page, /^보내기/)
+      const sendTab = page.locator('.ws-map [data-tab="send"]')
+      await sendTab.focus()
+      await page.keyboard.press('Enter')
       const side = page.getByRole('dialog', { name: '확인 칸' })
       await expect(side).toContainText('동작 없음 · 자세만')
+      await expect(sendTab).toBeFocused()
       const area = await box(page, '.ws-canvas-area')
       // W82: 도구 48, 그림 1120에서 확인 칸 280을 뺀 840. W87: 새 동작 자리 시간표는 원본 동작의 컷.
       expect(area.x).toBe(48)
@@ -825,7 +832,7 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.locator('.ws-timeline')).toHaveCount(1)
       const picture = await box(page, '.ws-canvas-area canvas')
       expect(Math.abs(picture.x + picture.width / 2 - (48 + 840 / 2))).toBeLessThanOrEqual(2)
-      await expect(next).toBeDisabled()
+      await expect(next).toHaveText('확인 칸 닫기')
       await shot(page, '2-pose-send')
       await side.getByRole('button', { name: '보내기', exact: true }).click()
       await expect(side).toContainText('1번째 묶음')
@@ -932,8 +939,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
 
       // 리뷰 1: a pose edit is read again: confirming waits for the pose task's own steps and 새 동작 is held; undoing it
       // brings the confirmed pose back.
-      await openTab(page, /^자세$/)
-      await expect(currentStage(page)).toHaveText('자세')
+      await openTab(page, /^부위$/)
+      await expect(currentStage(page)).toHaveText('부위')
       await expect(next).toHaveText('걷기 열기')
       await openTab(page, /^관절/)
       await page.getByRole('button', { name: '부위', exact: true }).click()
@@ -942,9 +949,10 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await page.getByRole('button', { name: '앞으로', exact: true }).click()
       // W81 joint: the 관절 and 부위 are worked out here, by the person's press (a 부위 edit is not cut away by itself).
       await expect(next).toHaveText('관절과 부위 계산', { timeout: 15_000 })
-      await page.locator('.ws-task').click()
-      await expect(page.getByRole('menu', { name: '단계' }).getByRole('menuitem', { name: /새 동작 만들기/ })).toBeDisabled()
-      await page.keyboard.press('Escape')
+      await page.locator('.ws-map [data-tab="new"]').click()
+      await expect(currentStage(page)).toHaveText('관절')
+      await expect(page.locator('.ws-todo')).toContainText('몸을 확정하면 열림')
+      await expect(page.locator('.ws-todo')).not.toContainText('몸을 확정하면 열림')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect(next).toHaveText('자세 확인으로', { timeout: 15_000 })
       await next.click()
@@ -987,8 +995,8 @@ test('W81 F2: 자세 확인 · 부위 행, 붙는 점 · 도는 점, 몸 틀 겹
   try {
     await open(async (page) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
-      await openTab(page, /^자세$/)
-      await expect(currentStage(page)).toHaveText('자세')
+      await openTab(page, /^부위$/)
+      await expect(currentStage(page)).toHaveText('부위')
       // W82: 도구가 가장 많은 자세 단계도 1280×760에서 도구 칸이 넘치지 않는다.
       await page.setViewportSize({ width: 1280, height: 760 })
       await expect.poll(() => page.locator('.ws-tools').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
@@ -1072,7 +1080,12 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await next.click()
       await expect(next).toHaveText('지적 남긴 채 확정', { timeout: 120_000 })
       await expect(page.locator('.ws-checks-btn')).toContainText('막힘 2', { timeout: 15_000 })
-      await page.locator('.ws-checks-btn').click()
+      await page.getByRole('button', { name: '편집', exact: true }).click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
+      await expect(next).toHaveText('막힌 곳 보기')
+      await next.click()
+      await expect(page.locator('.ws-todo')).toContainText('손질한 컷만 · 「손질한 컷도」 켜기')
+      await expect(page.getByRole('dialog', { name: '검사 목록' })).toBeVisible()
       const list = page.locator('.ws-check')
       await expect(list.first()).toContainText('그림 검사 · 1번: 키가 계획보다')
       await expect(list.nth(1)).toContainText('그림 검사 · 2번: 키가 계획보다')
@@ -1084,6 +1097,7 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await list.first().click()
       await expect(page.locator('.wt-cut').nth(0)).toHaveAttribute('aria-pressed', 'true')
       await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: '그만두기', exact: true }).click()
       // 「지적 남긴 채 확정」: 걷기 1판, with the two notes it was confirmed with.
       await next.click()
       await expect.poll(async () => (await (await motionStage()).latestVersion())?.version ?? 0, { timeout: 30_000 }).toBe(1)
@@ -1111,9 +1125,12 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
       const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })
       await expect(reason).toBeVisible()
-      await expect(page.locator('.ws-state')).toContainText('고른 컷 3')
+      await expect(page.locator('.ws-state')).toContainText('현재 컷 3')
       // Cut 3 was painted by hand: it goes only with 「손질한 컷도」.
-      await expect(next).toBeDisabled()
+      await expect(next).toHaveText('막힌 곳 보기')
+      await next.click()
+      await expect(page.locator('.ws-todo')).toContainText('손질한 컷만 · 「손질한 컷도」 켜기')
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: '손질한 컷도' }).click()
       await reason.fill('머리 위 튀어나온 픽셀 정리')
       await expect(next).toHaveText('다시 요청 · 1컷')
@@ -1415,7 +1432,7 @@ test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 �
       const tall = page.getByRole('button', { name: '톨', exact: true }).first()
       await tall.click()
       // 덩어리 opens first; nothing works the 관절 and 부위 out behind it.
-      await expect(currentStage(page)).toHaveText('덩어리', { timeout: 60_000 })
+      await expect(currentStage(page)).toHaveText('모형', { timeout: 60_000 })
       await expect(page.locator('.bk-picture')).toBeVisible()
       await page.waitForTimeout(3000)
       expect(existsSync(join(stagesDir, '05-joints'))).toBe(false)
@@ -1425,7 +1442,7 @@ test('W81jointfix: 관절 없는 캐릭터는 덩어리부터 열고 스스로 �
       for (const id of ['05-joints', '06-parts']) await rename(join(stagesDir, `${id}.aside`), join(stagesDir, id))
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await tall.click()
-      await openTab(page, '관절·부위')
+      await openTab(page, '관절')
       await expect(currentStage(page)).toContainText('관절', { timeout: 120_000 })
       await expect(jointRow(page, '골반')).toBeVisible({ timeout: 60_000 })
       await expect(next).toHaveText('자세 확인으로', { timeout: 60_000 })
@@ -1824,7 +1841,9 @@ test('W82 동작: 부분 작업본의 3번 컷만 재요청하고 다시 열어 
       try {
         await next.click()
         await expect.poll(async () => (await redraw())?.state).toBe('running')
-        await expect(next).toBeDisabled()
+        await expect(next).toHaveCount(0)
+        await expect(page.locator('.ws-todo').getByRole('button', { name: '멈추기' })).toBeVisible()
+        await expect(page.locator('.ws-map .ws-spin')).toHaveCount(1)
         expect((await readPick(target, '걷기'))?.stop?.text).toBe(stopText)
         await leave()
         await openWalk()

@@ -4,12 +4,19 @@
  * the zones with its own tools, canvas, palette and timeline rows, and gives the frame its commands and state as data.
  */
 
+import type { CharacterStep } from '../../shared/characterSteps'
+
 /** Fixed sizes in px for the 1280×720 content of a 1280×760 window (the window's title bar is 40). */
 export const WORKSPACE_SIZE = {
   /** 첫째 줄: 경로와 편집·보기·실행 목록·설정 메뉴. */
   top: 40,
   /** 둘째 줄: 하는 일 ▾, 도구 값과 보기, 지금 상태, 다음 행동 하나. */
   bar: 48,
+  /** W100 픽셀 캐릭터(한 장 시작 제외)는 bar 대신 지도와 지금 할 일 두 줄을 쓴다.
+   * 1280×760 기준 그림 칸 400, 시간표가 없으면 580. 끝·지금·필요·추천·선택·해당 없음과 별도로 경고 점을 붙인다. */
+  map: 48,
+  todo: 52,
+  characterStateMax: 270,
   /** 왼쪽 도구 칸: 아이콘 단추 36(W82). */
   tools: 48,
   /** 오른쪽 칸(결정 5): 팔레트 112, 목록과 속성 176, 긴 행 192. 고를 것이 없으면 접는다(0). */
@@ -29,6 +36,18 @@ export const WORKSPACE_SIZE = {
   state: 170,
   next: 150
 } as const
+
+export interface CharacterNavigation {
+  tasks: WorkspaceTaskGroup[]
+  map?: (CharacterStep & { open?: () => void })[]
+  todo?: {
+    current: string
+    name?: string
+    running?: boolean
+    keyboardTarget: { current: string | null }
+    secondary?: [] | [WorkspaceCommand] | [WorkspaceCommand, WorkspaceCommand]
+  }
+}
 
 /** A thing a person can do from a menu, the status bar or the second line. */
 export interface WorkspaceCommand {

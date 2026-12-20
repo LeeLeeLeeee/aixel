@@ -646,3 +646,35 @@ export function taskActionWords(kind: TaskActionKind, c: {
     case 'done': return { chip: { text: '확정함', tone: 'wait' }, title: `${name} ${c.latest}판 확정`, text: null }
   }
 }
+
+// W100 단계 지도. 옛 단계 화면의 chip·메뉴 문구는 그대로 둔다.
+export const stepGroupNames = { drawing: '그림', body: '몸', motions: '동작', other: '다른 방향', game: '게임' }
+export const stepWords = {
+  design: ['시안', '고른 시안이 남길 특징과 픽셀화의 원본이 된다', '시안 하나를 골라 확정'],
+  features: ['남길 특징', '줄여도 남을 곳을 적는다', '남길 특징 확인'],
+  improve: ['이미지 개선', '픽셀화 전에 모양과 색을 다듬는다', '개선한 그림 받기'],
+  pixelize: ['픽셀화', '게임에서 쓸 크기로 줄인다', '픽셀화 결과 받기'],
+  touch: ['손질', '게임의 서 있는 모습이자 동작 그림의 참고 그림이 된다', '기준 그림 확정'],
+  blocks: ['모형', '동작 그림이 몸 비율과 바닥선을 지키도록 그림에 맞춘다', '키·바닥·체형·방향 확인'],
+  joints: ['관절', '동작 계획의 자세와 손 위치의 기준이 된다', '꺾이는 점을 그림에 맞추기'],
+  pose: ['부위', '조각 동작, 가려진 곳 칠하기, 방향 회전에 쓴다', '몸 확인 · 합친 그림 = 기준 그림'],
+  stand: ['서 있기', '게임에서 가만히 있을 때 보이는 모습이다', '서 있기 한 컷 확정'],
+  motion: ['동작', '컷마다 자세와 그림이 자연스럽게 이어지는지 본다', '계획 → 그림 → 특징 확인 → 검토 → 확정'],
+  new: ['＋ 동작', '이름과 요청 글로 AI가 컷 계획을 짠다', '계획 요청'],
+  directions: ['방향', '다른 방향에서 본 몸과 동작의 기준을 만든다', '방향 그림 확정'],
+  send: ['보내기', '게임에서 쓸 그림과 동작을 묶는다', '묶음 보내기'],
+  import: ['가져오기', '보낸 묶음을 게임에 설치한다', 'game-workbench에서 가져오기']
+} as const
+export const mapWords = {
+  map: '단계 지도', todo: '지금 할 일', tools: '도구 값과 보기', add: '더하기', done: '끝:', blocked: '막힌 곳 보기',
+  wait: '기다리는 동안 다른 단계를 열어도 된다',
+  stale: '앞 단계에 새 판이 있다',
+  choose: '앞 단계에 새 판이 있다 · 어느 판을 쓸지 골라 주세요',
+  bodyFirst: '몸을 확정하면 열림', modelFirst: '모형을 맞추면 열림', touchFirst: '기준 그림을 확정하면 열림',
+  absent: '손질에서 단계를 더하면 열림', stand: '이 캐릭터는 서 있기 한 컷이 필요 없다',
+  import: 'game-workbench에서 「aixel에서 가져오기」를 연다', closeSend: '확인 칸 닫기',
+  newMotion: (name: string) => '새 동작 · ' + name,
+  recommend: (name: string) => '다음 추천 · ' + name,
+  base: (version?: number) => '기준 그림 · ' + (version ? version + '판' : '작업본'),
+  reference: '참고 시안', stop: '멈추기', stopping: '멈추는 중'
+}
