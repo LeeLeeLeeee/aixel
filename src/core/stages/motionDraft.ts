@@ -15,12 +15,12 @@ import { actLibraryDoc, addLibraryMotion, libraryVersions, openLibraryDoc, readL
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { weaponBoneOf } from '../methods/pixel/modelPose'
-import { StageStore } from '../stage'
+import { StageStore, type InputRef } from '../stage'
 import { PARTS } from './character'
 import { heldArmOf } from './heldArm'
 import { characterModel } from './modelOffer'
 import { rigLayer } from './rigStages'
-import { graphLock } from './state'
+import { graphLock, versionRef } from './state'
 
 export const MOTION_DRAFT_NO_MODEL = '모형을 먼저 확정하면 AI 초안을 쓸 수 있습니다'
 
@@ -32,18 +32,19 @@ export async function readMotionDrafts(asset: AssetHandle): Promise<MotionDraftR
 }
 
 /**
- * The 모형 the draft is written on (the one the 06 was jointed from, else the newest confirmed), the held arm and
+ * The 모형 the draft is written on (the one the 06 was jointed from, else the newest confirmed) and its version, the held arm and
  * whether the 06 has a weapon part (W56b).
  */
-export async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit; held: HeldArmChoice | null; weapon: boolean }> {
+export async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit; model: InputRef; held: HeldArmChoice | null; weapon: boolean }> {
   const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
   const model = parts ? await characterModel(asset, parts).catch(() => null) : null
   const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
-  if (!fit) throw new Error(MOTION_DRAFT_NO_MODEL)
+  const ref = model?.ref ?? (version && versionRef(asset, version))
+  if (!fit || !ref) throw new Error(MOTION_DRAFT_NO_MODEL)
   const layer = parts ? rigLayer(parts.document) : undefined
   const weapon = !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
-  return { fit, held: await heldArmOf(asset, layer), weapon }
+  return { fit, model: ref, held: await heldArmOf(asset, layer), weapon }
 }
 
 /** The run's prompt; refused with the reason when the ask or the character is not ready. */

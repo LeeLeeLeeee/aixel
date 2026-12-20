@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { sendActionKind, SendPlanTable } from '../../src/renderer/stage/tasks/SendTask'
-import type { ExportPreview, ExportPreviewRow } from '../../src/shared/exportPreview'
+import { STAND_MISSING, type ExportPreview, type ExportPreviewRow } from '../../src/shared/exportPreview'
 
 const ready: ExportPreview = {
   baseStageId: '06-parts',
@@ -50,6 +50,7 @@ describe('캐릭터 보내기 화면', () => {
     expect(sendActionKind(warns, null)).toBe('warn')
     expect(sendActionKind({ ...warns, blockers: ['방향을 다시 확정해 주세요.'] }, null)).toBe('blocked')
     expect(sendActionKind({ ...ready, baseVersion: null }, null)).toBe('blocked')
+    expect(sendActionKind({ ...ready, blockers: [STAND_MISSING] }, null)).toBe('blocked')
   })
 
   it('실패 뒤 조회가 끝나고 지난 묶음이 그대로일 때 전체 재시도를 제공한다', () => {

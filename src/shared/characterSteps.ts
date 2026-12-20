@@ -2,6 +2,7 @@ import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
 import { DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES } from './rig'
+import { isGameMotionName } from './gameMotionNames'
 import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } from './stages'
 
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
@@ -30,20 +31,53 @@ export function isJointModelCheck({ id }: Pick<StageCheck, 'id'>): boolean {
   return id === 'modelJoints' || id === 'modelOverlap'
 }
 
-// game-workbench/app/src/shared/motionNames.json의 idle. 방향별 동작은 원래 이름도 확인한다.
-const idleNames = ['idle', '대기', '서 있기', '서있기', 'stand']
-function standingName(name: string): boolean {
-  const normalized = name.normalize('NFC').trim().toLowerCase()
-  return normalized === '기준그림' || idleNames.includes(normalized)
+/** The body stages whose confirmed version makes a character without a saved goal 「움직임까지」. */
+export const GOAL_BODY_STAGES: readonly string[] = [MANNEQUIN_STAGE, joints, parts]
+
+// 대기 이름(game-workbench 목록)과 기준 그림은 서 있기만 하는 캐릭터도 가진다. 방향별 동작은 원래 이름도 확인한다.
+const standingName = (name: string): boolean => name.normalize('NFC').trim() === '기준그림' || isGameMotionName(name, 'idle')
+
+/** What the goal of a character without a saved one is read from. The screen and the bundle both read it this way. */
+export interface GoalFacts {
+  goal?: CharacterGoal
+  bodyConfirmed: boolean
+  motions: readonly { name: string; confirmed: boolean; of?: string }[]
 }
 
 /** 목표가 없는 옛 캐릭터는 몸 확정 판 또는 대기 외 동작의 확정 판이 있을 때만 움직임까지로 본다. */
+export function goalOf({ goal, bodyConfirmed, motions }: GoalFacts): CharacterGoal {
+  if (goal) return goal
+  if (bodyConfirmed) return 'move'
+  return motions.some(({ name, confirmed, of }) => confirmed && !standingName(name) && !(of !== undefined && standingName(of))) ? 'move' : 'stand'
+}
+
 export function characterGoal(view: CharacterTasksView, motions: MotionSummary[]): CharacterGoal {
-  if (view.goal) return view.goal
-  if (view.stages.some(({ def, versions }) => versions.length && [MANNEQUIN_STAGE, joints, parts].includes(def.id))) return 'move'
-  const moving = motions.some(({ version, direction, name }) =>
-    version && !standingName(name) && !(direction && standingName(direction.of)))
-  return moving ? 'move' : 'stand'
+  return goalOf({
+    goal: view.goal,
+    bodyConfirmed: view.stages.some(({ def, versions }) => versions.length && GOAL_BODY_STAGES.includes(def.id)),
+    motions: [
+      ...motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, ...(direction && { of: direction.of }) })),
+      ...(view.baseMotions ?? []).map((name) => ({ name, confirmed: true }))
+    ]
+  })
+}
+
+/**
+ * B9: the base-direction motion the 서 있기 step reads, among those named for 대기 in the game: a confirmed one first,
+ * then the first in `meta.motions` order (the order the list and the bundle keep). Direction motions are its chips.
+ */
+export function standingMotion<T extends { name: string; version: number | null; direction?: unknown }>(motions: readonly T[]): T | undefined {
+  const named = motions.filter(({ name, direction }) => !direction && isGameMotionName(name, 'idle'))
+  return named.find(({ version }) => version) ?? named[0]
+}
+
+/**
+ * B9·B13: a character stands in the game once a base-direction 대기 is confirmed, or when its 기준 그림 already carries
+ * one (an old motion named on it). The 지도's 서 있기 and the bundle's 「서 있기 없음」 read it alike.
+ */
+export function standsInGame(motions: readonly { name: string; confirmed: boolean; direction?: boolean }[], baseMotions: readonly string[]): boolean {
+  return baseMotions.some((name) => isGameMotionName(name, 'idle')) ||
+    motions.some(({ name, confirmed, direction }) => confirmed && !direction && isGameMotionName(name, 'idle'))
 }
 
 /** Same exception as startedAtTouch, including imports that later got a pose task. */
@@ -113,17 +147,23 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   stage('body', 'blocks', MANNEQUIN_STAGE, body)
   stage('body', 'joints', joints, body)
   stage('body', 'pose', parts, '선택')
-  const standing = motions.find((m) => m.name === '서 있기')
-  if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', status: improvement.initialStandRequired ? '필요' : '해당 없음' })
+  const standing = standingMotion(motions)
+  const stands = standsInGame(motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, direction: !!direction })), view.baseMotions ?? [])
+  const standRequired = !!improvement.initialStandRequired && !stands
+  if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', status: standRequired ? '필요' : stands ? '끝' : '해당 없음' })
   for (const m of standing ? [standing, ...motions.filter((item) => item !== standing)] : motions) {
     const busy = running.has(m.stageId)
     const state = stages.get(m.stageId)?.state
     const needsChoice = m.upstreamChanged || state === 'upstream-changed'
     const active = busy || state === 'review' || state === 'working' || (m.draftChanged ?? (needsChoice && m.hasDraft))
-    const status = m.version && !active ? '끝' : m === standing && improvement.initialStandRequired && !m.version ? '필요' : '지금'
+    const status = m.version && !active ? '끝' : m === standing && standRequired && !m.version ? '필요' : '지금'
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
       needsChoice, stale: staleConfirmed.has(m.stageId) })
+  }
+  // B9: 서 있기 draws the 모형's pose with the 06 parts, so a needed one needs the body stages it does not have yet.
+  if (steps.some(({ kind, status }) => kind === 'stand' && status === '필요') && !last(parts)) {
+    for (const step of steps) if (step.group === 'body' && (step.status === '추천' || step.status === '선택')) step.status = '필요'
   }
   steps.push({ id: 'new', group: 'motions', kind: 'new', status: null, running: running.has('new') })
   const directionStageId = improvement.directionStageId

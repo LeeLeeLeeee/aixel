@@ -1,5 +1,6 @@
 import rules from '../../../resources/rules/motionPolish.json'
 import type { MannequinFit } from '../../shared/mannequin'
+import { floorExtent, posedModel } from '../../shared/mannequinModel'
 import { layerFrameImage } from '../ai/view'
 import type { MethodContext } from '../method'
 import type { FxLayer, PixelDocument, PixelLayer, RigPartLayer, RigPlacement } from '../methods/pixel/document'
@@ -17,8 +18,10 @@ export function motionRigReference(rig: RigPartLayer): RigPartLayer {
 export async function motionShadow(ctx: MethodContext, doc: PixelDocument, fit: MannequinFit): Promise<FxLayer> {
   const { width, height, palette, frames } = doc
   const mask = blankImage(width, height)
-  const rx = Math.max(rules.minShadowRadius, fit.scale * fit.body.shoulder * rules.shadowShoulderRatio)
-  const ry = Math.max(rules.minShadowRadius, rx * Math.sin(fit.view.elevation * Math.PI / 180))
+  // The posed 모형's footprint, so every body plan (and a body left at its defaults) is sized the same way.
+  const { across, along } = floorExtent(posedModel(fit), fit.view)
+  const rx = Math.max(rules.minShadowRadius, fit.scale * across / 2 * rules.shadowFootprintRatio)
+  const ry = Math.max(rules.minShadowRadius, fit.scale * along / 2 * rules.shadowFootprintRatio * Math.sin(fit.view.elevation * Math.PI / 180))
   const light = (c: string) => parseInt(c.slice(1, 3), 16) + 2 * parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5), 16)
   const color = [...palette].sort((a, b) => light(a) - light(b))[0]
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {

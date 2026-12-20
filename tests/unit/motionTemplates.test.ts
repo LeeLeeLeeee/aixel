@@ -187,6 +187,29 @@ describe('W55b 기본 대기와 공격', () => {
     expect(holdsArmIn(made('humanoid-walk'))).toBe(true)
   })
 
+  it('대기의 컷 수는 1 · 2 · 4이고 기본 4라 컷 수 없이 만든 옛 대기는 그대로 다시 만들어진다 (B9)', () => {
+    expect(TEMPLATE_VERSION).toBe(2)
+    for (const id of ['humanoid-idle', 'quadruped-idle']) {
+      const template = templateById(id)!
+      expect(template.values.find((v) => v.id === 'cuts')).toMatchObject({ value: 4, choices: [1, 2, 4] })
+      const old = made(id)
+      const { cuts: _, ...values } = old.from!.values
+      const before = { ...old, from: { ...old.from!, values } }
+      const again = remadeMotion(before)!
+      expect([again.cuts, again.keys, again.loop, again.travel, again.hit]).toEqual([old.cuts, old.keys, old.loop, old.travel, old.hit])
+      expect(followsValues(before)).toBe(true)
+
+      // 서 있기: a copy of 대기 at 1 cut, one key that repeats and stands still for the whole speed.
+      const one = made(id, { cuts: 1 })
+      expect(one.cuts).toEqual([{ id: 'c1', label: '대기 1/1', ms: defaultValues(template).speed }])
+      expect(Object.keys(one.keys)).toEqual(['c1'])
+      expect(one.loop).toBe(true)
+      expect(one.keys.c1.pose['torso.bend'] ?? one.keys.c1.pose['neck.nod'] ?? 0).toBe(0)
+      expect(made(id, { cuts: 2 }).cuts.map((c) => c.label)).toEqual(['대기 1/2', '대기 2/2'])
+      expect(made(id, { cuts: 3 }).cuts).toHaveLength(2)
+    }
+  })
+
   it('네발 대기의 꼬리는 옆모습에서 보이게 위아래로도 흔든다', () => {
     const doc = made('quadruped-idle')
     const raise = doc.cuts.map((_, i) => cutPose(doc, i)['tail_1.raise'] ?? 0)

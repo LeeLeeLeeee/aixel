@@ -47,6 +47,9 @@ describe('export bundle', () => {
     const onDisk = JSON.parse(await readFile(join(dir, 'export.json'), 'utf8')) as typeof exportJson
     expect(onDisk).toEqual(exportJson)
     expect(onDisk).toMatchObject({ version: 2, libraryId: lib.info.libraryId, assetId, exportVersion: 1, kind: 'character', name: '생쥐', profile: null })
+    // B13: a character without a saved goal and without a body or a moving motion stands; no shadow was baked.
+    expect(onDisk.goal).toBe('stand')
+    expect(onDisk).not.toHaveProperty('shadow')
     expect(new Date(onDisk.exportedAt).toISOString()).toBe(onDisk.exportedAt)
     expect(onDisk.rig).toEqual({ body: null, weaponPart: false, hasPartRig: false })
     expect(Object.keys(onDisk.motions)).toEqual(['기준그림'])

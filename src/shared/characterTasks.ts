@@ -37,6 +37,8 @@ export interface CharacterTaskView {
 
 export interface CharacterTasksView {
   goal?: CharacterGoal
+  /** B9: old motions named on the 기준 그림 document (an imported character's); the bundle sends them, so they count as confirmed. */
+  baseMotions?: string[]
   initialPose?: InitialPose
   staleConfirmedStages?: StageId[]
   basisChange?: { previous: number; cells: { x: number; y: number }[] }

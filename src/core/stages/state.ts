@@ -1222,6 +1222,19 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
   })
 }
 
+/** B13: whether the bundle bakes the motions' 바닥 그림자 (meta.json `sendShadow`). Off removes the field. */
+export async function setSendShadow(target: Pick<StageTarget, 'root' | 'assetId'>, on: boolean): Promise<void> {
+  const first = await stageAsset(target)
+  await graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    await refuseHeld(asset.dir, 'edit')
+    if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') throw new Error('픽셀 캐릭터만 바닥 그림자를 보낼 수 있습니다')
+    if (on) asset.meta.sendShadow = true
+    else delete asset.meta.sendShadow
+    await saveAssetMeta(asset)
+  })
+}
+
 export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'assetId'>, effectWorkspace = false) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)

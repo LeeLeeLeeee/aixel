@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { access, cp, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { assetPaths, motionIdFor, openAsset, saveAssetMeta } from '../../src/core/asset'
+import { assetPaths, motionIdFor, openAsset, saveAssetGoal, saveAssetMeta, type AssetHandle } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
+import { SHADOW } from '../../src/core/stages/motionLayers'
+import { initialFit } from '../../src/core/methods/pixel/mannequin'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
@@ -15,17 +18,23 @@ import { readExportPreview, sendToGame } from '../../src/core/sendToGame'
 import { StageStore, type InputRef } from '../../src/core/stage'
 import { motionStageId, readMotion, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import { setAssetFinish, versionRef } from '../../src/core/stages/state'
-import type { ExpectedExportVersions } from '../../src/shared/exportPreview'
+import { setAssetFinish, setSendShadow, versionRef } from '../../src/core/stages/state'
+import { SHADOW_MISSING, STAND_MISSING, type ExpectedExportVersions } from '../../src/shared/exportPreview'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGES, withFlips } from '../../src/shared/rig'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
-async function fixture() {
+async function fixture(baseEdit?: (doc: PixelDocument, asset: AssetHandle) => void | Promise<void>) {
   const lib = await tempLibrary()
   const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '생쥐', palette: [DARK, RED] })
   const asset = await openAsset(lib, assetId)
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  if (baseEdit) {
+    const draft = await touch.readDraft()
+    const doc = structuredClone(draft.document)
+    await baseEdit(doc, asset)
+    await touch.replaceDraft(doc, 'human', draft.origin ?? { inputs: [], startedFrom: null }, draft)
+  }
   const base = await touch.commitVersion('human')
   const input = versionRef(asset, base)
   const cut = async (x: number, y = 1) => {
@@ -43,7 +52,7 @@ async function fixture() {
     doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { [direction]: 'f1' }, flip: {} })
     return confirm(directions, doc, [source])
   }
-  const addMotion = async (name: string, variants: { dir?: 'ne'; of?: string; draft?: boolean; source?: InputRef } = {}) => {
+  const addMotion = async (name: string, variants: { dir?: 'ne'; of?: string; draft?: boolean; source?: InputRef; edit?: (doc: PixelDocument) => void | Promise<void> } = {}) => {
     const current = await openAsset(lib, assetId)
     const id = randomUUID()
     current.meta.motions[name] = id
@@ -55,6 +64,7 @@ async function fixture() {
     if (layer.kind !== 'pixel') throw new Error('픽셀 레이어가 필요합니다')
     layer.cels.f2 = { ...layer.cels.f1, image: await cut(3) }
     const { dir, of, draft, source = input } = variants
+    await variants.edit?.(doc)
     const settings: MotionSettings = {
       request: { name, description: '', frameCount: 2, loop: true }, source, plan: { kind: variants.source ? 'rig' : 'draw', rows: [] }, dir, of
     }
@@ -87,7 +97,7 @@ async function fixture() {
     parts.layers = [rig]
     return versionRef(current, await confirm(new StageStore<PixelDocument>(current, RIG_STAGES[1]), parts, [versionRef(current, joints)]))
   }
-  return { lib, assetId, asset, base, touch, directions, drawDirections, addMotion, addRig, confirm, preview, dir }
+  return { lib, assetId, asset, base, touch, directions, drawDirections, addMotion, addRig, confirm, preview, dir, cut }
 }
 
 const fromUrl = (url: string) => decodePng(Buffer.from(url.split(',')[1], 'base64'))
@@ -405,5 +415,243 @@ describe('게임에 보낼 판 미리 보기', () => {
     await rm(mark, { recursive: true })
     await expect(sendToGame(f.lib, f.assetId, 1, { expectedVersions })).rejects.toThrow('이미 게임에 보냈습니다')
     expect(JSON.parse(await readFile(mark, 'utf8'))).toMatchObject({ exportVersion: 1 })
+  })
+})
+
+describe('B13 묶음에 더하는 것', () => {
+  const send = async (f: Awaited<ReturnType<typeof fixture>>) => {
+    const preview = await f.preview()
+    return sendToGame(f.lib, f.assetId, preview.baseVersion!, { expectedVersions: preview.expectedVersions })
+  }
+  const manifest = async (f: Awaited<ReturnType<typeof fixture>>) => JSON.parse(await readFile(join(f.dir, 'export.json'), 'utf8'))
+  const setMeta = async (f: Awaited<ReturnType<typeof fixture>>, change: (meta: Awaited<ReturnType<typeof openAsset>>['meta']) => void) => {
+    const asset = await openAsset(f.lib, f.assetId)
+    change(asset.meta)
+    await saveAssetMeta(asset)
+  }
+  // A 모형 (default body) on the 6×4 canvas, its floor point at `ground`; the game camera is the side one (base e).
+  const confirmModel = async (f: Awaited<ReturnType<typeof fixture>>, ground: { x: number; y: number }, template = 'humanoid') => {
+    const model = pixelDocument(6, 4, [DARK, RED], await f.cut(1))
+    const fit = { ...initialFit({ template, templateVersion: 1 } as Parameters<typeof initialFit>[0], { azimuth: 90, elevation: 0 }, blankImage(6, 4)), scale: 4, ground }
+    model.layers.push({ kind: 'rig-part', id: 'model', name: '모형', visible: true, parts: [], shapes: [], frames: {}, mannequin: fit })
+    return f.confirm(new StageStore<PixelDocument>(f.asset, MANNEQUIN_STAGE), model)
+  }
+
+  it('적힌 목표를, 없으면 지도처럼 읽은 목표를 싣고 목표만 바꾸면 같은 묶음이다', async () => {
+    const f = await fixture()
+    await send(f)
+    expect((await manifest(f)).goal).toBe('stand')
+    await saveAssetGoal(f.asset.dir, 'move')
+    await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+
+    const moving = await fixture()
+    await moving.addMotion('걷기')
+    await moving.addMotion('대기')
+    await send(moving)
+    expect((await manifest(moving)).goal).toBe('move')
+
+    const standing = await fixture()
+    await standing.addMotion('대기')
+    await saveAssetGoal(standing.asset.dir, 'move')
+    await send(standing)
+    expect((await manifest(standing)).goal).toBe('move')
+  })
+
+  it('T자로 시작한 캐릭터는 기준 방향 대기 이름 동작을 확정해야 보내고, 묶음 옮기기는 막지 않는다', async () => {
+    const f = await fixture()
+    await setMeta(f, (meta) => { meta.initialPose = 't' })
+    expect((await f.preview()).blockers).toEqual([STAND_MISSING])
+    await expect(sendToGame(f.lib, f.assetId, 1)).rejects.toThrow(STAND_MISSING)
+    await f.drawDirections('ne')
+    await f.addMotion('서 있기-ne', { dir: 'ne', of: '서 있기' })
+    await f.addMotion(' Stand ', { draft: true })
+    expect((await f.preview()).blockers).toContain(STAND_MISSING)
+    const migrated = await writeExportBundle(f.lib, f.assetId, { migration: { dir: join(await tempDir(), 'bundle'), exportVersion: 1 } })
+    expect(migrated.exportJson.exportVersion).toBe(1)
+
+    await f.addMotion('IDLE')
+    expect((await f.preview()).blockers).toEqual([])
+    await setMeta(f, (meta) => { meta.initialPose = 'down' })
+    const other = await fixture()
+    expect((await other.preview()).blockers).toEqual([])
+
+    // A 대기 already named on the 기준 그림 (an old motion) stands the character, as the 지도 reads it (standsInGame).
+    const tagged = await fixture((doc) => { doc.tags = [{ name: 'idle', from: doc.frames[0].id, to: doc.frames[0].id, direction: 'forward', repeat: 0 }] })
+    await setMeta(tagged, (meta) => { meta.initialPose = 't' })
+    expect((await tagged.preview()).blockers).toEqual([])
+  })
+
+  it('바닥 그림자를 켜면 모든 동작 시트와 기준 그림에 마무리 뒤 밑에 굽고, 하나라도 없으면 막는다', async () => {
+    const shadowImage = async (asset: AssetHandle, width: number, height: number) => {
+      const image = blankImage(width, height)
+      setPixel(image, width - 1, height - 1, DARK)
+      setPixel(image, 1, 1, DARK)
+      return asset.blobs.put(encodePng(image), 'png')
+    }
+    const shade = async (doc: PixelDocument, asset: AssetHandle, frameIds = doc.frames.map(({ id }) => id)) => {
+      const image = await shadowImage(asset, doc.width, doc.height)
+      doc.layers.unshift({ id: 'shadow', kind: 'fx', name: SHADOW, visible: true,
+        cels: Object.fromEntries(frameIds.map((id) => [id, { image, x: 0, y: 0, z: 0 }])) })
+    }
+    const f = await fixture(shade)
+    await setAssetFinish({ root: f.lib.root, assetId: f.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+    await f.addMotion('걷기', { edit: (doc) => shade(doc, f.asset) })
+    const idle = await f.addMotion('대기', { edit: (doc) => shade(doc, f.asset, ['f1']) })
+    await f.drawDirections('ne')
+    const png = async (name: string) => decodePng(await readFile(join(f.dir, `${name}.png`)))
+
+    // Off: no picture carries the shadow, whatever the editor shows.
+    await send(f)
+    expect((await manifest(f)).shadow).toBeUndefined()
+    expect(pixelAt(await png('걷기'), 5, 3)).toBeNull()
+
+    const before = await f.preview()
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+    // The asset has no 모형, so a picture without its own layer gets none made; 대기's layer misses a cut.
+    const missing = `${SHADOW_MISSING}기준그림-ne(모형이 없어 바닥 위치를 모름), 대기(그림자 층에 빈 컷 f2)`
+    expect((await f.preview()).blockers).toEqual([missing])
+    await expect(sendToGame(f.lib, f.assetId, before.baseVersion!, { expectedVersions: before.expectedVersions })).rejects.toThrow('보내려던 사이')
+    await expect(send(f)).rejects.toThrow(missing)
+
+    const sides = structuredClone((await f.directions.latestVersion())!.document)
+    await shade(sides, f.asset)
+    await f.confirm(f.directions, sides)
+    const whole = structuredClone((await idle.latestVersion())!.document)
+    whole.layers = whole.layers.filter((layer) => layer.kind !== 'fx')
+    await shade(whole, f.asset)
+    await f.confirm(idle, whole)
+    expect((await f.preview()).blockers).toEqual([])
+    await expect(send(f)).resolves.toMatchObject({ exportVersion: 2 })
+    expect((await manifest(f)).shadow).toBe('baked')
+    for (const name of ['기준그림', '기준그림-ne', '걷기', '대기']) {
+      const picture = await png(name)
+      const frames = picture.width / 6
+      for (let i = 0; i < frames; i++) {
+        // The shadow is under the body and the outline does not ring it.
+        expect(pixelAt(picture, i * 6 + 5, 3), `${name} ${i}`).toBe(DARK)
+        // 기준그림 has a body pixel next to that corner (the sample's red dot), outlined in any case.
+        if (name !== '기준그림') expect(pixelAt(picture, i * 6 + 4, 3), `${name} ${i}`).toBeNull()
+      }
+    }
+    expect(pixelAt(await png('걷기'), 1, 1)).toBe(RED)
+    expect(pixelAt(await png('걷기'), 0, 1)).not.toBeNull()
+
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, false)
+    await expect(send(f)).resolves.toMatchObject({ exportVersion: 3 })
+    expect((await manifest(f)).shadow).toBeUndefined()
+    expect(pixelAt(await png('기준그림'), 5, 3)).toBeNull()
+  })
+
+  it('그림자 층이 없는 그림은 보낼 때 모형으로 같은 그림자를 만들어 굽고 저장하지 않으며, 만들 수 없으면 그 까닭을 그림별로 막는다', async () => {
+    const f = await fixture()
+    await f.drawDirections('ne')
+    await f.addMotion('걷기')
+    const wide = await f.addMotion('큰 그림')
+    const big = structuredClone((await wide.latestVersion())!.document)
+    big.width = 8
+    await f.confirm(wide, big)
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+    const noModel = `${SHADOW_MISSING}기준그림(모형이 없어 바닥 위치를 모름), 기준그림-ne(모형이 없어 바닥 위치를 모름), 걷기(모형이 없어 바닥 위치를 모름), 큰 그림(모형이 없어 바닥 위치를 모름)`
+    expect((await f.preview()).blockers).toEqual([noModel])
+
+    // The 모형's floor point at (3, 3) of the 6×4 canvas: the made shadow covers (2..3, 2..3). With the floor point far
+    // below the canvas, the made shadow is empty.
+    await confirmModel(f, { x: 3, y: 40 })
+    expect((await f.preview()).blockers[0]).toContain('기준그림(모형으로 만든 그림자가 비어 있음)')
+    await confirmModel(f, { x: 3, y: 3 })
+    expect((await f.preview()).blockers).toEqual([`${SHADOW_MISSING}큰 그림(그림판 크기가 기준 그림과 달라 바닥 위치를 모름)`])
+    await setMeta(f, (meta) => { meta.motions = Object.fromEntries(Object.entries(meta.motions).filter(([name]) => name !== '큰 그림')) })
+
+    const blobs = async () => (await readdir(join(f.asset.dir, 'blobs'))).length
+    const before = await blobs()
+    await send(f)
+    expect(await blobs()).toBe(before)
+    expect((await manifest(f)).shadow).toBe('baked')
+    for (const name of ['기준그림', '기준그림-ne', '걷기']) {
+      const picture = decodePng(await readFile(join(f.dir, `${name}.png`)))
+      // 기준그림-ne's feet stand on its row 1 (its lowest pixel, the game's foot row), so its shadow lies on rows 1..2.
+      const [on, off] = name === '기준그림-ne' ? [2, 3] : [3, 0]
+      for (let i = 0; i < picture.width / 6; i++) expect(pixelAt(picture, i * 6 + 3, on), `${name} ${i}`).toBe(DARK)
+      expect(pixelAt(picture, 3, off), name).toBeNull()
+      expect(pixelAt(picture, 5, 0), name).toBeNull()
+    }
+    expect(JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8')).directions.groundY.ne).toBe(1)
+
+    // The 모형 the shadow was made from is part of what was sent: the same again is refused, a new 모형 판 is new.
+    await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+    const seen = await f.preview()
+    expect(seen.expectedVersions.stages[MANNEQUIN_STAGE]).toBe(2)
+    await confirmModel(f, { x: 3, y: 3 })
+    await expect(sendToGame(f.lib, f.assetId, seen.baseVersion!, { expectedVersions: seen.expectedVersions })).rejects.toThrow('보내려던 사이')
+    await expect(send(f)).resolves.toMatchObject({ exportVersion: 2 })
+    await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+  })
+
+  it.each([['side', 'humanoid'], ['side', 'quadruped'], ['top-down', 'humanoid'], ['top-down', 'quadruped'], ['quarter', 'humanoid'], ['quarter', 'quadruped']] as const)(
+    '%s 카메라 %s 모형: 모든 그림과 방향 그림, 방향 동작에 그림자를 굽고 방향 그림은 그 바닥 행에 둔다', async (camera, template) => {
+      const f = await fixture()
+      await writeJsonAtomic(join(f.asset.dir, 'character-request.json'), { request: '생쥐', defaults: { view: camera === 'side' ? 'side' : 'top', camera }, profile: null, references: [] })
+      await f.drawDirections('ne')
+      await f.addMotion('걷기')
+      await f.addMotion('걷기-ne', { dir: 'ne', of: '걷기' })
+      await confirmModel(f, { x: 3, y: 3 }, template)
+      await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+      expect((await f.preview()).blockers).toEqual([])
+      await send(f)
+      expect((await manifest(f)).shadow).toBe('baked')
+      for (const name of ['기준그림', '기준그림-ne', '걷기', '걷기-ne']) {
+        const picture = decodePng(await readFile(join(f.dir, `${name}.png`)))
+        // The made shadow is centred on the floor point; 기준그림-ne's feet stand on its row 1.
+        const row = name === '기준그림-ne' ? 2 : 3
+        for (let i = 0; i < picture.width / 6; i++) expect(pixelAt(picture, i * 6 + 3, row), `${name} ${i}`).toBe(DARK)
+      }
+    })
+
+  it('그림자 층도, 방향마다 만든 그림자도 컷마다 그려 보아 빈 컷이 있으면 그림별로 막는다', async () => {
+    const f = await fixture()
+    await f.drawDirections('ne')
+    // 걷기's own layer: f1 is transparent, f2 lies off the canvas.
+    await f.addMotion('걷기', { edit: async (doc) => {
+      const clear = await f.asset.blobs.put(encodePng(blankImage(6, 4)), 'png')
+      const dot = blankImage(6, 4)
+      setPixel(dot, 5, 3, DARK)
+      const away = await f.asset.blobs.put(encodePng(dot), 'png')
+      doc.layers.unshift({ id: 'shadow', kind: 'fx', name: SHADOW, visible: false,
+        cels: { f1: { image: clear, x: 0, y: 0, z: 0 }, f2: { image: away, x: 20, y: 0, z: 0 } } })
+    } })
+    await f.addMotion('걷기-ne', { dir: 'ne', of: '걷기' })
+    // A four-legged 모형 left of the canvas: side on (e) its shadow is wide enough to reach column 0, turned to ne it
+    // is not.
+    await confirmModel(f, { x: -2.5, y: 3 }, 'quadruped')
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+    const made = '모형으로 만든 그림자가 비어 있음'
+    expect((await f.preview()).blockers).toEqual([`${SHADOW_MISSING}기준그림-ne(${made}), 걷기(그림자 층에 빈 컷 f1, f2), 걷기-ne(${made})`])
+    await expect(send(f)).rejects.toThrow(SHADOW_MISSING)
+  })
+
+  it('모형으로 그린 동작은 숨긴 부위 층의 바닥 행을, 없으면 그 방향 부위 판의 바닥 행을 싣는다', async () => {
+    const f = await fixture()
+    const source = await f.addRig(true)
+    await f.drawDirections('ne', 1, source)
+    const parts = await new StageStore<PixelDocument>(f.asset, RIG_STAGES[1]).latestVersion()
+    const sideParts = structuredClone(parts!.document)
+    const rig = sideParts.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')!
+    rig.skeleton = { ...rig.skeleton!, groundY: 3 }
+    await f.confirm(new StageStore<PixelDocument>(f.asset, directionPartsStage('ne')), sideParts)
+    const hidden = (groundY?: number) => (doc: PixelDocument) => {
+      doc.layers.push({ id: 'model-rig', kind: 'rig-part', name: '부위', visible: false, parts: [], shapes: [], frames: {},
+        ...(groundY !== undefined && { skeleton: { body: 'biped', groundY, height: 2, bones: [], ik: {}, tips: {}, rest: null } }) })
+    }
+    await f.addMotion('걷기', { edit: hidden() })
+    await f.addMotion('걷기-ne', { dir: 'ne', of: '걷기', edit: hidden() })
+    await f.addMotion('뛰기', { edit: hidden(2) })
+    await f.addMotion('손그림')
+    await send(f)
+    const motions = JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8')).motions
+    expect(motions.걷기.directionGroundY).toBe(1)
+    expect(motions['걷기-ne'].directionGroundY).toBe(3)
+    expect(motions.뛰기.directionGroundY).toBe(2)
+    expect(motions.손그림).not.toHaveProperty('directionGroundY')
+    expect(motions.걷기).not.toHaveProperty('partRig')
   })
 })
