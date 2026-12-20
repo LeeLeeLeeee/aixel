@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { skipCleanResult } from '../../src/renderer/stage/skipClean'
 import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
@@ -227,6 +228,27 @@ describe('안에 남은 기록', () => {
   it('says what each stage does before its name', () => {
     expect(innerStageName('03-clean', '정리')).toBe('바꿀 칸 고르기 (정리)')
     expect(innerStageName('07-directions', '방향')).toBe('방향')
+  })
+})
+
+describe('정리 없이 넘기기', () => {
+  const target = { root: '/test', assetId: 'a1', stageId: '03-clean' }
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('대기 결과를 버리지 못하면 정리 판을 만들지 않는다', async () => {
+    const discardRun = vi.fn().mockResolvedValue({ ok: false, error: '결과가 바뀌었습니다.' })
+    const skipClean = vi.fn()
+    vi.stubGlobal('window', { aixelRuns: { discardRun }, aixelStages: { skipClean } })
+    await expect(skipCleanResult(target, 'run1')).resolves.toEqual({ ok: false, stage: null, error: '결과가 바뀌었습니다.' })
+    expect(discardRun).toHaveBeenCalledWith('run1')
+    expect(skipClean).not.toHaveBeenCalled()
+  })
+
+  it('대기 결과가 없으면 해당 정리 단계에서 바로 넘긴다', async () => {
+    const skipClean = vi.fn().mockResolvedValue({ ok: true, stage: stage('03-clean', 'confirmed') })
+    vi.stubGlobal('window', { aixelStages: { skipClean } })
+    await expect(skipCleanResult(target)).resolves.toMatchObject({ ok: true })
+    expect(skipClean).toHaveBeenCalledWith(target)
   })
 })
 
