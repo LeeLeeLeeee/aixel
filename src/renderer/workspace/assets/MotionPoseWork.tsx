@@ -244,8 +244,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
           {template.name === '대기' && v.id === 'cuts' ? <select value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })}>
             {v.choices?.map(cuts => <option key={cuts} value={cuts}>{cuts}컷</option>)}
-          </select> : <input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
-            onChange={e => change({ ...values, [v.id]: +e.target.value })} />}{v.unit}</label>)}
+          </select> : <><input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
+            onChange={e => change({ ...values, [v.id]: +e.target.value })} />{v.unit}</>}</label>)}
         <button disabled={busy || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
           onClick={() => edit({ ...templateMotion(template, values, basisOf(fit), true), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
       </section></details>}
