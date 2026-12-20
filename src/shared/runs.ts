@@ -106,9 +106,16 @@ export const PIXEL_LOGICAL_SIZE_MAX = 2048
 /** agy's pictures carry no direction, so 07 asks it for one direction a run. */
 export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
 
+export interface PolishJob {
+  cuts: string[]
+  reason?: string
+  overwriteHand?: boolean
+  resume?: string
+}
+
 export type RunTask =
   | { kind: 'blocks'; job: string; transfer?: true }
-  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; effectWorkspaceFinish?: true
+  | { kind: 'stage'; design?: Pick<DesignRedo, 'count' | 'mannequinReference'>; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob; polish?: PolishJob; effectWorkspaceFinish?: true
     /** W99 k4: an AI-planned motion drawn again on a new 기준 그림 paints over the cuts a person painted too. */
     overwriteHand?: true }
   | { kind: 'redo'; redo: RedoRequest; fillFrom?: string; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; tilePalette?: TilePaletteChoice; wallTone?: WallTone; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
@@ -321,6 +328,7 @@ export interface RunTileRepairRequest {
 export type RunTileRepairResult = { ok: true; result: RunResult } | { ok: false; error: string }
 
 export interface RunResult {
+  polish?: import('./motions').PolishView
   tileRepair?: { work: TileWorkspaceView; checked: boolean }
   tileResultSize?: { width: number; height: number }
   tileMotion?: Pick<TileMotionView, 'view' | 'durations' | 'island' | 'river'>

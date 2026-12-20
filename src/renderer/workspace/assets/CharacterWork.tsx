@@ -34,6 +34,7 @@ import { usePoseWork } from './usePoseWork'
 import { reconnectingWords, RUN_END_WORDS, runEndWords } from '../runEndWords'
 import { directionsToDraw, liveStop, motionRunEnd, pressEnd, pressResult, pressRun, pressStopStage, runEndWhy, stillAtMotionStart, type LeftResult } from './motionRunEnd'
 import { usePlanWork } from './usePlanWork'
+import { MotionPolishWork } from './MotionPolishWork'
 import { MotionPoseWork } from './MotionPoseWork'
 import type { PoseSession } from '../../../shared/motionPose'
 import { useMotionSource, type MotionMaking } from './MotionSource'
@@ -220,6 +221,9 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   /** The motion editor's newest edit step (an AI-planned motion: its words change no picture). */
   const [historyTop, setHistoryTop] = useState<string | null>(null)
   const motionStage = place?.kind === 'motion' ? place.stageId : null
+  const [handStage, handEdit] = useState<string | null>(null)
+  const polishStage = read?.list.motions.find(m => m.stageId === motionStage && m.poseId)
+  useEffect(() => { handEdit(null) }, [motionStage])
   const stageRuns = motionStage ? runs.filter((run) => run.target.stageId === motionStage) : []
   const motionRun = stageRuns.find((run) => run.state === 'queued' || run.state === 'running') ?? null
   /** Answers about a motion the person has left are dropped: each is for its own stage only. */
@@ -247,7 +251,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       })
     }, 300)
     return () => { live = false; clearTimeout(timer) }
-  }, [root, assetId, motionStage, draft, !!motionRun])
+  }, [root, assetId, motionStage, draft, !!motionRun, polishStage && stageRuns[0]?.decision, polishStage && handStage])
   // An edit step that changes no picture (a planned motion's words, or their undo) reads the view again in place: the
   // screen keeps the view it has meanwhile, so a press in between is not lost. A read that a plan save overtook is
   // dropped (the save brings its own view).
@@ -1124,10 +1128,21 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     </CharacterStageFrame>
   }
   if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
-    worker={{ type: 'cli', choice: runChoice.choice }} workerWhy={runChoice.why}
-    onPolish={stageId => { setPoses(null); openMotion(stageId); void load() }}
+    pickAI={runChoice}
+    onPolish={(stageId, error) => { setPoses(null); openMotion(stageId); setNote(error, stageId); void load() }}
     onDirection={base => { setPoses(null); onOld(base ? PARTS : DIRECTIONS_STAGE) }}
     onBack={() => { setPoses(null); void load() }} />
+  if (polishStage?.poseId && motionTarget && handStage !== motionStage && !sendOpen) {
+    return <MotionPolishWork key={polishStage.stageId} target={motionTarget} poseId={polishStage.poseId} name={polishStage.name}
+      view={motion?.stageId === motionStage ? motion : null} runs={runs} busy={busy} pick={runChoice} act={motionAct}
+      note={note?.at === motionStage ? note.text : undefined}
+      open={openMotion} pose={session => setPoses({ session, details: false })}
+      back={() => setPlace({ kind: 'new', name: polishStage.direction?.of ?? polishStage.name })}
+      edit={frameId => { handEdit(polishStage.stageId); setPlace({ kind: 'motion', stageId: polishStage.stageId, frameId }) }}
+      candidate={candidate} take={take} discard={discard} cancel={cancel}
+      reload={() => { clearReceiveErrors(); candidate.reload() }}
+      receiveError={candidate.error || localStorage.getItem(readErrorKey) || localStorage.getItem(receiveKey)} />
+  }
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
   if (place.kind === 'blocks') {
     const modelNext = poseWork.refit ?? (poseWork.next && ['take', 'stop', 'fit', 'calc'].includes(poseWork.next.id)
@@ -1588,6 +1603,13 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       slots.state = why
     } else if (fresh?.confirmedSame && fresh.version !== null) {
       slots.state = `${fresh.name} ${fresh.version}판 확정`
+    }
+  }
+  if (polishStage && handStage === motionStage && !sendOpen) {
+    slots = {
+      crumbMenus, ...navigation(), task: polishStage.name + ' · 직접 손질', onDraft,
+      next: { id: 'polish', label: '다듬기 결과로', run: () => handEdit(null) },
+      state: '손질한 컷은 선택해야 다시 다듬습니다.'
     }
   }
   if (slots.next && ['make', 'replan', 'resume', 'ask', 'draw', 'plan-again', 'rereview', 'retry'].includes(slots.next.id)) {

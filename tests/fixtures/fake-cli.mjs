@@ -256,6 +256,32 @@ async function call(name, input) {
   return result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
 }
 
+if (prompt?.includes('번 컷을 부위 층별로 다듬으세요.')) {
+  const frame = / frame=(\S+)의 합성/.exec(prompt)[1]
+  const layer = /뒤부터 층 순서는 (.+?)입니다\./.exec(prompt)[1].split(', ')[0]
+  const images = codex ? args.filter((_, i) => args[i - 1] === '-i') : args.filter(a => /^Read\(\/\//.test(a)).map(a => a.slice(6, -1))
+  if (!agy) strictEqual(images.length, prompt.includes('양옆 주요 컷') ? 6 : 4)
+  if (!codex) for (const file_path of images) {
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: file_path, name: 'Read', input: { file_path } }] } })
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: file_path, content: [{ type: 'image' }] }] } })
+  }
+  const exposed = await withMcp(client => client.listTools())
+  deepStrictEqual(exposed.tools.map(t => t.name).sort(), ['pixel_checks', 'pixel_preview', 'pixel_read', 'pixel_set_cells'])
+  const text = await call('pixel_read', { frame, layer, scale: 1 })
+  const baseHash = /baseHash\): (\w+)/.exec(text)[1]
+  if (plan.polish?.mark) {
+    const allowed = JSON.parse(/층별 허용색은 (.+)입니다\./.exec(prompt)[1])
+    plan.polish.cells = [{ x: 0, y: 0, before: null, after: allowed[layer][0] }]
+  }
+  if (plan.polish?.cells) {
+    const applied = await call('pixel_set_cells', { frame, layer, baseHash, cells: plan.polish.cells, reason: '부위 손질' })
+    match(applied, /고쳤습니다/)
+  }
+  if (plan.polish?.waitMs) await sleep(plan.polish.waitMs)
+  out(codex ? { type: 'turn.completed' } : agy ? { event: 'result', result: { status: 'SUCCESS', response: layer } } : { type: 'result', subtype: 'success', result: layer })
+  process.exit(0)
+}
+
 // W79 pixelization checks each CLI's launch and edits only the temporary draft over MCP.
 if (stylePixelization) {
   const design = join(process.cwd(), 'design.png')

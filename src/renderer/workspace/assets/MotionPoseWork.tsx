@@ -10,7 +10,8 @@ import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
 import { changedCutOrder, changedCutsMessage, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
-import type { RunWorker } from '../../../shared/runs'
+import { RunButton, type useRunChoice } from '../../common/RunChoice'
+import { polishDirections } from './startPolish'
 import { PoseMotionEditor } from '../../mannequin/PoseMotionEditor'
 import './motionPose.css'
 
@@ -19,14 +20,15 @@ interface Props {
   assetId: string
   initial: PoseSession
   initialDetails: boolean
-  worker: RunWorker
-  workerWhy: string | null
-  onPolish: (stageId: string) => void
+  pickAI: ReturnType<typeof useRunChoice>
+  onPolish: (stageId: string, error: string) => void
   onDirection: (base: boolean) => void
   onBack: () => void
 }
 
-export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, worker, workerWhy }: Props) {
+export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, pickAI }: Props) {
+  const worker = { type: 'cli' as const, choice: pickAI.choice }
+  const workerWhy = pickAI.why
   const [session, update] = useState(initial)
   const view = session.view!
   const doc = view.document as MotionDoc
@@ -196,6 +198,15 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     directions.every(d => !d.registered || d.amount === (copy.amounts?.[d.dir] ?? 0))
   const mismatch = changedCutOrder(directions, doc.cuts)
   const polishedStage = source.polishedStage ?? directions.find(d => d.polishedStage)?.polishedStage
+  const polish = (type: 'confirm' | 'confirmCuts') => run(async () => {
+    const asset = { root, assetId }
+    const data = confirmed && type === 'confirm' && !ready ? session
+      : await window.aixelMotions.pose(asset, { type, id: view.id, hash: view.hash })
+    const stageId = data.directions.find(d => d.dir === source.dir)?.stageId ?? data.directions[0].stageId
+    if (!stageId) throw new Error('기준 방향의 부위 판을 먼저 확정해 주세요.')
+    onPolish(stageId, await polishDirections(asset, data, worker))
+    return data
+  })
   const status = directions[0].ready ? '키 확정 · 다듬기 대기' : '키 확정 · 부위 판 대기'
   return <main className="motion-pose" aria-busy={busy}>
     <header>
@@ -214,6 +225,9 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
         onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>
         {confirmed ? ready ? '방향 등록' : '키 확정' : '키 컷 확정'} · {ready || (directions[0].registered ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
+      {!mismatch && directions[0].ready && <RunButton pick={pickAI} label={confirmed && !ready ? '다듬기' : '확정하고 다듬기'}
+        disabled={busy || !!workerWhy || seen !== view.hash} title={workerWhy ?? undefined} onClick={() => void polish('confirm')} />}
+      {polishedStage && !mismatch && <button disabled={busy} onClick={() => onPolish(polishedStage, '')}>다듬기 열기</button>}
     </header>
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
@@ -237,12 +251,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         : <button disabled={busy || !!workerWhy} title={workerWhy ?? undefined} onClick={ask}>{asked ? '다시 잡기' : '자세 잡기'} · AI</button>}
     </nav>
     <div role="status">{mismatch ? <>{changedCutsMessage}
-      {polishedStage && <button disabled={busy || seen !== view.hash}
-        onClick={() => run(async () => {
-          const data = await window.aixelMotions.pose({ root, assetId }, { type: 'confirmCuts', id: view.id, hash: view.hash })
-          onPolish(polishedStage)
-          return data
-        })}>새 구성으로 바뀐 컷만 다시 다듬기</button>}
+      {polishedStage && <button disabled={busy || seen !== view.hash || !!workerWhy} title={workerWhy ?? undefined}
+        onClick={() => void polish('confirmCuts')}>새 구성으로 바뀐 컷만 다시 다듬기</button>}
       {seen !== view.hash && '원래 속도로 한 주기를 먼저 재생하세요.'}
       {note}
       <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>

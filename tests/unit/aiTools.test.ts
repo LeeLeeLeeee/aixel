@@ -1,3 +1,4 @@
+import { motionLocks } from '../../src/core/stages/motionLocks'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -64,6 +65,24 @@ const edit = (s: Setup, baseHash: string, cells: { x: number; y: number; before:
   callTool(s.ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '시험으로 고침', cells })
 
 describe('AI tool promises (plan 6-4)', () => {
+  it('enforces motion locks on the whole bundle across successive tool calls', async () => {
+    const s = await setup()
+    const image = blankImage(6, 4)
+    for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) setPixel(image, x, y, DARK)
+    s.key.motionLocks = motionLocks([{ id: 'body', image, bone: 'shoe' }], [{ x: 5, y: 1 }], { shoe: { x: 1, y: 3 } }, { body: [RED, DARK] })
+    const base = await hash(s.stage)
+    const edge = { x: 2, y: 2, before: DARK, after: RED }
+    await expect(edit(s, base, [edge, { x: 4, y: 2, before: RED, after: DARK }])).rejects.toThrow('위치 잠금')
+    await expect(edit(s, base, [{ x: 2, y: 3, before: null, after: DARK }])).rejects.toThrow('위치 잠금')
+    await expect(edit(s, base, [{ ...edge, after: BLUE }])).rejects.toThrow('허용색')
+    expect(await hash(s.stage)).toBe(base)
+    await edit(s, base, [{ ...edge, y: 1, after: null }])
+    const changed = await hash(s.stage)
+    await expect(edit(s, changed, [{ x: 1, y: 1, before: DARK, after: null }])).rejects.toThrow('안쪽 삭제')
+    await edit(s, changed, [{ x: 1, y: 1, before: DARK, after: RED }])
+    expect(await cell(s.stage, 1, 1)).toBe(RED)
+  })
+
   it('protects tile seams and mortar on writes and at acceptance, and undoes a permitted edit', async () => {
     const lib = await tempLibrary()
     const settings = { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } as const

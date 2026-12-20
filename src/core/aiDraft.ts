@@ -295,6 +295,7 @@ export function outsidePainted(cells: { x: number; y: number }[], painted: CellP
 const cellKey = (c: { layerId: string; frameId: string; x: number; y: number }): string => `${c.layerId}|${c.frameId}|${c.x}|${c.y}`
 
 export interface TakeRunInput {
+  linked?: { name: string; after: JsonValue }[]
   stage: StageStore<PixelDocument>
   base: PixelDocument
   ai: PixelDocument
@@ -352,7 +353,7 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
   if (cmp.finish && !cmp.finish.takeable && !input.cellsOnly) throw new Error(cmp.finish.why ?? 'AI가 정한 마무리 값을 넣을 수 없습니다')
   const finishChange = input.cellsOnly ? null : finishTake(readFinish(input.base), readFinish(input.ai), mine)
   const valueChanges = finishChange ? [...rigChanges, finishChange] : rigChanges
-  if (take.length === 0 && valueChanges.length === 0) return { bundle: null, taken: 0, rig: false, finish: false, skipped }
+  if (!input.linked?.length && take.length === 0 && valueChanges.length === 0) return { bundle: null, taken: 0, rig: false, finish: false, skipped }
   const groups = new Map<string, CellsChange>()
   for (const c of take) {
     const key = `${c.layerId}|${c.frameId}`
@@ -366,6 +367,7 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     baseHash: input.draftHash,
     // Palette first, so cells in a colour the AI's ramp edit added are inside the palette when they go in.
     changes: [...valueChanges, ...groups.values()],
+    linked: input.linked,
     guard: input.guard
   })
   return { bundle: saved?.bundle ?? null, taken: take.length, rig: rigChanges.length > 0, finish: finishChange !== null, skipped }

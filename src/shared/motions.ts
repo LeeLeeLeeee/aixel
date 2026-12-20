@@ -220,6 +220,7 @@ export interface MotionPlan {
 }
 
 export interface MotionSummary {
+  poseId?: string
   stageId: string
   name: string
   version: number | null
@@ -470,7 +471,56 @@ export interface PoseOverride extends PoseReview {
   cutCleanup?: { id: string; cells: number }[]
 }
 
+export interface PolishView {
+  poseStamp: string
+  width: number
+  height: number
+  shadow: string
+  frames: {
+    id: string
+    key: boolean
+    checks: Record<string, number>
+    keysPending: string[]
+    foreign: number
+    notices: string[]
+    shadeSkipped?: number
+    received: boolean
+    hand: boolean
+    stale: boolean
+    before: string
+    draft: string
+    raw: string
+    after: string
+    changed: string
+    hidden: string
+  }[]
+}
+
+export interface MotionGroup {
+  hash: string
+  waiting: Direction[]
+  ready: {
+    dir: Direction
+    stageId: string
+    name: string
+    draftHash: string
+    nextVersion: number
+    issues: number
+    canConfirm: boolean
+    reviewed: boolean
+    reviewNo?: string | null
+    producers: NonNullable<MotionView['producers']>
+  }[]
+}
+
+export interface MotionGroupResult {
+  completed: Direction[]
+  failed: { dir: Direction; error: string }[]
+}
+
 export interface MotionView extends MotionSummary {
+  versionReview?: '검토함' | '검토 안 함'
+  polish?: PolishView
   outlineRequired?: boolean
   rigRefresh?: RigStageId | 'source'
   /** M14b: set while 「마무리」 is on; the cut previews stay as drawn and the screen finishes them for 「마무리 후」. */
@@ -525,6 +575,7 @@ export interface MotionView extends MotionSummary {
   versions: number[]
   review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[]; issues?: MotionReviewIssue[] } | null
   producer: 'claude' | 'codex' | null
+  producers?: ('claude' | 'codex')[]
   needsSourceChoice: boolean
   canRetryDraw: boolean
   rigFailures?: RigMotionIssue[]
@@ -587,7 +638,8 @@ export const MOTIONS_IPC = {
   rigPlanBones: 'motions:rig-plan-bones',
   removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
-  plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
+  group: 'motions:group', reviewGroup: 'motions:reviewGroup', confirmGroup: 'motions:confirmGroup',
+  fixPalette: 'motions:fixPalette', keepCut: 'motions:keepCut', plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   pose: 'motions:pose', fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
@@ -633,6 +685,11 @@ export interface AixelMotionsApi {
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>
+  group(target: StageTarget): Promise<MotionGroup>
+  reviewGroup(target: StageTarget, hash: string, worker: RunWorker): Promise<MotionGroupResult>
+  confirmGroup(target: StageTarget, hash: string, leaveIssues: boolean, reason: string): Promise<MotionGroupResult>
+  fixPalette(target: StageTarget, hash: string): Promise<MotionView>
+  keepCut(target: StageTarget, id: string, hash: string, stamp: string): Promise<MotionView>
   /** `reason`: 2판 2-2, why a draft the review said 「아니요」 to is confirmed anyway (saved as the version's note). */
   confirm(target: StageTarget, seenHash: string, leavePictureIssues?: boolean, reason?: string): Promise<MotionView>
   pose(target: AssetTarget, action: import('./motionPose').PoseAction): Promise<import('./motionPose').PoseSession>

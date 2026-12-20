@@ -29,7 +29,7 @@ interface Look {
   exaggeration: Partial<Record<Direction, number>>
 }
 const path = (asset: AssetHandle) => join(asset.dir, 'motion-look.json')
-async function lookOf(asset: AssetHandle): Promise<Look> {
+export async function lookOf(asset: AssetHandle): Promise<Look> {
   const saved = await exists(path(asset)) ? await readJson(path(asset)) as Partial<Look> : {}
   return { copies: [], exaggeration: {}, ...saved }
 }
@@ -54,9 +54,9 @@ export async function poseContext(asset: AssetHandle, id?: string): Promise<Pose
     const store = new StageStore<PixelDocument>(asset, motionStageId(stage))
     const settings = await readMotion(store)
     if (settings.dir !== dir || !isPoseCopy(settings, copy)) return
-    if (!await exists(join(store.dir, 'polish.json'))) return { registered: true }
+    if (!await exists(join(store.dir, 'polish.json'))) return { registered: true, stageId: store.stageId }
     const polishedIds = (await store.readDraft()).document.frames.map(f => f.id)
-    return { registered: true, polishedStage: store.stageId, polishedIds }
+    return { registered: true, stageId: store.stageId, polishedStage: store.stageId, polishedIds }
   }
   const directions = await Promise.all(dirs.map(async ({ dir, flip }, i) => ({
     dir, flip, ...(!flip && await registration(i ? dir : undefined)),

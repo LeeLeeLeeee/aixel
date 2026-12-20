@@ -73,8 +73,32 @@ export interface DraftOrigin {
   pixelDesign?: InputRef
 }
 
+export interface ModelDraftVersion {
+  source: 'model-draft'
+  poseVersion: number
+  draftHash: string
+  resultChecks: { id: string; checks: Record<string, number> }[]
+  review: string
+}
+
+function modelDraftFields(raw: Record<string, unknown>): Partial<ModelDraftVersion> {
+  if (raw.source !== 'model-draft') return {}
+  return {
+    source: raw.source,
+    poseVersion: asInt(raw.poseVersion, 'poseVersion', 1),
+    draftHash: asString(raw.draftHash, 'draftHash'),
+    review: asString(raw.review, 'review'),
+    resultChecks: asArray(raw.resultChecks, 'resultChecks').map(row => {
+      const frame = asRecord(row, 'resultChecks[]')
+      const checks = asRecord(frame.checks, 'checks')
+      return { id: asString(frame.id, 'id'), checks: Object.fromEntries(
+        ['빈칸', '중심', '바닥', '디딤', '골반 투영' in checks ? '골반 투영' : '팔레트 밖 색'].map(key => [key, asInt(checks[key], key, 0)])) }
+    })
+  }
+}
+
 /** `stages/<stageId>/versions/v<N>.json`: a confirmed, locked stage result. Never rewritten. */
-export interface VersionFile<D> {
+export interface VersionFile<D> extends Partial<ModelDraftVersion> {
   schemaVersion: 1
   method: string
   stageId: string
@@ -500,6 +524,7 @@ export class StageStore<D = unknown> {
       documentHash: hash,
       inputs: asArray(raw.inputs, `v${n}.json inputs`) as InputRef[],
       document,
+      ...modelDraftFields(raw),
       ...(confirmNote && { confirmNote: {
         reason: asString(confirmNote.reason, 'confirmNote.reason'),
         checks: asArray(confirmNote.checks, 'confirmNote.checks').map((id) => asString(id, 'confirmNote.checks'))
@@ -537,16 +562,21 @@ export class StageStore<D = unknown> {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
       const version = await this.prepareVersion(draft, { inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, kindPixelization })
-      const n = version.version
-      if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
-      await writeJsonAtomic(this.versionPath(n), version)
-      return version
+      return this.publishVersionInLock(version)
     })
+  }
+
+  /** Publish only after the whole group passed prepareVersion, under the same locks. */
+  async publishVersionInLock(version: VersionFile<D>) {
+    const n = version.version
+    if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
+    await writeJsonAtomic(this.versionPath(n), version)
+    return version
   }
 
   /** Builds the next version without publishing it. The caller holds the stage lock. */
   async prepareVersion(draft: DraftFile<D>, {
-    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, partCut, kindPixelization
+    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, partCut, kindPixelization, motion
   }: {
     inputs?: InputRef[]
     seenHash?: string
@@ -556,6 +586,7 @@ export class StageStore<D = unknown> {
     pictureIssueOverride?: VersionFile<D>['pictureIssueOverride']
     checksOff?: readonly string[]
     partCut?: number
+    motion?: ModelDraftVersion
     kindPixelization?: KindPixelizationPin
   } = {}): Promise<VersionFile<D>> {
     if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
@@ -593,6 +624,7 @@ export class StageStore<D = unknown> {
       documentHash: hash,
       inputs: pinnedInputs,
       document,
+      ...motion,
       ...(kindPixelization && { kindPixelization }),
       ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
       ...(candidateCount === undefined ? {} : { candidateCount }),

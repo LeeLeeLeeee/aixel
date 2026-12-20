@@ -16,6 +16,7 @@ import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/p
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
+import { runMotionPolish } from '../../src/core/stages/motionPolish'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { codexArgs, type LaunchSpec } from '../../src/main/runner/launch'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
@@ -400,6 +401,31 @@ describe('runner: one run, one AI draft', () => {
   })
 
   for (const tool of ['claude', 'codex'] as const) {
+    it(`${tool}: 다듬기는 한 컷 사본만 고치고 받기 전까지 작업본을 보존한다`, async () => {
+      const s = await setup()
+      const { runner } = await makeRunner({ bridge: { ...defaultBridge, async polishMotion(prepared, live) {
+        const raw = prepared.draft!.document
+        const body = raw.layers.find(l => l.kind === 'pixel')!
+        const pose = body.cels.f1.image
+        const { result } = await runMotionPolish({
+          action: '걷기', direction: 'se', loop: true, reference: pose, raw, shaded: raw,
+          cuts: [{ id: 'f1', key: true, poseHash: 'test', pose, anchors: [], feet: {}, support: [], rear: [] }],
+          info: { body: { bone: 'pelvis' } }, allowed: { body: [RED, DARK] }
+        }, raw, { cuts: ['f1'] }, { ...live, asset: prepared.asset, stageId: '04-touch', resourceRoot: process.cwd(), shade: async () => 0 })
+        return result
+      } } })
+      process.env.FAKE_PLAN = JSON.stringify({ polish: { cells: [{ x: 0, y: 0, before: null, after: RED }] } })
+      const started = await runner.start(request(s, tool, await hashOf(s.stage), { kind: 'stage', polish: { cuts: ['f1'] } }))
+      if (!started.ok) throw new Error(started.error)
+      const ended = await runner.settled(started.run.runId)
+      expect(ended, JSON.stringify(ended)).toMatchObject({ state: 'done', decision: 'waiting', progress: { done: 1, total: 1 } })
+      expect(await cell(s.stage, 0, 0)).toBeNull()
+      const result = await runner.result(started.run.runId)
+      if (!result) throw new Error('결과가 없습니다.')
+      expect(await runner.accept({ runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })).toMatchObject({ ok: true })
+      expect(await cell(s.stage, 0, 0)).toBe(RED)
+    })
+
     it(`${tool}: a person editing the same cell meanwhile shows as an overlap to pick`, async () => {
       const s = await setup()
       const { runner } = await makeRunner()

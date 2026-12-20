@@ -2,5 +2,7 @@
   "pairs": [["arm", "hand"], ["leg", "foot"]],
   "thresholdPx": 0.25,
   "steps": 1,
+  "maxHueDegrees": 25,
+  "neutralSaturation": 0.12,
   "edgePx": 1
 }

@@ -1,3 +1,4 @@
+import type { MotionLocks } from '../stages/motionLocks'
 import type { RunScope } from '../../shared/kinds'
 import { randomBytes } from 'node:crypto'
 
@@ -34,6 +35,7 @@ export interface KeyGrant {
   parts?: string[]
   scope?: RunScope
   allowedTools?: readonly string[]
+  motionLocks?: MotionLocks
   /**
    * M10c: a 자세 모음 or 모형 동작 in the library's `mannequin/` folder (design 8-1). Set: the key reaches that one
    * document only, through the library 모형 tools, and no asset (`assets` is empty, `stageId` MANNEQUIN_LIBRARY_KEY).

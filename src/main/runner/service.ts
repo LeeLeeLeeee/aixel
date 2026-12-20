@@ -11,7 +11,7 @@ import { sameSource } from '../../core/stages/motions'
 import { isMotionStage } from '../../shared/motions'
 import {
   acceptMotion, completeMotionCli, motionPreview, prepareMotionCli, prepareMotionRun,
-  restoreMotionRun, runHoldMotion, serializeMotionRun, withMotionAcceptance, type PreparedMotionRun
+  polishMotion, restoreMotionRun, runHoldMotion, serializeMotionRun, withMotionAcceptance, type PreparedMotionRun
 } from '../../core/stages/motionRuns'
 import {
   acceptMethodScript, methodScriptPreviews, prepareMethodScript, restoreMethodScript, runMethodScript,
@@ -151,6 +151,10 @@ export function stagesBridge(
     verifyStageInputs: async (prepared) => {
       if (!('motion' in prepared) && !('methodScript' in prepared)) await stages.assertStageInputs(prepared)
     },
+    polishMotion(prepared, options) {
+      if (!('motion' in prepared)) throw new Error('동작만 다듬을 수 있습니다.')
+      return polishMotion(prepared, options)
+    },
     runPixelStage(prepared, runDir, options) {
       if ('methodScript' in prepared) return runMethodScript(prepared, runDir, options)
       return 'motion' in prepared ? runHoldMotion(prepared, runDir, options) : stages.runPixelStage(prepared, runDir, options)
@@ -182,7 +186,7 @@ export function stagesBridge(
       return 'motion' in prepared ? acceptMotion(await nowPython(prepared), document, runId, guard) : stages.acceptFreshDocument(prepared, document, runId, guard)
     },
     withStageAcceptance: (prepared, runId, accept, guard) => {
-      if ('motion' in prepared) return withMotionAcceptance(prepared, accept, guard)
+      if ('motion' in prepared) return withMotionAcceptance(prepared, accept, guard, runId)
       if ('methodScript' in prepared) throw new Error('스크립트의 결과를 받아들여 주세요.')
       return stages.withStageAcceptance(prepared, runId, accept, guard)
     },

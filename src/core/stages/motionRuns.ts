@@ -46,10 +46,15 @@ import {
   readDrawnResult, writeDrawnFiles, type DrawnRun
 } from './drawnCuts'
 import { checkMotionCuts } from './motionCheck'
-import { isPlanned, readPlanRules } from './plannedMotion'
+import { polishPlan, shadeMotionCut } from './motionPolishPlan'
+import { runMotionPolish, type PolishOptions, type PolishPlan } from './motionPolish'
+import { measurePolish, outdatedCuts, polishProducers, readPolish, recordPolish, savePolish, type PolishState } from './motionPolishState'
+import { handEditedCuts, isPlanned, readPlanRules } from './plannedMotion'
 import { acceptPlannedRun, completePlannedCli, preparePlannedCli, preparePlannedDraw, recordPlannedNotes, type PlannedLive, type PlannedRun, type RunPicturePixels } from './plannedRuns'
 
 interface MotionRunSnapshot {
+  polishReview?: boolean
+  polish?: PolishPlan
   motion: true
   settings: MotionSettings
   target: RunStartRequest['target']
@@ -169,6 +174,19 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       motion: true, asset, stage, settings, target, task, worker, draft, inputs, latestAtStart, generationKind,
       aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
     }
+    if (task.kind === 'stage' && task.polish) {
+      if (!tool || !settings.model) throw new Error('키를 확정한 동작에서 Claude 또는 Codex를 골라 주세요.')
+      const { cuts, overwriteHand } = task.polish
+      if (draft && !await readPolish(stage)) throw new Error('기존 작업본을 다듬기 초안으로 바꿀 수 없습니다.')
+      if (draft && !overwriteHand && (await handEditedCuts(stage, draft, cuts)).some(id => cuts.includes(id))) {
+        throw new Error('손질한 컷이 있습니다. 다시 다듬으려면 「손질한 컷도」를 켜 주세요.')
+      }
+      const plan = await polishPlan(asset, settings, snapshot)
+      if (!cuts.length || plan.cuts.filter(c => cuts.includes(c.id)).length !== cuts.length) throw new Error('다듬을 컷을 다시 골라 주세요.')
+      if (!draft) await savePolish(stage, recordPolish(null, plan, [], plan.raw, plan.shaded, undefined))
+      const initial = draft ?? await stage.createDraft(plan.shaded, 'human', { inputs, startedFrom: inputs[0] })
+      return { ...snapshot, polish: plan, draft: initial, aiDraft: { from: 'draft' } }
+    }
     if (task.kind === 'motionPlan') {
       if (!settings.aiPlan || settings.aiPlan.state !== 'planning') throw new Error('계획을 기다리는 동작이 아닙니다. 컷 줄에서 계획을 고쳐 주세요.')
       // The plan is words only: agy may answer it too (its words are read the same way).
@@ -176,6 +194,9 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       return snapshot
     }
     if (task.kind === 'check') {
+      const polished = draft && settings.model && await readPolish(stage)
+      if (polished && polished.plan.cuts.some(c => !polished.received[c.id])) throw new Error('다듬은 컷을 모두 받은 뒤 검토해 주세요.')
+      if (polished) snapshot.polishReview = true
       if (worker.type === 'app') {
         // W99 k4: an AI-planned motion is checked on its pictures (missing, colors, footing), not by the rig's checks.
         if (draft && isPlanned(settings)) return snapshot
@@ -183,7 +204,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
         return snapshot
       }
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
-      if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
+      if (polished ? polishProducers(polished).includes(tool) : await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
       const missing = isDrawn(settings) ? missingCuts(draft.document, await readDrawn(stage)) : []
       if (missing.length) throw new Error(`아직 안 그린 컷 ${missing.map((n) => `${n}번`).join(', ')}이 있습니다. 컷을 그린 뒤 검토합니다.`)
       return snapshot
@@ -396,6 +417,13 @@ async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Pr
 }
 
 export async function runHoldMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  if (prepared.task.kind === 'check' && prepared.polishReview) {
+    const document = prepared.draft!.document
+    const state = await readPolish(prepared.stage)
+    if (!state) throw new Error('다듬은 작업본을 다시 열어 주세요.')
+    await measurePolish(prepared.stage, state.plan, document)
+    return { document, checks: [], proposals: [] }
+  }
   if (prepared.task.kind === 'check' && isPlanned(prepared.settings)) {
     const { document } = prepared.draft!
     options.progress?.('계획한 컷을 검사하는 중', 0, document.frames.length)
@@ -539,7 +567,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
       repeatOnce: true,
       images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
-방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
+방식: ${prepared.polishReview ? '자세 초안을 픽셀로 다듬기' : prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 컷 재생 시간이나 박자는 rhythm, 두 컷의 자세가 이어지는 방식에만 해당하는 지적은 transition으로 표시하세요.
@@ -653,7 +681,7 @@ export async function completeMotionCli(
   const report = compareReviews(firstReview, secondReview)
   const issues = [...firstReview.issues, ...secondReview.issues]
   const measurements = JSON.parse(await python(prepared, folder, 'review')) as MotionMeasurement[]
-  const rigFailures = prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
+  const rigFailures = !prepared.polishReview && prepared.generationKind === 'rig' ? await checkRigDraft(prepared, document, join(folder, 'rig')) : null
   await graphLock(prepared.asset, async () => {
     guard()
     await assertMotionStart(prepared)
@@ -723,7 +751,22 @@ async function assertMotionStart(prepared: PreparedMotionRun): Promise<void> {
   if (hashJson(current) !== hashJson(prepared.draft)) throw new Error('실행 중에 손질본이 바뀌어 결과를 넣지 않았습니다.')
 }
 
-export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: () => Promise<T>, guard?: () => void): Promise<T> {
+export async function polishMotion(prepared: PreparedMotionRun, options: Pick<PolishOptions, 'keys' | 'runId' | 'folder' | 'signal' | 'progress' | 'edit'>) {
+  const { asset, stage, task, polish, draft, resourceRoot, worker } = prepared
+  if (!polish || !draft || task.kind !== 'stage' || !task.polish) throw new Error('다듬을 동작을 다시 열어 주세요.')
+  const previous = await readPolish(stage)
+  const stale = previous ? outdatedCuts(previous, polish, draft.document) : []
+  const readyKeys = polish.cuts.filter(c => c.key && previous?.received[c.id] && !stale.includes(c.id)).map(c => c.id)
+  const tool = workerTool(worker) ?? undefined
+  const { raw, result, shadeSkipped, producers } = await runMotionPolish(polish, draft.document, task.polish, {
+    ...options, readyKeys, tool, asset, resourceRoot, stageId: stage.stageId, shade: (doc, cut) => shadeMotionCut(asset, polish.info, doc, cut, polish.allowed)
+  })
+  const state = recordPolish(previous, polish, task.polish.cuts, raw, result, tool, shadeSkipped, producers)
+  await writeJsonAtomic(join(options.folder, 'polish-result.json'), state)
+  return result
+}
+
+export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accept: (linked?: import('../aiDraft').TakeRunInput['linked']) => Promise<T>, guard?: () => void, runId?: string): Promise<T> {
   if (prepared.aiDraft?.from !== 'draft') throw new Error('동작 결과를 가져오는 방법을 찾을 수 없습니다')
   return graphLock(prepared.asset, async () => {
     guard?.()
@@ -731,6 +774,14 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
     const current = await prepared.stage.hasDraft() ? await prepared.stage.readDraft() : null
     if (hashJson(current?.origin ?? null) !== hashJson(prepared.draft?.origin ?? null)) {
       throw new Error('작업본의 시작 판이 바뀌었습니다. 다시 실행해 주세요')
+    }
+    if (prepared.polish && runId && prepared.task.kind === 'stage' && prepared.task.polish) {
+      const state = await readJson(join(prepared.asset.dir, 'runs', runId, 'work', 'polish-result.json')) as PolishState
+      // Keep protection for hand edits made while the worker held its own copy.
+      const touched = current && prepared.draft ? changedCuts(prepared.draft.document, current.document).changed : []
+      const taken = prepared.task.polish.cuts.filter(id => !touched.includes(id))
+      await writeJsonAtomic(producerPath(prepared.stage, runId), { tool: workerTool(prepared.worker), taken })
+      return accept([{ name: 'polish.json', after: state as unknown as JsonValue }])
     }
     // The draft's original generator still owns the cut plan and review provenance after a cell edit.
     return accept()

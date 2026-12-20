@@ -8,6 +8,14 @@ import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionReviewIssue, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { planStaleCuts, type AiMotionPlan } from '../../shared/motionPlan'
+import { isPoseCopy, lookOf } from './motionPose'
+import { polishPlan } from './motionPolishPlan'
+import type { CellsChange } from '../methods/pixel/cells'
+import { nearestColor } from '../methods/pixel/tools/color'
+import { motionParts } from './motionLayers'
+import { foreignCells } from './motionResultChecks'
+import { keepCut, polishProducers, poseStamp, readPolish, savePolish } from './motionPolishState'
+import { polishView } from './motionPolishView'
 import { plannedFill } from './plannedFill'
 import { handEditedCuts, planChecks, planGround, planWithDraftTimes } from './plannedMotion'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
@@ -26,7 +34,7 @@ import { BODY_KINDS, currentCutCleanup, renderFrame } from '../methods/pixel/ren
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { partOwners } from '../methods/pixel/rigOverlay'
 import { decodePng, encodePng, type Rgba } from '../png'
-import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
+import { documentHash, StageStore, type DraftFile, type InputRef, type VersionFile } from '../stage'
 import { exportStageOf } from './kinds'
 import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
@@ -256,6 +264,7 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   const latest = await basisReference(asset)
   const found = await findMotions(asset)
   const protectedGroups = found.some(({ latest }) => !latest) ? await protectedMotionGroups(asset, found) : new Set<string>()
+  const copies = found.some(item => item.settings.model && !item.latest) ? (await lookOf(asset)).copies : []
   const motions = await Promise.all(found.map(async (item) => {
     const { stage, settings, latest: version } = item
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
@@ -263,6 +272,8 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
     const source = draft?.origin?.inputs[0] ?? settings.source
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
+      ...(settings.model && (version ? version.source === 'model-draft' : copies.some(c => isPoseCopy(settings, c))) &&
+        { poseId: settings.model.motionId }),
       hasDraft: draft !== null,
       draftChanged: !!draft && (documentHash(draft.document) !== version?.documentHash
         || hashJson(draft.origin?.inputs ?? []) !== hashJson(version.inputs)),
@@ -291,6 +302,40 @@ export async function listMotions(target: AssetTarget, options?: { resourceRoot:
   return { motions, hasCharacterTasks, sourceVersion: latest?.version ?? null, ...(old.length > 0 && { oldBase }), ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
 }
 
+export async function fixPolishPalette(target: StageTarget, hash: string) {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, async () => {
+    const state = await readPolish(stage)
+    const { document } = await stage.readDraft()
+    if (!state || documentHash(document) !== hash) throw new Error('그림이 바뀌었습니다. 다시 확인해 주세요.')
+    if (!document.palette.length) throw new Error('팔레트에 색을 먼저 넣어 주세요.')
+    const allowed = new Set(document.palette)
+    const changes: CellsChange[] = []
+    for (const { id: frameId } of document.frames) {
+      for (const { id: layerId, image } of await motionParts(asset, document, frameId, state.plan.info)) {
+        const cells = foreignCells(image, allowed).map(cell => ({ ...cell, after: nearestColor(cell.before.slice(0, 7), document.palette)! }))
+        if (cells.length) changes.push({ type: 'cells', layerId, frameId, cells })
+      }
+    }
+    if (changes.length) await stage.saveEdit({ author: 'human', reason: '가장 가까운 팔레트 색으로 바꾸기', baseHash: hash, changes })
+  })
+  return openMotion(target)
+}
+
+export async function keepPolishCut(target: StageTarget, id: string, hash: string, stamp: string, options: { resourceRoot: string; pythonPath?: string }) {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, () => stage.withLock(async () => {
+    const state = await readPolish(stage)
+    const plan = await polishPlan(asset, await readMotion(stage), options)
+    const { document } = await stage.readDraft()
+    if (!state || poseStamp(plan) !== stamp || documentHash(document) !== hash) {
+      throw new Error('자세나 그림이 바뀌었습니다. 다시 확인해 주세요.')
+    }
+    await savePolish(stage, keepCut(state, plan, id, document))
+  }))
+  return openMotion(target)
+}
+
 export async function openMotion(target: StageTarget, off?: readonly string[], onCheckSkipped?: (key: string) => void): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   const settings = await readMotion(stage)
@@ -304,8 +349,11 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const needsSourceChoice = upstreamChanged && !sameSource(settings.keptThrough, newest)
   const generation = await motionGeneration(stage, draft)
   const draftHash = draft ? documentHash(draft.document) : null
-  const review = draftHash ? await readMotionReview(stage, draftHash, used) : null
-  const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
+  const priorReview = draftHash ? await readMotionReview(stage, draftHash, used) : null
+  const polished = draft && settings.model ? await readPolish(stage) : null
+  const producers = polished ? polishProducers(polished) : []
+  const review = priorReview && !producers.includes(priorReview.tool) ? priorReview : null
+  const rig = !polished && (generation?.kind ?? settings.plan.kind) === 'rig'
   const rigFailures = draft && rig ? await readRigMotionChecks(stage, draft.document, used, off, onCheckSkipped) : undefined
   const layer = draft && settings.model ? findRigLayer(draft.document) : null
   // W71: a drawn motion's cut states and pose pictures (4-2), and what stops confirming it (3-2).
@@ -321,7 +369,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const aiPlan = settings.aiPlan && planWithDraftTimes(settings.aiPlan, draft?.document ?? null)
   const stale = aiPlan && draft ? planStaleCuts(aiPlan, settings.request.loop) : []
   const plannedChecks = aiPlan && draft ? await planChecks(asset, stage, settings, draft, stale) : []
-  const handCuts = aiPlan && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
+  const handCuts = (aiPlan || polished) && draft ? await handEditedCuts(stage, draft, draft.document.frames.map(({ id }) => id)) : []
   const saved = aiPlan && draft ? await plannedFill(asset, stage, settings, draft, handCuts) : undefined
   const fill = saved && ('reason' in saved ? saved : { runId: saved.fill.runId, frameIds: saved.send, kept: saved.kept, unverifiedRegions: saved.fill.unverifiedRegions })
   // W99 k4 리뷰 14: a 기준 판 whose feet were not found sends its lowest row as the floor, for a person to check.
@@ -355,15 +403,22 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   // W60m (audit-w60k 중 5): the reason the newest 판 was confirmed with, offered again; `same` when its review said
   // the same 「아니요」 as the draft's.
   const lastNote = confirmed?.confirmNote?.reason.trim()
-  const lastReview = lastNote ? await readMotionReview(stage, confirmed!.documentHash, confirmed!.inputs[0]) : null
+  const lastReview = confirmed?.inputs[0] && (lastNote || !confirmed.review)
+    ? await readMotionReview(stage, confirmed.documentHash, confirmed.inputs[0]) : null
   const lastReason = lastNote ? { version: confirmed!.version, reason: lastNote, same: !!review && !!lastReview && reviewNoWords(lastReview.report) === reviewNoWords(review.report) } : null
   const handConflicts = await handConflictView(stage, draft)
   const handCarried = await handCarryView(stage, draft)
-  const pictureIssueCount = blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length
-  const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) && !drawnBlocks.length &&
-    !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice && !handConflicts.length &&
-    sameSource(used, settings.source) &&
-    (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
+  const polish = polished && draft ? await polishView(stage, polished, draft.document, handCuts, settings) : undefined
+  const modelDraft = polish && (confirmed ? confirmed.source === 'model-draft' : (await lookOf(asset)).copies.some(c => isPoseCopy(settings, c)))
+  const pictureIssueCount = polish
+    ? polish.frames.reduce((n, f) => n + Object.values(f.checks).filter(value => value > 0).length, 0)
+    : blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length
+  const confirmedSame = !!draftHash && confirmed?.documentHash === draftHash && confirmed?.inputs[0]?.version === used.version &&
+    (!modelDraft || confirmed.poseVersion === settings.model?.version)
+  const readyToConfirm = (polish ? !!modelDraft && polish.frames.every(f => f.received && !f.stale && !f.foreign) : !!review) &&
+    (!rig || !!rigFailures) && !(settings.model?.blocks?.length) && !drawnBlocks.length &&
+    !review?.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice && !handConflicts.length &&
+    sameSource(used, settings.source) && !confirmedSame
   const usedVersion = await readPinned(asset, used)
   const planVersion = sameSource(used, settings.source) ? usedVersion : await readPinned(asset, settings.source)
   const usedDocument = usedVersion.document
@@ -376,6 +431,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const planBones = settings.plan.kind === 'rig' && !settings.model
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
   return {
+    ...(polish && { polish }),
+    ...(confirmed && { versionReview: versionReview(confirmed, lastReview) }),
     ...(model && { model }),
     ...(handConflicts.length > 0 && { handConflicts }),
     ...(handCarried && { handCarried }),
@@ -398,7 +455,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     reference,
     planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
     ...(planBones && { planBones }),
-    draftHash, frames, versions, review, producer: await motionProducer(stage, draft),
+    draftHash, frames, versions, review, producer: polished ? producers.length === 1 ? producers[0] : null : await motionProducer(stage, draft),
+    ...(polished && { producers }),
     needsSourceChoice,
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
@@ -409,10 +467,10 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
     finish: await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await currentPoseOverrides(stage, draft), poseNote: await poseNoteView(stage, draft) } : {}),
-    canConfirm: readyToConfirm && blockingIssues.length === 0,
+    canConfirm: readyToConfirm && blockingIssues.length === 0 && !pictureIssueCount,
     pictureIssueCount,
-    canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length,
-    confirmedSame: !!draftHash && confirmed?.documentHash === draftHash && confirmed?.inputs[0]?.version === used.version,
+    canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && (!!polish || pictureIssueCount === blockingIssues.length),
+    confirmedSame,
     reviewNo: review ? reviewNoWords(review.report) : null
   }
 }
@@ -695,6 +753,11 @@ export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, do
   await writeJsonAtomic(rigCheckPath(stage, document, source), { failures, skipped, weightIncludesSlide: true })
 }
 
+export function versionReview(version: Pick<VersionFile<PixelDocument>, 'review'>, previous: MotionView['review']) {
+  if (version.review === 'skipped') return '검토 안 함'
+  return version.review || previous ? '검토함' : '검토 안 함'
+}
+
 export async function readMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef): Promise<MotionView['review']> {
   const path = reviewPath(stage, reviewKey(hash, source))
   if (!await exists(path)) return null
@@ -729,27 +792,53 @@ export async function editorConfirmMotion(target: StageTarget, seenHash: string,
   return { version: done.version! }
 }
 
+export async function prepareMotionVersion(stage: StageStore<PixelDocument>, view: MotionView, seenHash: string,
+  leavePictureIssues: boolean, reason: string, checksOff: string[] = []) {
+  const foreign = view.polish?.frames.reduce((n, f) => n + f.foreign, 0)
+  if (foreign) throw new Error(`팔레트 밖 색 ${foreign}칸을 먼저 고쳐 주세요.`)
+  const canConfirm = leavePictureIssues ? view.canConfirmWithIssues : view.canConfirm
+  if (!canConfirm || view.draftHash !== seenHash) {
+    if (view.draftHash === seenHash && view.drawnBlocks?.length) throw new Error(view.drawnBlocks[0])
+    if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
+    if (view.polish?.frames.some(f => f.stale)) throw new Error('자세가 바뀐 컷을 다시 다듬거나 그대로 둘지 골라 주세요.')
+    if (view.canConfirmWithIssues) throw new Error('그림 검사 지적을 고치거나 지적 남긴 채 확정을 골라 주세요.')
+    throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
+  }
+  const why = reason.trim()
+  if (view.reviewNo && !why) throw new Error(`그림 검토가 ${view.reviewNo}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 적어 주세요`)
+  const overrideChecks = view.polish && leavePictureIssues
+    ? [...new Set(view.polish.frames.flatMap(f => Object.keys(f.checks).filter(key => f.checks[key] > 0)))] : []
+  if (overrideChecks.length && !why) throw new Error('그림 검사 지적을 남긴 채 확정하는 까닭을 적어 주세요.')
+  if (view.reviewNo) overrideChecks.push(MOTION_REVIEW_CHECK)
+  if (why.length > CONFIRM_REASON_LIMIT) throw new Error(`확정 까닭은 ${CONFIRM_REASON_LIMIT}자까지 적을 수 있습니다`)
+  const draft = await stage.readDraft()
+  const polished = view.polish && await readPolish(stage)
+  if (view.polish && (!polished || !view.model)) throw new Error('다듬은 작업본을 다시 열어 주세요.')
+  const motion = polished && view.polish && view.model && {
+    source: 'model-draft' as const,
+    poseVersion: view.model.version,
+    draftHash: documentHash(polished.plan.shaded),
+    resultChecks: view.polish.frames.map(({ id, checks }) => ({ id, checks })),
+    review: view.review ? hashJson(await readJson(reviewPath(stage, reviewKey(seenHash, draft.origin!.inputs[0])))) : 'skipped'
+  }
+  return stage.prepareVersion(draft, {
+    seenHash, checksOff, motion: motion ?? undefined,
+    confirmNote: overrideChecks.length ? { reason: why, checks: overrideChecks } : undefined,
+    pictureIssueOverride: leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined
+  })
+}
+
 export async function confirmMotion(target: StageTarget, seenHash: string, leavePictureIssues = false, reason = ''): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {
     const off = await readCheckSettings(asset)
     const skipped = new Set<string>()
     const view = await openMotion(target, off, (key) => skipped.add(key))
-    const canConfirm = leavePictureIssues ? view.canConfirmWithIssues : view.canConfirm
-    if (!canConfirm || view.draftHash !== seenHash) {
-      if (view.draftHash === seenHash && view.drawnBlocks?.length) throw new Error(view.drawnBlocks[0])
-      if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
-      throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
-    }
-    const why = reason.trim()
-    if (view.reviewNo && !why) throw new Error(`그림 검토가 ${view.reviewNo}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 적어 주세요`)
-    if (why.length > CONFIRM_REASON_LIMIT) throw new Error(`확정 까닭은 ${CONFIRM_REASON_LIMIT}자까지 적을 수 있습니다`)
-    const doc = (await stage.readDraft()).document
     const checksOff = offRowsFor(stage.stageId, [...skipped]).map(({ key }) => key)
-    await stage.commitVersion('human', undefined, seenHash, (current) => {
-      if (documentHash(current.document) !== documentHash(doc)) throw new Error('확정하려던 사이 작업본이 바뀌었습니다')
-    }, undefined, view.reviewNo ? { reason: why, checks: [MOTION_REVIEW_CHECK] } : undefined,
-    leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined, checksOff)
+    await stage.withLock(async () => {
+      const version = await prepareMotionVersion(stage, view, seenHash, leavePictureIssues, reason, checksOff)
+      await stage.publishVersionInLock(version)
+    })
     // W99 k4: the plan the confirmed cuts were drawn from, by 판 (cut ids, words, footing and times as confirmed).
     const settings = await readMotion(stage)
     const confirmed = await stage.latestVersion()
