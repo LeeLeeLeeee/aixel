@@ -15,6 +15,7 @@ import { decodePng } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { readMotion } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
+import { EDITOR_IPC } from '../../src/shared/api'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { appWithRules, writeTestSettings } from './taskFixture'
@@ -761,6 +762,47 @@ test('7-4. 다시 요청 분류 규칙이 없으면 이유를 보이고 고칠 �
       await expect(button(page, '다시 요청 · 1컷 · AI')).toBeEnabled()
       await shot(page, testInfo, '04-missing-redo-rules')
     }, cwd)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('7-6. 새 8컷 걷기에서 판 확정 응답을 기다렸다가 취소하고 다시 확정한다', async () => {
+  const { fixture, assetId, open } = await tallCopy('W97 걷기 확정 대기')
+  try {
+    await open(async (page, app) => {
+      await app.evaluate(({ ipcMain, dialog }) => {
+        dialog.showMessageBox = async () => {
+          const response = await new Promise<number>(resolve => {
+            ipcMain.once('test:walk-choice', (_event, choice: number) => resolve(choice))
+          })
+          return { response, checkboxChecked: false }
+        }
+      })
+      await makeWalk(page)
+      const errors = await page.evaluate(root => window.aixelErrors.list(root), fixture.library.root)
+      expect(errors.groups.filter(group => group.operation === EDITOR_IPC.open)).toEqual([])
+      const next = page.locator('.ws-next')
+      await next.and(page.getByRole('button', { name: /검토 요청/ })).click()
+      await next.and(button(page, '걷기 확정')).click({ timeout: 60_000 })
+      await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('test:walk-choice'))).toBe(1)
+      await expect(next).toHaveText('확정 중')
+      await expect(next).toBeDisabled()
+      await expect(page.locator('.ws-state')).toContainText('확인 창에서 「판 확정」 또는 「그만두기」')
+      const asset = await openAsset(fixture.library, assetId)
+      const stage = new StageStore<PixelDocument>(asset, 'motion-' + asset.meta.motions['걷기'])
+      expect(await stage.latestVersion()).toBeNull()
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('test:walk-choice', null, 1))
+      await expect(next).toHaveText('걷기 확정')
+      expect(await stage.latestVersion()).toBeNull()
+      await next.click()
+      await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.listenerCount('test:walk-choice'))).toBe(1)
+      await app.evaluate(({ ipcMain }) => ipcMain.emit('test:walk-choice', null, 0))
+      await expect(page.locator('.ws-state')).toHaveText(/1판 확정|확정한 1판과 같아/)
+      const version = await stage.latestVersion()
+      expect(version?.version).toBe(1)
+      expect(version?.document.frames).toHaveLength(8)
+    })
   } finally {
     await fixture.dispose()
   }
