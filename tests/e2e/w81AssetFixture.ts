@@ -9,6 +9,9 @@ import { onboarding } from './w74LnFixture'
 
 // The stand-in Codex draws each cut from its pose picture, then passes the pose review (as in pickMotion.spec.ts).
 const drawPoseSheet = `dir="$PWD"
+if [ -f "$(dirname "$0")/mock-cuts.json" ]; then
+  export AIXEL_FAKE_CUTS="$(cat "$(dirname "$0")/mock-cuts.json")"
+fi
 read_dir=""
 for arg in "$@"; do
   if [ "$read_dir" = "yes" ]; then dir="$arg"; read_dir=""; fi

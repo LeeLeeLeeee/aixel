@@ -37,7 +37,8 @@ if (prompt?.includes('픽셀화용 영역을 찾습니다') || (codex && prompt?
   } else {
     const regions = [{ id: 'face', part: 'face', box: { x: .35, y: .25, width: .3, height: .35 }, outline: [[.36,.26],[.63,.26],[.63,.57],[.38,.57]] }]
     const { cuts } = JSON.parse(prompt.split('\n').find((line) => line.startsWith('{"rows":')))
-    const text = JSON.stringify(cuts.map(({ cutId }) => ({ cutId, regions })))
+    const mock = JSON.parse(process.env.AIXEL_FAKE_CUTS ?? '{}')
+    const text = JSON.stringify(cuts.map(({ cutId, cell }) => ({ cutId, regions: mock[cell]?.regions ?? regions })))
     if (!codex) {
       if (agy) {
         deepStrictEqual(JSON.parse(await readFile(join('.agents', 'mcp_config.json'), 'utf8')).mcpServers, {})

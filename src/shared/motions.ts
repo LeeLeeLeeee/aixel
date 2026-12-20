@@ -5,7 +5,7 @@ import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
 import type { HeldArm, HeldArmChoice } from './heldArm'
-import type { AiMotionPlan, AiPlanCut } from './motionPlan'
+import type { AiMotionPlan, AiPlanCut, PlanCheck } from './motionPlan'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 /** W89 a1: a press stopped on a drawn cut's size or crop check (its run waits on 받기 or 버리기); found in `PickJob.stop.text`. */
@@ -511,7 +511,7 @@ export interface MotionView extends MotionSummary {
     /** The 기준 그림's feet were not found (no 부위 뼈대, no 모형): its lowest row is the floor, for a person to check. */
     groundGuess?: true }
   /** W99 k4: an AI-planned motion's cut checks: `block` (누락, 잘림, 크기, 등록 밖 색, 바뀐 계획) stops confirming. */
-  planChecks?: { cutId: string; level: 'block' | 'note'; text: string }[]
+  planChecks?: PlanCheck[]
   /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */
   drawnBlocks?: string[]
   /** The current drawn draft's start and the cuts each drawing result actually contained. */
