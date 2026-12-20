@@ -8,7 +8,7 @@ import type { MotionDoc } from '../../shared/mannequinMotion'
 import { projectMotion, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
 import type { AssetHandle } from '../asset'
 import { blankImage, decodePng, encodePng, paste } from '../png'
-import { applyDepthShade, depthShade } from '../methods/pixel/depthShade'
+import { applyDepthShade, depthShade, limbRoles } from '../methods/pixel/depthShade'
 import type { PixelDocument } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
 import { rigDrawOrder } from '../methods/pixel/render'
@@ -24,7 +24,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const box = sheetFrame(fit, frames.map(f => f.pose), null, ground)
     const { width, height } = box
     const models = frames.map(f => {
-      const data = cutRgba(box.fit, f.pose, width, height, false, ground)
+      const data = cutRgba(box.fit, f.pose, width, height, false, ground, f.model)
       return `data:image/png;base64,${encodePng({ width, height, data }).toString('base64')}`
     })
     return { warnings, models }
@@ -44,6 +44,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const parts = new Map(layer.parts.map(p => [p.id, bones.get(p.joint ?? p.id) ?? p.id]))
     const { width, height } = document
     const checks: VisibleCut[] = []
+    const { legs, hands } = limbRoles(frames[0].model)
     const pictures: string[] = []
     for (const [i, frame] of frames.entries()) {
       const rear = depthShade(fit, frame.model)
@@ -83,10 +84,10 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
       let legBottom: number | null = null
       owners.forEach((part, j) => {
         visible[part]++
-        if (part.startsWith('leg_')) legBottom = Math.floor(j / width)
+        if (legs.has(part)) legBottom = Math.floor(j / width)
       })
       const feet = Object.keys(frame.feet)
-      checks.push({ visible, feet, support: frame.support, hands: Object.keys(visible).filter(id => id.startsWith('hand_')),
+      checks.push({ visible, feet, support: frame.support, hands: [...hands],
         legBottom, soleBottom: feet.length ? Math.max(...feet.map(id => Math.floor(frame.feet[id].screen.y))) : null })
       pictures.push(`data:image/png;base64,${encodePng(flat).toString('base64')}`)
     }

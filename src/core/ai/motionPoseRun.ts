@@ -54,7 +54,7 @@ export async function characterPreview(root: string, run: PoseRun, doc: MotionDo
     const ground = motionGround(doc)
     const box = sheetFrame(fit, frames.map(f => f.pose), null, ground)
     const model = sideBySide(frames.map(f => ({ width: box.width, height: box.height,
-      data: cutRgba(box.fit, f.pose, box.width, box.height, true, ground) })), 2)
+      data: cutRgba(box.fit, f.pose, box.width, box.height, true, ground, f.model) })), 2)
     images.push({ label: `${d.dir} 모형`, png: png(model) })
     text.push(`${d.dir} 과장 ${d.amount} · ${d.error ?? (d.ready ? '초안' : '부위 판 없음')}`)
     frames.forEach((f, i) => text.push(`${doc.cuts[i].id} 디딤${doc.cuts[i].support ? '' : '(자동)'} ${f.support.join(',') || '없음'} ${doc.cuts[i].held ? '사람 잠금' : ''} ${(d.warnings?.[i] ?? f.warnings).join(' ')}`))

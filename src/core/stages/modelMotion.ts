@@ -17,7 +17,7 @@ import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, ty
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
-import { writeJsonAtomic } from '../fsx'
+import { exists, writeJsonAtomic } from '../fsx'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
@@ -157,8 +157,8 @@ export async function draftModelPlan(asset: AssetHandle, setup: PixelDocument, f
   return { plan, projected, shapes, weapon, layer, skeleton, rig }
 }
 
-export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions, cutOffset = 0) {
-  const { plan, projected, shapes, weapon, layer, skeleton, rig } = await draftModelPlan(asset, setup, fit, motion, cutOffset)
+export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions, cutOffset = 0, frames?: Parameters<typeof modelPlan>[4]) {
+  const { plan, projected, shapes, weapon, layer, skeleton, rig } = await draftModelPlan(asset, setup, fit, motion, cutOffset, frames)
   const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
   try {
     const document = probeDocument(setup, motion.cuts)
@@ -302,14 +302,20 @@ export function motionSourceLine(doc: Pick<MotionDoc, 'name' | 'from'>, version:
   return `${line} 「${base}」${wordJosa(base, '을', '를')} 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「${base}」${wordJosa(base, '이', '가')} 이미 있어 번호를 붙였습니다.`
 }
 
+export type PoseProjection = (dir?: Direction, previous?: MotionDoc) => {
+  fit: MannequinFit
+  frames: NonNullable<Parameters<typeof modelPlan>[4]>
+}
+
 type MadeMotion = { dir?: Direction; name: string; source: VersionFile<PixelDocument> }
 
 /** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
-async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture): Promise<string> {
+async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture, project?: PoseProjection): Promise<string> {
   let firstId = ''
   for (const item of made) {
     const { ref, fit } = await characterModel(asset, item.source)
-    const built = await planFromModel(asset, item.source.document, fit, doc, options)
+    const projection = project?.(item.dir)
+    const built = await planFromModel(asset, item.source.document, projection?.fit ?? fit, doc, options, 0, projection?.frames)
     const id = motionStageId(motionIdFor(asset.meta, item.name))
     firstId ||= id
     const stage = new StageStore<PixelDocument>(asset, id)
@@ -337,12 +343,14 @@ const laterNote = (dir: Direction): string => `${directionPartsLabel(dir)} 확�
  * 「모형 동작에서」: a new rig motion whose plan comes from a confirmed library motion (its newest 판, or `version`
  * when the request pins one: M11d-2 리뷰 4).
  */
-export async function createModelMotion(target: { root: string; assetId: string }, input: ModelMotionRequest, options: PythonOptions) {
+export async function createModelMotion(target: { root: string; assetId: string }, input: ModelMotionRequest, options: PythonOptions, project?: PoseProjection, legacyStage?: string) {
   const name = input.name.trim().normalize('NFC')
   const first = await stageAsset(target)
   const stageId = await graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
     if (!asset.meta.partRig) throw new Error('라이브러리 동작은 부위 리그 캐릭터에만 옮길 수 있습니다')
+    // Keep the old sheet and its versions intact. Allocate a fresh stage only for this exact migration.
+    if (legacyStage && asset.meta.motions[name] === legacyStage) delete asset.meta.motions[name]
     const problem = await modelMotionNameProblem(asset, name)
     if (problem) throw new Error(problem)
     const source = (await latestReference(asset, 'rig'))!
@@ -356,7 +364,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
       if (!turned) later.push(laterNote(dir))
       else made.push({ dir, name: `${name}-${dir}`, source: turned })
     }
-    return writeModelMotions(asset, name, input.motionId, doc, version, made, later, options, input.picture ?? 'drawn')
+    return writeModelMotions(asset, name, input.motionId, doc, version, made, later, options, input.picture ?? 'drawn', project)
   }))
   return openMotion({ ...target, stageId })
 }
@@ -365,7 +373,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
  * M11d-2 리뷰 3: the direction motions of `base` for drawn directions whose 08 was confirmed after it was made, from
  * the same library motion 판 as `base`. Directions still without a confirmed 08 are returned as `later`.
  */
-export async function addModelDirections(target: { root: string; assetId: string }, base: string, dirs: Direction[], options: PythonOptions): Promise<{ added: { dir: Direction; stageId: string }[]; later: Direction[] }> {
+export async function addModelDirections(target: { root: string; assetId: string }, base: string, dirs: Direction[], options: PythonOptions, project?: PoseProjection): Promise<{ added: { dir: Direction; stageId: string }[]; later: Direction[] }> {
   const first = await stageAsset(target)
   return graphLock(first, () => withStageLock(join(first.dir, '.export-lock'), async () => {
     const asset = await stageAsset(target)
@@ -395,7 +403,7 @@ export async function addModelDirections(target: { root: string; assetId: string
         added.push({ dir, stageId })
         continue
       }
-      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options, settings.picture ?? 'parts')
+      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options, settings.picture ?? 'parts', project)
       added.push({ dir, stageId })
     }
     if (added.length) {
@@ -508,26 +516,39 @@ const wordsOf = (diff: CutDiff): string[] => [
  * or that are new are built again (touched shapes stay, `rebuildCuts`). A hand-placed cut whose pose changed is kept
  * or rebuilt as `choices` says; without a choice for it nothing changes and the conflicts come back.
  */
-export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions, skipCutCleanup?: boolean): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
+export async function takeModelVersion(target: { root: string; assetId: string; stageId: string }, choices: ModelMotionChoice[], options: PythonOptions, skipCutCleanup?: boolean, project?: PoseProjection): Promise<{ conflicts: ModelMotionConflict[]; changes: string[] }> {
   const { asset, stage } = await motionContext(target)
   return graphLock(asset, async () => {
     const settings = await readMotion(stage)
     const model = settings.model
     if (!model || settings.plan.kind !== 'rig' || !settings.plan.rig) throw new Error('라이브러리 동작에서 만든 동작이 아닙니다')
     const { doc, version } = await libraryMotion(asset, model.motionId)
-    if (version <= model.version) throw new Error('받을 새 판이 없습니다')
+    if (version <= model.version && !project) throw new Error('받을 새 판이 없습니다')
     const setup = (await readPinned(asset, settings.source)).document
     const fit = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
     if (!fit) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
-    const made = await planFromModel(asset, setup, fit, doc, options)
+    const projection = project?.(settings.dir)
+    const made = await planFromModel(asset, setup, projection?.fit ?? fit, doc, options, 0, projection?.frames)
     const oldPlan = validatePlan(settings, settings.plan) as MotionPlan & { rig: RigMotionPlan }
     const newIds = doc.cuts.map((c) => c.id)
-    const diff = diffMotion((await libraryMotion(asset, model.motionId, model.version)).doc, doc)
+    const previous = (await libraryMotion(asset, model.motionId, model.version)).doc
+    const diff = diffMotion(previous, doc)
+    if (project && projection) {
+      const before = project(settings.dir, previous).frames
+      for (const [i, frame] of projection.frames.entries()) {
+        const id = newIds[i]
+        const old = before[model.cutIds.indexOf(id)]
+        if (!old || diff.posed.includes(id)) continue
+        const poseKey = (f: typeof frame) => hashJson([f.pose, f.support, Object.values(f.feet).map(foot => foot.screen)])
+        if (poseKey(old) !== poseKey(frame)) diff.posed.push(id)
+      }
+    }
     made.plan = keepUnchanged(model.cutIds, oldPlan, diff, made.plan)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
     // The kept cuts are back on their old poses: what blocks the plan is read again on the plan as it is now, with
     // the new shapes those poses attach (they live in the draft only).
-    if (diff.ids.some((id) => model.cutIds.includes(id) && !diff.posed.includes(id))) {
+    const polished = project && draft && await exists(join(stage.dir, 'polish.json'))
+    if (!polished && diff.ids.some((id) => model.cutIds.includes(id) && !diff.posed.includes(id))) {
       const folder = await mkdtemp(join(tmpdir(), 'aixel-model-blocks-'))
       try {
         const checked = await finalPlanCheck(asset, setup, made.plan, doc.cuts, options, folder, draft ? rigOf(draft.document).shapes.filter((s) => s.short) : [])
@@ -548,6 +569,29 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     }
     if (!draft) {
       await writeJsonAtomic(settingsPath(stage), next)
+      return { conflicts: [], changes: wordsOf(diff) }
+    }
+    if (polished) {
+      const before = draft.document
+      const frames = doc.cuts.map(c => ({ id: c.id, durationMs: c.ms }))
+      const tags = before.tags.map(tag => tag.name !== settings.request.name ? tag : {
+        ...tag, from: newIds[0], to: newIds.at(-1)!, repeat: doc.loop ? 0 : 1
+      })
+      // Polish stores the picture in cels keyed by cut id. The hidden rig only holds groundY.
+      const layers = before.layers.filter(l => l.kind !== 'reference' || !l.frameId || newIds.includes(l.frameId))
+        .map(l => l.kind !== 'pixel' && l.kind !== 'fx' ? l :
+          { ...l, cels: Object.fromEntries(Object.entries(l.cels).filter(([id]) => newIds.includes(id))) })
+      const after = { frames, tags, layers }
+      const changes: EditChange[] = []
+      for (const key of ['frames', 'tags', 'layers'] as const) {
+        if (hashJson(before[key]) === hashJson(after[key])) continue
+        changes.push({ type: 'value', path: [key], before: before[key] as unknown as JsonValue, after: after[key] as unknown as JsonValue })
+      }
+      if (!changes.length) await writeJsonAtomic(settingsPath(stage), next)
+      else await stage.saveEdit({
+        author: 'human', reason: '자세 컷 구성과 시간', baseHash: documentHash(before), builds: true, changes,
+        linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }]
+      })
       return { conflicts: [], changes: wordsOf(diff) }
     }
     const drawnRecord = isDrawn(settings) ? await readDrawn(stage) : null

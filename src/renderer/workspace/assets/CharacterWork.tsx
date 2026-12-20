@@ -915,6 +915,17 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
         run: () => setSheet(!sheet) }] : []),
     ...(place.kind === 'new' && !continuing ? [source?.openEditor, source?.buildModel].filter((x): x is WorkspaceCommand => !!x) : [])
   ]
+  if (motion?.aiPlan && motion.stageId === motionStage && !motion.direction) {
+    const name = motion.name
+    const copy = source?.context?.copies.find(c => c.name === name && c.legacyStage)
+    motionMenu.push({ id: 'migrate', label: '새 과정으로 다시 만들기', disabledWhy: busy,
+      run: async () => {
+        try {
+          const session = await window.aixelMotions.pose({ root, assetId }, copy ? { type: 'open', id: copy.id } : { type: 'migrate', name })
+          setPoses({ session, details: false })
+        } catch (error) { setNote(String(error)) }
+      } })
+  }
   if (draftMotion) motionMenu.push({ id: 'discard-draft', label: '초안 버리기', disabledWhy: discardWhy, run: () => void discardDraft() })
   const copyDirection = (dir: Direction, name: string): void => {
     if (!pathBase) return
@@ -1086,6 +1097,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
   }
   if (poses) return <MotionPoseWork root={root} assetId={assetId} initial={poses.session} initialDetails={poses.details}
     worker={{ type: 'cli', choice: runChoice.choice }} workerWhy={runChoice.why}
+    onPolish={stageId => { setPoses(null); openMotion(stageId); void load() }}
+    onDirection={base => { setPoses(null); onOld(base ? PARTS : DIRECTIONS_STAGE) }}
     onBack={() => { setPoses(null); void load() }} />
   if (place.kind === 'stage') return <CharacterStageContext.Provider value={navigation()}>{children}</CharacterStageContext.Provider>
   if (place.kind === 'blocks') {

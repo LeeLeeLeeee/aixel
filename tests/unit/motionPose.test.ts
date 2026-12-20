@@ -1,12 +1,14 @@
+import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { defaultView } from '../../src/shared/mannequin'
 import { posedModel, cameraFor, toScreen } from '../../src/shared/mannequinModel'
 import { previewFit } from '../../src/shared/mannequinMotion'
 import { templateMotion, templatesFor } from '../../src/shared/motionTemplates'
 import { projectMotion, visibleChecks } from '../../src/shared/motionPoseChecks'
-import { footContact, lockFeet } from '../../src/shared/footLock'
+import { restoreCutOrder } from '../../src/shared/motionPose'
+import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
 import { blankImage, setPixel, pixelAt } from '../../src/core/png'
-import { applyDepthShade, depthShade } from '../../src/core/methods/pixel/depthShade'
+import { applyDepthShade, depthShade, limbRoles } from '../../src/core/methods/pixel/depthShade'
 
 const fit = { ...previewFit({ template: 'humanoid', templateVersion: 1 }, defaultView('side', 'e')),
   rest: {'leg_l_up.spread': 2, 'leg_r_up.spread': 2, 'arm_l_up.spread': 2, 'arm_r_up.spread': 2, 'arm_l_up.raise': -19, 'arm_l_lo.bend': 77, 'arm_r_up.raise': -19, 'arm_r_lo.bend': 77, 'arm_l_up.twist': -36, 'arm_r_up.twist': -36},
@@ -19,6 +21,16 @@ const front = { ...fit, view: defaultView('top-down', 's') }
 const quarter = { ...fit, scale: 49.984, ground: { x: 31.197, y: 58.745 }, view: defaultView('quarter', 'se') }
 
 describe('캐릭터용 동작 사본', () => {
+  it('등록한 컷 구성으로 돌아가면 삭제한 컷은 복원하고 남은 컷의 편집을 유지한다', () => {
+    const changed = { ...walk.cuts[2], ms: 152, label: '변경', held: 'person' as const }
+    const extra = { ...changed, id: 'extra' }
+    const key = { pose: { 'root.z': 0.01 }, ease: 'linear' as const }
+    const restored = restoreCutOrder(walk, { ...walk, cuts: [changed, extra, walk.cuts[1]], keys: { [changed.id]: key, extra: key } })
+    expect(restored.cuts).toEqual(walk.cuts.map((c, i) => i === 2 ? changed : c))
+    expect(restored.keys[walk.cuts[0].id]).toEqual(walk.keys[walk.cuts[0].id])
+    expect(restored.keys[changed.id]).toEqual(key)
+    expect(restored.keys.extra).toBeUndefined()
+  })
   it('8컷 디딤과 3D 접점은 카메라에 따라 변하지 않는다', () => {
     expect(side.map(c => [...c.support].sort())).toEqual([both, [left], [left], [left], both, [right], [right], [right]])
     for (const facing of [fit, front, quarter]) {
@@ -30,6 +42,34 @@ describe('캐릭터용 동작 사본', () => {
         }
       }
     }
+  })
+  it('옆뷰 8컷 걷기의 실제 접점은 잠금 전 0.815px 움직이고 잠금 뒤 발목과 정강이가 함께 움직인다', () => {
+    const frame = side[1]
+    expect(frame.feet[left].rawSlip).toBeCloseTo(0.815, 3)
+    expect(frame.feet[left].slip).toBeLessThan(0.01)
+    expect(footContact(frame.model, left)).toEqual(frame.feet[left].world)
+    const old = posedModel(fit, frame.pose)
+    const local = new Vector3().setFromMatrixPosition(old.world.get(left)!).applyMatrix4(old.world.get('leg_l_lo')!.clone().invert())
+    const ankle = new Vector3().setFromMatrixPosition(frame.model.world.get(left)!)
+    expect(local.applyMatrix4(frame.model.world.get('leg_l_lo')!).distanceTo(ankle)).toBeLessThan(1e-9)
+  })
+  it('세 시점에서 골반 끌기가 화면 축을 따른다', () => {
+    for (const facing of [fit, front, quarter]) {
+      const camera = cameraFor(facing.view)
+      const delta = screenDrag(facing.view, 2, 3)
+      expect(delta.dot(camera.r)).toBeCloseTo(2)
+      expect(delta.dot(camera.u)).toBeCloseTo(-3)
+      expect(delta.dot(camera.d)).toBeCloseTo(0)
+    }
+  })
+  it('네발 몸 틀의 앞다리와 뒷다리를 모두 다리로 센다', () => {
+    const animal = previewFit({ template: 'quadruped', templateVersion: 1 }, front.view)
+    const model = posedModel(animal)
+    const { legs, hands, limbs } = limbRoles(model)
+    expect(legs.size).toBe(8)
+    expect(hands.size).toBe(0)
+    expect(limbs.map(p => p[2]).sort()).toEqual([...model.template.contacts].sort())
+    expect([...depthShade({ ...animal, view: fit.view }, model)].filter(id => legs.has(id))).toHaveLength(4)
   })
   it('골반을 옮겨도 디딘 발목의 접점을 유지한다', () => {
     const old = side[2].pose
@@ -58,7 +98,10 @@ describe('캐릭터용 동작 사본', () => {
   })
   it('같은 자세를 뒤에서 보면 먼 팔다리가 바뀐다', () => {
     const back = { ...fit, view: defaultView('top-down', 'n') }
-    const pairs = side.map(f => [depthShade(front, f.model), depthShade(back, f.model)])
+    const pairs = side.map(f => {
+      const model = posedModel(fit, f.pose)
+      return [depthShade(front, model), depthShade(back, model)]
+    })
     const count = (part: string) => pairs.filter(([a, b]) => a.has(part + '_l') && b.has(part + '_r') || a.has(part + '_r') && b.has(part + '_l')).length
     expect(count('foot')).toBe(8)
     expect(count('hand')).toBe(6)

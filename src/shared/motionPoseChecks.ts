@@ -1,7 +1,7 @@
 import limits from '../../resources/rules/motionPose.json'
 import { bodyPlanFor } from './bodyPlan'
 import { motionForBody, motionGround, motionPose } from './bodyMotion'
-import { footContact } from './footLock'
+import { footContact, placeContact } from './footLock'
 import type { MannequinFit } from './mannequin'
 import { cameraFor, posedModel, toScreen } from './mannequinModel'
 import { plantedParts, poseProblem, type MotionDoc } from './mannequinMotion'
@@ -38,12 +38,14 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
         while (start > (doc.loop ? i - series.length + 1 : 0) && series.at(start - 1)!.support.includes(id)) start--
         if (start === i - series.length + 1 && series.every(f => f.support.includes(id))) start = 0
       }
-      const world = series.at(start)!.raw[id].clone()
+      const goal = series.at(start)!.raw[id].clone()
       if (frame.support.includes(id)) {
-        world.y = 0
-        world.z -= (i - start) * travel
+        goal.y = 0
+        goal.z -= (i - start) * travel
+        placeContact(frame.model, id, goal)
       }
-      return [id, { world, screen: toScreen(fit, camera, world), slip: 0 }]
+      const world = footContact(frame.model, id)
+      return [id, { world, screen: toScreen(fit, camera, world), rawSlip: 0, slip: 0 }]
     }))
     return { ...frame, feet }
   })
@@ -53,8 +55,13 @@ export function projectMotion(fit: MannequinFit, doc: MotionDoc, amount?: number
     for (const id of frame.support) {
       if (!previous.support.includes(id) || !frame.feet[id]) continue
       const foot = frame.feet[id]
-      const from = previous.feet[id].screen
-      foot.slip = Math.hypot(foot.screen.x - from.x + delta.x, foot.screen.y - from.y + delta.y)
+      const slip = (from: typeof foot.world, to: typeof foot.world) => {
+        const a = toScreen(fit, camera, from)
+        const b = toScreen(fit, camera, to)
+        return Math.hypot(b.x - a.x + delta.x, b.y - a.y + delta.y)
+      }
+      foot.rawSlip = slip(previous.raw[id], frame.raw[id])
+      foot.slip = slip(previous.feet[id].world, foot.world)
       if (foot.slip > limits.slipPx) frame.warnings.push(`디딤 미끄러짐 ${foot.slip.toFixed(2)}px`)
     }
   }

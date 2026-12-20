@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motionGround } from '../../../shared/bodyMotion'
-import { lockFeet } from '../../../shared/footLock'
+import { lockFeet, screenDrag } from '../../../shared/footLock'
 import { MANNEQUIN_STAGE, fitFacing, partDef, type MannequinPose } from '../../../shared/mannequin'
 import { ringValue, rootMove } from '../../../shared/mannequinHandles'
 import type { MannequinDocAction } from '../../../shared/mannequinLibrary'
 import { posedModel, projectJoints } from '../../../shared/mannequinModel'
 import { MS_LIMIT, copyToOtherSide, cutPose, flipPose, motionLength, type Ease, type MotionDoc } from '../../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../../shared/mannequinSheet'
-import type { PoseAction, PoseSession } from '../../../shared/motionPose'
+import { changedCutOrder, changedCutsMessage, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import { projectMotion } from '../../../shared/motionPoseChecks'
 import { basisOf, templateById, templateMotion, templateValues } from '../../../shared/motionTemplates'
 import type { RunWorker } from '../../../shared/runs'
@@ -21,10 +21,12 @@ interface Props {
   initialDetails: boolean
   worker: RunWorker
   workerWhy: string | null
+  onPolish: (stageId: string) => void
+  onDirection: (base: boolean) => void
   onBack: () => void
 }
 
-export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, worker, workerWhy }: Props) {
+export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack, onDirection, onPolish, worker, workerWhy }: Props) {
   const [session, update] = useState(initial)
   const view = session.view!
   const doc = view.document as MotionDoc
@@ -42,7 +44,6 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const [runId, track] = useState('')
   const [asked, mark] = useState(false)
   const busy = saving || !!runId
-  const readOnly = busy || !!copy.version
   const timing = useRef<{ x: number; ms: number } | null>(null)
   const [note, tell] = useState('')
   const [details, more] = useState(initialDetails)
@@ -62,7 +63,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
   const ground = motionGround(doc)
   const box = useMemo(() => sheetFrame(facing, frames.map(f => f.pose), null, ground), [frames])
   const pose = preview ?? frames[i].pose
-  const model = posedModel(box.fit, pose, ground)
+  const model = preview ? posedModel(box.fit, pose, ground) : frames[i].model
   const joints = projectJoints(box.fit, model).filter(j => j.kind === 'joint')
   const selected = partDef(model.template, part)
   const angle = selected?.angles.find(a => a.name === angleName)
@@ -83,8 +84,9 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     tell('')
     try {
       const data = await job()
+      if (!data.view) return onBack()
       update(data)
-      change((data.view!.document as MotionDoc).from?.values ?? {})
+      change((data.view.document as MotionDoc).from?.values ?? {})
       tell(message)
     } catch (error) {
       tell(error instanceof Error ? error.message : String(error))
@@ -103,7 +105,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     if (!i) return
     const keys = { ...doc.keys }
     delete keys[cut.id]
-    return edit({ ...doc, keys, cuts: patch({ held: undefined }) }, '사이 컷으로')
+    return edit({ ...doc, keys, cuts: patch({ held: 'person' }) }, '사이 컷으로')
   }
 
   useEffect(() => {
@@ -112,7 +114,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     if (!ctx || !el) return
     const { width, height } = box
     const image = ctx.createImageData(width, height)
-    image.data.set(cutRgba(box.fit, pose, width, height, false, ground))
+    image.data.set(cutRgba(box.fit, pose, width, height, false, ground, model))
     ctx.putImageData(image, 0, 0)
   }, [box, pose, details])
   useEffect(() => {
@@ -130,6 +132,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     const timer = setTimeout(() => {
       if (i + 1 < doc.cuts.length) return select(i + 1)
       watched(view.hash)
+      if (doc.loop) return select(0)
       play(false)
     }, cut.ms)
     return () => clearTimeout(timer)
@@ -140,7 +143,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       if ((e.target as HTMLElement).closest('input,textarea,select')) return
       if (e.key === ',') move(Math.max(0, i - 1))
       if (e.key === '.') move(Math.min(doc.cuts.length - 1, i + 1))
-      if (!readOnly && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      if (!busy && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault()
         if (e.shiftKey ? view.redoReason : view.undoReason) void history(e.shiftKey ? 'redo' : 'undo')
       }
@@ -176,18 +179,23 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       if (item.state === 'queued' || item.state === 'running') return tell(item.stopping ? '멈추는 중' : item.state === 'queued' ? '자세 잡기 대기' : '자세 잡는 중')
       const data = await window.aixelMotions.pose({ root, assetId }, { type: 'open', id: view.id })
       if (!live) return
+      if (!data.view) return onBack()
       update(data)
-      change((data.view!.document as MotionDoc).from?.values ?? {})
+      change((data.view.document as MotionDoc).from?.values ?? {})
       tell(item.state === 'done' ? `자세 잡기 끝 · ${item.message ?? ''}` : `자세 잡기 안 됨 · ${item.failure?.reason ?? '취소'}`)
       track('')
     }, 600)
     return () => { live = false; clearInterval(timer) }
   }, [runId])
-  if (details) return <PoseMotionEditor root={root} kind="motion" id={view.id} previewAssetId={assetId} poseCopy
+  if (details) return <PoseMotionEditor root={root} kind="motion" id={view.id} previewAssetId={assetId} poseCopy={{ cutId: cut.id, direction: dir, elevation: facing.view.elevation }}
     onBack={() => { more(false); void request({ type: 'open', id: view.id }) }} />
   const opposite = copyToOtherSide(fit, cutPose(doc, i), part)
   const questions = doc.cuts.filter((_, n) => pictures.some(d => d.warnings?.[n]?.length)).length
-  const confirmed = !!copy.version
+  const confirmed = !!copy.version && !!view.confirmWhy && doc.cuts.every((c, n) =>
+    JSON.stringify(c.support) === JSON.stringify(copy.confirmed?.[n]?.support)) &&
+    directions.every(d => !d.registered || d.amount === (copy.amounts?.[d.dir] ?? 0))
+  const mismatch = changedCutOrder(directions, doc.cuts)
+  const polishedStage = source.polishedStage ?? directions.find(d => d.polishedStage)?.polishedStage
   const status = directions[0].ready ? '키 확정 · 다듬기 대기' : '키 확정 · 부위 판 대기'
   return <main className="motion-pose" aria-busy={busy}>
     <header>
@@ -195,10 +203,14 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
       <strong>{copy.name} / 자세</strong>
       <span>한 주기 {motionLength(doc.cuts) / 1000}초 · {doc.loop ? '반복' : '한 번'} · {doc.cuts.length}컷
         {doc.hit && ` · 타격 컷 ${doc.cuts.findIndex(c => c.id === doc.hit!.cutId) + 1}`}</span>
-      <button disabled={readOnly || !view.undoReason} onClick={() => history('undo')}>{view.undoReason === 'AI 편집' ? 'AI 편집 되돌리기' : '되돌리기'}</button>
-      <button disabled={readOnly || !view.redoReason} onClick={() => history('redo')}>다시</button>
-      <button disabled={busy} onClick={() => more(true)}>더 보기</button>
-      <button className="primary" disabled={busy || seen !== view.hash || playing || (confirmed && (!ready || !directions[0].ready))}
+      <button disabled={busy || !view.undoReason} onClick={() => history('undo')}>{view.undoReason === 'AI 편집' ? 'AI 편집 되돌리기' : '되돌리기'}</button>
+      <button disabled={busy || !view.redoReason} onClick={() => history('redo')}>다시</button>
+      <button disabled={busy} onClick={() => { play(false); more(true) }}>더 보기</button>
+      <button disabled={busy} onClick={() => {
+        const message = directions.some(d => d.registered) ? '편집을 버리고 등록한 자세로 돌아갈까요?' : '이 사본을 버릴까요? 원본과 확정 판은 남습니다.'
+        if (window.confirm(message)) void request({ type: 'discard', id: view.id })
+      }}>사본 버리기</button>
+      <button className="primary" disabled={busy || mismatch || seen !== view.hash || (confirmed && (!ready || !directions[0].ready))}
         title={seen !== view.hash ? '원래 속도로 한 주기를 재생하세요' : undefined}
         onClick={() => request({ type: 'confirm', id: view.id, hash: view.hash }, status)}>
         {confirmed ? ready ? '방향 등록' : '키 확정' : '키 컷 확정'} · {ready || (directions[0].registered ? '등록됨' : '부위 판 대기')} {doc.cuts.length}컷</button>
@@ -206,6 +218,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     <nav>
       {directions.map(d => <button key={d.dir} aria-pressed={dir === d.dir} onClick={() => choose(d.dir)}>
         {d.dir} · {d.flip ? `${d.flip} 뒤집기` : !d.ready ? '부위 판 없음' : d.registered ? '자세 끝' : '자세'}</button>)}
+      {!source.ready && <button disabled={busy} onClick={() => onDirection(source === directions[0])}>
+        {source === directions[0] ? '부위 만들기' : '방향 만들기'}</button>}
       <button aria-pressed={parallel} onClick={() => compare(!parallel)}>방향 나란히</button>
       <label>과장 <input key={source.dir + source.amount} type="range" min="0" max="1" step=".01" defaultValue={source.amount} disabled={busy}
         onChange={e => tell(`${source.dir} 과장 ${e.target.value}`)}
@@ -215,19 +229,29 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         {templateValues(template, session.weapon).map(v => <label key={v.id}>{v.label}
           <input type="number" min={v.min} max={v.max} step={v.step} value={values[v.id] ?? v.value}
             onChange={e => change({ ...values, [v.id]: +e.target.value })} />{v.unit}</label>)}
-        <button disabled={readOnly || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
+        <button disabled={busy || doc.cuts.some(c => c.held)} title="고친 컷은 잠금을 풀고 다시 만드세요"
           onClick={() => edit({ ...templateMotion(template, values, basisOf(fit), true), name: copy.name }, '틀 값')}>값으로 다시 만들기</button>
       </section></details>}
       <input aria-label="자세 요청" placeholder="어떤 자세인가요?" value={prompt} onChange={e => write(e.target.value)} />
       {runId ? <button onClick={() => window.aixelRuns.cancelRun(runId)}>멈추기</button>
-        : <button disabled={readOnly || !!workerWhy} title={workerWhy ?? undefined} onClick={ask}>{asked ? '다시 잡기' : '자세 잡기'} · AI</button>}
+        : <button disabled={busy || !!workerWhy} title={workerWhy ?? undefined} onClick={ask}>{asked ? '다시 잡기' : '자세 잡기'} · AI</button>}
     </nav>
-    <div role="status">{note || (confirmed ? status : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}</div>
+    <div role="status">{mismatch ? <>{changedCutsMessage}
+      {polishedStage && <button disabled={busy || seen !== view.hash}
+        onClick={() => run(async () => {
+          const data = await window.aixelMotions.pose({ root, assetId }, { type: 'confirmCuts', id: view.id, hash: view.hash })
+          onPolish(polishedStage)
+          return data
+        })}>새 구성으로 바뀐 컷만 다시 다듬기</button>}
+      {seen !== view.hash && '원래 속도로 한 주기를 먼저 재생하세요.'}
+      {note}
+      <button disabled={busy} onClick={() => request({ type: 'restoreCuts', id: view.id, hash: view.hash })}>등록한 컷 구성으로 되돌리기</button>
+    </> : note || (confirmed ? status : '관절을 끌어 컷마다 자세를 고칩니다 · 놓으면 1배 초안이 바뀝니다')}{questions > 0 && ` · 물을 컷 ${questions}`}</div>
     <div className="mp-stage">
       <div className="mp-model" style={{ aspectRatio: box.width / box.height }}>
         <canvas ref={canvas} width={box.width} height={box.height} style={{ transform: chip.flip ? 'scaleX(-1)' : '' }} />
         {joints.map(j => <button key={j.part} aria-label={j.label} title={j.label} className="mp-dot" aria-pressed={part === j.part}
-          disabled={readOnly || playing} data-support={frames[i].support.includes(j.part)}
+          disabled={busy || playing} data-support={frames[i].support.includes(j.part)}
           style={{ left: `${100 * (chip.flip ? 1 - (j.x + .5) / box.width : (j.x + .5) / box.width)}%`, top: `${100 * (j.y + .5) / box.height}%` }}
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -247,7 +271,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
             const scale = box.height / canvas.current!.clientHeight / box.fit.scale
             const result = angle && def?.parent ? ringValue({ ...fit, rest: start }, j.part, angle.name,
               start[`${j.part}.${angle.name}`] ?? 0, vertical ? -dy : dx, false)
-              : rootMove(start, start, { x: 0, y: -dy * scale, z: dx * scale })
+              : rootMove(start, start, screenDrag(facing.view, dx * scale, dy * scale))
             axis(angle?.name ?? '')
             tell(result.stopped ?? '')
             grab.next = locked ? lockFeet(fit, start, result.rest, frames[i].support) : result.rest
@@ -274,7 +298,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
         <button onClick={() => { select(0); play(!playing) }}>{playing ? '■ 멈춤' : '▶ 원래 속도'}</button>
       </div>
     </div>
-    <fieldset disabled={readOnly || playing}>
+    <fieldset disabled={busy || playing}>
       <details><summary>좌우 대칭 ▾</summary>
       <button disabled={!opposite} onClick={() => opposite && setPose(opposite, '좌우 대칭')}>좌우 대칭</button>
       <button onClick={() => setPose(flipPose(fit, cutPose(doc, i)), '좌우 뒤집기')}>좌우 뒤집기</button></details>
@@ -289,7 +313,7 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
     <div className="mp-cuts" aria-label="컷별 디딤과 물을 것">
       {doc.cuts.map((c, n) => <article key={c.id} aria-current={n === i}>
         <button aria-pressed={i === n} onClick={() => move(n)}>{doc.keys[c.id] ? '◆' : '◇'} {n + 1}{c.held ? ' · 잠금' : ''}</button>
-        <button disabled={readOnly || playing} className="mp-time" aria-label={`${n + 1}번 시간 끌기`}
+        <button disabled={busy || playing} className="mp-time" aria-label={`${n + 1}번 시간 끌기`}
           onPointerDown={e => {
             e.currentTarget.setPointerCapture(e.pointerId)
             timing.current = { x: e.clientX, ms: c.ms }
@@ -306,8 +330,8 @@ export function MotionPoseWork({ root, assetId, initial, initialDetails, onBack,
             if (ms && ms !== c.ms) void edit({ ...doc, cuts: patch({ ms, held: 'person' }, n) }, '컷 시간')
           }}>{c.ms}ms ↔</button>
         {i === n && <div>
-          <button disabled={!i || readOnly || playing} onClick={toggle}>{key ? '◇ 사이로' : '◆ 키로'}</button>
-          {cut.held && <button disabled={readOnly} onClick={() => edit({ ...doc, cuts: patch({ held: undefined }) }, '잠금 풀기')}>잠금 풀기</button>}
+          <button disabled={!i || busy || playing} onClick={toggle}>{key ? '◇ 사이로' : '◆ 키로'}</button>
+          {cut.held && <button disabled={busy} onClick={() => edit({ ...doc, cuts: patch({ held: undefined }) }, '잠금 풀기')}>잠금 풀기</button>}
         </div>}
         <button onClick={() => move(n)}>{picture?.pictures?.[n] && <img src={picture.pictures[n]} alt="" />}디딤 · {frames[n].support.map(label).join(' ') || '없음'}</button>
         {pictures.some(d => d.warnings?.[n]?.length) && <strong>물을 것</strong>}

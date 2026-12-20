@@ -15,7 +15,7 @@ import {
 } from '../../../shared/motionTemplates'
 import { HELD_ARMS, HELD_ARM_WORDS, holdsArmIn, type HeldArm } from '../../../shared/heldArm'
 import { MODEL_FIRST, type MotionList, type MotionSummary, type PickInfo, type PickRequest, type PickTry } from '../../../shared/motions'
-import type { PoseAction, PoseSession } from '../../../shared/motionPose'
+import { poseOrigin, type PoseAction, type PoseSession } from '../../../shared/motionPose'
 import type { Direction } from '../../../shared/rig'
 import type { RunWorker } from '../../../shared/runs'
 import { libraryCardLine, pickedName, pickGroups, twinWords } from '../../stage/pickCards'
@@ -274,11 +274,16 @@ export function useMotionSource(a: MotionSourceArgs): MotionSource | null {
   if (!a.sheet) {
     const copy = context?.copies.find(c => c.name === name.trim())
     const template = card?.template ?? templates.find(t => t.name === name.trim())
-    const start = (details: boolean) => open(copy ? { type: 'open', id: copy.id } : {
+    const input: Extract<PoseAction, { type: 'create' }> = {
       type: 'create', name, request, template: template?.id, values: template && (values[template.id] ?? defaultValues(template, weapon)),
       source: card?.version ? { id: card.choice.id, version: card.version } : undefined,
       preset: card?.choice.kind === 'default' ? card.choice.id : undefined
-    }, details)
+    }
+    const start = (details: boolean) => {
+      if (copy && copy.origin !== poseOrigin(input) &&
+        !window.confirm('같은 이름의 사본은 다른 원본에서 시작했습니다. 저장된 사본을 열까요? 취소하면 이름을 바꿀 수 있습니다.')) return
+      return open(copy ? { type: 'open', id: copy.id } : input, details)
+    }
     const next: WorkspaceCommand = context ? {
       id: 'open-pose', label: copy ? '자세 열기' : '자세 만들기',
       disabledWhy: a.busy ?? (!name.trim() ? '이름을 입력하세요' : card?.problem),

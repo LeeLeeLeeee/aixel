@@ -399,7 +399,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
   const legRatios = legs.flatMap((name) => limbRatio.get(chains.get(name)!) ?? [])
   const bodyRatio = legRatios.length ? legRatios.reduce((a, b) => a + b, 0) / legRatios.length : 1
   const poses = frames?.map(f => f.pose) ?? motion.cuts.map((_, index) => motionPose(fit, motion, index, undefined, false))
-  const models = poses.map((pose) => posedModel(fit, pose, ground))
+  const models = frames?.map(f => f.model) ?? poses.map((pose) => posedModel(fit, pose, ground))
   const standing = frames?.map(f => new Set(f.support)) ?? models.map((model) => new Set(plant.filter((id) => {
     const lowest = partLowest(model, id) ?? Infinity
     return contacts ? lowest <= 0.02 : lowest * fit.scale <= DOWN_CELLS
@@ -518,6 +518,11 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
       const b = end === lower ? toScreen(fit, camera, tipAt(model, end)) : now.get(end)!.joint
       const restOff = feetOf.get(rigName)?.off ?? { x: 0, y: 0 }
       const off = rotate(restOff, world.get(chain.bones[1]) ?? 0)
+      const contact = frames?.[index].feet[end]
+      if (contact) {
+        const center = toScreen(fit, camera, contact.world)
+        return { x: b.x + contact.screen.x - center.x - off.x, y: b.y + contact.screen.y - center.y - off.y }
+      }
       const k = limbRatio.get(rigName) ?? 1
       const middle = strideMiddle.get(name)
       if (middle !== undefined) {
@@ -533,7 +538,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
     const feet = standing[index]
     const down = new Set(Object.keys(template.chains).filter((name) => feet.has(limbEnd(template, template.chains[name][1]) ?? '') && chains.has(name)))
     planted.push(down)
-    const ikChains = new Set(drawnGait ? legs : down)
+    const ikChains = new Set(drawnGait || frames ? legs : down)
     if (motion.hit?.cutId === cut.id && hitChain) ikChains.add(motion.hit.chain)
     // A standing leg still in its rest pose (no turn, end where it was) keeps its drawn shape: IK would only pull the
     // straight leg in by the reach margin and bend it (design 5-4: rotation first, IK for planted feet and the hit).

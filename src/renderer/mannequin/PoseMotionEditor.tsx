@@ -87,7 +87,7 @@ export function fromCharacterLine(name: string): string {
 }
 
 export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack, poseCopy }: {
-  poseCopy?: boolean
+  poseCopy?: { cutId: string; direction: string; elevation: number }
   root: string
   kind: MannequinDocKind
   id: string
@@ -113,12 +113,12 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const [selected, setSelected] = useState(ROOT)
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
   const [ring, setRing] = useState<string | null>(null)
-  const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
+  const [orbit, setOrbit] = useState<Orbit>({ azimuth: poseCopy ? DIRECTION_AZIMUTH[poseCopy.direction] : 315, elevation: poseCopy?.elevation ?? 15, zoom: 1 })
   const [poseId, setPoseId] = useState<string | null>(null)
-  const [cutId, setCutId] = useState<string | null>(null)
+  const [cutId, setCutId] = useState<string | null>(poseCopy?.cutId ?? null)
   const lastCut = useRef(0)
   const [playing, setPlaying] = useState(false)
-  const [sheetView, setSheetView] = useState<{ direction: string; elevation: number }>({ direction: 'e', elevation: 0 })
+  const [sheetView, setSheetView] = useState<{ direction: string; elevation: number }>(poseCopy ?? { direction: 'e', elevation: 0 })
   const [zoom, setZoom] = useState<1 | 2 | 4>(1)
   const [joints, setJoints] = useState(true)
   const [previews, setPreviews] = useState<PreviewModel[]>([])
@@ -182,9 +182,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
     })
   }, [root, kind, id, perform, readItems])
 
-  const lockedCopy = poseCopy && view?.version ? '키 확정한 사본 · 읽기 전용' : null
   const act = (action: Parameters<typeof window.aixelMannequinLibrary.act>[3]): void => {
-    if (lockedCopy) return setError(lockedCopy)
     setPreview(null)
     void perform(async () => {
       const result = await window.aixelMannequinLibrary.act(root, kind, id, action)
@@ -201,9 +199,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
       const keys = next.keys
       next = { ...next, cuts: next.cuts.map(cut => {
         const old = before.cuts.find(c => c.id === cut.id)
-        if (old?.ms !== cut.ms) return { ...cut, held: 'person' }
-        if (JSON.stringify(keys[cut.id]) === JSON.stringify(before.keys[cut.id])) return cut
-        return { ...cut, held: keys[cut.id] ? 'person' : undefined }
+        if (!old || old.held || old.ms !== cut.ms || old.label !== cut.label || old.weaponAngle !== cut.weaponAngle ||
+          JSON.stringify(keys[cut.id]) !== JSON.stringify(before.keys[cut.id])) return { ...cut, held: 'person' }
+        return cut
       }) }
     }
     act({ type: 'edit', hash: view.hash, reason, document: next })
@@ -248,7 +246,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
   const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
-  const editWhy = lockedCopy ? lockedCopy : busy ? '저장 중' : !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
+  const editWhy = busy ? '저장 중' : !view ? '읽는 중' : playing ? '재생 중 · 고치기 잠김'
     : motion && !isKey ? `계산 컷 ${cutIndex + 1}` : poseSet && !entry ? '자세 없음' : null
 
   const withPose = (pose: MannequinPose, note?: string | null): MotionDoc | PoseSetDoc | null => {
@@ -887,8 +885,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack,
 
   const confirmWhy = poseCopy ? '자세 화면에서 키 컷을 확정하세요' : busy ? '저장 중' : !view ? '읽는 중' : angleProblem ? '각도 범위 밖 · Esc'
     : preview ? '저장 또는 Esc 먼저' : view.confirmWhy
-  const undoWhy = lockedCopy ? lockedCopy : busy ? '저장 중' : !view?.undoReason ? '되돌릴 편집 없음' : null
-  const redoWhy = lockedCopy ? lockedCopy : busy ? '저장 중' : !view?.redoReason ? '다시 할 편집 없음' : null
+  const undoWhy = busy ? '저장 중' : !view?.undoReason ? '되돌릴 편집 없음' : null
+  const redoWhy = busy ? '저장 중' : !view?.redoReason ? '다시 할 편집 없음' : null
   const saveState = error || (busy ? '저장 중…' : !view ? '읽는 중…' : angleProblem ? '각도 범위 밖 · Esc' : preview ? '미리 보는 중 · Esc로 취소'
     : view.confirmWhy ? `확정한 ${view.version}판` : '작업본에 저장됨')
   function key(event: React.KeyboardEvent): void {

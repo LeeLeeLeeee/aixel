@@ -660,7 +660,6 @@ async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext
   if (ctx.id !== MANNEQUIN_STAGE || task.kind !== 'motionDraft' || request.worker.type !== 'cli') throw new Error('AI 초안은 캐릭터 모형에서 AI로 받습니다')
   const resourceRoot = options.resourceRoot ?? process.cwd()
   const session = task.poseId ? await poseContext(ctx.asset, task.poseId) : undefined
-  if (session?.copies.find(c => c.id === task.poseId)?.version) throw new Error('이미 확정한 동작입니다. 새 사본에서 고쳐 주세요.')
   const base = session?.view
   const poseRun = base ? { assetId: request.target.assetId, resourceRoot, pythonPath: options.pythonPath, base, edits: [] } : undefined
   const prompt = poseRun ? await readFile(join(resourceRoot, 'resources/stages/motion-pose.md'), 'utf8') + `\n요청 · ${task.request}`
