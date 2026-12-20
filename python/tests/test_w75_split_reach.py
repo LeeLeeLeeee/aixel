@@ -37,21 +37,40 @@ def cut(name):
 
 
 class BodyEdgeTest(unittest.TestCase):
-    def test_only_shared_joints_extend_the_model_outline(self):
-        slots = [{"bone": name} for name in ("body", "arm", "tool")]
-        rig = {"model": {"parts": ["arm", "body"], "silhouettes": {"arm": [[0, 0]], "body": [[0, 1]]}},
-               "bones": [{"name": "body", "parent": None, "pivot": [1, 1]},
-                         {"name": "arm", "parent": "body", "pivot": [4, 4]}]}
-        with mock.patch.object(hidden_fill, "JOINT_OVERLAP", 2):
-            limits = hidden_fill.fill_limits(rig, slots, (8, 8))
-        self.assertEqual(set(limits), {0, 1})
-        self.assertTrue(limits[1][0, 0])
-        for mask in limits.values():
-            self.assertTrue(mask[4, 6])
-            self.assertFalse(mask[5, 6])
-            self.assertFalse(mask[1, 1])
+    def test_turning_a_wide_joint_keeps_the_exposed_strip_but_not_the_whole_cover(self):
+        slots = [{"bone": name, "part": name} for name in ("body", "arm")]
+        rig = {"slots": slots, "model": {"parts": ["body"], "silhouettes": {"body": [[0, 0]]}},
+               "bones": [{"name": "body", "parent": None, "pivot": [8, 14]},
+                         {"name": "arm", "parent": "body", "pivot": [8, 8]}]}
+        images = [np.zeros((16, 16, 4), np.uint8) for _ in slots]
+        images[0][8:, :, 3] = 255
+        images[1][:9, 2:15, 3] = 255
+        limits = hidden_fill.fill_limits(rig, slots, images, segment.model_silhouettes(rig, slots, (16, 16)))
+        self.assertEqual(set(limits), {0})
+        self.assertTrue(limits[0][0, 0])
+        self.assertTrue(limits[0][8, 3])
+        self.assertTrue(limits[0][8, 13])
+        self.assertFalse(limits[0][6, 8])
+        self.assertFalse(limits[0][0, 3])
         del rig["model"]
-        self.assertFalse(hidden_fill.fill_limits(rig, slots, (8, 8)))
+        self.assertFalse(hidden_fill.fill_limits(rig, slots, images, segment.model_silhouettes(rig, slots, (16, 16))))
+
+    def test_only_a_new_cut_trims_an_oversized_fill_and_review_does_not_ask_for_it_back(self):
+        slots = [{"bone": name, "part": name} for name in ("arm", "body")]
+        rig = {"slots": slots, "model": {"parts": ["arm"], "silhouettes": {"arm": [[3, 3], [4, 3]]}},
+               "bones": [{"name": name, "parent": None, "pivot": [3, 3]} for name in ("arm", "body")]}
+        images = [np.zeros((16, 16, 4), np.uint8) for _ in slots]
+        images[0][3, 3, 3] = 255
+        images[1][:, 4:, 3] = 255
+        fill = images[1][..., 3] > 0
+        images[0][fill] = images[1][fill]
+        hidden_fill.limit_fill(rig, slots, images, [None, None], cutting=True)
+        self.assertEqual(int((images[0][..., 3] > 0).sum()), 2)
+        before = images[0].copy()
+        additions = [fill & (images[0][..., 3] == 0), None]
+        hidden_fill.limit_fill(rig, slots, images, additions)
+        self.assertFalse(additions[0].any())
+        np.testing.assert_array_equal(images[0], before)
 
     def test_vote_cannot_take_a_connected_body_edge_past_the_arm_reach(self):
         skeleton = {"bones": [{"name": "head", "side": "centre"}, {"name": "arm", "side": "near"}]}
@@ -60,7 +79,7 @@ class BodyEdgeTest(unittest.TestCase):
         found = np.array([[0] * 10 + [1]])
         owner = np.array([[1] * 7 + [0, 1, 0, 1]])
         before = owner.copy()
-        before[0, 0] = 0
+        before[0, :2] = 0
         segment.restore_body_edges(owner, before, model, found, skeleton, slots)
         # The separate arm cell at x=8 and the model itself stay with the arm.
         self.assertEqual(owner.tolist(), [[0] * 8 + [1, 0, 1]])
@@ -87,14 +106,12 @@ class SealFlipperTest(unittest.TestCase):
             self.assertGreaterEqual(int(ys.min()), 36, part)
             self.assertLessEqual(int(xs.max()), 130, part)
 
-    def test_hidden_cells_stay_in_the_flipper_or_its_joints(self):
+    def test_the_detached_flipper_projection_cannot_trim_its_drawing(self):
+        i = self.names.index("flip_l_lo")
         slots = [s for s in self.rig["slots"] if s["part"] in self.names]
-        self.assertEqual([s["part"] for s in slots], self.names)
-        limits = hidden_fill.fill_limits(self.rig, slots, self.top.shape)
-        self.assertIn(self.names.index("flip_l_up"), limits)
-        for i, limit in limits.items():
-            hidden = self.cells(self.names[i]) & (self.top != i)
-            self.assertFalse((hidden & ~limit).any(), self.names[i])
+        model = segment.model_silhouettes(self.rig, slots, self.top.shape)[i]
+        self.assertFalse((segment.grow(model) & (self.top == i)).any())
+        self.assertEqual(int((self.cells("flip_l_lo") & (self.top != i)).sum()), 253)
 
     def test_the_far_flipper_is_no_longer_half_the_seal(self):
         # 1,943 cells before, with a half thickness of 32 cells.

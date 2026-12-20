@@ -1,12 +1,16 @@
 """Read-only part quality checks. Pixel centres and positive angles follow rig2d (CCW on screen)."""
 import math
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+from rig_io import read_json
 from image_ops import connected_components, dilate as grow
 
-QUALITY_LIMITS = {"angle": 15, "min_radius": 3, "max_radius": 12, "min_gap": 4, "gap_width": 0.65,
+MOTION_RULES = read_json(Path(__file__).resolve().parents[1] / "resources/rules/motionPose.json")
+JOINT_ANGLE = MOTION_RULES["jointCheckAngle"]
+QUALITY_LIMITS = {"angle": JOINT_ANGLE, "min_radius": 3, "max_radius": 12, "min_gap": 4, "gap_width": 0.65,
                   "min_interior_gap": 2, "interior_width": 0.2, "loose_width": 0.5,
                   "cluster_cells": 8, "foreign_share": 0.2, "dominant_share": 0.5, "neighbour_radius": 2}
 
@@ -70,6 +74,10 @@ def joint_size(rig, joint, mask):
     return width, bool(wrong_side)
 
 
+def joint_radius(width):
+    return max(QUALITY_LIMITS["min_radius"], min(QUALITY_LIMITS["max_radius"], math.ceil(width / 2) + 1))
+
+
 def detached_cells(mask, parent):
     # Join one-cell sampling cracks in thin blades before finding components; count original cells only.
     touches = grow(parent)
@@ -98,7 +106,7 @@ def connection_check(rig, names, images, review):
         px, py = joint["pivot"]
         mask, parent = masks[joint["part"]], masks[joint["parent"]]
         width, wrong_side = joint_size(rig, joint, mask)
-        radius = max(QUALITY_LIMITS["min_radius"], min(QUALITY_LIMITS["max_radius"], math.ceil(width / 2) + 1))
+        radius = joint_radius(width)
         near = ((x - px) ** 2 + (y - py) ** 2 <= radius ** 2) & grow(parent, 2)
         limits = {"gap": max(QUALITY_LIMITS["min_gap"], math.ceil(width * QUALITY_LIMITS["gap_width"])),
                   "interiorGap": max(QUALITY_LIMITS["min_interior_gap"], math.ceil(width * QUALITY_LIMITS["interior_width"])),

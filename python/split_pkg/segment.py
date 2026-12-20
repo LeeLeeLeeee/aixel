@@ -443,6 +443,7 @@ def restore_body_edges(owner, before, model, found, skeleton, slots):
         if not outline.any():
             continue
         far = changed & (owner == i) & ~dilate(outline, MODEL_REACH)
+        far &= ~small_pieces(far, 1)  # a single stray pixel cannot pull a connected edge off the limb
         if not far.any():
             continue
         regions, _ = label(edge & (owner == i), N8)

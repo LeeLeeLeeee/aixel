@@ -1,11 +1,11 @@
 """Reconstruct hidden pixels and import hand-drawn fills."""
 from hashlib import sha256
-from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from rig_io import read_json, replace_bytes, write_json
+from part_checks import JOINT_ANGLE, MOTION_RULES, joint_radius, joint_size, moving_joints, rotate
+from rig_io import replace_bytes, write_json
 from image_ops import label_components as label, N4, N8
 
 from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
@@ -123,27 +123,54 @@ def attached(own, add):
     return add & np.isin(lab, np.unique(lab[own]))
 
 
-JOINT_OVERLAP = read_json(Path(__file__).resolve().parents[2] / "resources/rules/motionPose.json")["jointOverlapPx"]
-
-
-def fill_limits(rig, slots, shape):
-    """A fresh cut may hide paint inside the part's projection or a small shared joint. Keep unmodelled parts as cut."""
-    limits = {i: mask for i, mask in enumerate(model_silhouettes(rig, slots, shape)) if mask.any()}
-    of = {name: i for i, bones in enumerate(part_bones(slots)) for name in bones}
+def fill_limits(rig, slots, images, silhouettes):
+    """Keep the model silhouette plus paint exposed behind a turning neighbour in the joint check."""
+    shape = images[0].shape[:2]
+    limits = {i: mask.copy() for i, mask in enumerate(silhouettes) if mask.any()}
+    if not limits:
+        return limits
+    # Measure only the visible drawing. A large hidden fill must not widen its own joint.
+    top = np.full(shape, -1)
+    for i, img in enumerate(images):
+        top[img[..., 3] > 0] = i
+    indices = {s["part"]: i for i, s in enumerate(slots)}
     yy, xx = np.ogrid[:shape[0], :shape[1]]
-    for bone in rig["bones"]:
-        pair = of.get(bone["name"]), of.get(bone["parent"])
-        if None in pair or pair[0] == pair[1]:
+    for joint in moving_joints(rig, indices):
+        child = indices[joint["part"]]
+        back, front = sorted((child, indices[joint["parent"]]))
+        if back not in limits:
             continue
-        x, y = bone["pivot"]
-        joint = (xx - x) ** 2 + (yy - y) ** 2 <= JOINT_OVERLAP ** 2
-        for i in pair:
-            if i in limits:
-                limits[i] |= joint
+        width, _ = joint_size(rig, joint, top == child)
+        x, y = joint["pivot"]
+        near = (xx - x) ** 2 + (yy - y) ** 2 <= joint_radius(width) ** 2
+        cover = top == front
+        for angle in (-JOINT_ANGLE, JOINT_ANGLE):
+            limits[back] |= near & cover & ~rotate(cover, joint["pivot"], angle)
     return limits
 
 
-def whole(rig, slots, images, guides=None, *, limits=None):
+def limit_fill(rig, slots, images, additions, *, cutting=False):
+    """Clip proposed paint for cuts and reviews alike. Only a new cut can trim its own underpaint."""
+    hidden = hidden_of(images)
+    ratio = MOTION_RULES["fillAreaRatio"]
+    silhouettes = model_silhouettes(rig, slots, images[0].shape[:2])
+    for i, limit in fill_limits(rig, slots, images, silhouettes).items():
+        visible = (images[i][..., 3] > 0) & ~hidden[i]
+        area = silhouettes[i].sum()
+        # A detached or undersized projection cannot describe the painted part.
+        if visible.sum() > area * ratio or not (visible & grow(silhouettes[i])).any():
+            continue
+        # Preserve small overlaps. Trimming those turns a round shin into a thick outline.
+        fill = hidden[i] if additions[i] is None else hidden[i] | additions[i]
+        if (fill & ~limit).sum() <= max(MOTION_RULES["maxExposedFillPx"], area * ratio):
+            continue
+        if cutting:
+            images[i][hidden[i] & ~limit] = 0
+        if additions[i] is not None:
+            additions[i] = attached(images[i][..., 3] > 0, additions[i] & limit)
+
+
+def whole(rig, slots, images, guides=None):
     """Per part, the cells the whole part should have that parts drawn later hide and it lacks (None: left as cut).
     A drawing cut into parts leaves every part as the piece that showed: the far upper arm a sliver beside the torso,
     a thigh a stub under the hip, the back the shape of the arm over it (2026-11-21 rock golem). Whole shapes:
@@ -183,9 +210,6 @@ def whole(rig, slots, images, guides=None, *, limits=None):
                     ends[k].append((b["pivot"], into, pair[1] if k == pair[0] else pair[0]))
     out, front = [None] * len(slots), np.zeros((h, w), bool)
     alone = model_silhouettes(rig, slots, (h, w))
-    # A review must not ask for the same overfill that a fresh cut ruled out.
-    if limits is None:
-        limits = fill_limits(rig, slots, (h, w))
     cleared = cleared_hidden(rig.get("edits", [])) if guides is not None else {}
     for i in reversed(range(len(slots))):
         own = images[i][..., 3] > 0
@@ -227,8 +251,6 @@ def whole(rig, slots, images, guides=None, *, limits=None):
                 add = hull(shape & (room | own) & limit) & front & ~own & room
                 add &= opened((own & limit) | add)
                 out[i] = attached(own & limit, add & ~small_pieces(add, HIDDEN_PX))   # alone a few cells show as loose outline dots
-        if i in limits and out[i] is not None and own.any():
-            out[i] = attached(own, out[i] & limits[i])
         if i not in skip:   # nothing is filled under a held part, as the cut's under-fill
             front |= own
     return out
@@ -310,14 +332,12 @@ def complete(rig, slots, images, line, parts_dir, guides=None, *, cutting=False)
     cut_images = images
     images = [img.copy() for img in images]
     made = caps(rig, slots, images, locked_cells(rig, slots, images), guides)
-    limits = fill_limits(rig, slots, images[0].shape[:2]) if cutting else {}
-    hidden = hidden_of(images)
-    for i, limit in limits.items():
-        # The initial cut already painted under its neighbours. Never trim a visible cell.
-        images[i][hidden[i] & ~limit] = 0
     # Caps keep the colours of the pixels they copy. Only the original layers supply colour samples for guided fills.
     sources = images if guides is None else cut_images
-    additions = whole(rig, slots, images, guides, limits=limits)
+    additions = whole(rig, slots, images, guides)
+    if cutting:
+        limit_fill(rig, slots, images, additions, cutting=True)
+    hidden = hidden_of(images)
     for i, (s, img, add, hid) in enumerate(zip(slots, images, additions, hidden)):
         if add is None or not add.any():
             continue
