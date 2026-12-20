@@ -18,7 +18,7 @@ import { exportStageOf } from '../../src/core/stages/kinds'
 import { createMotion, readMotion, recordMotionReview } from '../../src/core/stages/motions'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { seedTouch } from '../fixtures/rigCharacter'
-import { openTaskSend, planAndDraw, toStageScreen } from './stageScreen'
+import { openTaskSend, planAndDraw } from './stageScreen'
 import { lnFixture, tab } from './w74LnFixture'
 import { SWING_PLAN, tallCopy, WALK_PLAN_6 } from './w81AssetFixture'
 import { openSheetSource, currentStage, expectMotion, openStage } from './w82Tabs'
@@ -222,8 +222,8 @@ test('9. aixel에서 확인하고 게임에 보내기', async ({}, testInfo) => 
         await shot('04-library-pending-walk')
         await button('톨').first().click()
         await openStage(page, /^손질$/)
-        await toStageScreen(page)
-        const todos = page.getByRole('region', { name: '할 일', exact: true })
+        await page.locator('.ws-checks-btn').click()
+        const todos = page.getByRole('dialog', { name: '검사 목록', exact: true }).getByRole('region', { name: '할 일', exact: true })
         const finding = todos.locator('.todo-group').filter({ hasText: '시험 컷 지적' })
         await expect(finding).toBeAttached()
         const other = finding.locator('xpath=ancestor::details[contains(@class, "todo-other") and not(@open)]/summary')
