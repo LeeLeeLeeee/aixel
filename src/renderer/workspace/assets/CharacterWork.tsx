@@ -1,6 +1,6 @@
 import { isGameMotionName } from '../../../shared/gameMotionNames'
 import { useGameInfo } from '../../stage/StageScreen'
-import { RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
+import { rigChainInfo, RigChainQuestion, useRigChain, useRigChainBehind } from '../../stage/RigChainCard'
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -1272,6 +1272,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
     const poseNext = mapped && poseWork.next?.id === 'confirm' && !joints
       ? { ...poseWork.next, label: '몸 확인하고 확정', key: '⌘Enter' } : poseWork.next
     // The confirmed stages stay behind while the newly calculated body is being reviewed.
+    const chainInfo = rigChainInfo(chainBehind, tasks.stages, assetId)
     const chainNext: WorkspaceCommand | null = mapped && tasks.pose?.status !== 'review' && chainBehind.length > 0 && !chain.asked ? {
       id: 'rig-chain', label: '뒤 단계 이어서 만들기', disabledWhy: busy, run: () => void chain.run({})
     } : null
@@ -1297,13 +1298,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       checks: legacyRig ? undefined : poseWork.checks,
       overlay: legacyRig ? undefined : poseWork.overlay,
       bodyDialog: mapped ? poseWork.dialog ?? chainQuestion : undefined,
-      note: mapped ? chain.error ?? (chainNext ? chainBehind.map((id) => {
-        const stage = tasks.stages.find(({ def }) => def.id === id)
-        const version = stage?.versions.at(-1)
-        const basis = version?.inputs.filter((input) => input.assetId === assetId).map((input) =>
-          `${tasks.stages.find(({ def }) => def.id === input.stageId)?.def.label ?? input.stageId} ${input.version}판`)
-        return [stage?.def.label, version ? `${version.version}판` : '확정 판 없음', basis?.length ? `기준 ${basis.join(', ')}` : null].filter(Boolean).join(' · ')
-      }).join(' / ') : undefined) : undefined,
+      note: mapped ? chain.error ?? (chainNext ? [chainInfo.effects, ...chainInfo.inputs].join(' / ') : undefined) : undefined,
       bodyWork: mapped ? {
         pose: tasks.pose ?? null,
         recut: poseWork.recutGuides,
