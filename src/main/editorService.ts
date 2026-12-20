@@ -28,14 +28,14 @@ import { hashJson } from '../core/hash'
 import type { JsonValue } from '../core/json'
 import { pngUrl, preview } from '../core/stages/pictures'
 import { graphLock, readPinned, versionRef } from '../core/stages/state'
-import { directionDefaults, JOINTS } from '../core/stages/character'
+import { bodyBaseDirection, JOINTS } from '../core/stages/character'
 import { readRecordedInput, traceInputs } from '../core/stages/characterTasks'
 import { stageGraph } from '../core/stages/kinds'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
 import { addRigWeaponChanges } from '../core/stages/rigWeapon'
 import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../shared/bodyPlan'
 import { bodyPartNames, stageBody } from '../shared/bodyWords'
-import { characterViewpoint, MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
@@ -596,8 +596,7 @@ export class EditorSession {
     const touch = origin?.pose?.touch ?? origin?.inputs.find(({ stageId }) => stageId === DEFAULT_STAGE)
       ?? (origin && (await partsSource(this.asset, origin.inputs)).touch)
     if (!touch) return
-    const direction = doc.directions?.base ?? (await readPinned(this.asset, touch)).document.directions?.base
-      ?? characterViewpoint(await directionDefaults(this.asset), this.asset.meta).base
+    const direction = await bodyBaseDirection(this.asset, (await readPinned(this.asset, touch)).document)
     return { touch, width: doc.width, height: doc.height, bodyPlan: assetBodyPlan(this.asset.meta), direction }
   }
 

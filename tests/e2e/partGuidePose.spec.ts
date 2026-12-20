@@ -434,7 +434,7 @@ test('walkfix · 옛 규칙 안내와 단계 지도의 보내기·동작이 1440
       await send.click()
       await expect(map.locator('[data-tab=send]')).toHaveAttribute('aria-current', 'step')
       await motion.click()
-      await expect(page.getByRole('textbox', { name: '만들 동작 이름', exact: true })).toBeVisible()
+      await expect(page.getByRole('textbox', { name: '동작 이름', exact: true })).toBeVisible()
     })
   } finally {
     await f.dispose()

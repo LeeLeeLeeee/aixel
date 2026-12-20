@@ -3,7 +3,7 @@ import { framePng } from '../kinds/run'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterTaskTarget, ConfirmTaskRequest, PoseKeepPreview, PosePrepareRequest, PoseRecutAsk, PoseRecutDecision, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
-import { characterViewpoint, MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { samePlan } from '../../shared/bodyPlan'
 import type { GuideProblem } from '../../shared/partGuides'
 import { PART_CUT_RULE } from '../../shared/rig'
@@ -19,7 +19,7 @@ import { rigSlotIds } from '../methods/pixel/rigFolderIo'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
 import { withStageLocks } from '../stageLock'
-import { directionDefaults, JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
+import { bodyBaseDirection, JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
 import { hasPoseTask } from './characterTaskKinds'
 import { stageGraph } from './kinds'
 import { partColorIds, partColorPreview, preview } from './pictures'
@@ -289,7 +289,6 @@ async function partsOnTouch(s: Snapshot, source: {
   const guideRecut = !fresh && poseGuidesChanged(oldParts, oldSource)
   const oldLayer = oldParts && rigLayer(oldParts)
   const guides = !fresh && oldLayer?.guides ? { ...oldLayer.guides, touch: touchRef } : undefined
-  const direction = touch.directions?.base ?? characterViewpoint(await directionDefaults(asset), asset.meta).base
   if (guides) {
     if (guides.width !== touch.width || guides.height !== touch.height) {
       return { kind: 'failed' as const, error: '울타리의 그림 크기가 달라 이어 쓸 수 없습니다.' }
@@ -297,7 +296,7 @@ async function partsOnTouch(s: Snapshot, source: {
     if (guides.bodyPlan && !samePlan(guides.bodyPlan, modelFit(model))) {
       return { kind: 'failed' as const, error: '울타리의 몸 틀이 달라 이어 쓸 수 없습니다.' }
     }
-    if (guides.direction !== direction) {
+    if (guides.direction !== await bodyBaseDirection(asset, touch)) {
       return { kind: 'failed' as const, error: '울타리의 방향이 달라 이어 쓸 수 없습니다.' }
     }
   }

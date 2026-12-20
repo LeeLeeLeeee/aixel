@@ -61,6 +61,7 @@ import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { POSE_VIEW_NAMES } from '../stage/tasks/PoseFirst'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { checkKey } from '../stage/Cards'
+import { isJointModelCheck } from '../../shared/characterSteps'
 import { PoseParts } from '../stage/tasks/PoseParts'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
@@ -1459,7 +1460,7 @@ export function Editor({
         const strong = jointDrag ? drag !== null : pickedJoint ? j.kind === pickedJoint.kind && j.name === pickedJoint.name
           : j.kind === 'pivot' && j.name === focusedJointId
         const problem = j.kind === 'pivot' && flaggedJoints.has(j.name)
-        return { x: at.x, y: at.y, strong, tone: bodyWork ? problem ? 'problem' as const : 'joint' as const : undefined,
+        return { id: `${j.kind}:${j.name}`, x: at.x, y: at.y, strong, tone: bodyWork ? problem ? 'problem' as const : 'joint' as const : undefined,
           label: (bodyWork ? problem : strong) ? `${j.label} (${at.x}, ${at.y})` : null }
       })
     }
@@ -1686,7 +1687,7 @@ export function Editor({
   // W81 F 자세 확인: the part tools come first; a task can keep only its own tools.
   const partStage = rig?.stage === 'parts'
   const partList = (partStage && !character) || poseView === 'parts'
-  const poseControls = poseView === 'pose' || (partStage && !poseView && !character?.timeline)
+  const poseControls = poseView === 'pose' || (partStage && !poseView && (!character?.timeline || character.tools?.includes('pivot')))
   const wsTools = [...rigTools.map((t) => ({ ...t, key: undefined as string | undefined })), ...TOOLS.map((t) => ({ ...t, key: t.key as string | undefined }))]
     .filter((t) => !character?.tools || character.tools.includes(t.id))
     .filter((t) => !partStage || t.id !== 'finish')
@@ -1955,8 +1956,10 @@ export function Editor({
   const bodyTodo = bodyWork && poseView === 'pose' && character?.todo && !character.todo.secondary
     ? { ...character.todo, secondary: [bodyReview] as [WorkspaceCommand] } : character?.todo
   const canvasBar: CanvasBarProps = {
-    controls: bodyWork && poseView === 'joints' ? <button type="button" className="ws-btn" aria-pressed={jointSymmetry}
-      disabled={comparing} onClick={() => setJointSymmetry(!jointSymmetry)}>대칭으로 옮기기</button>
+    controls: bodyWork && poseView === 'joints' ? <>
+      {bodyWork.aiJoints && <button type="button" className="ws-btn" onClick={bodyWork.aiJoints}>AI로 관절 놓기</button>}
+      <button type="button" className="ws-btn" aria-pressed={jointSymmetry}
+      disabled={comparing} onClick={() => setJointSymmetry(!jointSymmetry)}>대칭으로 옮기기</button></>
       : bodyWork && poseView === 'pose' ? <>
         <details className="ed-body-guide" data-ws-menu>
           <summary className="ws-btn">울타리 ▾</summary>
@@ -2019,12 +2022,14 @@ export function Editor({
     frameId={view.frameId} docHash={view.docHash} onPick={pickJoint} /> : null
   const partChecks = bodyChecks.filter(({ id }) => BODY_QUALITY_CHECKS.has(id))
   const recomposed = bodyChecks.find(({ id }) => id === 'recompose')
-  const jointChecks = bodyChecks.filter(({ id }) => id === 'modelOverlap' || id === 'modelJoints')
+  const jointChecks = bodyChecks.filter(isJointModelCheck)
+  const jointAttention = attention.length + jointChecks.filter(({ id, ok }) =>
+    !ok && (id === 'modelOverlap' || !attention.length)).length
   const findings = bodyChecks.filter(({ id, ok, amount }) => id.startsWith('look-') && !ok && amount !== '지난 결과')
   const weaponMissing = bodyChecks.some(({ id, ok }) => id === 'weapon' && !ok)
   const rail = bodyWork && rig && poseView === 'joints' ? <div className="ed-body-rail">
     <div className="ed-body-row">
-      <strong>확인할 점 {attention.length}</strong>
+      <strong>확인할 점 {jointAttention}</strong>
       {attention.map((joint) => <button className="ws-btn" type="button" key={joint.name} onClick={() => pickJoint(joint)}>{joint.label}</button>)}
       {jointChecks.map((check) => <button className="ws-btn" type="button" key={check.id} title={check.text}
         onClick={() => setPreviewChoice('rig')}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
@@ -2245,7 +2250,8 @@ export function Editor({
         {bodyPopup && bodyWork?.parts ? <section className="ws-pop ed-body-pop" role="dialog"
           aria-label={bodyPopup.kind === 'review' ? '부위 검토' : '부위 도구'} data-ws-menu>
           <button className="ws-btn" type="button" onClick={() => setBodyPopup(null)}>닫기</button>
-          <PoseParts {...bodyWork.parts} key={bodyPopup.finding ?? bodyPopup.kind} display={bodyPopup.kind} initialFinding={bodyPopup.finding} picked={part?.id ?? null} onPick={setPartId}
+          <PoseParts {...bodyWork.parts} rig={rig ? { bones: rig.joints.flatMap(({ kind, name, from, x, y }) =>
+            kind === 'pivot' ? [{ id: name, parent: from, pivot: { x, y } }] : []) } : null} key={bodyPopup.finding ?? bodyPopup.kind} display={bodyPopup.kind} initialFinding={bodyPopup.finding} picked={part?.id ?? null} onPick={setPartId}
             onHover={setHoverPart}
             setMessage={(text) => setNote(text ? { text, refused: false } : null)} />
         </section> : null}

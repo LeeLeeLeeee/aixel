@@ -66,7 +66,7 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
 }>(function BlocksCanvas(p, ref) {
   const scroll = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState({ w: 0, h: 0 })
-  const [zoom, setZoom] = useState<number | null>(null)
+  const [zoom, setZoom] = useState<number | null>(p.startZoom || null)
   const fitZoom = area.w ? Math.max(1, Math.floor(Math.min((area.w - PAD * 2) / p.width, (area.h - PAD * 2) / p.height))) : 1
   const z = zoom ?? fitZoom
   const picW = p.width * z, picH = p.height * z
@@ -82,7 +82,6 @@ export const BlocksCanvas = forwardRef<CanvasRef, {
     watch.observe(box)
     return () => watch.disconnect()
   }, [])
-  useEffect(() => { if (area.w && zoom === null && p.startZoom) setZoom(p.startZoom) }, [area.w])
   const onZoom = p.onZoom
   useEffect(() => { if (area.w) onZoom(z) }, [z, area.w, onZoom])
 

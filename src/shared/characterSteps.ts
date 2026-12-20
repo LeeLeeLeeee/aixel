@@ -2,7 +2,7 @@ import type { CharacterGoal, CharacterTasksView } from './characterTasks'
 import { MANNEQUIN_STAGE } from './mannequin'
 import type { MotionSummary } from './motions'
 import { DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES } from './rig'
-import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw } from './stages'
+import { PIXEL_CHARACTER_BASE, type DesignCandidateRedraw, type StageCheck } from './stages'
 
 export type StepStatus = '끝' | '지금' | '필요' | '추천' | '선택' | '해당 없음'
 export type StepGroup = 'drawing' | 'body' | 'motions' | 'other' | 'game'
@@ -25,6 +25,10 @@ export interface CharacterStep {
 
 const [design, pixel, clean, touch] = PIXEL_CHARACTER_BASE
 const [joints, parts] = RIG_STAGES
+
+export function isJointModelCheck({ id }: Pick<StageCheck, 'id'>): boolean {
+  return id === 'modelJoints' || id === 'modelOverlap'
+}
 
 // game-workbench/app/src/shared/motionNames.json의 idle. 방향별 동작은 원래 이름도 확인한다.
 const idleNames = ['idle', '대기', '서 있기', '서있기', 'stand']
@@ -77,7 +81,7 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
     const calculated = view.pose?.status === 'review' || view.pose?.status === 'confirmed'
     const ready = !needsChoice && !running.has(id) && !row?.heldWhy && (
       kind === 'blocks' && (view.blocks === 'accepted' || calculated || view.pose?.status === 'calculate') ||
-      kind === 'joints' && calculated && !row?.checks?.checks.some(({ id, ok }) => id === 'modelJoints' && !ok)
+      kind === 'joints' && calculated && !row?.checks?.checks.some(({ id, ok }) => isJointModelCheck({ id }) && !ok)
     )
     const confirmed = group === 'body' && version && view.pose?.status === 'confirmed' && !running.has(id)
     const active = !ready && !confirmed && ((needsChoice && changedDraft && !(group === 'body' && version)) || row?.state === 'working' || row?.state === 'review' || running.has(id) || (kind === 'blocks' && view.blocks === 'draft'))

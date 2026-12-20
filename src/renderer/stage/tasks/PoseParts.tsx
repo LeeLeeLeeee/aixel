@@ -30,7 +30,7 @@ export interface PosePart {
   point: CellPoint | null
 }
 
-export function posePartList(parts: StageView | undefined, rig: RunRigSnapshot | null, hiddenParts: readonly PoseHiddenPart[] = []): PosePart[] {
+export function posePartList(parts: StageView | undefined, rig: Pick<RunRigSnapshot, 'bones'> | null, hiddenParts: readonly PoseHiddenPart[] = []): PosePart[] {
   const names = bodyPartNames(parts?.body)
   const painted = new Set(hiddenParts.filter(({ spans }) => spans.some((span) => span.painted && span.width > 0)).map(({ id }) => id))
   return (parts?.partIds ?? []).map((id) => {
@@ -276,7 +276,7 @@ export function PoseParts(p: {
   stages: StageView[]
   parts: StageView
   joints: StageView | undefined
-  rig: RunRigSnapshot | null
+  rig: Pick<RunRigSnapshot, 'bones'> | null
   hiddenParts?: readonly PoseHiddenPart[]
   guideLocked?: boolean
   display?: 'review' | 'tools'
@@ -402,7 +402,7 @@ export function PoseParts(p: {
         {!p.display ? <div className="task-action-buttons">
           <button type="button" className="btn" disabled={editWhy !== null} onClick={() => p.onEditor(PARTS, p.method, undefined, { partId: part?.id })}>편집기에서 관절·부위 고치기</button>
         </div> : null}
-        {!p.display && weaponRow ? (
+        {p.display !== 'review' && weaponRow ? (
           <>
             <p className="hint">{weaponRow.text}</p>
             <p className="hint">{weaponRow.ok ? '지우면 손 끝 복원 · 부위의 픽셀 배치 유지' : '만든 뒤 관절 편집기에서 쥐는 곳과 끝 맞추기'}</p>

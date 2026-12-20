@@ -1187,8 +1187,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       noteKey: end && left ? `press:${left.name}:${end}:${left.stop?.at ?? ''}` : null,
       next: sendOpen ? sendNext : next,
       onDraft: onPoseDraft,
-      // W87: 새 동작 자리는 그림을 고치지 않는다(모형 안내와 한 컷 시험만).
-      tools: [],
+      // 새 동작의 부위 기준에서 붙는 점과 도는 점을 맞춘다.
+      tools: left || job?.running ? [] : ['anchor', 'pivot'],
       // W89 a1: one group, so a narrow window puts the editor's own buttons on a second line, not under the state.
       bar: <div className="wa-bar-group">
         {canShorten && <div className="wa-replan" role="group" aria-label="남길 컷">
@@ -1272,7 +1272,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
         model: () => setPlace({ kind: 'blocks' }), motion: openMotion,
         parts: !joints && partStage ? {
           root, assetId, method: tasks.graph.method, graph: tasks.graph, stages: tasks.stages, parts: partStage, joints: jointStage,
-          rig: null, hiddenParts: tasks.pose?.hiddenParts,
+          hiddenParts: tasks.pose?.hiddenParts,
           guideLocked: !!tasks.pose?.guidesChanged,
           busy: !!busy, setBusy: (working) => setBusy(working ? '부위 확인 중' : null),
           reload: () => reloadPose(true), onEditor: onEditBody, onOpenBody: onBody,
@@ -1627,7 +1627,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
     return (
       <WorkspaceFrame showCanvasBackground root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }]} task="첫 맞춤" {...navigation()}
-        bar={poseWork.bar}
+        bar={<>{poseWork.bar}{place.kind === 'joints' && slots.bodyWork?.aiJoints &&
+          <button type="button" className="ws-btn" onClick={slots.bodyWork.aiJoints}>AI로 관절 놓기</button>}</>}
         state={busy ?? (poseWork.live ? poseWork.state : null) ?? (note && note.at === placeKey(place) ? note.text : null) ?? poseWork.state ?? '모형 맞추기 전'}
         next={next} side={sendBox} tools={null} palette={null} checks={null} info=""
         undo={{ id: 'undo', label: '되돌리기', disabledWhy: '편집 전', run: () => undefined }}

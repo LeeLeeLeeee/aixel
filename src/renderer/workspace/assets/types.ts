@@ -46,7 +46,7 @@ export interface CharacterSlots extends CharacterNavigation {
     aiJoints?: () => void
     model: () => void
     motion: (stageId: string) => void
-    parts?: Omit<ComponentProps<typeof PoseParts>, 'picked' | 'onPick' | 'onHover' | 'setMessage' | 'display' | 'initialFinding'>
+    parts?: Omit<ComponentProps<typeof PoseParts>, 'rig' | 'picked' | 'onPick' | 'onHover' | 'setMessage' | 'display' | 'initialFinding'>
   }
   poseView?: 'joints' | 'parts' | 'pose'
   legacyRig?: boolean

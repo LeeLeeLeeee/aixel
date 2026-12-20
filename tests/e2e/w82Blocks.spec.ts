@@ -129,6 +129,13 @@ async function paintSix(page: Page, view: BlockView, direction = view.base): Pro
   const h = y1 - y0, w = x1 - x0, mx = Math.round((x0 + x1) / 2)
   const headY = y0 + Math.round(h * 0.3), legY = y0 + Math.round(h * 0.62)
   const armL = x0 + Math.round(w * 0.25), armR = x1 - Math.round(w * 0.25)
+  await page.getByRole('button', { name: '보기', exact: true }).click()
+  await page.getByRole('menuitem', { name: /전체 맞춰 보기/ }).click()
+  await expect.poll(async () => {
+    const picture = (await page.locator('.bk-picture').boundingBox())!
+    const area = (await page.locator('.bk-scroll').boundingBox())!
+    return picture.y >= area.y && picture.y + picture.height <= area.y + area.height
+  }).toBe(true)
   await tool(page, '사각형 덩어리').click()
   for (const [name, a, b] of [
     ['머리', { x: x0, y: y0 }, { x: x1, y: headY }],
@@ -140,6 +147,7 @@ async function paintSix(page: Page, view: BlockView, direction = view.base): Pro
   ] as const) {
     await row(page, name).click()
     await dragPixels(page, a, b, d.width)
+    await expect(row(page, name)).toContainText('사각형 1')
   }
 }
 
