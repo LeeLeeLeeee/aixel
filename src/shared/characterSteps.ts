@@ -71,6 +71,15 @@ export function standingMotion<T extends { name: string; version: number | null;
   return named.find(({ version }) => version) ?? named[0]
 }
 
+/**
+ * B9·B13: a character stands in the game once a base-direction 대기 is confirmed, or when its 기준 그림 already carries
+ * one (an old motion named on it). The 지도's 서 있기 and the bundle's 「서 있기 없음」 read it alike.
+ */
+export function standsInGame(motions: readonly { name: string; confirmed: boolean; direction?: boolean }[], baseMotions: readonly string[]): boolean {
+  return baseMotions.some((name) => isGameMotionName(name, 'idle')) ||
+    motions.some(({ name, confirmed, direction }) => confirmed && !direction && isGameMotionName(name, 'idle'))
+}
+
 /** Same exception as startedAtTouch, including imports that later got a pose task. */
 export function usesCharacterMap({ graph, stages }: CharacterTasksView): boolean {
   if (graph.kind !== 'character' || graph.method !== 'pixel' || !stages.length) return false
@@ -139,13 +148,15 @@ export function characterSteps(view: CharacterTasksView, motions: MotionSummary[
   stage('body', 'joints', joints, body)
   stage('body', 'pose', parts, '선택')
   const standing = standingMotion(motions)
-  if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', status: improvement.initialStandRequired ? '필요' : '해당 없음' })
+  const stands = standsInGame(motions.map(({ name, version, direction }) => ({ name, confirmed: !!version, direction: !!direction })), view.baseMotions ?? [])
+  const standRequired = !!improvement.initialStandRequired && !stands
+  if (!standing) steps.push({ id: 'stand', kind: 'stand', group: 'motions', status: standRequired ? '필요' : stands ? '끝' : '해당 없음' })
   for (const m of standing ? [standing, ...motions.filter((item) => item !== standing)] : motions) {
     const busy = running.has(m.stageId)
     const state = stages.get(m.stageId)?.state
     const needsChoice = m.upstreamChanged || state === 'upstream-changed'
     const active = busy || state === 'review' || state === 'working' || (m.draftChanged ?? (needsChoice && m.hasDraft))
-    const status = m.version && !active ? '끝' : m === standing && improvement.initialStandRequired && !m.version ? '필요' : '지금'
+    const status = m.version && !active ? '끝' : m === standing && standRequired && !m.version ? '필요' : '지금'
     steps.push({ id: m.stageId, group: 'motions', kind: m === standing ? 'stand' : 'motion', name: m.name,
       status, version: status === '끝' ? m.version ?? undefined : undefined, running: busy,
       needsChoice, stale: staleConfirmed.has(m.stageId) })

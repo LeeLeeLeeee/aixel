@@ -12,7 +12,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TodoBar } from '../../src/renderer/workspace/assets/TodoBar'
 import { describe, expect, it } from 'vitest'
-import { characterGoal, characterSteps, nextAfterBasis, usesCharacterMap } from '../../src/shared/characterSteps'
+import { characterGoal, characterSteps, nextAfterBasis, standsInGame, usesCharacterMap } from '../../src/shared/characterSteps'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { MotionSummary } from '../../src/shared/motions'
 import type { DesignCandidateRedraw, StageView } from '../../src/shared/stages'
@@ -215,6 +215,18 @@ describe('픽셀 캐릭터 단계 지도', () => {
     expect(kinds(character([...drawing, ...body(2)]), true)).toEqual(['끝', '끝', '끝'])
     expect(kinds(character([...drawing, stage('mannequin'), stage('05-joints'), stage('06-parts')]), true, [{ ...walk, name: '대기', version: 1 }]))
       .toEqual(['선택', '선택', '선택'])
+  })
+
+  it('기준 그림에 이름으로 붙은 대기가 있으면 보내기처럼 서 있기를 인정해 서 있기와 몸 칸을 「필요」로 만들지 않는다', () => {
+    const view = { ...character(drawing), baseMotions: ['idle'] }
+    const steps = characterSteps(view, [], undefined, { initialStandRequired: true })
+    expect(steps.find((s) => s.kind === 'stand')?.status).toBe('끝')
+    expect(steps.filter((s) => s.group === 'body').map((s) => s.status)).toEqual(['선택', '선택', '선택'])
+    expect(nextAfterBasis('stand', steps)).toBe('send')
+    expect(characterSteps(view, [{ ...walk, name: '대기' }], undefined, { initialStandRequired: true }).find((s) => s.kind === 'stand')?.status).toBe('지금')
+    expect(standsInGame([], ['walk'])).toBe(false)
+    expect(standsInGame([{ name: '대기', confirmed: true, direction: true }], [])).toBe(false)
+    expect(standsInGame([{ name: ' Stand ', confirmed: true }], [])).toBe(true)
   })
 
   it('디자인 판과 별개로 고른 시안의 특징 기록과 이미지 개선을 구분한다', () => {
