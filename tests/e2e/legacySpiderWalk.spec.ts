@@ -98,7 +98,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       expect(updated.source).not.toEqual(oldSettings.source)
       expect(updated.model?.cutIds).toEqual(oldSettings.model?.cutIds)
       expect(updated.plan.rows.map(({ durationMs }) => durationMs)).toEqual(oldSettings.plan.rows.map(({ durationMs }) => durationMs))
-      await expect(page.getByRole('button', { name: '동작 만들기', exact: true })).toBeEnabled()
+      await expect(page.getByRole('button', { name: '동작 만들기 · AI', exact: true })).toBeEnabled()
     } finally {
       await app.close()
     }

@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type Locator } from '@playwright/test'
+import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,8 +16,13 @@ import { JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { isBuiltInBodyPlan } from '../../src/shared/bodyPlan'
-import { toStageScreen } from './stageScreen'
 import { expectHitHeight } from './w74LnFixture'
+
+async function openPartChecks(page: Page): Promise<void> {
+  await page.locator('button[data-tab=pose]').click()
+  await page.getByRole('button', { name: '보기', exact: true }).click()
+  await page.getByRole('menuitem', { name: '단계 화면', exact: true }).click()
+}
 
 // M12d 끝난 흐름을 앱에서: 06을 확정한 네발 생쥐의 06 카드에서 「부위로 몸 틀 초안 만들기」를 누르면 가짜 AI가 몸 틀
 // 도구로 초안을 짓고, 카드에 초안 한 줄과 「몸 틀 열기」가 나온다. 몸 틀 편집기의 「확정하고 캐릭터에 쓰기」는 판을
@@ -86,7 +91,7 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
       })
 
       await button('생쥐').click()
-      await toStageScreen(page, '부위')
+      await openPartChecks(page)
       const checks = page.locator('.checks-folded')
       await checks.getByRole('button', { name: '다시 검사', exact: true }).click()
       await expect(checks.getByText('검사 최신', { exact: true })).toBeVisible({ timeout: 60_000 })
@@ -119,7 +124,7 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
           // Reopening also reads the stage with the active run already attached.
           await button('라이브러리').click()
           await button('생쥐').click()
-          await toStageScreen(page, '부위')
+          await openPartChecks(page)
           await expect(line).toHaveText(/^몸 틀 초안 만드는 중 · 부위 \d+개$/)
           await expect(confirm).toBeDisabled()
           await expect(button('2판으로 확정')).toHaveCount(1)
@@ -142,8 +147,9 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
       await expect(button('되돌리기')).toHaveAttribute('title', /꼬리 생쥐 몸 틀/)
       await button('확정하고 캐릭터에 쓰기').click()
       await expect(page.getByText(/모형 작업본을 만들었습니다/)).toBeVisible()
-      await toStageScreen(page, '모형')
-      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await page.getByRole('button', { name: '모형 단계에서 다시 맞추기', exact: true }).click()
+      await expect(page.getByRole('heading', { name: '모형 맞추기', exact: true })).toBeVisible()
+      await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText('꼬리 생쥐 몸 틀 1판')
     } finally {
       await app.close()
     }
@@ -203,7 +209,7 @@ test('U7 06 가려진 곳 부위: 이펙트 부위는 고를 수 없음', async 
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
-      await page.locator('.strip-box[title="부위"]').click()
+      await openPartChecks(page)
       const hidden = page.getByRole('group', { name: '가려진 칸을 그릴 부위' })
       await expect(hidden.getByRole('button', { name: '머리', exact: true })).toHaveCount(1)
     } finally {

@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { openStage } from './w82Tabs'
 import { writeTestSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -46,7 +47,9 @@ test('한 색 여러 장 이펙트를 확정한 뒤 보내면 안내가 뜨고 �
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '흰 섬광', exact: true }).click()
-      await page.locator('.strip-box[title="마무리"]').click()
+      await openStage(page, /^마무리$/)
+      await page.getByRole('button', { name: '보기', exact: true }).click()
+      await page.getByRole('menuitem', { name: '단계 화면으로 열기', exact: true }).click()
       const card = page.locator('.confirm-card')
       const confirm = card.getByRole('button', { name: '1판으로 확정', exact: true })
       await expect(confirm).toBeEnabled()

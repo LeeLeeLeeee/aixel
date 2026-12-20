@@ -21,7 +21,13 @@ import draftControls from '../fixtures/draft-editor/controls.json'
 
 const SIDE = 64
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const confirmDraft = (page: Page, kind: 'scene' | 'paint') =>
+  button(page, kind === 'scene' ? '판 확정' : '배경 지우기로')
 const state = (page: Page) => page.locator('.ed-state')
+const paintState = (page: Page) => page.locator('.f3-paint .ws-state')
+const paintNote = (page: Page) => page.locator('.f3-paint .ws-note')
+const paintHistory = (page: Page, name: '되돌리기' | '다시 하기') =>
+  page.locator('.ws-status').getByRole('button', { name, exact: true })
 
 async function openEditor(kind: 'scene' | 'paint', square = false) {
   registerBuiltinMethods()
@@ -71,7 +77,7 @@ async function openEditor(kind: 'scene' | 'paint', square = false) {
     await button(page, name).click()
     if (!scene) await page.getByRole('button', { name: /다듬기/ }).click()
     await button(page, scene ? '3D 모델 편집' : '2D 편집기 열기').click()
-    await expect(button(page, '판 확정')).toBeEnabled()
+    await expect(confirmDraft(page, kind)).toBeEnabled()
 
     const externalEdit = async (reason: string, color = '#00bb00') => {
       if (scene) {
@@ -96,10 +102,10 @@ async function openEditor(kind: 'scene' | 'paint', square = false) {
   }
 }
 
-async function record(page: Page, step: string) {
+async function record(page: Page, kind: 'scene' | 'paint', step: string) {
   return {
     step, confirmation: await state(page).innerText(), run: await page.locator('.ed-run-text').innerText(),
-    confirm: await button(page, '판 확정').isEnabled(), undo: await button(page, '되돌리기').isEnabled(),
+    confirm: await confirmDraft(page, kind).isEnabled(), undo: await button(page, '되돌리기').isEnabled(),
     redo: await button(page, '다시 하기').isEnabled()
   }
 }
@@ -130,9 +136,14 @@ async function pauseIpc(app: ElectronApplication, channel: string, before = fals
 
 for (const kind of ['scene', 'paint'] as const) {
   test(kind + ' editor keeps the recorded draft controls and reloads a change from disk', async () => {
-    const { app, page, target, externalEdit, close } = await openEditor(kind)
+    const { app, page, target, paintStore, externalEdit, close } = await openEditor(kind)
     try {
-      const rows = [await record(page, '막 연 때')]
+      const rows = kind === 'scene' ? [await record(page, kind, '막 연 때')] : []
+      if (kind === 'paint') {
+        await expect(paintState(page)).toHaveText('확정한 판 없음')
+        await expect(paintHistory(page, '되돌리기')).toBeDisabled()
+        await expect(paintHistory(page, '다시 하기')).toBeDisabled()
+      }
       const run: RunView = {
         runId: 'running-test', number: 1, target, state: 'running', task: { kind: 'stage' },
         worker: { type: 'app', job: 'script', name: '시험' }, stopping: false, ahead: null,
@@ -146,29 +157,69 @@ for (const kind of ['scene', 'paint'] as const) {
         renderer.send(channel, { ...run, runId: 'newer-test', number: 2, state: 'failed' })
         renderer.send(channel, run)
       }, { channel: RUN_IPC.changed, run })
-      await expect(page.locator('.ed-run-text')).toHaveText('AI 실행 중')
-      if (kind === 'scene') {
-        await button(page, '모델 X축 회전').press('ArrowRight')
-      } else {
+      if (kind === 'paint') {
+        await expect(paintState(page)).toHaveText('AI 실행 중')
+        await button(page, '도구·레이어 설정').click()
         const name = page.getByLabel('레이어 이름')
         await name.fill('불꽃')
         await name.press('Enter')
+        await expect(paintHistory(page, '되돌리기')).toBeEnabled()
+        await expect(paintHistory(page, '다시 하기')).toBeDisabled()
+        await expect(confirmDraft(page, kind)).toBeEnabled()
+        await expect(paintState(page)).toHaveText('AI 실행 중')
+        await expect.poll(async () => (await paintStore.readDraft()).document.layers[0].name).toBe('불꽃')
+        await button(page, '닫기').click()
+        await paintHistory(page, '되돌리기').click()
+        await expect(paintHistory(page, '되돌리기')).toBeDisabled()
+        await expect(paintHistory(page, '다시 하기')).toBeEnabled()
+        await expect(confirmDraft(page, kind)).toBeEnabled()
+        await expect(paintState(page)).toHaveText('AI 실행 중')
+        await expect.poll(async () => (await paintStore.readDraft()).document.layers[0].name).toBe('등불')
+        expect(await paintStore.listVersions()).toEqual([])
+
+        const reopen = async () => {
+          await page.locator('.ws-tabs .ws-tab').filter({ has: page.locator('.ws-tab-name', { hasText: /^다듬기$/ }) }).click()
+          await button(page, '2D 편집기 열기').click()
+        }
+        const hash = documentHash((await paintStore.readDraft()).document)
+        await confirmDraft(page, kind).click()
+        await expect.poll(() => paintStore.listVersions()).toEqual([1])
+        expect((await paintStore.latestVersion())?.documentHash).toBe(hash)
+        await reopen()
+        await expect(paintState(page)).toHaveText('확정한 1판')
+        await expect(paintHistory(page, '되돌리기')).toBeDisabled()
+        await expect(paintHistory(page, '다시 하기')).toBeEnabled()
+        await confirmDraft(page, kind).click()
+        await reopen()
+        expect(await paintStore.listVersions()).toEqual([1])
+
+        await externalEdit('외부 수정')
+        await expect(paintHistory(page, '되돌리기')).toBeEnabled()
+        await expect(paintHistory(page, '다시 하기')).toBeDisabled()
+        await expect(paintState(page)).toHaveText('확정한 1판')
+        await expect(confirmDraft(page, kind)).toBeEnabled()
+        await expect.poll(() => page.locator('.pe-canvas').evaluate((canvas: HTMLCanvasElement) =>
+          [...canvas.getContext('2d')!.getImageData(8, 8, 1, 1).data])).toEqual([0, 187, 0, 255])
+        return
       }
+
+      await expect(page.locator('.ed-run-text')).toHaveText('AI 실행 중')
+      await button(page, '모델 X축 회전').press('ArrowRight')
       await expect(button(page, '되돌리기')).toBeEnabled()
       await expect(state(page)).toHaveText(draftControls[1].confirmation)
-      rows.push(await record(page, '고친 뒤'))
+      rows.push(await record(page, kind, '고친 뒤'))
 
       await button(page, '되돌리기').click()
       await expect(button(page, '다시 하기')).toBeEnabled()
-      rows.push(await record(page, '되돌린 뒤'))
+      rows.push(await record(page, kind, '되돌린 뒤'))
 
-      await button(page, '판 확정').click()
+      await confirmDraft(page, kind).click()
       await expect(state(page)).toHaveText('이미 확정한 판입니다.')
-      rows.push(await record(page, '확정한 뒤'))
+      rows.push(await record(page, kind, '확정한 뒤'))
 
       await externalEdit('외부 수정')
-      await expect(button(page, '판 확정')).toBeEnabled()
-      rows.push(await record(page, '다른 곳에서 고친 뒤'))
+      await expect(confirmDraft(page, kind)).toBeEnabled()
+      rows.push(await record(page, kind, '다른 곳에서 고친 뒤'))
       expect(rows).toEqual(draftControls)
     } finally {
       await close()
@@ -177,19 +228,22 @@ for (const kind of ['scene', 'paint'] as const) {
 }
 
 test('paint editor ignores undo and confirmation while the brush is held', async () => {
-  const { page, paintStore, close } = await openEditor('paint')
+  const kind = 'paint'
+  const { page, paintStore, close } = await openEditor(kind)
   try {
     const canvas = page.locator('.pe-canvas')
-    await canvas.click({ position: { x: 85, y: 85 } })
-    await expect(button(page, '되돌리기')).toBeEnabled()
-    await expect(button(page, '판 확정')).toBeEnabled()
+    const bounds = await canvas.boundingBox()
+    if (!bounds) throw new Error('붓을 쓸 캔버스가 없습니다.')
+    await canvas.click({ position: { x: bounds.width / 4, y: bounds.height / 4 } })
+    await expect(paintHistory(page, '되돌리기')).toBeEnabled()
+    await expect(confirmDraft(page, kind)).toBeEnabled()
     const before = await paintStore.readDraft()
-    await canvas.hover({ position: { x: 165, y: 165 } })
+    await canvas.hover({ position: { x: bounds.width * 3 / 4, y: bounds.height * 3 / 4 } })
     await page.mouse.down()
     // Keep the pointer held while sending the keyboard and button actions.
-    await button(page, '되돌리기').press('Control+z')
-    await button(page, '판 확정').evaluate((el: HTMLButtonElement) => el.click())
-    await expect(button(page, '판 확정')).toBeEnabled()
+    await paintHistory(page, '되돌리기').press('Control+z')
+    await confirmDraft(page, kind).evaluate((el: HTMLButtonElement) => el.click())
+    await expect(confirmDraft(page, kind)).toBeEnabled()
     await page.mouse.up()
     await expect.poll(async () => (await paintStore.readDraft()).history.done.length).toBe(2)
     const after = await paintStore.readDraft()
@@ -229,9 +283,10 @@ test('half-turn of an unchanged square still checks for a newer draft', async ()
     const canvas = page.locator('.pe-canvas')
     const pixel = (at: number) => canvas.evaluate((element: HTMLCanvasElement, n) =>
       [...element.getContext('2d')!.getImageData(n, n, 1, 1).data], at)
-    const status = page.locator('.pe-status')
+    const status = paintNote(page)
     const changed = '그사이 작업본이 바뀌었습니다. 다시 읽고 고쳐 주세요.'
     await button(page, '이동·변형').click()
+    await button(page, '도구·레이어 설정').click()
     const halfTurn = async () => {
       const handle = await button(page, '그림 회전').boundingBox()
       if (!handle) throw new Error('회전 손잡이가 없습니다.')
@@ -258,7 +313,8 @@ test('half-turn of an unchanged square still checks for a newer draft', async ()
     await expect.poll(() => pixel(20)).toEqual([170, 0, 0, 255])
     await halfTurn()
     await page.mouse.up()
-    await expect(status).toHaveText('작업본')
+    await expect(status).toBeEmpty()
+    await expect(paintState(page)).toHaveText('확정한 판 없음')
     await expect(button(page, '변형 적용')).toBeDisabled()
     expect((await paintStore.readDraft()).history.done).toHaveLength(2)
 
@@ -289,7 +345,8 @@ test('slow paint reads cannot replace a newer picture or leave bitmaps open afte
     await expect.poll(pixel).toEqual([0, 187, 0, 255])
     await older.resume()
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await expect(page.locator('.pe-status')).toHaveText('작업본')
+    await expect(paintNote(page)).toBeEmpty()
+    await expect(paintState(page)).toHaveText('확정한 판 없음')
     expect(await pixel()).toEqual([0, 187, 0, 255])
 
     await page.evaluate(() => {
@@ -324,7 +381,7 @@ test('slow paint reads cannot replace a newer picture or leave bitmaps open afte
     await externalEdit('닫기 전 읽기', '#dd00dd')
     await expect.poll(heldWidth).toBe(SIDE)
     await button(page, '라이브러리').click()
-    await expect(page.locator('.pe-app')).toHaveCount(0)
+    await expect(page.locator('.pe-canvas')).toHaveCount(0)
     await releaseBitmap()
     await expect.poll(heldWidth).toBe(0)
     expect(await page.evaluate(() => (window as ProbeWindow).bitmapProbe.keep?.width)).toBe(0)

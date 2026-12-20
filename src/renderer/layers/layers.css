@@ -114,6 +114,9 @@
 .layer-row-character .layer-state { color: #9fb3c8; }
 /* W74 e2eA: 「게임에서」 is its own tab now, so no rule separates it from 「재생」. */
 .side-game { display: flex; flex-direction: column; gap: 6px; }
+/* 게임 입력이 공간을 더 쓰면 레이어 미리보기가 먼저 줄어듭니다. */
+.layer-main-effect .layer-side:has(.side-game) .layer-alone { min-height: 0; object-fit: contain; }
+.layer-main-effect .side-scroll:has(.side-game) { flex: 1 0 auto; }
 .side-game .side-note { min-height: 2lh; margin: 0; }
 .repeat-cast { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #5d9cf0; }
 

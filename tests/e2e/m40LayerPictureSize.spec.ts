@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { openStage as openStageTab } from './w82Tabs'
 import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -81,7 +82,7 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '시험 폭포', exact: true }).click()
-      await page.locator('.strip-box[title="레이어 편집"]').click()
+      await openStageTab(page, /^레이어 편집$/)
 
       const editor = page.getByTestId('layer-editor')
       const row = editor.getByTestId('layer-row-stream')

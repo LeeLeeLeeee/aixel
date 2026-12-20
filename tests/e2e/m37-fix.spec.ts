@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { openStage as openStageTab } from './w82Tabs'
 import { writeTestSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -51,7 +52,7 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
-      await page.locator('.strip-box[title="레이어 편집"]').click()
+      await openStageTab(page, /^레이어 편집$/)
       await expect(page.getByTestId('layer-editor')).toBeVisible()
       await expect(page.getByTestId('layer-row-spray')).toHaveCount(0)
 
@@ -64,15 +65,16 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
       await expect(page.getByTestId('layer-editor').getByRole('button', { name: '되돌리기', exact: true })).toBeDisabled()
 
       // ① 앞 판 고르기 카드가 오른쪽에 보이고, 고르면 확정할 수 있습니다. 「다시 요청」 카드는 없습니다.
-      const side = page.locator('.stage-side')
+      await page.getByRole('toolbar', { name: '단계와 도구 값' }).getByRole('button', { name: '설정', exact: true }).click()
+      const side = page.locator('.f3-side')
       await expect(side.getByRole('heading', { name: '앞 판 바뀜' })).toBeVisible()
       await expect(side.getByRole('heading', { name: '다시 요청' })).toHaveCount(0)
       await side.getByRole('button', { name: /그대로 쓰기/ }).click()
       await expect(side.getByRole('heading', { name: '앞 판 바뀜' })).toHaveCount(0)
-      const confirm = side.getByRole('button', { name: /로 확정$/ })
+      const confirm = page.getByRole('button', { name: '1판으로 확정', exact: true })
       await expect(confirm).toBeEnabled()
       await confirm.click()
-      await expect(page.locator('.strip-box[title="레이어 편집"]')).toContainText('1판')
+      await expect.poll(async () => (await new StageStore(asset, '04-layers').listVersions())).toEqual([1])
     } finally {
       await app.close()
     }
