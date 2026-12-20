@@ -1,0 +1,2 @@
+- 5차 실험 사본 `~/agent-lab/_lead/w100/pixeldraw/test5`
+- 7차 실험 사본 `~/agent-lab/_lead/w100/pixeldraw/test7`

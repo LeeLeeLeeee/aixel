@@ -1,0 +1,5 @@
+{
+  "maxConcurrent": 8,
+  "shadowShoulderRatio": 0.65,
+  "minShadowRadius": 1
+}

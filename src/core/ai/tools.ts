@@ -1,3 +1,4 @@
+import { assertMotionCells } from '../stages/motionLocks'
 import { readAiBase } from '../aiDraft'
 import { isTileKind } from '../kinds/tileStages'
 import { rejectedTileCells, TILE_PROTECTION_TEXT } from '../kinds/tileProtection'
@@ -97,6 +98,7 @@ async function applyCells(
   scale: number | undefined
 ): Promise<ToolOutput> {
   const selectedLayer = ctx.key.scope?.layerId
+  if (ctx.key.motionLocks) assertMotionCells(ctx.key.motionLocks, args.layer, cells)
   if (selectedLayer && args.layer !== selectedLayer) throw new Error('이 실행은 고른 레이어만 고칠 수 있습니다.')
   if (cells.length === 0) return { text: `바꿀 칸이 없어 아무것도 하지 않았습니다. 문서 해시 그대로: ${args.baseHash}`, images: [] }
   if (ctx.key.scope?.painted) {

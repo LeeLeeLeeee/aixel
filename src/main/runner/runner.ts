@@ -1,3 +1,4 @@
+import pixelize from '../../../resources/stages/pixelize.json'
 import { errorCodeFor, PAINTED_SIZE_ERROR } from '../../core/errorCauses'
 import { imageModerationBlocked, type ErrorCode } from '../../shared/errors'
 import { checkSuperseded } from '../../shared/checkSuperseded'
@@ -1086,6 +1087,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return runScript(l, prepared)
     }
     const choice = request.worker.choice
+    if (prepared && request.task.kind === 'stage' && request.task.polish) return launchPolish(l, prepared, choice)
     const { process } = l
     const design = view.target.stageId === '01-design' && request.task.kind !== 'check' && opts.bridge.prepareDesignRun
     const designRun = method?.generation ? { ...method.generation, prompt: method.prompt } : design && prepared ? await design(prepared, l.workDir) : null
@@ -1397,6 +1399,41 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       },
       output: (line) => writeOutput(l, line)
     })
+
+  const launchPolish = async (l: AssetLive<P, S>, prepared: P, choice: RunChoice): Promise<void> => {
+    const { view } = l.record
+    const run = opts.bridge.polishMotion
+    if (!run || !l.record.aiDraft) return finishFailed(l, '다듬을 동작 초안이 없습니다.', null)
+    const abort = new AbortController()
+    l.process.abort = abort
+    const { signal } = abort
+    try {
+      const url = await opts.mcpUrl()
+      const document = await run(prepared, {
+        keys: opts.keys, signal, runId: view.runId, folder: l.workDir,
+        edit: async ({ token, cwd, prompt, images }) => {
+          const edit = pictureRun(choice, cwd, { signal, path: opts.toolPaths?.[choice.tool],
+            pixelization: { url, token, timeoutSeconds: pixelize.timeoutSeconds } }, false)
+          await edit({ prompt, images })
+        },
+        progress: (done, total) => {
+          note(l, `다듬는 중 ${done}/${total}`)
+          l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done, total } }
+          emit(l)
+        }
+      })
+      signal.throwIfAborted()
+      const store = openAiDraft(prepared.asset, view.target.stageId, view.runId)
+      const draft = await store.readDraft()
+      await store.replaceDraft(document, `run:${view.runId}`, { inputs: prepared.inputs ?? [], startedFrom: null, runId: view.runId },
+        draft, () => signal.throwIfAborted())
+      if (l.cancelRequested) return finishCanceled(l)
+      await finishDone(l, '다듬은 컷을 비교하고 받아 주세요.', 'waiting')
+    } catch (error) {
+      if (l.cancelRequested) return finishCanceled(l)
+      await finishFailed(l, '동작을 다듬지 못했습니다.', errorText(error), errorCodeFor(error, 'unknown'))
+    }
+  }
 
   const runScript = async (l: Live<P, S>, prepared: P): Promise<void> => {
     const run = opts.bridge.runPixelStage
@@ -1730,6 +1767,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.record.view = { ...l.record.view, stopping: true, cancelReason: reason }
     emit(l)
     // The key goes first: from here on the run writes nothing, and a save under way finishes before this resolves.
+    if (l.record.view.task.kind === 'stage' && l.record.view.task.polish) l.process.abort?.abort()
     const keyCut = cutKey(l)
     if (onQuit) {
       // Revocation has already cut access. Signal now even if an admitted save is still draining.

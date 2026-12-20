@@ -1,0 +1,122 @@
+import type { Point } from '../methods/pixel/document'
+import { pixelAt, type Rgba } from '../png'
+import { opaque, type MotionPart } from './motionLocks'
+
+export interface MotionTargets {
+  feet: Record<string, Point>
+  support: string[]
+}
+
+function holes(owner: string[], width: number, height: number) {
+  const outside = new Set<number>()
+  const visit = (i: number) => {
+    if (!owner[i]) outside.add(i)
+  }
+  for (let x = 0; x < width; x++) {
+    visit(x)
+    visit(width * (height - 1) + x)
+  }
+  for (let i = 0; i < owner.length; i += width) {
+    visit(i)
+    visit(i + width - 1)
+  }
+  // Set iteration also visits cells reached while flooding.
+  for (const i of outside) {
+    if (i % width) visit(i - 1)
+    if ((i + 1) % width) visit(i + 1)
+    if (i >= width) visit(i - width)
+    if (i + width < owner.length) visit(i + width)
+  }
+  let count = 0
+  for (let i = 0; i < owner.length; i++) if (!owner[i] && !outside.has(i)) count++
+  return count
+}
+
+/** A strict majority of original pelvis cells must match at zero displacement.
+ * A competing translation with the same score makes the centre indeterminate. */
+function centered(base: Rgba, now: Rgba) {
+  const { width, height } = base
+  const groups = new Map<string, number[]>()
+  let count = 0
+  let matches = 0
+  for (let i = 0; i < width * height; i++) {
+    const x = i % width
+    const y = Math.floor(i / width)
+    if (opaque(now, i)) {
+      const color = pixelAt(now, x, y)!
+      if (!groups.has(color)) groups.set(color, [])
+      groups.get(color)!.push(i)
+    }
+    if (!opaque(base, i)) continue
+    count++
+    if (pixelAt(base, x, y) === pixelAt(now, x, y)) matches++
+  }
+  if (matches <= count / 2) return false
+  if (matches === count && groups.size && [...groups.values()].reduce((n, g) => n + g.length, 0) === count) return true
+  const votes = new Map<number, number>()
+  for (let i = 0; i < width * height; i++) {
+    if (!opaque(base, i)) continue
+    const x = i % width
+    const y = Math.floor(i / width)
+    for (const j of groups.get(pixelAt(base, x, y)!) ?? []) {
+      if (i === j) continue
+      const shift = (Math.floor(j / width) - y) * width * 2 + j % width - x
+      const score = (votes.get(shift) ?? 0) + 1
+      if (score >= matches) return false
+      votes.set(shift, score)
+    }
+  }
+  return true
+}
+
+/** Parts ordered back to front. A covered shoe still counts for floor and support. */
+export function motionResultChecks(parts: MotionPart[], target: MotionTargets, pelvis: Rgba, palette: string[]) {
+  const { width, height } = pelvis
+  const owners = new Array<string>(width * height)
+  const visible: Record<string, number> = {}
+  const sole: Record<string, Point> = {}
+  const allowed = new Set(palette)
+  let foreign = 0
+  for (const { bone, image } of parts) {
+    const bottom: number[] = []
+    visible[bone] = 0
+    for (let i = 0; i < owners.length; i++) {
+      if (!opaque(image, i)) continue
+      owners[i] = bone
+      const x = i % width
+      const y = Math.floor(i / width)
+      if (!allowed.has(pixelAt(image, x, y)!.slice(0, 7))) foreign++
+      if (!target.feet[bone]) continue
+      if (sole[bone]?.y !== y) bottom.length = 0
+      bottom.push(x)
+      sole[bone] = { x: bottom[Math.floor(bottom.length / 2)], y }
+    }
+  }
+  const last: Record<string, number> = {}
+  let legBottom: number | null = null
+  owners.forEach((id, i) => {
+    visible[id]++
+    last[id] = Math.floor(i / width)
+    if (id.startsWith('leg_')) legBottom = last[id]
+  })
+  const feet = Object.keys(target.feet)
+  const support = target.support
+  const hiddenContacts = support.filter(id => {
+    const p = target.feet[id]
+    return p && owners[p.y * width + p.x] !== id
+  })
+  const hiddenProps = parts.filter(p => p.prop && !visible[p.bone]).map(p => p.id)
+  const visibleSoles = feet.filter(id => sole[id]?.y === target.feet[id].y && visible[id] && last[id] !== sole[id].y)
+    .map(id => ({ id, difference: sole[id].y - last[id] }))
+  const summary = { visible, feet, support, hands: Object.keys(visible).filter(id => id.startsWith('hand_')), legBottom,
+    soleBottom: feet.length ? Math.max(...feet.map(id => target.feet[id].y)) : null }
+  const center = parts.find(p => p.bone === 'pelvis')
+  const checks = {
+    빈칸: holes(owners, width, height),
+    중심: center && centered(pelvis, center.image) ? 0 : 1,
+    바닥: feet.filter(id => sole[id]?.y !== target.feet[id].y).length,
+    디딤: support.filter(id => !sole[id] || sole[id].x !== target.feet[id].x || sole[id].y !== target.feet[id].y).length,
+    '팔레트 밖 색': foreign
+  }
+  return { checks, hiddenContacts, hiddenProps, visibleSoles, summary }
+}

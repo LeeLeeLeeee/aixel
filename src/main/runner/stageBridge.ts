@@ -12,6 +12,7 @@ import { openAsset, type AssetHandle } from '../../core/asset'
 import { openLibrary } from '../../core/library'
 import type { BlobStore } from '../../core/blobs'
 import type { TileRunOptions } from '../../core/kinds/tileRun'
+import type { PolishOptions } from '../../core/stages/motionPolish'
 import type { KindArtifacts } from '../../core/stages/kinds'
 import type { MethodScriptResult } from '../../core/stages/methodScript'
 import type { PixelDocument } from '../../core/methods/pixel/document'
@@ -76,6 +77,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.
    */
   prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; command?: string[]; images?: string[]; notice?: string }>
+  polishMotion?(prepared: P, options: Pick<PolishOptions, 'keys' | 'signal' | 'runId' | 'folder' | 'edit' | 'progress'>): Promise<PixelDocument>
   regionReferenceImages?(prepared: P, runDir: string): Promise<string[]>
   prepareStageCli?(prepared: P, runDir: string): Promise<{
     prompt: string; write?: boolean; imagesOnly?: boolean; textOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; reviewGroups?: { prompt: string; images: string[] }[]; withMcp?: boolean

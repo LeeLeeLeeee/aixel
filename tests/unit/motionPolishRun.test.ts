@@ -1,0 +1,93 @@
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { KeyRing } from '../../src/core/ai/keys'
+import { callTool } from '../../src/core/ai/tools'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { runMotionPolish, type PolishPlan } from '../../src/core/stages/motionPolish'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+async function setup(n: number) {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  const mask = blankImage(6, 4)
+  setPixel(mask, 1, 1, DARK)
+  const image = await asset.blobs.put(encodePng(mask), 'png')
+  const raw = pixelDocument(6, 4, [DARK, RED])
+  raw.frames = Array.from({ length: n }, (_, i) => ({ id: `f${i + 1}`, durationMs: 100 }))
+  const body = raw.layers[0]
+  if (body.kind !== 'pixel') throw new Error()
+  for (const f of raw.frames) body.cels[f.id] = { x: 0, y: 0, z: 0, image }
+  const plan: PolishPlan = {
+    action: '걷기', direction: 'se', loop: true, raw, shaded: raw, reference: image,
+    info: { body: { bone: 'pelvis' } }, allowed: { body: [DARK, RED] },
+    cuts: raw.frames.map(({ id }, i) => ({ id, key: i % 2 === 0, pose: image, anchors: [], rear: [], feet: {}, support: [] }))
+  }
+  const keys = new KeyRing()
+  const job = { cuts: raw.frames.map(f => f.id) }
+  async function options(runId: string, edit: Parameters<typeof runMotionPolish>[3]['edit']) {
+    const folder = join(asset.dir, 'runs', runId, 'work')
+    await mkdir(folder, { recursive: true })
+    return { asset, keys, folder, runId, stageId: '04-touch', resourceRoot: process.cwd(), edit,
+      signal: new AbortController().signal, progress: () => {}, shade: async (doc: PixelDocument) => doc }
+  }
+  return { asset, plan, raw, keys, job, options }
+}
+
+it('키 컷이 완성된 뒤 양옆 그림을 보내고, 중단 후에는 남은 컷만 부른다', async () => {
+  const { asset, plan, raw, keys, job, options } = await setup(4)
+  const calls: string[] = []
+  const tokens: string[] = []
+  const first = await options('first', async ({ token, images }) => {
+    const key = keys.resolve(token)
+    const frame = key.cuts![0]
+    calls.push(frame)
+    tokens.push(token)
+    if (frame === 'f3' && key.runId === 'first') throw new Error('호출 실패')
+    expect(images).toHaveLength(frame === 'f1' || frame === 'f3' ? 4 : 6)
+    for (const neighbor of images.slice(4)) expect(pixelAt(decodePng(await readFile(neighbor)), 1, 1)).toBe(RED)
+    const base = (await new StageStore<PixelDocument>(asset, key.aiDraft!).readDraft()).document
+    await callTool({ key, isLive: () => keys.isLive(token) }, 'pixel_set_cells', {
+      layer: 'body', frame, baseHash: documentHash(base), reason: '시험', cells: [{ x: 1, y: 1, before: DARK, after: RED }]
+    })
+  })
+  await expect(runMotionPolish(plan, raw, job, first)).rejects.toThrow('1/4컷')
+  expect(calls.sort()).toEqual(['f1', 'f3'])
+  const resume = { ...job, resume: 'first' }
+  const second = await options('second', first.edit)
+  await expect(runMotionPolish(plan, raw, { ...resume, reason: '다른 요청' }, second)).rejects.toThrow('기준')
+  const { result } = await runMotionPolish(plan, raw, resume, second)
+  expect(calls[2]).toBe('f3')
+  expect(calls.slice(3).sort()).toEqual(['f2', 'f4'])
+  expect(tokens.some(t => keys.isLive(t))).toBe(false)
+  expect(result).not.toEqual(raw)
+})
+
+it('여러 방향에서 동시에 요청해도 8개까지만 돌리고, 멈춘 대기 컷은 시작하지 않는다', async () => {
+  const { plan, raw, job, options } = await setup(8)
+  plan.cuts.forEach(c => { c.key = true })
+  let unblock!: () => void
+  const wait = new Promise<void>(resolve => { unblock = resolve })
+  let ready!: () => void
+  const full = new Promise<void>(resolve => { ready = resolve })
+  let count = 0
+  const first = await options('se', async () => {
+    if (++count === 8) ready()
+    await wait
+  })
+  const second = await options('ne', async () => { count++ })
+  const controller = new AbortController()
+  const work = runMotionPolish(plan, raw, job, first)
+  await full
+  const other = runMotionPolish({ ...plan, direction: 'ne' }, raw, job, { ...second, signal: controller.signal, progress: () => setImmediate(() => controller.abort()) })
+  await expect(other).rejects.toThrow(/abort/i)
+  unblock()
+  await work
+  expect(count).toBe(8)
+})
