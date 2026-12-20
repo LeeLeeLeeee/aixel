@@ -992,7 +992,9 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       running.add(m.direction.of === pathBase?.name ? pathBase.stageId : motions.find((base) => base.name === m.direction?.of)?.stageId ?? 'new')
     }
     const goal = characterGoal(tasks, list.motions)
-    const map = characterSteps({ ...tasks, goal }, motions, running, picked ? {
+    const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
+    const directionMotion = list.motions.find((m) => m.direction && m.stageId === (directStage ?? motionStage))
+    const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, picked ? {
       record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped'
     } : undefined)
     const directionInput = tasks.graph.stages.find((s) => s.id === DIRECTIONS_STAGE)?.inputs[0]
@@ -1001,9 +1003,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       '01-design': 'design', '02-pixel': 'pixelize', '03-clean': 'touch', '04-touch': 'touch',
       [MANNEQUIN_STAGE]: 'blocks', [JOINTS]: 'joints', [PARTS]: 'pose', send: 'send'
     }
-    const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
     const active = sendOpen ? 'send' : directStage ? (isMotionStage(directStage) ? directStage : stageSteps[directStage] ?? 'directions')
-      : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
+      : blocks ?? (place.kind === 'new' ? 'new' : motionStage ?? place.kind)
     const current = map.some((s) => s.id === active) ? active : 'new'
     const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
       ...Object.entries(designTabs(tab('design'), root, assetId)),
@@ -1017,19 +1018,22 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
     const relevant = motionStage ? stageRuns : runs.filter((r) => {
+      if (directStage) return r.target.stageId === directStage
       if (place.kind === 'new') return r === selectedRun
       if (blocks) return r.task.kind === 'blocks' && !!r.task.transfer === (blocks === 'blocks')
       return (current === 'joints' || current === 'pose') && r.target.stageId === MANNEQUIN_STAGE && r.task.kind !== 'blocks'
     })
     const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
+    const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
+      : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
     return { tasks: [], asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
-      stageId: place.kind === 'stage' && want.kind === 'stage' ? want.stageId : blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage,
+      stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
       onDetail: place.kind === 'pose' || place.kind === 'joints' ? () => onOld(editorStage, editorStage) : undefined,
       reload: () => { void load(); game.reload() }
     }, goal: { value: goal, set: async (value) => {
       await window.aixelMotions.setGoal({ root, assetId }, value)
       await load()
-    } }, todo: { current, name, keyboardTarget, run, history: runs, running: place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined }, map: map.map((s) => {
+    } }, todo: { current, name, keyboardTarget, run, history: runs, running: waiting }, map: map.map((s) => {
       const action = actions.get(s.id)
       const lock = action?.disabledWhy ? s.kind === 'new' ? mapWords.bodyFirst : s.group === 'body' ? mapWords.modelFirst : action.disabledWhy : null
       // 손질은 픽셀 원본을 준비하는 화면도 맡는다. 준비 전에도 그곳에서 시작할 수 있다.

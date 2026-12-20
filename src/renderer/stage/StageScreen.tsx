@@ -400,7 +400,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // Read 할 일 again after the asset's check settings change.
   const [checksOpen, setChecksOpen] = useState(false)
   const [openCheckSettings, setOpenCheckSettings] = useState(0)
-  const mapped = !!useContext(CharacterStageContext)?.map
+  const navigation = useContext(CharacterStageContext)
+  const mapped = !!navigation?.map
   const showCheckSettings = (): void => {
     if (mapped) setOpenCheckSettings((n) => n + 1)
     else setChecksOpen(true)
@@ -918,6 +919,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   ) : null
   const rig = useRigActions({
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
+    todoRunId: mapped ? navigation?.todo?.run?.runId : undefined,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
     onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, { partId: hiddenPartId ?? undefined, showHidden: true }) : null
   })

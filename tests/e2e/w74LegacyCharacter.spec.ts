@@ -9,7 +9,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { CLEAN, JOINTS, PIXEL, TOUCH, readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
-import { readMotion, recordMotionReview } from '../../src/core/stages/motions'
+import { readMotion, recordMotionReview, settingsPath } from '../../src/core/stages/motions'
 import { versionRef } from '../../src/core/stages/state'
 import { seedTouch } from '../fixtures/rigCharacter'
 import { pauseIpc } from './taskFixture'
@@ -232,29 +232,43 @@ test('W100 B3 · 앞선 디자인 판 열기를 취소하면 지운 곳과 되�
   }
 })
 
-test('W100 B3 · 할 일에서 연 걷기 편집기는 지도에서 걷기를 고른다', async () => {
+test('W100 B3 · 할 일에서 연 기본·방향별 걷기 편집기는 지도에서 해당 동작을 고른다', async () => {
   const f = await lnFixture('할 일에서 걷기 열기', onboarding)
   try {
     const asset = await openAsset(f.library, tolId)
     const stageId = `motion-${asset.meta.motions['걷기']}`
     const walk = new StageStore<PixelDocument>(asset, stageId)
-    const { document } = await walk.readDraft()
-    await recordMotionReview(walk, documentHash(document), (await readMotion(walk)).source,
-      'codex', '1번째 보기 · 확인\n- 1번 컷 · 시험 컷 지적 (작은 문제)', [])
+    const { document, origin } = await walk.readDraft()
+    const settings = await readMotion(walk)
+    const directionId = 'bdbf970d-e673-4b24-94c9-856b09464d35'
+    const direction = new StageStore<PixelDocument>(asset, `motion-${directionId}`)
+    await direction.createDraft(document, 'human', origin)
+    await writeFile(settingsPath(direction), JSON.stringify({
+      ...settings, request: { ...settings.request, name: '위쪽 걷기' }, dir: 'n', of: '걷기'
+    }))
+    asset.meta.motions['위쪽 걷기'] = directionId
+    await saveAssetMeta(asset)
+    const findings = [[walk, '기본 걷기 지적'], [direction, '위쪽 걷기 지적']] as const
+    for (const [stage, issue] of findings) {
+      await recordMotionReview(stage, documentHash(document), settings.source,
+        'codex', `1번째 보기 · 확인\n- 1번 컷 · ${issue} (작은 문제)`, [])
+    }
     await f.run(async (page) => {
       await button(page, '톨').click()
       const map = page.locator('.ws-map')
-      await map.locator('[data-tab=touch]').click()
-      await toStageScreen(page, '손질')
-      const finding = page.getByRole('region', { name: '할 일', exact: true }).locator('.todo-group').filter({ hasText: '시험 컷 지적' })
-      await expect(finding).toBeAttached()
-      const other = finding.locator('xpath=ancestor::details[contains(@class, "todo-other") and not(@open)]/summary')
-      if (await other.count()) await other.click()
-      const fold = finding.locator(':scope > details > summary')
-      if (await fold.count()) await fold.click()
-      await finding.getByRole('button', { name: '편집기에서 컷을 확인한 뒤 다시 검토', exact: true }).click()
-      await expect(page.locator('.ed-hit')).toBeVisible()
-      await expect(map.locator(`[data-tab="${stageId}"]`)).toHaveAttribute('aria-current', 'step')
+      for (const [stage, issue] of findings) {
+        await map.locator('[data-tab=touch]').click()
+        await toStageScreen(page, '손질')
+        const finding = page.getByRole('region', { name: '할 일', exact: true }).locator('.todo-group').filter({ hasText: issue })
+        await expect(finding).toBeAttached()
+        const other = finding.locator('xpath=ancestor::details[contains(@class, "todo-other") and not(@open)]/summary')
+        if (await other.count()) await other.click()
+        const fold = finding.locator(':scope > details > summary')
+        if (await fold.count()) await fold.click()
+        await finding.getByRole('button', { name: '편집기에서 컷을 확인한 뒤 다시 검토', exact: true }).click()
+        await expect(page.locator('.ed-hit')).toBeVisible()
+        await expect(map.locator(`[data-tab="${stage.stageId}"]`)).toHaveAttribute('aria-current', 'step')
+      }
     })
   } finally {
     await f.dispose()

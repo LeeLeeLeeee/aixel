@@ -387,10 +387,11 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       const status = page.locator('.ws-checks-btn')
       const checks = page.getByRole('dialog', { name: '검사 목록' })
       const outside = checks.getByRole('button', { name: '막힘 덩어리 밖 관절 1' })
+      const target = { root, assetId: copy.assetId }
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await openStage(page, '모형')
       await expect(next).toHaveText('덩어리 확인')
-      await paintSix(page, await open(page, { root, assetId: copy.assetId }))
+      await paintSix(page, await open(page, target))
       await next.click()
       await expect(next).toHaveText('관절·부위 요청 · AI')
       await ai.mode('outside')
@@ -401,7 +402,11 @@ test('W82 walk4fix: 덩어리 밖 관절은 검사 목록에 나오고 정상 �
       await page.locator('.ws-bar').getByRole('button', { name: '부위', exact: true }).click()
       const picture = page.locator('.bk-picture')
       const width = (await picture.boundingBox())!.width
-      await status.click()
+      const candidate = (await open(page, target)).candidate
+      expect(candidate).toBeTruthy()
+      await next.click()
+      await expect(checks).toBeVisible()
+      expect(await open(page, target)).toMatchObject({ candidate: { runId: candidate!.runId }, accepted: false })
       await outside.click()
       await expect(page.locator('.ws-bar').getByRole('button', { name: '관절', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(width)

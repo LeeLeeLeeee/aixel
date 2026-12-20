@@ -23,13 +23,14 @@ import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
  */
 export function useRigActions({
   stage, graph, traits, stages, runs, target, pickedWorker, once, busy, going, waiting, checks, checkSettings,
-  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover
+  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId
 }: {
   stage: StageView
   graph: StageGraph
   traits: StageTraits
   stages: StageView[]
   runs: RunView[]
+  todoRunId?: string
   target: StageTarget
   pickedWorker: ReturnType<typeof useRunChoice>
   once: (job: () => Promise<void>) => Promise<void>
@@ -63,6 +64,7 @@ export function useRigActions({
   // The other model's review (06 부위 검토, 07 방향 검토) runs as a check; when it fails, why stays beside its button.
   const reviewRun = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind === 'check' && item.worker.type === 'cli')
     .sort((a, b) => b.number - a.number)[0] ?? null
+  const reviewLogin = reviewRun && reviewRun.runId !== todoRunId ? <RunLoginHelp key={reviewRun.runId} run={reviewRun} /> : null
   const reviewFailed = reviewRun?.state === 'failed'
     ? `실행 ${reviewRun.number} 검토 실패 · ${reviewRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}${reviewRun.failure?.detail ? ` · ${reviewRun.failure.detail}` : ''}`
     : null
@@ -183,7 +185,7 @@ export function useRigActions({
           <RunButton pick={review} label="자세 검토 요청" usual={reviewTime} generations={0}
             disabled={!!poseLookWhy} onClick={() => void checks.runCheck(review.choice)} />
           <p tabIndex={reviewFailed ? 0 : undefined} className={!poseLookWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{poseLookWhy ?? reviewFailed}</p>
-          <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
+          <div className="stage-review-login">{reviewLogin}</div>
           {reviewRun?.state === 'done' && reviewRun.message ? (
             <section className="card pose-review">
               <h3>자세 검토 답 · 실행 {reviewRun.number}</h3>
@@ -205,7 +207,7 @@ export function useRigActions({
           <RunButton pick={review} label={traits.parts ? '부위 검토 요청' : '방향 검토 요청'} usual={reviewTime} generations={0}
             disabled={!!reviewWhy} onClick={() => void checks.runCheck(review.choice)} />
           <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed}</p>
-          <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
+          <div className="stage-review-login">{reviewLogin}</div>
         </div>
       ) : null}
       {(traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
