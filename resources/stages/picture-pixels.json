@@ -15,5 +15,6 @@
   "maxColorDistance": 0.12,
   "maxPartShare": 0.25,
   "sizeTolerance": 0.15,
-  "minStandingCuts": 3
+  "minStandingCuts": 3,
+  "redrawFit": { "neighborCountPerSide": 1, "searchRadiusPx": 1 }
 }

@@ -424,6 +424,62 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     return { stageId, stage, motion, draw, dir, fill, file, cuts, task }
   }
 
+  it('일부 다시 그린 시트의 빈 컷은 그때의 배수와 바닥을 재사용하고 바뀐 기록을 거른다', async () => {
+    const { stageId, stage, cuts, fill, dir, draw: first } = await savedWalk('걷기 부분 보정')
+    expect(first.prepared.planned?.redrawTargets).toBeUndefined()
+    const asset = await openAsset(lib, assetId)
+    const source = (await readPinned(asset, (await readMotion(stage)).source)).document
+    const frameIds = [cuts[1].cutId, cuts[2].cutId]
+    const sheet = { columns: 2, rows: 1, painted: [1, 2], cell: 128, color: source.palette[1], size: source }
+    const draw = await run(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', frameIds: [...frameIds].reverse(), reason: '' } }, '', sheet,
+      async (_asset, _stage, _choice, input, services, signal) => {
+        const path = await services.picture(signal)
+        const small = decodePng(await readFile(path))
+        small.data.fill(0, 0, 4 * small.width * 40)
+        await writeFile(path, encodePng(small))
+        const result = await processPicture(input, services, signal, {
+          locate: async () => new Map(input.cuts.map(c => [c.cutId, [
+            { id: 'sole', part: 'foot', box: { x: .35, y: .8, width: .3, height: .18 } },
+            { id: 'hand', part: 'hand', box: { x: .4, y: .4, width: .2, height: .2 },
+              outline: [[.42, .42], [.58, .42], [.58, .58], [.42, .58]] }
+          ]])),
+          edit: async (cut, image) => {
+            if (cut.cell === 2) throw new Error('손질 중단')
+            return image
+          }
+        })
+        expect(result.cuts[1].redrawFit).toMatchObject({ height: 52, floor: 59, groundY: 59 })
+        expect(result.cuts[1].redrawFit?.step).toBeLessThan(result.step)
+        expect(result.cuts[1].drawn).toBe(false)
+        return result
+      })
+    await draw.accept()
+    const saved = join(dir, '..', draw.runId)
+    await cp(draw.folder, join(saved, 'work'), { recursive: true })
+    await writeFile(join(saved, 'prepared.json'), JSON.stringify(serializeMotionRun(draw.prepared)))
+    await writeFile(join(saved, 'run.json'), JSON.stringify({ view: { target: draw.prepared.target, runId: draw.runId, state: 'done', decision: 'accepted' } }))
+    expect(await fill()).toMatchObject({ runId: draw.runId, kept: 7 })
+    const task: RunTask = { kind: 'redo', fillFrom: draw.runId, redo: { kind: 'cuts', reason: '', frameIds: [frameIds[1]] } }
+    const job = await run(stageId, stage, task)
+    const draft = (folder: string) => readFile(join(folder, 'pixels/draft-2.png'))
+    expect(await draft(job.folder)).toEqual(await draft(draw.folder))
+    const path = join(saved, 'work/pixels/picture-output.json')
+    const original = await readFile(path, 'utf8')
+    const out = JSON.parse(original)
+    out.cuts[1].redrawFit.step *= 2
+    await writeFile(path, JSON.stringify(out))
+    expect(await fill()).toMatchObject({ reason: '저장한 컷의 보정 배수가 다릅니다.' })
+    await writeFile(path, original)
+    await job.accept()
+    expect(await fill()).toBeUndefined()
+    await stage.undoEdit()
+    expect(await fill()).toMatchObject({ runId: draw.runId })
+    await stage.undoEdit()
+    expect(await fill()).toMatchObject({ runId: first.runId })
+    await stage.redo()
+    expect(await fill()).toMatchObject({ runId: draw.runId })
+  }, 60_000)
+
   it.each(['base.png', 'reference-01.png'])('복사한 실행의 %s 원본만 읽고, 빈 컷 손질에는 확대본을 보낸다', async (name) => {
     const { stageId, stage, draw, dir, fill, file, task } = await savedWalk('걷기 ' + (name === 'base.png' ? '새 기록' : '옛 기록'))
     const work = join(dir, 'work')

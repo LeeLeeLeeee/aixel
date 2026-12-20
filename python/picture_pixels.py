@@ -1,4 +1,4 @@
-"""One scale and palette per picture, one grid phase per cut."""
+"""One common scale and palette per picture, optional local fit for partial walk redraws."""
 from collections import Counter
 import json
 from pathlib import Path
@@ -361,26 +361,9 @@ def motion_features(spec, regions, reference, draft, colors, coverage, shape, of
             draft[rows[select], cols[select], :3] = target[rank]
 
 
-def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
+def sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th):
     rules = spec["rules"]
-    image, grid = recover(cell, pitch, rules["gridContrast"])
-    if grid["method"] == "grid" and not stage.source_body(image):
-        image, grid = recover(cell, 1, rules["gridContrast"])
-    colors = palette[0]
-    mapped = stage.map_palette(image, colors)
-    owner = apply_regions(image, mapped, cut, palette, rules)
-    width, height = spec["width"], spec["height"]
     character = spec["kind"] == "character"
-    if character:
-        x, y, w, h = stage.source_body(mapped)
-        source = dict(x=x, y=y, width=w, height=h)
-        th = spec["characterHeight"]
-        tw = max(1, round(w * th / h))
-        if tw > width - 2:
-            raise ValueError("본체가 들어가지 않습니다. 캔버스를 넓히거나 키를 낮춰 주세요.")
-        mapped, owner = mapped[y:y+h, x:x+w], owner[y:y+h, x:x+w]
-    else:
-        tw, th = [max(1, round(n / step)) for n in mapped.shape[1::-1]]
     # Preserve one-block details when each destination cell represents one grid block.
     native = grid["method"] == "grid" and all(abs(n / (target * pitch) - 1) <= rules["gridTolerance"]
                                                for n, target in zip(mapped.shape[:2], (th, tw)))
@@ -399,13 +382,6 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
     def coverage(area):
         part = Image.fromarray(area.astype(np.uint8)*255)
         return np.array(part.resize((tw, th), Image.Resampling.BOX))
-    visible = draft[..., 3] > 0
-    sy, sx = np.nonzero(visible)
-    if not len(sy):
-        result["warnings"].append("축소한 그림이 비었습니다.")
-        return
-    x, y = (width-tw)//2, (height-th)//2
-    floor = spec["groundY"]
     feet = []
     if not character and (owner == 2).any():
         unobstructed = coverage((owner == 0) | (owner == 2)) == 255
@@ -422,6 +398,102 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
             columns = np.nonzero((marked == 255) & (draft[..., 3] > 0))[1]
             feet.append((int(np.median(columns)), bottom))
     foot_y = max((row for _, row in feet), default=None)
+    return draft, coverage, foot_y, feet
+
+
+def fit_redraw(spec, target, mapped, step, sample):
+    """Try sizes on the recovered source, before placement, feature checks and touch-up."""
+    if "step" in target:  # Reuse the exact choice when filling a failed touch-up.
+        return sample(target["step"]), target
+    rules = spec["rules"]["redrawFit"]
+    floor = target.get("floor", spec["groundY"])
+    original = sample(step)
+    draft, _, foot, _ = original
+    record = dict(target, step=step, groundY=spec["groundY"])
+
+    def defer(reason):
+        return original, dict(record, warning="이웃 컷 보정 보류 · " + reason)
+
+    rows, cols = np.nonzero(draft[..., 3])
+    if foot is None or floor is None or int(rows.max()) - foot > rules["footTolerance"]:
+        return defer("디딤발 위치를 확인해 주세요.")
+    height = target["height"]
+    resize = abs(int(rows.max() - rows.min()) + 1 - height) > rules["heightTolerance"]
+
+    def fits(ys, xs, top):
+        return xs.max() - xs.min() < spec["width"] and ys.min() + top >= 0 and ys.max() + top < spec["height"]
+
+    base = spec["groundY"]
+    if (not resize and base is not None and abs(base - floor) <= rules["footTolerance"]
+            and fits(rows, cols, base - foot)):
+        return original, record
+
+    steps = [step]
+    body = stage.source_body(mapped) if resize else None
+    if resize and not body:
+        return defer("몸의 크기를 확인해 주세요.")
+    if body:
+        side = round(len(mapped) * height / body[3])
+        radius = rules["searchRadiusPx"]
+        steps = [len(mapped) / n for n in range(side - radius, side + radius + 1) if 0 < n <= len(mapped)]
+    best = None
+    for scale in steps:
+        trial = sample(scale) if resize else original
+        image, _, sole, _ = trial
+        if sole is None:
+            continue
+        ys, xs = np.nonzero(image[..., 3])
+        if int(ys.max()) - sole > rules["footTolerance"]:
+            continue
+        if not fits(ys, xs, floor - sole):
+            continue
+        error = abs(int(ys.max() - ys.min()) + 1 - height)
+        if error <= rules["heightTolerance"] and (best is None or error < best[0]):
+            best = error, trial, scale
+    if best is None:
+        return defer("잘림 없이 키와 발 위치를 맞출 수 없습니다.")
+    return best[1], dict(target, step=best[2], groundY=floor)
+
+
+def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
+    rules = spec["rules"]
+    image, grid = recover(cell, pitch, rules["gridContrast"])
+    if grid["method"] == "grid" and not stage.source_body(image):
+        image, grid = recover(cell, 1, rules["gridContrast"])
+    colors = palette[0]
+    mapped = stage.map_palette(image, colors)
+    owner = apply_regions(image, mapped, cut, palette, rules)
+    def sample(scale):
+        tw, th = (max(1, round(n / scale)) for n in mapped.shape[1::-1])
+        return sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th)
+
+    floor = spec["groundY"]
+    width, height = spec["width"], spec["height"]
+    character = spec["kind"] == "character"
+    if character:
+        x, y, w, h = stage.source_body(mapped)
+        source = dict(x=x, y=y, width=w, height=h)
+        th = spec["characterHeight"]
+        tw = max(1, round(w * th / h))
+        if tw > width - 2:
+            raise ValueError("본체가 들어가지 않습니다. 캔버스를 넓히거나 키를 낮춰 주세요.")
+        mapped, owner = mapped[y:y+h, x:x+w], owner[y:y+h, x:x+w]
+        reduced = sample_cell(spec, cut, mapped, owner, colors, grid, pitch, tw, th)
+    elif cut.get("redrawFit"):
+        reduced, fit_record = fit_redraw(spec, cut["redrawFit"], mapped, step, sample)
+        result["redrawFit"] = fit_record
+        floor = fit_record["groundY"]
+        if fit_record.get("warning"):
+            result["warnings"].append(fit_record["warning"])
+    else:
+        reduced = sample(step)
+    draft, coverage, foot_y, feet = reduced
+    th, tw = draft.shape[:2]
+    sy, sx = np.nonzero(draft[..., 3])
+    if not len(sy):
+        result["warnings"].append("축소한 그림이 비었습니다.")
+        return
+    x, y = (width-tw)//2, (height-th)//2
     if character:
         x = (width-int(sx.max()-sx.min()+1))//2-int(sx.min())
         y = height-th-1
@@ -430,7 +502,7 @@ def render(spec, cell, cut, step, pitch, palette, folder, result, reference):
     elif cut["grounded"] and floor is not None:
         if foot_y is not None:
             y = floor - foot_y
-        else:
+        elif not cut.get("redrawFit"):
             if cut["cutId"] in spec.get("editCuts", []):
                 y = floor - int(sy.max())
             result["warnings"].append("지지발 위치를 확인해 주세요.")

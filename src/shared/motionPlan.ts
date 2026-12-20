@@ -45,6 +45,8 @@ export interface AiMotionPlan {
    * 「다시 그리기」 still asks before it paints over them, as it does for a cut painted since a run.
    */
   handKept?: string[]
+  /** A fitted redraw with a missing touch-up. Editing a few cuts keeps the draft's original producer. */
+  fillRunId?: string
 }
 
 export type PlanProblem = { cutId: string | null; field: 'cuts' | 'durationMs' | 'poseText'; text: string }

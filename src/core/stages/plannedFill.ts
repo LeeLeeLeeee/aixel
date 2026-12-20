@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { isDeepStrictEqual as equal } from 'node:util'
 import { planPictureKey } from '../../shared/motionPlan'
-import type { PicturePixelsInput, PicturePixelsResult, PictureRegion } from '../../shared/picturePixels'
+import type { PicturePixelsInput, PicturePixelsResult, PictureRegion, RedrawFit } from '../../shared/picturePixels'
 import type { RunTarget, RunView } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson } from '../fsx'
@@ -24,6 +24,7 @@ export const runRecordPath = (stage: Stage, runId: string): string => join(stage
 export type RunRecord = {
   checks: PlanCheckFile
   scale: { step: number; cellStep: number }
+  fits?: Record<string, RedrawFit>
   drawn?: string[]
   sheetHash?: string
   inputHash?: string
@@ -33,7 +34,7 @@ export type RunRecord = {
 export interface SavedSheet {
   runId: string
   sheetHash: string
-  cells: { cutId: string; regions: PictureRegion[] }[]
+  cells: { cutId: string; regions: PictureRegion[]; redrawFit?: RedrawFit }[]
   floor?: number
   floorKey: string
   guessedFloor: boolean
@@ -76,7 +77,7 @@ export function floorReferences(settings: MotionSettings, draft: Draft, checks: 
 // The accepted run has the region answers. Its sheet may come from a separate, failed drawing run.
 // Never follow absolute paths in a snapshot, including the paths of libraries copied to a new location.
 async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSettings, draft: Draft, gaps: string[]) {
-  const runId = draft.origin?.runId
+  const runId = settings.aiPlan?.fillRunId ?? draft.origin?.runId
   if (!runId || draft.origin?.inputs[0]?.assetId !== asset.meta.assetId || settings.source.assetId !== asset.meta.assetId ||
       !sameSource(draft.origin.inputs[0], settings.source)) throw new Error('저장한 실행의 기준 그림이 다릅니다.')
   const plan = settings.aiPlan!
@@ -135,7 +136,12 @@ async function savedSheet(asset: AssetHandle, stage: Stage, settings: MotionSett
     if (result.cutId !== cutId || result.cell !== cell || !check || drawn.includes(cutId) !== !!check.image ||
         !regions || parsePictureRegions(regions).length !== regions.length) throw new Error('저장한 부위 또는 컷 검사 기록이 맞지 않습니다.')
     if (gaps.includes(cutId) && check.image === null && result.drawn) send.push(cutId)
-    return { cutId, regions }
+    const redrawFit = record.fits?.[cutId]
+    if (!equal(redrawFit, result.redrawFit) || (result.drawn && !!input.cuts[i].redrawFit !== !!redrawFit) ||
+        (redrawFit && (!Number.isFinite(redrawFit.step) || redrawFit.step <= 0))) {
+      throw new Error('저장한 컷의 보정 배수가 다릅니다.')
+    }
+    return { cutId, regions, ...(redrawFit && { redrawFit }) }
   })
   if (!send.length) throw new Error('저장한 시트에 채울 그림이 없습니다.')
   const kept = plan.cuts.filter(({ cutId }) => plan.drawn?.[cutId] && celKey(draft.document, cutId))

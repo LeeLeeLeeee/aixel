@@ -10,7 +10,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { isDeepStrictEqual as equal, promisify } from 'node:util'
-import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices } from '../../shared/picturePixels'
+import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices, RedrawTarget } from '../../shared/picturePixels'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PLAN_PIXEL_PHASE, planKeys, planProblems } from '../../shared/motionPlan'
 import type { RunChoice, RunStartRequest } from '../../shared/runs'
@@ -33,6 +33,8 @@ import {
   readPlanChecks, readPlanRules, handEditedCuts, savePlanAnswer, sheetTable, type PlanCheckFile, type PlanRules
 } from './plannedMotion'
 import { emptyCuts, floorReferences, plannedFill, readSheet, runRecordPath, samePicturePlan, scalePath, type RunRecord, type SavedSheet } from './plannedFill'
+import { redrawTargets } from './redrawFit'
+import { walkName } from './walkChecks'
 import { graphLock, readPinned, versionRef } from './state'
 
 /** main's shared pixel step, bound per run (`src/main/picturePixels.runPicturePixels`). */
@@ -43,7 +45,14 @@ export type RunPicturePixels = (asset: AssetHandle, stageId: string, choice: Run
  * 「새 기준으로 만들기」 — the cuts drawn again from the new 기준 그림, the draft started over on it (a cut a person
  * painted is kept as it is unless 「손질한 컷도」 was asked).
  */
-export interface PlannedRun { send: string[]; fill?: SavedSheet; features?: PicturePixelsInput['features']; previousScale?: { step: number; cellStep: number }; rebase?: true }
+export interface PlannedRun {
+  send: string[]
+  fill?: SavedSheet
+  features?: PicturePixelsInput['features']
+  previousScale?: PicturePixelsInput['previousScale']
+  redrawTargets?: Record<string, RedrawTarget>
+  rebase?: true
+}
 
 interface PlannedPrepared {
   asset: AssetHandle
@@ -112,7 +121,14 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
     const hand = await handEditedCuts(stage, draft, frameIds)
     if (hand.length) throw new Error(`손질한 컷 ${hand.map((id) => `${plan.cuts.findIndex(({ cutId }) => cutId === id) + 1}번`).join(', ')}이 들어 있습니다. 「손질한 컷도」를 켜야 덮어씁니다.`)
   }
-  return { send: frameIds, features, ...(previousScale && { previousScale }) }
+  const run: PlannedRun = { send: frameIds, features, ...(previousScale && { previousScale }) }
+  const walking = walkName.test(settings.request.name) || walkName.test(plan.reference.name)
+  if (walking && frameIds.length < plan.cuts.length) {
+    // The stored cells follow the plan even when the user selects the cuts in reverse order.
+    run.send = plan.cuts.map(({ cutId }) => cutId).filter(id => frameIds.includes(id))
+    run.redrawTargets = await redrawTargets(prepared.asset, draft.document, settings, await readPlanChecks(stage), frameIds, rules.footTolerance)
+  }
+  return run
 }
 
 /** The character's confirmed 모형 as a picture, or null without one. */
@@ -269,10 +285,14 @@ export async function completePlannedCli(
   })
   input.aiReference = await writeMotionReference(prepared.resourceRoot, folder, base.image)
   if (run.features?.length) input.features = run.features
+  for (const cut of input.cuts) {
+    const target = run.redrawTargets?.[cut.cutId]
+    if (target) cut.redrawFit = target.floor === undefined && input.groundY !== null ? { ...target, floor: input.groundY } : target
+  }
   if (run.fill) {
     input.editCuts = run.send
     const { cells } = run.fill
-    input.cuts.forEach((cut, index) => { cut.regions = cells[index].regions })
+    input.cuts.forEach((cut, index) => { Object.assign(cut, cells[index]) })
     input.groundY = run.fill.floor ?? input.groundY
   }
   const result = await pixels(prepared.asset, prepared.stage.stageId, prepared.worker.choice, input, {
@@ -299,8 +319,10 @@ export async function completePlannedCli(
       if (row !== undefined && floor !== undefined && row !== floor) floorWarnings.push(`${number}번 밑창 ${row}행 · 받은 컷 ${floor}행`)
     }
   }
+  const fits = Object.fromEntries(result.cuts.flatMap(c => c.redrawFit ? [[c.cutId, c.redrawFit] as const] : []))
   if (runId) await writeJsonAtomic(runRecordPath(prepared.stage, runId), {
     checks: placed.checks, scale: { step: result.step, cellStep: result.cellStep }, drawn: placed.drawn,
+    ...(Object.keys(fits).length && { fits }),
     sheetHash: result.picture.hash, inputHash: result.inputHash, ...(floorWarnings.length && { floorWarnings })
   } satisfies RunRecord as unknown as JsonValue)
   return placed.document
@@ -332,7 +354,8 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const thenKeys = planKeys(frozen.cuts, prepared.settings.request.loop)
     const current = await stage.hasDraft() ? await stage.readDraft() : null
     if (!!current !== !!prepared.draft) throw new Error('실행 중에 작업본이 바뀌었습니다. 다시 그려 주세요.')
-    if (run.fill && (!samePicturePlan(settings, prepared.settings) || current?.origin?.runId !== run.fill.runId ||
+    if (run.fill && (!samePicturePlan(settings, prepared.settings) || !current?.origin ||
+        (settings.aiPlan.fillRunId ?? current.origin.runId) !== run.fill.runId ||
         !sameSource(current.origin.inputs[0], settings.source))) throw new Error('실행 중 기준 그림이나 계획이 바뀌었습니다.')
     if (run.fill && current && (current.document.width !== document.width || current.document.height !== document.height ||
         !equal(current.document.palette, document.palette) || !equal(run.previousScale, await readJson(scalePath(stage))))) {
@@ -367,8 +390,14 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
     const taken = take.filter((id) => drew.has(id) && celKey(next, id))
     const handKept = run.rebase ? hand.filter((id) => !taken.includes(id)) : (settings.aiPlan.handKept ?? []).filter((id) => !taken.includes(id))
     const earlier = run.rebase ? Object.fromEntries(Object.entries(settings.aiPlan.drawn ?? {}).filter(([id]) => handKept.includes(id))) : settings.aiPlan.drawn
-    const { handKept: _old, ...plan } = settings.aiPlan
-    const nextSettings: MotionSettings = { ...settings, aiPlan: { ...plan, drawn: drawnKeys({ ...plan, drawn: earlier }, settings.request.loop, taken), ...(handKept.length > 0 && { handKept }) } }
+    const { handKept: _old, fillRunId: previousFill, ...plan } = settings.aiPlan
+    const retryFit = take.some(id => record?.fits?.[id] && !drew.has(id) && !celKey(next, id))
+    const fillRunId = retryFit ? runId : previousFill
+    const nextSettings: MotionSettings = { ...settings, aiPlan: {
+      ...plan, drawn: drawnKeys({ ...plan, drawn: earlier }, settings.request.loop, taken),
+      ...(handKept.length > 0 && { handKept }),
+      ...(!run.fill && !run.rebase && fillRunId && { fillRunId })
+    } }
     if (current && run.rebase) {
       await checkKeptCuts(asset, current.document, document, next.frames.map(({ id }) => id).filter((id) => !taken.includes(id)))
       next.width = document.width
@@ -390,7 +419,7 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
       { name: 'motion.json', after: nextSettings as unknown as JsonValue },
       { name: 'plan-checks.json', after: (run.fill ? saved : notes) as unknown as JsonValue }
     ]
-    if (!run.fill && record && taken.length) linked.push({ name: 'plan-scale.json', after: record.scale })
+    if (!run.fill && record && (taken.length || retryFit)) linked.push({ name: 'plan-scale.json', after: record.scale })
     await writeJsonAtomic(producerPath(stage, runId), { tool: drawnTool(prepared.worker), kind: 'draw', taken, frameIds: next.frames.map(({ id }) => id), poses: settings.aiPlan.cuts.map(({ poseText }) => poseText) })
     const origin = { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }
     if (!current) {
