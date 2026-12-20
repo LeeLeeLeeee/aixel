@@ -151,12 +151,6 @@ class BoxRoleTest(unittest.TestCase):
         self.assertEqual([doors[2, 0], doors[4, 0], doors[0, 1], doors[6, 3]], [("top", True), ("top", True), ("left", True), ("right", True)])
         self.assertTrue(all(fit for _, fit in (*cross.values(), *doors.values())))
 
-    def test_shades_fall_south_and_east_of_walls_and_stop_at_a_door(self):
-        cells, floor = box_wall.room_cells(box_wall.DOOR_ROOM)
-        shades = box_wall.room_shades(cells, floor)
-        self.assertEqual([shades.get(cell) for cell in ((1, 1), (2, 1), (3, 1), (4, 1), (1, 2), (1, 3), (3, 3))],
-                         ["both", "top", "point", "top", "point", "left", None])
-
 
 class ComposeTest(unittest.TestCase):
     def test_every_size_gives_opaque_pieces_in_all_variants_without_a_seam(self):
@@ -441,7 +435,7 @@ class CheckTest(unittest.TestCase):
         rows = {row["id"]: row for row in box_wall.light_checks(pieces, floor)}
         self.assertFalse(rows["boxFoot"]["ok"])
         self.assertIn("left", rows["boxFoot"]["detail"])
-        room = box_wall.render_room(pieces, box_wall.shade_pieces(32), box_wall.DOOR_ROOM, floor)
+        room = box_wall.render_room(pieces, box_wall.DOOR_ROOM, floor)
         self.assertTrue((room[2 * 32:3 * 32, 3 * 32:4 * 32, :3] == floor[:32, :32]).all())
 
     def test_a_floor_picture_smaller_than_a_cell_repeats_to_fill_it(self):
@@ -452,7 +446,7 @@ class CheckTest(unittest.TestCase):
         self.assertTrue((tile[..., :3] == np.tile(small, (4, 4, 1))).all())
         self.assertTrue((box_wall.floor_tile(ground(12, SAND), 32)[..., 3] == 255).all())
         pieces = box_wall.compose(blue_stone(), 32)
-        room = box_wall.render_room(pieces, box_wall.shade_pieces(32), box_wall.DOOR_ROOM, small)
+        room = box_wall.render_room(pieces, box_wall.DOOR_ROOM, small)
         self.assertTrue((room[2 * 32:3 * 32, 3 * 32:4 * 32, :3] == tile[..., :3]).all())
         self.assertEqual(failed(box_wall.light_checks(pieces, small)), failed(box_wall.light_checks(pieces, tile)))
 
@@ -584,32 +578,15 @@ class CheckTest(unittest.TestCase):
         self.assertIn("1개", box_wall.material_checks(solid, 32)[0]["detail"])
 
 
-class ShadeTest(unittest.TestCase):
-    def test_shade_is_stepped_darkest_at_the_wall_and_clear_past_its_reach(self):
-        shades = box_wall.shade_pieces(32)
-        self.assertEqual(list(shades), ["top", "left", "both", "point"])
-        top = shades["top"][..., 3]
-        self.assertEqual([int(top[y, 9]) for y in (0, 3, 4, 8, 11, 12, 31)], [102, 102, 68, 34, 34, 0, 0])
-        left = shades["left"][..., 3]
-        self.assertEqual([int(left[9, x]) for x in (0, 3, 4, 8, 11, 12, 31)], [64, 64, 43, 21, 21, 0, 0])
-        self.assertTrue((left == left[0]).all())
-        self.assertTrue((shades["both"][..., 3] == np.maximum(top, shades["left"][..., 3])).all())
-        self.assertTrue((shades["point"][..., 3] == np.minimum(top, shades["left"][..., 3])).all())
-        for piece in shades.values():
-            self.assertFalse(piece[..., :3].any())
-        self.assertEqual(box_wall.shade_atlas(shades).shape, (32, 128, 4))
-
-    def test_shade_fits_a_small_cell(self):
-        top = box_wall.shade_pieces(8)["top"][..., 3]
-        self.assertEqual([int(top[y, 0]) for y in range(4)], [102, 68, 34, 0])
-
-    def test_room_picture_puts_floor_shade_and_walls_in_that_order(self):
-        pieces, shades = box_wall.compose(blue_stone(), 16), box_wall.shade_pieces(16)
-        room = box_wall.render_room(pieces, shades, box_wall.DOOR_ROOM, ground(16, SAND))
+class RoomTest(unittest.TestCase):
+    def test_room_picture_draws_floor_and_walls_and_leaves_exits_empty(self):
+        pieces = box_wall.compose(blue_stone(), 16)
+        floor = ground(16, SAND)
+        room = box_wall.render_room(pieces, box_wall.DOOR_ROOM, floor)
         self.assertEqual(room.shape, (5 * 16, 7 * 16, 4))
         self.assertTrue((room[:16, :16] == pieces[0]["outer-top-left"]).all())
-        lit, shaded = room[3 * 16 + 8, 3 * 16 + 8, :3].astype(int), room[16, 2 * 16 + 8, :3].astype(int)
-        self.assertLess(shaded.sum(), lit.sum() * .7)
+        np.testing.assert_array_equal(room[16:32, 16:32, :3], floor)
+        self.assertTrue((room[16:32, 16:32, 3] == 255).all())
         self.assertEqual(tuple(room[8, 3 * 16 + 8]), (0x24, 0x28, 0x36, 255))
 
 

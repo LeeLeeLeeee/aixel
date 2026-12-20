@@ -1,7 +1,7 @@
 """Compose a top-down 「상자 안」 wall set from one repeating material (W95, docs/contracts/w95-box-wall.md).
 
 aixel decides the shape and the light; the material only brings its pattern and its own colours. Pure functions: no
-files, no stage state. The piece rule and the shade rule are read from boxWallRules.json, which game-workbench keeps a
+files, no stage state. The piece rule is read from boxWallRules.json, which game-workbench keeps a
 byte-identical copy of; the light and the check limits are aixel's own, in boxWallSynthesis.json.
 """
 import itertools
@@ -18,7 +18,6 @@ RULE_FOLDER = Path(__file__).resolve().parents[1] / "resources/rules"
 RULES = json.loads((RULE_FOLDER / "boxWallRules.json").read_text(encoding="utf-8"))
 SYNTHESIS = json.loads((RULE_FOLDER / "boxWallSynthesis.json").read_text(encoding="utf-8"))
 ROLES = tuple(RULES["roles"])
-SHADE_ROLES = tuple(RULES["shade"]["roles"])
 FACES = ("top", "bottom", "left", "right")
 STRAIGHT = FACES
 LIGHT_ORDER = ("top", "left", "right", "bottom")
@@ -86,17 +85,6 @@ def room_cells(rows):
             if role:
                 cells[x, y] = role, fit
     return cells, floor
-
-
-def room_shades(cells, floor):
-    """{floor cell: shade role}: only walls north, west and north-west cast (the light comes from the upper left)."""
-    shades = {}
-    for x, y in floor:
-        mask = sum(bit for dx, dy, bit in NEIGHBOURS if bit in RULES["shade"]["from"] and (x + dx, y + dy) in cells)
-        key = (mask & 65) or (mask & 128)
-        if key:
-            shades[x, y] = RULES["shade"]["cast"][str(key)]
-    return shades
 
 
 def placeable_pairs():
@@ -614,49 +602,20 @@ def palette_pieces(source, mapped, size, colors, floor, material=None, *, materi
     return mapped
 
 
-def shade_pieces(size):
-    """shade.png pieces: black with a stepped alpha, darkest at the casting wall. `both` takes the darker of the two
-    bands where they cross, `point` the lighter, so the shade keeps one outline around a wall corner."""
-    spec = SYNTHESIS["shade"]
-    reach = max(1, whole(size * spec["depth"]))
-    steps = min(spec["steps"], reach)
-    distance = np.arange(size)
-
-    def ramp(strength):
-        step = np.minimum(distance * steps // reach, steps - 1)
-        return np.where(distance < reach, half_up(255 * strength * (steps - step) / steps), 0)
-
-    top = np.repeat(ramp(spec["top"])[:, None], size, axis=1)
-    left = np.repeat(ramp(spec["left"])[None, :], size, axis=0)
-    alphas = {"top": top, "left": left, "both": np.maximum(top, left), "point": np.minimum(top, left)}
-    pieces = {}
-    for role in SHADE_ROLES:
-        piece = np.zeros((size, size, 4), np.uint8)
-        piece[..., 3] = alphas[role]
-        pieces[role] = piece
-    return pieces
-
-
-def shade_atlas(shades):
-    return np.concatenate([shades[role] for role in SHADE_ROLES], axis=1)
-
-
 def turn_room(rows, turns):
     for _ in range(turns % 4):
         rows = ["".join(row) for row in zip(*reversed(rows))]
     return rows
 
 
-def render_room(pieces, shades, rows, floor=None):
-    """A sample room put together the way the game draws it: floor, shade, then walls. Exits stay empty."""
+def render_room(pieces, rows, floor=None):
+    """A sample room put together the way the game draws it: floor, then walls. Exits stay empty."""
     size = pieces[0][ROLES[0]].shape[0]
     cells, floor_cells = room_cells(rows)
     room = Image.new("RGBA", (max(map(len, rows)) * size, len(rows) * size), "#242836")
     tile = Image.fromarray(floor_tile(floor, size))
     for x, y in floor_cells:
         room.paste(tile, (x * size, y * size))
-    for (x, y), role in room_shades(cells, floor_cells).items():
-        room.alpha_composite(Image.fromarray(shades[role]), (x * size, y * size))
     for (x, y), (role, _) in cells.items():
         room.paste(Image.fromarray(pieces[variant_at(x, y, len(pieces))][role]), (x * size, y * size))
     return np.asarray(room)

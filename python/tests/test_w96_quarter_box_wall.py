@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -36,7 +37,9 @@ class QuarterBoxWallTest(unittest.TestCase):
 
     def test_positions(self):
         for case in FIXTURE["positions"]:
-            self.assertEqual(quarter.positions(case["tileSize"], case["rows"], case["u"], case["v"]), case["expected"])
+            expected = case["expected"].copy()
+            expected["floor"] = expected.pop("shade")
+            self.assertEqual(quarter.positions(case["tileSize"], case["rows"], case["u"], case["v"]), expected)
 
     def test_rotated_rooms(self):
         self.assertEqual([case["name"] for case in FIXTURE["cases"]],
@@ -51,6 +54,5 @@ class QuarterBoxWallTest(unittest.TestCase):
                     table = [["DD" if c == "D" else "--" for c in row] for row in result.rows]
                     for (x, y), (column, row) in result.pieces.items():
                         table[y][x] = f"{column:x}{row}"
-                    for (x, y), shade in result.shades.items():
-                        table[y][x] = f"s{shade}"
-                    self.assertEqual(["".join(line) for line in table], pick["table"])
+                    expected = [re.sub(r"s[0-3]", "--", line) for line in pick["table"]]
+                    self.assertEqual(["".join(line) for line in table], expected)

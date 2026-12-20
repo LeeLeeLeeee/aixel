@@ -784,15 +784,14 @@ def box_room_sheet(plans, render, size, actor, extent=0):
 
 def box_rooms(picture, size, floor, actor, review):
     import box_wall
-    pieces, shades = box_wall.from_atlas(picture, size), box_wall.shade_pieces(size)
-    sheet = box_room_sheet(box_wall.SAMPLE_ROOMS, lambda rows: box_wall.render_room(pieces, shades, rows, floor),
+    pieces = box_wall.from_atlas(picture, size)
+    sheet = box_room_sheet(box_wall.SAMPLE_ROOMS, lambda rows: box_wall.render_room(pieces, rows, floor),
                            size, actor)
     review("room.png", BOX_ROOM_LABEL, sheet)
-    return shades
 
 
 def run_box(folder, settings, colors, args, review, skips):
-    """05 of a box wall: the 04 picture as walls.png, the shade pieces, two sample rooms and the last checks."""
+    """05 of a box wall: the 04 picture as walls.png, sample rooms and the last checks."""
     import box_wall
     from stage import check
     size = settings["tileSize"]
@@ -807,11 +806,12 @@ def run_box(folder, settings, colors, args, review, skips):
     def samples():
         actor = room_actor(folder)
         if not quarter:
-            return box_rooms(source, size, floor, actor, review), []
+            box_rooms(source, size, floor, actor, review)
+            return []
         import quarter_box_synthesis as q
-        sheet, shades, unfit = q.rooms(source, size, count, floor, actor or sample_actor(size))
+        sheet, unfit = q.rooms(source, size, count, floor, actor or sample_actor(size))
         review("room.png", "견본 방 · 사각·ㄱ자·십자 방", sheet)
-        return shades, unfit
+        return unfit
 
     if args.get("guidesOnly"):
         return [], {"guides": box_guides(size, count, quarter)}
@@ -847,13 +847,12 @@ def run_box(folder, settings, colors, args, review, skips):
     if not quarter and floor is None:
         checks.extend(check(check_id, BOX_LABELS[check_id], True, "바닥을 고르지 않아 보지 않음", "보지 않음")
                       for check_id in ("boxFloor", "boxFoot"))
-    shades, unfit = samples()
+    unfit = samples()
     if unfit:
         checks.append(check("boxUnfit", "견본 방", False, f"그릴 수 없는 벽 칸 {len(unfit)}칸 · 소품으로", f"{len(unfit)}칸"))
     out = folder / "out"
     Image.fromarray(source).save(out / "walls.png")
-    Image.fromarray(box_wall.shade_atlas(shades)).save(out / "shade.png")
-    return checks, {"wall": {"high": "walls.png", "shade": "shade.png"}}
+    return checks, {"wall": {"high": "walls.png"}}
 
 
 def room_actor(folder):

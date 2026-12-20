@@ -165,7 +165,7 @@ class BoxDoorTest(unittest.TestCase):
     def test_sample_room_puts_a_frame_on_each_door(self):
         pieces, doors = setup(16)
         self.assertEqual(sorted(box_door.room_doors(box_wall.DOOR_ROOM).values()), sorted(box_door.SIDES))
-        room = box_door.render_room(pieces, box_wall.shade_pieces(16), doors, "closed")
+        room = box_door.render_room(pieces, doors, "closed")
         self.assertTrue((room[0:16, 3 * 16:4 * 16] == doors["up"]["closed"]).all())
 
 

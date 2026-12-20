@@ -247,10 +247,6 @@ def project_floor(square, size, offset=0):
     return out
 
 
-def shade_pieces(size):
-    return {role: project_floor(piece, size) for role, piece in box.shade_pieces(size // 2).items()}
-
-
 def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
     """Review sheet: one column per clockwise turn, two rows (high, low) per plan."""
     from PIL import Image
@@ -265,8 +261,6 @@ def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
     walls = Image.fromarray(picture)
     tiles = {(i, j): walls.crop((i * size, j * 2 * size, (i + 1) * size, (j + 1) * 2 * size))
              for i in range(len(box.ROLES)) for j in range(count * 2)}
-    shades = shade_pieces(size)
-    shadows = [Image.fromarray(shades[role]) for role in box.SHADE_ROLES]
     square = box.floor_tile(floor, size)
     floors = {}
     # Rounding moves half-pixel origins down the screen. Sample the floor at that same offset.
@@ -296,13 +290,11 @@ def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
                 cells = [(x, y) for y, row in enumerate(room.rows) for x, ch in enumerate(row) if ch in ".Dd"]
                 frames = {}
                 for x, y in cells:
-                    px, py = positions(size, h, x, y)["shade"]
+                    px, py = positions(size, h, x, y)["floor"]
                     floor_image, thresholds = floors[py - (x + y) * n / 2]
                     is_door = room.rows[y][x] != "."
                     tile = thresholds[int(y in (0, h - 1))] if is_door and frame_at is None else floor_image
                     frame.alpha_composite(tile, (left + px, top + py))
-                    if (x, y) in room.shades:
-                        frame.alpha_composite(shadows[room.shades[x, y]], (left + px, top + py))
                     if not is_door or frame_at is None:
                         continue
                     door_frame = frame_at(room.rows, x, y, low)
@@ -314,7 +306,7 @@ def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
                 for x, y in sorted(standing, key=sum):
                     pos = positions(size, h, x, y)
                     if (x, y) == centre:
-                        px, py = pos["shade"]
+                        px, py = pos["floor"]
                         frame.alpha_composite(actor, (left + px + n - actor.width // 2,
                                                       top + py + (n + 1) // 2 - actor.height))
                     elif (x, y) in frames:
@@ -325,4 +317,4 @@ def rooms(picture, size, count, floor, actor, plans=None, frame_at=None):
                         frame.alpha_composite(tiles[room.pieces[x, y]], (left + px, top + py))
                 sheet.paste(frame, (turns * width, (2 * plan + low) * height))
             centre = (h - 1 - centre[1], centre[0])
-    return sheet, shades, unfit
+    return sheet, unfit

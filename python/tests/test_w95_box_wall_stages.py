@@ -351,14 +351,12 @@ class FinishStageTest(Tools):
         for x1, y1, x2, y2 in result["guides"]["rim"] + result["guides"]["foot"]:
             self.assertTrue(0 <= x1 <= x2 <= 12 * T and 0 <= y1 <= y2 <= 4 * T and (x1 == x2) != (y1 == y2))
 
-    def test_05_writes_the_pieces_the_shade_and_one_picture_of_both_sample_rooms(self):
+    def test_05_writes_only_wall_pieces_and_one_picture_of_both_sample_rooms(self):
         _, report, _, clean = self.cleaned()
         result, checks, out = self.finish("finish", clean, report["palette"], ground(T, (120, 96, 70)))
-        self.assertEqual(result["wall"], {"high": "walls.png", "shade": "shade.png"})
+        self.assertEqual(result["wall"], {"high": "walls.png"})
         self.assertTrue(np.array_equal(np.asarray(Image.open(out / "walls.png").convert("RGBA")), clean))
-        shade = np.asarray(Image.open(out / "shade.png").convert("RGBA"))
-        self.assertEqual(shade.shape[:2], (T, 4 * T))
-        self.assertTrue(np.array_equal(shade, box_wall.shade_atlas(box_wall.shade_pieces(T))))
+        self.assertFalse((out / "shade.png").exists())
         self.assertEqual([row["file"] for row in result["review"]], ["review/room.png"])
         self.assertIn("견본 방", result["review"][0]["label"])
         for name in ("palette", "boxLight", "boxFaces", "boxRim", "boxDiagonal", "boxSeams", "boxFloor", "boxFoot"):
@@ -367,7 +365,7 @@ class FinishStageTest(Tools):
     def test_without_a_floor_the_floor_checks_say_they_were_not_made(self):
         _, report, _, clean = self.cleaned()
         result, checks, _ = self.finish("finish", clean, report["palette"])
-        self.assertEqual(result["wall"]["shade"], "shade.png")
+        self.assertEqual(result["wall"], {"high": "walls.png"})
         for name in ("boxFloor", "boxFoot"):
             self.assertEqual((checks[name]["ok"], checks[name]["level"]), (True, "notice"), name)
             self.assertIn("보지 않음", checks[name]["amount"] + checks[name]["text"])
