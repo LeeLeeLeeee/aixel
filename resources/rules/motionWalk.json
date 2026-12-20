@@ -1,0 +1,8 @@
+{
+  "names": "걷기|걷는|걸음|walk",
+  "minCuts": 3,
+  "alpha": 128,
+  "legStart": 0.62,
+  "minBouncePx": 3,
+  "maxChangePercent": 38
+}

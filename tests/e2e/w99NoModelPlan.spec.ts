@@ -83,6 +83,12 @@ for (const model of [false, true]) test(`W99 k4: ${model ? '모형' : '기준 �
     await page.getByRole('button', { name: '톨', exact: true }).click()
     await expect(page.locator('.ws-task')).toBeVisible()
     await openStage(page, model ? '첫 동작 만들기' : /^동작$/)
+    if (!model) {
+      // The mock checks the actual CLI attachments before returning a sheet.
+      await planAndDraw(page, '걷기')
+      await expect(page.locator('.wt-cut')).toHaveCount(8)
+      return
+    }
     await expect(page.locator('.ws-next')).toHaveText('계획 요청')
     await page.locator('.ws-next').click()
     await expect(page.locator('.ws-next')).toHaveText('그림 만들기', { timeout: 60_000 })

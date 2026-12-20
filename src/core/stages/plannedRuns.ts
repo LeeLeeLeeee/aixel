@@ -5,9 +5,11 @@
  * latest times are kept (a time change never waits on a drawing).
  */
 import type { SkippedCuts } from '../../shared/motionPlan'
+import { execFile } from 'node:child_process'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { isDeepStrictEqual as equal } from 'node:util'
+import { basename, join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { isDeepStrictEqual as equal, promisify } from 'node:util'
 import type { PicturePixelsInput, PicturePixelsResult, PicturePixelsServices } from '../../shared/picturePixels'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PLAN_PIXEL_PHASE, planKeys, planProblems } from '../../shared/motionPlan'
@@ -121,17 +123,17 @@ async function modelPicture(asset: AssetHandle): Promise<Uint8Array | null> {
   return encodePng(await renderFrame(model.document, { blobs: asset.blobs }, model.document.frames[0].id, PREVIEW_KINDS))
 }
 
-async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Uint8Array }> {
+async function baseImage(prepared: PlannedPrepared): Promise<{ document: PixelDocument; image: Rgba; png: Buffer }> {
   const document = (await readPinned(prepared.asset, prepared.inputs[0])).document
   const image = await motionReferenceImage(prepared.asset, document)
   return { document, image, png: encodePng(image) }
 }
 
-// Rebuild on a resumed pixel step too. Older runs stored the small original at this path.
+// The pixel step needs the full image, including when resuming an older run. Keep the sheet attachment intact.
 async function writeMotionReference(resourceRoot: string, folder: string, image: Rgba) {
   const { motionReferenceMinSide } = JSON.parse(await readFile(join(resourceRoot, 'resources/stages/picture-pixels.json'), 'utf8'))
   const scale = Math.max(1, Math.ceil(motionReferenceMinSide / Math.max(image.width, image.height)))
-  const path = join(folder, 'reference-01.png')
+  const path = join(folder, 'pixel-reference.png')
   await writeFile(path, encodePng(resize(image, image.width * scale, image.height * scale, true)))
   return { path, scale }
 }
@@ -154,8 +156,6 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     return { images: [join(folder, 'base.png'), ...(model ? [join(folder, 'model.png')] : [])], imagesOnly: true, prompt }
   }
   const run = prepared.planned!
-  const reference = await writeMotionReference(prepared.resourceRoot, folder, base.image)
-  const references = [reference.path]
   const ids = plan.cuts.map(({ cutId }) => cutId)
   const render = async (id: string, name: string): Promise<string | null> => {
     if (!prepared.draft || !celKey(prepared.draft.document, id)) return null
@@ -178,13 +178,23 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
     await writeFile(join(folder, 'out', 'candidate-1.png'), bytes)
     return { prompt: '' }
   }
-  references.push(...targets, ...neighbours)
-  const guide = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-sheet.md'), 'utf8')
+  const template = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-sheet.md'), 'utf8')
+  const [guide, config] = template.split('<!-- feature-board')
+  if (!config) throw new Error('동작 시트의 부분 그림판 규칙이 없습니다.')
+  const rules = JSON.parse(config.split('-->')[0])
+  const board = join(folder, 'reference-01.png')
+  const rig = base.document.layers.find((layer) => layer.kind === 'rig-part')
+  const parts = rig?.parts.map(({ id, anchor }) => ({ id, anchor })) ?? []
+  // Feed the source through stdin so only the detail board is available to the sheet worker.
+  const drawing = promisify(execFile)(prepared.pythonPath, ['-B', join(prepared.resourceRoot, 'python/motion_board.py'), board])
+  const input = JSON.stringify({ png: base.png.toString('base64'), parts, features: run.features ?? [], rules })
+  await Promise.all([drawing, pipeline([input], drawing.child.stdin!)])
+  const references = [board, ...targets, ...neighbours]
   const { request } = settings
-  const names = (files: string[]): string => files.map((file) => file.split('/').at(-1)).join(', ')
+  const names = (files: string[]): string => files.map((file) => basename(file)).join(', ')
   const prompt = [
     guide.trim(), '',
-    `확정한 기준 그림 ${base.image.width}×${base.image.height} · 첨부 ${reference.scale}배 확대`,
+    `확정한 기준 그림 ${base.image.width}×${base.image.height} · 부분 그림판에 특징별로 확대`,
     `등록 색 ${base.document.palette.join(', ')}`,
     run.features?.length ? `남길 특징(참고) ${JSON.stringify(run.features)}` : '',
     `동작: 「${request.name}」 · 반복 ${request.loop ? '예' : '아니요'}${plan.loopText && request.loop ? ` · 끝에서 처음으로: ${plan.loopText}` : ''}`,
@@ -198,8 +208,11 @@ export async function preparePlannedCli(prepared: PlannedPrepared, folder: strin
   await writeFile(join(folder, 'prompt.txt'), prompt)
   const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
   const { worker } = prepared
-  if (worker.type === 'cli' && worker.choice.tool === 'agy') return { imagesOnly: false, write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
   const tool = worker.type === 'cli' ? worker.choice.tool : null
+  if (tool === 'claude') {
+    await writeFile(join(folder, 'generation-references.txt'), references.map((file) => basename(file)).join('\n') + '\n')
+  }
+  if (tool === 'agy') return { imagesOnly: false, write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
   return {
     imagesOnly: false, write: true,
     images: tool === 'codex' ? references : undefined,

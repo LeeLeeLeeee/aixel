@@ -48,6 +48,7 @@ test('부위 찾기 시간 초과 후 앱을 다시 열어 저장한 시트만 �
       await expect(page.locator('.ws-state')).toContainText('컷 목록이 없습니다')
       await writeFile(plan, validPlan)
       await next.click()
+      await expect(page.locator('.ws-state')).toHaveText(/^계획 확인 · /, { timeout: 20_000 })
       await expect(next).toHaveText('그림 만들기', { timeout: 20_000 })
       await writeFile(mock, script.replace('"$dir" || exit 1', '"$dir" || exit 1\n  exit 1'))
       await next.click()

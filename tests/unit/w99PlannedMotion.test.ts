@@ -163,10 +163,16 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     expect(draw.cli?.prompt).not.toContain('자세 그림')
     expect(asked).toHaveLength(1)
     expect(draw.cli?.prompt).toContain(source.palette.join(', '))
-    expect(asked[0].aiReference).toEqual({ path: draw.cli?.images?.[0], scale: 8 })
+    expect(draw.cli?.prompt).toContain('부분 그림판')
+    expect(draw.cli?.prompt).toContain('요청 하나에 그림 생성 1번')
+    expect(draw.cli?.prompt).not.toContain('feature-board')
+    expect(draw.cli?.images).toEqual([join(draw.folder, 'reference-01.png')])
+    const board = decodePng(draw.first!)
+    expect([board.width, board.height]).toEqual([768, 640])
+    expect(draw.first!.equals(await readFile(draw.cli!.images![0]))).toBe(true)
+    expect(asked[0].aiReference).toEqual({ path: join(draw.folder, 'pixel-reference.png'), scale: 8 })
     const small = decodePng(await readFile(asked[0].source.path))
-    const large = decodePng(draw.first!)
-    expect(draw.first!.equals(await readFile(asked[0].aiReference!.path))).toBe(true)
+    const large = decodePng(await readFile(asked[0].aiReference!.path))
     expect([small.width, small.height, large.width, large.height]).toEqual([64, 64, 512, 512])
     const nearest = blankImage(512, 512)
     for (let i = 0; i < 512 * 512; i++) {
@@ -181,6 +187,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const cels = (drawn.layers.find((layer) => layer.kind === 'pixel' && layer.visible) as Extract<PixelDocument['layers'][number], { kind: 'pixel' }>).cels
     expect(fixed.map(({ cutId }) => !!cels[cutId])).toEqual([true, true, true, false, true, true])
     view = await openMotion({ ...target(), stageId })
+    expect(view.planChecks).toContainEqual({ cutId: fixed[0].cutId, level: 'note', text: expect.stringContaining('위아래 흔들림') })
     expect(view.drawnBlocks).toContain('4번 컷 · 누락 · 그려지지 않음')
     expect(view.canConfirm).toBe(false)
     expect(ids).toContain(fixed[0].cutId)
@@ -390,13 +397,13 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const { stageId, stage, draw, dir, fill, file, task } = await savedWalk('걷기 ' + (name === 'base.png' ? '새 기록' : '옛 기록'))
     const work = join(dir, 'work')
     const base = join(work, 'base.png')
-    const ai = join(work, 'reference-01.png')
+    const ai = join(work, 'pixel-reference.png')
     const small = await readFile(base)
     const large = await readFile(ai)
     expect([decodePng(small).width, decodePng(large).width]).toEqual([64, 512])
     if (name === 'reference-01.png') {
       const input = JSON.parse(await readFile(file, 'utf8'))
-      input.source.path = input.aiReference.path
+      input.source.path = join(work, name)
       delete input.aiReference
       await writeFile(file, JSON.stringify(input))
       const path = runRecordPath(stage, draw.runId)
@@ -404,7 +411,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
       delete record.inputHash
       await writeFile(path, JSON.stringify(record))
       await rm(base)
-      await writeFile(ai, small)
+      await writeFile(join(work, name), small)
     }
     expect(await fill()).toMatchObject({ runId: draw.runId, kept: 7 })
     const calls = located.length
@@ -412,7 +419,7 @@ describe.skipIf(!pythonPath)('W99 k4 AI 계획 동작', () => {
     const input = asked.at(-1)!
     expect(located).toHaveLength(calls)
     expect(input.source.path).toBe(join(job.folder, 'base.png'))
-    expect(input.aiReference).toEqual({ path: join(job.folder, 'reference-01.png'), scale: 8 })
+    expect(input.aiReference).toEqual({ path: join(job.folder, 'pixel-reference.png'), scale: 8 })
     expect((await readFile(input.source.path)).equals(small)).toBe(true)
     expect((await readFile(input.aiReference!.path)).equals(large)).toBe(true)
 
