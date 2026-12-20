@@ -110,7 +110,7 @@ export function motionResultChecks(parts: MotionPart[], target: MotionTargets, p
     .map(id => ({ id, difference: sole[id].y - last[id] }))
   const summary = { visible, feet, support, hands: Object.keys(visible).filter(id => id.startsWith('hand_')), legBottom,
     soleBottom: feet.length ? Math.max(...feet.map(id => target.feet[id].y)) : null }
-  const center = parts.find(p => p.bone === 'pelvis')
+  const center = parts.find(p => p.center || p.bone === 'pelvis')
   const checks = {
     빈칸: holes(owners, width, height),
     중심: center && centered(pelvis, center.image) ? 0 : 1,

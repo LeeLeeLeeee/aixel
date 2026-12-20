@@ -8,6 +8,7 @@ export interface MotionPart {
   bone: string
   image: Rgba
   prop?: boolean
+  center?: boolean
 }
 
 export function opaque(image: Rgba, i: number): boolean {

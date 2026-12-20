@@ -8,7 +8,7 @@ import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../../src/core/methods/p
 import { StageStore } from '../../src/core/stage'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { motionRigReference, motionShadow } from '../../src/core/stages/motionLayers'
+import { motionLayerDraft, motionParts, motionRigReference, motionShadow } from '../../src/core/stages/motionLayers'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -96,4 +96,34 @@ describe('다듬은 부위 층과 합성 결과', () => {
     expect(await hash(PREVIEW_KINDS)).not.toBe(expected)
     expect(await hash(BODY_KINDS)).toBe(expected)
   })
+})
+
+it('몸통에 묶인 골반을 찾고 컷마다 가린 층과 그 부위의 색을 보존한다', async () => {
+  const lib = await tempLibrary()
+  const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED] })
+  const asset = await openAsset(lib, assetId)
+  const doc = pixelDocument(64, 64, [DARK, RED])
+  doc.frames.push({ id: 'f2', durationMs: 100 })
+  const part = (id: string, color: string, z: number) => {
+    const image = blankImage(2, 1)
+    setPixel(image, 1, 0, color)
+    return { partId: id, bone: id, x: 10, y: 9, z, image, shapeId: id, swap: {} }
+  }
+  const pivot = { x: 11, y: 9 }
+  const torso = part('torso', DARK, 0)
+  const { raw, info, allowed } = await motionLayerDraft(asset, doc, fit, {
+    kind: 'rig-part', id: 'rig', name: '부위', visible: true, shapes: [], frames: {},
+    parts: [{ id: 'torso', name: '몸통', parent: null, anchor: pivot, pivot, bones: ['pelvis'] },
+      { id: 'bag', name: '가방', parent: 'torso', anchor: pivot, pivot, role: 'equip' }]
+  }, new Map([['f1', [torso, part('bag', RED, 0)]], ['f2', [part('bag', RED, -2), torso]]]))
+  expect(allowed).toEqual({ torso: [DARK], bag: [RED] })
+  expect(info.torso.center).toBe(true)
+  const first = await motionParts(asset, raw, 'f1', info)
+  const second = await motionParts(asset, raw, 'f2', info)
+  expect(first.map(p => p.id)).toEqual(['torso', 'bag'])
+  expect(second.map(p => p.id)).toEqual(['bag', 'torso'])
+  expect(first[0].image).toEqual(second[1].image)
+  const result = motionResultChecks(second, { feet: {}, support: [] }, first[0].image, doc.palette)
+  expect(result.checks.중심).toBe(0)
+  expect(result.hiddenProps).toEqual(['bag'])
 })

@@ -9,6 +9,7 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { measurePolish, outdatedCuts, recordPolish } from '../../src/core/stages/motionPolishState'
 import { runMotionPolish, type PolishPlan } from '../../src/core/stages/motionPolish'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
@@ -90,4 +91,23 @@ it('여러 방향에서 동시에 요청해도 8개까지만 돌리고, 멈춘 �
   unblock()
   await work
   expect(count).toBe(8)
+})
+
+it('키가 바뀌면 앞뒤 사이 컷을 포함하고 한 컷 손질 뒤 그 컷만 다시 잰다', async () => {
+  const { asset, plan, raw, job } = await setup(6)
+  const stage = new StageStore<PixelDocument>(asset, '04-touch')
+  const state = recordPolish(null, plan, job.cuts, raw, raw, 'codex')
+  const updated = structuredClone(plan)
+  updated.cuts[0].anchors = [{ x: 1, y: 1 }]
+  expect(outdatedCuts(state, updated)).toEqual(['f1', 'f2', 'f6'])
+  const after = recordPolish(state, updated, ['f1'], raw, raw, 'claude')
+  expect(outdatedCuts(after)).toEqual(['f2', 'f6'])
+  const before = await measurePolish(stage, plan, raw)
+  expect(before.map(c => c.checks.중심)).toEqual([0, 0, 0, 0, 0, 0])
+  const edited = structuredClone(raw)
+  const layer = edited.layers[0]
+  if (layer.kind !== 'pixel') throw new Error()
+  delete layer.cels.f3
+  const checks = await measurePolish(stage, plan, edited)
+  expect(checks.map(c => c.checks.중심)).toEqual([0, 0, 1, 0, 0, 0])
 })

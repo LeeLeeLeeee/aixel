@@ -2,9 +2,9 @@ import rules from '../../../resources/rules/motionPolish.json'
 import type { MannequinFit } from '../../shared/mannequin'
 import { layerFrameImage } from '../ai/view'
 import type { MethodContext } from '../method'
-import type { FxLayer, PixelDocument, PixelLayer, RigPartLayer } from '../methods/pixel/document'
+import type { FxLayer, PixelDocument, PixelLayer, RigPartLayer, RigPlacement } from '../methods/pixel/document'
 import { celDrawOrder, compareDrawOrder } from '../methods/pixel/render'
-import { blankImage, encodePng, setPixel } from '../png'
+import { blankImage, encodePng, paste, pixelAt, setPixel, type Rgba } from '../png'
 import type { MotionPart } from './motionLocks'
 
 export const SHADOW = 'fx.그림자'
@@ -32,6 +32,7 @@ export async function motionShadow(ctx: MethodContext, doc: PixelDocument, fit: 
 export interface PartInfo {
   bone: string
   prop?: boolean
+  center?: boolean
 }
 
 export async function motionParts(ctx: MethodContext, doc: PixelDocument, frame: string, info: Record<string, PartInfo>): Promise<MotionPart[]> {
@@ -59,4 +60,48 @@ export function copyMotionCut(to: PixelDocument, from: PixelDocument, frame: str
     if (source.cels[frame]) layer.cels[frame] = source.cels[frame]
     else delete layer.cels[frame]
   }
+}
+
+export interface PlacedPart extends RigPlacement {
+  image: Rgba
+  bone: string
+}
+
+/** Keep cut-local z, including when the character turns. Clip exactly as the pose preview does. */
+export async function motionLayerDraft(ctx: MethodContext, document: PixelDocument, fit: MannequinFit, rig: RigPartLayer,
+  placements: Map<string, PlacedPart[]>) {
+  const { width, height, palette, ramps } = document
+  const allowed: Record<string, string[]> = {}
+  const info: Record<string, PartInfo> = {}
+  const layers: PixelLayer[] = []
+  for (const part of rig.parts) {
+    if (part.role === 'fx') continue
+    const { id, name } = part
+    const layer: PixelLayer = { kind: 'pixel', id, name, visible: true, cels: {} }
+    const colors = new Set<string>()
+    for (const [cut, places] of placements) {
+      const p = places.find(place => place.partId === id)
+      if (!p) continue
+      const canvas = blankImage(width, height)
+      paste(canvas, p.image, p.x, p.y, p.swap)
+      const image = await ctx.blobs.put(encodePng(canvas), 'png')
+      layer.cels[cut] = { x: 0, y: 0, z: p.z, image }
+      info[id] = { bone: p.bone, prop: part.role === 'equip', center: part.bones?.includes('pelvis') || p.bone === 'pelvis' }
+      for (let i = 0; i < width * height; i++) {
+        const color = pixelAt(canvas, i % width, Math.floor(i / width))
+        if (color) colors.add(color)
+      }
+    }
+    if (!info[id]) continue
+    const steps = ramps?.filter(r => r.colors.some(c => colors.has(c))).flatMap(r => r.colors) ?? []
+    allowed[id] = palette.filter(c => colors.has(c) || steps.includes(c))
+    layers.push(layer)
+  }
+  if (!Object.values(info).some(p => p.center)) {
+    const root = rig.parts.find(p => !p.parent && info[p.id])
+    if (root) info[root.id].center = true
+  }
+  const shadow = await motionShadow(ctx, document, fit)
+  const raw = { ...document, layers: [shadow, ...layers, motionRigReference(rig)] }
+  return { raw, info, allowed }
 }
