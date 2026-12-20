@@ -393,7 +393,7 @@ export function Editor({
 
   const guidesChangedRef = useRef(false)
   /** W81 F2 리뷰 2: the cut a click asked for, until the answer shows it; drawing waits so a stroke lands on the cut shown. */
-  const switchingCut = useRef<string | null>(null)
+  const switchingCut = useRef<{ frameId: string } | null>(null)
   /** W81 F2 리뷰 3: an answer that comes after this editor closed (the character screen moved on) is told to that screen. */
   const mounted = useRef(true)
   useEffect(() => {
@@ -1083,25 +1083,28 @@ export function Editor({
     setSkipped(new Set())
     showArea(id, location.frameId, location.cells)
   }
+  const selectCut = (frameId: string): void => {
+    stopPlayback()
+    if (frameId === (switchingCut.current?.frameId ?? currentFrameId.current)) return
+    setLive(null)
+    // Even for 1 → 2 → 1, only the last request may unlock drawing.
+    const request = { type: 'selectFrame', frameId } as const
+    switchingCut.current = request
+    act(request, () => { if (switchingCut.current === request) switchingCut.current = null })
+  }
+
   /** The cut of `cells` shown, zoomed so they and what is near them are in view. */
   const showArea = (id: string, frameId: string | undefined, cells: { x: number; y: number }[]): void => {
     if (!view || cells.length === 0) return
-    const found = { frameId, cells }
-    if (found.frameId && found.frameId !== view.frameId && view.frames.some((f) => f.id === found.frameId)) {
-      // W81 F2b 리뷰 1: as the timeline's cut switch, no stroke lands until the new cut is shown.
-      const to = found.frameId
-      setLive(null)
-      switchingCut.current = to
-      act({ type: 'selectFrame', frameId: to }, () => { if (switchingCut.current === to) switchingCut.current = null })
-    }
+    if (frameId && view.frames.some((f) => f.id === frameId)) selectCut(frameId)
     // The cells with at least 24 cells around them across, so what is near them still shows.
     const side = (lo: number, hi: number, size: number): [number, number] => {
       const span = Math.min(size, Math.max(24, hi - lo + 9))
       const from = Math.max(0, Math.min(size - span, Math.round((lo + hi + 1) / 2 - span / 2)))
       return [from, span]
     }
-    const xs = found.cells.map((c) => c.x)
-    const ys = found.cells.map((c) => c.y)
+    const xs = cells.map((c) => c.x)
+    const ys = cells.map((c) => c.y)
     const [x, width] = side(Math.min(...xs), Math.max(...xs), view.width)
     const [y, height] = side(Math.min(...ys), Math.max(...ys), view.height)
     const area = { x, y, width, height }
@@ -1740,7 +1743,7 @@ export function Editor({
     const cells = c.spot?.cells ?? []
     setWsSpotMark(cells.length ? { id: c.id, frameId, cells, label: c.label } : null)
     if (cells.length) showArea(c.id, frameId, cells)
-    else if (frameId !== view.frameId) selectCut(frameId)
+    else selectCut(frameId)
   }
   const zoomTo = (z: number): void => setManualZoom(Math.max(1, Math.min(48, z)))
   const viewMenu: WorkspaceCommand[] = [
@@ -1796,13 +1799,6 @@ export function Editor({
     ] : []),
     { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
   ]
-  const selectCut = (frameId: string): void => {
-    stopPlayback()
-    if (frameId === view.frameId) return
-    setLive(null)
-    switchingCut.current = frameId
-    act({ type: 'selectFrame', frameId }, () => { if (switchingCut.current === frameId) switchingCut.current = null })
-  }
   const blockedCuts = new Set(checks.flatMap(({ check }) => !check.ok && check.level === 'block' && check.frameId ? [check.frameId] : []))
   if (view.timeline) {
     const frameId = view.frameId

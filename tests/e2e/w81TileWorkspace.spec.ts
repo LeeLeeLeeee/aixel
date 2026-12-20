@@ -817,7 +817,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     const profile = page.locator('#new-profile')
     await profile.selectOption('top-game')
     await button(page, '벽 세트').click()
-    await expect(page.locator('.kind-fields').getByText('위에서 봄', { exact: true })).toBeVisible()
+    await expect(page.locator('.kind-fields').getByText('위에서 봄 · 게임 제작 시점 따름', { exact: true })).toBeVisible()
     // W95: a new top-down wall is 「상자 안」; the W93 shape is the other choice.
     await page.getByRole('group', { name: '벽 모양' }).getByRole('button', { name: '앞면만', exact: true }).click()
     const frontHeight = page.getByLabel('앞면 높이 (칸)')
@@ -833,7 +833,7 @@ test('W93 · 위에서 본 벽의 두 높이를 확정하고 문틀과 게임 �
     await expect(page.getByText(/옆모습.*벽 세트/)).toBeVisible()
     await shot('wall-form-side')
     await profile.selectOption('quarter-game')
-    await expect(page.locator('.kind-fields').getByText('쿼터뷰', { exact: true })).toBeVisible()
+    await expect(page.locator('.kind-fields').getByText('쿼터뷰 · 게임 제작 시점 따름', { exact: true })).toBeVisible()
     await expect(sizes.getByRole('button', { name: /게임 기본 32px/ })).toHaveAttribute('aria-pressed', 'true')
     await shot('wall-form-quarter')
     await profile.selectOption('top-game')
