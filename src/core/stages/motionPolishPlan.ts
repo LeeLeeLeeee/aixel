@@ -69,19 +69,29 @@ function poseHash({ pose, feet, support }: DraftPlacement['frames'][number]) {
 }
 
 /** Compare the live pose with the accepted cuts without rebuilding any PNGs. */
-export async function currentPoses(asset: AssetHandle, settings: MotionSettings, plan: PolishPlan): Promise<PolishPlan> {
+export async function currentPoses(asset: AssetHandle, settings: MotionSettings, plan: PolishPlan) {
   const session = await poseContext(asset, settings.model?.motionId)
   const doc = session.view?.document
   const direction = session.directions.find(d => d.dir === plan.direction)
   if (!doc || doc.kind !== 'motion' || !direction || doc.cuts.length !== plan.cuts.length ||
     doc.cuts.some((c, i) => c.id !== plan.cuts[i].id)) {
-    return { ...plan, cuts: plan.cuts.map(c => ({ ...c, poseHash: '' })) }
+    return { live: { ...plan, cuts: plan.cuts.map(c => ({ ...c, poseHash: '' })) } }
   }
   const fit = fitFacing(session.fit, session.directions[0].dir, direction.dir)
   const frames = projectMotion(fit, doc, direction.amount)
-  return { ...plan, loop: doc.loop, cuts: plan.cuts.map((c, i) => ({
+  const live = { ...plan, loop: doc.loop, cuts: plan.cuts.map((c, i) => ({
     ...c, key: !!doc.keys[c.id], poseHash: poseHash(frames[i])
   })) }
+  const projections = frames.map(({ model, feet }, i) => {
+    const cut = plan.cuts[i]
+    if (live.cuts[i].poseHash !== cut.poseHash) return
+    // Recover the draft's cycle-wide vertical shift from a pinned contact.
+    // Another cut may have moved since placement, changing the live cycle bottom.
+    const id = Object.keys(cut.feet)[0]
+    const dy = id ? cut.feet[id].y - Math.floor(feet[id].screen.y) : 0
+    return { model, fit: { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } } }
+  })
+  return { live, projections }
 }
 
 export async function polishPlan(asset: AssetHandle, settings: MotionSettings, options: {resourceRoot: string; pythonPath?: string}, registered = settings): Promise<PolishPlan> {
