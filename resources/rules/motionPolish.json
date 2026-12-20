@@ -1,5 +1,6 @@
 {
   "maxConcurrent": 8,
   "shadowFootprintRatio": 0.8,
-  "minShadowRadius": 1
+  "minShadowRadius": 1,
+  "minShadowScale": 0.5
 }

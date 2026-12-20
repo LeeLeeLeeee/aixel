@@ -29,7 +29,7 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
-import { motionShadow, SHADOW } from './stages/motionLayers'
+import { motionShadow, SHADOW, shadowEllipse } from './stages/motionLayers'
 import { draftBody, MOTION_DRAFT_NO_MODEL } from './stages/motionDraft'
 import { directionDefaults } from './stages/character'
 import { BlobStore, blobFileName, type BlobRef } from './blobs'
@@ -92,13 +92,18 @@ async function shadowProblem(shading: Shading, picture: ShadedPicture, canvas: {
   const own = picture.doc.layers.some(isGroundShadow)
   if (!own && !shading.fit) return '모형이 없어 바닥 위치를 모름'
   if (!own && (picture.doc.width !== canvas.width || picture.doc.height !== canvas.height)) return '그림판 크기가 기준 그림과 달라 바닥 위치를 모름'
+  // A shadow that cannot fit whole on the canvas is not made (its own layer, made while polishing, has no cuts either).
+  const ellipse = shading.fit ? shadowEllipse(placedFit(shading.fit, picture), picture.doc.width, picture.doc.height) : null
+  const unfit = ellipse && 'problem' in ellipse ? ellipse.problem : null
+  if (unfit && !own) return unfit
   const shown = onlyShadow(await shadowSource(shading, picture))
   const empty: string[] = []
   for (const id of picture.frameIds) {
     if (!(await renderFrame(shown, { blobs: shading.blobs }, id, PREVIEW_KINDS)).data.some((value, i) => i % 4 === 3 && value !== 0)) empty.push(id)
   }
   if (!empty.length) return null
-  return own ? `그림자 층에 빈 컷 ${empty.join(', ')}` : '모형으로 만든 그림자가 비어 있음'
+  if (own) return unfit && empty.length === picture.frameIds.length ? unfit : `그림자 층에 빈 컷 ${empty.join(', ')}`
+  return '모형으로 만든 그림자가 비어 있음'
 }
 
 /** Pictures made while sending (a made 바닥 그림자) stay in memory; the library's own blobs are read as before. */
@@ -121,13 +126,18 @@ interface Shading { blobs: SendBlobs; fit: ShadowFit | null }
  * The document to take a picture's 바닥 그림자 from: its own, or it with one made for the bundle (never saved), turned to
  * the picture's facing and, for a 기준그림-<방향>, put on the row its feet stand on.
  */
-async function shadowSource({ blobs, fit }: Shading, { doc, dir, groundRow }: ShadedPicture): Promise<PixelDocument> {
+async function shadowSource({ blobs, fit }: Shading, picture: ShadedPicture): Promise<PixelDocument> {
+  const { doc } = picture
   if (doc.layers.some(isGroundShadow)) return doc
   if (!fit) throw new Error(SHADOW_MISSING)
+  return { ...doc, layers: [await motionShadow({ blobs }, doc, placedFit(fit, picture)), ...doc.layers] }
+}
+
+/** The 모형 a picture's shadow is made from: turned to its facing and, for a 기준그림-<방향>, on its foot row. */
+function placedFit(fit: ShadowFit, { dir, groundRow }: ShadedPicture): MannequinFit {
   const facing = dir ? fitFacing(fit.fit, fit.base, dir) : fit.fit
   // The 모형's ground point lies on the bottom edge of its foot row (skeletonFromModel reads the row above it).
-  const placed = groundRow === undefined ? facing : { ...facing, ground: { ...facing.ground, y: groundRow + 1 } }
-  return { ...doc, layers: [await motionShadow({ blobs }, doc, placed), ...doc.layers] }
+  return groundRow === undefined ? facing : { ...facing, ground: { ...facing.ground, y: groundRow + 1 } }
 }
 /**
  * W99 k4: the foot row of a picture baked with a 바닥 그림자 that has no ground row of its own: the row the shadow is made
