@@ -1244,7 +1244,8 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const [firstRecut, secondRecut] = poseWork.recutActions
     const poseNext = mapped && poseWork.next?.id === 'confirm' && !joints
       ? { ...poseWork.next, label: '몸 확인하고 확정', key: '⌘Enter' } : poseWork.next
-    const chainNext: WorkspaceCommand | null = mapped && chainBehind.length > 0 && !chain.asked ? {
+    // The confirmed stages stay behind while the newly calculated body is being reviewed.
+    const chainNext: WorkspaceCommand | null = mapped && tasks.pose?.status !== 'review' && chainBehind.length > 0 && !chain.asked ? {
       id: 'rig-chain', label: '뒤 단계 이어서 만들기', disabledWhy: busy, run: () => void chain.run({})
     } : null
     const chainQuestion = mapped && chain.asked
