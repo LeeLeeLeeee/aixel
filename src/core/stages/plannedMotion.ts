@@ -454,7 +454,7 @@ export const celKey = (document: PixelDocument | undefined, cutId: string): stri
     return [`${i}:${cel.image.hash}:${cel.x}:${cel.y}${cel.dither?.length ? ':' + JSON.stringify(cel.dither) : ''}`]
   }).join('|') || null
 
-async function walkBasis(asset: AssetHandle, ref: InputRef, dir?: Direction) {
+export async function walkBasis(asset: AssetHandle, ref: InputRef, dir?: Direction) {
   const source = await readPinned(asset, ref)
   let direction = dir ?? source.document.directions?.base
   if (!direction && asset.meta.directionSet) {

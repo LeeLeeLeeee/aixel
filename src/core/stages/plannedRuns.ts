@@ -126,7 +126,7 @@ export async function preparePlannedDraw(prepared: PlannedPrepared): Promise<Pla
   if (walking && frameIds.length < plan.cuts.length) {
     // The stored cells follow the plan even when the user selects the cuts in reverse order.
     run.send = plan.cuts.map(({ cutId }) => cutId).filter(id => frameIds.includes(id))
-    run.redrawTargets = await redrawTargets(prepared.asset, draft.document, settings, await readPlanChecks(stage), frameIds, rules.footTolerance)
+    run.redrawTargets = await redrawTargets(prepared.asset, draft, settings, await readPlanChecks(stage), frameIds, rules.footTolerance)
   }
   return run
 }
@@ -362,9 +362,16 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
       throw new Error('실행 중 크기, 팔레트 또는 축척이 바뀌었습니다.')
     }
     const empty = run.fill && current ? await emptyCuts(stage, settings, current) : run.send
-    const take = run.send.filter((id) => empty.includes(id) && nowKeys[id] && nowKeys[id] === thenKeys[id] && celKey(current?.document, id) === celKey(prepared.draft?.document, id))
-    const left = run.send.filter((id) => !take.includes(id))
-    if (!take.length) throw new Error('보낸 뒤 계획이나 그림이 바뀌어 받을 컷이 없습니다. 바뀐 컷을 다시 그려 주세요.')
+    const eligible = run.send.filter((id) => empty.includes(id) && nowKeys[id] && nowKeys[id] === thenKeys[id] && celKey(current?.document, id) === celKey(prepared.draft?.document, id))
+    if (!eligible.length) throw new Error('보낸 뒤 계획이나 그림이 바뀌어 받을 컷이 없습니다. 바뀐 컷을 다시 그려 주세요.')
+    const previousChecks = await readPlanChecks(stage)
+    const rules = readPlanRules(prepared.resourceRoot)
+    // Reselect and measure neighbours from the live plan and pictures. A finished touch-up cannot be rescaled safely.
+    const targets = current && run.redrawTargets
+      ? await redrawTargets(asset, current, settings, previousChecks, run.send, rules.footTolerance) : undefined
+    const held = eligible.filter(id => targets && !equal(targets[id], run.redrawTargets?.[id]))
+    const take = eligible.filter(id => !held.includes(id))
+    const left = run.send.filter(id => !take.includes(id))
     const record = await exists(runRecordPath(stage, runId)) ? await readJson(runRecordPath(stage, runId)) as RunRecord : null
     if (run.fill && (!record || record.sheetHash !== run.fill.sheetHash || !take.every((id) => record.drawn?.includes(id)))) throw new Error('빈 컷 처리 기록이 다릅니다.')
     const drew = new Set(record?.drawn ?? take)
@@ -404,14 +411,17 @@ export async function acceptPlannedRun(prepared: PlannedPrepared, document: Pixe
       next.height = document.height
       next.palette = [...new Set([...document.palette, ...current.document.palette])]
     }
-    const previousChecks = await readPlanChecks(stage)
     if (run.fill && current && hashJson(floorReferences(prepared.settings, current, previousChecks)) !== run.fill.floorKey) {
       throw new Error('받은 컷의 발 위치가 바뀌었을 수 있습니다. 빈 컷을 다시 채워 주세요.')
     }
     const saved = { ...previousChecks }
     for (const id of take) if (record?.checks[id]) saved[id] = record.checks[id]
     const used = run.rebase ? prepared.inputs[0] : current?.origin?.inputs[0] ?? prepared.inputs[0]
-    const notes = await plannedNotes(asset, settings, next, used, saved, readPlanRules(prepared.resourceRoot))
+    const notes = await plannedNotes(asset, settings, next, used, saved, rules)
+    for (const cutId of held) {
+      const text = '이웃 컷이 바뀌어 보정 보류 · 이 컷은 받지 않았습니다. 다시 그려 주세요.'
+      if (!notes[cutId].items.some(item => item.text === text)) notes[cutId].items.push({ cutId, level: 'note', text })
+    }
     if (run.fill) {
       for (const id of taken) saved[id] = notes[id]
     }
