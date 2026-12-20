@@ -127,7 +127,9 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, look
     const detail = rows.length === 1 && first.problem !== label ? first.problem : null
     const picks = rows.flatMap((row) => {
       const { focus } = row
-      if (!lead && onLook && focus.kind === 'check' && focus.checkKey) return [{ row, text: row.cut ? `컷 ${row.cut} 그림에서 보기` : '그림에서 보기', look: true }]
+      if (!lead && onLook && focus.kind === 'check' && (focus.checkKey || isMotionStage(row.stageId) && (focus.frameId || focus.cell))) {
+        return [{ row, text: row.cut ? `컷 ${row.cut} 그림에서 보기` : '그림에서 보기', look: true }]
+      }
       if (onLook && focus.kind === 'check' && focus.checkKey && focus.cell) return [{ row, text: `칸 (${focus.cell.x}, ${focus.cell.y}) 보기`, look: true }]
       // A row whose words go on from the group's name (꺾여서 다시 그릴 부위 · 왼 위팔) is named by the rest; others by their cut.
       if (rows.length > 1 && row.problem.startsWith(`${label} · `)) return [{ row, text: row.problem.slice(label.length + 3), look: false }]

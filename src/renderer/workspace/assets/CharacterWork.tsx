@@ -337,7 +337,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
   useEffect(() => { setHandAt(0); setHandNew({}) }, [motionStage, motion?.draftHash])
   const todoFocus = want.kind === 'motion' && want.stageId === motionStage ? want.todoFocus : undefined
   const todoFrame = todoFocus?.kind === 'plan' && todoFocus.cut ? motion?.frames[todoFocus.cut - 1]?.id
-    : todoFocus?.kind === 'check' ? todoFocus.frameId : undefined
+    : todoFocus?.kind === 'check' ? todoFocus.cell?.frameId ?? todoFocus.frameId : undefined
   useEffect(() => {
     if (todoFocus?.kind === 'check' || todoFocus?.kind === 'plan' || todoFocus?.kind === 'shape') {
       setChecksSeq((seq) => seq + 1)
@@ -1717,7 +1717,9 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       onBack={onLibrary}
       onStage={null}
       workspace
-      start={startFrame || checkedCuts ? { frameId: startFrame, checkedCuts } : undefined}
+      start={startFrame || checkedCuts ? {
+        frameId: startFrame, checkedCuts, issueCell: todoFocus?.kind === 'check' ? todoFocus.cell : undefined
+      } : undefined}
       character={{ ...slots, onRecutGuides: mapped ? undefined : onRecut, onLost, planOrder: plan.planned ? plan.order : undefined }}
       onOpenStage={onOld}
       motionCutEditor={motionCutEditor}
