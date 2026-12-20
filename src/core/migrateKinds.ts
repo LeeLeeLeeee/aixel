@@ -258,7 +258,7 @@ async function readProp(files: GameFiles, base: ReturnType<typeof blankRead>, la
   const light = propJson.light === undefined ? null : asRecord(propJson.light, 'prop.json light')
   const settings: PropSettings = {
     footprint: { cols, rows }, tileSize: Number(propJson.tileSize), heightAllowance: Number(raw?.heightAllowance ?? 0),
-    shadow: raw?.shadow === true, view,
+    view,
     // The finish keeps the game's exact colour and radius; the setting only picks how a later 05 run would redo it.
     light: light && { color: String(light.color).toLowerCase() === '#ffffff' ? 'white' : 'warm', range: 'medium' },
     exitFrame: propJson.exitFrame === true

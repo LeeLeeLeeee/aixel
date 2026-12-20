@@ -143,7 +143,7 @@ interface LayeredDoc {
   "schemaVersion": 1,
   "request": "바위 틈에서 떨어지는 작은 폭포",
   "settings": { "kind": "prop", "prop": { "footprint": { "cols": 2, "rows": 3 }, "tileSize": 32, "heightAllowance": 2,
-                "shadow": false, "view": "quarter", "light": null, "exitFrame": false } },
+                "view": "quarter", "light": null, "exitFrame": false } },
   "defaults": { "...": "지금 그대로" },
   "fit": "floor",
   "layered": { "template": "waterfall" }   // 새 칸. 없으면 한 장 소품

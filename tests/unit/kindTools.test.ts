@@ -241,7 +241,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
 
     const result = await runKindPython(dir, {
       mode: 'prop', sourceHash: 'prop-hash', args: {},
-      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side',
+      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, view: 'side',
         light: { color: 'warm', range: 'medium' } }, criteria }
     }, { 'picture.png': output }, { pythonPath, resourceRoot })
     expect(result.checks.filter(({ level, ok }) => level === 'block' && !ok)).toEqual([])
@@ -250,7 +250,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
 
     const off = await runKindPython(await tempDir(), {
       mode: 'prop', sourceHash: 'prop-hash', args: { light: null },
-      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side',
+      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, view: 'side',
         light: { color: 'warm', range: 'medium' } }, criteria }
     }, { 'picture.png': output }, { pythonPath, resourceRoot })
     expect(off.result.prop).not.toHaveProperty('light')
@@ -264,7 +264,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     }
     const lifted = await runKindPython(await tempDir(), {
       mode: 'prop', sourceHash: 'prop-floating', args: {},
-      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side' }, criteria }
+      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, view: 'side' }, criteria }
     }, { 'picture.png': encodePng(floating) }, { pythonPath, resourceRoot })
     expect(lifted.checks.filter(({ level, ok }) => level === 'block' && !ok).map(({ id }) => id)).toEqual(['floor'])
   })
@@ -273,7 +273,7 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     await expect(runKindPython(await tempDir(), {
       mode: 'prop', sourceHash: 'prop-hash', args: {},
       spec: { kind: 'prop', char: 'prop', prop: {
-        footprint: 2 as unknown as [number, number], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side'
+        footprint: 2 as unknown as [number, number], tileSize: 16, heightAllowance: 1, view: 'side'
       }, criteria }
     }, { 'picture.png': line([4, 8], [11, 8]) }, { pythonPath, resourceRoot }))
       .rejects.toThrow(/^마무리 도구가 실행을 끝내지 못했습니다\.[^\n]*다시 실행해 주세요\.$/)

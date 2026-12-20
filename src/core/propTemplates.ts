@@ -42,7 +42,7 @@ const builtinOf = (id: string): Builtin | null => BUILTINS.find((t) => `${BUILTI
 function listCanvas(settings: PropTemplateSettings): { width: number; height: number } {
   const prop: PropSettings = {
     footprint: { cols: settings.cols, rows: settings.rows }, tileSize: 16, heightAllowance: settings.heightAllowance,
-    shadow: false, view: 'quarter', light: settings.light, exitFrame: false
+    view: 'quarter', light: settings.light, exitFrame: false
   }
   return propCanvas(prop)
 }

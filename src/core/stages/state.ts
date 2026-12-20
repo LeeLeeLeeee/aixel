@@ -33,7 +33,7 @@ import { withTaskGraphLock } from './taskCommit'
 import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionInputChange, initialDirectionSet, modelBehind } from './directionParts'
-import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
+import { withoutPropShadow, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, topExitFrameProblem, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
@@ -616,7 +616,7 @@ async function propJudgedOn(asset: AssetHandle, stageId: string): Promise<{ prop
 async function judgedOnOtherProp(asset: AssetHandle, saved: { propSettings?: PropSettings }): Promise<boolean> {
   const now = (await propJudgedOn(asset, PROP_FINISH_STAGE)).propSettings
   if (!saved.propSettings) return (await readKindRequest(asset))?.canvasChanges?.length ? true : false
-  return JSON.stringify(saved.propSettings) !== JSON.stringify(now)
+  return JSON.stringify(withoutPropShadow(saved.propSettings)) !== JSON.stringify(now)
 }
 
 /** M41: what a stage's script left for `document` (06 compares with the confirmed version's island). */
@@ -1218,19 +1218,6 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
     if (!supportsOutline(asset.meta)) throw new Error('이 에셋은 외곽선 효과를 쓸 수 없습니다')
     if (parsed.outline || parsed.shade || parsed.antialias) asset.meta.finish = parsed
     else delete asset.meta.finish
-    await saveAssetMeta(asset)
-  })
-}
-
-/** B13: whether the bundle bakes the motions' 바닥 그림자 (meta.json `sendShadow`). Off removes the field. */
-export async function setSendShadow(target: Pick<StageTarget, 'root' | 'assetId'>, on: boolean): Promise<void> {
-  const first = await stageAsset(target)
-  await graphLock(first, async () => {
-    const asset = await stageAsset(target)
-    await refuseHeld(asset.dir, 'edit')
-    if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') throw new Error('픽셀 캐릭터만 바닥 그림자를 보낼 수 있습니다')
-    if (on) asset.meta.sendShadow = true
-    else delete asset.meta.sendShadow
     await saveAssetMeta(asset)
   })
 }

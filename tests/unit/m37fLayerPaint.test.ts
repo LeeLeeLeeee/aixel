@@ -16,7 +16,7 @@ import { DARK, RED, tempLibrary } from './helpers'
 
 const settings: KindSettings = {
   kind: 'prop',
-  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: false }
+  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false }
 }
 
 /** A waterfall prop whose 04 손질 is confirmed (32×32, bottom row dark), with 레이어 편집 opened. */

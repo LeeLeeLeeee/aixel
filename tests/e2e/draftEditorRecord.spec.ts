@@ -45,7 +45,7 @@ async function openEditor(kind: 'scene' | 'paint', square = false) {
     }) : (await createKindAsset({
       root: lib.root, name, request: '작은 등불', gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
         footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-        shadow: false, light: null, exitFrame: false
+        light: null, exitFrame: false
       } }
     })).asset
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: scene ? SCENE_STAGES.model : PAINT_EDITOR_STAGE }

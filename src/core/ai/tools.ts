@@ -12,7 +12,7 @@ import { isValueChange } from '../edits'
 import type { MethodContext } from '../method'
 import type { CellEdit, CellsChange } from '../methods/pixel/cells'
 import { checkPixelDocument } from '../methods/pixel/checks'
-import type { FxLayer, PixelDocument, PixelLayer } from '../methods/pixel/document'
+import { isLegacyGroundShadow, type FxLayer, type PixelDocument, type PixelLayer } from '../methods/pixel/document'
 import { setFrameDurations } from '../methods/pixel/frameChanges'
 import { gridFromRgba } from '../methods/pixel/grid'
 import { cellAt, copyRect, floodFill, pasteEdits, replaceColor, type Grid } from '../methods/pixel/tools'
@@ -60,7 +60,8 @@ export type { AiTool, ToolContext, ToolImage, ToolOutput }
 
 function describeLayers(doc: PixelDocument): string {
   return doc.layers
-    .map((l, i) => {
+    .flatMap((l, i) => {
+      if (isLegacyGroundShadow(l)) return []
       const what = l.kind === 'pixel' || l.kind === 'fx' ? `프레임 ${Object.keys(l.cels).join(',') || '없음'}` : l.kind === 'reference' ? '편집 안 함' : `부위 ${l.parts.length}`
       return `${i}. ${l.id} "${l.name}" ${l.kind}${l.visible ? '' : ' (숨김)'} · ${what}`
     })
@@ -69,7 +70,7 @@ function describeLayers(doc: PixelDocument): string {
 }
 
 function editableLayers(doc: PixelDocument): (PixelLayer | FxLayer)[] {
-  return doc.layers.filter((l): l is PixelLayer | FxLayer => l.kind === 'pixel' || l.kind === 'fx')
+  return doc.layers.filter((l): l is PixelLayer | FxLayer => !isLegacyGroundShadow(l) && (l.kind === 'pixel' || l.kind === 'fx'))
 }
 
 /** The layer read when none is named: top first, preferring one drawn in this frame, then shown, then pixel over fx. */
@@ -97,6 +98,8 @@ async function applyCells(
   cells: CellEdit[],
   scale: number | undefined
 ): Promise<ToolOutput> {
+  const layer = doc.layers.find(({ id }) => id === args.layer)
+  if (layer && isLegacyGroundShadow(layer)) throw new Error('옛 자동 그림자 층은 편집할 수 없습니다.')
   const selectedLayer = ctx.key.scope?.layerId
   if (ctx.key.motionLocks) assertMotionCells(ctx.key.motionLocks, args.layer, cells)
   if (selectedLayer && args.layer !== selectedLayer) throw new Error('이 실행은 고른 레이어만 고칠 수 있습니다.')

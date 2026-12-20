@@ -168,7 +168,7 @@ describe('2D 그림 코어', () => {
   it('위에서 본 그림판 문틀의 아래 가운데 기준점만 확정합니다', async () => {
     const { root } = await tempLibrary()
     const settings = { kind: 'prop', prop: {
-      footprint: { cols: 1, rows: 1 }, tileSize: 33, heightAllowance: 1, view: 'top-down', shadow: false, light: null, exitFrame: true
+      footprint: { cols: 1, rows: 1 }, tileSize: 33, heightAllowance: 1, view: 'top-down', light: null, exitFrame: true
     } } as const
     const { asset } = await createKindAsset({ root, name: '문틀', request: '돌 문틀', gameId: null, method: 'paint', settings })
     const stageId = '04-fit'
@@ -202,7 +202,7 @@ describe('2D 그림 코어', () => {
       { id: 'paint-size', level: 'block' }
     ])
     const prop = { kind: 'prop', prop: {
-      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', shadow: false, light: null, exitFrame: false
+      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false
     } } as const
     const tall = await paintDocumentFromPng(encodePng({ width: 16, height: 32, data: new Uint8Array(16 * 32 * 4).fill(200) }), asset.blobs)
     tall.layout = { kind: 'prop', anchor: [8, 32], collision: { x: 0, y: 8, width: 16, height: 8 }, lightAt: null }

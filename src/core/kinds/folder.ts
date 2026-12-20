@@ -43,7 +43,6 @@ export interface KindPySpec {
     footprint: [number, number]
     tileSize: number
     heightAllowance: number
-    shadow: boolean
     view: 'side' | 'top-down' | 'quarter'
     exitFrame?: true
     light?: { color: 'warm' | 'white'; range: 'small' | 'medium' | 'large' }

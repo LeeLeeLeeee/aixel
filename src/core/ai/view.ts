@@ -1,5 +1,5 @@
 import type { MethodContext } from '../method'
-import type { PixelDocument } from '../methods/pixel/document'
+import { isLegacyGroundShadow, type PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, pixelAt, type Rgba } from '../png'
 
 export interface Rect {
@@ -14,7 +14,7 @@ export type Backdrop = 'checker' | 'light' | 'dark' | 'transparent'
 /** One editable layer's frame as a canvas-sized picture (the cel placed at its offset, nothing else). */
 export async function layerFrameImage(doc: PixelDocument, ctx: MethodContext, layerId: string, frameId: string): Promise<Rgba> {
   const layer = doc.layers.find((l) => l.id === layerId)
-  if (!layer) throw new Error(`없는 레이어: ${layerId}`)
+  if (!layer || isLegacyGroundShadow(layer)) throw new Error(`없는 레이어: ${layerId}`)
   if (layer.kind !== 'pixel' && layer.kind !== 'fx') throw new Error(`${layer.kind} 레이어는 칸으로 읽고 고치지 않습니다: ${layer.name}`)
   const out = blankImage(doc.width, doc.height)
   const cel = layer.cels[frameId]

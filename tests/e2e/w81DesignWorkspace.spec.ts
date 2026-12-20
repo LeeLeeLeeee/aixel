@@ -594,7 +594,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
     const samples: { name: string; settings: KindSettings; size: RegExp }[] = [
       { name: '열쇠', settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } }, size: /캔버스 32×32px · 긴 변/ },
       { name: '나무통', settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0,
-        view: 'side', shadow: false, light: null, exitFrame: false } }, size: /바닥선/ },
+        view: 'side', light: null, exitFrame: false } }, size: /바닥선/ },
       { name: '불꽃', settings: { kind: 'effect', effect: { frameWidth: 32, frameHeight: 32, frameCount: 2, durationMs: 100, loop: true } },
         size: /프레임 32×32px · 첫 컷/ }
     ]

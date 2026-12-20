@@ -146,7 +146,7 @@ test('W81 F3: 아이템과 소품의 캔버스 손질을 마무리 판과 묶음
     const spare = await item('톨의 도구', holder)
     const unmarked = await seed('점 없는 아이템', { kind: 'item', item: { size: 32, held: true, madeFor: null } }, '05-item')
     const prop = await seed('벽 등불', { kind: 'prop', prop: {
-      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false,
+      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side',
       light: { color: 'warm', range: 'medium' }, exitFrame: false
     } }, '05-prop', initialProp)
     const samples = [knife, prop]
@@ -437,7 +437,7 @@ test('W81 F3: 레이어 소품의 마스크 크기를 바꾸고 그린 마스크
     const { asset } = await createKindAsset({
       root, name: '물줄기 소품', request: '폭포', gameId: null, layered: { template: 'waterfall' },
       settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2,
-        shadow: false, view: 'quarter', light: null, exitFrame: false } }
+        view: 'quarter', light: null, exitFrame: false } }
     })
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const rock = blankImage(80, 104)
@@ -485,7 +485,7 @@ test('W81 F3: 2D 보정 결과를 비교하고 받은 뒤 다듬기로 돌아간
     const { asset } = await createKindAsset({
       root, name: '붉은 등불', request: '유리 등불', gameId: null, method: 'paint', settings: {
         kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side',
-          shadow: false, light: null, exitFrame: false }
+          light: null, exitFrame: false }
       }
     })
     const image = blankImage(64, 64)

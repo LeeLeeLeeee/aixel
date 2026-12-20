@@ -131,10 +131,10 @@ export interface EffectChoice {
 // ── 색 변형 ─────────────────────────────────────────────────
 
 /** 「불 → 얼음」처럼 색상만 옮기는 미리 정한 맞바꾸기. 밝기와 진하기는 그대로입니다. */
-export const COLOR_PRESETS = ['ice', 'poison', 'lightning', 'shadow', 'fire'] as const
+export const COLOR_PRESETS = ['ice', 'poison', 'lightning', 'fire'] as const
 export type ColorPreset = (typeof COLOR_PRESETS)[number]
 export const COLOR_PRESET_LABELS: Readonly<Record<ColorPreset, string>> = {
-  ice: '얼음', poison: '독', lightning: '번개', shadow: '그림자', fire: '불'
+  ice: '얼음', poison: '독', lightning: '번개', fire: '불'
 }
 
 /** `preset`: 색상만 옮김. `map`: 색마다 직접 고른 새 색(`#rrggbb` → `#rrggbb`, 없는 색은 그대로). */

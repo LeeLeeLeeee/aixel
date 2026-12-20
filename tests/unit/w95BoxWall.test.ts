@@ -213,7 +213,7 @@ describe('W95 상자 벽 설정과 내보내기 값', () => {
 })
 
 describe('W95 문틀 네 방향', () => {
-  const frame: PropSettings = { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, shadow: false, view: 'top-down', light: null,
+  const frame: PropSettings = { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'top-down', light: null,
     exitFrame: true, exitSide: 'side-right', exitState: 'closed', exitSet: 'stone_door', exitLayer: 'floor' }
 
   it('위에서 봄은 왼쪽과 오른쪽을 따로 고르고, 다른 시점에는 오른쪽이 없다', () => {

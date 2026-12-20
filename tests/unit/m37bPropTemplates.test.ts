@@ -13,7 +13,7 @@ import { DARK, RED, tempLibrary } from './helpers'
 
 const torch: KindSettings = {
   kind: 'prop',
-  prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: { color: 'warm', range: 'medium' }, exitFrame: false }
+  prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: { color: 'warm', range: 'medium' }, exitFrame: false }
 }
 
 describe('M37b 소품 템플릿 관리', () => {

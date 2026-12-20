@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { propCanvas, type KindSettings } from '../../../shared/kinds'
+import { propCanvas, withoutPropShadow, type KindSettings } from '../../../shared/kinds'
 import { paintSettingsProblem, type PaintSettings, type PaintSize } from '../../../shared/paint'
 import type { AssetHandle } from '../../asset'
 import { readJson } from '../../fsx'
@@ -12,6 +12,7 @@ export async function readPaintRequest(asset: AssetHandle) {
   const settings = asRecord(raw.settings, '2D 종류 설정') as unknown as KindSettings
   const problem = paintSettingsProblem(asset.meta.kind, settings)
   if (problem) throw new Error(problem)
+  if (settings.kind === 'prop') settings.prop = withoutPropShadow(settings.prop)
   return { settings: settings as PaintSettings, profile: raw.profile ? parseGameProfile(raw.profile) : null }
 }
 

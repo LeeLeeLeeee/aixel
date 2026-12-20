@@ -454,33 +454,6 @@ export function projectJoints(fit: MannequinFit, model: PosedModel): JointCell[]
   return out
 }
 
-/**
- * The posed model's footprint on the floor (x·z), in 키: its width across the camera (screen right) and its length
- * along the floor toward the camera. Every part counts, so every body plan is measured the same way.
- */
-export function floorExtent(model: PosedModel, view: MannequinFit['view']): { across: number; along: number } {
-  const { d, r } = cameraFor(view)
-  const toward = v(d.x, 0, d.z)
-  if (toward.lengthSq() > 0) toward.normalize()
-  else toward.set(0, 0, 1)
-  let left = Infinity, right = -Infinity, near = -Infinity, far = Infinity
-  for (const part of model.parts) {
-    const m = model.world.get(part.id)
-    if (!m) continue
-    for (const prim of part.prims) {
-      const { points, r: radius } = primPoints(prim, m)
-      for (const p of points) {
-        const floor = v(p.x, 0, p.z)
-        left = Math.min(left, floor.dot(r) - radius)
-        right = Math.max(right, floor.dot(r) + radius)
-        far = Math.min(far, floor.dot(toward) - radius)
-        near = Math.max(near, floor.dot(toward) + radius)
-      }
-    }
-  }
-  return right < left ? { across: 0, along: 0 } : { across: right - left, along: near - far }
-}
-
 /** The model's screen box in cell edges for a camera, at the fit's scale and ground. */
 export function screenBounds(fit: MannequinFit, model: PosedModel): { left: number; top: number; right: number; bottom: number } {
   const camera = cameraFor(fit.view)

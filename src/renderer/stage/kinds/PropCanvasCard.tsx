@@ -31,7 +31,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
   const size = { cols: Number(form.cols), rows: Number(form.rows), heightAllowance: Number(form.heightAllowance) }
   const settings: PropSettings = {
     footprint: view.size, tileSize: view.tileSize, heightAllowance: view.size.heightAllowance,
-    view: view.view, exitFrame: view.exitFrame, shadow: false, light: null
+    view: view.view, exitFrame: view.exitFrame, light: null
   }
   const plan = propCanvasPlan(settings, size, side)
   const same = typeof plan !== 'string' && plan.to.width === view.width && plan.to.height === view.height

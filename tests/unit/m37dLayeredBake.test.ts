@@ -53,7 +53,7 @@ async function confirmedProp(...layers: LoopLayer[]) {
   const { asset } = await createKindAsset({
     root: lib.root, name: '폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'empty' },
     settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1,
-      shadow: false, view: 'side', light: null, exitFrame: false } }
+      view: 'side', light: null, exitFrame: false } }
   })
   const image = blankImage(4, 4)
   setPixel(image, 0, 3, colors[0])

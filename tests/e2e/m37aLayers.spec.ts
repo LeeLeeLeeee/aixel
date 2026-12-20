@@ -38,7 +38,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const { asset } = await createKindAsset({
       root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, view: 'quarter', light: null, exitFrame: false } }
     })
     // 04 손질: 80×104 바위 바탕.
     const rock = blankImage(80, 104)

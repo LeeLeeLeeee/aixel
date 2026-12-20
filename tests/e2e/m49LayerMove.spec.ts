@@ -52,7 +52,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const { asset } = await createKindAsset({
       root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, view: 'quarter', light: null, exitFrame: false } }
     })
     const rock = blankImage(80, 104)
     for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) if (x < 30 || x > 50 || y > 84) setPixel(rock, x, y, '#6b625a')

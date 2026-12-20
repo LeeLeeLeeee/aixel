@@ -119,7 +119,7 @@ async function rigCharacter(lib: Library, temp: string): Promise<AssetHandle> {
 async function paintProp(lib: Library): Promise<AssetHandle> {
   const { asset } = await createKindAsset({
     root: lib.root, name: '등불', request: '등불', gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
-      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false
+      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side', light: null, exitFrame: false
     } }
   })
   const store = (id: PaintStageId) => new StageStore<PaintDocument>(asset, id)
@@ -171,7 +171,7 @@ async function designedCharacter(lib: Library, name = '격자 기사'): Promise<
 async function propAtFinish(lib: Library, temp: string, options?: { name: string; gameId?: string; light?: PropSettings['light'] }) {
   const { asset } = await createKindAsset({
     root: lib.root, name: options?.name ?? '나무 통', request: options?.name ?? '나무 통', gameId: options?.gameId ?? null, settings: { kind: 'prop', prop: {
-      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false, light: options?.light ?? null, exitFrame: false
+      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', light: options?.light ?? null, exitFrame: false
     } }
   })
   const id = asset.meta.assetId

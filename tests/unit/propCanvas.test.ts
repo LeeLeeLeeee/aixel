@@ -1,4 +1,5 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
+import { readJson, writeJsonAtomic } from '../../src/core/fsx'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { KindRequestFile } from '../../src/core/kinds/registry'
@@ -10,7 +11,7 @@ import { confirmStage, openStage } from '../../src/core/stages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { sendToGame } from '../../src/core/sendToGame'
 import { stageContext } from '../../src/core/stages/character'
-import { createKindAsset } from '../../src/core/stages/kinds'
+import { createKindAsset, readKindRequest } from '../../src/core/stages/kinds'
 import { saveStageArtifacts } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { resizePropCanvas } from '../../src/core/stages/propResize'
@@ -20,7 +21,7 @@ import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
-const settings: PropSettings = { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: false }
+const settings: PropSettings = { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false }
 const finish: Extract<KindFinish, { kind: 'prop' }> = {
   kind: 'prop', anchor: { x: 16, y: 32 }, collision: { x: 12, y: 24, width: 8, height: 8 },
   light: { color: PROP_LIGHT_COLORS.warm, radius: 96, at: { x: 16, y: 20 } }
@@ -150,6 +151,27 @@ describe('W61c 소품 그림판 크기 바꾸기', () => {
     const v2 = await touch.commitVersion('human')
     const ask = await resizePropCanvas(target, { cols: 2, rows: 1, heightAllowance: 0 }, 'both', v2.documentHash, false)
     expect(ask).toEqual({ kind: 'ask', cut: 1, to: { width: 32, height: 16 } })
+  })
+
+  it('옛 소품 요청과 마무리 검사에 남은 그림자 값은 무시한다', async () => {
+    const { asset, target } = await prop()
+    const path = join(asset.dir, 'kind-request.json')
+    const request = await readKindRequest(asset)
+    if (request?.settings.kind !== 'prop') throw new Error('소품 설정이 필요합니다.')
+    expect(request.settings.prop).not.toHaveProperty('shadow')
+    await writeJsonAtomic(path, { ...request, settings: { kind: 'prop', prop: { ...request.settings.prop, shadow: true } } })
+
+    const finishStage = { ...target, stageId: '05-prop' }
+    const stage = new StageStore<PixelDocument>(asset, finishStage.stageId)
+    await saveStageArtifacts(await stageContext(finishStage), (await stage.readDraft()).document, { checks: [], proposals: [] })
+    const [check] = await readdir(join(stage.dir, 'checks'))
+    const checkPath = join(stage.dir, 'checks', check)
+    const saved = await readJson(checkPath) as { propSettings: PropSettings }
+    await writeJsonAtomic(checkPath, { ...saved, propSettings: { ...saved.propSettings, shadow: false } })
+
+    expect((await readKindRequest(asset))?.settings).toEqual(request.settings)
+    expect((await openStage(finishStage)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok).toBe(true)
+    expect(await readJson(path)).toMatchObject({ settings: { prop: { shadow: true } } })
   })
 
   it('두 번 바꿔 그림이 처음과 같아져도 요청 값이 다르면 옛 마무리 검사를 쓰지 않습니다', async () => {

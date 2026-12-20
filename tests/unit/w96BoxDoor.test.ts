@@ -289,7 +289,7 @@ describe.skipIf(!pythonPath)('W96 문틀 벌 흐름', () => {
     await expect(door('돌문 둘')).rejects.toThrow('「stone_gate」은 「돌문」 문틀 벌이 이미 씁니다')
     const prop = (exitSet: string) => createKindAsset({ root: d.lib.root, name: `문틀 ${exitSet}`, request: '돌 문틀', gameId: null,
       settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'top-down',
-        shadow: false, light: null, exitFrame: true, exitSide: 'up', exitState: 'closed', exitSet } } })
+        light: null, exitFrame: true, exitSide: 'up', exitState: 'closed', exitSet } } })
     await expect(prop('stone_gate')).rejects.toThrow('문틀 벌이 이미 씁니다')
     // Door frame props still share one name among themselves; a door set may not take it.
     await prop('wood_gate')

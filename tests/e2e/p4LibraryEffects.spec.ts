@@ -15,6 +15,7 @@ import { currentStage, openStage } from './w82Tabs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createValueEffectV1 } from '../../src/core/effectAssets'
 import { createEffectSet } from '../../src/core/effectSets'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -26,6 +27,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { templateEffect } from '../../src/shared/effectTemplates'
 import { openNewAsset } from './newAsset'
 
 type App = Awaited<ReturnType<typeof electron.launch>>
@@ -103,6 +105,8 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
 
     await button(page, '소품').click()
     await expect(button(page, '3D')).toHaveCount(0)
+    await expect(side.getByRole('checkbox', { name: '그림자', exact: true })).toHaveCount(0)
+    await expect(side.getByRole('combobox', { name: '시점', exact: true })).toBeVisible()
     await expect(side).toContainText('3D · 꺼짐: 3D는 지금 캐릭터만 만들 수 있습니다.')
 
     await button(page, '이펙트').click()
@@ -131,6 +135,23 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
       await description.fill(material)
       await expect(description).toHaveValue(material)
     }
+  })
+})
+
+test('값 이펙트의 색 변형에서 현재 색 프리셋만 고를 수 있다', async () => {
+  const name = '색 변형 원본'
+  await withApp('color-preset', async (lib) => {
+    const document = templateEffect('fireball', 'travel')
+    if (!document) throw new Error('불덩이의 날아가는 이펙트가 필요합니다.')
+    await createValueEffectV1(lib, { name, document: { ...document, name } })
+  }, async (page) => {
+    await button(page, name).click()
+    await button(page, '값 메뉴').click()
+    await button(page, '색 변형 만들기').click()
+    const colors = page.getByRole('combobox', { name: '바꿀 색' })
+    await expect(colors.locator('option')).toHaveText(['얼음', '독', '번개', '불'])
+    await colors.selectOption('lightning')
+    await expect(colors).toHaveValue('lightning')
   })
 })
 
@@ -203,7 +224,7 @@ test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록�
   await withApp('layers', async (lib) => {
     const { asset } = await createKindAsset({
       root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, view: 'quarter', light: null, exitFrame: false } }
     })
     const rock = blankImage(80, 104)
     for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) setPixel(rock, x, y, '#6b625a')

@@ -4,7 +4,7 @@ import { blankImage, decodePng, paste, pixelAt, setPixel, type Rgba } from '../.
 import { placeDither } from './ditherMarks'
 import type { Point } from './tools/grid'
 import type { BlobRef } from '../../blobs'
-import type { LayerKind, PixelDocument, RigPartLayer } from './document'
+import { isLegacyGroundShadow, type LayerKind, type PixelDocument, type RigPartLayer } from './document'
 
 interface Drawable {
   layerIndex: number
@@ -134,7 +134,7 @@ export async function renderFrame(
 ): Promise<Rgba> {
   const drawables: Drawable[] = []
   for (const [index, layer] of doc.layers.entries()) {
-    if (!layer.visible || !kinds.includes(layer.kind)) continue
+    if (!layer.visible || !kinds.includes(layer.kind) || isLegacyGroundShadow(layer)) continue
     const slot = index + (layer.orderOffset ?? 0)
     if (layer.kind === 'reference') {
       if (layer.frameId !== undefined && layer.frameId !== frameId) continue

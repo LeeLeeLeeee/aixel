@@ -148,6 +148,8 @@ describe('M33c 색 변형', () => {
   it('미리 정한 맞바꾸기는 색상만 옮기고 흰색은 그대로 둔다', () => {
     const map = swapMap(['#ff7a1a', '#ffd27a', '#ffffff'], { kind: 'preset', preset: 'ice' })
     expect(map['#ffffff']).toBeUndefined()
+    const oldSwap = { kind: 'preset', preset: 'shadow' } as unknown as Parameters<typeof swapMap>[1]
+    expect(swapMap(['#ff7a1a'], oldSwap)).toEqual({})
     const blue = (hex: string): boolean => Number.parseInt(hex.slice(5, 7), 16) > Number.parseInt(hex.slice(1, 3), 16)
     expect(blue(map['#ff7a1a']) && blue(map['#ffd27a'])).toBe(true)
   })

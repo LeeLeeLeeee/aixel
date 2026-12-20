@@ -88,7 +88,7 @@ async function createPaintProp(lib: Library) {
     root: lib.root, name: PROP_NAME, request: '그림 가장자리에 닿은 등불',
     gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-      shadow: false, light: null, exitFrame: false
+      light: null, exitFrame: false
     } }
   })
   const store = (id: PaintStageId) => new StageStore<PaintDocument>(asset, id)

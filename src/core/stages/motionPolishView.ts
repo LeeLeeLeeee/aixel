@@ -2,12 +2,11 @@ import type { MannequinFit } from '../../shared/mannequin'
 import { partMask, type PosedModel } from '../../shared/mannequinModel'
 import { expectedOcclusions, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
 import type { PolishView } from '../../shared/motions'
-import { layerFrameImage } from '../ai/view'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, pixelAt, setPixel, type Rgba } from '../png'
 import type { StageStore } from '../stage'
-import { motionParts, SHADOW } from './motionLayers'
+import { motionParts } from './motionLayers'
 import { adjacentKeys } from './motionPolish'
 import { measurePolish, outdatedCuts, poseStamp, type PolishState } from './motionPolishState'
 import { currentPoses } from './motionPolishPlan'
@@ -70,6 +69,5 @@ export async function polishView(stage: StageStore<PixelDocument>, state: Polish
   }))
   const alerts = visibleChecks(summaries, plan.loop)
   frames.forEach((frame, i) => frame.notices.unshift(...alerts[i]))
-  const shadow = picture(await layerFrameImage(plan.raw, stage.asset, SHADOW, plan.cuts[0].id))
-  return { width, height, shadow, frames, poseStamp: poseStamp(live) }
+  return { width, height, frames, poseStamp: poseStamp(live) }
 }

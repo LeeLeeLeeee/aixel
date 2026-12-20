@@ -213,7 +213,7 @@ describe('M37 템플릿', () => {
   for (const template of LAYERED_TEMPLATES) {
     it(`${template}: 검사를 통과하고 바탕이 하나`, () => {
       const settings = template === 'empty' ? { cols: 1, rows: 1, heightAllowance: 1, light: null } : TEMPLATE_PROP_SETTINGS[template]
-      const canvas = propCanvas({ footprint: { cols: settings.cols, rows: settings.rows }, tileSize: 32, heightAllowance: settings.heightAllowance, shadow: false, view: 'quarter', light: settings.light, exitFrame: false })
+      const canvas = propCanvas({ footprint: { cols: settings.cols, rows: settings.rows }, tileSize: 32, heightAllowance: settings.heightAllowance, view: 'quarter', light: settings.light, exitFrame: false })
       const doc = layeredFromTemplate(template, canvas)
       expect(parseLayered(JSON.parse(JSON.stringify(doc)))).toEqual(doc)
       expect(layeredProblems(doc)).toEqual([])
@@ -224,7 +224,7 @@ describe('M37 템플릿', () => {
 
   it('폭포 크기와 물줄기 한 바퀴', () => {
     const s = TEMPLATE_PROP_SETTINGS.waterfall
-    const canvas = propCanvas({ footprint: { cols: s.cols, rows: s.rows }, tileSize: 32, heightAllowance: s.heightAllowance, shadow: false, view: 'quarter', light: null, exitFrame: false })
+    const canvas = propCanvas({ footprint: { cols: s.cols, rows: s.rows }, tileSize: 32, heightAllowance: s.heightAllowance, view: 'quarter', light: null, exitFrame: false })
     expect(canvas).toEqual({ width: 80, height: 104 })
     const doc = layeredFromTemplate('waterfall', canvas)
     expect(doc.layers.map((l) => l.name)).toEqual(['반짝이는 줄', '물안개', '물보라', '아래 거품', '물줄기', '바위'])

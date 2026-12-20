@@ -74,7 +74,7 @@ describe('M38 레이어 이펙트 단계', () => {
       .rejects.toThrow('이 템플릿은 소품용입니다.')
     await expect(createKindAsset({
       root: lib.root, name: '마법진', request: '마법진', gameId: null,
-      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: false } },
+      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: false } },
       layered: { template: 'magic-circle' }
     })).rejects.toThrow('이 템플릿은 이펙트용입니다.')
   })

@@ -244,7 +244,6 @@ import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
   sendToGame: (target, version, gameId, expectedVersions) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId, expectedVersions),
-  setSendShadow: (target, on) => ipcRenderer.invoke(EXPORT_IPC.shadow, target, on),
   openWorkbench: (target, exportVersion) => ipcRenderer.invoke(EXPORT_IPC.workbench, target, exportVersion),
   inspectCharacterSend: (target) => ipcRenderer.invoke(EXPORT_IPC.inspectCharacterSend, target),
   inspectLayeredProp: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectLayeredProp, target, version, gameId),

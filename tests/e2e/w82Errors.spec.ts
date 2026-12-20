@@ -166,7 +166,7 @@ test('I2 · 저장 전 화풍을 지키고 오류가 기록된 소품 판을 연
     const lib = fixture.library
     const { asset } = await createKindAsset({ root: lib.root, name: '폭포', request: '작은 폭포', gameId: null,
       layered: { template: 'empty' }, settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 },
-        tileSize: 16, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false } } })
+        tileSize: 16, heightAllowance: 0, view: 'side', light: null, exitFrame: false } } })
     const stageId = '05-prop'
     const stage = new StageStore<PixelDocument>(asset, stageId)
     const color = '#4a8fd8'

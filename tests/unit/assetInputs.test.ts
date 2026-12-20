@@ -150,7 +150,7 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     const lib = await tempLibrary()
     const makeProp = (name: string, assetInputs: AssetInputChoice[] = [], propPalette?: InputVersionRef) => createKindAsset({
       root: lib.root, name, request: name, gameId: null, assetInputs, propPalette,
-      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, shadow: false, view: 'side', light: null, exitFrame: false } }
+      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side', light: null, exitFrame: false } }
     }).then(({ asset }) => asset)
     const closed = await makeProp('닫힌 문')
     const finish = new StageStore<PixelDocument>(closed, PROP_FINISH_STAGE)

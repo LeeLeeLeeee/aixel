@@ -286,7 +286,7 @@ async function createEdgeProp(lib: Fixture['library']) {
     root: lib.root, name: '가장자리 등불', request: '그림 가장자리에 닿은 등불',
     gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-      shadow: false, light: null, exitFrame: false
+      light: null, exitFrame: false
     } }
   })
   const store = (id: PaintStageId) => new StageStore<PaintDocument>(asset, id)

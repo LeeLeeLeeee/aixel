@@ -20,7 +20,7 @@ import { tempDir, tempLibrary } from './helpers'
 const item = { kind: 'item', item: { size: 16, held: false, madeFor: null } } as const
 const prop = { kind: 'prop', prop: {
   footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-  shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
+  light: { color: 'warm', range: 'small' }, exitFrame: false
 } } as const
 const effect = { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 1, durationMs: 140, loop: true } } as const
 const rgba = (image: Rgba, x: number, y: number) => [...image.data.subarray((y * image.width + x) * 4, (y * image.width + x + 1) * 4)]

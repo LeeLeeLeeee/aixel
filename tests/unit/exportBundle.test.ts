@@ -342,7 +342,7 @@ describe('rig positions in an export bundle', () => {
 describe('W93 문틀 보내기', () => {
   const prop = {
     footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'top-down',
-    shadow: false, light: null, exitFrame: true
+    light: null, exitFrame: true
   } as const
   const directed = { exitSide: 'up', exitState: 'locked', exitSet: 'stone_door' } as const
 
@@ -409,7 +409,7 @@ describe('게임에 보내기 (M3)', () => {
     await writeJsonAtomic(profilePath, profile)
     const settings = { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-      shadow: false, light: null, exitFrame: false
+      light: null, exitFrame: false
     } } as const
     const { asset } = await createKindAsset({ root: lib.root, name: '상자', request: '상자', gameId, settings })
     const { assetId } = asset.meta
@@ -502,7 +502,7 @@ describe('한 색 그림 보내기 (M19e, M21 W1)', () => {
     const lib = await tempLibrary()
     const settings = { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-      shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
+      light: { color: 'warm', range: 'small' }, exitFrame: false
     } } as const
     const { asset } = await createKindAsset({ root: lib.root, name: '빨간 상자', request: '상자', gameId: null, settings })
     const { width, height } = propCanvas(settings.prop)

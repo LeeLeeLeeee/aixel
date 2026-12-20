@@ -4,7 +4,7 @@ import type { EditChange, ValueChange } from '../../edits'
 import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import type { CellsChange } from './cells'
-import { isUserReference, type Layer, type PixelDocument } from './document'
+import { isLegacyGroundShadow, isUserReference, type Layer, type PixelDocument } from './document'
 import { layerGrid } from './grid'
 import { replaceColor } from './tools/fill'
 import { isPaletteHex } from './tools/color'
@@ -66,7 +66,7 @@ export async function editPaletteColor(doc: PixelDocument, ctx: MethodContext, f
   if (doc.palette.includes(to)) throw new Error(`${to}는 이미 팔레트에 있습니다`)
   const changes: EditChange[] = [{ type: 'value', path: ['palette', index], before: from, after: to }]
   for (const layer of doc.layers) {
-    if (layer.kind !== 'pixel' && layer.kind !== 'fx') continue
+    if (isLegacyGroundShadow(layer) || (layer.kind !== 'pixel' && layer.kind !== 'fx')) continue
     for (const frameId of Object.keys(layer.cels)) {
       const cells = replaceColor(await layerGrid(doc, ctx, layer, frameId), from, to)
       if (cells.length === 0) continue
@@ -123,7 +123,8 @@ export function setLayerVisible(doc: PixelDocument, layerId: string, visible: bo
 /** `delta` +1 moves the layer one step to the front (up the list), −1 one step back. */
 export function moveLayer(doc: PixelDocument, layerId: string, delta: 1 | -1): EditChange[] {
   const i = layerIndex(doc, layerId)
-  const j = i + delta
+  const next = doc.layers[i + delta]
+  const j = i + (next && isLegacyGroundShadow(next) ? 2 : 1) * delta
   if (j < 0 || j >= doc.layers.length) return []
   const after = [...doc.layers]
   ;[after[i], after[j]] = [after[j], after[i]]

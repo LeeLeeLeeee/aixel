@@ -19,12 +19,12 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 const prop = (exitFrame = false): Extract<KindSettings, { kind: 'prop' }> => ({
   kind: 'prop',
-  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame }
+  prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame }
 })
 
 const door: KindSettings = {
   kind: 'prop',
-  prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: true }
+  prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 1, view: 'side', light: null, exitFrame: true }
 }
 
 async function make(template: 'waterfall' | 'empty' = 'waterfall') {
@@ -237,7 +237,7 @@ describe.skipIf(!pythonPath)('M37b 마무리 스크립트', () => {
     const document = (await new StageStore<PixelDocument>(asset, '05-prop').readDraft()).document
     const result = await runKindPython(await tempDir(), {
       mode: 'prop', sourceHash: documentHash(document), args: {},
-      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side' }, criteria: { palette: { colors: [DARK, RED] }, outline: null } }
+      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, view: 'side' }, criteria: { palette: { colors: [DARK, RED] }, outline: null } }
     }, { 'picture.png': await framePng(asset, document) }, { pythonPath, resourceRoot: process.cwd() })
     expect(result.result.suggestedCollision).toEqual({ x: 13, y: 29, width: 6, height: 3 })
   })

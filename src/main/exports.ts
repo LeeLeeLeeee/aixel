@@ -9,7 +9,6 @@ import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, typ
 import type { ExpectedExportVersions, ExportPreviewResult } from '../shared/exportPreview'
 import { openAsset } from '../core/asset'
 import { readPublishedBundle } from '../core/exportBundle'
-import { setSendShadow } from '../core/stages'
 import { openWorkbench } from './openWorkbench'
 import { getExportOptions } from './stages'
 
@@ -34,15 +33,6 @@ export function registerExportIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   }, (target, version, gameId) => ({ root: target?.root, assetId: target?.assetId, versionId: String(version), gameId: gameId ?? undefined }))
-  ipcMain.handle(EXPORT_IPC.shadow, async (_event, target: AssetTarget, on: boolean) => {
-    try {
-      if (typeof on !== 'boolean') throw new Error('바닥 그림자 설정을 읽을 수 없습니다.')
-      await setSendShadow(target, on)
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, error: messageOf(error) }
-    }
-  })
   ipcMain.handle(EXPORT_IPC.workbench, async (_event, target: AssetTarget, exportVersion: number) => {
     try {
       const lib = await openLibrary(target.root)
