@@ -11,7 +11,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TodoBar } from '../../src/renderer/workspace/assets/TodoBar'
 import { describe, expect, it } from 'vitest'
-import { characterGoal, characterSteps, usesCharacterMap } from '../../src/shared/characterSteps'
+import { characterGoal, characterSteps, nextAfterBasis, usesCharacterMap } from '../../src/shared/characterSteps'
 import type { CharacterTasksView } from '../../src/shared/characterTasks'
 import type { MotionSummary } from '../../src/shared/motions'
 import type { DesignCandidateRedraw, StageView } from '../../src/shared/stages'
@@ -113,11 +113,47 @@ describe('픽셀 캐릭터 단계 지도', () => {
   })
 
   it('달이는 몸과 방향, 걷기에 점을 붙여도 확정 판은 유지한다', () => {
-    const view = character([...drawing, ...body(1), stage('07-directions', 1, { '06-parts': 1 })])
-    const steps = characterSteps(view, [{ ...walk, version: 1 }])
+    const previous = [...body(1), stage('07-directions', 1, { '06-parts': 1 })]
+    for (const row of previous) {
+      row.state = 'upstream-changed'
+      row.draft = { documentHash: 'h1', matchesLatest: true, startedFrom: null, changedCells: 0, preview: null }
+    }
+    const view = character([...drawing, ...previous])
+    view.staleConfirmedStages = ['mannequin', '05-joints', '06-parts', 'motion-walk', '07-directions']
+    const steps = characterSteps(view, [{ ...walk, version: 1, upstreamChanged: true, draftChanged: false }])
     const stale = steps.filter((s) => s.stale)
     expect(stale.map((s) => s.kind)).toEqual(['blocks', 'joints', 'pose', 'motion', 'directions'])
     for (const step of stale) expect(step).toMatchObject({ status: '끝', version: 1 })
+    expect(nextAfterBasis('move', steps)).toBe('new')
+  })
+
+  it('손질 확정 뒤 목표에 따라 모형이나 보내기를 추천하고 몸을 만들었으면 동작 추가를 추천한다', () => {
+    expect(nextAfterBasis('move', characterSteps(character(drawing), []))).toBe('blocks')
+    expect(nextAfterBasis('stand', characterSteps(character(drawing), []))).toBe('send')
+    expect(nextAfterBasis('move', characterSteps(character([...drawing, ...body(1)]), [{ ...walk, version: 1 }]))).toBe('new')
+  })
+
+  it('확정한 몸이나 동작이 있어도 작업 중인 관절과 동작을 먼저 연다', () => {
+    const inProgress = stage('05-joints')
+    inProgress.state = 'working'
+    const withJoints = character([...drawing, body(1)[0], inProgress])
+    expect(nextAfterBasis('move', characterSteps(withJoints, [{ ...walk, version: 1 }]))).toBe('joints')
+
+    const withBody = character([...drawing, ...body(1)])
+    expect(nextAfterBasis('move', characterSteps(withBody, [walk]))).toBe(walk.stageId)
+    expect(nextAfterBasis('move', characterSteps(withBody, [{ ...walk, version: 1, draftChanged: true }]))).toBe(walk.stageId)
+  })
+
+  it.each(['move', 'stand'] as const)('목표가 %s여도 필요한 첫 서 있기를 먼저 고르고, 확정하면 목표로 돌아간다', (goal) => {
+    const standing = { ...walk, name: '서 있기', stageId: 'motion-standing' }
+    const view = { ...character(drawing), goal }
+    const active = new Set([standing.stageId])
+    const first = { initialStandRequired: true }
+    expect(nextAfterBasis(goal, characterSteps(view, [], undefined, first))).toBe('stand')
+    expect(nextAfterBasis(goal, characterSteps(view, [standing], active, first))).toBe('stand')
+    const expected = goal === 'move' ? 'blocks' : 'send'
+    expect(nextAfterBasis(goal, characterSteps(view, [standing], active))).toBe(standing.stageId)
+    expect(nextAfterBasis(goal, characterSteps(view, [{ ...standing, version: 1 }], undefined, first))).toBe(expected)
   })
 
   it('디자인 판과 별개로 고른 시안의 특징 기록과 이미지 개선을 구분한다', () => {
@@ -165,7 +201,7 @@ describe('픽셀 캐릭터 단계 지도', () => {
     model.draft = { documentHash: 'h', startedFrom: null, changedCells: 1, preview: null }
     const steps = characterSteps(character([...drawing, model]), [{ ...walk, version: 1, upstreamChanged: true }])
     for (const kind of ['blocks', 'motion']) {
-      expect(steps.find(s => s.kind === kind)).toMatchObject({ status: '지금', stale: true, needsChoice: true })
+      expect(steps.find(s => s.kind === kind)).toMatchObject({ status: '지금', stale: false, needsChoice: true })
     }
   })
 

@@ -341,7 +341,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     return (
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         <PixelTask workspace={{
-          assetName: p.assetName, onLibrary: p.onLibrary, state: shown.chip.text, note: shown.text,
+          assetName: p.assetName, onLibrary: p.onLibrary, state: shown.chip.text, note: shown.text, sendWhy: laterWords(view, labels).send.lockedWhy,
           tasks: [
             ...view.tasks.map((other) => ({
               id: other.id, label: TASK_NAMES[other.id], status: other.id === taskId ? '지금' : taskLatest(other) ? '끝' : '남음',

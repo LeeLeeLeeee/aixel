@@ -17,7 +17,7 @@ import { actDesignRedraw, readDesignRedraw, readDesignReference } from '../core/
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { hasSavedBlocks } from '../core/stages/blocks'
 import { codexCleanupJudge } from './runner/runner'
-import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
+import { confirmPoseTask, poseStages, preparePose, previewPoseKeep } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { addDesignRender, addErasedCandidate, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
 import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelConfirmNext, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
@@ -467,6 +467,16 @@ export function registerStageIpc(): void {
     if (!cut || cut.finished || cut.controller.signal.aborted || cut.sender !== event.sender || target.taskId !== 'pose') return false
     cut.controller.abort(new Error(POSE_CUT_CANCELLED))
     return true
+  })
+  ipcMain.handle(CHARACTER_TASK_IPC.previewPoseKeep, async (_event, target: CharacterTaskTarget, sourceHash: string) => {
+    try {
+      return { ok: true, view: await previewPoseKeep(target, sourceHash, await getStageRunOptions(), () => {
+        if (cutting.has(poseCutKey(target))) throw new Error('자르는 중입니다.')
+        poseIdle(target)
+      }) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
   })
   handleErrorIpc(CHARACTER_TASK_IPC.preparePose, '자세 계산', 'ipc-rejected', async (event, target: CharacterTaskTarget, request: PosePrepareRequest) => {
     const key = poseCutKey(target)

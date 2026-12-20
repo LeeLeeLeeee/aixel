@@ -22,6 +22,7 @@ import { sideBySideWhy, StyleImagesColumn, useDesignRedrawView } from './DesignR
 import { characterTaskGroups, designTabs } from '../../workspace/characterTabs'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../../workspace/WorkspaceFrame'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../../workspace/contract'
+import { BasisRefit } from './BasisRefit'
 import './designWorkspace.css'
 import { useDesignReference } from '../../common/DesignReference'
 import { IconButton } from '../../common/IconButton'
@@ -126,6 +127,7 @@ export function PixelTask(p: {
     cancel: WorkspaceCommand | null
     state: string
     note: string | null
+    sendWhy?: string | null
   }
 }): React.JSX.Element {
   const { root, assetId, task, view, run, compare, busy, setBusy, setMessage } = p
@@ -146,6 +148,7 @@ export function PixelTask(p: {
   const [checkSettings, setCheckSettings] = useState(0)
   const [selectedCheck, setSelectedCheck] = useState<string | null>(null)
   const [showFeatures, setShowFeatures] = useState(false)
+  const [refit, setRefit] = useState<string | null>(null)
 
   // ── 준비: the read leaves view.pixel empty until the candidates are worked out for this pixel draft ──
   const pixelStage = view.stages.find(({ def }) => def.id === PIXEL)
@@ -302,16 +305,31 @@ export function PixelTask(p: {
   const touchOnly = upstream || clash ? null : touchOnlyPicture(task, view.stages)
   const requestPicture = aiClash ? review.result?.beforePreview : null
   const currentPicture = runMerge?.picture ?? clash?.beforePreview ?? null
-  const before = cleanResult ? { name: '정리 전', src: cleanResult.beforePreview }
+  const touchVersions = view.stages.find(({ def }) => def.id === TOUCH)?.versions
+  const confirmed = mapped && pixelStage?.state !== 'upstream-changed' && !clash && !upstream && !viewingClean && !cleanRun && !showCleanup &&
+    (task.confirmWhy === '이미 확정한 판입니다.' || (!touchDraft && !task.hasDraft)) &&
+    (!run || (isEnded(run) && !(run.state === 'done' && run.decision === 'waiting')))
+    ? touchVersions?.at(-1) : undefined
+  const basis = confirmed ? navigation?.basis : undefined
+  const basisChange = basis && confirmed ? view.basisChange : undefined
+  const former = basisChange && touchVersions?.find(({ version }) => version === basisChange.previous)
+  const before = former ? { name: `기준 그림 · ${former.version}판`, src: former.preview }
+    : cleanResult ? { name: '정리 전', src: cleanResult.beforePreview }
     : base === 'request' && requestPicture ? { name: '요청 당시', src: requestPicture }
     : aiClash ? { name: '지금 작업본', src: currentPicture }
     : upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
-  const after = cleanResult ? { name: '정리 결과', src: cleanResult.afterPreview }
+  const after = confirmed ? { name: `기준 그림 · ${confirmed.version}판`, src: confirmed.preview }
+    : cleanResult ? { name: '정리 결과', src: cleanResult.afterPreview }
     : upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
     : clash ? { name: aiClash ? (runMerge ? (all ? '모두 덮어쓴 뒤' : '고른 대로 받은 뒤') : `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}`) : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
       : touchOnly ?? { name: mapWords.base(), src: pixel?.finalPreview ?? null }
-  const diff = useTaskDiff(before.src, after.src)
+  const taskDiff = useTaskDiff(basisChange ? null : before.src, after.src)
+  const diff = basisChange?.cells ?? taskDiff
+  const compareVersion = former ? confirmed?.version : undefined
+  useEffect(() => {
+    if (compareVersion !== undefined) compare.setMode?.('wipe')
+  }, [compareVersion])
   useEffect(() => {
     setBase('current')
     setAll(false)
@@ -335,7 +353,9 @@ export function PixelTask(p: {
     try {
       const r = await window.aixelStages.confirmTask(target, { confirmHash: task.confirmHash })
       if (!r.ok) return p.setFailed(r.error)
-      if (r.pixelNext && p.onConfirmed) return p.onConfirmed(r.pixelNext)
+      if (!mapped && r.pixelNext && p.onConfirmed) return p.onConfirmed(r.pixelNext)
+      setShowCleanup(false)
+      setFocus(null)
       p.setFailed(null)
       hold(r)
       setMessage(r.message ?? '픽셀 손질을 확정했습니다.')
@@ -443,6 +463,16 @@ export function PixelTask(p: {
       : task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? null : '손질 작업본 없음'))
   const confirmCommand = command('픽셀 손질 확정', () => void confirm(),
     busy ? '작업 중' : task.confirmWhy ?? (!task.confirmHash || !pixel ? '확정할 손질 그림 없음' : null))
+  const sendWhy = basis?.next.id === 'stand' ? '서 있기 그림을 먼저 확정해 주세요.' : p.workspace.sendWhy
+  const send = basis ? { ...basis.send, disabledWhy: sendWhy, pending: !!sendWhy } : null
+  const sourceHash = view.pose?.upstream?.sourceHash
+  const basisNext = basis?.next.id === 'send' ? send : basis?.next
+  const refitCommand = sourceHash ? command('몸 다시 맞추기', () => setRefit(sourceHash)) : null
+  const basisSecondary: NonNullable<CharacterNavigation['todo']>['secondary'] = !basis || !send ? []
+    : basis.next.id === 'blocks' ? [basis.plan, refitCommand ?? send]
+      : basis.next.id === 'send' ? refitCommand ? [refitCommand] : []
+        : refitCommand ? [refitCommand, send] : [send]
+  const recommendation = basis?.next.id === 'blocks' ? { label: '모형', reason: '동작 그림이 몸 비율과 바닥선을 지킵니다.' } : undefined
   const checks: WorkspaceCheck[] = upstream || clash ? [] : pixel?.checks?.checks.filter((check) => !check.ok).map((check) => ({
     id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
     text: check.text, where: check.amount,
@@ -471,7 +501,7 @@ export function PixelTask(p: {
   const marks = upstream ? [] : clash ? (reviewMarks || !mapped ? clashPick.marks : [])
     : [...cleanupMarks, ...(!viewingClean && (!mapped || reviewMarks) ? checkMarks : [])]
   const block = mapped && checks.find(({ level }) => level === 'block')
-  const next = clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
+  const next = basisNext ?? (clash ? clashCommand(all ? '모두 받기' : clash.overlaps.length ? '고른 대로 받기' : '밑바탕으로 받기', all ? 'ai' : clashPick.choices)
     : upstream ? mapped ? pick.primary : null
       : viewingClean
         ? cleanReadOnly ? command('손질로 돌아가기', closeClean)
@@ -482,7 +512,7 @@ export function PixelTask(p: {
           busy ? '원본 만드는 중' : fromDesign.lockedWhy)
           : toTouch || waitingRun ? mapped && toTouch ? command('손질 단계 화면에서 이어 하기', () => p.onClassic?.(TOUCH)) : null
             : block ? { ...confirmCommand, disabledWhy: block.text ?? block.label }
-              : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand)
+              : p.workspace.next ?? (task.confirmHash ? confirmCommand : editCommand))
   const openCleanup = (settings: boolean): void => {
     setShowCleanup(true)
     if (settings) setAdviceOpen((n) => n + 1)
@@ -494,7 +524,7 @@ export function PixelTask(p: {
       <button type="button" className="ws-btn" onClick={(event) => { event.currentTarget.closest<HTMLElement>('[popover]')?.hidePopover(); openCleanup(true) }}>AI 추천 설정</button>
     </>
   }
-  const secondary: NonNullable<CharacterNavigation['todo']>['secondary'] = upstream ? pick.secondary
+  const secondary: NonNullable<CharacterNavigation['todo']>['secondary'] = basis ? basisSecondary : upstream ? pick.secondary
     : cleanRun || viewingClean ? []
       : cleanup ? [cleanupCommand]
       : prepare?.error && prepareKey ? [command('다시 찾기', () => runPrepare(prepareKey))] : navigation?.todo?.secondary
@@ -509,8 +539,9 @@ export function PixelTask(p: {
   return (
     <div className="dw" data-workspace-touch="">
       <WorkspaceFrame root={root} primaryShortcut
-        {...mapped && navigation && { map: navigation.map, goal: navigation.goal, todo: navigation.todo && { ...navigation.todo, secondary } }} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
-        task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
+        {...mapped && navigation && { map: navigation.map, goal: navigation.goal, todo: navigation.todo && { ...navigation.todo, secondary, recommendation } }} crumbs={[{ label: '라이브러리', onClick: p.workspace.onLibrary }, { label: p.workspace.assetName }]}
+        task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={basis && confirmed ? `확정 ${confirmed.version}판${basisChange ? ` · ${basisChange.previous}판보다 ${basisChange.cells.length.toLocaleString()}픽셀 바뀜` : ''}`
+          : clash ? '결과 받기 대기' : p.workspace.state}
         showCanvasBackground
         viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
         canvasBar={{ versions: p.versions && { ...p.versions, items: [
@@ -556,11 +587,11 @@ export function PixelTask(p: {
         </> : undefined}
         tools={<>
           <IconButton icon="brush" label="직접 칠하기" tip="right" disabledWhy={editCommand.disabledWhy} onClick={editCommand.run} />
-          {cleanup && !mapped ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
+          {cleanup && (basis || !mapped) ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
           <IconButton icon="side" label="대표 그림과 나란히" tip="right" toggle={sideBySide && !sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)}
             disabledWhy={sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)} onClick={() => setSideBySide(!sideBySide)} />
         </>}
-        canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={compare} before={before.src} after={after.src}
+        canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={basisChange ? { ...compare, diff: true } : compare} before={before.src} after={after.src}
           beforeName={before.name} afterName={after.name} diff={diff} marks={[...marks, ...(showFeatures && !viewingClean ? featureBoxes : [])]} />
           {mapped && still.picture}
           {mapped && prepareNote}
@@ -591,7 +622,13 @@ export function PixelTask(p: {
         checks={checks} selectedCheck={selectedCheck} onCheck={selectCheck} openCheckSettings={checkSettings} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
         undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}
         note={actionError ?? cleanRead.error ?? review.error ?? text ?? p.workspace.note}
-        info={workStyle?.name ?? ''} />
+        info={workStyle?.name ?? ''}>
+        {refit && basis && <BasisRefit root={root} assetId={assetId} sourceHash={refit} close={() => setRefit(null)} onAccepted={() => {
+          setRefit(null)
+          p.reload()
+          basis.refit()
+        }} />}
+      </WorkspaceFrame>
     </div>
   )
 }

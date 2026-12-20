@@ -60,7 +60,8 @@ export function TodoBar(p: NonNullable<CharacterNavigation['todo']> & {
     <div className="ws-todo-text">
       <div><strong>{p.name ?? step.name ?? name}</strong>
         <span className={warning ? 'ws-todo-warn' : undefined} aria-live="polite">
-          {violation && <span aria-hidden="true">● </span>}{warning ?? (waiting ? mapWords.wait : step.status === '끝' && next && !blocked
+          {violation && <span aria-hidden="true">● </span>}{warning ?? (waiting ? mapWords.wait : p.recommendation
+            ? <><b>{mapWords.recommend(p.recommendation.label)}</b> — {p.recommendation.reason}</> : step.status === '끝' && next && !blocked
             ? <><b>{mapWords.recommend(next.label)}</b> — {why}</> : why)}
         </span>
       </div>

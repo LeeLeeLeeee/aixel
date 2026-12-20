@@ -224,6 +224,7 @@ export interface MotionSummary {
   name: string
   version: number | null
   hasDraft: boolean
+  draftChanged?: boolean
   canDiscard?: true
   upstreamChanged: boolean
   /**

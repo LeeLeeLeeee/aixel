@@ -2,13 +2,14 @@ import type { ErrorAttempt } from '../errorStore'
 import { framePng } from '../kinds/run'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
+import type { CharacterTaskTarget, ConfirmTaskRequest, PoseKeepPreview, PosePrepareRequest, PoseRecutAsk, PoseRecutDecision, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { samePlan } from '../../shared/bodyPlan'
 import type { GuideProblem } from '../../shared/partGuides'
 import { DIRECTION_SETS, PART_CUT_RULE } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
+import { BlobStore, type BlobRef } from '../blobs'
 import { readCheckSettings } from '../checkSettings'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -21,7 +22,7 @@ import { withStageLocks } from '../stageLock'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
 import { hasPoseTask } from './characterTaskKinds'
 import { stageGraph } from './kinds'
-import { partColorIds, partColorPreview } from './pictures'
+import { partColorIds, partColorPreview, preview } from './pictures'
 import { handEdits, markKept } from './rigChain'
 import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
@@ -36,6 +37,7 @@ type PoseStage = typeof poseStages[number]
 type Options = Partial<RigCalculationOptions>
 const changed = '자세 확인의 그림이나 편집 기록이 바뀌었습니다. 작업본을 다시 확인해 주세요.'
 const pending = '실행 결과를 처리한 뒤 자세 확인을 계속해 주세요.'
+const cannotKeepSize = '손질 그림의 크기가 달라 모형과 관절 좌표를 옮길 수 없습니다. 이전 작업본을 보관한 채 처음부터 시작할 수 있습니다.'
 
 type GuideAttempt = { kind: 'stopped'; problems: GuideProblem[] } | { kind: 'failed'; error: string }
 
@@ -240,6 +242,148 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   }
 }
 
+async function modelOnTouch(asset: AssetHandle, touch: InputRef, old?: PixelDocument): Promise<PixelDocument> {
+  const document = await inputDraft(await poseContext(asset, MANNEQUIN_STAGE), [touch])
+  if (old && (old.width !== document.width || old.height !== document.height)) {
+    throw new Error(cannotKeepSize)
+  }
+  const fit = old && mannequinLayer(old)?.layer.mannequin
+  if (!fit) return document
+  return { ...document, layers: document.layers.map((layer) =>
+    layer.kind === 'rig-part' && layer.mannequin ? { ...layer, mannequin: fit } : layer) }
+}
+
+async function jointsOnTouch(asset: AssetHandle, s: Snapshot, document: PixelDocument, model: PixelDocument, replace: boolean, options: Options) {
+  const old = s.joints?.document ?? s.jointVersion?.document
+  const oldRig = old && rigLayer(old)
+  const restored = s.joints?.origin?.startedFrom?.stageId === JOINTS && activePoseInputs(JOINTS, s.joints.origin)
+  if (replace || !old || !oldRig || (!restored && !await handEdits(store(asset, JOINTS)))) {
+    return { result: await calculatePoseJoints({ asset, touch: document, model }, options), kept: false }
+  }
+  if (old.width !== document.width || old.height !== document.height) {
+    throw new Error('손질 그림의 크기가 달라 고친 관절을 옮길 수 없습니다. 처음부터 다시 시작해 주세요.')
+  }
+  const ctx = await poseContext(asset, JOINTS)
+  const result = await withRigWorkFolder((dir) => calculateRigStage({
+    ctx, setup: document, model: modelFit(model), joints: null, check: true,
+    baseDocument: { ...document, layers: [...document.layers, oldRig] }
+  }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
+  return { result, kept: true }
+}
+
+async function partsOnTouch(s: Snapshot, source: {
+  asset: AssetHandle
+  touch: PixelDocument
+  model: PixelDocument
+  joints: PixelDocument
+  touchRef: InputRef
+  previousJoints?: PixelDocument
+}, options: Options, { fresh = false, decision, previewKeep = false }: {
+  fresh?: boolean
+  decision?: PoseRecutDecision
+  previewKeep?: boolean
+} = {}) {
+  const { asset, touch, model, touchRef } = source
+  const oldParts = s.parts?.document ?? s.partVersion?.document
+  const oldSource = s.parts ? s.parts.origin?.pose : s.partVersion ?? undefined
+  const guideRecut = !fresh && poseGuidesChanged(oldParts, oldSource)
+  const oldLayer = oldParts && rigLayer(oldParts)
+  const guides = !fresh && oldLayer?.guides ? { ...oldLayer.guides, touch: touchRef } : undefined
+  const directionSet = asset.meta.directionSet
+  const direction = touch.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e')
+  if (guides) {
+    if (guides.width !== touch.width || guides.height !== touch.height) {
+      return { kind: 'failed' as const, error: '울타리의 그림 크기가 달라 이어 쓸 수 없습니다.' }
+    }
+    if (guides.bodyPlan && !samePlan(guides.bodyPlan, modelFit(model))) {
+      return { kind: 'failed' as const, error: '울타리의 몸 틀이 달라 이어 쓸 수 없습니다.' }
+    }
+    if (guides.direction !== direction) {
+      return { kind: 'failed' as const, error: '울타리의 방향이 달라 이어 쓸 수 없습니다.' }
+    }
+  }
+  const baseline = oldParts && !fresh ? await partsBaseline(asset, s.parts, s.partVersion) : null
+  // An old cut that can be reproduced has no edits to carry even if it has no baseline record.
+  const untouched = !!oldParts && !fresh && !baseline && !decision && await untouchedParts(asset, s.parts, s.parts ? null : s.partVersion, options)
+  const prior = oldParts && !fresh && !untouched ? { document: oldParts, baseline } : undefined
+  let slotOrder: string[] | undefined
+  if ((guides || guideRecut) && oldLayer) {
+    const usedJoint = s.parts?.origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash ??
+      s.partVersion?.inputs.find(({ stageId }) => stageId === JOINTS)?.hash
+    const previousJoint = [source.previousJoints, s.jointVersion?.document]
+      .find((doc) => doc && documentHash(doc) === usedJoint)
+    const automatic = previousJoint && rigLayer(previousJoint)
+    const order = rigSlotIds(oldLayer)
+    // A depth order that still matches its input joints can follow the new joints' order.
+    if (!automatic || hashJson(rigSlotIds(automatic)) !== hashJson(order)) slotOrder = order
+  }
+  const input = { asset, touch, model, joints: source.joints, prior, guides, guideRecut, slotOrder }
+  const result = await calculatePoseParts(input, options, decision)
+  // A preview checks whether the paint can be kept, including when the real cut would ask first.
+  return previewKeep && result.kind === 'choice' && result.hidden !== null
+    ? calculatePoseParts(input, options, { kind: 'keep', sourceHash: result.sourceHash })
+    : result
+}
+
+export async function previewPoseKeep(target: CharacterTaskTarget, sourceHash: string, options: Options = {}, idle = () => {}): Promise<PoseKeepPreview> {
+  const first = await stageAsset(target)
+  return graphLock(first, async () => {
+    const asset = await stageAsset(target)
+    if (target.taskId !== 'pose' || !await hasPoseTask(asset)) throw new Error('이 캐릭터에는 자세 확인 일이 없습니다.')
+    await refuseHeld(asset.dir, 'edit')
+    return withStageLocks(asset.dir, async () => {
+      idle()
+      const s = await snapshot(asset)
+      const touchRef = s.touchRef
+      if (sourceHash !== s.sourceHash || !s.used || !touchRef || samePoseInput(s.used, touchRef)) throw new Error(changed)
+      if ([s.model, s.joints, s.parts].some((draft) => draft?.origin?.pending)) throw new Error(pending)
+      const old = s.model?.document ?? s.modelVersion?.document
+      const touch = await readPinned(asset, touchRef)
+      if (old && (old.width !== touch.document.width || old.height !== touch.document.height)) {
+        return { blockedWhy: cannotKeepSize }
+      }
+      const model = await modelOnTouch(asset, touchRef, old)
+      if (s.parts || s.partVersion || s.joints || s.jointVersion) {
+        const blockedWhy = await withRigWorkFolder(async (dir) => {
+          class PreviewBlobs extends BlobStore {
+            override async get(ref: BlobRef): Promise<Buffer> {
+              return super.get(ref).catch((error: NodeJS.ErrnoException) => {
+                if (error.code !== 'ENOENT') throw error
+                return asset.blobs.get(ref)
+              })
+            }
+          }
+          const scratch = { ...asset, blobs: new PreviewBlobs(dir) }
+          const { result: joints } = await jointsOnTouch(scratch, s, touch.document, model, false, options)
+          const bodyCheck = joints.checks.find(({ id }) => id === 'rigBody')
+          if (bodyCheck && !bodyCheck.ok) return bodyCheck.text
+          if (!s.parts && !s.partVersion) return null
+          const result = await partsOnTouch(s, {
+            asset: scratch, touch: touch.document, model, joints: joints.document, touchRef, previousJoints: s.joints?.document
+          }, options, { previewKeep: true })
+          if (result.kind === 'failed') return result.error
+          if (result.kind === 'stopped') {
+            const problem = result.problems[0]
+            return problem?.kind === 'no-owner' ? '울타리 안에 주인이 없는 칸이 있어 부위를 옮길 수 없습니다.'
+              : '울타리로 자른 결과에 빈 부위가 있어 편집을 옮길 수 없습니다.'
+          }
+          if (result.kind === 'choice') return '처음 자른 부위를 찾지 못해 손수정 칠과 점을 확인할 수 없습니다.'
+          if (result.kind !== 'conflict') return null
+          const edits = [
+            (result.unkept === null || result.unkept.length > 0) && '손수정 칠',
+            result.unkeptPoints.length > 0 && '붙는 점·도는 점',
+            result.unkeptMoves.length > 0 && '옮긴 경계 칸',
+            result.unkeptFx.length > 0 && '효과 모양'
+          ].filter(Boolean)
+          return `${edits.join(', ')}을 새 손질에 옮길 수 없습니다.`
+        }).catch((error: unknown) => error instanceof Error ? error.message : String(error))
+        if (blockedWhy) return { blockedWhy }
+      }
+      return { picture: await preview(asset, model) }
+    })
+  })
+}
+
 export async function preparePose(target: CharacterTaskTarget, request: PosePrepareRequest, options: Options = {}, idle = () => {},
   onFailure?: (cause: unknown, details: Pick<ErrorAttempt, 'target' | 'location' | 'picturePng'> & { code?: ErrorAttempt['code'] }) => void
 ): Promise<string> {
@@ -288,16 +432,8 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
       }, model)
       return '확정한 모형에서 작업본을 준비했습니다.'
     }
-    const ctx = await poseContext(asset, MANNEQUIN_STAGE)
-    let document = await inputDraft(ctx, [touch])
     const keep = request.kind === 'upstream' && request.choice === 'keep'
-    const old = model?.document ?? modelVersion?.document
-    const fit = old && mannequinLayer(old)?.layer.mannequin
-    if (keep && old && (old.width !== document.width || old.height !== document.height)) {
-      throw new Error('손질 그림의 크기가 달라 모형과 관절 좌표를 옮길 수 없습니다. 이전 작업본을 보관한 채 처음부터 시작할 수 있습니다.')
-    }
-    if (keep && fit) document = { ...document, layers: document.layers.map((layer) =>
-      layer.kind === 'rig-part' && layer.mannequin ? { ...layer, mannequin: fit } : layer) }
+    const document = await modelOnTouch(asset, touch, keep ? model?.document ?? modelVersion?.document : undefined)
     const pose: PoseDraftInputs = {
       touch, drafts: [], initialModel: keep ? null : documentHash(parsePixelDocument(document)),
       ...(request.kind === 'upstream' && request.choice === 'fresh' && { fresh: true })
@@ -353,26 +489,14 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   const fresh = s.fresh && !samePoseInput(s.parts?.origin?.pose?.touch, pose.touch)
   if (!joints || !usesSource(joints.origin, pose)) {
     if (request.decision) throw new Error(changed)
-    const old = joints?.document ?? s.jointVersion?.document
-    const oldRig = old && rigLayer(old)
     const replaceJoints = fresh && !samePoseInput(joints?.origin?.pose?.touch, pose.touch)
-    const restored = joints?.origin?.startedFrom?.stageId === JOINTS && activePoseInputs(JOINTS, joints.origin)
-    const canKeep = !replaceJoints && old && oldRig && (restored || await handEdits(jointsStore))
-    if (canKeep && (old.width !== document.width || old.height !== document.height)) {
-      throw new Error('손질 그림의 크기가 달라 고친 관절을 옮길 수 없습니다. 처음부터 다시 시작해 주세요.')
-    }
     const ctx = await poseContext(asset, JOINTS)
-    const result = await (canKeep
-      ? withRigWorkFolder((dir) => calculateRigStage({
-        ctx, setup: document, model: modelFit(model), joints: null, check: true,
-        baseDocument: { ...document, layers: [...document.layers, oldRig] }
-      }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
-      : calculatePoseJoints({ asset, touch: document, model }, options)).catch(reportJointFailure)
+    const { result, kept } = await jointsOnTouch(asset, s, document, model, replaceJoints, options).catch(reportJointFailure)
     s = await inLock(async (owner, current) => {
       verify(current, s)
       await resolveStageSource(owner, JOINTS, pose)
       await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, skipped: result.skipped })
-      if (canKeep) await markKept(jointsStore, result.document)
+      if (kept) await markKept(jointsStore, result.document)
       await jointsStore.replaceDraftInLock(result.document, 'tool:stage', poseOrigin(pose), current.joints)
       return snapshot(owner)
     })
@@ -399,36 +523,12 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   if (s.parts && usesSource(s.parts.origin, partsSource) && !newCut && !guideRecut && !request.decision && !currentGuideAttempt(s)) {
     return '현재 관절과 부위 작업본을 그대로 씁니다.'
   }
-  const oldLayer = oldParts && rigLayer(oldParts)
-  const guides = !fresh && oldLayer?.guides ? { ...oldLayer.guides, touch: pose.touch } : undefined
-  const fit = modelFit(model)
-  const directionSet = asset.meta.directionSet
-  const direction = document.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e')
-  const incompatible = guides && (guides.width !== document.width || guides.height !== document.height ||
-    (guides.bodyPlan && !samePlan(guides.bodyPlan, fit)) || guides.direction !== direction)
-  const baseline = oldParts && !fresh ? await partsBaseline(asset, s.parts, s.partVersion) : null
-  // W81jointfix: parts no person edited are cut again without the 「처음 자른 부위를 찾지 못함」 question.
-  const untouched = !!oldParts && !fresh && !baseline && !request.decision && await untouchedParts(asset, s.parts, s.parts ? null : s.partVersion, options)
-  const prior = oldParts && !fresh && !untouched ? { document: oldParts, baseline } : undefined
-  let slotOrder: string[] | undefined
-  if ((guides || guideRecut) && oldLayer) {
-    const usedJoint = s.parts?.origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash ??
-      s.partVersion?.inputs.find(({ stageId }) => stageId === JOINTS)?.hash
-    const previousJoint = [start.s.joints?.document, s.jointVersion?.document]
-      .find((doc) => doc && documentHash(doc) === usedJoint)
-    const automatic = previousJoint && rigLayer(previousJoint)
-    const order = rigSlotIds(oldLayer)
-    // A depth order that still matches its input joints can follow the new joints' order.
-    if (!automatic || hashJson(rigSlotIds(automatic)) !== hashJson(order)) slotOrder = order
-  }
-  const result = incompatible
-    ? { kind: 'failed' as const, error: '울타리의 그림 크기, 몸 틀 또는 방향이 달라 이어 쓸 수 없습니다.' }
-    : await calculatePoseParts({
-      asset, touch: document, model, joints: joints.document, prior, guides, guideRecut, slotOrder
-    }, options, request.decision).catch((cause: unknown) => {
-      onFailure?.(cause, { target: { stageId: PARTS }, location: locate(PARTS) })
-      throw cause
-    })
+  const result = await partsOnTouch(s, {
+    asset, touch: document, model, joints: joints.document, touchRef: pose.touch, previousJoints: start.s.joints?.document
+  }, options, { fresh, decision: request.decision }).catch((cause: unknown) => {
+    onFailure?.(cause, { target: { stageId: PARTS }, location: locate(PARTS) })
+    throw cause
+  })
   return inLock(async (owner, current) => {
     verify(current, s)
     await resolveStageSource(owner, PARTS, partsSource)

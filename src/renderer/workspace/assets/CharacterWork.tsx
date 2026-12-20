@@ -2,7 +2,7 @@ import { useGameInfo } from '../../stage/StageScreen'
 import type { CharacterTodo } from '../../../shared/characterTodos'
 import { CharacterStageContext } from './CharacterStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { characterGoal, characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
+import { characterGoal, characterSteps, nextAfterBasis, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
 import { isEnded, mapWords } from '../../stage/words'
@@ -994,9 +994,10 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const goal = characterGoal(tasks, list.motions)
     const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
     const directionMotion = list.motions.find((m) => m.direction && m.stageId === (directStage ?? motionStage))
-    const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, picked ? {
-      record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped'
-    } : undefined)
+    const map = characterSteps({ ...tasks, goal }, directionMotion ? [...motions, directionMotion] : motions, running, {
+      initialStandRequired: 'initialPose' in tasks && tasks.initialPose === 't',
+      ...(picked && { record: redraw.view?.candidates[picked], skipped: sessionStorage.getItem(designSourceKey(root, assetId, picked)) === 'skipped' })
+    })
     const directionInput = tasks.graph.stages.find((s) => s.id === DIRECTIONS_STAGE)?.inputs[0]
     const directionReady = tasks.stages.some((s) => s.def.id === directionInput && s.versions.length > 0)
     const stageSteps: Record<string, string> = {
@@ -1014,6 +1015,30 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       ['stand', { disabledWhy: mapWords.stand }],
       ['import', { disabledWhy: mapWords.import }]
     ])
+    const standing = actions.get(map.find((step) => step.kind === 'stand')?.id ?? 'stand')
+    const basisCommands: Record<string, WorkspaceCommand> = {
+      stand: { id: 'stand', label: '서 있기 만들기', run: () => standing?.open?.(), disabledWhy: standing?.disabledWhy, pending: !standing?.open },
+      blocks: { id: 'blocks', label: '모형 맞추기', run: () => setPlace({ kind: 'blocks' }) },
+      new: { id: 'new', label: '동작 추가', run: () => actions.get('new')?.open?.(), disabledWhy: actions.get('new')?.disabledWhy },
+      send: { id: 'send', label: '게임에 보내기', run: () => onSendDetails(false) }
+    }
+    const nextBasis = nextAfterBasis(goal, map)
+    const nextStep = map.find(({ id }) => id === nextBasis)
+    const nextAction = actions.get(nextBasis)
+    const nextCommand = basisCommands[nextBasis] ?? {
+      id: nextBasis,
+      label: `${nextStep?.name ?? (nextBasis === 'joints' ? '관절' : '자세 확인')} 이어 하기`,
+      run: () => nextAction?.open?.(),
+      disabledWhy: nextAction?.disabledWhy,
+      pending: !nextAction?.open
+    }
+    const basis = directStage === '04-touch' || directStage === '03-clean' || directStage === '02-pixel' ? {
+      next: nextCommand,
+      plan: { ...basisCommands.new, label: '모형 없이 동작 추가', disabledWhy: list.pick?.planOnly ? null : basisCommands.new.disabledWhy ?? MODEL_FIRST },
+      send: basisCommands.send,
+      refit: () => setPlace({ kind: 'blocks' })
+    } : undefined
+    if (nextBasis === 'stand') actions.set('send', { disabledWhy: '서 있기 그림을 먼저 확정해 주세요.' })
     const touch = tab('pixel')
     if (touch) actions.set('touch', touch)
     const name = place.kind === 'new' && !sendOpen ? mapWords.newMotion(source?.name || place.name) : undefined
@@ -1026,7 +1051,7 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const run = sendOpen ? undefined : relevant.find((r) => r.state === 'running' || r.state === 'queued') ?? relevant[0]
     const waiting = directStage ? run?.state === 'running' || run?.state === 'queued'
       : place.kind === 'new' && !sendOpen ? !!job : motionStage && !sendOpen ? !!motionRun : undefined
-    return { tasks: [], asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
+    return { tasks: [], basis, asset: { root, assetId, view: tasks, name: assetName, runs, game, onTodo, onStage: onOld,
       stageId: directStage ?? (blocks === 'blocks' ? MANNEQUIN_STAGE : editorStage),
       onDetail: place.kind === 'pose' || place.kind === 'joints' ? () => onOld(editorStage, editorStage) : undefined,
       reload: () => { void load(); game.reload() }
