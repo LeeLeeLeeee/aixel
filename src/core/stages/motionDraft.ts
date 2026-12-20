@@ -4,6 +4,7 @@
  * motion; 동작 고르기 then shows it as a card and builds it like any 내 동작. The run makes no AI draft of the stage.
  */
 import { join } from 'node:path'
+import { motionFit } from '../../shared/bodyMotion'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { motionDraftAskProblem, motionDraftPrompt, parseMotionDraft, type MotionDraftAsk } from '../../shared/motionDraft'
 import { basisOf } from '../../shared/motionTemplates'
@@ -44,7 +45,7 @@ export async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit
   if (!fit || !ref) throw new Error(MOTION_DRAFT_NO_MODEL)
   const layer = parts ? rigLayer(parts.document) : undefined
   const weapon = !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
-  return { fit, model: ref, held: await heldArmOf(asset, layer), weapon }
+  return { fit: motionFit(fit, asset.meta.initialPose), model: ref, held: await heldArmOf(asset, layer), weapon }
 }
 
 /** The run's prompt; refused with the reason when the ask or the character is not ready. */

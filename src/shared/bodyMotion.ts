@@ -1,5 +1,6 @@
-import restByGeometry from '../../resources/rules/motionRest.json'
-import { bodyPlanFor, bodyPlanName, sameBody, samePlan } from './bodyPlan'
+import restRules from '../../resources/rules/motionRest.json'
+import type { InitialPose } from './initialPose'
+import { bodyPlanFor, bodyPlanName, isBuiltInBodyPlan, sameBody, samePlan } from './bodyPlan'
 import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type MannequinFit, type MannequinPose, type MannequinTemplate } from './mannequin'
 import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
@@ -94,21 +95,36 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
   return { same, compatible, problem, omitted, matched: matchedParts.size, total: usedParts.size }
 }
 
-const motionRest: Record<string, MannequinPose> = restByGeometry
+const motionRest: Record<string, Record<string, MannequinPose>> = restRules
+
+/** Keep the original fit.rest for projecting the source drawing. Only the motion reads the overrides. */
+export function motionFit(fit: MannequinFit, initialPose?: InitialPose): MannequinFit {
+  if (typeof initialPose !== 'string') return fit
+  const axes = motionRest[bodyPlanFor(fit).geometry]?.[initialPose]
+  return axes ? { ...fit, motionRest: axes } : fit
+}
 
 export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = motionMatch(motion, fit)): MotionDoc {
   if (match.problem) throw new Error(match.problem)
-  const template = bodyPlanFor(fit)
-  // fit.rest registers the source drawing. Only axes absent from the entire motion take the body's
-  // resting angles. An omitted value on an animated axis still interpolates from zero.
-  const moved = new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)).filter(match.compatible))
-  const still = Object.fromEntries(Object.entries(motionRest[template.geometry]).filter(([name]) => !moved.has(name)))
-  if (match.same && !Object.keys(still).length) {
-    return samePlan(motion, fit) ? motion : { ...motion, template: fit.template, templateVersion: fit.templateVersion }
+  const rest = fit.motionRest ? { ...fit.rest, ...fit.motionRest } : fit.rest
+  // M12d (검토 1-3): on the same plan, joints the motion never moves keep the character's rest pose (a tail a walk leaves
+  // alone); a joint the motion moves reads a missing value as 0 in each key, as the motion was made.
+  // M13e 리뷰 중간 2: so does a motion of theirs on a character's unchanged copy of them; the same body on another plan
+  // name keeps its keys and takes the character's plan name, as a motion moved across plans does.
+  // M50 (m50-design 2판 6번): the app's own 사람형 and 네발 read the same way, so a walk keeps the 모형's arm 옆 벌림
+  // (a raised torch) instead of setting it back to 0. Built motions change only when built again.
+  if (match.same) {
+    const on = samePlan(motion, fit) ? motion : { ...motion, template: fit.template, templateVersion: fit.templateVersion }
+    const moved = new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)))
+    // The app's walks keep their root as made: a rest pose standing raised (root.y) must not lift every cut (리뷰 중간 2).
+    const builtIn = isBuiltInBodyPlan(motion.template)
+    const still = Object.fromEntries(Object.entries(rest).filter(([name]) => !moved.has(name) && !(builtIn && name.startsWith('root.'))))
+    if (!Object.keys(still).length) return on
+    return { ...on, keys: Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => [id, { ...key, pose: { ...still, ...key.pose } }])) }
   }
+  const template = bodyPlanFor(fit)
   const keys = Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => {
-    if (match.same) return [id, { ...key, pose: { ...still, ...key.pose } }]
-    const pose = { ...still }
+    const pose = { ...rest }
     for (const [name, value] of Object.entries(key.pose)) {
       if (match.compatible(name)) pose[name] = clampPoseValue(template, name, value)
     }

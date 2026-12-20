@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DIRECTION_WORDS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGE_LABELS, type Direction, type RigStageId } from '../../shared/rig'
 import { fitFacing, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, type MannequinFit } from '../../shared/mannequin'
-import { motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
+import { motionFit, motionForBody, motionGround, motionMatch, motionPose } from '../../shared/bodyMotion'
 import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { cutPose, motionLength, MS_LIMIT, type MotionDoc } from '../../shared/mannequinMotion'
@@ -65,7 +65,7 @@ async function screenModel(asset: AssetHandle): Promise<{ fit: MannequinFit; can
   const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
   if (!fit || !version) return null
   const rigRefresh = rig && model ? await rigRefreshStage(asset, rig, model.fit).catch(() => undefined) : undefined
-  return { fit, canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
+  return { fit: motionFit(fit, asset.meta.initialPose), canvas: { width: version.document.width, height: version.document.height }, ...(rigRefresh && { rigRefresh }) }
 }
 
 /** What runs a step through: 05, 06 and each drawn direction's 08, with their confirmed 판. */

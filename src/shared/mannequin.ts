@@ -44,6 +44,8 @@ export interface MannequinFit {
   extras: MannequinExtra[]
   /** The 04 picture's pose. */
   rest: MannequinPose
+  /** Drawing-only axes to reset for motion, supplied by the character's initial pose. */
+  motionRest?: MannequinPose
   /** The base direction's camera, degrees (M9: azimuth 0 looks at the front, `s`). */
   view: { azimuth: number; elevation: number }
   /** Cells per 키 1. */

@@ -2,7 +2,7 @@
  * M10d: what the motion screen needs to know about library 모형 동작 without building anything: the character's
  * 모형 the rig was jointed from, the confirmed motions it can take, and whether a motion has a newer 판.
  */
-import { motionMatch } from '../../shared/bodyMotion'
+import { motionFit, motionMatch } from '../../shared/bodyMotion'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { posedModel } from '../../shared/mannequinModel'
 import { DIRECTIONS_STAGE, partsStageDirection, type RigStageId } from '../../shared/rig'
@@ -33,7 +33,7 @@ export async function characterModel(asset: AssetHandle, rig: { stageId?: string
   const direction = rig.stageId ? partsStageDirection(rig.stageId) : null
   const pictures = rig.inputs.find((input) => input.stageId === DIRECTIONS_STAGE)
   const base = direction && pictures ? (await readPinned(asset, pictures)).document.directions?.base : undefined
-  return { ref: versionRef(asset, version), fit: direction && base ? fitFacing(fit, base, direction) : fit }
+  return { ref: versionRef(asset, version), fit: motionFit(direction && base ? fitFacing(fit, base, direction) : fit, asset.meta.initialPose) }
 }
 
 /** Which stage to redo when an older 06 still overlaps legs that the source drawing can separate. */

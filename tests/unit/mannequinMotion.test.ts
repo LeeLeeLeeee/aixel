@@ -223,7 +223,7 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     expect(sheetFrame(clipping, [pose], canvas).outside).toEqual([0])
   })
 
-  it('그림에서 벌린 팔은 내리고, 동작 키에서 벌린 팔은 미리보기와 저장 PNG에 같은 칸과 잘림으로 그린다', () => {
+  it('캐릭터의 벌린 팔을 미리보기와 저장 PNG에 같은 칸과 잘림으로 그린다', () => {
     const doc = walk('humanoid')
     const fit = {
       ...fitFor('humanoid', { direction: 's', elevation: 0 }),
@@ -234,14 +234,10 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     const raw = doc.cuts.map((_, i) => motionPose(fit, doc, i))
     expect(sheetFrame(fit, raw, canvas, ground).outside).toEqual([])
 
-    const resting = motionForSheet(doc, fit, canvas)
-    expect(sheetFrame(fit, doc.cuts.map((_, i) => motionPose(fit, resting, i)), canvas, ground).outside).toEqual([])
-    const keys = Object.fromEntries(Object.entries(doc.keys).map(([id, key]) => [id, { ...key, pose: { ...key.pose, 'arm_r_up.spread': 90 } }]))
-    const raised = { ...doc, keys }
-    const onSheet = motionForSheet(raised, fit, canvas)
+    const onSheet = motionForSheet(doc, fit, canvas)
     const poses = doc.cuts.map((_, i) => motionPose(fit, onSheet, i))
     const guide = sheetFrame(fit, poses, canvas, ground)
-    const saved = motionSheet(raised, fit, 's', canvas, { zoom: 1, joints: false })
+    const saved = motionSheet(doc, fit, 's', canvas, { zoom: 1, joints: false })
     expect(guide.outside).toEqual([0, 1, 2, 3, 4, 5])
     expect(saved.outside).toEqual(guide.outside)
     saved.cuts.forEach((png, i) => {

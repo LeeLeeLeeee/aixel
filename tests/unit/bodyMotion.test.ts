@@ -5,7 +5,7 @@ import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { shortPose } from '../../src/core/stages/shortShapes'
 import { modelMotionNotes } from '../../src/core/stages/motions'
 import { blankImage } from '../../src/core/png'
-import { keptPose, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
+import { keptPose, motionFit, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
 import { bodyDefaultsFor, bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { bodyPlanFor, builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
@@ -35,8 +35,24 @@ function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc, cutOffset?
   return modelPlan(fit, motion, { skeleton, parts: skeleton.bones.map(({ id, parent }) => ({ id, parent })) }, cutOffset)
 }
 
-describe('몸 종류별 동작의 쉬는 자세', () => {
-  it('그림에서 벌린 팔은 내리고 걷기 키의 다리 들기는 유지한다', () => {
+describe('M50 기본 동작이 모형 자세를 지킵니다', () => {
+  it('팔 벌리기로 시작한 사람형의 그림용 축만 내리고 다리 벌림과 동작 키는 보존한다', () => {
+    const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
+    const fit = { ...modelFit('humanoid', 270), rest: { 'arm_l_up.spread': 71, 'arm_r_up.spread': 103, 'leg_l_up.spread': 8 } }
+    const armsOut = motionFit(fit, 't')
+    expect(armsOut.rest).toEqual(fit.rest)
+    const [first, second] = Object.keys(walk.keys)
+    const keys = { ...walk.keys, [first]: { ...walk.keys[first], pose: { ...walk.keys[first].pose, 'arm_l_up.spread': 45 } } }
+    const out = motionForBody({ ...walk, keys }, armsOut)
+    expect(out.keys[first].pose).toMatchObject({ 'arm_l_up.spread': 45, 'arm_r_up.spread': 0, 'leg_l_up.spread': 8 })
+    expect(out.keys[second].pose['arm_l_up.spread']).toBeUndefined()
+    expect(motionFit(fit, 'down')).toBe(fit)
+    expect(motionFit(fit, { description: '횃불을 든다' })).toBe(fit)
+    const four = modelFit('quadruped', 270)
+    expect(motionFit(four, 't')).toBe(four)
+  })
+
+  it('팔을 옆으로 30° 벌린 사람형 모형에 기본 걷기를 지으면 모든 컷의 팔 옆 벌림이 30°이고, 다리 들기는 걷기 키 값 그대로입니다', () => {
     const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
     const used = new Set(Object.values(walk.keys).flatMap(({ pose }) => Object.keys(pose)))
     expect(used.has('arm_r_up.spread')).toBe(false)
@@ -44,26 +60,9 @@ describe('몸 종류별 동작의 쉬는 자세', () => {
     const out = motionForBody(walk, fit)
     walk.cuts.forEach((_, i) => {
       const pose = cutPose(out, i)
-      expect(pose['arm_r_up.spread']).toBe(0)
+      expect(pose['arm_r_up.spread']).toBe(30)
       expect(pose['leg_l_up.raise'] ?? 0).toBe(cutPose(walk, i)['leg_l_up.raise'] ?? 0)
     })
-  })
-
-  it('한 키에만 지정한 팔 벌림을 보존하고 다른 키의 빈 값은 0으로 읽는다', () => {
-    const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
-    const [first, second] = Object.keys(walk.keys)
-    const key = walk.keys[first]
-    const keys = { ...walk.keys, [first]: { ...key, pose: { ...key.pose, 'arm_l_up.spread': 45 } } }
-    const fit = { ...modelFit('humanoid', 270), rest: { 'arm_l_up.spread': 90 } }
-    const out = motionForBody({ ...walk, keys }, fit)
-    expect(out.keys[first].pose['arm_l_up.spread']).toBe(45)
-    expect(out.keys[second].pose['arm_l_up.spread']).toBeUndefined()
-  })
-
-  it('네발도 그림에서 고개를 돌린 각도를 걷기에 옮기지 않는다', () => {
-    const walk = defaultMotions('quadruped').find(({ id }) => id === 'quadruped-walk')!.doc
-    const fit = { ...modelFit('quadruped', 270), rest: { 'neck.turn': 30 } }
-    expect(motionForBody(walk, fit).keys).toEqual(walk.keys)
   })
 })
 
@@ -114,17 +113,25 @@ describe('물개 기어가기', () => {
 })
 
 describe('몸에 맞는 기본 동작', () => {
-  it('물고기와 그 사본의 동작에 그림의 자세를 섞지 않는다', () => {
-    const swim = builtInMotion('fish')
-    registerBodyPlans([readBodyPlan({ ...fish, id: 'own-fish', version: swim.templateVersion }, '내 물고기')])
-    for (const template of ['fish', 'own-fish']) {
-      const source = { ...swim, template }
-      const fit = { ...modelFit(template, 270), rest: { 'body_3.side': -9 } }
-      expect(motionForBody(source, fit)).toBe(source)
+  it('같은 틀의 동작: 동작이 움직이지 않는 관절만 캐릭터 기준 자세를 깔고, 움직이는 관절의 빈 값은 0 (M12d 검토 1-3)', () => {
+    const fishMotion = builtInMotion('fish')
+    // M50: the app's own plans read the rest pose the same way as a plan of the person's own.
+    const builtIn = motionForBody(fishMotion, { ...modelFit(fishMotion.template, 270), rest: { 'tail.unmoved': 7 } })
+    for (const [id, key] of Object.entries(builtIn.keys)) expect(key.pose).toEqual({ 'tail.unmoved': 7, ...fishMotion.keys[id].pose })
+    registerBodyPlans([readBodyPlan({ ...fish, id: 'own-fish', version: fishMotion.templateVersion }, '내 물고기')])
+    const source = { ...fishMotion, template: 'own-fish' }
+    const moved = new Set(Object.values(source.keys).flatMap(({ pose }) => Object.keys(pose)))
+    const used = [...moved][0]
+    const fit = { ...modelFit(source.template, 270), rest: { [used]: 12, 'tail.unmoved': 7 } }
+    expect(moved.has('tail.unmoved')).toBe(false)
+    const out = motionForBody(source, fit)
+    for (const [id, key] of Object.entries(out.keys)) {
+      expect(key.pose).toEqual({ 'tail.unmoved': 7, ...source.keys[id].pose })
     }
+    expect(motionForBody(source, { ...fit, rest: { [used]: 12 } })).toBe(source)
   })
 
-  it('다른 틀의 같은 부위와 축만 옮기고, 빠진 각도는 대상 몸의 쉬는 자세를 따른다', () => {
+  it('다른 틀의 같은 부위와 축만 옮기고, 빠진 각도는 기준 자세를 유지한다', () => {
     const target = readBodyPlan({ ...fish, id: 'motion-compatibility-fish' }, '시험 물고기')
     const body = target.parts.find(({ id }) => id === 'body_2')!
     body.angles.find(({ name }) => name === 'bend')!.sign *= -1
@@ -133,7 +140,7 @@ describe('몸에 맞는 기본 동작', () => {
     const source = builtInMotion('fish')
     source.keys.c1.pose = { 'body_2.bend': 18, 'body_2.side': 5 }
     expect(motionMatch(source, fit)).toMatchObject({ problem: null, matched: 1, total: 1 })
-    expect(motionForBody(source, fit).keys.c1.pose).toEqual({ 'body_2.side': 5 })
+    expect(motionForBody(source, fit).keys.c1.pose).toEqual({ 'body_2.bend': 12, 'body_2.side': 5, 'body_3.side': -9 })
     expect(motionMatch(source, modelFit('vehicle', 270)).problem).toContain('사슬 몸이 없습니다')
   })
 
