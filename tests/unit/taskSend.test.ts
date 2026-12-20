@@ -654,4 +654,47 @@ describe('B13 묶음에 더하는 것', () => {
     expect(motions.손그림).not.toHaveProperty('directionGroundY')
     expect(motions.걷기).not.toHaveProperty('partRig')
   })
+
+  it('그림자를 구운 묶음은 바닥 행이 없는 그림에 그림자를 놓은 행을 싣고, 끈 묶음은 전과 같다 (W99 k4)', async () => {
+    // The 기준 그림 document carries an old motion (걷기) on its second cut.
+    const f = await fixture((doc) => {
+      doc.frames.push({ id: 'f2', durationMs: 100 })
+      for (const layer of doc.layers) if (layer.kind === 'pixel' && layer.cels.f1) layer.cels.f2 = layer.cels.f1
+      doc.tags = [{ name: BASE_PICTURE, from: 'f1', to: 'f1', direction: 'forward', repeat: 0 }, { name: '걷기', from: 'f2', to: 'f2', direction: 'forward', repeat: 0 }]
+    })
+    await f.addMotion('손그림')
+    await f.addMotion('모형 동작', { edit: (doc) => {
+      doc.layers.push({ id: 'model-rig', kind: 'rig-part', name: '부위', visible: false, parts: [], shapes: [], frames: {},
+        skeleton: { body: 'biped', groundY: 1, height: 2, bones: [], ik: {}, tips: {}, rest: null } })
+    } })
+    await confirmModel(f, { x: 3, y: 3 })
+    const layout = async () => JSON.parse(await readFile(join(f.dir, 'asset.json'), 'utf8')).motions
+    const hashes = async () => Object.fromEntries(Object.entries(await bundleFiles(f.dir)).filter(([path]) => path !== 'export.json').map(([path, bytes]) => [path, sha256(bytes)]))
+    const pictures = [BASE_PICTURE, '걷기', '손그림']
+
+    await send(f)
+    const off = await hashes()
+    for (const name of pictures) expect((await layout())[name], name).not.toHaveProperty('directionGroundY')
+    expect((await layout())['모형 동작'].directionGroundY).toBe(1)
+
+    // The 모형's floor point (3, 3) lies on the bottom edge of row 2: the made shadow is centred there.
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, true)
+    await send(f)
+    for (const name of pictures) expect((await layout())[name].directionGroundY, name).toBe(2)
+    expect((await layout())['모형 동작'].directionGroundY).toBe(1)
+
+    await setSendShadow({ root: f.lib.root, assetId: f.assetId }, false)
+    await send(f)
+    expect(await hashes()).toEqual(off)
+
+    // A 기준 그림 with its rig's ground row keeps that one alone.
+    const rigged = await fixture()
+    await rigged.addRig(true)
+    await confirmModel(rigged, { x: 3, y: 3 })
+    await setSendShadow({ root: rigged.lib.root, assetId: rigged.assetId }, true)
+    await send(rigged)
+    const base = JSON.parse(await readFile(join(rigged.dir, 'asset.json'), 'utf8')).motions[BASE_PICTURE]
+    expect(base.partRig.groundY).toBe(1)
+    expect(base).not.toHaveProperty('directionGroundY')
+  })
 })
