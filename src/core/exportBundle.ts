@@ -129,6 +129,17 @@ async function shadowSource({ blobs, fit }: Shading, { doc, dir, groundRow }: Sh
   const placed = groundRow === undefined ? facing : { ...facing, ground: { ...facing.ground, y: groundRow + 1 } }
   return { ...doc, layers: [await motionShadow({ blobs }, doc, placed), ...doc.layers] }
 }
+/**
+ * W99 k4: the foot row of a picture baked with a 바닥 그림자 that has no ground row of its own: the row the shadow is made
+ * under (the 모형's floor point lies on its bottom edge). Without it the game reads the picture's lowest pixel, which
+ * is now the shadow's. Undefined when nothing is baked, or the row is off the picture.
+ */
+function shadowGroundY(shading: Shading | null, height: number): number | undefined {
+  const floor = shading?.fit?.fit.ground.y
+  if (floor === undefined) return undefined
+  const row = Math.ceil(floor) - 1
+  return row >= 0 && row < height ? row : undefined
+}
 const withoutShadow = (doc: PixelDocument): PixelDocument =>
   ({ ...doc, layers: doc.layers.map((layer) => isGroundShadow(layer) ? { ...layer, visible: false } : layer) })
 
@@ -747,6 +758,8 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs, held, false, partNames)
       if (partRig) fields.partRig = partRig
       if (hand && !Object.hasOwn(fields, 'hand')) fields.hand = hand
+      const shadowRow = partRig?.groundY === undefined && fields.directionGroundY === undefined ? shadowGroundY(shading, picture.height) : undefined
+      if (shadowRow !== undefined) fields.directionGroundY = shadowRow
     }
     for (const { stage, settings, latest, exclusion, olderSource } of selection.motions) {
       if (!latest || exclusion) continue
@@ -756,8 +769,10 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       out.files.push({ path: `${name}.png`, bytes: encodePng(await motionSheet(asset, document, ctx, shading, settings.dir)) })
       const cutIds = document.frames.map(({ id }) => id)
       const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn', partNames)
-      // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.
-      const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc))
+      // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row, or the
+      // row its baked shadow lies on.
+      const groundY = await plannedGroundY(asset, settings, latest) ?? (rigFields.partRig ? undefined : await modelGroundY(asset, settings, document, rigDoc)) ??
+        (rigFields.partRig?.groundY === undefined ? shadowGroundY(shading, document.height) : undefined)
       layout[name] = {
         ...rigFields,
         ...(groundY !== undefined && { directionGroundY: groundY }),
