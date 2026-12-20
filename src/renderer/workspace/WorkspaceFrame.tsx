@@ -171,7 +171,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
               disabled={!!m.disabledWhy} title={m.disabledWhy ?? undefined} onClick={() => toggle(`crumb:${m.id}`)}>
               {m.label}<span aria-hidden="true" className="ws-caret">▾</span>
             </button>
-            {open === `crumb:${m.id}` ? <CommandMenu label={m.menuLabel} items={m.items} done={() => setOpen(null)} /> : null}
+            {open === `crumb:${m.id}` ? <CommandMenu label={m.menuLabel} items={m.items} note={m.note} done={() => setOpen(null)} /> : null}
           </span>
         ))}</> : undefined}>
           {menu('edit', '편집', p.editMenu)}

@@ -62,6 +62,7 @@ import { POSE_VIEW_NAMES } from '../stage/tasks/PoseFirst'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { checkKey, flexSheetHint, QualityFinding, qualityRows } from '../stage/Cards'
 import { isJointModelCheck } from '../../shared/characterSteps'
+import { cutRuleText } from '../stage/tasks/PoseTask'
 import { PoseParts } from '../stage/tasks/PoseParts'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
@@ -2103,7 +2104,8 @@ export function Editor({
       crumbs={[libraryCrumb, { label: view.assetName, onClick: layerPaint && onStage ? () => requestLayerExit(leaveForParent) : undefined,
         disabledWhy: putting ? '처리하는 중' : null },
         ...(layerPaint ? [{ label: view.layers.find(({ id }) => id === LAYER_PAINT_LAYER)?.name ?? view.stageLabel }] : [])]}
-      crumbMenus={bodyCommands.length ? [...character?.crumbMenus ?? [], { id: 'parts', label: '부위', menuLabel: '부위', items: bodyCommands }] : character?.crumbMenus}
+      crumbMenus={bodyCommands.length ? [...character?.crumbMenus ?? [], { id: 'parts', label: '부위', menuLabel: '부위', items: bodyCommands,
+        note: guideWork?.cutRule ? cutRuleText(guideWork.cutRule.edited, false, guideWork.status === 'confirmed') : undefined }] : character?.crumbMenus}
       side={character?.side}
       editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
       editMenuNote={rig?.structureWhy}

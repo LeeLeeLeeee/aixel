@@ -230,6 +230,7 @@ export interface WorkspaceCrumbMenu {
   label: string
   /** The menu's accessible name (「동작」, 「방향」). */
   menuLabel: string
+  note?: string
   items: WorkspaceCommand[]
   disabledWhy?: string | null
 }
