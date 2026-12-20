@@ -497,6 +497,10 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut, 
       return null
     }
   }, [root, assetId])
+  // One notification per asset change, including meta.json. onStageChanged fires once per stage.
+  useEffect(() => window.aixelStages.onCharacterTodosChanged((target) => {
+    if (target.root === root && target.assetId === assetId) void load()
+  }), [root, assetId, load])
   const blockSaveRevision = useBlockSaveRevision(root, assetId)
   useEffect(() => { void load() }, [load, redoRunIds, poseCheckRunIds, blockSaveRevision])
 

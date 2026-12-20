@@ -1,6 +1,9 @@
+import { join } from 'node:path'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { readFile } from 'node:fs/promises'
-import { assetPaths, createAsset, parseAssetMeta } from '../../src/core/asset'
-import { createCharacter } from '../../src/core/stages/character'
+import { assetPaths, createAsset, openAsset, parseAssetMeta, saveAssetMeta } from '../../src/core/asset'
+import { writeHold } from '../../src/core/migrationHold'
+import { addDirections, createCharacter } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { setGoal } from '../../src/core/stages/motionPick'
 import { tempLibrary } from './helpers'
@@ -47,6 +50,37 @@ describe('이 캐릭터의 목표', () => {
     expect(characterGoal(view, [])).toBe('move')
     expect(characterGoal({ ...view, goal: 'stand' }, [{ ...walk, version: 1 }])).toBe('stand')
     expect(characterSteps({ ...view, goal: 'stand' }, []).find(s => s.version === 1)?.status).toBe('끝')
+  })
+
+  it('목표와 방향을 동시에 저장하고 먼저 열었던 핸들로 저장해도 목표가 남는다', async () => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(lib.root, 'profiles', 'top.json'), {
+      schemaVersion: 1, gameId: 'top', version: 1, view: 'top', tileSize: null, referenceHeight: null,
+      palette: ['#773300', '#ffffff'], style: '낮은 채도', characters: [], items: []
+    })
+    const { asset } = await createCharacter(lib.root, { name: '사람', request: '사람', gameId: 'top', partRig: 'biped' })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    await Promise.all([setGoal(target, 'move'), addDirections(target, 'top-down')])
+    const saved = await openAsset(lib, target.assetId)
+    expect(saved.meta).toMatchObject({ goal: 'move', directionSet: 'top-down' })
+    await setGoal(target, 'stand')
+    saved.meta.outline = false
+    await saveAssetMeta(saved)
+    expect((await openAsset(lib, target.assetId)).meta).toMatchObject({ goal: 'stand', directionSet: 'top-down', outline: false })
+  })
+
+  it('이전 준비 중과 준비 완료에는 목표 저장을 막고 보류하면 허용한다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '사람', request: '사람', gameId: null })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    for (const state of ['preparing', 'prepared', 'deferred'] as const) {
+      await writeHold(asset.dir, { planId: 'plan-1', entryId: 'e1', sourceRoot: '/게임/사본', state, heldAt: new Date().toISOString(), exportVersion: 1 })
+      if (state === 'deferred') await setGoal(target, 'move')
+      else await expect(setGoal(target, 'move')).rejects.toThrow('이전 중')
+      const { meta } = await openAsset(lib, target.assetId)
+      expect(meta.goal).toBe(state === 'deferred' ? 'move' : undefined)
+      expect(meta.migration?.state).toBe(state)
+    }
   })
 
   it('몸 종류와 모형 설정만 있어도 기본값을 저장하지 않고 고른 목표만 기록한다', async () => {

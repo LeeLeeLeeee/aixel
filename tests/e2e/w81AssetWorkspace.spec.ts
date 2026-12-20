@@ -1001,7 +1001,7 @@ test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바�
     // 몸 판이 없는 톨 사본은 손질 1판을 작업본으로 열고 다시 확정하면 모형 지도로 들어간다.
     const pixel = (await readCharacterTasks(target)).tasks.find((task) => task.id === 'pixel')!
     await restoreVersionAsDraft({ ...target, taskId: 'pixel' }, { version: 1, draftHash: pixel.draftHash })
-    await open(async (page) => {
+    await open(async (page, app) => {
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(page.getByRole('button', { name: '픽셀 손질 확정', exact: true })).toBeVisible()
       await page.getByRole('button', { name: '픽셀 손질 확정', exact: true }).click()
@@ -1023,6 +1023,18 @@ test('W100 B2: 목표를 바꾸면 모형과 관절의 추천과 선택만 바�
         await expect(page.locator('.ws-map [data-tab=pose] .ws-tab-word')).toHaveText('선택')
         expect((await openAsset(fixture.library, assetId)).meta.goal).toBe(value)
       }
+      const opened = app.waitForEvent('window')
+      await app.evaluate(({ BrowserWindow }, preload) => {
+        const first = BrowserWindow.getAllWindows()[0]
+        const second = new BrowserWindow({ width: 1280, height: 760, show: false,
+          webPreferences: { preload, contextIsolation: true, sandbox: false, backgroundThrottling: false } })
+        void second.loadURL(first.webContents.getURL())
+      }, resolve('out/preload/index.js'))
+      const other = await opened
+      await other.getByRole('button', { name: '톨', exact: true }).first().click()
+      await other.evaluate((target) => window.aixelMotions.setGoal(target, 'move'), target)
+      await expect(button).toContainText('움직임까지')
+      await expect(body).toHaveText(['추천', '추천'])
     })
   } finally {
     await fixture.dispose()

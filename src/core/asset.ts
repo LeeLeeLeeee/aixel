@@ -13,7 +13,8 @@ import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
-import { parseMigrationHold, readHold } from './migrationHold'
+import { withMetaLock } from './stageLock'
+import { parseMigrationHold, refuseHeld } from './migrationHold'
 
 export const ASSET_KINDS = ['character', 'item', 'prop', 'material', 'tileset', 'wall', 'door', 'effect'] as const
 export type AssetKind = (typeof ASSET_KINDS)[number]
@@ -280,13 +281,27 @@ export async function openAsset(lib: Library, assetId: string): Promise<AssetHan
   return { lib, dir, meta, blobs: new BlobStore(assetPaths.blobs(dir)) }
 }
 
-/** Writes the handle's meta. The migration hold is the one on disk: a handle opened earlier never adds or drops it. */
+// Only saveAssetGoal and writeHold change these two fields. An export or a graph edit
+// can still have a handle from before the choice in another window.
 export async function saveAssetMeta(asset: AssetHandle): Promise<void> {
-  const { migration: _remembered, ...meta } = asset.meta
-  const onDisk = await readHold(asset.dir)
-  if (onDisk) asset.meta.migration = onDisk
-  else delete asset.meta.migration
-  await writeJsonAtomic(assetPaths.meta(asset.dir), onDisk ? { ...meta, migration: onDisk } : meta)
+  await withMetaLock(asset.dir, async () => {
+    const path = assetPaths.meta(asset.dir)
+    const { migration, goal } = parseAssetMeta(await readJson(path))
+    if (migration) asset.meta.migration = migration
+    else delete asset.meta.migration
+    if (goal) asset.meta.goal = goal
+    else delete asset.meta.goal
+    await writeJsonAtomic(path, asset.meta)
+  })
+}
+
+export async function saveAssetGoal(dir: string, goal: CharacterGoal): Promise<void> {
+  await withMetaLock(dir, async () => {
+    await refuseHeld(dir, 'edit')
+    const path = assetPaths.meta(dir)
+    const meta = asRecord(await readJson(path), 'meta.json')
+    await writeJsonAtomic(path, { ...meta, goal })
+  })
 }
 
 /** Returns the fixed motionId for a motion name, giving the motion a new id the first time. Caller saves meta. */

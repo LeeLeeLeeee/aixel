@@ -17,7 +17,7 @@ import { MODEL_FIRST, type PickInfo, type PickJob, type PickReplan, type PickRep
 import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { CharacterGoal } from '../../shared/characterTasks'
-import { saveAssetMeta, type AssetHandle } from '../asset'
+import { saveAssetGoal, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersionInfo, libraryVersions, parseLibraryDoc, readLibraryVersion, sameLibraryMotion, withDefaultMotionBuild } from '../mannequinLibrary'
@@ -454,11 +454,7 @@ export async function setGoal(target: AssetTarget, goal: CharacterGoal): Promise
   if (goal !== 'stand' && goal !== 'move') throw new Error('알 수 없는 캐릭터 목표입니다.')
   const first = await stageAsset(target)
   if (first.meta.kind !== 'character' || first.meta.method !== 'pixel') throw new Error('픽셀 캐릭터만 목표를 고를 수 있습니다.')
-  await graphLock(first, async () => {
-    const asset = await stageAsset(target)
-    asset.meta.goal = goal
-    await saveAssetMeta(asset)
-  })
+  await graphLock(first, () => saveAssetGoal(first.dir, goal))
 }
 
 /** M51 「들고 있는 팔」: the person's choice, kept on the character for every motion built from now on. */

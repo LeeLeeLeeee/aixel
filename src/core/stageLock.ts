@@ -7,6 +7,11 @@ import { exists } from './fsx'
 const STALE_MS = 30_000
 const WAIT_MS = 60_000
 
+// Acquired inside any graph/export lock. Hold changes and regular saves both replace meta.json.
+export function withMetaLock<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  return withStageLock(join(dir, '.meta-lock'), work)
+}
+
 export async function withStageLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
   const owner = `${process.pid}-${randomUUID()}`
   const tokenPath = join(path, owner)
