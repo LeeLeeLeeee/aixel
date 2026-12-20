@@ -23,7 +23,7 @@ import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { clearMotionRedoDraft, getMotionRedoRules, motionRedoDraftKey, motionRedoReason, readMotionRedoDraft, saveMotionRedoDraft } from '../../stage/motionRedoReason'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
-import { isPictureRigIssue } from '../../../shared/motions'
+import { isMotionStage, isPictureRigIssue } from '../../../shared/motions'
 import { characterTaskGroups, designTabs, type CharacterTabState } from '../characterTabs'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import type { CharacterNavigation, WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
@@ -1001,7 +1001,9 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
       '01-design': 'design', '02-pixel': 'pixelize', '03-clean': 'touch', '04-touch': 'touch',
       [MANNEQUIN_STAGE]: 'blocks', [JOINTS]: 'joints', [PARTS]: 'pose', send: 'send'
     }
-    const active = sendOpen ? 'send' : place.kind === 'stage' && want.kind === 'stage' ? stageSteps[want.stageId] ?? 'directions' : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
+    const directStage = place.kind === 'stage' && want.kind === 'stage' ? want.stageId : null
+    const active = sendOpen ? 'send' : directStage ? (isMotionStage(directStage) ? directStage : stageSteps[directStage] ?? 'directions')
+      : blocks ?? (place.kind === 'new' ? 'new' : pathBase?.stageId ?? place.kind)
     const current = map.some((s) => s.id === active) ? active : 'new'
     const actions = new Map<string, Pick<CharacterTabState, 'open' | 'disabledWhy'>>([
       ...Object.entries(designTabs(tab('design'), root, assetId)),

@@ -32,11 +32,12 @@ function defaultsWords(view: CheckSettingsView, defaultsOff: readonly string[]):
 }
 
 /** Reads the asset's settings again whenever `revision` changes (a row turned off from the check list). */
-export function useCheckSettings(target: Target, revision: number): { view: CheckSettingsView | null; error: string | null; set: (view: CheckSettingsView) => void } {
+export function useCheckSettings(target: Target, revision: number, enabled = true): { view: CheckSettingsView | null; error: string | null; set: (view: CheckSettingsView) => void } {
   const [view, setView] = useState<CheckSettingsView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const { root, assetId } = target
   useEffect(() => {
+    if (!enabled) return
     let live = true
     void window.aixelStages.checkSettings({ root, assetId }).then((r) => {
       if (!live) return
@@ -47,7 +48,7 @@ export function useCheckSettings(target: Target, revision: number): { view: Chec
     return () => {
       live = false
     }
-  }, [root, assetId, revision])
+  }, [root, assetId, revision, enabled])
   return { view, error, set: setView }
 }
 

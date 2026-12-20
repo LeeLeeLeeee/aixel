@@ -379,9 +379,15 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }]),
     ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
   ])
+  const openPrior = (version: number): void => {
+    if (erasingSave) return
+    if (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 앞선 판을 볼까요?')) return
+    setErasing(null)
+    setPrior(version)
+  }
   const versions = stage.versions.map((item) => ({
     id: `version-${item.version}`, label: `디자인 ${item.version}판`, status: item.version === stage.versions.at(-1)?.version ? '최근 확정' : '확정',
-    current: prior === item.version, open: () => setPrior(item.version)
+    current: prior === item.version, open: () => openPrior(item.version)
   }))
   return (
     <div className={step === '시안 고르기' ? `dw dw-design${makingRequest && prior === null ? ' dw-asking' : ''}` : 'dw'} data-workspace-design="">

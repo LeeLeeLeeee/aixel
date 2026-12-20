@@ -1,3 +1,4 @@
+import { ownsEditingKeys } from '../common/ownsEditingKeys'
 import { DesignReferenceButton, useDesignReference } from '../common/DesignReference'
 import type { EditorStageReturn, EditorStart, LayerExitGuard } from './editorEntry'
 import { LAYER_PAINT_LAYER, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
@@ -157,6 +158,7 @@ export function Editor({
   layerExitGuard,
   onOpenStage,
   motionCutEditor,
+  onLost,
   character
 }: {
   target: EditorTarget
@@ -167,6 +169,7 @@ export function Editor({
   /** W81 F: a character's 자세 확인 and motion cuts in the work screen (path choices, tasks, next action, send box). */
   character?: CharacterSlots
   motionCutEditor?: React.Ref<MotionCutEditor>
+  onLost?: (error: string) => void
   onBack: () => void
   onStage: ((request?: EditorStageReturn) => void) | null
   /** M37f: a layer picture (`layerpaint-…` stage) was put into the layer; the app goes back to 레이어 편집 with these words. */
@@ -330,9 +333,11 @@ export function Editor({
   }, [])
   const characterRef = useRef(character)
   characterRef.current = character
+  const onLostRef = useRef(onLost ?? character?.onLost)
+  onLostRef.current = onLost ?? character?.onLost
   const accept = useCallback((result: EditorResult) => {
     if (!mounted.current) {
-      if (!result.ok) characterRef.current?.onLost?.(result.error)
+      if (!result.ok) onLostRef.current?.(result.error)
       return
     }
     if (result.view) {
@@ -356,7 +361,7 @@ export function Editor({
       queue.current = result.then(accept).catch((error) => {
         const text = error instanceof Error ? error.message : String(error)
         if (mounted.current) setNote({ text, refused: true })
-        else characterRef.current?.onLost?.(text)
+        else onLostRef.current?.(text)
       }).finally(settled)
     },
     [accept, queue]
@@ -1019,12 +1024,6 @@ export function Editor({
         return
       }
       if (e.defaultPrevented || e.altKey || layerExit || putting || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
-      // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
-      if (e.repeat && stopKey.current === shortcutKey(e)) {
-        e.preventDefault()
-        return
-      }
-      if (!e.repeat) stopKey.current = null
       if (e.key === 'Escape' && partPopup) {
         setPartPopup(null)
         setHoverPart(null)
@@ -1032,6 +1031,13 @@ export function Editor({
         e.preventDefault()
         return
       }
+      if (ownsEditingKeys(e.target)) return
+      // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
+      if (e.repeat && stopKey.current === shortcutKey(e)) {
+        e.preventDefault()
+        return
+      }
+      if (!e.repeat) stopKey.current = null
       if (e.key === 'Escape' && guides.cancel()) {
         e.preventDefault()
         return

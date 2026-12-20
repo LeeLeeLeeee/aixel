@@ -364,7 +364,7 @@ for (const mode of ['밀어 보기', '겹쳐 보기'] as const) {
       await plan.getByRole('button', { name: '걷기 비교 보기' }).click()
       await expect(compare.getByRole('heading', { name: '걷기 첫 컷', exact: true })).toBeVisible()
       await expect(compare.locator('img.px').first()).toBeVisible()
-      await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      await page.locator('.ws-next').filter({ hasText: /^게임에 보내기$/ }).click()
       await expect(page.getByRole('region', { name: 'aixel 보관함' })).toContainText('2번째 묶음')
       expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, finish: FINISH_STEP_ON, motions: { 걷기: { motionId: data.id } } })
     })

@@ -169,7 +169,8 @@ function Screens(): React.JSX.Element {
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ErrorNavigationContext.Provider value={errorNav}>
-          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard} />
+          <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} onWorkPlace={onWorkPlace} pathDirty={pathDirty} layerExitGuard={layerExitGuard}
+            onLost={(error) => setOpenNote(`떠난 화면의 편집 저장 안 됨 · ${error}`)} />
         </ErrorNavigationContext.Provider>
         {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
           <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
@@ -219,13 +220,14 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   return { screen: { kind: 'editor', assetId, stageId: null }, note: null }
 }
 
-function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard }: {
+function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty, layerExitGuard, onLost }: {
   result: LibraryResult | null
   setResult: (result: LibraryResult | null) => void
   screen: Screen
   setScreen: React.Dispatch<React.SetStateAction<Screen>>
   onWorkPlace: (current: RunNav['current']) => void
   pathDirty: { current: boolean }
+  onLost: (error: string) => void
   layerExitGuard: { current: LayerExitGuard | null }
 }): React.JSX.Element {
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
@@ -415,6 +417,7 @@ function ScreenOf({ result, setResult, screen, setScreen, onWorkPlace, pathDirty
         returnLabel={editorReturnLabel(back, !!motionStageId)}
         onLayerPainted={(message) => setScreen({ ...paintOrigin, note: message })}
         layerExitGuard={layerExitGuard}
+        onLost={onLost}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
         // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.

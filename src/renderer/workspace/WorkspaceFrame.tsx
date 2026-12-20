@@ -1,6 +1,6 @@
 import { RunButton } from '../common/RunChoice'
 import { RunLoginButton } from '../common/RunLoginHelp'
-import { CharacterAdd, CharacterChecks, CharacterName, CharacterNotices } from './assets/CharacterOptions'
+import { CharacterAdd, CharacterChecks, type CharacterCheckSettings, CharacterName, CharacterNotices } from './assets/CharacterOptions'
 import { useFinishShown } from '../common/finish'
 import { CharacterStageContext } from './assets/CharacterStage'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -59,6 +59,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   checks: WorkspaceCheck[] | null
   /** false: the checks have not run yet; the status bar says 「검사 전」, not 「막힘 0」. */
   checked?: boolean
+  selectedCheck?: string | null
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
   onFixCheck?: () => void
@@ -66,6 +67,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   onChecksOpen?: (open: boolean) => void
   /** W81 F2b: a new number opens the check list (a kind's 「막힌 곳 보기」). */
   openChecks?: number
+  openCheckSettings?: number
+  characterCheckSettings?: CharacterCheckSettings
   /** The kind's full check panel (settings, proposals), opened from 「검사 설정」 in the list. */
   checkDetail?: React.ReactNode
   undo: WorkspaceCommand
@@ -82,7 +85,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   const asset = props.asset ?? inherited?.asset
   const nav = inherited?.map && !props.map ? inherited : props
   const p = asset ? { ...props, ...nav, checks: props.checks ?? [],
-    checkDetail: <><CharacterChecks asset={asset} />{props.checkDetail}</> } : props
+    checkDetail: <><CharacterChecks asset={asset} shared={props.characterCheckSettings} />{props.checkDetail}</> } : props
   const [finished, showFinish] = useFinishShown()
   const viewMenu = asset ? [...props.viewMenu ?? []] : props.viewMenu
   if (asset?.onDetail && !viewMenu?.some(item => item.id === 'stage')) viewMenu?.push({ id: 'stage', label: mapWords.stage, run: asset.onDetail })
@@ -93,6 +96,8 @@ export function WorkspaceFrame(props: CharacterNavigation & {
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
   const openChecks = p.openChecks
   useEffect(() => { if (openChecks) setOpen('checks') }, [openChecks])
+  const openCheckSettings = p.openCheckSettings
+  useEffect(() => { if (openCheckSettings) setOpen('checkDetail') }, [openCheckSettings])
   const toggle = (which: NonNullable<typeof open>): void => setOpen(open === which ? null : which)
   useEffect(() => {
     if (!open) return
@@ -125,7 +130,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
     </div>
   ) : null
   return (
-    <div className={['ws', character ? 'ws-character' : '', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
+    <div data-ws-popup-open={open ? '' : undefined} className={['ws', character ? 'ws-character' : '', p.palette === null ? 'ws-no-palette' : '', timeline === null ? 'ws-no-timeline' : '', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}
       style={{ '--ws-right': `${rightWidth}px` } as React.CSSProperties}>
       <div className="ws-top">
         <TopBar crumbs={asset ? p.crumbs.slice(0, 1) : p.crumbs} root={p.root} localWork={p.localWork} after={asset || p.crumbMenus ? <>{asset && <CharacterName asset={asset} open={open === 'name'} toggle={() => toggle('name')} />}{p.crumbMenus?.map((m) => (
@@ -175,7 +180,7 @@ export function WorkspaceFrame(props: CharacterNavigation & {
             <ul className="ws-check-list">
               {p.checked === false ? <li className="ws-check-none">검사 중</li> : p.checks.length ? p.checks.map((check) => (
                 <li key={check.id}>
-                  <button type="button" className="ws-check" disabled={!check.spot || !p.onCheck} onClick={() => {
+                  <button type="button" className="ws-check" aria-pressed={p.selectedCheck === undefined ? undefined : p.selectedCheck === check.id} disabled={!check.spot || !p.onCheck} onClick={() => {
                     p.onCheck?.(check)
                     if (!check.redraw) return
                     setOpen(null)

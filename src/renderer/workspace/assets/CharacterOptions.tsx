@@ -31,16 +31,21 @@ export function CharacterName({ asset, open, toggle }: { asset: CharacterAsset; 
   </>
 }
 
-export function CharacterChecks({ asset }: { asset: CharacterAsset }): React.JSX.Element {
+export interface CharacterCheckSettings {
+  settings: ReturnType<typeof useCheckSettings>
+  onSaved: () => void
+}
+
+export function CharacterChecks({ asset, shared }: { asset: CharacterAsset; shared?: CharacterCheckSettings }): React.JSX.Element {
   const { root, assetId, view: { graph }, reload } = asset
   const [message, setMessage] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
-  const settings = useCheckSettings({ root, assetId }, 0)
+  const settings = useCheckSettings({ root, assetId }, 0, !shared)
   return <div className="ws-character-checks">
     {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
       byFinish={!!graph.finish?.settings?.outline} onSaved={reload} setMessage={setMessage} />}
-    <CheckSettingsMenu target={{ root, assetId }} settings={settings} open={open} onOpen={setOpen}
-      outline={graph.outline !== undefined} onSaved={reload} setMessage={setMessage} />
+    <CheckSettingsMenu target={{ root, assetId }} settings={shared?.settings ?? settings} open={open} onOpen={setOpen}
+      outline={graph.outline !== undefined} onSaved={shared?.onSaved ?? reload} setMessage={setMessage} />
     {message && <p role="status">{message}</p>}
   </div>
 }
