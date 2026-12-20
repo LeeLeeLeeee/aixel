@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel, type Rgba } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { confirmStage, createCharacter, openStage, setAssetCheckSettings } from '../../src/core/stages'
 import { stageContext } from '../../src/core/stages/character'
@@ -40,7 +40,12 @@ async function character(partRig?: 'biped', mannequin = false) {
 function record(view: StageView) {
   return {
     state: view.state, blocked: view.blocked, confirmReason: view.confirmReason ?? null,
-    checks: view.checks?.checks ?? null, proposals: view.proposals, checksOff: view.checksOff ?? null
+    checks: view.checks?.checks.map((check) => {
+      if (check.id !== 'modelOverlap' || !check.pictureUrl) return check
+      const picture = decodePng(Buffer.from(check.pictureUrl.replace(/^data:image\/png;base64,/, ''), 'base64'))
+      return { ...check, pictureUrl: `PNG ${picture.width}×${picture.height}` }
+    }) ?? null,
+    proposals: view.proposals, checksOff: view.checksOff ?? null
   }
 }
 

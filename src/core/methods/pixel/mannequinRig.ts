@@ -211,7 +211,7 @@ export const MODEL_PART_ON_PICTURE_MIN = 50
  * altogether (06 fills those from the model's outline). `uncovered` are the painted cells no part covers.
  */
 export function modelOverlap(fit: MannequinFit, picture: Rgba): {
-  painted: number; covered: number; modelCells: number
+  mask: ReturnType<typeof partMask>; painted: number; covered: number; modelCells: number
   off: { id: string; label: string; share: number }[]; hidden: { id: string; label: string }[]; uncovered: Point[]
 } {
   const { mask, shown, on, painted, covered, modelCells, uncovered } = partCounts(fit, picture)
@@ -220,7 +220,7 @@ export function modelOverlap(fit: MannequinFit, picture: Rgba): {
     return shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [{ id, label: partLabel(id, fitPartNames(fit)), share }] : []
   })
   const hidden = mask.parts.flatMap((id, i) => (on[i] <= 1 ? [{ id, label: partLabel(id, fitPartNames(fit)) }] : []))
-  return { painted, covered, modelCells, off, hidden, uncovered }
+  return { mask, painted, covered, modelCells, off, hidden, uncovered }
 }
 
 /** Each model part's shown cells and those on painted cells, over the picture's canvas (modelOverlap, plantChainFits). */

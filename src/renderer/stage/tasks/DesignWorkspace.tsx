@@ -180,7 +180,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   </>
   const compareControls = (available: boolean): React.ReactNode => available ? <>{compareSelect()}{compareOptions}</> : null
   const pair = (before: StepPicture, after?: StepPicture | null, fit?: PixelizationFit | null): React.ReactNode => (
-    <DesignPictures before={compare === '끔' ? after ?? before : before} after={compare === '끔' ? null : after} mode={compare} value={slider} onSlide={setSlider} flipped={flipped} fit={fit} />
+    <DesignPictures before={compare === '끔' && after?.src ? after : before} after={compare === '끔' ? null : after} mode={compare} value={slider} onSlide={setSlider} flipped={flipped} fit={fit} />
   )
   const secondary = candidates.find((c) => c.id === otherId && c.id !== picked?.id) ?? candidates.find((c) => c.id !== picked?.id)
   const version = typeof prior === 'number' ? stage.versions.find((v) => v.version === prior) : null
@@ -301,7 +301,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
         : improve.received ? action('픽셀화로', () => open('픽셀화')) : action('이미지 개선', () => void improve.start(), improve.why)
     bar = (
       <>
-        {!navigation?.map && compareControls(!!improve.after)}
+        {!navigation?.map && compareControls(!!improve.before || !!improve.after)}
         {working ? <button type="button" className="ws-btn" onClick={() => void improve.stop()}>그만두기</button> : null}
         {ready ? <button type="button" className="ws-btn" disabled={p.busy} onClick={() => improve.decide(false)}>결과 버리기</button> : null}
         {!working ? <button type="button" className="ws-btn" disabled={locked || ready} onClick={() => { improve.skip(); open('픽셀화') }}>건너뛰기</button> : null}
@@ -387,9 +387,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     }]),
     ...(p.taskLinks ?? []).flatMap(({ id, label: _label, ...rest }): [CharacterTab, CharacterTabState][] => TASK_TABS[id] ? [[TASK_TABS[id], rest]] : [])
   ])
+  const canOpenPrior = (): boolean => !erasingSave &&
+    (!erasingNow || !eraser.changed || window.confirm('지운 곳을 저장하지 않았습니다. 버리고 앞선 판을 볼까요?'))
   const openPrior = (version: number): void => {
-    if (erasingSave) return
-    if (erasingNow && eraser.changed && !window.confirm('지운 곳을 저장하지 않았습니다. 버리고 앞선 판을 볼까요?')) return
+    if (!canOpenPrior()) return
     setErasing(null)
     setPrior(version)
   }
@@ -398,7 +399,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     current: prior === item.version, open: () => openPrior(item.version)
   }))
   const comparable = prior === null && !makingRequest && !erasingNow && (step === '시안 고르기' ? !!picked?.preview && !!secondary?.preview
-    : step === '이미지 개선' ? !!improve.before && !!improve.after : step === '픽셀화' && !!pixel.shown && !pixel.staleWhy)
+    : step === '이미지 개선' ? (!!improve.before || !!improve.after) : step === '픽셀화' && !!pixel.shown && !pixel.staleWhy)
   const compareMode = compare === '밀어 보기' ? 'wipe' : compare === '겹쳐 보기' ? 'overlay' : compare === '끔' ? null : 'split'
   return (
     <div className={step === '시안 고르기' ? `dw dw-design${makingRequest && prior === null ? ' dw-asking' : ''}` : 'dw'} data-workspace-design="">
@@ -415,7 +416,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
           })
         }}
         canvasBar={{
-          versions: p.versions, preview: still.choice,
+          versions: p.versions && { ...p.versions, allowAction: canOpenPrior }, preview: still.choice,
           comparison: { mode: compareMode, available: comparable, splitOnly: unaligned, overlayDisabled: unaligned, shortcut: true,
             setMode: (mode) => {
               const next = mode === null ? '끔' : mode === 'wipe' ? '밀어 보기' : mode === 'overlay' ? '겹쳐 보기' : '나란히'

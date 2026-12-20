@@ -72,6 +72,7 @@ export interface AixelEditorApi {
   editorAct(target: EditorTarget, action: EditorAction): Promise<EditorResult>
   editorUndo(target: EditorTarget): Promise<EditorResult>
   editorRedo(target: EditorTarget): Promise<EditorResult>
+  editorRestoreVersion(target: EditorTarget, version: number, draftHash: string): Promise<EditorResult>
   /** Asks for a PNG and lays it at the bottom as a reference layer. */
   editorAddReference(target: EditorTarget): Promise<EditorResult>
   /** Asks the person, then locks the draft as the next version. */
@@ -94,6 +95,7 @@ export const EDITOR_IPC = {
   act: 'editor:act',
   undo: 'editor:undo',
   redo: 'editor:redo',
+  restoreVersion: 'editor:restore-version',
   addReference: 'editor:add-reference',
   turnPreview: 'editor:turn-preview',
   commit: 'editor:commit',

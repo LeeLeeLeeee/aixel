@@ -19,7 +19,7 @@ function readLayout(key: string): Layout {
   }
 }
 
-export function useDesignReference(target: Target, screen?: string, character = false) {
+export function useDesignReference(target: Target, screen?: string, character = false, compare = false) {
   const { root, assetId, stageId } = target
   const key = 'aixel:design-reference:' + JSON.stringify([root, assetId, screen ?? stageId ?? '04-touch'])
   const [saved, setSaved] = useState(() => ({ key, layout: readLayout(key) }))
@@ -29,8 +29,9 @@ export function useDesignReference(target: Target, screen?: string, character = 
   const [arrangingKey, setArrangingKey] = useState<string | null>(null)
   const arranging = layout.open && arrangingKey === key
   const current = loaded?.address === address ? loaded : undefined
+  const needsPicture = layout.open || compare
   useEffect(() => {
-    if (!layout.open) return
+    if (!needsPicture) return
     let revision = 0
     let origin: string | null | undefined
     const id = stageId ?? '04-touch'
@@ -57,7 +58,7 @@ export function useDesignReference(target: Target, screen?: string, character = 
     })
     read()
     return () => { revision++; stopDesign(); stopStage() }
-  }, [address, root, assetId, stageId, layout.open])
+  }, [address, root, assetId, stageId, needsPicture])
 
   return {
     character, layout, arranging, picture: current?.picture ?? null,

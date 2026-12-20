@@ -45,12 +45,14 @@ import { drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID } from './drawnCuts'
 import { partRangeView, partsAt, pointedOutline, RANGE_STRENGTH, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, numbered, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
+import { recordWho } from '../stage/stageModel'
+import { formatDay } from '../stage/tasks/TaskPieces'
 import { turnCheck } from '../stage/CheckSettings'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, TagEditor, tagsAt, type TagDraft } from './Timeline'
 import { useAssetRuns, type Crumb } from '../common/TopBar'
-import { canvasWords, isEnded, mapWords, stageRun, workerLabel } from '../stage/words'
+import { canvasWords, innerStageName, isEnded, mapWords, stageRun, workerLabel } from '../stage/words'
 import { GUIDE_SHAPES, useGuideTools, useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
@@ -69,7 +71,7 @@ import { BodyLines, FenceOverlay, usePartFence, PartRows, partsPicture, withoutP
 import '../workspace/assets/assets.css'
 import type { StageCheck, StageView } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
-import { EditorComparison, EditorOpacity, FloatingPreview, GamePreview, PreviewModes, usePictureSize } from './EditorPreview'
+import { EditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
 import './editor.css'
 
@@ -185,7 +187,7 @@ export function Editor({
 }): React.JSX.Element {
   const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
-    character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map)
+    character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -266,9 +268,12 @@ export function Editor({
   const [canvasTarget, setCanvasTarget] = useState<string | null>(null)
   const [canvasVersion, setCanvasVersion] = useState<number | null>(null)
   const [reviewMarks, setReviewMarks] = useState(true)
-  const base = sources?.base?.preview && sources.base
-  const baseSize = usePictureSize(base ? base.preview : null)
-  const oldPicture = sources?.versions.find(({ version }) => version === canvasVersion)?.preview
+  const base = sources?.baseVersions.at(-1)
+  const versions = view?.motionVersions ?? sources?.versions ?? []
+  const oldVersion = versions.find(({ version }) => version === canvasVersion)
+  const oldPicture = oldVersion?.preview
+  const [restoringVersion, setRestoringVersion] = useState(false)
+  const oldPictureSize = usePictureSize(oldPicture)
   const showDesignReference = !mapped || previewChoice === 'design'
   const [wsCompareTarget, setWsCompareTarget] = useState<string | null>(null)
   const [wsPoseReadOnly, setWsPoseReadOnly] = useState(false)
@@ -494,13 +499,31 @@ export function Editor({
     layerExitGuard.current = requestLayerExit
     return () => { layerExitGuard.current = null }
   }, [layerExitGuard, requestLayerExit, scratchOpen])
-  const compareAsset = wsCompareTarget ? others.find(({ assetId }) => assetId === wsCompareTarget) : undefined
-  const otherCompare = wsCompareTarget === 'base' && base && base.preview && baseSize
-    ? { name: canvasWords.base(base.version), src: base.preview, ...baseSize }
-    : compareAsset?.preview && compareAsset.previewSize
-    ? { name: compareAsset.name, src: compareAsset.preview, ...compareAsset.previewSize } : null
-  const comparing = !!oldPicture || compare || !!otherCompare || (wsPoseReadOnly && poseCompare !== null)
-  editingLocked.current = putting || comparing
+  const baseTargets = [...(sources?.baseVersions ?? [])].reverse().flatMap(({ version, preview }) => preview ? [{
+    id: version === base?.version ? 'base' : `base:${version}`, name: canvasWords.base(version), src: preview
+  }] : [])
+  const pictureTargets: { id: string; name: string; src: string; size?: { width: number; height: number } }[] = [
+    ...baseTargets,
+    ...(reference.picture?.src && mapped ? [{ id: 'design', name: canvasWords.design, src: reference.picture.src }] : []),
+    ...others.flatMap(({ assetId, name, preview, previewSize }) => preview && previewSize
+      ? [{ id: assetId, name, src: preview, size: previewSize }] : [])
+  ]
+  const currentCutIndex = view?.frames.findIndex(({ id }) => id === view.frameId) ?? -1
+  const frameTargets = view && mapped && currentCutIndex >= 0 ? [-1, 1].flatMap((offset) => {
+    const frame = view.frames[currentCutIndex + offset]
+    return frame ? [{
+      id: `neighbor:${offset}`, name: `${offset < 0 ? '이전' : '다음'} 컷 ${currentCutIndex + offset + 1}`,
+      width: view.width, height: view.height, cells: frame.cells
+    }] : []
+  }) : []
+  const pictureTarget = pictureTargets.find(({ id }) => id === wsCompareTarget)
+  const pictureSize = usePictureSize(pictureTarget?.src)
+  const targetSize = pictureTarget?.size ?? pictureSize
+  const otherCompare = pictureTarget && targetSize
+    ? { name: pictureTarget.name, src: pictureTarget.src, ...targetSize }
+    : frameTargets.find(({ id }) => id === wsCompareTarget) ?? null
+  const comparing = !!oldPicture || compare || !!otherCompare || !!pictureTarget || (wsPoseReadOnly && poseCompare !== null)
+  editingLocked.current = putting || comparing || restoringVersion
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
   useEffect(() => {
@@ -1778,18 +1801,20 @@ export function Editor({
     : null
   const previewComparison = otherCompare ?? confirmedCompare
   const rigPreview = poseView === 'joints' ? canvasWords.jointPreview : canvasWords.flex
-  const selectedTarget = canvasTarget ?? (sources?.motion && base ? 'base' : view.compare ? 'confirmed' : others[0]?.assetId)
-  const chosenTarget = (id: string): void => {
-    setCanvasTarget(id)
-    if (previewComparison) selectComparison(id)
-  }
   const targets = [
-    ...(base ? [{ id: 'base', label: canvasWords.base(base.version) }] : []),
+    ...baseTargets.map(({ id, name }) => ({ id, label: name })),
     ...(view.compare ? [{ id: 'confirmed', label: view.compare.label }] : []),
-    ...others.map(({ assetId, name, previewSize }) => ({
-      id: assetId, label: previewSize ? `${name} · ${previewSize.width} × ${previewSize.height}` : name
+    ...frameTargets.map(({ id, name }) => ({ id, label: name })),
+    ...pictureTargets.slice(baseTargets.length).map(({ id, name, size }) => ({
+      id, label: size ? `${name} · ${size.width} × ${size.height}` : name
     }))
   ]
+  const selectedTarget = targets.find(({ id }) => id === canvasTarget)?.id
+    ?? (sources?.motion && baseTargets[0] ? baseTargets[0].id : view.compare ? 'confirmed' : targets[0]?.id)
+  const chosenTarget = (id: string): void => {
+    setCanvasTarget(id)
+    if (previewComparison || pictureTarget) selectComparison(id)
+  }
   const setCanvasMode = (mode: CompareMode | null): void => {
     if (mode === null || !selectedTarget) return selectComparison(null)
     setCanvasVersion(null)
@@ -1816,11 +1841,44 @@ export function Editor({
     selectComparison(null)
     setCanvasVersion(version)
   }
+  const restoreVersion = view.versionRestore
+  const restoreOldVersion = (): void => {
+    if (!oldVersion || !restoreVersion || restoringVersion) return
+    if (!window.confirm(`지금 작업본을 보관하고 ${oldVersion.version}판에서 다시 시작할까요?`)) return
+    setRestoringVersion(true)
+    send(async () => {
+      const result = await window.aixelEditor.editorRestoreVersion(target, oldVersion.version, restoreVersion.draftHash)
+      if (mounted.current && result.ok) setCanvasVersion(null)
+      return result
+    }, () => { if (mounted.current) setRestoringVersion(false) }, 'history')
+  }
+  const recordInputs = oldVersion?.inputs ?? restoreVersion?.inputs ?? []
+  const startedFrom = oldVersion ? null : restoreVersion?.startedFrom
+  const recordRefs = startedFrom && !recordInputs.some(({ hash, stageId }) => hash === startedFrom.hash && stageId === startedFrom.stageId)
+    ? [startedFrom, ...recordInputs] : recordInputs
+  const recordRows = []
+  const pendingRecords = [...recordRefs]
+  const seenRecords = new Set<string>()
+  for (const ref of pendingRecords) {
+    const { assetId, stageId, version, hash } = ref
+    const key = `${assetId}/${stageId}/${version}/${hash}`
+    if (seenRecords.has(key)) continue
+    seenRecords.add(key)
+    const stage = assetId === target.assetId ? sources?.stages.find(({ def }) => def.id === stageId) : null
+    const currentStage = assetId === target.assetId && stageId === target.stageId
+    const record = (currentStage ? versions : stage?.versions)?.find((row) => row.version === version && row.documentHash === hash)
+    if (record) pendingRecords.push(...record.inputs)
+    const label = currentStage ? view.stageLabel : stage?.def.label ?? stageId
+    recordRows.push({ key, name: innerStageName(stageId, label), version, record })
+  }
+  const endedRuns = sources?.runs ?? []
+  const restoringBlocked = restoringVersion || restoreVersion?.pending || confirmingDraft ||
+    runs.some((entry) => entry.target.stageId === target.stageId && !isEnded(entry))
   const canvasBar: CanvasBarProps = {
     comparison: {
-      mode: previewComparison ? compareMode : null, setMode: setCanvasMode,
+      mode: previewComparison || pictureTarget ? compareMode : null, setMode: setCanvasMode,
       target: targets.find(({ id }) => id === selectedTarget)?.label ?? canvasWords.noTarget,
-      available: !!selectedTarget && (selectedTarget !== 'base' || !!baseSize),
+      available: !!selectedTarget,
       shortcut: sources?.motion || target.stageId === '04-touch' && !poseView,
       targets: targets.map((item) => ({ ...item, on: selectedTarget === item.id, run: () => chosenTarget(item.id) })),
       options: <><button type="button" className="ws-btn" disabled={!selectedTarget} onClick={() => setCanvasMode('split')}>나란히</button>
@@ -1830,12 +1888,31 @@ export function Editor({
       label: canvasVersion === null ? canvasWords.draft : `${canvasVersion}판`,
       items: [
         { id: 'draft', label: canvasWords.draft, on: canvasVersion === null, run: () => viewVersion(null) },
-        ...[...(sources?.versions ?? [])].reverse().map(({ version, preview }) => ({
+        ...[...versions].reverse().map(({ version, preview }) => ({
           id: String(version), label: `${version}판`, on: version === canvasVersion,
           disabledWhy: preview ? null : '이 판의 그림 없음', run: () => viewVersion(version)
-        }))
+        })),
+        ...(restoreVersion ? [{ id: 'restore', label: canvasWords.restore,
+          disabledWhy: !oldVersion ? '판을 먼저 골라 주세요'
+            : restoringBlocked ? '작업 중' : null, run: restoreOldVersion }] : [])
       ],
-      pastRuns: <PastRuns inCanvasBar runs={sources?.runs ?? []} />
+      records: restoreVersion && <details className="task-records">
+        <summary>{canvasWords.records}</summary>
+        <table className="task-records-table">
+          <thead><tr><th scope="col">단계</th><th scope="col">판</th><th scope="col">누가 · 언제</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">{view.stageLabel}</th>
+              <td>{oldVersion ? `${oldVersion.version}판` : canvasWords.draft}</td>
+              <td>{oldVersion ? recordWho(oldVersion, endedRuns, formatDay) : '확정 전'}</td></tr>
+            {recordRows.map(({ key, name, version, record }) => <tr key={key}>
+              <th scope="row">{name}</th>
+              <td>{record?.preview ? <details><summary>{version}판</summary><img className="px" src={record.preview} alt={`${version}판 그림`} /></details> : `${version}판`}</td>
+              <td>{record ? recordWho(record, runs, formatDay) : '기록 없음'}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </details>,
+      pastRuns: <PastRuns inCanvasBar runs={endedRuns} />
     },
     displays,
     preview: <select className="ws-btn ws-preview-choice" aria-label={canvasWords.preview} value={previewChoice}
@@ -2007,8 +2084,10 @@ export function Editor({
           : previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
           : zoom > 0 ? canvasOf() : null}
         {!mapped && wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
-        {mapped && previewChoice === 'game' ? <GamePreview view={view} cells={played?.cells ?? composite}
-          playing={wsPlaying} onPlay={view.frames.length > 1 && !comparing ? () => setWsPlaying(!wsPlaying) : undefined} /> : null}
+        {mapped && previewChoice === 'game' ? (oldPicture
+          ? oldPictureSize && <PictureAtGameSize src={oldPicture} {...oldPictureSize} />
+          : <GamePreview view={view} cells={played?.cells ?? composite}
+            playing={wsPlaying} onPlay={view.frames.length > 1 && !comparing ? () => setWsPlaying(!wsPlaying) : undefined} />) : null}
         {mapped && (previewChoice === 'base' || previewChoice === 'rig' || previewChoice === 'design' && (previewComparison || oldPicture)) ? <aside className="ed-ws-preview ed-ws-preview-picture"
           aria-label={previewChoice === 'rig' ? rigPreview : previewChoice === 'design' ? canvasWords.design : canvasWords.basePicture}>
           <header>{previewChoice === 'rig' ? rigPreview : previewChoice === 'design' ? canvasWords.design : base ? canvasWords.base(base.version) : canvasWords.basePicture}</header>

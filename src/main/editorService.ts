@@ -23,11 +23,14 @@ import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
 import { motionReferenceImage, readMotion, settingsPath, type MotionSettings } from '../core/stages/motions'
 import { celHash, cutStatus, DRAWN_FILE, drawnLayer, ensureDrawnFile, isDrawn, modelPictures, poseHash, readDrawn, type DrawnCut, type DrawnRecord } from '../core/stages/drawnCuts'
 import { heldStill } from '../core/stages/motionRuns'
+import { refuseHeld } from '../core/migrationHold'
 import { hashJson } from '../core/hash'
 import type { JsonValue } from '../core/json'
-import { pngUrl } from '../core/stages/pictures'
-import { readPinned, versionRef } from '../core/stages/state'
+import { pngUrl, preview } from '../core/stages/pictures'
+import { graphLock, readPinned, versionRef } from '../core/stages/state'
 import { JOINTS } from '../core/stages/character'
+import { traceInputs } from '../core/stages/characterTasks'
+import { stageGraph } from '../core/stages/kinds'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
 import { addRigWeaponChanges } from '../core/stages/rigWeapon'
 import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../shared/bodyPlan'
@@ -44,13 +47,14 @@ import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
-import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
+import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorVersion, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
 
 const DEFAULT_STAGE = '04-touch'
 const STAGE_LABELS: Record<string, string> = { '04-touch': '손질', ...RIG_STAGE_LABELS }
 const MOTION_STAGE = /^motion-/
+const canRestoreVersion = (stageId: string): boolean => ['motion', 'joints', 'parts'].includes(rigStageKind(stageId))
 
 function stageLabel(stageId: string): string {
   return STAGE_LABELS[stageId] ?? KIND_STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
@@ -225,6 +229,7 @@ export class EditorSession {
    * motion's words) leaves the picture as it was; the editor still reads the record again, so undo takes that step.
    */
   private lastTop = ''
+  private motionVersions: { key: string; rows: Promise<EditorVersion[]> } | null = null
   private cutPreviews: { hash: string; byLayer: Map<string, Record<string, string>> } | null = null
   /** This session's own save while it runs: the watcher waits for it, so a save slow to return is not an outside change. */
   private saving: Promise<unknown> | null = null
@@ -403,6 +408,10 @@ export class EditorSession {
       layers,
       drawOrder: drawOrder(doc, frameId),
       docHash: hash,
+      ...(workspace && MOTION_STAGE.test(this.stage.stageId) && { motionVersions: await this.readMotionVersions() }),
+      ...(workspace && canRestoreVersion(this.stage.stageId) && { versionRestore: {
+        draftHash: hashJson(draft), inputs: draft.origin?.inputs ?? [], startedFrom: draft.origin?.startedFrom ?? null, pending: draft.origin?.pending === true
+      } }),
       history,
       canUndo: draft.history.done.length > 0,
       canRedo: draft.history.undone.length > 0,
@@ -414,6 +423,25 @@ export class EditorSession {
       rig,
       ...(drawn && { drawn })
     }
+  }
+
+  private async readMotionVersions(): Promise<EditorVersion[]> {
+    const versions = await this.stage.listVersions()
+    const key = versions.join(',')
+    if (!this.motionVersions || this.motionVersions.key !== key) {
+      const rows = Promise.all(versions.map(async (number) => {
+        const version = await this.stage.readVersion(number)
+        return {
+          version: number, inputs: version.inputs, runId: version.runId ?? null,
+          committedAt: version.committedAt, documentHash: version.documentHash, preview: await preview(this.asset, version.document)
+        }
+      }))
+      this.motionVersions = { key, rows }
+      void rows.catch(() => {
+        if (this.motionVersions?.rows === rows) this.motionVersions = null
+      })
+    }
+    return this.motionVersions.rows
   }
 
   /** W99 k4: whether this is an AI-planned motion (its cuts are the plan's cuts). */
@@ -717,6 +745,28 @@ export class EditorSession {
     // on by what the press would change, so a cut moved only by a grown shape is not offered a press that does nothing.
     if (!restoreCut(doc, version, frameId).length) return shapesWhy(doc, version, frameId) ?? `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
     return null
+  }
+
+  async restoreVersion(number: number, draftHash: string): Promise<void> {
+    const { stage, asset } = this
+    if (!canRestoreVersion(stage.stageId) || !Number.isSafeInteger(number) || number < 1) throw new Error('복원할 판이 없습니다.')
+    await graphLock(asset, async () => {
+      await refuseHeld(asset.dir, 'edit')
+      const draft = await stage.readDraft()
+      if (draft.origin?.pending || hashJson(draft) !== draftHash) {
+        throw new ConflictError('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')
+      }
+      const version = await stage.readVersion(number)
+      if (version.version !== number || version.stageId !== stage.stageId) throw new Error('기록한 판과 단계가 다릅니다.')
+      const { problems } = await traceInputs(asset, await stageGraph(asset), version.inputs)
+      if (problems.length) throw new Error(problems.join(' · '))
+      const origin = stage.stageId === '06-parts' ? await confirmedPartsOrigin(stage, version)
+        : { inputs: version.inputs, startedFrom: versionRef(asset, version) }
+      await stage.replaceDraft(version.document, 'human', {
+        ...origin, candidateId: version.candidateId, runId: version.runId
+      }, draft)
+    })
+    this.selected = null
   }
 
   /** Applies a person's action as one edit bundle and returns the ID of a newly added layer, if any. */

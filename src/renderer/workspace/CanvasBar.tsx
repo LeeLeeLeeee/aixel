@@ -17,7 +17,7 @@ export type CanvasComparison = {
 
 export type CanvasBarProps = {
   comparison?: CanvasComparison
-  versions?: { label: string; items: WorkspaceCommand[]; records?: ReactNode; pastRuns?: ReactNode }
+  versions?: { label: string; items: WorkspaceCommand[]; records?: ReactNode; pastRuns?: ReactNode; allowAction?: () => boolean }
   displays?: WorkspaceCommand[]
   preview?: ReactNode
 }
@@ -39,7 +39,7 @@ export function CanvasBar({ comparison, versions, displays, preview }: CanvasBar
       }
       if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
         event.key.toLowerCase() !== 'c' || open || !comparison?.shortcut || !comparison.available ||
-        document.querySelector('[data-ws-popup-open], dialog[open], [role="dialog"]:not([hidden])') ||
+        document.querySelector('[data-ws-popup-open], dialog[open], [role="dialog"]:not([hidden]), [role="menu"]:not([hidden])') ||
         (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return
       const choices = modes.filter(([mode]) => mode === null || (mode === 'wipe' ? !comparison.splitOnly : !comparison.overlayDisabled))
       if (choices.length === 1) return
@@ -55,9 +55,9 @@ export function CanvasBar({ comparison, versions, displays, preview }: CanvasBar
     }
   }, [open, comparison])
   const close = (): void => { setOpen(null); trigger.current?.focus() }
-  const commands = (items: WorkspaceCommand[], closeMenu = true): ReactNode => items.map((item) => <button key={item.id} type="button"
+  const commands = (items: WorkspaceCommand[], closeMenu = true, allowAction?: () => boolean): ReactNode => items.map((item) => <button key={item.id} type="button"
     className="ws-btn" aria-pressed={item.on} disabled={!!item.disabledWhy} title={item.disabledWhy ?? undefined}
-    onClick={() => { if (closeMenu) close(); item.run() }}>{item.label}</button>)
+    onClick={() => { if (allowAction?.() === false) return; if (closeMenu) close(); item.run() }}>{item.label}</button>)
   const menu = (id: 'target' | 'version', label: string, value: string, contents: ReactNode): ReactNode => (
     <div className="ws-canvas-menu" data-ws-menu>
       <button type="button" className="ws-btn" aria-expanded={open === id} onClick={(event) => {
@@ -82,8 +82,13 @@ export function CanvasBar({ comparison, versions, displays, preview }: CanvasBar
       </>)}
     </>}
     {versions && menu('version', canvasWords.version, versions.label, <>
-      {commands(versions.items)}
-      {versions.records && <div onClick={(event) => {
+      {commands(versions.items, true, versions.allowAction)}
+      {versions.records && <div onClickCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest('button') && versions.allowAction?.() === false) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+      }} onClick={(event) => {
         if (event.target instanceof Element && event.target.closest('button')) close()
       }}>{versions.records}</div>}
       {versions.pastRuns}

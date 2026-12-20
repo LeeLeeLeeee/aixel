@@ -82,6 +82,11 @@ export function registerEditorIpc(): void {
   })
   handleErrorIpc(EDITOR_IPC.undo, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.undo()) ?? '되돌릴 편집이 없습니다'))
   handleErrorIpc(EDITOR_IPC.redo, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.redo()) ?? '다시 할 편집이 없습니다'))
+  handleErrorIpc(EDITOR_IPC.restoreVersion, '작업본 복원', 'ipc-rejected', (e, target: EditorTarget, version: number, draftHash: string) =>
+    run(e.sender, target, async (s) => {
+      await s.restoreVersion(version, draftHash)
+      return `${version}판에서 새 작업본을 만들었습니다`
+    }))
   handleErrorIpc(EDITOR_IPC.addReference, '편집 저장', 'ipc-rejected', (e, target: EditorTarget) =>
     run(e.sender, target, async (s) => {
       const win = BrowserWindow.fromWebContents(e.sender)

@@ -20,6 +20,7 @@ const editorApi: AixelEditorApi = {
   editorAct: (target, action) => ipcRenderer.invoke(EDITOR_IPC.act, target, action) as Promise<EditorResult>,
   editorUndo: (target) => ipcRenderer.invoke(EDITOR_IPC.undo, target) as Promise<EditorResult>,
   editorRedo: (target) => ipcRenderer.invoke(EDITOR_IPC.redo, target) as Promise<EditorResult>,
+  editorRestoreVersion: (target, version, draftHash) => ipcRenderer.invoke(EDITOR_IPC.restoreVersion, target, version, draftHash),
   editorAddReference: (target) => ipcRenderer.invoke(EDITOR_IPC.addReference, target) as Promise<EditorResult>,
   editorCommit: (target, docHash, reason) => ipcRenderer.invoke(EDITOR_IPC.commit, target, docHash, reason) as Promise<EditorResult>,
   editorClose: () => ipcRenderer.invoke(EDITOR_IPC.close) as Promise<void>,

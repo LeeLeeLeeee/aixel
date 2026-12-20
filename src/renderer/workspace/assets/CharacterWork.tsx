@@ -1465,12 +1465,13 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     slots.next = { ...slots.next, ai: runChoice, aiTask, generations }
   }
   if (mapped) {
-    const source = tasks.stages.find(({ def }) => def.id === motionStage) ?? editorStageRead
+    const source = tasks.stages.find(({ def }) => def.id === editorStage)
     const checkId = slots.poseView === 'joints' ? 'modelOverlap' : 'flex'
     slots.canvasSources = {
-      base: tasks.stages.find(({ def }) => def.id === '04-touch')?.versions.at(-1),
+      baseVersions: tasks.stages.find(({ def }) => def.id === '04-touch')?.versions ?? [],
+      stages: tasks.stages,
       versions: source?.versions ?? [],
-      runs: runs.filter((entry) => entry.target.stageId === source?.def.id && isEnded(entry)),
+      runs: runs.filter((entry) => entry.target.stageId === editorStage && isEnded(entry)),
       rigPreview: source?.checks?.checks.find(({ id }) => id === checkId)?.pictureUrl,
       motion: place.kind === 'motion'
     }

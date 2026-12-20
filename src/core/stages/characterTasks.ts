@@ -84,7 +84,7 @@ async function guideCounts(asset: AssetHandle, document: PixelDocument, layer: R
   })
 }
 
-async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
+export async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
   const visited = new Set<string>()
   const inputs: InputRef[] = []
   const problems: string[] = []
