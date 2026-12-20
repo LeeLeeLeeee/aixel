@@ -398,8 +398,8 @@ test('W100 B12 · 한 방향을 골라 그린 결과를 받는다', async () => 
       await expect.poll(async () => {
         const asset = await openAsset(await openLibrary(root), assetId)
         const draft = await new StageStore<PixelDocument>(asset, '07-directions').readDraft().catch(() => null)
-        return draft?.document.directions?.drawn
-      }).toEqual({ ne: 'dir-ne' })
+        return draft?.document.directions
+      }).toMatchObject({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' } })
       await expect(page.locator('.dir-strip-row [data-direction=nw]')).toContainText('오른쪽 위 반전')
     } finally { await app.close() }
   } finally { await rm(temp, { recursive: true, force: true }) }

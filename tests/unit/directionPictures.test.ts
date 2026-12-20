@@ -3,6 +3,7 @@ import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { decodePng, encodePng, pixelAt, type Rgba } from '../../src/core/png'
+import { initialDirectionSet } from '../../src/core/stages/directionParts'
 import { directionPictures } from '../../src/core/stages/pictures'
 import { readRigChecks } from '../../src/core/stages/rigStages'
 import { withFlips } from '../../src/shared/rig'
@@ -63,8 +64,14 @@ describe('방향 그림을 방향마다 보인다', () => {
     const layer = { id: 'body', kind: 'pixel' as const, visible: true, name: '몸',
       cels: { f1: { image: img, x: 0, y: 0, z: 0 } } }
     const setup = doc([layer], ['f1'])
-    const top = doc([layer], ['f1'], withFlips({ set: 'top-down', base: 'e', drawn: {}, flip: {} }))
-    const quarter = doc([layer], ['f1'], withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'f1' }, flip: {} }))
+    const topMeta = { ...asset.meta, directionSet: 'top-down' as const }
+    const topGame = { view: 'top' as const }
+    expect(initialDirectionSet({ ...topMeta, partRig: undefined }, null, topGame).base).toBe('s')
+    expect(initialDirectionSet({ ...topMeta, partRig: 'biped' }, null, topGame).base).toBe('s')
+    const topSet = initialDirectionSet({ ...topMeta, partRig: 'quadruped' }, null, topGame)
+    const quarterSet = initialDirectionSet({ ...asset.meta, directionSet: 'quarter' }, null, { view: 'side' })
+    const top = doc([layer], ['f1'], withFlips(topSet))
+    const quarter = doc([layer], ['f1'], withFlips({ ...quarterSet, drawn: { ne: 'f1' } }))
 
     expect(await directionPictures(asset, top, setup)).toMatchObject([
       { direction: 'e', kind: 'base' }, { direction: 'w', kind: 'flip', flipFrom: 'e' }
