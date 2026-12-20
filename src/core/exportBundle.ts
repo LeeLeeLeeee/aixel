@@ -324,8 +324,7 @@ export async function selectExportPreview(asset: AssetHandle, version: VersionFi
 
 export interface PublishedBundle {
   dir: string
-  /** Older bundles may have pixels baked into their sheets. They can be sent again from unchanged art. */
-  exportJson: ExportJson & { shadow?: 'baked' }
+  exportJson: ExportJson
   at: string
 }
 
@@ -390,32 +389,38 @@ function sameVersions(seen: Record<string, number>, actual: Record<string, numbe
 }
 
 export async function samePublishedBundle(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectPixelBundle>>,
-  published: PublishedBundle | null, history: ExportHistoryEntry[]): Promise<number | null> {
+  published: PublishedBundle | null, history: ExportHistoryEntry[], rendered?: MethodExport): Promise<number | null> {
   if (!published) return null
-  const { exportVersion, finish, shadow } = published.exportJson
-  if (!sameFinish(finish, asset.meta.finish) || shadow === 'baked') return null
+  const { exportVersion, finish, files } = published.exportJson
+  if (!sameFinish(finish, asset.meta.finish)) return null
   const current = { ...selection.expectedVersions.stages, [version.stageId]: version.version }
   const previous = history.find((item) => item.exportVersion === exportVersion)?.stages ?? []
   if (!sameVersions(current, Object.fromEntries(previous.map(({ stageId, version }) => [stageId, version])))) return null
   const motions = selection.motions.filter(({ exclusion }) => !exclusion)
-  if (!motions.length && !selection.directions?.document.directions) return exportVersion
   try {
-    const bytes = await publishedFile(published, 'asset.json')
-    const metadata = asRecord(JSON.parse(bytes.toString()), 'asset.json')
     // The same confirmed art can be sent again if its direction grounding is missing or stale.
-    if (selection.directions?.document.directions) {
-      const directions = asRecord(metadata.directions, 'asset.json directions')
-      const ground = asRecord(directions.groundY, 'asset.json directions groundY')
-      const base = selection.directions.document.directions.base
-      const rigGround = selection.rigDoc ? rigGroundY(selection.rigDoc) : undefined
-      if (rigGround !== undefined && ground[base] !== rigGround) return null
+    if (motions.length || selection.directions?.document.directions) {
+      const bytes = await publishedFile(published, 'asset.json')
+      const metadata = asRecord(JSON.parse(bytes.toString()), 'asset.json')
+      if (selection.directions?.document.directions) {
+        const directions = asRecord(metadata.directions, 'asset.json directions')
+        const ground = asRecord(directions.groundY, 'asset.json directions groundY')
+        const base = selection.directions.document.directions.base
+        const rigGround = selection.rigDoc ? rigGroundY(selection.rigDoc) : undefined
+        if (rigGround !== undefined && ground[base] !== rigGround) return null
+      }
+      const layout = asRecord(metadata.motions, 'asset.json motions')
+      for (const { settings } of motions) {
+        const { loop, dir, of } = asRecord(layout[settings.request.name], 'asset.json motion')
+        const expected = motionLayoutSettings(settings)
+        if (loop !== expected.loop || dir !== expected.dir || of !== expected.of) return null
+      }
     }
-    const layout = asRecord(metadata.motions, 'asset.json motions')
-    for (const { settings } of motions) {
-      const { loop, dir, of } = asRecord(layout[settings.request.name], 'asset.json motion')
-      const expected = motionLayoutSettings(settings)
-      if (loop !== expected.loop || dir !== expected.dir || of !== expected.of) return null
-    }
+    // The confirmed versions can match even when the renderer now produces different sheets.
+    const out = rendered ?? await renderPixelExport(asset, selection, { blobs: asset.blobs })
+    const pictures = out.files.filter(({ path }) => path.endsWith('.png'))
+    if (pictures.length !== Object.keys(files).filter((path) => path.endsWith('.png')).length ||
+        pictures.some(({ path, bytes }) => files[path.normalize('NFC')] !== sha256(bytes))) return null
     return exportVersion
   } catch {
     return null
@@ -509,6 +514,21 @@ async function motionSheet(asset: AssetHandle, document: PixelDocument, ctx: Ren
   return finished(asset, document, sheet, document)
 }
 
+async function renderPixelExport(asset: AssetHandle, selection: Awaited<ReturnType<typeof selectPixelBundle>>, ctx: RenderContext): Promise<MethodExport> {
+  const { doc, baseId, rigDoc, directions, motions } = selection
+  const out = await getMethod('pixel').exportFiles(doc, ctx, asset.meta)
+  const rigPicture = rigDoc ? await useRigPicture(asset, out, rigDoc) : null
+  if (directions?.document.directions) {
+    const basePicture = rigPicture ?? await renderFrame(doc, ctx, baseId, BODY_KINDS)
+    await writeDirections(asset, out, directions.document, basePicture, rigDoc ? rigGroundY(rigDoc) : undefined)
+  }
+  for (const { settings, latest, exclusion } of motions) {
+    if (!latest || exclusion) continue
+    out.files.push({ path: `${settings.request.name}.png`, bytes: encodePng(await motionSheet(asset, latest.document, ctx)) })
+  }
+  return out
+}
+
 /** First cut of the same finished picture that would be written to the bundle. */
 export async function renderExportPreviewCut(asset: AssetHandle, document: PixelDocument, frameId: string, motion: boolean): Promise<Rgba> {
   const ctx = { blobs: asset.blobs }
@@ -550,23 +570,19 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     })
   })
   const selection = !kindOut && method.id === 'pixel' ? await selectPixelBundle(asset, version, baseSource, { requireStand: !options?.migration }) : null
-  if (expected) {
-    if (!selection || hashJson(expected) !== hashJson(selection.expectedVersions)) {
-      throw new Error(`${EXPORT_PLAN_CHANGED}보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
-    }
-    const published = await readPublishedBundle(asset)
-    const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published))
-    if (sent !== null) throw new Error(alreadySent(version.version, sent))
+  if (expected && (!selection || hashJson(expected) !== hashJson(selection.expectedVersions))) {
+    throw new Error(`${EXPORT_PLAN_CHANGED}보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
   if (selection?.blockers.length) throw new Error(selection.blockers[0])
-  const out = kindOut ?? await method.exportFiles(selection?.doc ?? baseSource.document, ctx, asset.meta)
-  const rigDoc = selection?.rigDoc ?? (isRig ? parsePixelDocument(version.document) : null)
-  const rigPicture = rigDoc ? await useRigPicture(asset, out, rigDoc) : null
-  const directions = selection?.directions
-  if (selection && directions?.document.directions) {
-    const basePicture = rigPicture ?? await renderFrame(selection.doc, ctx, selection.baseId, BODY_KINDS)
-    await writeDirections(asset, out, directions.document, basePicture, rigDoc ? rigGroundY(rigDoc) : undefined)
+  const out = selection ? await renderPixelExport(asset, selection, ctx) : kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
+  if (expected && selection) {
+    const published = await readPublishedBundle(asset)
+    const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published), out)
+    if (sent !== null) throw new Error(alreadySent(version.version, sent))
   }
+  const rigDoc = selection ? selection.rigDoc : isRig ? parsePixelDocument(version.document) : null
+  if (rigDoc && !selection) await useRigPicture(asset, out, rigDoc)
+  const directions = selection?.directions
 
   // Motion ids must survive a crash after publishing, so they are saved before anything is published.
   const motions: ExportJson['motions'] = {}
@@ -597,7 +613,6 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       const { name } = settings.request
       if (olderSource) olderSourceMotions.push(name)
       const { document } = latest
-      out.files.push({ path: `${name}.png`, bytes: encodePng(await motionSheet(asset, document, ctx)) })
       const cutIds = document.frames.map(({ id }) => id)
       const rigFields = await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn', partNames)
       // The game reads partRig.groundY first; a motion without one takes its plan's or its 모형's ground row.

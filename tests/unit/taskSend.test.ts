@@ -423,6 +423,12 @@ describe('B13 묶음에 더하는 것', () => {
     return sendToGame(f.lib, f.assetId, preview.baseVersion!, { expectedVersions: preview.expectedVersions })
   }
   const manifest = async (f: Awaited<ReturnType<typeof fixture>>) => JSON.parse(await readFile(join(f.dir, 'export.json'), 'utf8'))
+  const replacePublishedSheet = async (f: Awaited<ReturnType<typeof fixture>>, file: string, sheet: ReturnType<typeof decodePng>, baked = false) => {
+    const old = await manifest(f)
+    const bytes = encodePng(sheet)
+    await writeFile(join(f.dir, file), bytes)
+    await writeJsonAtomic(join(f.dir, 'export.json'), { ...old, files: { ...old.files, [file]: sha256(bytes) }, ...(baked && { shadow: 'baked' }) })
+  }
   const setMeta = async (f: Awaited<ReturnType<typeof fixture>>, change: (meta: Awaited<ReturnType<typeof openAsset>>['meta']) => void) => {
     const asset = await openAsset(f.lib, f.assetId)
     change(asset.meta)
@@ -547,16 +553,45 @@ describe('B13 묶음에 더하는 것', () => {
     await f.addMotion('걷기')
     expect(await send(f)).toMatchObject({ exportVersion: 1 })
     const path = join(f.dir, '걷기.png')
-    const old = await manifest(f)
     const sheet = decodePng(await readFile(path))
     setPixel(sheet, 5, 3, DARK)
-    const baked = encodePng(sheet)
-    await writeFile(path, baked)
-    await writeJsonAtomic(join(f.dir, 'export.json'), { ...old, files: { ...old.files, '걷기.png': sha256(baked) }, shadow: 'baked' })
+    await replacePublishedSheet(f, '걷기.png', sheet, true)
+    expect((await f.preview()).blockers).toEqual([])
     expect(await send(f)).toMatchObject({ exportVersion: 2 })
     expect(await manifest(f)).not.toHaveProperty('shadow')
     expect(pixelAt(decodePng(await readFile(path)), 5, 3)).toBeNull()
     await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+  })
+
+  describe.each(['top-down', 'side', 'quarter'] as const)('%s의 옛 묶음 재전송', (camera) => {
+    it.each([
+      { id: 'fx.그림자', name: 'fx.이름 바꾼 자동 층', oldPixel: RED, newPixel: null },
+      { id: 'ordinary-fx', name: 'fx.그림자', oldPixel: null, newPixel: RED }
+    ])('굽기 표시가 없어도 $name 때문에 그림이 바뀌면 한 번 더 보낸다', async ({ id, name, oldPixel, newPixel }) => {
+      const f = await fixture()
+      await writeJsonAtomic(join(f.asset.dir, 'character-request.json'), { defaults: { camera, view: camera === 'side' ? 'side' : 'top' } })
+      const motion = await f.addMotion('걷기', { edit: async (doc) => {
+        const image = await f.cut(5, 3)
+        doc.layers.push({ kind: 'fx', id, name, visible: true, cels: { f2: { image, x: 0, y: 0, z: 0 } } })
+      } })
+      expect(await send(f)).toMatchObject({ exportVersion: 1 })
+      const path = join(f.dir, '걷기.png')
+      const sheet = decodePng(await readFile(path))
+      // The first cut is unchanged. The old renderer added or dropped this pixel in the second cut.
+      expect(pixelAt(sheet, 11, 3)).toBe(newPixel)
+      setPixel(sheet, 11, 3, oldPixel)
+      await replacePublishedSheet(f, '걷기.png', sheet)
+      expect(await manifest(f)).not.toHaveProperty('shadow')
+      expect(pixelAt(decodePng(await readFile(path)), 11, 3)).toBe(oldPixel)
+      const preview = await f.preview()
+      expect(preview.baseDirection).toBe(camera === 'top-down' ? 's' : camera === 'side' ? 'e' : 'se')
+      expect(preview.blockers).toEqual([])
+      expect(preview.expectedVersions.stages[motion.stageId]).toBe(1)
+      expect(await sendToGame(f.lib, f.assetId, 1, { expectedVersions: preview.expectedVersions })).toMatchObject({ exportVersion: 2 })
+      expect(pixelAt(decodePng(await readFile(path)), 11, 3)).toBe(newPixel)
+      expect((await f.preview()).blockers).toEqual([expect.stringContaining('이미 게임에 보냈습니다')])
+      await expect(send(f)).rejects.toThrow('이미 게임에 보냈습니다')
+    })
   })
 
   it('모형으로 그린 동작은 숨긴 부위 층의 바닥 행을, 없으면 그 방향 부위 판의 바닥 행을 싣는다', async () => {
