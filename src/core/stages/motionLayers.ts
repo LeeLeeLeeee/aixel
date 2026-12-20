@@ -15,13 +15,32 @@ export function motionRigReference(rig: RigPartLayer): RigPartLayer {
   return { kind: 'rig-part', id: rig.id, name: rig.name, visible: false, parts: rig.parts, shapes: rig.shapes, skeleton: rig.skeleton, frames: {} }
 }
 
-export async function motionShadow(ctx: MethodContext, doc: PixelDocument, fit: MannequinFit): Promise<FxLayer> {
-  const { width, height, palette, frames } = doc
-  const mask = blankImage(width, height)
-  // The posed 모형's footprint, so every body plan (and a body left at its defaults) is sized the same way.
+/**
+ * The 바닥 그림자's ellipse on a `width`×`height` canvas: the posed 모형's footprint around its floor point, shrunk keeping
+ * its proportions when it would run off the canvas (feet drawn near the bottom edge), never below `minShadowScale` of
+ * its size nor `minShadowRadius`. `problem` says why it cannot fit whole.
+ */
+export function shadowEllipse(fit: MannequinFit, width: number, height: number): { rx: number; ry: number } | { problem: string } {
   const { across, along } = floorExtent(posedModel(fit), fit.view)
   const rx = Math.max(rules.minShadowRadius, fit.scale * across / 2 * rules.shadowFootprintRatio)
   const ry = Math.max(rules.minShadowRadius, fit.scale * along / 2 * rules.shadowFootprintRatio * Math.sin(fit.view.elevation * Math.PI / 180))
+  const { x, y } = fit.ground
+  const sides = [['왼쪽', x, rx], ['오른쪽', width - x, rx], ['위', y, ry], ['아래', height - y, ry]] as const
+  const [side, room, radius] = sides.reduce((tight, next) => next[1] / next[2] < tight[1] / tight[2] ? next : tight)
+  const scale = Math.min(1, room / radius)
+  if (room < rules.minShadowRadius || scale < rules.minShadowScale) {
+    return { problem: room <= 0 ? '모형 바닥 점이 그림판 밖' : `그림판 ${side} 끝까지 ${Math.round(room * 10) / 10}칸이라 그림자가 들어가지 않음` }
+  }
+  return { rx: Math.max(rules.minShadowRadius, rx * scale), ry: Math.max(rules.minShadowRadius, ry * scale) }
+}
+
+/** The 바닥 그림자 under every cut, or a layer without cuts when it cannot fit on the canvas (`shadowEllipse`). */
+export async function motionShadow(ctx: MethodContext, doc: PixelDocument, fit: MannequinFit): Promise<FxLayer> {
+  const { width, height, palette, frames } = doc
+  const ellipse = shadowEllipse(fit, width, height)
+  if ('problem' in ellipse) return { kind: 'fx', id: SHADOW, name: SHADOW, visible: false, cels: {} }
+  const { rx, ry } = ellipse
+  const mask = blankImage(width, height)
   const light = (c: string) => parseInt(c.slice(1, 3), 16) + 2 * parseInt(c.slice(3, 5), 16) + parseInt(c.slice(5), 16)
   const color = [...palette].sort((a, b) => light(a) - light(b))[0]
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
