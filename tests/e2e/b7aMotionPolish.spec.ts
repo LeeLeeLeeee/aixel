@@ -151,7 +151,7 @@ test('B7b · 두 번째 방향이 막히면 첫 방향도 보류하고, 쓰기 �
     const group = await motionGroup(first.target, runs)
     expect(group.waiting).toEqual(['n'])
     expect(group.ready.map(r => r.dir)).toEqual(['s', 'e'])
-    await expect(confirmMotionGroup(first.target, group.hash, true, '', runs)).rejects.toThrow('까닭')
+    await expect(confirmMotionGroup(first.target, group.hash, true, '', runs)).rejects.toThrow(/오른쪽 방향.*까닭/)
     expect(await first.stage.listVersions()).toEqual([])
     expect(await last.stage.listVersions()).toEqual([])
     const publish = StageStore.prototype.publishVersionInLock

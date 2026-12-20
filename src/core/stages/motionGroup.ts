@@ -1,4 +1,5 @@
 import type { MotionGroup, MotionGroupResult, MotionView } from '../../shared/motions'
+import { DIRECTION_WORDS } from '../../shared/rig'
 import type { RunActResult, RunStartRequest, RunView, RunWorker } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
 import { hashJson } from '../hash'
@@ -88,8 +89,12 @@ export async function confirmMotionGroup(target: StageTarget, hash: string, leav
       if (i < entries.length) return entries[i].stage.withLock(() => publish(i + 1))
       const versions = []
       for (const [index, { stage, view }] of entries.entries()) {
-        versions.push(await prepareMotionVersion(stage, view, group.ready[index].draftHash,
-          leaveIssues && view.pictureIssueCount > 0, reason))
+        const { dir, draftHash } = group.ready[index]
+        try {
+          versions.push(await prepareMotionVersion(stage, view, draftHash, leaveIssues && view.pictureIssueCount > 0, reason))
+        } catch (error) {
+          throw new Error(`${DIRECTION_WORDS[dir]} 방향 · ${error instanceof Error ? error.message : String(error)}`)
+        }
       }
       const result: MotionGroupResult = { completed: [], failed: [] }
       for (const [index, { stage }] of entries.entries()) {
