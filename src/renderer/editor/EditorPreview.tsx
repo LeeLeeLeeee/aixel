@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { canvasWords } from '../stage/words'
+import { useEffect, useMemo, useState } from 'react'
 import { IconButton } from '../common/IconButton'
 import { Slider, type CompareMode } from '../stage/Picture'
 import type { EditorView } from '../../shared/editor'
@@ -67,5 +68,43 @@ export function FloatingPreview({ view, cells }: { view: EditorView; cells: (str
     <header>1배 미리 보기 <IconButton icon={folded ? 'down' : 'up'} label={folded ? '미리 보기 펼치기' : '미리 보기 접기'}
       tip="above" onClick={() => setFolded(!folded)} /></header>
     {folded ? null : <OneXPreview view={view} cells={cells} />}
+  </aside>
+}
+
+export function usePictureSize(src: string | null | undefined): { width: number; height: number } | undefined {
+  const [size, setSize] = useState<{ src: string; width: number; height: number }>()
+  useEffect(() => {
+    if (!src) return
+    const picture = new Image()
+    picture.onload = () => setSize({ src, width: picture.naturalWidth, height: picture.naturalHeight })
+    picture.src = src
+    return () => { picture.onload = null }
+  }, [src])
+  return size?.src === src ? size : undefined
+}
+
+export function GamePreview({ view, cells, playing, onPlay }: {
+  view: EditorView; cells: (string | null)[]; playing: boolean; onPlay?: () => void
+}): React.JSX.Element {
+  const src = useMemo(() => cellsCanvas(view.width, view.height, cells).toDataURL(), [view.width, view.height, cells])
+  return <PictureAtGameSize src={src} width={view.width} height={view.height} playing={playing} onPlay={onPlay} />
+}
+
+export function PictureAtGameSize({ src, width, height, playing, onPlay }: {
+  src: string; width: number; height: number; playing?: boolean; onPlay?: () => void
+}): React.JSX.Element {
+  const [folded, setFolded] = useState(false)
+  return <aside className="ed-ws-preview" aria-label={canvasWords.game}>
+    <header>{canvasWords.game}
+      <button className="ws-btn" type="button" disabled={!onPlay} onClick={onPlay}>{playing ? '멈춤' : '재생'}</button>
+      <IconButton icon={folded ? 'down' : 'up'} label={folded ? '미리 보기 펼치기' : '미리 보기 접기'}
+        tip="above" onClick={() => setFolded(!folded)} />
+    </header>
+    {!folded && <div className="ed-ws-game-scales">
+      {[1, 2].map((scale) => <figure key={scale}>
+        <div style={{ width: Math.max(75, Math.min(156, width * scale)), height: Math.max(72, Math.min(156, height * scale)) }}><img className="px" src={src} width={width * scale} height={height * scale} alt="" /></div>
+        <figcaption>{scale}배</figcaption>
+      </figure>)}
+    </div>}
   </aside>
 }

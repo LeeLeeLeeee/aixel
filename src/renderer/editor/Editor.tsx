@@ -19,7 +19,7 @@ import {
   type Point,
   type Rect
 } from '../../core/methods/pixel/tools'
-import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorView } from '../../shared/editor'
+import type { EditorAction, EditorInputRecord, EditorLayer, EditorResult, EditorRig, EditorRigJoint, EditorTarget, EditorVersion, EditorView } from '../../shared/editor'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { shapeCopyName } from '../../shared/rig'
 import { DitherPanel } from './DitherDialog'
@@ -45,15 +45,20 @@ import { drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID } from './drawnCuts'
 import { partRangeView, partsAt, pointedOutline, RANGE_STRENGTH, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, numbered, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
+import { recordWho } from '../stage/stageModel'
+import { formatDay } from '../stage/tasks/TaskPieces'
 import { turnCheck } from '../stage/CheckSettings'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, TagEditor, tagsAt, type TagDraft } from './Timeline'
 import { useAssetRuns, type Crumb } from '../common/TopBar'
-import { isEnded, mapWords, stageRun, workerLabel } from '../stage/words'
+import { canvasWords, innerStageName, isEnded, mapWords, stageRun, workerLabel } from '../stage/words'
 import { GUIDE_SHAPES, useGuideTools, useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
+import { PastRuns } from '../stage/tasks/TaskPieces'
+import type { CanvasBarProps } from '../workspace/CanvasBar'
+import { POSE_VIEW_NAMES } from '../stage/tasks/PoseFirst'
 import { WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
 import { IconButton, type IconName } from '../common/IconButton'
@@ -66,9 +71,46 @@ import { BodyLines, FenceOverlay, usePartFence, PartRows, partsPicture, withoutP
 import '../workspace/assets/assets.css'
 import type { StageCheck, StageView } from '../../shared/stages'
 import { isMotionStage } from '../../shared/motions'
-import { EditorComparison, EditorOpacity, FloatingPreview, PreviewModes } from './EditorPreview'
+import type { RunView } from '../../shared/runs'
+import { EditorComparison, EditorOpacity, FloatingPreview, GamePreview, PictureAtGameSize, PreviewModes, usePictureSize } from './EditorPreview'
 import { JointTimeline, useJointModel } from './EditorJoints'
 import './editor.css'
+
+function InputRecords({ target, stageLabel, version, runs }: {
+  target: EditorTarget; stageLabel: string; version: EditorVersion | undefined; runs: readonly RunView[]
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [records, setRecords] = useState<EditorInputRecord[] | null | 'error'>(null)
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    void window.aixelEditor.editorInputRecords(target, version?.version ?? null).then((rows) => {
+      if (current) setRecords(rows)
+    }, () => {
+      if (current) setRecords('error')
+    })
+    return () => { current = false }
+  }, [open, target, version?.version])
+
+  return <details className="task-records" onToggle={({ currentTarget }) => setOpen(currentTarget.open)}>
+    <summary>{canvasWords.records}</summary>
+    <table className="task-records-table">
+      <thead><tr><th scope="col">단계</th><th scope="col">판</th><th scope="col">누가 · 언제</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">{stageLabel}</th>
+          <td>{version ? `${version.version}판` : canvasWords.draft}</td>
+          <td>{version ? recordWho(version, runs, formatDay) : '확정 전'}</td>
+        </tr>
+        {!Array.isArray(records) ? <tr><td colSpan={3}>{records === 'error' ? '기록을 읽지 못했습니다.' : '기록 읽는 중'}</td></tr>
+          : records.map(({ ref, assetName, stageLabel, record }) => <tr key={JSON.stringify([ref.assetId, ref.stageId, ref.version, ref.hash])}>
+            <th scope="row">{assetName ? `${assetName} · ` : ''}{innerStageName(ref.stageId, stageLabel)}</th>
+            <td>{record?.preview ? <details><summary>{ref.version}판</summary><img className="px" src={record.preview} alt={`${ref.version}판 그림`} /></details> : `${ref.version}판`}</td>
+            <td>{record ? recordWho(record, runs, formatDay) : '기록 없음'}</td>
+          </tr>)}
+      </tbody>
+    </table>
+  </details>
+}
 
 type Tool = DrawingTool | RigTool
 type CellHandler = ComponentProps<typeof Canvas>['onCell']
@@ -182,7 +224,7 @@ export function Editor({
 }): React.JSX.Element {
   const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
-    character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map)
+    character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<{ text: string; detail?: string } | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -255,6 +297,21 @@ export function Editor({
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [compareOpacity, setCompareOpacity] = useState(50)
   const [wsPreview, setWsPreview] = useState(false)
+  const layerPaint = parseLayerPaintStage(target.stageId)
+  const mapped = !!character?.map && !layerPaint
+  const sources = character?.canvasSources
+  const [previewChoice, setPreviewChoice] = useState<'game' | 'design' | 'base' | 'rig' | 'none'>(
+    character?.poseView ? 'rig' : 'game')
+  const [canvasTarget, setCanvasTarget] = useState<string | null>(null)
+  const [canvasVersion, setCanvasVersion] = useState<number | null>(null)
+  const [reviewMarks, setReviewMarks] = useState(true)
+  const base = sources?.baseVersions.at(-1)
+  const versions = view?.motionVersions ?? sources?.versions ?? []
+  const oldVersion = versions.find(({ version }) => version === canvasVersion)
+  const oldPicture = oldVersion?.preview
+  const [restoringVersion, setRestoringVersion] = useState(false)
+  const oldPictureSize = usePictureSize(oldPicture)
+  const showDesignReference = !mapped || previewChoice === 'design'
   const [wsCompareTarget, setWsCompareTarget] = useState<string | null>(null)
   const [wsPoseReadOnly, setWsPoseReadOnly] = useState(false)
   const [layerExit, setLayerExit] = useState<((message?: string) => void) | null>(null)
@@ -468,7 +525,6 @@ export function Editor({
   const width = view?.width
   const height = view?.height
   const ready = !!view
-  const layerPaint = parseLayerPaintStage(target.stageId)
   const scratchOpen = layerPaint !== null
   const requestLayerExit: LayerExitGuard = useCallback((leave) => {
     if (puttingLayer.current) return false
@@ -480,11 +536,37 @@ export function Editor({
     layerExitGuard.current = requestLayerExit
     return () => { layerExitGuard.current = null }
   }, [layerExitGuard, requestLayerExit, scratchOpen])
-  const compareAsset = wsCompareTarget ? others.find(({ assetId }) => assetId === wsCompareTarget) : undefined
-  const otherCompare = compareAsset?.preview && compareAsset.previewSize
-    ? { name: compareAsset.name, src: compareAsset.preview, ...compareAsset.previewSize } : null
-  const comparing = compare || !!otherCompare || (wsPoseReadOnly && poseCompare !== null)
-  editingLocked.current = putting || comparing
+  const baseTargets = [...(sources?.baseVersions ?? [])].reverse().flatMap(({ version, preview }) => preview ? [{
+    id: version === base?.version ? 'base' : `base:${version}`, name: canvasWords.base(version), src: preview
+  }] : [])
+  const pictureTargets: { id: string; name: string; src: string; size?: { width: number; height: number } }[] = [
+    ...baseTargets,
+    ...(reference.picture?.src && mapped ? [{ id: 'design', name: canvasWords.design, src: reference.picture.src }] : []),
+    ...others.flatMap(({ assetId, name, preview, previewSize }) => preview && previewSize
+      ? [{ id: assetId, name, src: preview, size: previewSize }] : [])
+  ]
+  const currentCutIndex = view?.frames.findIndex(({ id }) => id === view.frameId) ?? -1
+  const frameTargets = view && mapped && currentCutIndex >= 0 ? [-1, 1].flatMap((offset) => {
+    const frame = view.frames[currentCutIndex + offset]
+    return frame ? [{
+      id: `neighbor:${offset}`, name: `${offset < 0 ? '이전' : '다음'} 컷 ${currentCutIndex + offset + 1}`,
+      width: view.width, height: view.height, cells: frame.cells
+    }] : []
+  }) : []
+  const lostComparison = wsCompareTarget?.startsWith('neighbor:') && !frameTargets.some(({ id }) => id === wsCompareTarget)
+  const lostCanvasTarget = canvasTarget?.startsWith('neighbor:') && !frameTargets.some(({ id }) => id === canvasTarget)
+  useLayoutEffect(() => {
+    if (lostComparison) setWsCompareTarget(null)
+    if (lostCanvasTarget) setCanvasTarget(null)
+  }, [lostComparison, lostCanvasTarget])
+  const pictureTarget = pictureTargets.find(({ id }) => id === wsCompareTarget)
+  const pictureSize = usePictureSize(pictureTarget?.src)
+  const targetSize = pictureTarget?.size ?? pictureSize
+  const otherCompare = pictureTarget && targetSize
+    ? { name: pictureTarget.name, src: pictureTarget.src, ...targetSize }
+    : frameTargets.find(({ id }) => id === wsCompareTarget) ?? null
+  const comparing = !!oldPicture || compare || !!otherCompare || !!pictureTarget || (wsPoseReadOnly && poseCompare !== null)
+  editingLocked.current = putting || comparing || restoringVersion
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
   useEffect(() => {
@@ -1435,7 +1517,7 @@ export function Editor({
   )
   const canvasOf = (): React.JSX.Element => (
               <Canvas
-                reference={reference}
+                reference={showDesignReference ? reference : undefined}
                 view={canvasShown?.view ?? view}
                 layers={canvasShown?.layers ?? shown}
                 zoom={zoom}
@@ -1464,7 +1546,7 @@ export function Editor({
                 underlayOpacity={canvasUnderlay ? underlayOpacity : undefined}
                 underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
                 selection={played || comparing ? null : shownSel}
-                marks={compare || played ? [] : marks}
+                marks={compare || played || !reviewMarks ? [] : marks}
                 playCells={played?.cells ?? null}
                 playFrameId={wsPlayedId}
                 spot={spot}
@@ -1486,7 +1568,7 @@ export function Editor({
                   {fence.kind ? <FenceOverlay shapes={fence.drawn} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {wsBody && !fence.kind && rig?.stage === 'parts' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {character?.body && rig?.stage === 'motion' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} posed /> : null}
-                  {character?.overlay?.({ frameId: view.frameId, width: view.width, height: view.height, zoom, flip })}
+                  {reviewMarks && character?.overlay?.({ frameId: view.frameId, width: view.width, height: view.height, zoom, flip })}
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} pickedJoint={pickedJoint ?? undefined} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {poseView !== 'parts' && rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && !guideTool && rigTools.some((t) => t.id === tool) ? <RigHandles
@@ -1625,15 +1707,15 @@ export function Editor({
     ...([['plain', '그대로'], ['shape', '실루엣'], ['grey', '흑백']] as const).map(([id, label]) => ({ id: `look-${id}`, label, on: look === id, run: () => setLook(id) })),
     { id: 'flip', label: '좌우 뒤집어 보기', on: flip, run: () => setFlip(!flip) },
     { id: 'grid', label: '격자', on: grid, run: () => setGrid(!grid) },
-    { id: 'preview-1x', label: '1배 미리 보기', on: wsPreview, run: () => setWsPreview(!wsPreview) },
+    ...(!mapped ? [{ id: 'preview-1x', label: '1배 미리 보기', on: wsPreview, run: () => setWsPreview(!wsPreview) }] : []),
     ...(partStage ? [{ id: 'part-turn', label: '±15° 돌려 보기', on: partPopup === 'turn',
       disabledWhy: !part ? '부위 고르기 먼저' : rig.turnWhy, run: () => togglePartPopup('turn') }] : []),
-    { id: 'compare-target', label: '다른 대상과 견주기', on: wsCompareTarget !== null && wsCompareTarget !== 'confirmed', run: () => {
+    ...(!mapped ? [{ id: 'compare-target', label: '다른 대상과 견주기', on: wsCompareTarget !== null && wsCompareTarget !== 'confirmed', run: () => {
       selectComparison(wsCompareTarget === null || wsCompareTarget === 'confirmed' ? '' : null)
     }, disabledWhy: view.compare || others.length ? null : '견줄 그림 없음' },
     { id: 'compare-confirmed', label: '전후 비교', on: compare, disabledWhy: view.compare ? null : '확정한 판 없음', run: () => {
       selectComparison(compare ? null : 'confirmed')
-    } },
+    } }] : []),
     ...(!layerPaint ? [{ id: 'underlay', label: '위 그림 옅게', on: showUnderlay, run: () => setUnderlayView(!underlayView), disabledWhy: underlayViewWhy ?? null }] : []),
     { id: 'hidden', label: '가려진 곳 보기', on: hiddenView, run: () => setShowHidden(!showHidden), disabledWhy: hiddenWhy ?? null },
     { id: 'zoom-in', label: '크게 보기', run: () => zoomTo(zoom + 1), disabledWhy: zoom >= 48 ? '가장 큼' : null },
@@ -1761,6 +1843,103 @@ export function Editor({
     ? { name: view.compare.label, width: view.width, height: view.height, cells: view.compare.cells }
     : null
   const previewComparison = otherCompare ?? confirmedCompare
+  const rigPreview = poseView === 'joints' ? canvasWords.jointPreview : canvasWords.flex
+  const targets = [
+    ...baseTargets.map(({ id, name }) => ({ id, label: name })),
+    ...(view.compare ? [{ id: 'confirmed', label: view.compare.label }] : []),
+    ...frameTargets.map(({ id, name }) => ({ id, label: name })),
+    ...pictureTargets.slice(baseTargets.length).map(({ id, name, size }) => ({
+      id, label: size ? `${name} · ${size.width} × ${size.height}` : name
+    }))
+  ]
+  const selectedTarget = targets.find(({ id }) => id === canvasTarget)?.id
+    ?? (sources?.motion && baseTargets[0] ? baseTargets[0].id : view.compare ? 'confirmed' : targets[0]?.id)
+  const chosenTarget = (id: string): void => {
+    setCanvasTarget(id)
+    if (previewComparison || pictureTarget) selectComparison(id)
+  }
+  const setCanvasMode = (mode: CompareMode | null): void => {
+    if (mode === null || !selectedTarget) return selectComparison(null)
+    setCanvasVersion(null)
+    selectComparison(selectedTarget)
+    setCompareMode(mode)
+  }
+  const displays: WorkspaceCommand[] = [
+    ...(wsChecks?.length || character?.overlay ? [{ id: 'marks', label: canvasWords.review, on: reviewMarks,
+      run: () => setReviewMarks(!reviewMarks) }] : []),
+    ...(poseView === 'joints' ? [{ id: 'model', label: POSE_VIEW_NAMES.model, on: jointModel,
+      disabledWhy: fittedModel.picture ? null : '모형 읽는 중', run: () => setJointModel(!jointModel) }] : []),
+    ...(partStage || character?.onRowVisible ? [{ id: 'boundary', label: canvasWords.boundary,
+      on: partStage ? wsBody : !!character?.body,
+      run: () => partStage ? setWsBody(!wsBody) : character?.onRowVisible?.('body', !character.body) }] : []),
+    ...(poseView === 'joints' || partStage ? [{ id: 'points', label: POSE_VIEW_NAMES.joints,
+      on: poseView === 'joints' ? pointView : wsPoints,
+      run: () => poseView === 'joints' ? setPointView(!pointView) : setWsPoints(!wsPoints) }] : []),
+    ...(partStage ? [{ id: 'colours', label: POSE_VIEW_NAMES.parts, on: rangeMode === 'all',
+      run: () => setRange(rangeMode === 'all' ? 'none' : 'all') }] : []),
+    ...(rigLayers ? [{ id: 'hidden', label: POSE_VIEW_NAMES.hidden, on: hiddenView,
+      disabledWhy: hiddenWhy ?? null, run: () => setShowHidden(!showHidden) }] : [])
+  ]
+  const viewVersion = (version: number | null): void => {
+    selectComparison(null)
+    setCanvasVersion(version)
+  }
+  const restoreVersion = view.versionRestore
+  const restoreOldVersion = (): void => {
+    if (!oldVersion || !restoreVersion || restoringVersion) return
+    if (!window.confirm(`지금 작업본을 보관하고 ${oldVersion.version}판에서 다시 시작할까요?`)) return
+    setRestoringVersion(true)
+    send(async () => {
+      const result = await window.aixelEditor.editorRestoreVersion(target, oldVersion.version, restoreVersion.draftHash)
+      if (mounted.current && result.ok) setCanvasVersion(null)
+      return result
+    }, () => { if (mounted.current) setRestoringVersion(false) }, 'history')
+  }
+  const endedRuns = sources?.runs ?? []
+  const restoringBlocked = restoringVersion || restoreVersion?.pending || confirmingDraft ||
+    runs.some((entry) => entry.target.stageId === target.stageId && !isEnded(entry))
+  const canvasBar: CanvasBarProps = {
+    comparison: {
+      mode: previewComparison || pictureTarget ? compareMode : null, setMode: setCanvasMode,
+      target: targets.find(({ id }) => id === selectedTarget)?.label ?? canvasWords.noTarget,
+      available: !!selectedTarget,
+      shortcut: sources?.motion || target.stageId === '04-touch' && !poseView,
+      targets: targets.map((item) => ({ ...item, on: selectedTarget === item.id, run: () => chosenTarget(item.id) })),
+      options: <><button type="button" className="ws-btn" disabled={!selectedTarget} onClick={() => setCanvasMode('split')}>나란히</button>
+        <EditorOpacity label="투명도" disabled={!previewComparison || compareMode !== 'overlay'} value={compareOpacity} onChange={setCompareOpacity} /></>
+    },
+    versions: {
+      label: canvasVersion === null ? canvasWords.draft : `${canvasVersion}판`,
+      items: [
+        { id: 'draft', label: canvasWords.draft, on: canvasVersion === null, run: () => viewVersion(null) },
+        ...[...versions].reverse().map(({ version, preview }) => ({
+          id: String(version), label: `${version}판`, on: version === canvasVersion,
+          disabledWhy: preview ? null : '이 판의 그림 없음', run: () => viewVersion(version)
+        })),
+        ...(restoreVersion ? [{ id: 'restore', label: canvasWords.restore,
+          disabledWhy: !oldVersion ? '판을 먼저 골라 주세요'
+            : restoringBlocked ? '작업 중' : null, run: restoreOldVersion }] : [])
+      ],
+      records: restoreVersion && <InputRecords target={target} stageLabel={view.stageLabel} version={oldVersion}
+        key={oldVersion?.version ?? restoreVersion.draftHash} runs={runs} />,
+      pastRuns: <PastRuns inCanvasBar runs={endedRuns} />
+    },
+    displays,
+    preview: <select className="ws-btn ws-preview-choice" aria-label={canvasWords.preview} value={previewChoice}
+      onChange={({ currentTarget }) => {
+        const choice = currentTarget.value
+        if (choice !== 'game' && choice !== 'design' && choice !== 'base' && choice !== 'rig' && choice !== 'none') return
+        if (choice === 'design' && !reference.layout.open) reference.setLayout({ ...reference.layout, open: true })
+        if (choice !== 'game') stopPlayback()
+        setPreviewChoice(choice)
+      }}>
+      <option value="game">{canvasWords.game}</option>
+      <option value="design">{canvasWords.design}</option>
+      <option value="base" disabled={!base}>{base ? canvasWords.base(base.version) : canvasWords.basePicture}</option>
+      {poseView && <option value="rig">{rigPreview}</option>}
+      <option value="none">{'미리 보기 닫기'}</option>
+    </select>
+  }
   return (
     <WorkspaceFrame
       root={target.root}
@@ -1772,6 +1951,7 @@ export function Editor({
       editMenu={comparing ? editMenu.map((item) => item.id === 'shortcuts' ? item : { ...item, disabledWhy: '비교 끄기 먼저' }) : editMenu}
       editMenuNote={rig?.structureWhy}
       viewMenu={viewMenu}
+      canvasBar={mapped ? canvasBar : undefined}
       showCanvasBackground
       task={layerPaint ? '레이어 그림' : character?.task ?? plainStage(view.stageLabel)}
       asset={character?.asset}
@@ -1839,7 +2019,7 @@ export function Editor({
         {!layerPaint && (showUnderlay || onionShown.length) ? <EditorOpacity label="보기 투명도" value={showUnderlay ? underlayOpacity : onionOpacity}
           onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
         </> : null}
-        {wsCompareTarget !== null ? <select className="ws-input ed-ws-compare-select" aria-label="견줄 것" value={wsCompareTarget}
+        {!mapped && wsCompareTarget !== null ? <select className="ws-input ed-ws-compare-select" aria-label="견줄 것" value={wsCompareTarget}
           onChange={(event) => selectComparison(event.currentTarget.value)}>
           <option value="">견줄 것 없음</option>
           {view.compare ? <optgroup label="같은 에셋"><option value="confirmed">{view.compare.label}</option></optgroup> : null}
@@ -1847,7 +2027,7 @@ export function Editor({
             {item.name} · {item.previewSize?.width} × {item.previewSize?.height}
           </option>)}</optgroup> : null}
         </select> : null}
-        {previewComparison ? <PreviewModes mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
+        {!mapped && previewComparison ? <PreviewModes mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
         {tool === 'swap' && swapView && !comparing ? <span className="ws-bar-note">{swapView.edits.length.toLocaleString()}픽셀 바뀜</span> : null}
         {view.drawn && !previewComparison ? <>
           <span className="wa-sep" aria-hidden="true" />
@@ -1889,7 +2069,7 @@ export function Editor({
           <ToolGroup tools={rigGroup.map((t) => ({ ...t, pressed: !fence.kind && t.pressed,
             label: t.id === 'move' ? '부위 칠하기' : t.label }))} />
           {poseView === 'pose' ? <><ToolSep /><ToolGroup tools={group(['pencil', 'eraser', 'picker', 'select'])} /></> : null}
-          {poseView !== 'joints' ? <DesignReferenceButton control={reference} /> : null}
+          {showDesignReference && poseView !== 'joints' ? <DesignReferenceButton control={reference} /> : null}
           {poseView === 'parts' ? <><ToolSep /><ToolGroup tools={(['capsule', 'circle', 'rect'] as const).map((kind) => ({
             id: kind, icon: kind, label: '울타리 ' + GUIDE_SHAPES[kind], pressed: fence.kind === kind,
             disabledWhy: guidesChanged ? GUIDE_LOCK : !part?.placed ? '부위 고르기 먼저' : wsHiddenParts.has(part.id) ? '부위 보이기 먼저' : null,
@@ -1906,13 +2086,25 @@ export function Editor({
           {pick.length ? <><ToolSep /><ToolGroup tools={pick} /></> : null}
           <ToolSep />
           <ToolGroup tools={colour} fold label="색 도구" />
-          <DesignReferenceButton control={reference} />
+          {showDesignReference && <DesignReferenceButton control={reference} />}
         </>
       })()}
       canvas={<div className="ed-canvas-area ws-canvas-area" ref={stageRef}>
-        {previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
+        {oldPicture ? <img className="ed-ws-archived px" src={oldPicture} alt={`${canvasVersion}판`} />
+          : previewComparison ? <EditorComparison view={view} cells={composite} target={previewComparison} mode={compareMode} opacity={compareOpacity} />
           : zoom > 0 ? canvasOf() : null}
-        {wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
+        {!mapped && wsPreview ? <FloatingPreview view={view} cells={composite} /> : null}
+        {mapped && previewChoice === 'game' ? (oldPicture
+          ? oldPictureSize && <PictureAtGameSize src={oldPicture} {...oldPictureSize} />
+          : <GamePreview view={view} cells={played?.cells ?? composite}
+            playing={wsPlaying} onPlay={view.frames.length > 1 && !comparing ? () => setWsPlaying(!wsPlaying) : undefined} />) : null}
+        {mapped && (previewChoice === 'base' || previewChoice === 'rig' || previewChoice === 'design' && (previewComparison || oldPicture)) ? <aside className="ed-ws-preview ed-ws-preview-picture"
+          aria-label={previewChoice === 'rig' ? rigPreview : previewChoice === 'design' ? canvasWords.design : canvasWords.basePicture}>
+          <header>{previewChoice === 'rig' ? rigPreview : previewChoice === 'design' ? canvasWords.design : base ? canvasWords.base(base.version) : canvasWords.basePicture}</header>
+          {(previewChoice === 'rig' ? sources?.rigPreview : previewChoice === 'design' ? reference.picture?.src : base && base.preview)
+            ? <img className="px" src={(previewChoice === 'rig' ? sources?.rigPreview : previewChoice === 'design' ? reference.picture?.src : base && base.preview) || undefined} alt="" />
+            : <span className="hint">미리 볼 그림 없음</span>}
+        </aside> : null}
         {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
         {guideTool && !fence.kind && !character && !comparing ? <div className="ed-ws-guide ws-pop">
           <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} />

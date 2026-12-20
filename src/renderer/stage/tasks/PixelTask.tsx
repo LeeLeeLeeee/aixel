@@ -1,11 +1,13 @@
-import { mapWords } from '../words'
-import { useEffect, useRef, useState } from 'react'
+import { CharacterStageContext } from '../../workspace/assets/CharacterStage'
+import type { CanvasBarProps } from '../../workspace/CanvasBar'
+import { useCanvasStillPreview } from '../../workspace/CanvasPreview'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, CharacterTaskView, PixelConfirmNext, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
 import { touchOnlyPicture } from '../stageModel'
-import { isEnded, paintWaitsFor } from '../words'
+import { canvasWords, isEnded, mapWords, paintWaitsFor } from '../words'
 import { useRunReview } from '../useRunReview'
 import { onCut, runMergePaints } from '../runMerge'
 import { usePaintedPreview } from '../../common/images'
@@ -111,6 +113,7 @@ export function PixelTask(p: {
   onConfirmed?: (next: PixelConfirmNext) => void
   checks: React.ReactNode
   records: React.ReactNode
+  versions?: CanvasBarProps['versions']
   workspace: {
     assetName: string
     onLibrary: () => void
@@ -122,6 +125,7 @@ export function PixelTask(p: {
   }
 }): React.JSX.Element {
   const { root, assetId, task, view, run, compare, busy, setBusy, setMessage } = p
+  const mapped = !!useContext(CharacterStageContext)?.map
   const target: CharacterTaskTarget = { root, assetId, taskId: 'pixel' }
   const [{ pixel, upstream }, hold] = useHeldPixel(view)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -242,6 +246,10 @@ export function PixelTask(p: {
     setAll(false)
     if (touchRun && compare.mode === null) compare.pick('wipe')
   }, [touchRun?.runId])
+  const [reviewMarks, setReviewMarks] = useState(true)
+  const still = useCanvasStillPreview(after.src,
+    view.stages.find(({ def }) => def.id === '01-design')?.versions.at(-1)?.preview ?? null,
+    view.stages.find(({ def }) => def.id === TOUCH)?.versions.at(-1)?.preview ?? null)
   const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]
 
   const confirm = async (): Promise<void> => {
@@ -372,7 +380,7 @@ export function PixelTask(p: {
       : showCleanup ? <>{prepareNote}{cleanup}</> : null
   const pickBase = (value: 'current' | 'request'): void => {
     setBase(value)
-    if (compare.mode === null) compare.pick('wipe')
+    if (compare.mode === null) compare.setMode?.('wipe')
   }
   return (
     <div className="dw" data-workspace-touch="">
@@ -380,8 +388,20 @@ export function PixelTask(p: {
         task="그림 만들기" tasks={pixelTabs(p.workspace.tasks, root, assetId)} next={next} state={clash ? '결과 받기 대기' : p.workspace.state}
         showCanvasBackground
         viewMenu={p.onClassic ? [command('단계 화면', () => p.onClassic?.(TOUCH))] : undefined}
-        bar={<>
-          <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
+        canvasBar={{ versions: p.versions, comparison: {
+          mode: compare.mode, setMode: (mode) => compare.setMode?.(mode), shortcut: true, available: !!before.src && !!after.src,
+          target: requestPicture && base === 'request' ? '요청 당시' : aiClash && before.src ? canvasWords.beforeReview : before.name || canvasWords.noTarget,
+          targets: requestPicture ? [command(canvasWords.beforeReview, () => pickBase('current')), command('요청 당시', () => pickBase('request'))] : undefined,
+          options: before.src && after.src ? <select className="ws-btn" aria-label="다른 비교 방식" value={compare.mode ?? ''}
+            onChange={(event) => {
+              if (event.target.value === 'split' || event.target.value === '1x') compare.setMode?.(event.target.value)
+            }}>
+            <option value="">다른 비교 방식</option><option value="split">나란히</option><option value="1x">1배 나란히</option>
+          </select> : undefined
+        }, displays: marks.length ? [{ id: 'marks', label: canvasWords.review, on: reviewMarks,
+          run: () => setReviewMarks(!reviewMarks) }] : undefined, preview: still.choice }}
+        bar={(clash || p.workspace.cancel || !mapped) ? <>
+          {!mapped && <select className="ws-btn" aria-label="비교 방식" value={compare.mode ?? ''} disabled={!before.src || !after.src}
             onChange={(event) => {
               const mode = event.currentTarget.value
               if (mode === 'wipe' || mode === 'overlay' || mode === 'split' || mode === '1x') compare.pick(mode)
@@ -389,8 +409,8 @@ export function PixelTask(p: {
             }}>
             <option value="">비교 끔</option><option value="wipe">밀어 보기</option><option value="overlay">겹쳐 보기</option>
             <option value="split">나란히</option><option value="1x">1배 나란히</option>
-          </select>
-          {requestPicture ? <select className="ws-btn" aria-label="비교 기준" value={base}
+          </select>}
+          {!mapped && requestPicture ? <select className="ws-btn" aria-label="비교 기준" value={base}
             onChange={(event) => pickBase(event.currentTarget.value === 'request' ? 'request' : 'current')}>
             <option value="current">지금 작업본</option><option value="request">요청 당시</option>
           </select> : null}
@@ -401,7 +421,7 @@ export function PixelTask(p: {
           {clash && runMerge ? <button type="button" className="ws-btn" disabled={busy} onClick={clashCommand('버리기', 'discard').run}>결과 버리기</button> : null}
           {p.workspace.cancel ? <button type="button" className="ws-btn" disabled={!!p.workspace.cancel.disabledWhy}
             onClick={p.workspace.cancel.run}>{p.workspace.cancel.label}</button> : null}
-        </>}
+        </> : undefined}
         tools={<>
           <IconButton icon="brush" label="직접 칠하기" tip="right" disabledWhy={editCommand.disabledWhy} onClick={editCommand.run} />
           {cleanup ? <IconButton icon="wand" label="정리 후보" tip="right" toggle={showCleanup} onClick={() => setShowCleanup(!showCleanup)} /> : null}
@@ -409,7 +429,7 @@ export function PixelTask(p: {
             disabledWhy={sideBySideWhy(workStyle, workRecord?.styleUnreadable ?? false)} onClick={() => setSideBySide(!sideBySide)} />
         </>}
         canvas={<div className="ws-canvas-area dw-touch-canvas"><TaskPicture compare={compare} before={before.src} after={after.src}
-          beforeName={before.name} afterName={after.name} diff={diff} marks={marks} /></div>}
+          beforeName={before.name} afterName={after.name} diff={diff} marks={!mapped || reviewMarks ? marks : []} />{mapped && still.picture}</div>}
         side={panel || (showStyle ? <StyleImagesColumn style={workStyle} on /> : null)} palette={null}
         checks={checks} checked={!!pixel?.checks} checkDetail={p.checks} history={p.records}
         undo={command('되돌리기', idle, '편집기에서 되돌리기')} redo={command('다시 하기', idle, '편집기에서 다시 하기')}

@@ -22,6 +22,8 @@ import { waitForTaskScreen } from './stageScreen'
 import { currentStage } from './w82Tabs'
 import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, onboarding, rows, tab } from './w74LnFixture'
 
+import { pictureTools } from './w74Tasks'
+
 type Fixture = Awaited<ReturnType<typeof lnFixture>>
 const names = (page: Page) => rows(page).locator('.name-link')
 const row = (page: Page, name: string) => rows(page).filter({ has: button(page, name) })
@@ -259,12 +261,12 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await waitForTaskScreen(page, '픽셀 손질')
       await button(page, '픽셀 원본 만들기').click()
       await expect.poll(async () => new StageStore(await onboardingAsset(fixture, '녹 병정'), '02-pixel').hasDraft(), { timeout: 30_000 }).toBe(true)
-      const comparison = page.getByRole('combobox', { name: '비교 방식' })
-      await expect(comparison).toHaveValue('')
+      const comparison = (name: string) => pictureTools(page).getByRole('button', { name, exact: true })
+      await expect(comparison('끔')).toHaveAttribute('aria-pressed', 'true')
       const grip = button(page, '전후 비교 선')
       await expect(grip).toHaveCount(0)
-      await comparison.selectOption('wipe')
-      await expect(comparison).toHaveValue('wipe')
+      await comparison('밀어 보기').click()
+      await expect(comparison('밀어 보기')).toHaveAttribute('aria-pressed', 'true')
       await expect(grip).toBeVisible()
       await expect(button(page, '픽셀 손질 확정')).toBeVisible()
       await expect(button(page, '픽셀 원본 만들기')).toBeHidden()

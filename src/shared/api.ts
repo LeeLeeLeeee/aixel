@@ -63,7 +63,7 @@ export const IPC = {
 
 // Pixel editor (M1). The window opens one asset's 04 손질 draft; every call answers with the draft as it is now.
 
-import type { EditorAction, EditorChanged, EditorResult, EditorTarget, EditorTurnResult } from './editor'
+import type { EditorAction, EditorChanged, EditorInputRecord, EditorResult, EditorTarget, EditorTurnResult } from './editor'
 import type { LayerPaintPart } from './layered/paint'
 import type { StageTarget } from './stages'
 
@@ -72,6 +72,8 @@ export interface AixelEditorApi {
   editorAct(target: EditorTarget, action: EditorAction): Promise<EditorResult>
   editorUndo(target: EditorTarget): Promise<EditorResult>
   editorRedo(target: EditorTarget): Promise<EditorResult>
+  editorRestoreVersion(target: EditorTarget, version: number, draftHash: string): Promise<EditorResult>
+  editorInputRecords(target: EditorTarget, version: number | null): Promise<EditorInputRecord[]>
   /** Asks for a PNG and lays it at the bottom as a reference layer. */
   editorAddReference(target: EditorTarget): Promise<EditorResult>
   /** Asks the person, then locks the draft as the next version. */
@@ -94,6 +96,8 @@ export const EDITOR_IPC = {
   act: 'editor:act',
   undo: 'editor:undo',
   redo: 'editor:redo',
+  restoreVersion: 'editor:restore-version',
+  inputRecords: 'editor:input-records',
   addReference: 'editor:add-reference',
   turnPreview: 'editor:turn-preview',
   commit: 'editor:commit',

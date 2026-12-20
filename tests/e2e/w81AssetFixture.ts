@@ -41,7 +41,7 @@ export const WALK_PLAN: { cuts: { durationMs: number; poseText: string; grounded
   loopText: '왼발 뒤꿈치 디딤으로 이어짐'
 }
 
-export async function tallCopy(name: string) {
+export async function tallCopy(name: string, { keepMotions = false } = {}) {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture(name, onboarding)
   const assets = join(fixture.library.root, 'assets')
@@ -52,6 +52,7 @@ export async function tallCopy(name: string) {
     const meta = JSON.parse(await readFile(metaPath, 'utf8'))
     if (meta.name !== '톨') continue
     assetId = id
+    if (keepMotions) break
     // No motion yet: the copy forgets its walk.
     await writeFile(metaPath, JSON.stringify({ ...meta, motions: {} }, null, 2))
     for (const stage of await readdir(join(assets, id, 'stages'))) {

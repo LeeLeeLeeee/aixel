@@ -1,3 +1,12 @@
+import type { InputVersionRef, StageVersionRow } from './stages'
+
+export type EditorVersion = Pick<StageVersionRow, 'version' | 'preview' | 'inputs' | 'runId' | 'committedAt' | 'documentHash'>
+export type EditorInputRecord = {
+  ref: InputVersionRef
+  stageLabel: string
+  assetName: string | null
+  record: Pick<EditorVersion, 'preview' | 'runId' | 'committedAt'> | null
+}
 /** Editor window ↔ main process data. Plain data only. */
 
 import type { DrawnCutState } from './motions'
@@ -91,6 +100,8 @@ export interface EditorView {
   /** Layer ids in drawing order for the frame shown, bottom first. */
   drawOrder: string[]
   docHash: string
+  motionVersions?: EditorVersion[]
+  versionRestore?: { draftHash: string; pending: boolean }
   /** Newest first. */
   history: EditorHistoryRow[]
   canUndo: boolean

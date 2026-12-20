@@ -160,9 +160,12 @@ test('W82 I5: 덩어리 칠하기 → 확인 → 요청(그만두기 · 실패 �
       await expect(page.locator('.ws-map [data-tab=blocks] .ws-tab-name')).toHaveText('모형')
       await openStage(page, '모형')
       await expect(currentStage(page)).toHaveText('모형')
+      await page.keyboard.press('c')
+      await expect(tool(page, '원 덩어리')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByRole('toolbar', { name: '그림 도구' })).toHaveCount(0)
       await expect(next).toHaveText('덩어리 확인')
       await expect(status).toHaveText('검사 전')
-      await expect(row(page, '머리')).toContainText('남음')
+      await expect(row(page, '머리')).toContainText('도형 없음')
       expect(await frameFaults(page)).toEqual([])
       expect((await page.locator('.ws-palette').boundingBox())!.width).toBe(176)
 

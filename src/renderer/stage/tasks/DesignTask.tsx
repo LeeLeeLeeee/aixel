@@ -435,7 +435,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
 
 export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
   side: React.ReactNode
-  workspace: Pick<DesignWorkspaceProps, 'assetName' | 'onLibrary' | 'onClassic' | 'settings' | 'taskLinks' | 'dialogs' | 'note'>
+  workspace: Pick<DesignWorkspaceProps, 'assetName' | 'onLibrary' | 'onClassic' | 'settings' | 'taskLinks' | 'dialogs' | 'note' | 'versions' | 'basePicture'>
 }): React.JSX.Element {
   const d = useDesignTask(p)
   return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}

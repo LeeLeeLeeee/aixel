@@ -14,6 +14,7 @@ export function CharacterStageFrame(p: {
   state: string
   next?: WorkspaceCommand | null
   bar?: ReactNode
+  canvasBar?: React.ComponentProps<typeof WorkspaceFrame>['canvasBar']
   note?: ReactNode
   openCheckSettings?: number
   characterCheckSettings?: React.ComponentProps<typeof WorkspaceFrame>['characterCheckSettings']
@@ -27,7 +28,7 @@ export function CharacterStageFrame(p: {
   if (!nav?.map) return <>{p.legacy}{p.children}</>
   const map = p.leave ? nav.map.map(step => step.open && p.leave ? { ...step, open: p.leave(step.open) } : step) : nav.map
   return <WorkspaceFrame {...nav} map={map} root={p.root} crumbs={[{ label: mapWords.library, onClick: p.onLibrary }]}
-    state={p.state} next={p.next ?? null} note={p.note} tools={null} palette={null} bar={p.bar}
+    state={p.state} next={p.next ?? null} note={p.note} tools={null} palette={null} bar={p.bar} canvasBar={p.canvasBar}
     checks={p.checks ?? []} selectedCheck={p.selectedCheck} onCheck={p.onCheck} openCheckSettings={p.openCheckSettings}
     characterCheckSettings={p.characterCheckSettings} info="" showCanvasBackground
     undo={{ id: 'undo', label: mapWords.undo, disabledWhy: mapWords.beforeEdit, run: () => undefined }}

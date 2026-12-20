@@ -5,7 +5,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { StageStore } from '../../src/core/stage'
 import { lnFixture } from './w74LnFixture'
-import { BLUE, button, cellOf, pixelReady, pythonPath, spirit, touchWorkspace } from './w74Tasks'
+import { BLUE, button, cellOf, pictureTools, pixelReady, pythonPath, spirit, touchSplit, touchWorkspace } from './w74Tasks'
 
 const shot = (page: Page, name: string) => {
   const file = '03-' + name + '.png'
@@ -26,18 +26,18 @@ test('W97 03 픽셀을 직접 고치고 손질 확정', async () => {
 
     await fixture.run(async (page) => {
       const control = (name: string | RegExp) => button(page, name)
-      const compare = page.getByRole('combobox', { name: '비교 방식' })
+      const compare = (name: string) => pictureTools(page).getByRole('button', { name, exact: true })
       const choices = page.getByRole('region', { name: '정리 선택과 AI 추천' })
       const status = choices.getByRole('status').first()
       await control('등불지기 토리').click()
 
       await test.step('「손질」 → 「밀어 보기」, 「겹쳐 보기」, 「나란히」', async () => {
         await pixelReady(page)
-        await compare.selectOption({ label: '밀어 보기' })
+        await compare('밀어 보기').click()
         await expect(page.locator('.dw-touch-canvas .pic-line')).toBeVisible()
-        await compare.selectOption({ label: '겹쳐 보기' })
+        await compare('겹쳐 보기').click()
         await expect(page.locator('.dw-touch-canvas .pic-layer').nth(1)).toHaveCSS('opacity', '0.6')
-        await compare.selectOption({ label: '나란히' })
+        await touchSplit(page)
         await expect(page.locator('.dw-touch-canvas .pic-half')).toHaveCount(2)
         await control(/^떨어진 점 2개/).click()
         await page.getByRole('group', { name: '떨어진 점 후보' }).getByRole('button', { name: '후보 1', exact: true }).click()
@@ -63,7 +63,7 @@ test('W97 03 픽셀을 직접 고치고 손질 확정', async () => {
         return grid.cells[23 * document.width + 23]
       }
       await test.step('「직접 칠하기」, 편집기의 「레이어 더하기」', async () => {
-        await compare.selectOption('')
+        await compare('끔').click()
         await touchWorkspace(page).getByRole('button', { name: '직접 칠하기', exact: true }).click()
         await expect(control('픽셀 손질로 돌아가기')).toBeVisible()
         await control('편집').click()

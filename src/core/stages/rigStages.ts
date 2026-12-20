@@ -25,7 +25,8 @@ import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
-import { body, reference } from './pictures'
+import { guideRgba } from '../../shared/mannequinModel'
+import { body, pngUrl, reference } from './pictures'
 import { guideCells, runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
@@ -185,9 +186,21 @@ export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: str
     o.hidden.length ? `가려진 부위 ${o.hidden.map(({ label }) => label).join(', ')} · 모형 모양으로 가려진 곳만 채움` : '',
     ok ? '' : '모형을 다시 맞춘 뒤 모형에서 관절 채우기'
   ]
+  const overlay = guideRgba(o.mask, null)
+  const data = picture.data.slice()
+  for (let i = 0; i < data.length; i += 4) {
+    if (!overlay[i + 3]) continue
+    if (!data[i + 3]) data.set(overlay.subarray(i, i + 4), i)
+    else {
+      for (let channel = 0; channel < 3; channel++) {
+        data[i + channel] = Math.round((data[i + channel] + overlay[i + channel]) / 2)
+      }
+    }
+  }
   return {
     ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' · ')), amount: `그림 덮음 ${share}% · 그림 위 ${onPicture}%`,
-    cells: o.uncovered.slice(0, 200), cellCount: o.uncovered.length, frameId
+    cells: o.uncovered.slice(0, 200), cellCount: o.uncovered.length, frameId,
+    pictureUrl: pngUrl(encodePng({ ...picture, data }))
   }
 }
 

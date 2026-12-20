@@ -21,6 +21,7 @@ import type { Proposal, StageCheck } from '../../src/shared/stages'
 import { pauseIpc, prepareTaskFixture, writeTestSettings } from './taskFixture'
 import { tallCopy } from './w81AssetFixture'
 import { openStage } from './w82Tabs'
+import { pictureTools } from './w74Tasks'
 
 const rock = '#6b625a'
 const spray = '#e8f0f8'
@@ -235,11 +236,15 @@ test('W87 크기가 다른 그림을 1배로 견주기, 비교 중 편집 잠금
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await openStage(page, /^관절/)
       const original = documentHash((await joints.readDraft()).document)
-      await viewCommand(page, '다른 대상과 견주기')
-      await page.getByRole('combobox', { name: '견줄 것' }).selectOption({ label: '작은 폭포 · 48 × 32' })
-      const opacity = page.getByRole('slider', { name: '투명도', exact: true })
+      const tools = pictureTools(page)
+      const choose = tools.getByRole('button', { name: /^견줄 그림 ·/ })
+      await choose.click()
+      await tools.getByRole('button', { name: '작은 폭포 · 48 × 32', exact: true }).click()
+      await choose.click()
+      const opacity = tools.getByRole('slider', { name: '투명도', exact: true })
       await expect(opacity).toBeDisabled()
-      await page.getByRole('button', { name: '겹쳐 보기', exact: true }).click()
+      await tools.getByRole('button', { name: '겹쳐 보기', exact: true }).click()
+      await expect(choose).toHaveAttribute('aria-expanded', 'true')
       await opacity.fill('31')
       await expect(opacity).toHaveValue('31')
       const comparison = page.locator('.ed-ws-comparison')
@@ -247,8 +252,9 @@ test('W87 크기가 다른 그림을 1배로 견주기, 비교 중 편집 잠금
       await expect(pictures).toHaveCount(2)
       await expect.poll(() => pictures.evaluateAll(([base, other]) =>
         Math.abs(base.getBoundingClientRect().bottom - other.getBoundingClientRect().bottom))).toBeLessThan(1)
-      await page.getByRole('button', { name: '나란히', exact: true }).click()
+      await tools.getByRole('button', { name: '나란히', exact: true }).click()
       await expect(opacity).toBeDisabled()
+      await page.keyboard.press('Escape')
       await expect.poll(() => pictures.evaluateAll(nodes => nodes.map((node) => [node.clientWidth, node.clientHeight])))
         .toEqual([[64, 64], [48, 32]])
       await comparison.evaluate((node) => { node.style.width = '72px' })
@@ -265,12 +271,12 @@ test('W87 크기가 다른 그림을 1배로 견주기, 비교 중 편집 잠금
       await pictures.first().click()
       await expect(page.locator('.ed-hit')).toHaveCount(0)
       expect(documentHash((await joints.readDraft()).document)).toBe(original)
-      await viewCommand(page, '1배 미리 보기')
-      const preview = page.getByRole('complementary', { name: '1배 미리 보기', exact: true })
-      await expect(preview.locator('.ed-preview-box')).toHaveCount(2)
+      await tools.getByRole('combobox', { name: '미리 보기' }).selectOption('game')
+      const preview = page.getByRole('complementary', { name: '게임 크기', exact: true })
+      await expect(preview.locator('figure')).toHaveCount(2)
       await preview.getByRole('button', { name: '미리 보기 접기' }).click()
-      await expect(preview.locator('.ed-preview-box')).toHaveCount(0)
-      await page.getByRole('combobox', { name: '견줄 것' }).selectOption('')
+      await expect(preview.locator('figure')).toHaveCount(0)
+      await tools.getByRole('button', { name: '끔', exact: true }).click()
       await expect(page.locator('.ed-point').first()).toBeVisible()
     })
   } finally {

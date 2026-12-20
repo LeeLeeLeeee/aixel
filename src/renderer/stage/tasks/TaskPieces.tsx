@@ -8,15 +8,16 @@ import type { StageView } from '../../../shared/stages'
 import { usePopClose } from '../usePopClose'
 import { Mini, type Backdrop, type CompareMode } from '../Picture'
 import { refText } from '../stageModel'
-import { josa, workerLabel } from '../words'
+import { canvasWords, josa, workerLabel } from '../words'
 
 export type CompareWith = { kind: 'version'; version: number } | { kind: 'input' }
 
-export function PastRuns({ runs }: { runs: RunView[] }): React.JSX.Element | null {
-  if (!runs.length) return null
+export function PastRuns({ runs, inCanvasBar = false }: { runs: RunView[]; inCanvasBar?: boolean }): React.JSX.Element | null {
+  if (!runs.length && !inCanvasBar) return null
   return (
     <details className="card stage-history">
-      <summary>더 보기 <span className="hint">지난 실행 {runs.length}개</span></summary>
+      <summary>{!inCanvasBar && '더 보기 '}<span className="hint">{canvasWords.pastRuns} {runs.length}개</span></summary>
+      {runs.length === 0 && <p className="hint">실행 기록 없음</p>}
       <ul>
         {runs.map((entry) => (
           <li key={entry.runId}>

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { characterGoal, characterSteps, usesCharacterMap } from '../../../shared/characterSteps'
 import { designSourceKey } from '../../stage/tasks/DesignImprove'
 import { useDesignRedrawView } from '../../stage/tasks/DesignRedraw'
-import { mapWords } from '../../stage/words'
+import { isEnded, mapWords } from '../../stage/words'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { MotionList, MotionSummary, MotionView, PickInfo, PickReplan } from '../../../shared/motions'
@@ -1463,6 +1463,18 @@ export function CharacterWork({ assetName, onTodo, children, keyboardTarget, roo
     const aiTask = slots.next.aiTask ?? (slots.next.id === 'ask' ? 'redo' : slots.next.id === 'plan-again' ? 'motionPlan' : 'stage')
     const generations = aiTask === 'redo' || aiTask === 'stage' ? plan.generationLimit : undefined
     slots.next = { ...slots.next, ai: runChoice, aiTask, generations }
+  }
+  if (mapped) {
+    const source = tasks.stages.find(({ def }) => def.id === editorStage)
+    const checkId = slots.poseView === 'joints' ? 'modelOverlap' : 'flex'
+    slots.canvasSources = {
+      baseVersions: tasks.stages.find(({ def }) => def.id === '04-touch')?.versions ?? [],
+      stages: tasks.stages,
+      versions: source?.versions ?? [],
+      runs: runs.filter((entry) => entry.target.stageId === editorStage && isEnded(entry)),
+      rigPreview: source?.checks?.checks.find(({ id }) => id === checkId)?.pictureUrl,
+      motion: place.kind === 'motion'
+    }
   }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text

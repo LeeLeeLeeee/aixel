@@ -13,7 +13,7 @@ import { readCandidates } from '../../src/core/stages/state'
 import { openNewAsset } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
+import { button, DESIGN_PICTURES, launchTaskApp, openPage, pictureTools, pythonPath, workDir } from './w74Tasks'
 import { backToLibrary, lnFixture } from './w74LnFixture'
 import { openStage } from './w82Tabs'
 
@@ -111,7 +111,7 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       // Cells not erased keep their exact bytes.
       expect(changed).toBe(0)
 
-      // ④ 다시 요청 줄: 이름표와 칸이 줄 안에, 이름표를 가리키면 이름표가 잡힌다.
+      // ④ 다시 요청 줄: 두 줄 아래에서 그림이 시작하고 다섯 입력 칸을 누를 수 있다.
       await button(page, '시안 다시 요청').click()
       for (const [width, height] of [[1280, 760], [1280, 800], [1440, 960], [1728, 1117], [1920, 1080]]) {
         await page.setViewportSize({ width, height })
@@ -120,6 +120,18 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
         await expect(picks).toHaveCount(3)
         const tools = page.locator('.ws-bar-tools')
         await expect.poll(() => tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+        await expect.poll(() => page.locator('.ws-character-picture').evaluate((el) => {
+          const canvas = el.closest('.ws-canvas')!
+          return el.getBoundingClientRect().top - canvas.getBoundingClientRect().top
+        })).toBe(124)
+        const requestFields = tools.locator('.dw-request, [aria-label="시안 수"], .run-pick select, .run-pick input')
+        await expect(requestFields).toHaveCount(5)
+        for (const field of await requestFields.all()) {
+          await expect.poll(() => field.evaluate((el) => {
+            const rect = el.getBoundingClientRect()
+            return document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 2) === el
+          })).toBe(true)
+        }
         const aiChoice = picks.first().locator('select')
         const choiceRoom = await aiChoice.evaluate((select) => {
           const style = getComputedStyle(select)
@@ -149,7 +161,7 @@ test('시안 지우개로 새 시안을 더하고, 다시 요청 줄 실행 대�
       await expect(next(page)).toHaveText('픽셀화 요청')
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
-      await expect(page.getByLabel('비교 방식')).toHaveValue('밀어 보기')
+      await expect(pictureTools(page).getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       const fitBox = page.locator('.dw-fit[data-aligned]')
       await expect(fitBox).toBeVisible()
       const read = await page.evaluate((value) => window.aixelDesignRedraw.read(value), target)

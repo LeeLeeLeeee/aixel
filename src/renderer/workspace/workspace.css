@@ -577,3 +577,43 @@
 .ws-character-checks { padding: 6px; }
 
 .ws-internal-stages > .strip { position: fixed; z-index: 15; left: 12px; right: 12px; background: var(--panel, #202020); box-shadow: 0 8px 20px #0008; }
+
+.ws-character-picture-two { top: 104px; }
+.ws-canvas-bar {
+  position: relative;
+  z-index: 12;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 52px;
+  padding: 8px;
+  background: var(--panel, #202020);
+  border-bottom: 1px solid var(--line, #3a3a3a);
+  white-space: nowrap;
+}
+.ws-canvas-bar .ws-btn, .ws-canvas-bar .wa-seg > button { height: 36px; }
+.ws-canvas-bar .wa-seg > span { padding: 0 8px; align-self: center; color: #a3a3a3; font-size: 12px; }
+.ws-canvas-displays { display: flex; align-items: center; justify-content: flex-end; gap: 5px; margin-left: auto; min-width: 0; }
+.ws-canvas-menu { position: relative; }
+.ws-canvas-pop {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 180px;
+  max-width: min(480px, 55vw);
+  max-height: min(420px, 55vh);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid #525252;
+  border-radius: 6px;
+  background: var(--panel, #202020);
+  box-shadow: 0 5px 16px #0009;
+  white-space: normal;
+}
+.ws-canvas-pop > button { text-align: left; flex-shrink: 0; }
