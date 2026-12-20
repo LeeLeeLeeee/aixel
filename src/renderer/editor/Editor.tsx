@@ -60,7 +60,7 @@ import { PastRuns } from '../stage/tasks/TaskPieces'
 import type { CanvasBarProps } from '../workspace/CanvasBar'
 import { POSE_VIEW_NAMES } from '../stage/tasks/PoseFirst'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
-import { checkKey } from '../stage/Cards'
+import { checkKey, flexSheetHint, QualityFinding, qualityRows } from '../stage/Cards'
 import { isJointModelCheck } from '../../shared/characterSteps'
 import { PoseParts } from '../stage/tasks/PoseParts'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
@@ -196,7 +196,6 @@ export interface MotionCutEditor {
 const JOINT_ARROWS: Record<string, { x: number; y: number }> = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 }
 }
-const BODY_QUALITY_CHECKS = new Set(['brokenParts', 'partReach', 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex'])
 
 export function Editor({
   target,
@@ -327,6 +326,7 @@ export function Editor({
   const [wsProposalOpen, setWsProposalOpen] = useState(false)
   const [jointSymmetry, setJointSymmetry] = useState(false)
   const [jointOpacity, setJointOpacity] = useState(45)
+  const [qualityKey, setQualityKey] = useState<string | null>(null)
   const [bodyPopup, setBodyPopup] = useState<{ kind: 'review' | 'tools'; finding?: string } | null>(null)
   const [jointModel, setJointModel] = useState(false)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
@@ -616,7 +616,8 @@ export function Editor({
     orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, moveJoint, onRigCell } = useRigTools({ view: rigView, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts, symmetric: mapped && jointSymmetry })
   const poseView = character?.poseView ?? (rig?.stage === 'joints' ? 'joints' : undefined)
   const bodyWork = character?.bodyWork
-  const bodyChecks = sources?.stages.find(({ def }) => def.id === target.stageId)?.checks?.checks ?? []
+  const bodyStage = sources?.stages.find(({ def }) => def.id === target.stageId)
+  const bodyChecks = bodyStage?.checks?.checks ?? []
   const flaggedJoints = new Set(bodyChecks.find(({ id }) => id === 'modelJoints')?.joints ?? [])
   const attention = rig?.joints.filter(({ kind, name }) => kind === 'pivot' && flaggedJoints.has(name)) ?? []
   const picked = jointDrag ?? rig?.joints.find((j) => j.name === pickedJoint?.name && j.kind === pickedJoint.kind) ?? null
@@ -2023,18 +2024,20 @@ export function Editor({
         if (choice !== 'game' && choice !== 'design' && choice !== 'base' && choice !== 'rig' && choice !== 'none') return
         if (choice === 'design' && !reference.layout.open) reference.setLayout({ ...reference.layout, open: true })
         if (choice !== 'game') stopPlayback()
+        setQualityKey(null)
         setPreviewChoice(choice)
       }}>
       <option value="game">{canvasWords.game}</option>
       <option value="design">{canvasWords.design}</option>
       <option value="base" disabled={!base}>{base ? canvasWords.base(base.version) : canvasWords.basePicture}</option>
-      {poseView && <option value="rig">{rigPreview}</option>}
+      {poseView && (poseView !== 'joints' || sources?.rigPreview) && <option value="rig">{rigPreview}</option>}
       <option value="none">{'미리 보기 닫기'}</option>
     </select>
   }
   const jointTimeline = poseView === 'joints' && rig ? <JointTimeline joints={rig.joints} picked={picked}
     frameId={view.frameId} docHash={view.docHash} onPick={pickJoint} /> : null
-  const partChecks = bodyChecks.filter(({ id }) => BODY_QUALITY_CHECKS.has(id))
+  const partChecks = qualityRows(bodyStage)
+  const finding = partChecks.find(check => checkKey(check) === qualityKey) ?? partChecks.find(({ id }) => id === (poseView === 'joints' ? 'modelOverlap' : 'flex'))
   const recomposed = bodyChecks.find(({ id }) => id === 'recompose')
   const jointChecks = bodyChecks.filter(isJointModelCheck)
   const jointAttention = attention.length + jointChecks.filter(({ id, ok }) =>
@@ -2046,7 +2049,7 @@ export function Editor({
       <strong>확인할 점 {jointAttention}</strong>
       {attention.map((joint) => <button className="ws-btn" type="button" key={joint.name} onClick={() => pickJoint(joint)}>{joint.label}</button>)}
       {jointChecks.map((check) => <button className="ws-btn" type="button" key={check.id} title={check.text}
-        onClick={() => setPreviewChoice('rig')}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
+        onClick={() => { setQualityKey(checkKey(check)); setPreviewChoice('rig') }}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
       {weaponMissing && <button className="ws-btn" type="button" disabled={comparing} onClick={() => {
         const hand = rig.joints.find((joint) => joint.weaponArm)
         if (!hand?.weaponArm) return
@@ -2074,14 +2077,16 @@ export function Editor({
       {part?.hiddenText && <span>{part.hiddenText}</span>}
     </div>
     <div className="ed-body-row" role="group" aria-label="부위 품질 검사">
-      <strong>검사 7</strong>
+      <strong>검사 {partChecks.length}</strong>
       {partChecks.map((check) => <button className="ws-btn" type="button" key={check.id} title={check.text}
-        onClick={() => check.id === 'flex' ? setPreviewChoice('rig') : onWsCheck({
-          id: check.id, label: check.label, where: check.amount, level: check.level === 'block' ? 'block' : 'warn', spot: { frameId: view.frameId, cells: check.cells }
-        })}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
+        onClick={() => {
+          setQualityKey(checkKey(check))
+          setPreviewChoice('rig')
+          if (check.cells.length) showArea(checkKey(check), check.frameId ?? view.frameId, check.cells)
+        }}>{check.label} · {check.ok ? '통과' : check.amount}</button>)}
     </div>
     <div className="ed-body-row">
-      {partChecks.some(({ id, ok }) => (id === 'brokenParts' || id === 'partReach') && !ok) &&
+      {sources?.stages.some(({ def }) => def.id === 'mannequin') && partChecks.some(({ id, ok }) => (id === 'brokenParts' || id === 'partReach') && !ok) &&
         <button className="ws-btn" type="button" onClick={bodyWork.model}>모형 칸 열기</button>}
       {findings.map((check) => <button className="ws-btn" type="button" key={checkKey(check)}
         onClick={() => setBodyPopup({ kind: 'review', finding: checkKey(check) })}>
@@ -2259,6 +2264,11 @@ export function Editor({
           {(previewChoice === 'rig' ? sources?.rigPreview : previewChoice === 'design' ? reference.picture?.src : base && base.preview)
             ? <img className="px" src={(previewChoice === 'rig' ? sources?.rigPreview : previewChoice === 'design' ? reference.picture?.src : base && base.preview) || undefined} alt="" />
             : <span className="hint">미리 볼 그림 없음</span>}
+          {previewChoice === 'rig' && finding && <div className="ed-quality">
+            {sources?.rigPreview && poseView !== 'joints' && <p>{flexSheetHint(bodyStage?.body)}</p>}
+            <QualityFinding check={finding} onReason={bodyWork?.onReason} />
+            {!finding.ok && !bodyWork?.onReason && bodyStage?.confirmWhy && <p>{bodyStage.confirmWhy}</p>}
+          </div>}
         </aside> : null}
         {character?.bodyDialog}
         {bodyPopup && bodyWork?.parts ? <section className="ws-pop ed-body-pop" role="dialog"

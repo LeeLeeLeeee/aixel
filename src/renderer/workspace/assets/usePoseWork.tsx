@@ -4,7 +4,7 @@
  * candidate over the canvas, the 관절 and 부위 worked out again whenever the 모형 or the 관절 change, the 다시 자르기 and
  * 새 손질 판 questions, 「자세 확정」, and after it the motions still built on the old 관절.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CharacterTasksView, PoseRecutDecision } from '../../../shared/characterTasks'
 import { bodyPlan, rigForPlan } from '../../../shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
@@ -39,6 +39,7 @@ export interface PoseWork {
   modelMethods: ReactNode
   dialog: ReactNode
   reasonField: ReactNode
+  onReason?: () => void
   refit?: WorkspaceCommand
   recutActions: WorkspaceCommand[]
   recutGuides: (hash: string | null) => void
@@ -227,7 +228,13 @@ export function usePoseWork(p: {
   const [reasonFor, setReasonFor] = useState<string | null>(null)
   const [refitSource, setRefitSource] = useState<string | null>(null)
   const reasonOpen = reasonFor !== null && reasonFor === poseTask?.confirmHash
-  const reasonField = <input className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
+  const reasonInput = useRef<HTMLInputElement>(null)
+  const openReason = (): void => {
+    if (reasonOpen) return reasonInput.current?.focus()
+    setReason('')
+    setReasonFor(poseTask?.confirmHash ?? null)
+  }
+  const reasonField = <input ref={reasonInput} className="ws-input" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={200}
     autoFocus={p.mapped} value={reason} onChange={(e) => setReason(e.target.value)} />
   const refit: WorkspaceCommand | undefined = p.mapped && pose?.upstream?.asking ? {
     id: 'body-refit', label: '몸 다시 맞추기', disabledWhy: busy, run: () => setRefitSource(pose.upstream!.sourceHash)
@@ -376,7 +383,7 @@ export function usePoseWork(p: {
       state = p.mapped ? '관절과 부위 계산됨' : '자세 확정 전 · 관절과 부위 계산됨'
       next = { id: 'confirm', label: '자세 확정', disabledWhy: busy ?? (p.reading ? '자세 읽는 중' : askReason && (!p.mapped || reasonOpen) && !reason.trim() ? '확정 까닭 먼저' : null),
         run: () => {
-          if (p.mapped && askReason && !reasonOpen) { setReason(''); setReasonFor(poseTask?.confirmHash ?? null); return }
+          if (p.mapped && askReason && !reasonOpen) return openReason()
           void p.confirm(askReason ? { reason: reason.trim(), checks: pose!.confirmReason!.checks } : undefined)
         } }
     } else if (confirmed) {
@@ -396,6 +403,7 @@ export function usePoseWork(p: {
   }
   const overlay = waiting && result?.afterPreview ? (at: CanvasAt) => <ModelCandidate src={result.afterPreview!} at={at} opacity={opacity} /> : undefined
   return { bar, next, state, live, overlay, checks, modelMenu, modelMethods: fitMethods, dialog, refit, recutActions,
+    onReason: askReason && canConfirm && !busy ? openReason : undefined,
     reasonField: reasonOpen && askReason && canConfirm ? reasonField : null,
     recutGuides: (guideHash) => void calculate(undefined, { guideHash }),
     stopCut: calc?.state === 'running' ? { id: 'stop-cut', label: '자르기 그만두기',

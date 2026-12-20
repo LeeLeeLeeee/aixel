@@ -36,7 +36,7 @@ import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '.
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  checkKey, ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  checkKey, ChecksCard, RigQualityCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type CompareMode, type Mark } from './Picture'
@@ -928,7 +928,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       {going ? <p className="hint">정리 실행 중</p> : null}
     </>
   ) : null
+  const inlineQuality = mapped && traits.directionParts
   const rig = useRigActions({
+    inlineQuality,
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
     todoRunId: mapped ? navigation?.todo?.run?.runId : undefined, mappedDirections: mapped && directionStage,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
@@ -1480,6 +1482,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     id: 'directions-request', label: firstRun ? '방향 그리기' : '방향 다시 그리기',
     disabledWhy: directionDrawWhy, run: () => openDirectionRequest()
   }
+  const reasonBox = stage.confirmReason ? (
+    <section className="card">
+      <label htmlFor="confirm-reason">검사 결과를 보고 확정하는 까닭</label>
+      <p className="hint">{stage.confirmReason.text}</p>
+      <textarea id="confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT} value={confirmReason}
+        onChange={(event) => setConfirmReason(event.target.value)} />
+    </section>
+  ) : null
   const directionConfirmWhy = stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)
   const directionReview = rig.directionReviewCommand
   const exportBase = stages.find(({ def }) => def.id === graph.exportStage)
@@ -2299,6 +2309,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 : <div className="tw-preview"><img src={doorRoom.image} alt={doorRoom.label} /></div>
               : picture}
           </div>
+          {inlineQuality && stage.draft && <details className="stage-direction-quality" open={!!stage.confirmReason}>
+            <summary>부위 품질</summary>
+            <RigQualityCard stage={stage} model={stages.some(({ def }) => def.id === MANNEQUIN_STAGE)} onModel={() => p.onStage(MANNEQUIN_STAGE)} />
+            {reasonBox}
+          </details>}
           {directionsWorkspace && directionRow && <DirectionRows current={stage.def.id} directions={directionRow}
             slots={directionSlots ?? (directionRow.directionBase ? directionPictureOrder(directionSet, directionRow.directionBase, directionRow.directionPictures ?? []) : [])}
             set={directionSet} pictures={directionStage ? displayedDirections : directionRow.directionPictures ?? []}
@@ -2473,14 +2488,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint">{traits.sceneMotion ? '보관용 동작 · ' : ''}{SCENE_SEND_WHY}</p>
             </section>
           ) : null}
-          {stage.confirmReason ? (
-            <section className="card">
-              <label htmlFor="confirm-reason">검사 결과를 보고 확정하는 까닭</label>
-              <p className="hint">{stage.confirmReason.text}</p>
-              <textarea id="confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT} value={confirmReason}
-                onChange={(event) => setConfirmReason(event.target.value)} />
-            </section>
-          ) : null}
+          {!inlineQuality && reasonBox}
           {traits.mannequin && sameAsLatest ? (
             <section className="card">
               <ModelNextActions rigged={stages.some(({ def }) => def.id === RIG_STAGES[0])} parts={stages.find(({ def }) => def.id === RIG_STAGES[1])}

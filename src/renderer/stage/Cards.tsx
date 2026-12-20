@@ -613,11 +613,32 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
  * M10c: 05 filled from the 모형 shows how the model lies on 04 before 06 cuts by it; 06 shows what is left after the
  * blocking checks (빈 부위, 관절 연결, 부스러기, 작은 조각) with the bend sheet, in one place. Both lead back to 모형.
  */
+export function qualityRows(stage: StageView | undefined): StageCheck[] {
+  if (!stage) return []
+  const joints = stage.def.id === '05-joints'
+  const ids = joints ? ['modelOverlap', 'modelJoints'] : [BROKEN_PARTS_CHECK, PART_REACH_CHECK, 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
+  return ids.flatMap((id) => stage.checks?.checks.filter((check) => check.id === id) ?? [])
+}
+
+export function QualityFinding({ check, onReason }: { check: StageCheck; onReason?: () => void }): React.JSX.Element {
+  return <>
+    <span className="strong">{check.label}</span> <span className="state-word">{checkStateWord(check)}</span>
+    <br />
+    <span className="hint">{check.pictureUrl ? check.text.replace(/\s*—\s*\S+\.png를 봅니다$/, '') : check.text}</span>
+    {/* The reason is typed once, in the 확정 card; this only takes the person there. */}
+    {!check.ok && (check.id === BROKEN_PARTS_CHECK || check.id === PART_REACH_CHECK) && onReason ? (
+      <>
+        <br />
+        <button type="button" className="btn btn-sm" onClick={onReason}>확정 까닭 적기</button>
+      </>
+    ) : null}
+  </>
+}
+
 export function RigQualityCard({ stage, model, onModel }: { stage: StageView; model: boolean; onModel: () => void }): React.JSX.Element | null {
   const joints = stage.def.id === '05-joints'
   // W65: 빈 몸통과 팔다리 blocks 확정, so the card lists it too and does not say 「빈 부위 없음」 over a block.
-  const ids = joints ? ['modelOverlap', 'modelJoints'] : [BROKEN_PARTS_CHECK, PART_REACH_CHECK, 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
-  const rows = ids.flatMap((id) => stage.checks?.checks.filter((check) => check.id === id) ?? [])
+  const rows = qualityRows(stage)
   if (rows.length === 0) return null
   const flex = rows.find(({ id }) => id === 'flex')
   return (
@@ -626,16 +647,7 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
       <ul>
         {rows.map((check) => (
           <li key={checkKey(check)}>
-            <span className="strong">{check.label}</span> <span className="state-word">{checkStateWord(check)}</span>
-            <br />
-            <span className="hint">{check.pictureUrl ? check.text.replace(/\s*—\s*\S+\.png를 봅니다$/, '') : check.text}</span>
-            {/* The reason is typed once, in the 확정 card; this only takes the person there. */}
-            {!check.ok && (check.id === BROKEN_PARTS_CHECK || check.id === PART_REACH_CHECK) && stage.confirmReason ? (
-              <>
-                <br />
-                <button type="button" className="btn btn-sm" onClick={toConfirmReason}>확정 까닭 적기</button>
-              </>
-            ) : null}
+            <QualityFinding check={check} onReason={stage.confirmReason && !stage.confirmWhy ? toConfirmReason : undefined} />
           </li>
         ))}
       </ul>

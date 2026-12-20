@@ -24,7 +24,7 @@ import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
  */
 export function useRigActions({
   stage, graph, traits, stages, runs, target, pickedWorker, once, busy, going, waiting, checks, checkSettings,
-  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId, mappedDirections = false, partDisplay
+  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover, todoRunId, mappedDirections = false, inlineQuality = false, partDisplay
 }: {
   stage: StageView
   graph: StageGraph
@@ -33,6 +33,7 @@ export function useRigActions({
   runs: RunView[]
   todoRunId?: string
   mappedDirections?: boolean
+  inlineQuality?: boolean
   partDisplay?: 'review' | 'tools'
   target: StageTarget
   pickedWorker: ReturnType<typeof useRunChoice>
@@ -228,7 +229,7 @@ export function useRigActions({
       {!mappedDirections && partDisplay !== 'tools' && directionReview}
       {directionStatus && <p className={directionFailure ? "hint hint-warn stage-review-status" : "hint stage-review-status"}
         tabIndex={directionFailure ? 0 : undefined}>{directionStatus}</p>}
-      {!partDisplay && (traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
+      {!inlineQuality && !partDisplay && (traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
         <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => onStage(MANNEQUIN_STAGE)} />
       ) : null}
       {partDisplay !== 'review' && weaponRow ? (

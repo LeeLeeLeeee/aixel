@@ -1307,6 +1307,7 @@ export function CharacterWork({ assetName, checkFocus, onTodo, children, keyboar
       bodyWork: mapped ? {
         pose: tasks.pose ?? null,
         recut: poseWork.recutGuides,
+        onReason: !joints ? poseWork.onReason : undefined,
         guideDetails: () => onOld(PARTS),
         stopCut: poseWork.stopCut,
         newCut: { id: 'new-cut', label: '새 규칙으로 다시 자르기', run: poseWork.newCut,

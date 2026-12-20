@@ -1626,7 +1626,8 @@
 .ws-dialog.ed-part-palette { width: min(390px, calc(100% - 16px)); }
 
 .ed-ws-archived { align-self: center; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
-.ed-ws-preview-picture { max-width: min(280px, 65%); }
+.ed-ws-preview-picture { max-width: min(280px, 65%); max-height: 90%; overflow: auto; }
+.ed-quality { font-size: 12px; line-height: 1.5; }
 .ed-ws-preview-picture > img { display: block; max-width: 100%; max-height: 200px; margin: 4px auto 0; }
 .ed-ws-game-scales { display: flex; gap: 6px; }
 .ed-ws-game-scales figure { margin: 3px 0 0; }

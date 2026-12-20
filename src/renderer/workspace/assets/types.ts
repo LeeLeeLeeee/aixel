@@ -40,6 +40,7 @@ export interface CharacterSlots extends CharacterNavigation {
   bodyWork?: {
     pose: PoseTaskView | null
     recut: (hash: string | null) => void
+    onReason?: () => void
     guideDetails: () => void
     stopCut?: WorkspaceCommand
     newCut: WorkspaceCommand
