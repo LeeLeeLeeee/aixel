@@ -1,15 +1,15 @@
 import { Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { defaultView } from '../../src/shared/mannequin'
-import { posedModel, cameraFor, toScreen } from '../../src/shared/mannequinModel'
+import { posedModel, cameraFor, partMask, toScreen } from '../../src/shared/mannequinModel'
 import { previewFit } from '../../src/shared/mannequinMotion'
 import { templateMotion, templatesFor } from '../../src/shared/motionTemplates'
-import { projectMotion, visibleChecks } from '../../src/shared/motionPoseChecks'
+import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks } from '../../src/shared/motionPoseChecks'
 import { restoreCutOrder } from '../../src/shared/motionPose'
 import { footContact, lockFeet, screenDrag } from '../../src/shared/footLock'
 import { blankImage, setPixel, pixelAt } from '../../src/core/png'
 import { rigDrawOrder } from '../../src/core/methods/pixel/render'
-import { applyDepthShade, depthShade, limbRoles, orderPlantedFeet } from '../../src/core/methods/pixel/depthShade'
+import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../../src/core/methods/pixel/depthShade'
 
 const fit = { ...previewFit({ template: 'humanoid', templateVersion: 1 }, defaultView('side', 'e')),
   rest: {'leg_l_up.spread': 2, 'leg_r_up.spread': 2, 'arm_l_up.spread': 2, 'arm_r_up.spread': 2, 'arm_l_up.raise': -19, 'arm_l_lo.bend': 77, 'arm_r_up.raise': -19, 'arm_r_lo.bend': 77, 'arm_l_up.twist': -36, 'arm_r_up.twist': -36},
@@ -83,6 +83,26 @@ describe('캐릭터용 동작 사본', () => {
     expect(both.map(id => Math.floor(frame.feet[id].screen.y))).toEqual([57, 57])
     expect(frame.support).toEqual([left])
   })
+  it('원본에서 실제로 돌린 최소 각도가 상한을 넘은 부위만 다시 그리도록 표시한다', () => {
+    expect(redrawWarning('arm_l_up', null)).toBeUndefined()
+    expect(redrawWarning('arm_l_up', 70)).toBeUndefined()
+    expect(redrawWarning('arm_l_up', 300)).toBeUndefined()
+    expect(redrawWarning('arm_l_up', -71)).toMatch(/그림 다시 필요.*71°/)
+  })
+  it('옆에서 모형과 그림 모두 가까운 쪽 손발이 가릴 때만 가림 경고를 뺀다', () => {
+    const model = posedModel(fit, {})
+    const visible = { hand_l: 0, foot_l: 0, hand_r: 0 }
+    const coverage = new Map([['hand_l', new Set([0, 1])], [left, new Set([2])], ['hand_r', new Set([3])]])
+    const cut = { visible, feet: [left], hands: ['hand_l', 'hand_r'], support: [left], legBottom: null, soleBottom: null }
+    const check = (owners: string[]) => expectedOcclusions(fit, model, partMask(fit, model, 64, 64), cut, coverage, owners)
+    const occluded = check(['hand_r', 'torso', right, 'arm_r_lo'])
+    expect(occluded).toEqual(new Set(['hand_l', left]))
+    expect(visibleChecks([{ ...cut, occluded }], false)).toEqual([['손 가림']])
+    // A single pixel painted over the far foot by an even farther part still matters.
+    const reversed = check(['hand_r', 'torso', 'hand_l', 'arm_r_lo'])
+    expect(visibleChecks([{ ...cut, occluded: reversed, hands: ['hand_l'] }], false)).toEqual([['발 가림', '디딤발 가림']])
+    expect(check(['hand_r', 'unmapped', right, 'arm_r_lo']).has('hand_l')).toBe(false)
+  })
   it('7차 초안의 보이는 발과 디딤발을 따로 센다', () => {
     const pixels = [[28, 0], [18, 0], [6, 0], [6, 5], [0, 15], [0, 11], [0, 0], [12, 0]]
     const checks = visibleChecks(pixels.map(([l, r], i) => ({ visible: { foot_l: l, foot_r: r },
@@ -90,36 +110,26 @@ describe('캐릭터용 동작 사본', () => {
     expect(checks.flatMap((c, i) => c.includes('발 가림') ? [i + 1] : [])).toEqual([1, 2, 3, 5, 6, 7, 8])
     expect(checks.flatMap((c, i) => c.includes('디딤발 가림') ? [i + 1] : [])).toEqual([1, 5, 7, 8])
   })
-  it('디딤점을 가린 같은 다리만 넘고 반대 다리, 골반, 공중의 발은 순서를 유지한다', () => {
-    const frame = side[1]
-    const { x, y } = frame.feet[left].screen
-    const image = blankImage(1, 1)
-    setPixel(image, 0, 0, '#ffffff')
-    const order = (parts: string[], support = frame.support) => {
-      const layers = parts.map(part => ({ part, image, x: Math.floor(x), y: Math.floor(y), place: { partId: part, z: 0 } }))
-      orderPlantedFeet(layers, { ...frame, support }, parts)
+  it('모형에서 보이는 손발을 디딤과 무관하게 자기 팔다리 바로 앞으로 옮긴다', () => {
+    const model = posedModel(fit, {})
+    const mask = partMask(fit, model, 64, 64)
+    const order = (parts: string[], cells = parts.map(() => [0])) => {
+      const layers = parts.map((part, i) => ({ part, cells: cells[i], place: { partId: part, z: 0 } }))
+      orderLimbEnds(layers, model, mask, parts)
       expect(rigDrawOrder(parts, layers.map(l => l.place)).map(p => p.partId)).toEqual(layers.map(l => l.part))
       return layers.map(l => l.part)
     }
-    const own = [left, 'leg_l_lo', 'leg_l_up']
-    expect(order(own)).toEqual(['leg_l_lo', 'leg_l_up', left])
-    for (const front of ['leg_r_up', 'leg_r_lo', right, 'pelvis']) {
-      expect(order([...own, front])).toEqual([...own, front])
+    for (const [end, lower, upper] of [[right, 'leg_r_lo', 'leg_r_up'], ['hand_r', 'arm_r_lo', 'arm_r_up']]) {
+      const own = [end, lower, upper]
+      expect(order(own)).toEqual([lower, upper, end])
+      expect(order([...own, 'pelvis'])).toEqual([...own, 'pelvis'])
+      expect(order([end, left, lower], [[0, 1], [1], [0]])).toEqual([end, left, lower])
+      expect(order([end, lower, left, upper], [[0, 1, 2], [0], [1], [2]])).toEqual([lower, end, left, upper])
+      expect(order([end, lower, left], [[0, 1], [0], [1]])).toEqual([lower, end, left])
     }
-    expect(order(own, [])).toEqual(own)
-  })
-  it('두 발이 디딘 컷에서 한 발을 올리면 다른 디딤점이 가려질 때는 순서를 지킨다', () => {
-    const frame = side[0]
-    const image = blankImage(2, 1)
-    setPixel(image, 0, 0, '#ffffff')
-    setPixel(image, 1, 0, '#ffffff')
-    const parts = [left, right, 'leg_l_lo']
-    const layers = parts.map((part, i) => ({ part, image, x: [0, 1, -1][i], y: 0, place: { partId: part, z: 0 } }))
-    const feet = Object.fromEntries(both.map((id, x) => [id, {
-      ...frame.feet[id], screen: { ...frame.feet[id].screen, x, y: 0 }
-    }]))
-    orderPlantedFeet(layers, { ...frame, feet }, parts)
-    expect(layers.map(l => l.part)).toEqual(parts)
+    for (const parts of [[left, 'leg_l_lo'], ['hand_l', 'arm_l_up'], [right, 'leg_l_up']]) {
+      expect(order(parts)).toEqual(parts)
+    }
   })
   it('먼 부위는 한 단계 낮추고 다른 부위와 겹친 경계만 가장 어둡게 한다', () => {
     const image = blankImage(4, 1)

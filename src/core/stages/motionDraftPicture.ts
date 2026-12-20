@@ -2,13 +2,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
+import { partMask } from '../../shared/mannequinModel'
 import { motionGround } from '../../shared/bodyMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
 import type { MotionDoc } from '../../shared/mannequinMotion'
-import { projectMotion, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
+import { expectedOcclusions, projectMotion, redrawWarning, visibleChecks, type VisibleCut } from '../../shared/motionPoseChecks'
 import type { AssetHandle } from '../asset'
 import { blankImage, decodePng, encodePng, paste, pixelAt } from '../png'
-import { applyDepthShade, depthShade, limbRoles, orderPlantedFeet } from '../methods/pixel/depthShade'
+import { applyDepthShade, depthShade, limbRoles, orderLimbEnds } from '../methods/pixel/depthShade'
 import type { PixelDocument } from '../methods/pixel/document'
 import { modelBoneMap } from '../methods/pixel/modelPose'
 import { rigDrawOrder } from '../methods/pixel/render'
@@ -52,6 +53,7 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
     const bones = modelBoneMap(skeleton, fit)
     const parts = new Map(layer.parts.map(p => [p.id, bones.get(p.joint ?? p.id) ?? p.id]))
     const { width, height } = document
+    const aligned = { ...fit, ground: { ...fit.ground, y: fit.ground.y + dy } }
     const checks: VisibleCut[] = []
     const { legs, hands } = limbRoles(frames[0].model)
     const used = new Map<string, Set<string>>()
@@ -77,6 +79,8 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         const cells: number[] = []
         for (let j = 0; j < image.width * image.height; j++) if (image.data[j * 4 + 3]) cells.push(j)
         if (!cells.length) continue
+        const warning = !shape.touched && redrawWarning(place.partId, shape.angle)
+        if (warning) warnings[i].push(warning)
         visible[part] = 0
         const foot = frame.feet[part]
         if (foot) {
@@ -85,24 +89,29 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
           x = Math.floor(foot.screen.x) - sole[Math.floor(sole.length / 2)] % image.width
           y = Math.floor(foot.screen.y) - row
         }
-        draws.push({ place: { ...place }, part, image, x, y, cells, pivot: shape.pivot })
+        const opaque = coverage.get(part) ?? new Set<number>()
+        coverage.set(part, opaque)
+        const projected: number[] = []
+        for (const j of cells) {
+          const a = x + j % image.width
+          const b = y + Math.floor(j / image.width)
+          if (a < 0 || a >= width || b < 0 || b >= height) continue
+          opaque.add(b * width + a)
+          projected.push(b * width + a)
+        }
+        draws.push({ place: { ...place }, part, image, x, y, cells: projected, pivot: shape.pivot })
       }
-      orderPlantedFeet(draws, frame, ids)
+      const mask = partMask(aligned, frame.model, width, height)
+      orderLimbEnds(draws, frame.model, mask, ids)
       for (const { place, part, image, x, y, cells, pivot } of draws) {
         if (capture) placed.push({ ...place, x, y, bone: part, image, pivot })
         paste(flat, image, x, y, place.swap)
         const colors = used.get(place.partId) ?? new Set<string>()
         used.set(place.partId, colors)
-        const opaque = coverage.get(part) ?? new Set<number>()
-        coverage.set(part, opaque)
         for (const j of cells) {
-          const a = x + j % image.width
-          const b = y + Math.floor(j / image.width)
-          if (a < 0 || a >= width || b < 0 || b >= height) continue
-          colors.add(pixelAt(flat, a, b)!)
-          layers[b * width + a] = place.partId
-          opaque.add(b * width + a)
-          owners[b * width + a] = part
+          colors.add(pixelAt(flat, j % width, Math.floor(j / width))!)
+          layers[j] = place.partId
+          owners[j] = part
         }
       }
       previews.push({ flat, rear, owners, coverage, layers })
@@ -112,7 +121,9 @@ export async function draftPictures(asset: AssetHandle, setup: PixelDocument | u
         if (legs.has(part)) legBottom = Math.floor(j / width)
       })
       const feet = Object.keys(frame.feet)
-      checks.push({ visible, feet, support: frame.support, hands: [...hands],
+      const limbs = { visible, feet, hands: [...hands] }
+      const occluded = expectedOcclusions(aligned, frame.model, mask, limbs, coverage, owners)
+      checks.push({ ...limbs, occluded, support: frame.support,
         legBottom, soleBottom: feet.length ? Math.max(...feet.map(id => Math.floor(frame.feet[id].screen.y))) : null })
     }
     const allowed = motionAllowed(document, used)
