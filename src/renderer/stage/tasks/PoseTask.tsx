@@ -359,7 +359,31 @@ export function guidePair(conflict: Extract<PoseRecutAsk, { kind: 'conflict' }> 
   return { before, after }
 }
 
-export function PoseGuideList({ pose, body, locked, previous, ink }: {
+export function guideStopLines(pose: PoseTaskView, body?: StageBody | null): string[] {
+  if (!pose.guideProblems?.length) return ['멈춤']
+  return pose.guideProblems.map(problem => {
+    if (problem.kind === 'no-owner') return `멈춤 · 받을 부위 없는 픽셀 ${problem.cells.length}`
+    const group = pose.guides?.groups.find(({ id }) => id === problem.group)
+    return `멈춤 · ${group ? guideName(group, body) : '부위'} 울타리 · 비어 있음`
+  })
+}
+
+export function guideQuestionLines(ask: PoseRecutAsk): string[] {
+  const words = recutWords(ask)
+  if (ask.kind !== 'conflict') return [words.title, words.text]
+  const { hidden, points, fx } = conflictLosses(ask)
+  const losses = [hidden, points, fx && `${fx}(새 팔레트에 없는 색)`].filter(Boolean)
+  return [
+    ask.unkeptMoves ? `옮긴 경계 ${ask.unkeptMoves}픽셀을 가져올 수 없습니다` : words.title,
+    ...losses.map(loss => `옮기지 못한 편집 · ${loss}`),
+    RECUT_DIFF_LEGEND,
+    ask.discardHidden ? HIDDEN_PAINT_DISCARDED : '옮길 수 있는 편집 유지'
+  ]
+}
+
+export function PoseGuideList({ pose, body, locked, previous, ink, selected, onSelect }: {
+  selected?: string
+  onSelect?: (group: string) => void
   pose: PoseTaskView
   body: StageBody | null | undefined
   locked: boolean
@@ -377,7 +401,9 @@ export function PoseGuideList({ pose, body, locked, previous, ink }: {
           const after = ink.get(group.id)
           return (
             <li key={group.id}>
-              <strong>{guideName(group, body)}</strong><span>도형 {group.shapes.length}</span>
+              {onSelect ? <button type="button" className="ws-btn" aria-pressed={selected === group.id}
+                onClick={() => onSelect(group.id)}>{guideName(group, body)}</button> : <strong>{guideName(group, body)}</strong>}
+              <span>도형 {group.shapes.length}</span>
               {locked && count ? <><span>빠질 픽셀 {count.losingPixels}</span><span>가려진 범위 {count.hiddenArea}</span></> : null}
               {!locked ? <>
                 <span>보이는 픽셀 {before ? `${before.visible} → ` : ''}{after?.visible ?? 0}</span>
@@ -780,24 +806,9 @@ export function PoseTask(p: {
       title={upstreamWhy ?? undefined} onClick={stopped ? fixGuide : () => void cutGuides()}>{stopped ? '울타리 고치기' : '울타리로 다시 자르기'}</button>
   )
   const guideQuestionWords = guideQuestion ? recutWords(guideQuestion) : null
-  const statusLines = stopped && problems.length ? problems.map((problem) => {
-    if (problem.kind === 'no-owner') return `멈춤 · 받을 부위 없는 픽셀 ${problem.cells.length}`
-    const group = fences?.groups.find(({ id }) => id === problem.group)
-    return `멈춤 · ${group ? guideName(group, body) : '부위'} 울타리 · 비어 있음`
-  }) : guideStatus ? [guideStatus] : []
+  const statusLines = stopped && pose ? guideStopLines(pose, body) : guideStatus ? [guideStatus] : []
   if (guideStatus === '자르지 못함' && cutError) statusLines.push(cutError)
-  if (!cutPhase && guideQuestion && guideQuestionWords) {
-    if (guideConflict?.unkeptMoves) statusLines.push(`옮긴 경계 ${guideConflict.unkeptMoves}픽셀을 가져올 수 없습니다`)
-    else statusLines.push(guideQuestionWords.title)
-    if (!guideConflict) statusLines.push(guideQuestionWords.text)
-    if (guideConflict) {
-      const { hidden, points, fx } = conflictLosses(guideConflict)
-      const losses = [hidden, points, fx && `${fx}(새 팔레트에 없는 색)`].filter(Boolean)
-      statusLines.push(...losses.map((loss) => `옮기지 못한 편집 · ${loss}`))
-      statusLines.push(RECUT_DIFF_LEGEND)
-      statusLines.push(guideConflict.discardHidden ? HIDDEN_PAINT_DISCARDED : '옮길 수 있는 편집 유지')
-    }
-  }
+  if (!cutPhase && guideQuestion) statusLines.push(...guideQuestionLines(guideQuestion))
   const status = statusLines.length > 0 ? (
     <div className="pose-guide-status" role="status">
       {statusLines.map((line, i) => <div key={i} title={line}>{line}</div>)}

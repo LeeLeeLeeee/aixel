@@ -62,7 +62,7 @@ import { POSE_VIEW_NAMES } from '../stage/tasks/PoseFirst'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { checkKey, flexSheetHint, QualityFinding, qualityRows } from '../stage/Cards'
 import { isJointModelCheck } from '../../shared/characterSteps'
-import { cutRuleText } from '../stage/tasks/PoseTask'
+import { cutRuleText, guideStopLines } from '../stage/tasks/PoseTask'
 import { PoseParts } from '../stage/tasks/PoseParts'
 import { pictureShortcutBlocked, WorkspaceFrame } from '../workspace/WorkspaceFrame'
 import { ToolGroup, ToolSep, type WorkspaceTool } from '../workspace/WorkspaceTools'
@@ -231,7 +231,7 @@ export function Editor({
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
-  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
+  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells: initialProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const reference = useDesignReference(target, character?.poseView === 'parts' ? 'rig-parts' :
     character?.poseView === 'pose' ? 'rig-pose' : undefined, !!character?.map, !!character?.map)
   const [view, setView] = useState<EditorView | null>(null)
@@ -617,6 +617,11 @@ export function Editor({
     orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, moveJoint, onRigCell } = useRigTools({ view: rigView, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts, symmetric: mapped && jointSymmetry })
   const poseView = character?.poseView ?? (rig?.stage === 'joints' ? 'joints' : undefined)
   const bodyWork = character?.bodyWork
+  const guideWork = poseView === 'pose' ? bodyWork?.pose : null
+  const stoppedGuide = guideWork?.guideStatus === '멈춤'
+  const guideProblemCells = stoppedGuide
+    ? guideWork.guideProblems?.filter(problem => problem.kind === 'no-owner').flatMap(problem => problem.cells)
+    : initialProblemCells
   const bodyStage = sources?.stages.find(({ def }) => def.id === target.stageId)
   const bodyChecks = bodyStage?.checks?.checks ?? []
   const flaggedJoints = new Set(bodyChecks.find(({ id }) => id === 'modelJoints')?.joints ?? [])
@@ -641,7 +646,7 @@ export function Editor({
   const guidesChanged = rig?.guidesChanged === true
   const guideTool = tool === 'guide' && rig?.guidesEditable === true
   const guideEnabled = guideTool && !comparing && !playing
-  const guides = useGuideTools({ view, zoom, flip, enabled: guideEnabled, act, partId: initialPartId, groupId: guideGroupId })
+  const guides = useGuideTools({ view, zoom, flip, enabled: guideEnabled, act, partId: initialPartId, groupId: guideGroupId ?? guideWork?.guideProblems?.find(problem => problem.group)?.group })
   useEffect(() => {
     if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) setTool('guide')
     if (guidesChanged) closeEffects()
@@ -1955,7 +1960,6 @@ export function Editor({
       if (mounted.current) bodyWork.recut(result.view)
     }).catch((error: unknown) => { if (mounted.current) setNote({ text: error instanceof Error ? error.message : String(error), refused: true }) })
   }
-  const guideWork = bodyWork?.pose
   const showHiddenTools = (): void => {
     selectTool('pencil')
     setShowHidden(true)
@@ -1979,17 +1983,21 @@ export function Editor({
       : bodyWork && poseView === 'pose' ? <>
         <details className="ed-body-guide" data-ws-menu>
           <summary className="ws-btn">울타리 ▾</summary>
-          <div className="ws-pop">
+          <div className="ws-pop" onClick={event => {
+            if (event.target instanceof HTMLButtonElement) event.currentTarget.closest('details')?.removeAttribute('open')
+          }}>
             <button type="button" className="ws-btn" disabled={comparing || !rig?.guidesEditable}
               onClick={() => selectTool('guide')}>{guideWork?.guides?.groups.length ? '울타리 고치기' : '울타리 그리기'}</button>
-            <button type="button" className="ws-btn" disabled={comparing || !!bodyWork.stopCut || !!guideWork?.recut || guideWork?.guideAction !== '울타리로 다시 자르기'}
-              onClick={recutGuides}>울타리로 다시 자르기</button>
+            {stoppedGuide && guideStopLines(guideWork, bodyWork.parts?.parts.body).map((line, i) => <div role="status" key={i}>{line}</div>)}
+            {(!stoppedGuide || guideTool) && <button type="button" className="ws-btn"
+              disabled={comparing || !!bodyWork.stopCut || !!guideWork?.recut || !!guideWork?.upstream?.asking || !guideWork?.guideAction}
+              onClick={recutGuides}>{stoppedGuide ? '고친 울타리로 다시 자르기' : '울타리로 다시 자르기'}</button>}
             <button type="button" className="ws-btn" onClick={bodyWork.guideDetails}>울타리 비교와 자르기 기록</button>
             {bodyWork.stopCut ? <button type="button" className="ws-btn" onClick={bodyWork.stopCut.run}>자르기 그만두기</button> : null}
             {guideWork?.guideCounts?.map(({ id, order, losingPixels, hiddenArea }) => <p key={id}>울타리 {order} · 빠질 픽셀 {losingPixels} · 가려진 범위 {hiddenArea}
               {guideWork.guideJoints?.some((joint) => joint.group === id) ? ' · 관절 밖' : ''}</p>)}
             {guideWork?.guideLoss ? <p>{guideWork.guideLoss}</p> : null}
-            {guideWork?.guideProblems?.map((problem, i) => <p key={i}>{problem.kind === 'no-owner' ? `받을 부위 없는 픽셀 ${problem.cells.length}` : `비는 부위 · ${problem.group}`}</p>)}
+            {guideWork?.guideError && <p role="alert">{guideWork.guideError}</p>}
           </div>
         </details>
       </> : undefined,
@@ -2130,7 +2138,7 @@ export function Editor({
         </> : character?.bar}
         {nextStep?.id === 'recut-guides' ? <button type="button" className="ws-btn"
           disabled={comparing} onClick={() => returnFromGuides()}>{returnLabel}</button> : null}
-        {guideProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
+        {initialProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {initialProblemCells.length}</span> : null}
         {character?.legacyRig ? <button type="button" className="ws-btn" disabled={comparing}
           onClick={fixRig}>직접 고치기</button> : null}
         {poseView === 'joints' && weaponArm ? <button type="button" className="ws-btn" disabled={comparing}
@@ -2283,6 +2291,7 @@ export function Editor({
         </section> : null}
         {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
         {guideTool && !fence.kind && (!character || bodyWork) && !comparing ? <div className="ed-ws-guide ws-pop">
+          {guideProblemCells?.length ? <span role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
           <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} />
         </div> : null}
         {wsChecksOpen && wsProposalOpen ? <div className="ws-pop ws-pop-history ed-ws-proposal" role="dialog" aria-label="픽셀 정리 제안" data-ws-menu>

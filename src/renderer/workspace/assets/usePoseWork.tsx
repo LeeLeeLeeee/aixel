@@ -153,6 +153,7 @@ export function usePoseWork(p: {
     if (busy || calc?.state === 'running') return
     setCalc({ key: null, state: 'running' })
     // Changed under it (an edit meanwhile): worked out again on the new drafts, not a failure.
+    let showResult = false
     let after: Calc | null = { key: null, state: decision?.kind === 'cancel' ? 'kept' : 'done' }
     try {
       const r = await window.aixelStages.preparePose(target, { kind: 'calculate', ...request, ...(decision && { decision }) })
@@ -161,7 +162,7 @@ export function usePoseWork(p: {
         if (r.message) setNote(r.message)
         if (p.mapped && source && request?.guideHash !== undefined && decision?.kind !== 'cancel') {
           setLastCut(guideResult(source, r.view))
-          setGuideOpen(true)
+          showResult = true
         }
         if (p.mapped && !decision && !request) p.onJoints()
       }
@@ -170,6 +171,7 @@ export function usePoseWork(p: {
     }
     await p.reload(true).catch(() => undefined)
     setCalc(after)
+    if (showResult) setGuideOpen(true)
   }
   useEffect(() => {
     if (!active || !p.autoCalc || !needCalc || busy || p.reading || calc?.state === 'running' || calc?.key === null || calc?.key === draftKey) return
@@ -222,6 +224,7 @@ export function usePoseWork(p: {
   }, '버리기 실패')
   const decide = (kind: PoseRecutDecision['kind']) => {
     if (!pose?.recut || busy) return
+    setGuideOpen(false)
     void calculate({ kind, sourceHash: pose.recut.sourceHash }, guideStuck ? { guideHash: pose.guideHash } : undefined)
   }
   const upstream = (choice: 'keep' | 'previous' | 'fresh') => job('새 손질 판 쓰는 중', async () => {
@@ -291,7 +294,8 @@ export function usePoseWork(p: {
   const fitFields = <input className="ws-input wa-ask" aria-label="맞출 곳" placeholder="맞출 곳(비우면 검사에 걸린 곳)" maxLength={300}
     autoFocus value={fitAsk?.words ?? ''} onChange={(e) => setFitAsk({ words: e.target.value })} />
   const dialog = p.mapped && active && guideOpen && tasks && poseTask && pose
-    ? <GuideReview view={tasks} task={poseTask} pose={pose} runs={p.runs} last={lastCut} close={() => setGuideOpen(false)} />
+    ? <GuideReview view={tasks} task={poseTask} pose={pose} runs={p.runs} last={lastCut} busy={!!busy || calc?.state === 'running'}
+        decide={decide} close={() => setGuideOpen(false)} />
     : p.mapped && fitAsk ? <div className="bk-pop" role="dialog" aria-label="AI 모형 맞추기">
     <div className="bk-sec-title">AI 모형 맞추기</div>
     {fitFields}
@@ -360,7 +364,7 @@ export function usePoseWork(p: {
     } else if (calc?.state === 'running') {
       state = '관절과 부위 다시 계산 중'
       next = { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: state }
-    } else if (calcFailed) {
+    } else if (calcFailed && !guideStuck) {
       state = `다시 계산 실패 · ${calcFailed}`
       next = { id: 'calc', label: '다시 계산', run: () => void calculate(), disabledWhy: busy }
     } else if (recut && pose?.recut) {
@@ -371,7 +375,7 @@ export function usePoseWork(p: {
     } else if (pose?.upstream?.asking) {
       state = `새 손질 ${pose.upstream.latest.version}판 · 쓸 방법 고르기`
     } else if (guideStuck) {
-      state = pose?.guideError ? `부위 자르지 못함 · ${pose.guideError}` : `울타리 · ${pose?.guideStatus ?? '바뀜'}`
+      state = calcFailed ?? (pose?.guideError ? `부위 자르지 못함 · ${pose.guideError}` : `울타리 · ${pose?.guideStatus ?? '바뀜'}`)
       next = p.mapped && pose
         ? { id: 'recut-guides', label: '울타리로 다시 자르기',
           run: () => void calculate(undefined, { guideHash: pose.guideHash ?? null }),
