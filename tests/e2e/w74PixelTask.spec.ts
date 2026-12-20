@@ -766,6 +766,8 @@ test('P06 디자인 고르기 확정 실패 뒤 다시: 고른 시안 그대로,
       await expect(button(page, '시안 1')).toHaveAttribute('aria-pressed', 'true')
       const { before, after } = await confirmAfterFailure(page, app, asset, '디자인 고르기', [DESIGN])
       expect(after[0].draft).toBe(before[0].draft)
+      // The design version is saved before the pixel draft is handed off.
+      await expect(page.getByText('디자인 확정 · 픽셀 손질로 이어짐', { exact: true })).toBeVisible()
       expect((await new StageStore<PixelDocument>(asset, PIXEL).readDraft()).origin?.inputs.map(({ version }) => version)).toEqual([1])
     } finally {
       await app.close()
